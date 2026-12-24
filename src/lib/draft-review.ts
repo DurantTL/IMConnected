@@ -60,7 +60,7 @@ export function changeReview(id: number, expected: number, userId: number, actio
     return { ok: true, updatedAt: version, ...(unscheduled ? { unscheduled } : {}) };
   });
   // Issue #181: only after the commit, never awaited, never able to fail the action.
-  if (result.ok && action === 'request_changes') forgetReviewMail(id);
+  if (result.ok && (action === 'request_changes' || action === 'approve')) forgetReviewMail(id);
   if (result.ok && tell) sendWorkflowMail(tell, id, userId);
   return result;
 }

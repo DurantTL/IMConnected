@@ -252,6 +252,14 @@ async function events() {
   id = draft({ by: 'editor' });
   await expect('(submit by the creator)', 'review:admin review:editor2 review:keyed review:newsed', () => act('editor', id, 'submit'));
   await expect('another person approves: the creator hears', 'approved:editor', () => act('admin', id, 'approve'));
+  // Approved, taken back, changed and sent again: the reviewers think it is settled, so they must hear.
+  id = draft();
+  await expect('(submit)', REVIEWERS_NEWS, () => act('writer', id, 'submit'));
+  await expect('(taken back before anyone answered)', '', () => act('writer', id, 'withdraw'));
+  await expect('...sent again: nobody is told twice', '', () => act('writer', id, 'submit'));
+  await expect('(approve)', 'approved:writer', () => act('editor', id, 'approve'));
+  await expect('(taken back after the approval)', '', () => act('writer', id, 'withdraw'));
+  await expect('...sent again: the reviewers hear', REVIEWERS_NEWS, () => act('writer', id, 'submit'));
 
   // Opening a draft is not enough to be told it waits for review: the person must be able to publish it.
   id = draft({ by: 'writer' });
@@ -293,7 +301,7 @@ async function assignments() {
   await expect('a person who cannot work on it is refused', '', () => assign('editor', id, 'writer2'), (r) => r.status === 400);
   await expect('a writer cannot assign', '', () => assign('writer', id, 'admin'), (r) => r.status === 403);
   await expect('handing back', '', () => req('writer', 'POST', notesUrl(id), { op: 'hand_back', work_version: String(row(id).work_version) }));
-  await expect('assigned again within 15 minutes of the last email: nothing', '', () => assign('editor', id, 'writer'));
+  await expect('assigned again after handing it back: they hear again', 'assigned:writer', () => assign('editor', id, 'writer'));
   await expect('reassigned: only the new person', 'assigned:newsed', () => assign('editor', id, 'newsed'));
   await expect('back to someone already told', '', () => assign('editor', id, 'writer'));
   await expect('assigning yourself', '', () => assign('editor', id, 'editor'));

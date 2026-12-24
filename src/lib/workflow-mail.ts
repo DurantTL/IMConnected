@@ -40,6 +40,7 @@ export function createCooldown(ms: number) {
     forget(prefix: string) {
       for (const key of at.keys()) if (key.startsWith(prefix)) at.delete(key);
     },
+    drop: (key: string) => void at.delete(key),
     size: () => at.size,
   };
 }
@@ -48,8 +49,10 @@ const cooldown = createCooldown(COOLDOWN_MS);
 const limited = (kind: WorkflowKind) => kind === 'review' || kind === 'assigned';
 const keyOf = (kind: WorkflowKind, draftId: number, userId: number) => `${kind}:${draftId}:${userId}`;
 
-/** A reviewer sent the draft back, so the next submission is news again. (Taking it back yourself is not.) */
+/** A reviewer answered (changes requested, or approved), so a later submission is news again. (Taking it back yourself is not.) */
 export const forgetReviewMail = (draftId: number): void => cooldown.forget(`review:${draftId}:`);
+/** The assignee handed it back, so being assigned it again is news to them. */
+export const forgetAssignedMail = (draftId: number, userId: number): void => cooldown.drop(keyOf('assigned', draftId, userId));
 
 interface Message { kind: WorkflowKind; draftId: number; userId: number; actorId: number; env: NodeJS.ProcessEnv }
 // "Sent for review" can reach many people, so a message that concerns one person goes ahead of it.
