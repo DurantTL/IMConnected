@@ -54,6 +54,7 @@
 .adm-sub { display: block; margin-top: 2px; font-size: .82rem; color: var(--adm-muted, #536872); overflow-wrap: anywhere; }
 .adm-open { font-weight: 600; white-space: nowrap; color: var(--adm-navy, #003b5c); text-decoration: none; }
 .adm-open:hover { text-decoration: underline; }
+.adm-work-needs { display: block; font-weight: 700; color: #8f3f34; }
 .adm-cell-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .adm-when { font-size: .8rem; color: var(--adm-muted, #536872); }
 .adm-empty { margin: 0; padding: 32px 20px; text-align: center; color: var(--adm-muted, #536872); }

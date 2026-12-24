@@ -3,8 +3,9 @@ import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './dra
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
 import { loadActor, loadDraftItem, userMay, userMayDraft } from './draft-access';
+import { MAX_FAILURES, NEEDS_OWNER_SQL, NOT_SCHEDULED_SQL, OPEN_SQL, chicagoDay } from './work-sql';
 import { REVIEW_STATES, nextReviewState, readReviewState, writerMayEdit, type ReviewState } from './review-state';
-import { can, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
+import { can, effectiveLevel, sectionsOf, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
@@ -140,7 +141,14 @@ export interface DraftListItem {
   /** Scheduled publishing (issue #124): when it will go live (ms) and the last failed attempt's code, else null. */
   publishAt: number | null;
   publishError: string | null;
+  /** True when a schedule gave up after MAX_FAILURES: nothing will publish it until someone reschedules. */
+  scheduleStopped: boolean;
   reviewState: ReviewState;
+  /** Issue #180. The name is for people who may assign this draft only; the page decides what to show. */
+  assigneeId: number | null;
+  assigneeName: string | null;
+  dueDate: string | null;
+  needsOwner: boolean;
 }
 
 type Row = Record<string, unknown>;
@@ -318,7 +326,7 @@ export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
 export type ContentKind = 'story' | 'announcement' | 'event';
 
 // ---- Drafts list (issue #139): search, filters, sorting and pages, all in SQL ----
-export type DraftSort = 'updated' | 'created_desc' | 'created_asc' | 'date_desc' | 'title' | 'scheduled';
+export type DraftSort = 'updated' | 'created_desc' | 'created_asc' | 'date_desc' | 'title' | 'scheduled' | 'due';
 export const DRAFT_SORTS: { value: DraftSort; label: string }[] = [
   { value: 'updated', label: 'Recently updated' },
   { value: 'created_desc', label: 'Newest received' },
@@ -326,10 +334,15 @@ export const DRAFT_SORTS: { value: DraftSort; label: string }[] = [
   { value: 'date_desc', label: 'Story date, newest first' },
   { value: 'title', label: 'Title A to Z' },
   { value: 'scheduled', label: 'Publish time, soonest first' },
+  { value: 'due', label: 'Due date, soonest first' },
 ];
 export const PER_PAGE_CHOICES = [25, 50, 100] as const;
 export const DRAFT_SOURCES: DraftSource[] = ['form', 'agent', 'editor', 'studio'];
 export const DRAFT_QUERY_MAX = 200;
+
+export const WORK_GROUPS = ['changes', 'assigned', 'review', 'mine'] as const;
+export type WorkGroup = (typeof WORK_GROUPS)[number];
+export const WORK_LABEL: Record<WorkGroup, string> = { changes: 'Changes requested from me', assigned: 'Assigned to me', review: 'Waiting for my review', mine: 'My drafts' };
 
 export interface DraftListFilter {
   q: string;
@@ -346,6 +359,12 @@ export interface DraftListFilter {
   sort: DraftSort;
   perPage: number;
   page: number;
+  /** Issue #180: who it is assigned to ('me', 'nobody', 'needs_owner' or a user id as digits), or '' for anyone. */
+  assigned: string;
+  /** 'yes' = only open drafts past their due date. */
+  overdue: 'yes' | '';
+  /** One of the My work groups (src/lib/my-work.ts), or ''. */
+  work: WorkGroup | '';
   /** Page of the "Live on the site" section on /admin/announcements and /admin/events (issue #168); the drafts query ignores it. */
   livePage: number;
 }
@@ -379,7 +398,11 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   const livePage = Number.isInteger(liveNum) && liveNum >= 1 ? Math.min(liveNum, 100_000) : 1;
   // eslint-disable-next-line no-control-regex
   const q = str(raw.q).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, DRAFT_QUERY_MAX).trim();
-  return { q, status, kind, section, source, review, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
+  const assignedRaw = str(raw.assigned);
+  const assigned = assignedRaw === 'me' || assignedRaw === 'nobody' || assignedRaw === 'needs_owner' || /^[1-9]\d{0,11}$/.test(assignedRaw) ? assignedRaw : '';
+  const overdue = raw.overdue === 'yes' ? 'yes' : '';
+  const work = WORK_GROUPS.includes(raw.work as WorkGroup) ? (raw.work as WorkGroup) : '';
+  return { q, status, kind, section, source, review, assigned, overdue, work, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
 }
 
 const KIND_SQL = "CASE WHEN json_valid(d.announcement) THEN COALESCE(json_extract(d.announcement,'$.kind'),'story') ELSE 'story' END";
@@ -392,9 +415,49 @@ const SORT_SQL: Record<DraftSort, string> = {
   date_desc: 'd.date DESC, d.id DESC',
   title: 'LOWER(d.title) ASC, d.id ASC',
   scheduled: '(d.publish_at IS NULL) ASC, d.publish_at ASC, d.id ASC',
+  due: '(d.due_date IS NULL) ASC, d.due_date ASC, d.updated_at DESC, d.id DESC',
 };
 
-function draftWhere(f: DraftListFilter, scope: DraftScope): { sql: string; args: (string | number)[] } {
+/**
+ * The My work groups (issue #180) for one person, each leaving out what an earlier group already holds. Always combined
+ * with the person's draft scope, which decides what they may see at all.
+ */
+export function workWhere(group: WorkGroup, actor: Actor): { sql: string; args: (string | number)[] } {
+  const me = actor.id;
+  // Plain equality, so the assignee and creator indexes can be used. A NULL column makes a condition NULL, not false, so
+  // earlier groups are left out with IS NOT TRUE, never NOT.
+  const mineSql = "(d.created_by = ? AND d.source = 'editor')";
+  const changes = { sql: `(+${OPEN_SQL} AND ${REVIEW_SQL} = 'changes' AND (d.assignee_id = ? OR ${mineSql}))`, args: [me, me] };
+  const assigned = { sql: `(d.assignee_id = ? AND ${OPEN_SQL})`, args: [me] };
+  const mine = sectionsOf(actor);
+  const level = effectiveLevel(actor);
+  // What they may publish: everything, their sections, or nothing. Their own drafts are not "waiting for me".
+  const publishes = level === 'admin' || level === 'editor' ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
+  const review = { sql: `(${OPEN_SQL} AND ${NOT_SCHEDULED_SQL} AND ${REVIEW_SQL} = 'submitted' AND d.created_by IS NOT ? AND ${publishes.sql})`, args: [me, ...publishes.args] };
+  const own = { sql: `(${OPEN_SQL} AND ${mineSql})`, args: [me] };
+  const order = { changes, assigned, review, mine: own };
+  const earlier = WORK_GROUPS.slice(0, WORK_GROUPS.indexOf(group)).map((g) => order[g]);
+  return {
+    sql: [order[group].sql, ...earlier.map((e) => `${e.sql} IS NOT TRUE`)].join(' AND '),
+    args: [...order[group].args, ...earlier.flatMap((e) => e.args)],
+  };
+}
+
+/**
+ * The first two My work groups together, for the badge: assigned to me, or changes requested on a draft I wrote. One query
+ * over the two indexes (the `+` keeps SQLite from scanning every open draft by status instead).
+ */
+export function badgeWhere(actor: Actor): { sql: string; args: number[] } {
+  return { sql: `(d.assignee_id = ? OR (d.created_by = ? AND d.source = 'editor' AND ${REVIEW_SQL} = 'changes')) AND +${OPEN_SQL}`, args: [actor.id, actor.id] };
+}
+
+/** The sections a person may assign drafts in: null = every section, [] = none. */
+export function assignSections(actor: Actor | null | undefined): string[] | null {
+  const level = effectiveLevel(actor);
+  return level === 'admin' || level === 'editor' ? null : sectionsOf(actor);
+}
+
+function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): { sql: string; args: (string | number)[] } {
   const where: string[] = [];
   const args: (string | number)[] = [];
   const own = scopeSql(scope);
@@ -423,6 +486,35 @@ function draftWhere(f: DraftListFilter, scope: DraftScope): { sql: string; args:
   if (f.review) {
     where.push(`d.status IN ('new', 'in_review') AND ${REVIEW_SQL} = ?`);
     args.push(f.review);
+  }
+  if (f.assigned === 'nobody') where.push('d.assignee_id IS NULL');
+  else if (f.assigned === 'me') {
+    where.push('d.assignee_id = ?');
+    args.push(viewer?.id ?? 0);
+  } else if (f.assigned) {
+    // Another person, or "needs a new owner": only among drafts the viewer may assign, so a filter never tells someone
+    // who a draft they can merely open is assigned to. Someone who may assign nothing gets no filtering at all.
+    const sections = assignSections(viewer);
+    if (sections === null || sections.length) {
+      if (sections) {
+        where.push(`d.section IN (${sections.map(() => '?').join(', ')})`);
+        args.push(...sections);
+      }
+      if (f.assigned === 'needs_owner') where.push(NEEDS_OWNER_SQL);
+      else {
+        where.push('d.assignee_id = ?');
+        args.push(Number(f.assigned));
+      }
+    }
+  }
+  if (f.overdue) {
+    where.push(`${OPEN_SQL} AND d.due_date IS NOT NULL AND d.due_date < ?`);
+    args.push(chicagoDay(now));
+  }
+  if (f.work) {
+    const w = viewer ? workWhere(f.work, viewer) : { sql: '0', args: [] };
+    where.push(w.sql);
+    args.push(...w.args);
   }
   if (f.issue === 'none') where.push('d.newsletter_issue IS NULL');
   else if (f.issue) {
@@ -455,15 +547,18 @@ export interface DraftListPage {
   filter: DraftListFilter;
 }
 
-export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }, scope: DraftScope): DraftListPage {
+/** `viewer` is needed for the assignment and My work filters; without one they match nothing. `now` is for tests. */
+export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): DraftListPage {
   const filter = normalizeDraftFilter(input);
-  const { sql, args } = draftWhere(filter, scope);
+  const { sql, args } = draftWhere(filter, scope, viewer, now);
   const total = Number((getDb().prepare(`SELECT COUNT(*) AS c FROM drafts d ${sql}`).get(...args) as { c: number }).c);
   const pages = Math.max(1, Math.ceil(total / filter.perPage));
   const page = Math.min(filter.page, pages);
   const rows = getDb()
     .prepare(
-      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, d.slug, d.church, d.author, d.submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.review_state, d.review_version,
+      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, d.slug, d.church, d.author, d.submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
+         (SELECT name FROM users au WHERE au.id = d.assignee_id) AS assignee_name,
+         ${NEEDS_OWNER_SQL} AS needs_owner,
          ${KIND_SQL} AS kind,
          (SELECT COUNT(*) FROM draft_photos ph WHERE ph.draft_id = d.id) AS photo_count
        FROM drafts d ${sql} ORDER BY ${SORT_SQL[filter.sort]} LIMIT ? OFFSET ?`,
@@ -488,7 +583,12 @@ export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }
     updatedAt: n(r.updated_at),
     publishAt: r.publish_at == null ? null : n(r.publish_at),
     publishError: sn(r.publish_error),
+    scheduleStopped: r.publish_at != null && n(r.publish_fail_count) >= MAX_FAILURES,
     reviewState: readReviewState(r.review_state, r.review_version, r.updated_at),
+    assigneeId: r.assignee_id == null ? null : n(r.assignee_id),
+    assigneeName: sn(r.assignee_name),
+    dueDate: sn(r.due_date),
+    needsOwner: n(r.needs_owner) === 1,
   }));
   return { items, total, page, pages, perPage: filter.perPage, filter: { ...filter, page } };
 }
@@ -585,7 +685,7 @@ export function lockedByReview(actor: Actor | null, item: DraftItem | null): boo
 }
 
 /** SQL for the drafts a list may cover (permissions.draftScope), with the person's id as a bound value. */
-function scopeSql(scope: DraftScope): { sql: string; args: (string | number)[] } {
+export function scopeSql(scope: DraftScope): { sql: string; args: (string | number)[] } {
   if (scope === 'all') return { sql: '', args: [] };
   if (scope === 'none') return { sql: '0', args: [] };
   const own = "d.created_by = ? AND d.source = 'editor' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL";
@@ -900,7 +1000,7 @@ export function rejectDraft(id: number, expected: number, userId: number, note: 
     if (no) return no;
     const now = Date.now();
     const r = getDb()
-      .prepare("UPDATE drafts SET publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, status = 'rejected', reject_note = ?, rejected_at = ?, updated_at = ?, updated_by = ? WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')")
+      .prepare("UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, status = 'rejected', reject_note = ?, rejected_at = ?, updated_at = ?, updated_by = ? WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')")
       .run(note || null, now, Math.max(now, expected + 1), userId, id, expected);
     return Number(r.changes) === 1 ? { ok: true, updatedAt: Math.max(now, expected + 1) } : lockFailure(id);
   });
@@ -943,7 +1043,7 @@ export function publishDraftRow(id: number, expected: number, info: { slug: stri
     // issue #121: every draft records its first publish here, in the publish transaction, whether or not an email will be sent.
     const firstPublish = (getDb().prepare('SELECT submitter_notified_at FROM drafts WHERE id = ?').get(id) as { submitter_notified_at: number | null } | undefined)?.submitter_notified_at == null;
     const r = getDb()
-      .prepare("UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', slug = ?, published_commit = ?, published_at = ?, published_by = ?, updated_at = ?, updated_by = ?, rejected_at = NULL, unpublished_at = NULL, studio_overwrote_at = NULL, published_via_studio = 0, review_state = 'draft', review_version = NULL, review_note = NULL, review_note_by = NULL, review_note_at = NULL WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')" + (scheduled ? ' AND publish_at IS NOT NULL AND publish_at <= ? AND studio_overwrote_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE users.id = drafts.publish_at_by AND users.status = \'active\')' : ''))
+      .prepare("UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', slug = ?, published_commit = ?, published_at = ?, published_by = ?, updated_at = ?, updated_by = ?, rejected_at = NULL, unpublished_at = NULL, studio_overwrote_at = NULL, published_via_studio = 0, review_state = 'draft', review_version = NULL, review_note = NULL, review_note_by = NULL, review_note_at = NULL WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')" + (scheduled ? ' AND publish_at IS NOT NULL AND publish_at <= ? AND studio_overwrote_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE users.id = drafts.publish_at_by AND users.status = \'active\')' : ''))
       .run(now, info.slug, DB_PUBLISH_MARKER, now, info.userId, next, info.userId, id, expected, ...(scheduled ? [scheduled.now] : []));
     if (Number(r.changes) === 1) return { ok: true, updatedAt: next, firstPublish };
     if (scheduled) {
@@ -1235,7 +1335,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           id = cur.id;
           getDb()
             .prepare(
-              "UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
+              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
             )
             .run(now, fields.title, fields.dek, fields.section, fields.area, fields.author, fields.date, fields.photoCredit, fields.photoLayout, fields.body, liveKeyPoints, commit, now, now, id);
         } else {

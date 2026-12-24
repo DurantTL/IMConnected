@@ -45,7 +45,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify'] as const;
 /** Actions on one draft. */
-export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private', 'draft.submit', 'draft.withdraw', 'draft.request_changes', 'draft.approve'] as const;
+export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private', 'draft.submit', 'draft.withdraw', 'draft.request_changes', 'draft.approve', 'draft.assign', 'draft.note'] as const;
 /** Actions on one live story. */
 export const STORY_ACTIONS = ['story.edit', 'story.unpublish', 'story.feature'] as const;
 export const ACTIONS = [...GLOBAL_ACTIONS, ...DRAFT_ACTIONS, ...STORY_ACTIONS] as const;
@@ -58,6 +58,11 @@ export function effectiveLevel(actor: Actor | null | undefined): Level | null {
   if (actor.role === 'admin') return 'admin';
   if (actor.role !== 'editor') return null;
   return actor.access === 'full' ? 'editor' : actor.access === 'section' ? 'section' : 'contributor';
+}
+
+/** Where a person starts after signing in (issue #180): My work for Contributors only, the lists for everyone else. */
+export function homePath(actor: Actor | null | undefined): '/admin' | '/admin/my-work' {
+  return effectiveLevel(actor) === 'contributor' ? '/admin/my-work' : '/admin';
 }
 
 /** The valid section keys in a stored or posted value: retired keys mapped, unknown ones dropped, in site.ts order. */
@@ -99,7 +104,8 @@ function canDraft(actor: Actor, level: Level, action: (typeof DRAFT_ACTIONS)[num
   // A section editor: everything but Featured on a draft whose primary section is theirs; elsewhere as a Contributor.
   if (level === 'section' && sectionsOf(actor).includes(item.section)) return action !== 'draft.feature';
   if (!isOwn(actor, item)) return false;
-  if (action === 'draft.view') return true;
+  // Notes (issue #180): anyone who may open the draft reads and writes them.
+  if (action === 'draft.view' || action === 'draft.note') return true;
   const open = item.status === 'new' || item.status === 'in_review';
   // Once someone has scheduled it, a change would go live without anyone reading it: read only until the schedule is gone.
   // While it waits for review or is approved (issue #179), it is read only until it is withdrawn or sent back.
@@ -126,6 +132,16 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     return level === 'section' && action !== 'story.feature' && sectionsOf(actor).includes(item.section);
   }
   return false;
+}
+
+/**
+ * May this person be given this draft to work on (issue #180)? An open draft they may open and edit. The one carve-out: a
+ * writer's own draft waiting for review or approved still counts, because it can be sent back to them. An assignment
+ * never grants anything; this only says who may be named, and when a name no longer fits ("Needs a new owner").
+ * src/lib/work-sql.ts says the same in SQL.
+ */
+export function canBeAssigned(actor: Actor | null | undefined, item: DraftItem | null): boolean {
+  return !!item && (item.status === 'new' || item.status === 'in_review') && can(actor, 'draft.edit', { ...item, reviewState: 'draft' });
 }
 
 /** For a route: 'hidden' answers 404 (the draft's existence is private), 'forbidden' answers 403. */
@@ -192,7 +208,7 @@ export function storyScope(actor: Actor | null | undefined): StoryScope {
 
 // The first layer (src/middleware.ts): a Contributor reaches only these admin addresses; a new route is refused until listed.
 const CONTRIBUTOR_PATHS: RegExp[] = [
-  /^\/admin(\/announcements|\/events|\/drafts|\/drafts\/\d{1,12}|\/account|\/login|\/2fa|\/2fa\/setup)?$/,
+  /^\/admin(\/announcements|\/events|\/my-work|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/,
   /^\/admin\/invite\/[^/]+$/,
   /^\/admin\/oauth\/(google|microsoft)(\/callback)?$/,
   /^\/api\/admin\/(logout|layouts|drafts\/new)$/,

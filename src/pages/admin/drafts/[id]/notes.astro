@@ -1,0 +1,204 @@
+---
+// Assignment, due date and private notes of one draft (issue #180). Its own page so it works without JavaScript, never
+// disturbs unsaved text in the story editor, and can hand back what was typed when something is refused.
+import Admin from '../../../../layouts/Admin.astro';
+import '../../../../styles/admin-lists.css';
+import { getDraft, isEditable } from '../../../../lib/drafts';
+import { loadDraftItem } from '../../../../lib/draft-access';
+import { can } from '../../../../lib/permissions';
+import { getWork, assignablePeople, listNotes, setWork, addNote, deleteNote, mayDeleteNote, NOTE_MAX, type WorkResult } from '../../../../lib/draft-work';
+import { assigneeText, fmtDay, noticeText } from '../../../../lib/admin-ui';
+import { errorText } from '../../../../lib/messages';
+import { fmtChicago } from '../../../../lib/scheduled-publish';
+import { readFormLimited } from '../../../../lib/draft-http';
+import { clientIp } from '../../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : null;
+let error = '';
+// What was typed or chosen, given back when a change is refused.
+// For a refused assignment `chosen` holds only what the person changed from what they were shown (null = unchanged), so a
+// second Save never puts back an old value over someone else's. The shown values only shape the redisplay.
+let typed = '', chosen: { assignee: string | null; due: string | null } | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 64 * 1024);
+  if (!form || form === 'too_big') {
+    error = errorText(form ? 'too_big' : 'form_unreadable');
+    Astro.response.status = form ? 413 : 400;
+  } else {
+    const str = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    const num = (v: string) => (/^\d{1,12}$/.test(v) ? Number(v) : -1);
+    const op = str('op');
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    let result: WorkResult | null = null, notice = '';
+    if (op === 'note') {
+      typed = str('note');
+      if (id !== null) result = addNote(id, user.id, typed, ip);
+      notice = 'note_added';
+    } else if (op === 'delete_note') {
+      if (id !== null) result = deleteNote(id, user.id, num(str('note_id')), ip);
+      notice = 'note_deleted';
+    } else if (op === 'assign') {
+      // A field that was not sent keeps the stored value; an empty one that was sent clears it.
+      const sent = (name: string) => (typeof form.get(name) === 'string' ? str(name) : null);
+      const assignee = sent('assignee'), due = sent('due');
+      const changed = (value: string | null, shown: string) => (value !== sent(shown) ? value : null);
+      chosen = { assignee: changed(assignee, 'shown_assignee'), due: changed(due, 'shown_due') };
+      const who = assignee === null || assignee === 'keep' ? 'keep' : assignee === '' ? null : num(assignee);
+      if (id !== null) result = setWork(id, user.id, num(str('work_version')), who, due ?? 'keep', ip);
+      notice = 'work_saved';
+    } else if (op === 'hand_back') {
+      if (id !== null) result = setWork(id, user.id, num(str('work_version')), null, 'keep', ip);
+      notice = 'work_handed_back';
+    } else {
+      error = errorText('generic');
+      Astro.response.status = 400;
+    }
+    if (result?.ok) return new Response(null, { status: 303, headers: { Location: `/admin/drafts/${id}/notes?n=${notice}${op === 'note' || op === 'delete_note' ? '#notes' : ''}`, 'Cache-Control': 'no-store' } });
+    if (result) {
+      error = result.message;
+      Astro.response.status = result.hidden ? 404 : result.reason === 'forbidden' ? 403 : result.reason === 'conflict' ? 409 : result.reason === 'locked' ? 423 : 400;
+    }
+  }
+}
+
+// A draft this person may not open is shown exactly like a missing one.
+const item = id === null ? null : loadDraftItem(id);
+const draft = id !== null && can(user, 'draft.view', item) ? getDraft(id) : null;
+if (!draft) Astro.response.status = 404;
+const work = draft ? getWork(draft.id)! : null;
+const open = draft ? isEditable(draft) : false;
+const mayAssign = !!draft && can(user, 'draft.assign', item);
+const mayNote = !!draft && open && can(user, 'draft.note', item);
+const people = draft && mayAssign && open ? assignablePeople(user, draft.id) : [];
+const keepName = work && work.assigneeId !== null && !people.some((p) => p.id === work.assigneeId) ? work.assigneeName ?? 'someone' : '';
+const current = keepName ? 'keep' : String(work?.assigneeId ?? '');
+// Their change is offered again only while it is still one of the choices; otherwise the current one, never "Nobody" by default.
+const offered = ['', ...people.map((p) => String(p.id)), ...(keepName ? ['keep'] : [])];
+const selected = chosen?.assignee != null && offered.includes(chosen.assignee) ? chosen.assignee : current;
+const dueValue = chosen?.due ?? work?.dueDate ?? '';
+const notes = draft ? listNotes(draft.id) : [];
+// The request-changes note of the review (issue #179) sits in the same timeline while it applies.
+const thread = draft ? [
+  ...notes.map((n) => ({ ...n, review: false })),
+  ...(draft.reviewState === 'changes' && draft.reviewNote ? [{ id: 0, authorId: null, authorName: draft.reviewNoteByName, body: draft.reviewNote, createdAt: draft.reviewNoteAt ?? 0, review: true }] : []),
+].sort((a, b) => a.createdAt - b.createdAt || a.id - b.id) : [];
+// Only a draft started in the dashboard has a writer who can sign in and read; a sender through the form or the agent can't.
+// Studio's sender may be an editor, so nothing is said about them.
+const whoReads = draft?.source === 'editor'
+  ? 'These notes are shared. Editors who can open this draft, and the person who wrote it, can all read them.'
+  : `These notes are shared with editors who can open this draft.${draft?.source === 'agent' ? ' The AI agent can’t read them.' : draft?.source === 'form' ? ' Whoever sent it in can’t read them.' : ''}`;
+const notice = Astro.request.method === 'GET' ? noticeText(Astro.url.searchParams.get('n')) : '';
+const unsaved = typed.trim() && (!draft || !mayNote) ? typed : '';
+---
+<Admin title={draft ? 'Notes and assignment' : 'Draft not found'} current={draft?.announcement?.kind === 'event' ? 'events' : draft?.announcement ? 'announcements' : 'drafts'}>
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {unsaved && <label class="wk-field">Your note was not saved. Copy it from here if you need it.<textarea readonly rows="6">{unsaved}</textarea></label>}
+  {!draft ? (
+    <>
+      <h1>Draft not found</h1>
+      <p class="admin-note"><a href="/admin">Back to the drafts</a></p>
+    </>
+  ) : (
+    <div class="wk">
+      <p><a class="wk-back" href={`/admin/drafts/${draft.id}`}>← Back to the draft</a></p>
+      <h1>{draft.title || 'Untitled story'}</h1>
+      {notice && <p class="admin-ok" role="status">{notice}</p>}
+
+      <section class="admin-card wk-card" id="assign" aria-labelledby="assign-h">
+        <h2 id="assign-h">Who is working on this</h2>
+        <p id="work-now">
+          <strong>{assigneeText(work!, user.id, mayAssign)}</strong>
+          {work!.dueDate && <> · Due {fmtDay(work!.dueDate)}</>}
+          {work!.overdue && <> <span class="wk-overdue">Overdue</span></>}
+        </p>
+        {!open ? <p class="admin-note">This draft is closed, so there is nothing to assign.</p> : mayAssign ? (
+          <form method="post" action={`/admin/drafts/${draft.id}/notes`} class="wk-form" id="assign-form">
+            <input type="hidden" name="op" value="assign" />
+            <input type="hidden" name="work_version" value={work!.workVersion} />
+            <input type="hidden" name="shown_assignee" value={current} />
+            <input type="hidden" name="shown_due" value={work!.dueDate ?? ''} />
+            <label class="wk-field">Assigned to
+              <select name="assignee">
+                {keepName && <option value="keep" selected={selected === 'keep'}>Keep {keepName} for now</option>}
+                <option value="" selected={selected === ''}>Nobody</option>
+                {people.map((p) => <option value={String(p.id)} selected={selected === String(p.id)}>{p.name} ({p.role})</option>)}
+              </select>
+            </label>
+            <label class="wk-field">Due date <span class="wk-hint">optional; Central Time</span>
+              <input type="date" name="due" value={dueValue} min="2000-01-01" max="2099-12-31" />
+            </label>
+            <p class="wk-hint">Assigning someone doesn’t give them any new access. Only people who can already work on this draft are listed.</p>
+            <p><button type="submit" class="cms-btn">Save assignment</button></p>
+          </form>
+        ) : work!.assigneeId === user.id ? (
+          <form method="post" action={`/admin/drafts/${draft.id}/notes`} id="hand-back-form">
+            <input type="hidden" name="op" value="hand_back" />
+            <input type="hidden" name="work_version" value={work!.workVersion} />
+            <p><button type="submit" class="cms-btn secondary">Hand it back</button> <span class="wk-hint">Removes your name. An editor can assign it again.</span></p>
+          </form>
+        ) : <p class="admin-note">An editor decides who works on this and when it is due.</p>}
+        {mayAssign && open && work!.assigneeId === user.id && <p class="wk-hint">To hand this back, choose “Nobody” and save.</p>}
+      </section>
+
+      <section class="admin-card wk-card" id="notes" aria-labelledby="notes-h">
+        <h2 id="notes-h">Notes ({notes.length})</h2>
+        <p class="wk-shared" id="notes-who"><strong>{whoReads}</strong> Write about the work, not about people. Notes are never published. If the draft moves to another section, that section’s editors can read them, and the writer or an earlier editor may lose access.</p>
+        {thread.length === 0 ? <p class="admin-note">No notes yet.</p> : (
+          <ol class="wk-thread">
+            {thread.map((n) => (
+              <li class={n.review ? 'wk-note wk-review' : 'wk-note'} data-note={n.review ? undefined : n.id}>
+                <p class="wk-by">
+                  <strong>{n.authorName ?? 'A former editor'}</strong>
+                  {n.createdAt > 0 && <time datetime={new Date(n.createdAt).toISOString()}>{fmtChicago(n.createdAt)}</time>}
+                  {n.review && <span class="adm-badge featured">Changes requested</span>}
+                </p>
+                <p class="wk-body">{n.body}</p>
+                {!n.review && mayDeleteNote(user, n.authorId) && (
+                  <details class="wk-delete">
+                    <summary>Delete<span class="visually-hidden"> this note by {n.authorName ?? 'a former editor'}</span></summary>
+                    <form method="post" action={`/admin/drafts/${draft.id}/notes`}>
+                      <input type="hidden" name="op" value="delete_note" />
+                      <input type="hidden" name="note_id" value={n.id} />
+                      <p>Delete this note for everyone? This can’t be undone.</p>
+                      <button type="submit" class="cms-btn danger">Yes, delete the note</button>
+                    </form>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+        {mayNote ? (
+          <form method="post" action={`/admin/drafts/${draft.id}/notes`} class="wk-form" id="note-form">
+            <input type="hidden" name="op" value="note" />
+            <label class="wk-field">Add a note <span class="wk-hint">plain text, up to 2,000 characters</span>
+              <textarea name="note" rows="5" maxlength={NOTE_MAX} required aria-describedby="notes-who">{typed}</textarea>
+            </label>
+            <p><button type="submit" class="cms-btn">Add note</button></p>
+          </form>
+        ) : !open ? <p class="admin-note" id="notes-closed">This draft is {draft.status === 'rejected' ? 'rejected' : 'published'}, so no more notes can be added. Opening it for editing again lets you add more.</p> : null}
+      </section>
+    </div>
+  )}
+</Admin>
+<style is:global>
+  .wk { max-width: 760px; }
+  .wk .cms-btn.secondary { border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: #fff; color: var(--adm-navy); }
+  .wk-card { margin-bottom: 16px; max-width: none; }
+  .wk-card h2 { margin-top: 0; font-size: 1.15rem; }
+  .wk-back, .wk-delete summary { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; cursor: pointer; }
+  body.admin .wk-field { display: grid; gap: 4px; font-weight: 600; margin: 0 0 12px; }
+  body.admin .wk-field select, body.admin .wk-field input, body.admin .wk-field textarea { width: 100%; max-width: 100%; min-height: 44px; padding: 8px 12px; font: 400 1rem var(--adm-sans); border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: #fff; color: var(--adm-ink); box-sizing: border-box; }
+  .wk-hint { font-weight: 400; font-size: .85rem; color: var(--adm-muted); }
+  .wk-shared { padding: 10px 12px; border-left: 4px solid var(--adm-gold); background: var(--adm-gold-soft); }
+  .wk-thread { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
+  .wk-note { border: 1px solid var(--adm-line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+  .wk-review { border-style: dashed; }
+  .wk-by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; font-size: .9rem; }
+  .wk-by time { color: var(--adm-muted); }
+  .wk-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+  .wk-overdue { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--adm-coral-soft); color: #8f3f34; font-weight: 800; font-size: .85rem; }
+</style>

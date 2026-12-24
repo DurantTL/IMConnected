@@ -32,6 +32,8 @@ for (const k of ['GDRIVE_SERVICE_ACCOUNT_JSON', 'GDRIVE_FOLDER_ID', 'RESEND_API_
 const MUTANTS = {
   'a writer may save a locked draft that has a photo': ['/src/lib/drafts.ts', "if (!can(actor, 'draft.edit', item)) return lockedByReview", "if (!can(actor, 'draft.edit', item) && listPhotos(id).length === 0) return lockedByReview"],
   'a move to another section keeps the approval': ['/src/lib/drafts.ts', 'if (f.section !== cur.section) {', 'if (false) {'],
+  'assigning moves the draft’s version': ['/src/lib/draft-work.ts', 'work_version = work_version + 1 WHERE', 'work_version = work_version + 1, updated_at = updated_at + 1 WHERE'],
+  'adding a note changes the last changer': ['/src/lib/draft-work.ts', "audit('draft.note_add'", "getDb().prepare('UPDATE drafts SET updated_by = ? WHERE id = ?').run(userId, draftId);\n    audit('draft.note_add'"],
   'request changes keeps the schedule': ['/src/lib/draft-review.ts', 'if (cur.publishAt !== null) {', 'if (false) {'],
 };
 const self = fileURLToPath(import.meta.url);
@@ -178,7 +180,7 @@ const vite = await createServer({
   }],
 });
 const load = (name) => vite.ssrLoadModule(`/src/lib/${name}.ts`);
-const D = await load('drafts'), R = await load('draft-review'), B = await load('bulk-actions'), P = await load('story-publish'), S = await load('scheduled-publish'), A = await load('draft-access'), G = await load('agent'), AR = await load('agent-reopen'), V = await load('draft-revisions'), E = await load('bulk-edit');
+const D = await load('drafts'), R = await load('draft-review'), B = await load('bulk-actions'), P = await load('story-publish'), S = await load('scheduled-publish'), A = await load('draft-access'), G = await load('agent'), AR = await load('agent-reopen'), V = await load('draft-revisions'), E = await load('bulk-edit'), W = await load('draft-work');
 const db = (await load('db/index')).getDb();
 
 const BODY = 'Synthetic body text for the review rule, long enough to be published by anyone allowed to.';
@@ -230,6 +232,21 @@ const restoreRevision = (userId, t) => {
 const review = (userId, t, action) => (action === 'submit' ? R.submitForReview(t.id, draft(t).updatedAt, userId, 'test') : R.changeReview(t.id, draft(t).updatedAt, userId, action, 'test', 'Synthetic note'));
 const schedule = (userId, t) => S.scheduleDraft(t.id, draft(t).updatedAt, userId, Date.now() + 3600_000, 'test');
 
+/** Issue #180: assign, set and clear a due date, add and delete a note. None of it may touch the draft itself. */
+function workSteps(t) {
+  const rest = () => {
+    const row = db.prepare('SELECT * FROM drafts WHERE id = ?').get(t.id);
+    for (const k of ['assignee_id', 'assigned_by', 'assigned_at', 'due_date', 'work_version']) delete row[k];
+    return JSON.stringify([row, db.prepare('SELECT COUNT(*) n FROM draft_revisions WHERE draft_id = ?').get(t.id).n, story(t)]);
+  };
+  const before = rest();
+  const version = () => db.prepare('SELECT work_version v FROM drafts WHERE id = ?').get(t.id).v;
+  const done = [W.setWork(t.id, editor, version(), editor, '2026-12-01', 'test'), W.setWork(t.id, editor, version(), null, '', 'test'), W.addNote(t.id, t.owner ?? editor, 'Synthetic note', 'test')];
+  const note = db.prepare('SELECT MAX(id) id FROM draft_notes WHERE draft_id = ?').get(t.id).id;
+  if (note) done.push(W.deleteNote(t.id, t.owner ?? editor, note, 'test'));
+  return { ok: done.some((r) => r.ok), moved: rest() !== before };
+}
+
 /** name -> { who: (t) => user id | null for the agent, scheduler and older image, run } */
 const step = (who, run, extra = {}) => ({ who: typeof who === 'function' ? who : () => who, run, ...extra });
 const OWNER = (t) => t.owner;
@@ -264,6 +281,7 @@ const STEPS = {
     await P.publishStudioStories([{ ref: 'synthetic', slug: d.slug, title: `Synthetic Studio ${++t.n}`, dek: '', section: d.section, area: d.area || undefined, author: 'Synthetic Author', date: '2026-10-01', photoCredit: '', photoLayout: 'one', leadAlt: '', body: BODY, photos: [] }]);
     return { ok: true };
   }, { content: true, studio: true }),
+  'work information changes': step(editor, (t) => workSteps(t)),
   'Editor approves': step(editor, (t) => review(editor, t, 'approve')),
   'Editor moves': step(editor, (t) => move(editor, t), { content: true }),
   'Editor rejects and restores': step(editor, (t) => {
@@ -308,6 +326,7 @@ async function play(kind, names) {
     try { r = await s.run(t); } catch (err) { r = { ok: false, message: err.message }; }
     const d = draft(t), fp = fingerprint(t), changed = fp !== before.fp;
     const broken = (why) => ({ broken: `after "${name}": ${why}` });
+    if (r.moved) return broken('assigning, a due date or a note changed the draft');
     // (b) A writer (or anyone who may not publish it) never changes content while it is with a reviewer or scheduled.
     if (userId !== null && !before.reviewer && (before.state === 'submitted' || before.state === 'approved' || before.scheduled) && changed) return broken('a writer changed content while it was submitted, approved or scheduled');
     if (userId !== null && !before.reviewer && r.ok && (name === 'writer approves' || name === 'writer publishes')) return broken('a writer approved or published');

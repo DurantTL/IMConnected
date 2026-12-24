@@ -2,12 +2,13 @@
 import '../styles/global.css';
 import { SITE } from '../lib/site';
 import { countOpenDrafts } from '../lib/drafts';
+import { countMyWork } from '../lib/my-work';
 import { can, draftScope, levelLabel, sectionsOf } from '../lib/permissions';
 import { getSection } from '../lib/site';
 
 interface Props {
   title: string;
-  current?: 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'homepage' | 'header-footer' | 'issues' | 'published' | 'editors' | 'account' | 'backups' | 'audit';
+  current?: 'my-work' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'homepage' | 'header-footer' | 'issues' | 'published' | 'editors' | 'account' | 'backups' | 'audit';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -23,12 +24,15 @@ if (signedIn) {
   try {
     const scope = draftScope(user);
     waiting.drafts = countOpenDrafts('story', scope); waiting.announcements = countOpenDrafts('announcement', scope); waiting.events = countOpenDrafts('event', scope);
+    // Issue #180: changes requested from me and assigned to me.
+    waiting['my-work'] = countMyWork(user!);
   } catch {
     /* the badge is a convenience */
   }
 }
 const isAdmin = user?.role === 'admin';
 const ICONS: Record<string, string> = {
+  'my-work': 'M9 12l2 2 4-4M5 4h14v16H5z',
   drafts: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
   announcements: 'M4 10v4h3l7 4V6L7 10zM17 9a4 4 0 010 6',
   events: 'M5 5h14v15H5zM5 9h14M9 3v4M15 3v4',
@@ -45,6 +49,7 @@ const ICONS: Record<string, string> = {
 type Item = { key: string; href: string; label: string };
 const groups: { label: string; items: Item[] }[] = [
   { label: 'Stories', items: [
+    { key: 'my-work', href: '/admin/my-work', label: 'My work' },
     { key: 'drafts', href: '/admin', label: 'Stories' },
     { key: 'announcements', href: '/admin/announcements', label: 'Announcements' },
     { key: 'events', href: '/admin/events', label: 'Events' },

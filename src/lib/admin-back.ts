@@ -55,7 +55,7 @@ export function safePublishedBack(raw: unknown): string {
 }
 
 const DRAFT_PATHS: readonly string[] = Object.values(KIND_PATH);
-const DRAFT_KEYS = ['q', 'status', 'section', 'source', 'review', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'] as const;
+const DRAFT_KEYS = ['q', 'status', 'section', 'source', 'review', 'assigned', 'overdue', 'work', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'] as const;
 
 /**
  * The canonical drafts list address for a `back` value: one of /admin, /admin/announcements, /admin/events plus a query

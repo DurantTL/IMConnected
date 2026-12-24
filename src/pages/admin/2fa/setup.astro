@@ -9,6 +9,7 @@ import { finishRegistration, parseJson, passkeysEnabled } from '../../../lib/aut
 import { audit } from '../../../lib/auth/audit';
 import { field, readForm } from '../../../lib/auth/form';
 import { clientIp } from '../../../lib/request';
+import { homePath } from '../../../lib/permissions';
 export const prerender = false;
 
 // First-time authenticator enrollment. Allowed without 2FA only while the user has no confirmed second
@@ -88,7 +89,7 @@ const groups = secret ? secret.match(/.{1,4}/g)!.join(' ') : '';
         <ol class="recovery-codes">
           {codes.map((c) => <li><code>{c}</code></li>)}
         </ol>
-        <p><a class="admin-button" href="/admin">I’ve saved them, continue</a></p>
+        <p><a class="admin-button" href={homePath(user)}>I’ve saved them, continue</a></p>
       </div>
     </>
   ) : (
