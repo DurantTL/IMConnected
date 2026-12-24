@@ -17,6 +17,7 @@ import '../styles/story-design.css';
 import AboutAuthor from './AboutAuthor.astro';
 import type { Author } from '../lib/authors';
 import '../styles/authors.css';
+import '../styles/churches.css';
 
 interface Props {
   story: PublicStory;
@@ -86,6 +87,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
     datePublished: d.date.toISOString(),
     author: { '@type': 'Person', name: d.author, url: d.authorPage ? new URL(`/authors/${d.authorPage}/`, Astro.site).href : undefined },
     publisher: { '@type': 'Organization', name: SITE.publisher, url: SITE.publisherUrl },
+    sourceOrganization: d.churchPage ? { '@type': 'Organization', name: d.church, url: new URL(`/churches/${d.churchPage}/`, Astro.site).href } : undefined,
     image: d.image ? new URL(d.image, Astro.site).href : undefined,
   }).replace(/</g, '\\u003c')} />
   <div class="wrap">
@@ -101,7 +103,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
       {d.dek && <p class="dek">{d.dek}</p>}
       <div class="byline">
         <span>By {d.authorPage ? <a class="byline-author" href={`/authors/${d.authorPage}/`}><strong>{d.author}</strong></a> : <strong>{d.author}</strong>}{d.authorTitle && `, ${d.authorTitle}`}</span>
-        {d.church && <span>{d.church}</span>}
+        {d.church && <span>{d.churchPage ? <a class="byline-church" href={`/churches/${d.churchPage}/`}>{d.church}</a> : d.church}</span>}
         <time datetime={d.date.toISOString()}>{formatDate(d.date)}</time>
       </div>
       {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>IMConnected Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}

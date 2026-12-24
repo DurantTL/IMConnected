@@ -1,0 +1,63 @@
+---
+// /churches/ (issue #185): visible entries that have a live story, by state, with a plain GET search. The plain page is cached;
+// a search never is (src/middleware.ts).
+import Base from '../../layouts/Base.astro';
+import { asUnavailable, getPublicStories } from '../../lib/public-stories';
+import { listVisibleChurches, type Church } from '../../lib/churches';
+import { CHURCH_TYPES, HOME_STATES, searchFold, stateName } from '../../lib/church-fields';
+import { oneLine } from '../../lib/profile-store';
+import '../../styles/churches.css';
+
+export const prerender = false;
+
+let all: Church[];
+try {
+  const linked = new Set((await getPublicStories()).map((s) => s.data.churchPage).filter(Boolean));
+  all = listVisibleChurches().filter((c) => linked.has(c.slug));
+} catch (err) {
+  return asUnavailable(err);
+}
+const q = [...oneLine(Astro.url.searchParams.get('q') ?? '')].slice(0, 80).join('');
+const words = searchFold(q).split(' ').filter(Boolean);
+const found = words.length
+  ? all.filter((c) => { const text = searchFold([c.name, c.city, stateName(c.state), CHURCH_TYPES[c.type]].join(' ')); return words.every((w) => text.includes(w)); })
+  : all;
+if (Astro.url.search) Astro.response.headers.set('Cache-Control', 'no-store');
+
+// Iowa and Missouri first, then other states by name, then entries with no state.
+const home: readonly string[] = HOME_STATES;
+const rank = (code: string) => (home.includes(code) ? String(home.indexOf(code)) : stateName(code) ? `2${stateName(code)}` : '3');
+const groups = [...new Set(found.map((c) => (stateName(c.state) ? c.state : '')))]
+  .sort((a, b) => rank(a).localeCompare(rank(b), 'en'))
+  .map((code) => ({ code, label: stateName(code) || 'Other places', entries: found.filter((c) => (stateName(c.state) ? c.state : '') === code) }));
+---
+<Base title="Churches and schools" description="Find stories and upcoming events from churches, schools and clubs across the conference." noindex={!!words.length || !all.length}>
+  <div class="wrap churches-page">
+    <header class="page-head">
+      <h1>Churches and schools</h1>
+      <p>Stories and upcoming events, by church, school and club.</p>
+    </header>
+    {all.length === 0 ? (
+      <div class="church-empty">
+        <p>No churches or schools are listed yet. You can still read the latest church news, or tell us what is happening at yours.</p>
+        <div class="church-links"><a class="church-link" href="/news/churches/">Church news</a><a class="church-link" href="/submit/">Submit a story</a></div>
+      </div>
+    ) : (
+      <>
+        <form class="church-search" role="search" method="get" action="/churches/">
+          <label for="q">Search by name or city</label>
+          <div><input id="q" name="q" type="search" value={q} maxlength="80" autocomplete="off" /><button class="btn" type="submit">Search</button></div>
+        </form>
+        {words.length > 0 && <p class="church-found" role="status">{found.length === 0 ? `Nothing matches “${q}”.` : `${found.length} ${found.length === 1 ? 'match' : 'matches'} for “${q}”.`} <a class="church-link" href="/churches/">Show all</a></p>}
+        {groups.map((g) => (
+          <section class="church-block" aria-labelledby={`state-${g.code || 'other'}`}>
+            <h2 id={`state-${g.code || 'other'}`}>{g.label}</h2>
+            <ul class="church-list">
+              {g.entries.map((c) => <li><a href={`/churches/${c.slug}/`}><strong>{c.name}</strong><span>{[CHURCH_TYPES[c.type], c.city].filter(Boolean).join(' · ')}</span></a></li>)}
+            </ul>
+          </section>
+        ))}
+      </>
+    )}
+  </div>
+</Base>

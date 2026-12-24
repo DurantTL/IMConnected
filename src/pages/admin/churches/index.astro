@@ -1,0 +1,53 @@
+---
+// Churches and schools (issue #185): Editors and administrators. The list starts empty; nothing is imported or filled in.
+import Admin from '../../../layouts/Admin.astro';
+import { churchCounts, createChurch, listChurches, CHURCH_LIMITS } from '../../../lib/churches';
+import { CHURCH_TYPES, placeLine } from '../../../lib/church-fields';
+import { can } from '../../../lib/permissions';
+import { readFormLimited, redirectTo } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import '../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'church.manage')) return new Response('Not allowed.', { status: 403 });
+
+let error = '', typed = '', typedType = 'church';
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 8 * 1024);
+  if (!form || form === 'too_big') { error = 'The form could not be read.'; Astro.response.status = 400; }
+  else {
+    typed = String(form.get('name') ?? '');
+    typedType = String(form.get('type') ?? '');
+    const made = createChurch(user.id, typed, typedType, clientIp(Astro.request, Astro.clientAddress));
+    if (made.ok) return redirectTo(`/admin/churches/${made.id}`, { n: 'saved' });
+    error = made.message; Astro.response.status = 400;
+  }
+}
+const churches = listChurches();
+const counts = churchCounts();
+const deleted = Astro.url.searchParams.get('n') === 'rejected';
+---
+<Admin title="Churches and schools" current="churches">
+  <div class="admin-page-head"><div><p class="admin-eyebrow">Stories</p><h1>Churches and schools</h1><p class="admin-note">An entry gives a church, school or club a page with its stories and upcoming events. Type only what you know is right. Readers see nothing until it is shown and a story links to it.</p></div></div>
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {deleted && <p class="admin-ok" role="status">Entry deleted.</p>}
+  <form method="post" action="/admin/churches" class="au-form">
+    <label>Name of the new church or school <span class="hint">The entry starts hidden.</span><input type="text" name="name" value={typed} maxlength={CHURCH_LIMITS.name} required autocomplete="off" /></label>
+    <label>Type<select name="type">{Object.entries(CHURCH_TYPES).map(([key, label]) => <option value={key} selected={typedType === key}>{label}</option>)}</select></label>
+    <div><button class="cms-btn" type="submit">Add entry</button></div>
+  </form>
+  <h2>Entries ({churches.length})</h2>
+  {churches.length === 0 && <p class="admin-note">No churches or schools yet.</p>}
+  <ul class="au-list">{churches.map((c) => {
+    const n = counts.get(c.id) ?? { shown: 0, differs: 0 };
+    return (
+      <li>
+        <div>
+          <a class="au-link" href={`/admin/churches/${c.id}`}>{c.name}</a>
+          <p class="hint">{[CHURCH_TYPES[c.type], placeLine(c.city, c.state), !c.visible ? 'Hidden' : n.shown ? 'Public' : 'Shown, waiting for a story', `${n.shown} live ${n.shown === 1 ? 'story' : 'stories'}`].filter(Boolean).join(' · ')}</p>
+        </div>
+        {c.visible && n.shown > 0 && <a class="au-link" href={`/churches/${c.slug}/`}>View page<span class="sr-only"> of {c.name}</span></a>}
+      </li>
+    );
+  })}</ul>
+</Admin>

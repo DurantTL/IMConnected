@@ -367,12 +367,12 @@ a.studio-review-action { text-align: center; text-decoration: none; }
 .ed-design-note { margin: 8px 0 0; padding: 10px 12px; border: 1px solid #a54b10; border-radius: var(--e-radius); background: #fff4df; color: #6b3009; font-size: .875rem; line-height: 1.5; }
 .ed-design-note:empty { margin: 0; padding: 0; border: 0; }
 
-/* Author profile suggestions (issue #184) */
-.ed-author { display: grid; gap: 6px; min-width: 0; }
-.ed-author p { margin: 0; font-size: .85rem; }
-.ed-author-suggest { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.ed-author-suggest[hidden] { display: none; }
-.ed-author-suggest button { width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; font: 600 .9rem/1.35 var(--sans); border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: #fff; color: var(--adm-navy); cursor: pointer; overflow-wrap: anywhere; }
-.ed-author-suggest button:hover { background: var(--adm-navy-soft); }
-.ed-author-suggest button strong { display: block; }
-.ed-author-suggest button strong + span { display: block; font-weight: 400; color: var(--adm-muted); }
+/* Author profile (issue #184) and church page (issue #185) choices and their suggestions */
+.ed-author, .ed-church { display: grid; gap: 6px; min-width: 0; }
+.ed-author p, .ed-church p { margin: 0; font-size: .85rem; }
+.ed-suggest { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ed-suggest[hidden] { display: none; }
+.ed-suggest button { width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; font: 600 .9rem/1.35 var(--sans); border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: #fff; color: var(--adm-navy); cursor: pointer; overflow-wrap: anywhere; }
+.ed-suggest button:hover { background: var(--adm-navy-soft); }
+.ed-suggest button strong { display: block; }
+.ed-suggest button strong + span { display: block; font-weight: 400; color: var(--adm-muted); }

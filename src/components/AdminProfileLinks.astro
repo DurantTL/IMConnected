@@ -1,0 +1,74 @@
+---
+// The body of a "Link existing stories" page (issues #184 and #185): the preview, the ticks, what was skipped and the undo.
+import { fmtDay } from '../lib/admin-ui';
+import { fmtChicago } from '../lib/scheduled-publish';
+import { LINK_BATCH, skipText, type Batch, type LinkPreview } from '../lib/profile-links';
+import type { LinkPostResult } from '../lib/profile-link-page';
+
+interface Wording {
+  /** Small heading above the title. */
+  eyebrow: string;
+  /** What the stories have in common, then the entry's names are listed. */
+  match: string;
+  /** What linking changes. */
+  changes: string;
+  hidden: string;
+  /** "profile" or "entry". */
+  noun: string;
+  other: string;
+  choose: string;
+  sameName: string;
+  sameNameTick: string;
+  none: string;
+  /** Before the story's typed text in the list. */
+  typedPrefix: string;
+}
+interface Props {
+  action: string;
+  names: string[];
+  version: number;
+  visible: boolean;
+  preview: LinkPreview<{ name: string; detail?: string }>;
+  batches: Batch[];
+  post: LinkPostResult | null;
+  words: Wording;
+}
+const { action, names, version, visible, preview, batches, post, words } = Astro.props;
+const SKIP = skipText(words.other, words.choose);
+const ticked = (slug: string) => (post?.ticks?.shown.has(slug) ? post.ticks.picked.has(slug) : preview.sameName.length === 0);
+---
+<div class="admin-page-head"><div><p class="admin-eyebrow">{words.eyebrow}</p><h1>Link existing stories</h1><p class="admin-note">{words.match} {names.map((n) => `“${n}”`).join(' or ')}. {words.changes}{!visible && ` ${words.hidden}`}</p></div></div>
+{post?.error && <p class="admin-error" role="alert">{post.error}</p>}
+{post?.success && <p class="admin-ok" role="status">{post.success}</p>}
+{!!post?.refused.length && <ul class="au-pick">{post.refused.map((s) => <li><strong>{s.slug}</strong> was not linked. {SKIP[s.reason]}</li>)}</ul>}
+{preview.sameName.length > 0 && <p class="admin-error" role="status">{words.sameName} ({preview.sameName.map((o) => `${o.name}${o.detail ? `, ${o.detail}` : ''}`).join('; ')}). Nothing is ticked: {words.sameNameTick}.</p>}
+<h2>Will be linked ({preview.total})</h2>
+{preview.total > preview.eligible.length && <p class="admin-note">Showing the first {LINK_BATCH}. After linking them, the next ones appear here.</p>}
+{preview.eligible.length === 0 && <p class="admin-note">{words.none}</p>}
+{preview.eligible.length > 0 && (
+  <form method="post" action={action}>
+    <input type="hidden" name="version" value={version} />
+    <ul class="au-pick">{preview.eligible.map((s) => (
+      <li><input type="hidden" name="shown" value={s.slug} /><label><input type="checkbox" name="story" value={`${s.rev}:${s.slug}`} checked={ticked(s.slug)} /><span><strong>{s.title}</strong><br />{words.typedPrefix} {s.typed} · {fmtDay(s.date)}</span></label></li>
+    ))}</ul>
+    <button class="cms-btn" type="submit" name="action" value="apply">Link the ticked stories</button>
+  </form>
+)}
+{preview.already > 0 && <p class="admin-note">{preview.already} {preview.already === 1 ? 'story is' : 'stories are'} already linked to this {words.noun}.</p>}
+{preview.skippedTotal > 0 && (
+  <>
+    <h2>Skipped ({preview.skippedTotal})</h2>
+    <ul class="au-pick">{preview.skipped.map((s) => <li><strong>{s.title}</strong> · {fmtDay(s.date)}<br />{SKIP[s.reason]}</li>)}</ul>
+  </>
+)}
+{batches.length > 0 && (
+  <>
+    <h2>Earlier linking</h2>
+    <ul class="au-list">{batches.map((b) => (
+      <li>
+        <div>{b.stories} {b.stories === 1 ? 'story' : 'stories'} linked {fmtChicago(b.createdAt)}{b.undoneAt !== null && ' · undone'}</div>
+        {b.undoneAt === null && <form method="post" action={action}><input type="hidden" name="batch" value={b.id} /><button class="cms-btn secondary" type="submit" name="action" value="undo">Undo<span class="sr-only"> the linking of {fmtChicago(b.createdAt)}</span></button></form>}
+      </li>
+    ))}</ul>
+  </>
+)}

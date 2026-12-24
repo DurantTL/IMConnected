@@ -1,14 +1,14 @@
 ---
-// The "Author profile" choice under the Author box (issue #184). The select is the plain way to choose, with or without
-// JavaScript; src/scripts/author-suggest.ts adds suggestions while typing. Only profiles this person may choose are ever
-// listed or named (authors.ts), so nothing here tells a Contributor about a hidden one. Other names are sent only to
-// people who manage profiles; for everyone else the server says whether the typed name links.
+// The "Author profile" choice under the Author box (issue #184). Other names are sent only to people who manage profiles; for
+// everyone else the server says whether the typed name links.
+import DraftProfileChoice from './DraftProfileChoice.astro';
 import { authorNames, choosableAuthors } from '../lib/authors';
 import { authorPickerState, type Draft } from '../lib/drafts';
 import { can, type Actor } from '../lib/permissions';
 
-interface Props { draft: Draft; actor: Actor }
-const { draft, actor } = Astro.props;
+/** `refused`: said in the note's place after a choice was not saved. */
+interface Props { draft: Draft; actor: Actor; refused?: string }
+const { draft, actor, refused } = Astro.props;
 const list = choosableAuthors(actor);
 const { offered, note } = authorPickerState(actor, draft);
 const manages = can(actor, 'author.manage');
@@ -17,15 +17,9 @@ const address = (a: (typeof list)[number]) => (list.filter((o) => o.name === a.n
 const label = (a: (typeof list)[number]) => `${[a.name, a.title].filter(Boolean).join(', ')}${address(a) ? ` (${address(a)})` : ''}${a.visible ? '' : ' (hidden)'}`;
 ---
 {list.length > 0 && (
-  <div class="ed-author" data-author-field>
-    <label>Author profile <span class="hint">optional</span>
-      <select form="draft-form" name="authorProfile" id="f-author-profile" aria-describedby="author-profile-note">
-        <option value="">No profile (name only)</option>
-        {list.map((a) => <option value={a.id} selected={offered === String(a.id)} data-name={a.name} data-names={manages ? JSON.stringify(authorNames(a)) : undefined} data-detail={[a.title, address(a), a.visible ? '' : 'hidden'].filter(Boolean).join(' · ')} data-title={a.title} data-hidden={a.visible ? undefined : 'true'}>{label(a)}</option>)}
-      </select>
-    </label>
-    <input form="draft-form" type="hidden" name="authorProfileWas" value={offered} />
-    <p class="admin-note">Links the byline to that person’s page. Readers always see the name typed above.</p>
-    <p class="admin-note ed-author-note" id="author-profile-note" role="status" aria-live="polite" data-author-note>{note}</p>
-  </div>
+  <DraftProfileChoice
+    kind="author" field="authorProfile" inputId="f-author" label="Author profile" none="No profile (name only)" offered={offered} note={refused ?? note}
+    help="Links the byline to that person’s page. Readers always see the name typed above."
+    choices={list.map((a) => ({ id: a.id, name: a.name, label: label(a), detail: [a.title, address(a), a.visible ? '' : 'hidden'].filter(Boolean).join(' · '), hidden: !a.visible, names: manages ? authorNames(a) : undefined, title: a.title }))}
+  />
 )}

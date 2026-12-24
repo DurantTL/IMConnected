@@ -7,12 +7,11 @@ import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
 import { userMay } from './draft-access';
 import { can, type Actor } from './permissions';
-import { bylineKey, profileSlugBase, sameByline, validProfileSlug } from './byline';
-import { hasVisibleText, plainLine } from './email';
+import { bylineKey, sameByline, validProfileSlug } from './byline';
+import { freshSlug, inTransaction, oneLine, rememberSlug } from './profile-store';
 import { releaseProfilePhoto, sweepProfilePhotos, writeProfilePhoto, type PhotoUpload } from './profile-photo';
 
-/** The kinds of public profile; #185 adds its own. */
-export type ProfileKind = 'author';
+export type { ProfileKind } from './profile-store';
 
 export const AUTHOR_LIMITS = { name: 120, title: 120, bio: 1000, alt: 300, otherNames: 10 };
 
@@ -121,8 +120,6 @@ const GONE: AuthorResult = { ok: false, reason: 'gone', message: 'That profile n
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
-/** A name or title as stored: no invisible characters, and nothing at all when nothing in it can be seen. */
-const oneLine = (v: string) => { const t = plainLine(v).normalize('NFC'); return hasVisibleText(t) ? t : ''; };
 const paragraphs = (v: string) => v.replace(/\r\n?/g, '\n').replace(CONTROL, '').replace(/\t/g, ' ').replace(/\n{3,}/g, '\n\n').normalize('NFC').trim();
 
 /** Text checked, never cut. */
@@ -139,29 +136,6 @@ function clean(input: AuthorInput, hasPhoto: boolean): { name: string; title: st
   return { name, title, bio, alt: hasPhoto ? alt : '', other };
 }
 
-/** An address nobody has ever had, this profile included. Call inside the write transaction. */
-function freshSlug(kind: ProfileKind, name: string): string {
-  const base = profileSlugBase(name, kind);
-  const used = getDb().prepare('SELECT 1 FROM profile_slugs WHERE kind = ? AND slug = ?');
-  for (let n = 1; ; n++) {
-    const slug = n === 1 ? base : `${base}-${n}`;
-    if (!used.get(kind, slug)) return slug;
-  }
-}
-
-function inTransaction<T>(run: () => T): T {
-  const db = getDb();
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const out = run();
-    db.exec('COMMIT');
-    return out;
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
-    throw err;
-  }
-}
-
 function usedPhotos(): Set<string> {
   return new Set((getDb().prepare("SELECT photo_file FROM authors WHERE photo_file <> ''").all() as { photo_file: string }[]).map((r) => r.photo_file));
 }
@@ -175,7 +149,7 @@ export function createAuthor(userId: number, name: string, ip?: string): AuthorR
     const now = Date.now();
     const slug = freshSlug('author', v.name);
     const made = Number(getDb().prepare('INSERT INTO authors (slug, name, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(slug, v.name, userId, now, now).lastInsertRowid);
-    getDb().prepare("INSERT INTO profile_slugs (kind, slug, profile_id) VALUES ('author', ?, ?)").run(slug, made);
+    rememberSlug('author', slug, made);
     audit('author.create', { userId, target: `author:${made}`, ip });
     return made;
   });
@@ -210,7 +184,7 @@ export function updateAuthor(userId: number, id: number, expected: number, input
     if (!changed.length) return { ok: true, id };
     getDb().prepare('UPDATE authors SET slug = ?, name = ?, other_names = ?, title = ?, bio = ?, photo_file = ?, photo_alt = ?, visible = ?, updated_at = ? WHERE id = ?')
       .run(...Object.values(next), Math.max(Date.now(), cur.updatedAt + 1), id);
-    if (slug !== cur.slug) getDb().prepare("INSERT OR IGNORE INTO profile_slugs (kind, slug, profile_id) VALUES ('author', ?, ?)").run(slug, id);
+    if (slug !== cur.slug) rememberSlug('author', slug, id);
     audit('author.update', { userId, target: `author:${id}`, ip, detail: { changed } });
     return { ok: true, id, ...(renamed ? { renamedFrom: cur.name } : {}), ...(slug !== cur.slug ? { newSlug: slug } : {}) };
   });

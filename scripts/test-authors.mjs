@@ -184,7 +184,7 @@ try {
   } else console.log('SKIP  comparison with and rollback to the release before (set MAIN_DIR to its built checkout)');
 
   await start();
-  const applied = q("SELECT name FROM schema_migrations WHERE name >= '050'").map((r) => r.name);
+  const applied = q("SELECT name FROM schema_migrations WHERE name LIKE '050%'").map((r) => r.name);
   check('migration 050 applied to a database with stories, and rewrote none of them', applied.join() === '050_authors.sql' && q('SELECT COUNT(*) n FROM stories WHERE author_id IS NULL')[0].n === 4 && q('SELECT COUNT(*) n FROM stories')[0].n === 4, applied.join());
 
   // ================= unlinked stories are exactly as before =================
@@ -435,6 +435,9 @@ try {
   await saveDraft(mine, { authorProfile: '' }, 'writer');
   check('...and their save keeps it', draftRow(mine).author_id === secret);
   await saveDraft(mine, { authorProfile: String(jordan) }, 'writer');
+  check('...and so does choosing another one: they never saw the link they would replace', draftRow(mine).author_id === secret, String(draftRow(mine).author_id));
+  run('UPDATE drafts SET author_id = NULL WHERE id = ?', mine);
+  await saveDraft(mine, { authorProfile: String(jordan) }, 'writer');
   check('a contributor may choose a visible profile', draftRow(mine).author_id === jordan);
   const empty = await newDraft('Synthetic empty byline', { author: '' });
   await saveDraft(empty, { authorProfile: String(jordan) });
@@ -494,6 +497,32 @@ try {
   check('restoring the same choice writes none of its own', draftRow(fd).title === 'Follows' && draftRow(fd).author_id === null, `${draftRow(fd).title} ${draftRow(fd).author_id}`);
   run("UPDATE drafts SET status = 'rejected' WHERE id IN (?, ?)", rd, fd);
   run("UPDATE stories SET status = 'unpublished', rev = rev + 1 WHERE slug IN ('2026-09-05-restore', '2026-09-06-follow')");
+
+  // ---- a hidden link reads like no link, and a Contributor cannot write over it ----
+  const openW = await addAuthor('Open Writer'), shutW = await addAuthor('Shut Writer');
+  await saveAuthor(openW, { visible: '1' });
+  const twinPlain = await newDraft('Synthetic unlinked twin', { author: 'Open Writer' }, 'writer');
+  const twinHidden = await newDraft('Synthetic hidden-linked twin', { author: 'Open Writer' }, 'writer');
+  run('UPDATE drafts SET author_id = ? WHERE id = ?', shutW, twinHidden);
+  const seen = async (id) => picker((await get(`/admin/drafts/${id}`, 'writer')).text);
+  check('a contributor sees the same author menu and note whether or not there is a hidden link', (await seen(twinHidden)) === (await seen(twinPlain)) && !!(await seen(twinPlain)), await seen(twinHidden));
+  await saveDraft(twinHidden, { authorProfile: String(openW), authorProfileWas: '' }, 'writer');
+  check('choosing a profile there does not write over the hidden link', draftRow(twinHidden).author_id === shutW, String(draftRow(twinHidden).author_id));
+  await saveDraft(twinPlain, { authorProfile: String(openW), authorProfileWas: '' }, 'writer');
+  check('...while it does link a draft with none', draftRow(twinPlain).author_id === openW);
+  await saveDraft(twinHidden, { authorProfile: String(openW), authorProfileWas: String(shutW) }, 'editor');
+  check('an editor, who sees it, can change it', draftRow(twinHidden).author_id === openW);
+
+  // ---- the draft gives its choice to the story, and takes it back when reopened ----
+  const round = await newDraft('Synthetic reopened story', { author: 'Open Writer' });
+  await saveDraft(round, { authorProfile: String(openW) });
+  await publish(round);
+  const roundSlug = draftRow(round).slug;
+  check('publishing clears the draft’s own choice: the story holds it', storyRow(roundSlug).author_id === openW && draftRow(round).author_id === null, String(draftRow(round).author_id));
+  const again4 = await editLive(roundSlug);
+  check('editing the story again gives the draft the story’s link', again4 === round && draftRow(round).author_id === openW, `${again4} ${draftRow(round).author_id}`);
+  run("UPDATE drafts SET status = 'rejected', rejected_at = ? WHERE id IN (?, ?, ?)", Date.now(), round, twinPlain, twinHidden);
+  run("UPDATE stories SET status = 'unpublished', rev = rev + 1 WHERE slug = ?", roundSlug);
 
   // ---- every other writer keeps the link ----
   const keep = '2026-09-02-bake-sale';

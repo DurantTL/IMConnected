@@ -1,0 +1,104 @@
+---
+// One church or school entry (issue #185): edit, show or hide, delete when nothing points at it. Works without JavaScript.
+import Admin from '../../../../layouts/Admin.astro';
+import { CHURCH_LIMITS, churchCounts, churchInUse, deleteChurch, getChurch, updateChurch } from '../../../../lib/churches';
+import { CHURCH_TYPES, STATES } from '../../../../lib/church-fields';
+import { can } from '../../../../lib/permissions';
+import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
+import { noticeText } from '../../../../lib/admin-ui';
+import { clientIp } from '../../../../lib/request';
+import '../../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'church.manage')) return new Response('Not allowed.', { status: 403 });
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 0;
+
+let error = '', success = '';
+let typed: Record<string, string> | null = null; // what was sent, kept on screen after a refusal
+let conflict = false; // someone else saved: the form keeps the old version, so sending it again is refused again
+if (Astro.request.method === 'POST' && id) {
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  const ip = clientIp(Astro.request, Astro.clientAddress);
+  if (!form || form === 'too_big' || !/^\d{1,16}$/.test(String(form.get('version') ?? ''))) { Astro.response.status = 400; error = 'The form could not be read. Reload the page and try again.'; }
+  else {
+    const text = (name: string) => (typeof form.get(name) === 'string' ? String(form.get(name)) : '');
+    const version = Number(form.get('version'));
+    if (text('action') === 'delete') {
+      const r = deleteChurch(user.id, id, version, ip);
+      if (r.ok) return redirectTo('/admin/churches', { n: 'rejected' });
+      Astro.response.status = r.reason === 'invalid' ? 400 : r.reason === 'gone' ? 404 : 409;
+      error = r.message;
+    } else {
+      typed = Object.fromEntries([...form.entries()].filter((e): e is [string, string] => typeof e[1] === 'string'));
+      const r = updateChurch(user.id, id, version, {
+        name: text('name'), type: text('type'), city: text('city'), state: text('state'), website: text('website'), otherNames: text('otherNames'),
+        visible: text('visible') === '1', keepOldName: text('keepOldName') === '1', newAddress: text('newAddress') === '1',
+      }, ip);
+      if (r.ok) {
+        typed = null;
+        success = r.newSlug ? `Entry saved. The web address is now /churches/${r.newSlug}/; the old one no longer works.` : 'Entry saved.';
+        if (r.renamedFrom) {
+          const differs = churchCounts().get(id)?.differs ?? 0;
+          if (differs) success += ` ${differs} live ${differs === 1 ? 'story is' : 'stories are'} typed differently and ${differs === 1 ? 'does' : 'do'} not link now. If “${r.renamedFrom}” is this same place, add it under Other names and save.`;
+        }
+      } else {
+        Astro.response.status = r.reason === 'invalid' ? 400 : r.reason === 'gone' ? 404 : r.reason === 'forbidden' ? 403 : 409;
+        conflict = r.reason === 'conflict';
+        error = conflict ? 'Someone else changed this entry while you were editing, so nothing was saved. What you typed is still in the form below. Open the latest version, copy across what you want to keep, and save it there.' : r.message;
+      }
+    }
+  }
+}
+const c = id ? getChurch(id) : null;
+if (!c && !error) { Astro.response.status = 404; error = 'That entry does not exist.'; }
+const counts = c ? churchCounts().get(c.id) ?? { shown: 0, differs: 0 } : { shown: 0, differs: 0 };
+const inUse = c ? churchInUse(c.id) : false;
+// A refused save keeps the typed text AND the version it was typed over, never a newer one.
+const field = (name: string, stored: string) => typed?.[name] ?? stored;
+const version = typed ? typed.version : c?.updatedAt;
+const ticked = (name: string, stored: boolean) => (typed ? typed[name] === '1' : stored);
+const notice = success || (Astro.request.method === 'GET' ? noticeText(Astro.url.searchParams.get('n')) : '');
+---
+<Admin title={c ? c.name : 'Entry not found'} current="churches">
+  <p><a class="au-link" href="/admin/churches">← All churches and schools</a></p>
+  {c && <div class="admin-page-head"><div><p class="admin-eyebrow">Church or school</p><h1>{c.name}</h1></div></div>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {conflict && c && <p><a class="au-link" href={`/admin/churches/${c.id}`} target="_blank" rel="noopener">Open the latest version in a new tab</a></p>}
+  {notice && <p class="admin-ok" role="status">{notice}</p>}
+  {c && (
+    <>
+      <div class="au-public">
+        <p><strong>{!c.visible ? 'Hidden. Readers see nothing about this entry.' : counts.shown ? 'Public.' : 'Shown, but no live story links to it yet, so it has no page. Its name is suggested on the submit form.'}</strong></p>
+        {c.visible && counts.shown > 0 && <p><a class="au-link" href={`/churches/${c.slug}/`}>View the page</a></p>}
+        <p>When shown and linked to a live story, this is public at <strong>/churches/{c.slug}/</strong>: the name, type, city, state, website and the linked stories and events. Other names are not listed, but a story typed with one links here.</p>
+        <p>{counts.shown} live {counts.shown === 1 ? 'story links' : 'stories link'} to it.{counts.differs > 0 && ` ${counts.differs} more ${counts.differs === 1 ? 'is' : 'are'} linked but typed with a different name, so ${counts.differs === 1 ? 'it shows' : 'they show'} no link.`}</p>
+        {can(user, 'church.link') && <p><a class="au-link" href={`/admin/churches/${c.id}/link`}>Link existing stories</a></p>}
+      </div>
+      <form method="post" action={`/admin/churches/${c.id}`} class="au-form">
+        <input type="hidden" name="version" value={version} />
+        <label>Name <span class="hint">A story links only when its church is exactly this name (or one below).</span><input type="text" name="name" value={field('name', c.name)} maxlength={CHURCH_LIMITS.name} required autocomplete="off" /></label>
+        <label class="au-check"><input type="checkbox" name="keepOldName" value="1" checked={ticked('keepOldName', false)} />If I change the name, keep linking stories typed “{c.name}”</label>
+        <label>Other names used for it <span class="hint">optional, one per line, for example a short name people type</span><textarea name="otherNames" rows="2">{field('otherNames', c.otherNames.join('\n'))}</textarea></label>
+        <label>Type<select name="type">{Object.entries(CHURCH_TYPES).map(([key, label]) => <option value={key} selected={field('type', c.type) === key}>{label}</option>)}</select></label>
+        <label>City <span class="hint">optional</span><input type="text" name="city" value={field('city', c.city)} maxlength={CHURCH_LIMITS.city} autocomplete="off" /></label>
+        <label>State <span class="hint">optional</span><select name="state"><option value="">Not given</option>{Object.entries(STATES).map(([code, name]) => <option value={code} selected={field('state', c.state) === code}>{name}</option>)}</select></label>
+        <label>Website <span class="hint">optional, the full address starting with https://</span><input type="text" name="website" inputmode="url" value={field('website', c.website)} maxlength={CHURCH_LIMITS.website} autocomplete="off" spellcheck="false" /></label>
+        <label class="au-check"><input type="checkbox" name="visible" value="1" checked={ticked('visible', c.visible)} />Show this entry to readers</label>
+        <label class="au-check"><input type="checkbox" name="newAddress" value="1" checked={ticked('newAddress', false)} />Make a new web address from the name (the old address, /churches/{c.slug}/, stops working)</label>
+        <p class="admin-note">The web address otherwise stays the same when the name changes.</p>
+        <div><button class="cms-btn" type="submit" name="action" value="save">Save entry</button></div>
+      </form>
+      <div class="au-delete">
+      <h2>Delete</h2>
+      {inUse ? <p class="admin-note">Stories or drafts point at this entry, so it can’t be deleted. Untick “Show this entry to readers” to hide it.</p> : (
+        <form method="post" action={`/admin/churches/${c.id}`}>
+          <input type="hidden" name="version" value={version} />
+          <p class="admin-note">Nothing points at this entry.</p>
+          <label class="au-check"><input type="checkbox" required />Yes, delete {c.name}</label>
+          <button class="cms-btn danger" type="submit" name="action" value="delete">Delete entry</button>
+        </form>
+      )}
+      </div>
+    </>
+  )}
+</Admin>

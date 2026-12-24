@@ -40,6 +40,10 @@ Epic #25 moved published stories and their photos from git into the site's SQLit
 
 Migration `050_authors.sql` (additive) adds `authors`, `profile_slugs` (every address ever used, so none is reused), `profile_link_batches` and `profile_link_items` (what "Link existing stories" did, with each story's `rev` afterwards, so undo leaves stories changed since), and `author_id` on `stories` and `drafts`. No foreign key: an id that points nowhere is ignored. On a draft, `NULL` means no choice (publishing keeps the story's link) and `0` means "No profile". Profile photos are `DATA_DIR/uploads/authors/<sha256>.<ext>`: in the nightly media archive and a restore, and served only by `/authors/<slug>/photo`. A replaced or removed file is deleted by a later save or the daily cleanup, after at least an hour. None of this is part of the story format, the archive files or the feeds.
 
+## Church and school pages
+
+Migration `051_churches.sql` (additive) adds `churches` and `church_id` on `stories` and `drafts`. It reuses `profile_slugs`, `profile_link_batches` and `profile_link_items` from migration 050 with `kind = 'church'`. No rows are seeded and no existing row changes. On a draft, `NULL` means no choice (publishing keeps the story's link) and `0` means "No church page". The typed `church` on a story is never changed by any of this, and it is not part of the story format, the archive files or the feeds.
+
 ## Rolling back
 
 Rolling back to the previous release is safe for stories that hold data this release cannot read, such as a module type added later (`story_blocks` that does not parse counts the same way):
@@ -54,6 +58,8 @@ Update to the newer release to edit these stories again. This covers new module 
 **Releases older than this behaviour** cannot read newer modules at all: one such live story makes the whole public site answer 503. Before rolling back that far, unpublish every story that uses them (for example the pull quote, fact box, timeline and Q&A modules). Drafts that use them should not be opened there.
 
 **Author profiles** (issue #184). Rolling back to the release before them is safe: it ignores the tables and columns, so there are no author pages or "About the author" blocks, bylines are plain text, and no profile photo is served. Editing and publishing there leaves a story's link as it was, and the links return after updating again. Three small exceptions: **removing** a link does not take effect there (if someone chose "No profile" in a draft and the older release publishes it, the story keeps its link and shows it again after updating; edit the live story with this release, choose "No profile" and publish); a profile chosen in a draft that the older release publishes reaches the story only at its next publish with this release; and a History version saved by the older release has no profile, so restoring it keeps the current one. Hiding or changing a profile needs this release.
+
+**Church and school pages** (issue #185). Rolling back to the release before them is safe: it ignores the table and columns, so there are no church pages, list or suggestions, and the church on a story is plain text. A saved menu link to `/churches/` shows "page not found" there, so remove it first if you added one. Editing and publishing there leaves a story's link as it was, and the links return after updating again. As with author profiles, a link **removed** or chosen in a draft that the older release publishes does not take effect until the story is published again with this release, and a History version saved by the older release keeps the current link. Hiding or changing an entry needs this release.
 
 ## Writing stories directly
 

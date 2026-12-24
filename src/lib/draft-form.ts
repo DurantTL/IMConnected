@@ -20,6 +20,9 @@ function text(form: FormData, name: string, max: number, label: string): string 
 
 const line = (form: FormData, name: string, max: number, label: string) => text(form, name, max, label).replace(/\s+/g, ' ').trim();
 
+/** A link menu's value: '' = none (0), a positive id, or undefined (no choice) for anything else. */
+const linkValue = (v: FormDataEntryValue): number | undefined => (v === '' ? 0 : typeof v === 'string' && /^[1-9]\d{0,11}$/.test(v) ? Number(v) : undefined);
+
 /** Throws an Error with an editor-readable message. */
 export function readDraftFields(form: FormData): { fields: DraftFields; photoAlts: Map<number, string>; layout: string | null; photoFocus: Map<number, PhotoCrop>; photoCaptions: Map<number, string> } {
   const fields: DraftFields = {
@@ -41,7 +44,11 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   // The page also sends what its menu offered (authorProfileWas): an unchanged menu is no change, so a stale tab never
   // removes a link its user was not shown.
   const profile = form.get('authorProfile');
-  if (profile !== null && profile !== form.get('authorProfileWas')) fields.authorId = typeof profile === 'string' && /^\d{1,12}$/.test(profile) ? Number(profile) : 0;
+  // Only the menu's blank removes a link: anything that is not an id changes nothing.
+  if (profile !== null && profile !== form.get('authorProfileWas')) fields.authorId = linkValue(profile);
+  // Church or school page (issue #185): the same rule, with its own menu.
+  const church = form.get('churchPage');
+  if (church !== null && church !== form.get('churchPageWas')) fields.churchId = linkValue(church);
   // Story design (issue #193). A form without the field (an older page) keeps the stored choice; an unknown value is refused.
   const design = form.get('storyDesign');
   if (design !== null) {
