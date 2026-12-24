@@ -275,6 +275,7 @@ async function routeMatrix() {
     'admin/audit.astro': ['/admin/audit', adminOnly],
     'admin/backups.astro': ['/admin/backups', adminOnly],
     'admin/homepage.astro': ['/admin/homepage', adminOnly],
+    'admin/homepage/preview.astro': ['/admin/homepage/preview', s('login', 403, 403, 303)], // a GET goes back to the editor
     'admin/navigation.astro': ['/admin/navigation', adminOnly],
     'admin/header-footer.astro': ['/admin/header-footer', adminOnly],
     'admin/issues.astro': ['/admin/issues', adminOnly],
@@ -372,7 +373,7 @@ async function routeMatrix() {
     else check(`${who} bulk ${action} works`, r.status === 200 && changed, `${r.status}${changed ? '' : ' unchanged'} ${/bulk-reason">([^<]*)/.exec(r.text)?.[1] ?? ''}`);
   }
   // Administrator-only form posts.
-  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/header-footer', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
+  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/homepage/preview', '/admin/header-footer', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
     for (const who of ['writer', 'editor']) {
       const before = snapshot();
       const r = await req(who, 'POST', url, { action: 'role', id: String(PEOPLE.writer.id), role: 'admin', version: '0' });
