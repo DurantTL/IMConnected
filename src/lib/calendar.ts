@@ -6,7 +6,7 @@ import { getDb } from './db';
 import { scopeSql } from './drafts';
 import { draftScope, effectiveLevel, type Actor } from './permissions';
 import { MAX_FAILURES, OPEN_SQL, chicagoDay, isOverdue } from './work-sql';
-import { CALENDAR_KINDS, addDays, clockTime, dayStartMs, shortDay, type CalendarKind } from './calendar-dates';
+import { CALENDAR_KINDS, addDays, clockTime, dayStartMs, shortDay, validDay, type CalendarKind } from './calendar-dates';
 
 export type EntryType = 'scheduled' | 'stopped' | 'due' | 'overdue' | 'event' | 'draft-event' | 'issue' | 'published';
 export const ENTRY_LABEL: Record<EntryType, string> = {
@@ -85,8 +85,8 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
         const n = (out.totals.get(day) ?? 0) + 1;
         out.totals.set(day, n);
         if (n > q.perDay) continue;
-        const bits = [stopped(r) ? `Was set for ${clockTime(at)}. It will not publish until rescheduled` : `${clockTime(at)} Central`];
-        if (shown('due') && r.due_date) bits.push(`also due ${shortDay(String(r.due_date))}`);
+        const bits = [stopped(r) ? `Was set for ${clockTime(at)}. It will not publish until rescheduled` : at <= now ? `Was set for ${clockTime(at)}; not published yet` : `${clockTime(at)} Central`];
+        if (shown('due') && r.due_date && validDay(String(r.due_date))) bits.push(`also due ${shortDay(String(r.due_date))}`);
         out.rows.push({ day, entry: { type: stopped(r) ? 'stopped' : 'scheduled', title: titleOf(r.title), href: draftHref(r.id), detail: bits.join('; ') } });
       }
       return [out];

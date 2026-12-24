@@ -1,6 +1,7 @@
 ---
 // One day's entries, used by the month grid, the phone list and the day view (issue #186). Every entry says its kind in
-// words; the colour of its edge is extra.
+// words; the colour of its edge is extra. The tooltip for a cut title sits on the span: on the link, screen readers would
+// read the title twice.
 import { ENTRY_LABEL, type CalendarEntry } from '../lib/calendar';
 
 interface Props { entries: CalendarEntry[] }
@@ -9,9 +10,9 @@ const { entries } = Astro.props;
 <ul class="cal-entries">
   {entries.map((e) => (
     <li class={`cal-entry cal-t-${e.type}`}>
-      <a href={e.href} title={e.title}>
+      <a href={e.href}>
         <span class="cal-label">{ENTRY_LABEL[e.type]}</span>{' '}
-        <span class="cal-title">{e.title}</span>
+        <span class="cal-title" title={e.title}>{e.title}</span>
         {e.detail && <Fragment>{' '}<span class="cal-detail">{e.detail}</span></Fragment>}
       </a>
     </li>

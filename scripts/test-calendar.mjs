@@ -95,8 +95,8 @@ const ms = (iso) => Date.parse(iso);
 
 // Titles say who may see them: ALL (public), ADMIN (administrator and editors only), YOUTH (also the youth section
 // editor), WRITER (also the Contributor who made it).
-const PUBLIC = ['ALL published news', 'ALL published youth', 'ALL live event', 'ALL new year story', 'ALL issue story', 'Newsletter issue 7: ALL seventh'];
-const HIDDEN_FROM_YOUTH = ['ADMIN news scheduled', 'ADMIN news stopped', 'ADMIN news due', 'ADMIN news event draft', 'ADMIN form due'];
+const PUBLIC = ['ALL published news', 'ALL published youth', 'ALL live event', 'ALL event today', 'ALL new year story', 'ALL issue story', 'Newsletter issue 7: ALL seventh'];
+const HIDDEN_FROM_YOUTH = ['ADMIN news scheduled', 'ADMIN news stopped', 'ADMIN news due', 'ADMIN news event draft', 'ADMIN news event today', 'ADMIN news late', 'ADMIN form due'];
 const YOUTH = ['YOUTH scheduled', 'YOUTH overdue', 'YOUTH event draft'];
 const WRITER = ['WRITER scheduled and due', 'WRITER overdue', 'WRITER event draft'];
 const ids = {};
@@ -110,6 +110,7 @@ function fixtures() {
   story({ title: 'ALL published news', date: '2026-12-02', slug: 'all-news' });
   story({ title: 'ALL published youth', date: '2026-12-03', sec: 'youth' });
   story({ title: 'ALL live event', date: '2026-12-01', eventDate: '2026-12-26', slug: 'all-event' });
+  story({ title: 'ALL event today', date: '2026-11-02', eventDate: '2026-12-24' });
   story({ title: 'ALL new year story', date: '2027-01-01' });
   story({ title: 'ALL past event story', date: '2026-10-01', eventDate: '2026-12-05' });
   story({ title: 'GONE unpublished story', date: '2026-12-02', status: 'unpublished' });
@@ -122,6 +123,8 @@ function fixtures() {
   draft({ title: 'ADMIN news stopped', publishAt: ms('2026-12-10T15:00:00Z'), failCount: 3 });
   draft({ title: 'ADMIN news due', due: '2026-12-28' });
   draft({ title: 'ADMIN news event draft', eventDate: '2026-12-29' });
+  draft({ title: 'ADMIN news event today', eventDate: '2026-12-24' });
+  draft({ title: 'ADMIN news late', publishAt: ms('2026-12-23T15:00:00Z'), failCount: 1 }); // its time has passed; one failure, still trying
   ids.form = draft({ title: 'ADMIN form due', by: null, source: 'form', due: '2026-12-11' });
   draft({ title: 'YOUTH scheduled', section: 'youth', publishAt: ms('2026-12-28T16:00:00Z') });
   draft({ title: 'YOUTH overdue', section: 'youth', due: '2026-12-21' });
@@ -181,8 +184,8 @@ function cell(html, day) {
   const found = new RegExp(`<td[^>]*data-day="${day}"[\\s\\S]*?</td>`).exec(grid);
   return found ? found[0] : '';
 }
-const entries = (html) => [...html.matchAll(/<li class="cal-entry cal-t-([a-z-]+)"[^>]*>\s*<a href="([^"]*)" title="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
-  .map((m) => ({ type: m[1], href: unesc(m[2]), title: unesc(m[3]), text: unesc(m[4].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() }));
+const entries = (html) => [...html.matchAll(/<li class="cal-entry cal-t-([a-z-]+)"[^>]*>\s*<a href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
+  .map((m) => ({ type: m[1], href: unesc(m[2]), title: unesc(/class="cal-title" title="([^"]*)"/.exec(m[3])[1]), text: unesc(m[3].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim() }));
 const titles = (html) => entries(html).map((e) => e.title);
 const moreOf = (html) => Number(/>(\d+) more</.exec(html)?.[1] ?? 0);
 /** Everything a person can see of one month: the month and each day's full view. */
@@ -231,6 +234,15 @@ async function rolesAndKinds() {
   const types = (title) => [...new Set(find(title).map((e) => e.type))].sort().join();
   check('scheduled: the label, the Central time', types('ADMIN news scheduled') === 'scheduled' && find('ADMIN news scheduled')[0].text === 'Scheduled ADMIN news scheduled 9:00 AM Central', find('ADMIN news scheduled')[0]?.text);
   check('stopped schedule is marked in words', types('ADMIN news stopped') === 'stopped' && /^Schedule stopped .*Was set for 9:00 AM\. It will not publish until rescheduled$/.test(find('ADMIN news stopped')[0].text), find('ADMIN news stopped')[0]?.text);
+  check('a schedule whose time has passed does not promise that time', find('ADMIN news late')[0]?.text === 'Scheduled ADMIN news late Was set for 9:00 AM; not published yet', find('ADMIN news late')[0]?.text);
+  {
+    // The app can't store such a date, and the draft's own page can't show it, so it exists only for this check.
+    const odd = draft({ title: 'ADMIN news odd due', publishAt: ms('2026-12-19T15:00:00Z'), failCount: 3, due: '2027-13-01' });
+    const html = await calendar('admin', 'month=2026-12');
+    check('an impossible stored due date hides nothing', titles(html).includes('ADMIN news odd due') && titles(html).includes('ADMIN news scheduled') && !html.includes('could not be read'));
+    run('DELETE FROM drafts WHERE id = ?', odd);
+  }
+  check('events happening today are listed, live and not published', entries(await calendar('admin', 'day=2026-12-24')).filter((e) => /event today/.test(e.title)).map((e) => `${e.type}:${e.title}`).join() === 'event:ALL event today,draft-event:ADMIN news event today');
   check('due date', types('ADMIN news due') === 'due' && find('ADMIN news due')[0].text === 'Due ADMIN news due');
   check('overdue says so in words', types('WRITER overdue') === 'overdue' && find('WRITER overdue')[0].text === 'Overdue WRITER overdue');
   check('a draft due today is not overdue, and both its entries say about the other', types('WRITER scheduled and due') === 'due,scheduled' && entries(cell(month, '2026-12-24')).some((e) => e.text === 'Due WRITER scheduled and due Also scheduled for Dec 28, 11:30 AM') && all.includes('11:30 AM Central; also due Dec 24'), JSON.stringify(entries(cell(month, '2026-12-24'))));
@@ -420,6 +432,12 @@ async function browserChecks() {
         check(`${label}: no sideways scroll, entries stay in their day, columns stay equal`, m.wide && m.inside && m.spread <= 1.5, JSON.stringify(m));
         check(`${label}: every link is at least 44px`, m.small.length === 0, m.small.join(' | '));
         if (!name.includes('day')) check(`${label}: ${width >= 900 ? 'the table and not the list' : 'the day list and not the table'}`, width >= 900 ? m.table && !m.list : !m.table && (m.list || name === 'empty'), JSON.stringify([m.table, m.list]));
+        if (js && name === views[0][0] && width === 1280) {
+          const cdp = await p.context().newCDPSession(p);
+          const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+          const links = nodes.filter((n) => n.role?.value === 'link' && !n.ignored && /ALL |ADMIN |Newsletter issue \d/.test(n.name?.value ?? ''));
+          check(`${label}: a screen reader gets each entry's title once`, links.length > 3 && links.every((n) => !n.description?.value), `${links.length} ${links.find((n) => n.description?.value)?.description.value}`);
+        }
         if (js && process.env.AXE_JS) {
           await p.addScriptTag({ path: process.env.AXE_JS });
           const found = await p.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa', 'best-practice'] })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`));

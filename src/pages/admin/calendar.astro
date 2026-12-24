@@ -98,7 +98,7 @@ const moreHref = (d: string) => to({ day: d });
         <section class="cal-day-view" aria-labelledby="cal-heading">
           <p class="cal-count">{slot(day).total} {slot(day).total === 1 ? 'entry' : 'entries'}</p>
           <CalendarEntries entries={slot(day).entries} />
-          {slot(day).total > slot(day).entries.length && <p>Only the first {slot(day).entries.length} are listed. The Published list and the drafts lists have them all.</p>}
+          {slot(day).total > slot(day).entries.length && <p>Only the first {slot(day).entries.length} are listed. Turn off some kinds under Show to see the rest.</p>}
         </section>
       )
     ) : (
@@ -147,7 +147,7 @@ const moreHref = (d: string) => to({ day: d });
     <section class="cal-key" aria-labelledby="cal-key-heading">
       <h2 id="cal-key-heading">What the words mean</h2>
       <dl>
-        <div class="cal-t-scheduled"><dt>Scheduled</dt><dd>Will publish by itself at the time shown.</dd></div>
+        <div class="cal-t-scheduled"><dt>Scheduled</dt><dd>Will publish by itself at the time shown. If that time has passed, open it to see what happened.</dd></div>
         <div class="cal-t-stopped"><dt>Schedule stopped</dt><dd>Publishing failed. Someone needs to open it and schedule it again.</dd></div>
         <div class="cal-t-due"><dt>Due</dt><dd>The day a draft should be finished.</dd></div>
         <div class="cal-t-overdue"><dt>Overdue</dt><dd>That day has passed and the draft is still open.</dd></div>
