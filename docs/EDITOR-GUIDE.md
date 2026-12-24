@@ -28,6 +28,10 @@ An administrator picks **Section editor** and ticks at least one section, when i
 
 **Before rolling back** to an older version of the site, disable every Contributor and Section editor account (Editors, Manage, Disable). An older version may not know the role and would treat them as full Editors.
 
+## Movement on the public site
+
+Pages cross-fade, a story card's photo can grow into the story, sections rise gently as you scroll, and buttons and cards respond to touch. There is nothing for editors to set. Readers who turn on "reduce motion" on their device see none of it, and printed pages are not affected. A flyer or a very differently shaped photo simply cross-fades.
+
 ## How review works
 
 Each open draft has a review step, shown at the top of the editor and in the lists:

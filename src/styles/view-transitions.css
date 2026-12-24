@@ -1,0 +1,25 @@
+/* Issue #197: native cross-document page transitions. Inlined by Base.astro into public pages only, so
+   /admin never opts in (both pages of a navigation must). Nothing here applies with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  body:not(.admin) .site-header { view-transition-name: site-header; }
+  /* The page colour behind the snapshots, so the place a moving photo left does not flash white. */
+  ::view-transition { pointer-events: none; background: var(--bg); }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--dur-quick); animation-timing-function: var(--ease-in-out); }
+  /* The header stays still: the new one is simply there, with no slide or fade. (A header only one of the
+     two pages shows on screen fades like the rest.) */
+  ::view-transition-group(site-header), ::view-transition-new(site-header) { animation: none; }
+  ::view-transition-old(site-header) { display: none; }
+  ::view-transition-old(site-header):only-child { display: block; }
+  ::view-transition-new(site-header):only-child { animation: header-in var(--dur-quick) var(--ease-in-out) both; }
+  /* The shared photo grows or shrinks between card and story, cropped to fill, never stretched. */
+  /* As short as the cross-fade: the whole transition is over before anyone tries to press something. */
+  ::view-transition-group(story-photo), ::view-transition-old(story-photo), ::view-transition-new(story-photo) { animation-timing-function: var(--ease-out); }
+  ::view-transition-old(story-photo), ::view-transition-new(story-photo) { width: 100%; height: 100%; object-fit: cover; }
+}
+@keyframes header-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
