@@ -111,7 +111,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
   </section>
   )}
 
-  {key === 'featured' && panel && <FeaturedPanel story={panel} eager={panelPriority} />}
+  {key === 'featured' && panel && <FeaturedPanel story={panel} eager={design === 'classic' ? spotlight.length === 0 : panelPriority} />}
 
   {key === 'hero' && (
     <>

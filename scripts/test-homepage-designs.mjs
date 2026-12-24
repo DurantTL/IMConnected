@@ -207,6 +207,7 @@ try {
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
     try {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.abort());
       await page.route('**/media/**', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="850" height="1100"><rect width="850" height="1100" fill="#ccc"/></svg>' }));
       for (const d of ['newspaper', 'cover']) {
         await saveDesign(d);
@@ -248,7 +249,7 @@ try {
   check('a preview made while the public cache is empty never fills it (the next visitor still gets the saved design)', top(p.text).includes('top-cover') && top(await home()).startsWith('<section class="hero"') && !(await home()).includes('Preview: not saved'));
   p = await prev(undefined);
   check('a preview form without a design shows the saved design', p.status === 200 && !top(p.text).includes('top-stories') && top(p.text).startsWith('<section class="hero"'));
-  check('the preview banner has no link that would leave the staged work behind (it says to close the tab)', p.text.includes('Close this tab to return to your unsaved changes.') && !/<div class="preview-bar"[\s\S]*?<a /.test(p.text.split('</div>')[0] + ''));
+  check('the preview banner has no link that would leave the staged work behind (it says to close the tab)', p.text.includes('Close this tab to return to your unsaved changes.') && /<div class="preview-bar"[^>]*>(?:(?!<a |<\/div>)[\s\S])*<\/div>/.test(p.text));
   for (const [name, f] of [['an unknown design', previewForm('masonry')], ['every block hidden', previewForm('cover', blocks.map((b) => ({ ...b, visible: false })))], ['an unknown block', previewForm('cover', [...blocks, { key: 'zzz', visible: true }])], ['an empty form', new URLSearchParams()]]) {
     const res = await post('/admin/homepage/preview', f), text = await res.text();
     check(`the preview refuses ${name} with a clear message and renders no page body`, res.status === 400 && text.includes('role="alert"') && text.includes('Preview: not saved.') && !text.includes('top-stories') && !text.includes('class="hero"'));
@@ -285,4 +286,5 @@ try {
   fresh = await freshHome();
   check('with no saved row the page is classic again', fresh.status === 200 && top(fresh.text).startsWith('<section class="hero"'));
   console.log(`\n${checks} homepage design checks passed${failed.length ? ', ' + failed.length + ' FAILED' : ''}.`);
+  if (failed.length) process.exitCode = 1;
 } catch (e) { console.log(logs.join('').slice(-2000)); throw e; } finally { if (server) { server.kill(); await Promise.race([new Promise((r) => server.once('exit', r)), delay(3000)]); } db?.close(); fs.rmSync(scratch, { recursive: true, force: true }); }
