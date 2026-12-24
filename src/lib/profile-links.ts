@@ -76,6 +76,15 @@ export function profileLinks<P extends { id: number; updatedAt: number }>(spec: 
     return null;
   }
 
+  /**
+   * Linking changes only the link, but every write bumps a story's `rev`, which is what undo compares. So the other kind's open
+   * steps that were current just before move along with it, and linking a church never makes an author step look edited (or the
+   * other way round). A step of the same kind, or one a real change already made stale, is left alone. Same transaction.
+   */
+  function carryOtherKind(slug: string, rev: number): void {
+    getDb().prepare('UPDATE profile_link_items SET rev = rev + 1 WHERE slug = ? AND rev = ? AND batch_id IN (SELECT id FROM profile_link_batches WHERE kind <> ? AND undone_at IS NULL)').run(slug, rev, kind);
+  }
+
   function preview(p: P): LinkPreview<P> {
     const names = spec.names(p);
     const out: LinkPreview<P> = { eligible: [], total: 0, skipped: [], skippedTotal: 0, already: 0, sameName: spec.list().filter((o) => o.id !== p.id && spec.names(o).some((n) => sameByline(n, names))) };
@@ -109,6 +118,7 @@ export function profileLinks<P extends { id: number; updatedAt: number }>(spec: 
         if (why) { skipped.push({ slug: one.slug, reason: why }); continue; }
         if (batch === null) batch = Number(db.prepare("INSERT INTO profile_link_batches (kind, profile_id, created_by, created_at) VALUES (?, ?, ?, ?)").run(kind, id, userId, Date.now()).lastInsertRowid);
         db.prepare(`UPDATE stories SET ${column} = ?, rev = rev + 1 WHERE slug = ?`).run(id, one.slug);
+        carryOtherKind(one.slug, one.rev);
         // A closed draft keeps no choice of its own, so publishing it again keeps the story's link.
         db.prepare(`UPDATE drafts SET ${column} = NULL WHERE slug = ? AND status IN ('published', 'rejected')`).run(one.slug);
         db.prepare('INSERT INTO profile_link_items (batch_id, slug, rev) SELECT ?, slug, rev FROM stories WHERE slug = ?').run(batch, one.slug);
@@ -147,6 +157,7 @@ export function profileLinks<P extends { id: number; updatedAt: number }>(spec: 
         if (openDraft(slug)) { open++; continue; }
         if (Number(r.rev) !== Number(rev)) { changed++; continue; }
         db.prepare(`UPDATE stories SET ${column} = NULL, rev = rev + 1 WHERE slug = ?`).run(slug);
+        carryOtherKind(slug, Number(r.rev));
         db.prepare(`UPDATE drafts SET ${column} = NULL WHERE slug = ? AND status IN ('published', 'rejected')`).run(slug);
         unlinked++;
       }

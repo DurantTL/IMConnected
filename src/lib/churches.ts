@@ -9,9 +9,9 @@ import { userMay } from './draft-access';
 import { can, type Actor } from './permissions';
 import { bylineKey, sameByline, validProfileSlug } from './byline';
 import { freshSlug, inTransaction, oneLine, rememberSlug } from './profile-store';
-import { isChurchType, stateName, websiteHref, STATES, type ChurchType } from './church-fields';
+import { isChurchType, stateName, websiteHref, STATES, WEBSITE_MAX, type ChurchType } from './church-fields';
 
-export const CHURCH_LIMITS = { name: 160, city: 80, website: 300, otherNames: 10 };
+export const CHURCH_LIMITS = { name: 160, city: 80, website: WEBSITE_MAX, otherNames: 10 };
 
 export interface Church {
   id: number;

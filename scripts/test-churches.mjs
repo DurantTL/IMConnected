@@ -543,6 +543,141 @@ try {
   run("UPDATE drafts SET church = 'Somewhere Unlisted', submitter_church = 'Example Hills Church' WHERE id = ?", sub.id);
   check('the submitter’s church is never matched', note((await get(`/admin/drafts/${sub.id}`, 'editor')).text) === '');
 
+  // ================= linking churches and authors never spoils each other's undo =================
+  const addAuthor = async (name) => { const x = await send('/admin/authors', form({ name })); return Number(/authors\/(\d+)/.exec(x.loc)?.[1] ?? 0); };
+  const linkAll = async (kind, id) => { const page = (await get(`/admin/${kind}/${id}/link`, 'admin')).text; return send(`/admin/${kind}/${id}/link`, form({ action: 'apply', version: /name="version" value="(\d+)"/.exec(page)?.[1], story: [...page.matchAll(/name="story" value="([^"]+)"/g)].map((m) => m[1]) })); };
+  const lastStep = (kind, id) => q('SELECT MAX(id) AS id FROM profile_link_batches WHERE kind = ? AND profile_id = ?', kind === 'authors' ? 'author' : 'church', id)[0].id;
+  const undoStep = async (kind, id, batch) => (await send(`/admin/${kind}/${id}/link`, form({ action: 'undo', batch: String(batch) }))).text.match(/admin-(?:ok|error)"[^>]*>([^<]*)/)?.[1] ?? '';
+  const linksOf = (slugs) => slugs.map((slug) => { const x = storyRow(slug); return `${x.author_id ? 'a' : '-'}${x.church_id ? 'c' : '-'}`; }).join(' ');
+  /** A writer and a church of their own, with four stories by the writer, the first `both` of them at that church. */
+  const pair = async (name, both = 2) => {
+    const writerId = await addAuthor(`${name} Writer`), churchId = await addChurch(`${name} Undo Church`);
+    const slugs = [1, 2, 3, 4].map((n) => `undo-${name.toLowerCase()}-${n}`);
+    slugs.forEach((slug, i) => story(slug, { author: `${name} Writer`, church: i < both ? `${name} Undo Church` : 'Elsewhere', date: `2024-02-0${i + 1}` }));
+    return { writerId, churchId, slugs };
+  };
+  const clean = (message, n) => message === `Unlinked ${n} ${n === 1 ? 'story' : 'stories'}.`;
+
+  let t = await pair('Alpha');
+  await linkAll('authors', t.writerId); await linkAll('churches', t.churchId);
+  let said = await undoStep('authors', t.writerId, lastStep('authors', t.writerId));
+  check('authors then churches: the author step undoes completely', clean(said, 4) && linksOf(t.slugs) === '-c -c -- --', `${said} ${linksOf(t.slugs)}`);
+  said = await undoStep('churches', t.churchId, lastStep('churches', t.churchId));
+  check('...and then the church step too', clean(said, 2) && linksOf(t.slugs) === '-- -- -- --', `${said} ${linksOf(t.slugs)}`);
+  t = await pair('Bravo');
+  await linkAll('churches', t.churchId); await linkAll('authors', t.writerId);
+  said = await undoStep('churches', t.churchId, lastStep('churches', t.churchId));
+  check('churches then authors: the church step undoes completely', clean(said, 2) && linksOf(t.slugs) === 'a- a- a- a-', `${said} ${linksOf(t.slugs)}`);
+  said = await undoStep('authors', t.writerId, lastStep('authors', t.writerId));
+  check('...and then the author step too', clean(said, 4) && linksOf(t.slugs) === '-- -- -- --', `${said} ${linksOf(t.slugs)}`);
+
+  t = await pair('Charlie');
+  await linkAll('authors', t.writerId);
+  const a1 = lastStep('authors', t.writerId);
+  for (let round = 1; round <= 2; round++) {
+    await linkAll('churches', t.churchId);
+    said = await undoStep('churches', t.churchId, lastStep('churches', t.churchId));
+    check(`link and undo churches again and again (round ${round})`, clean(said, 2), said);
+  }
+  await linkAll('churches', t.churchId);
+  said = await undoStep('authors', t.writerId, a1);
+  check('...the earlier author step still undoes completely after all that', clean(said, 4) && linksOf(t.slugs) === '-c -c -- --', `${said} ${linksOf(t.slugs)}`);
+  said = await undoStep('churches', t.churchId, lastStep('churches', t.churchId));
+  check('...and so does the church step left standing', clean(said, 2), said);
+
+  // Three steps, with a link removed by hand and made again by a later step of the same kind.
+  t = await pair('Delta');
+  await linkAll('authors', t.writerId);
+  const first1 = lastStep('authors', t.writerId);
+  const removal = await editLive(t.slugs[0]);
+  await saveDraft(removal, { authorProfile: '' });
+  await publish(removal);
+  await linkAll('authors', t.writerId);
+  const second1 = lastStep('authors', t.writerId);
+  await linkAll('churches', t.churchId);
+  said = await undoStep('authors', t.writerId, first1);
+  check('a later author step and a church step never let the first author step undo over a real change', second1 !== first1 && /Unlinked 3 stories\. 1 story was changed since that step/.test(said) && linksOf(t.slugs) === 'ac -c -- --', `${said} ${linksOf(t.slugs)}`);
+  said = await undoStep('authors', t.writerId, second1);
+  check('...the step that made the newer link undoes it', clean(said, 1) && linksOf(t.slugs) === '-c -c -- --', `${said} ${linksOf(t.slugs)}`);
+  said = await undoStep('churches', t.churchId, lastStep('churches', t.churchId));
+  check('...and the church step undoes as well', clean(said, 2) && linksOf(t.slugs) === '-- -- -- --', `${said} ${linksOf(t.slugs)}`);
+
+  // A real edit between the two kinds still counts as a change.
+  t = await pair('Echo');
+  await linkAll('authors', t.writerId);
+  const edited = await editLive(t.slugs[0]);
+  await saveDraft(edited, { title: 'Really changed by a person' });
+  await publish(edited);
+  await linkAll('churches', t.churchId);
+  const edited2 = await editLive(t.slugs[1]);
+  await saveDraft(edited2, { title: 'Also changed, after both' });
+  await publish(edited2);
+  said = await undoStep('authors', t.writerId, lastStep('authors', t.writerId));
+  check('a real edit before or after the other kind’s step still counts as changed', /Unlinked 2 stories\. 2 stories were changed since that step/.test(said) && linksOf(t.slugs) === 'ac ac -- --', `${said} ${linksOf(t.slugs)}`);
+  said = await undoStep('churches', t.churchId, lastStep('churches', t.churchId));
+  check('...for the church step too', /Unlinked 1 story\. 1 story was changed since that step/.test(said) && linksOf(t.slugs) === 'a- ac -- --', `${said} ${linksOf(t.slugs)}`);
+
+  // A step held open by one story's open draft must not take back what a later step of the same kind linked.
+  t = await pair('Foxtrot');
+  await linkAll('authors', t.writerId);
+  const held = lastStep('authors', t.writerId);
+  const holding = await editLive(t.slugs[3]);
+  said = await undoStep('authors', t.writerId, held);
+  check('an undo leaves the story with an open draft and keeps the step open', /Unlinked 3 stories\. 1 has an open draft/.test(said), said);
+  await linkAll('authors', t.writerId);
+  await linkAll('churches', t.churchId);
+  run("UPDATE drafts SET status = 'rejected', rejected_at = ? WHERE id = ?", Date.now(), holding);
+  said = await undoStep('authors', t.writerId, held);
+  check('...and finishing it later leaves what a later step of the same kind linked', /Unlinked 1 story\. 3 stories were changed since that step/.test(said) && linksOf(t.slugs) === 'ac ac a- --', `${said} ${linksOf(t.slugs)}`);
+
+  // ================= websites: one length rule, on the address as stored =================
+  const site = await addChurch('Website Length Church');
+  const exact = 'https://example.org/' + 'a'.repeat(300 - 'https://example.org/'.length);
+  let x = await saveChurch(site, { website: exact });
+  check('an address of exactly 300 characters is kept', x.status === 200 && church(site).website === exact, `${x.status}`);
+  for (const [what, website] of [['one of 301 characters', exact + 'a'], ['one that is short to type and long once encoded', 'https://example.org/' + 'é'.repeat(200)]]) {
+    x = await saveChurch(site, { website });
+    check(`${what} is refused with a reason, and nothing is stored`, x.status === 400 && church(site).website === exact && /too long/.test(x.text), `${x.status} ${church(site).website.length}`);
+  }
+  x = await saveChurch(site, { website: 'https://example.org/' + 'é'.repeat(20) });
+  const encoded = church(site).website;
+  const again3 = await saveChurch(site, { city: 'Sample City' });
+  check('an encoded address within the limit is stored, saves again unchanged', x.status === 200 && encoded.includes('%C3%A9') && again3.status === 200 && church(site).website === encoded && church(site).city === 'Sample City', `${x.status} ${again3.status} ${encoded.length}`);
+  await saveChurch(site, { visible: '1' });
+  story('website-story', { church: 'Website Length Church' });
+  setStory('website-story', site);
+  await saveChurch(site, { city: 'Sample Town' });
+  check('...and is shown', main((await get('/churches/website-length-church/')).text).includes(`href="${encoded}"`));
+
+  // ================= a hidden link reads like no link, and a Contributor cannot write over it =================
+  const open1 = await addChurch('Open Door Test Church'), shut = await addChurch('Shut Door Test Church');
+  await saveChurch(open1, { visible: '1' });
+  const plainDraft = await newDraft('Synthetic unlinked twin', { church: 'Open Door Test Church' }, 'writer');
+  const linkedDraft = await newDraft('Synthetic hidden-linked twin', { church: 'Open Door Test Church' }, 'writer');
+  run('UPDATE drafts SET church_id = ? WHERE id = ?', shut, linkedDraft);
+  const seen = async (id) => { const html = (await get(`/admin/drafts/${id}`, 'writer')).text; return JSON.stringify([note(html), picker(html).replace(/>[^<]*<\/p>/g, ''), /data-group="church"[^>]*data-group-auto-open/.test(html)]); };
+  check('a contributor sees the same match note, menu and open group whether or not there is a hidden link', (await seen(linkedDraft)) === (await seen(plainDraft)) && /matches “Open Door Test Church”/.test(await seen(linkedDraft)), `${await seen(linkedDraft)} ${await seen(plainDraft)}`);
+  await saveDraft(linkedDraft, { churchPage: String(open1), churchPageWas: '' }, 'writer');
+  check('following the note does not write over the hidden link', draftRow(linkedDraft).church_id === shut, String(draftRow(linkedDraft).church_id));
+  await saveDraft(plainDraft, { churchPage: String(open1), churchPageWas: '' }, 'writer');
+  check('...while it does link a draft with none', draftRow(plainDraft).church_id === open1);
+  // A History version from before the editor's link does not take it away either.
+  const older = q('SELECT id, payload FROM draft_revisions WHERE draft_id = ? ORDER BY id', linkedDraft).find((rev) => JSON.parse(rev.payload).fields.churchId === 0);
+  await saveDraft(linkedDraft, { title: 'Synthetic hidden-linked twin, again' }, 'writer');
+  const restored = older && await fetch(`${BASE}/api/admin/drafts/${linkedDraft}/revisions`, { method: 'POST', headers: { Origin: BASE, ...cookieOf('writer'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ version: String(draftRow(linkedDraft).updated_at), revisionId: String(older.id) }) });
+  check('...nor does restoring a History version', restored?.status === 200 && draftRow(linkedDraft).church_id === shut, `${restored?.status} ${draftRow(linkedDraft).church_id}`);
+  await saveDraft(linkedDraft, { churchPage: String(open1), churchPageWas: String(shut) }, 'editor');
+  check('an editor, who sees it, can change it', draftRow(linkedDraft).church_id === open1);
+
+  // ================= the draft gives its choice to the story, and takes it back when reopened =================
+  const round = await newDraft('Synthetic reopened story', { church: 'Open Door Test Church' });
+  await saveDraft(round, { churchPage: String(open1) });
+  await publish(round);
+  const roundSlug = draftRow(round).slug;
+  check('publishing clears the draft’s own choice: the story holds it', storyRow(roundSlug).church_id === open1 && draftRow(round).church_id === null, String(draftRow(round).church_id));
+  const reopened = await editLive(roundSlug);
+  check('editing the story again gives the draft the story’s link', reopened === round && draftRow(round).church_id === open1, `${reopened} ${draftRow(round).church_id}`);
+
   // ================= browsers =================
   let chromium = null;
   try { chromium = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || ROOT, 'node_modules', 'x.js'))('playwright').chromium; } catch { /* not here */ }

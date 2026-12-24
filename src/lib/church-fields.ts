@@ -25,17 +25,21 @@ export const stateName = (code: string): string => STATES[code] ?? '';
 /** "Sample City, Iowa", "Iowa", "Sample City" or ''. */
 export const placeLine = (city: string, state: string): string => [city, stateName(state)].filter(Boolean).join(', ');
 
+/** The longest address kept, counted as it is stored: an accented or other special character becomes several. */
+export const WEBSITE_MAX = 300;
 const WEBSITE_HELP = 'Use the full web address of the church or school, starting with https://, for example https://example.org/.';
+const WEBSITE_LONG = `That web address is too long (accented and other special characters count as several). Use a shorter one, up to ${WEBSITE_MAX} characters, such as the home page.`;
 
 /**
  * An entry's website: '' or an absolute HTTPS address. On top of the menu-link checks (no spaces, quotes or backslashes, no
  * user name or password, not the dashboard) it refuses a port, an IP address, a name without a dot and any internationalised
- * name, which can be made to look like another site's. Throws with words for the editor.
+ * name, which can be made to look like another site's. The length is that of the address as stored, so saving, showing and
+ * saving again all decide alike. Throws with words for the editor.
  */
 export function websiteHref(value: string): string {
   const v = value.trim();
   if (!v) return '';
-  if (!/^https:\/\//i.test(v) || v.length > 300) throw new Error(WEBSITE_HELP);
+  if (!/^https:\/\//i.test(v)) throw new Error(WEBSITE_HELP);
   let u: URL;
   try { u = new URL(navigationHref(v.replace(/^https:\/\//i, 'https://'))); } catch { throw new Error(WEBSITE_HELP); }
   // The host as typed, before the browser's own normalisation, must be plain letters, digits, dots and hyphens.
@@ -43,6 +47,7 @@ export function websiteHref(value: string): string {
   if (!/^[A-Za-z0-9.-]+$/.test(typedHost) || u.port || u.username || u.password) throw new Error(WEBSITE_HELP);
   const host = u.hostname;
   if (host !== typedHost.toLowerCase() || !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(host) || /(^|\.)xn--/.test(host)) throw new Error(WEBSITE_HELP);
+  if (u.href.length > WEBSITE_MAX) throw new Error(WEBSITE_LONG);
   return u.href;
 }
 

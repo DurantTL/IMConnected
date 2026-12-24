@@ -843,6 +843,14 @@ function visibleLink(kind: LinkKind, actor: Actor | null | undefined, id: number
 }
 
 /**
+ * Is the draft linked to an entry this person cannot see? They neither replace nor remove it: they were never shown it, and
+ * telling them would reveal it. (An id whose entry is gone is not one.)
+ */
+function hiddenLink(kind: LinkKind, actor: Actor | null | undefined, id: number): boolean {
+  return id > 0 && !!DRAFT_LINKS[kind].get(id) && !visibleLink(kind, actor, id);
+}
+
+/**
  * What a posted choice changes: an id or 0 to store, or null to keep what is there. A person can only newly pick an entry they
  * may choose (a hidden, unknown or forged id is silently kept out, all alike), and can only remove a link they could see, so
  * nothing here tells anyone about a hidden entry.
@@ -850,7 +858,7 @@ function visibleLink(kind: LinkKind, actor: Actor | null | undefined, id: number
 function linkChoice(kind: LinkKind, cur: Draft, posted: number | undefined, actor: Actor | null): number | null {
   if (posted === undefined) return null;
   const effective = draftLinkId(kind, cur);
-  if (posted === effective) return null;
+  if (posted === effective || hiddenLink(kind, actor, effective)) return null;
   return visibleLink(kind, actor, posted > 0 ? posted : effective) ? posted : null;
 }
 
@@ -879,7 +887,8 @@ export function churchPickerState(actor: Actor | null | undefined, draft: Pick<D
       : c.visible ? '' : 'This entry is hidden, so readers see no link until it is shown.';
     return { offered: String(c.id), note };
   }
-  if (linked > 0 || draft.churchId === 0) return { offered: '', note: '' };
+  // A link this person cannot see reads exactly like no link, so the note below never gives it away.
+  if (draft.churchId === 0) return { offered: '', note: '' };
   const matches = listChurches().filter((o) => mayChooseChurch(actor, o) && sameByline(draft.church, churchNames(o)));
   if (!matches.length) return { offered: '', note: '' };
   return { offered: '', note: matches.length === 1 ? `The church typed matches “${matches[0].name}”. To link the story to its page, choose it under Church page.` : 'The church typed matches more than one entry. To link the story, choose the right one under Church page.' };
@@ -937,11 +946,13 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     // The snapshot holds the effective choice. Writing it only when it differs leaves a draft that follows its story alone.
     if (was !== undefined) {
       const want = was && getAuthor(was) ? was : 0;
-      if (want !== draftAuthorId(getDraft(id)!)) writeDraftAuthor(id, want);
+      const now = draftAuthorId(getDraft(id)!);
+      if (want !== now && !hiddenLink('author', loadActor(userId), now)) writeDraftAuthor(id, want);
     }
     if (wasChurch !== undefined) {
       const want = wasChurch && getChurch(wasChurch) ? wasChurch : 0;
-      if (want !== draftChurchId(getDraft(id)!)) writeDraftChurch(id, want);
+      const now = draftChurchId(getDraft(id)!);
+      if (want !== now && !hiddenLink('church', loadActor(userId), now)) writeDraftChurch(id, want);
     }
     const position = getDb().prepare('UPDATE draft_photos SET position=? WHERE draft_id=? AND id=?');
     ordered.forEach((p, index) => position.run(index, id, p.id));
