@@ -504,7 +504,7 @@ try {
   seedStory('long-word', [BIG(0)], { title: 'Intergenerational Pathfinders' });
   seedStory('focal', [{ bytes: BIG(2), focalX: 30, focalY: 80, zoom: 1.2 }]);
   seedStory('whole', [{ bytes: BIG(3), fit: 'contain' }]);
-  const address = 'Sign up at https://example.invalid/community-health-fair/registration-and-details before Friday.';
+  const address = 'https://example.invalid/communityhealthfairregistrationanddetails';
   seedStory('address-feature', [BIG(0)], { dek: address });
   seedStory('address-essay', [BIG(1)], { dek: address });
   for (const slugName of ['long-title', 'long-word', 'focal', 'whole', 'address-feature']) setDesign(slugName, 'feature');
