@@ -43,7 +43,7 @@ export interface StoryItem {
 }
 
 /** Actions that need no item. */
-export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify'] as const;
+export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage'] as const;
 /** Actions on one draft. */
 export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private', 'draft.submit', 'draft.withdraw', 'draft.request_changes', 'draft.approve', 'draft.assign', 'draft.note'] as const;
 /** Actions on one live story. */
@@ -127,9 +127,10 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     if (level === 'admin') return true;
     if (action === 'admin.manage') return false;
     if (level === 'editor') return true;
-    if (action === 'account.manage' || action === 'draft.create') return true;
+    // The photo library (issue #183): everyone may look, choose and upload; only Editors and administrators change details or delete.
+    if (action === 'account.manage' || action === 'draft.create' || action === 'media.use') return true;
     // A section editor gets the lists, bulk actions and submission notices (each still checked per item), not the accounts list.
-    return level === 'section' && action !== 'editors.view';
+    return level === 'section' && action !== 'editors.view' && action !== 'media.manage';
   }
   if (!item) return false;
   if ((DRAFT_ACTIONS as readonly string[]).includes(action)) return canDraft(actor, level, action as (typeof DRAFT_ACTIONS)[number], item as DraftItem);
@@ -216,6 +217,8 @@ export function storyScope(actor: Actor | null | undefined): StoryScope {
 const CONTRIBUTOR_PATHS: RegExp[] = [
   /^\/admin(\/announcements|\/events|\/my-work|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/,
   /^\/admin\/invite\/[^/]+$/,
+  /^\/admin\/media(\/pick|\/[0-9a-f]{64})?$/,
+  /^\/api\/admin\/media\/[0-9a-f]{64}$/,
   /^\/admin\/oauth\/(google|microsoft)(\/callback)?$/,
   /^\/api\/admin\/(logout|layouts|drafts\/new)$/,
   /^\/api\/admin\/passkeys\/(options|login\/options|register\/options)$/,

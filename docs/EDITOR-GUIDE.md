@@ -9,7 +9,7 @@ Everything an editor or administrator does at `/admin`. Sign-in details are in [
 | **Administrator** | Everything, including accounts, the audit log, backups and the site settings. |
 | **Editor** | All drafts and published stories: edit, publish, schedule, reject, unpublish, bulk actions. |
 | **Section editor** | The same, without Featured, for drafts and stories whose **primary** section is one of theirs; Contributor rights on drafts they started in other sections. |
-| **Contributor** | Start a story, announcement or event; edit, preview, add photos to and restore revisions of the drafts they started; manage My account. |
+| **Contributor** | Start a story, announcement or event; edit, preview, add photos to and restore revisions of the drafts they started; choose from and add to the [photo library](#photo-library); manage My account. |
 
 A Contributor (for example a church, school or club leader) cannot publish, schedule, reject, unpublish, set **Featured** or a newsletter issue, use bulk actions, or open anyone else's drafts, photos or revisions, and never sees submitter contact details, AI agent notes or internal reject notes. Their lists, counts and search cover only their own drafts, and they get no emails about new submissions. A draft of theirs is read only while it waits for review or is approved ([How review works](#how-review-works)) or an editor has it scheduled, and once it has been published they no longer see it. An administrator sets the role when inviting or under **Editors, Manage, Change role**; it applies on that person's next click. A schedule set by someone who later becomes a Contributor does not run: the draft shows why, and an editor schedules it again.
 
@@ -58,6 +58,36 @@ Each open draft has a review step, shown at the top of the editor and in the lis
 - Approving is optional. You can always edit and publish directly, and your edits keep the step. Approving never publishes or schedules.
 - Moving an approved draft to another section, or a change by someone who cannot publish it, returns it to **Waiting for review**.
 - To see what is waiting, use **Review step** above the drafts list.
+
+## Photo library
+
+**Photo library** in the menu shows the photos of published stories and the photos people have added to the library, so a picture can be used again without finding the file.
+
+- **What is listed.** Photos of stories that are on the site, and library uploads (less any that have been [stopped](#stop-offering-a-photo)). Photos in drafts, in submissions from the public, in unpublished stories and newsletter covers are never listed. When a story is unpublished its photos leave the library, unless another published story uses them or they were uploaded to it. A photo used by several stories appears once; **Details** lists the stories.
+- **Finding one.** Search looks in the description, caption, photo credit and story title. You can show only uploads or only photos from published stories, find photos missing a description, and sort by newest, oldest or most used.
+- **Using one in a story.** Open the story and press **Choose from library** under Photos (what you have typed is saved first), then **Add this photo**. The story gets its own copy with the library's description and caption, so check that they fit this story. The photo credit is copied only when the story has none; if it already has a different one, the editor tells you the library's so you can add it. Crop and focus start at the default. Changing the copy never changes the library or another story. The usual limits apply (6 photos, 10 MB each).
+- **Adding a photo.** **Add a photo to the library**: one picture at a time, with a description (needed) and, if you like, a credit and caption. Everyone who can sign in to the dashboard can see it; the public cannot until it is used in a published story. Adding a picture that was already uploaded changes nothing. If it is one a published story shows, it is now kept in the library: the story’s words are shown while it is published, and afterwards only the words you typed. Pictures over 30,000 pixels on a side or 400 megapixels are refused. Each person can add up to 50 photos a day and 2 GB in all, and the whole library holds 10 GB.
+- **Changing details** (Editors and administrators): under **Details**. They are the starting words for the next story that uses the photo; published stories and drafts do not change.
+- **Deleting** (Editors and administrators): only a photo that was uploaded to the library and that no story (on the site or not) and no draft holding a library copy uses. You are asked to confirm, and it cannot be undone. When something does use it, **Details** lists it with links. Photos that belong to published stories are not deleted here.
+
+### Stop offering a photo
+
+Editors and administrators can press **Stop offering this photo** under **Details**, and confirm. It works while the photo is on a published story, and **Offer again** undoes it.
+
+- The photo disappears from the library and from **Choose from library** for everyone else, and nobody can add it to the library again (they are told an editor removed it). Editors and administrators find it under **Show: Hidden photos**.
+- **Hiding does not unpublish anything.** Published stories still show the photo.
+- **Drafts that already hold a copy keep it**, and can publish it.
+- Uploading the same picture straight into a story is a separate copy and is not stopped; a different copy of a picture (resized, re-saved or cropped) is a different file and is not recognised.
+
+#### If someone withdraws consent for a photo
+
+1. Open **Photo library**, find the photo (search the description, caption or story title) and open **Details**.
+2. Press **Stop offering this photo** and confirm.
+3. Under **Where it is used**, open each published story. Remove or replace the photo (**Edit this story**, then publish the changes), or unpublish the story.
+4. Open each story and draft listed there and delete or replace the photo, so it cannot be published again from them.
+5. Check for resized or re-saved versions of the same picture and do the same for each.
+6. If it was uploaded to the library and nothing is listed any more, **Delete from the library** removes the file; it stays blocked.
+7. **These steps do not erase the picture file a published story made.** Its web address (under `/media/`) can keep working for someone who already has it, even after the story is unpublished or the photo replaced, and it may also be in older nightly backups and in a newsletter already sent. If it must be erased, tell an administrator.
 
 ## Assignments, due dates, notes and My work
 

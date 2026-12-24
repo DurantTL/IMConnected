@@ -1,0 +1,92 @@
+---
+import { pageWindow } from '../lib/pagination';
+import { libraryHref, type LibraryFilter, type LibraryItem } from '../lib/media-library';
+
+// The search, filters, photo grid and pager shared by the library page and the editor's picker (issue #183).
+interface Props {
+  base: string;
+  /** Kept in every address and form (the picker's draft). */
+  extra?: Record<string, string>;
+  filter: LibraryFilter;
+  items: LibraryItem[];
+  total: number;
+  all: number;
+  page: number;
+  pages: number;
+  /** May manage the library: offered the list of hidden photos. */
+  manage?: boolean;
+  /** Picker: each card gets "Add this photo". `full` = the story has no room. */
+  pick?: { draftId: number; version: number; full: boolean };
+}
+const { base, extra = {}, filter: f, items, total, all, page, pages, pick, manage = false } = Astro.props;
+const href = (over: Partial<LibraryFilter>) => libraryHref(base, f, over, extra);
+const filtered = !!(f.q || f.source !== 'all' || f.details);
+const used = (i: LibraryItem) => (i.uses ? `Used in ${i.uses} published ${i.uses === 1 ? 'story' : 'stories'}` : i.uploaded ? 'Uploaded, not used in a published story' : 'Not used in a published story');
+---
+<form class="adm-search lib-search" method="get" action={base} role="search">
+  {Object.entries(extra).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+  <div class="adm-search-grid">
+    <label class="adm-search-q">Search photos<input type="search" name="q" value={f.q} maxlength="200" placeholder="Description, caption, credit or story title" /></label>
+    <label>Show
+      <select name="source">
+        <option value="all" selected={f.source === 'all'}>All photos</option>
+        <option value="uploads" selected={f.source === 'uploads'}>Uploaded to the library</option>
+        <option value="stories" selected={f.source === 'stories'}>Used in published stories</option>
+        {manage && <option value="hidden" selected={f.source === 'hidden'}>Hidden photos</option>}
+      </select>
+    </label>
+    <label>Description
+      <select name="details">
+        <option value="">With or without</option>
+        <option value="missing" selected={f.details === 'missing'}>Missing a description</option>
+      </select>
+    </label>
+    <label>Sort by
+      <select name="sort">
+        <option value="newest" selected={f.sort === 'newest'}>Newest first</option>
+        <option value="oldest" selected={f.sort === 'oldest'}>Oldest first</option>
+        <option value="used" selected={f.sort === 'used'}>Used the most</option>
+      </select>
+    </label>
+  </div>
+  <div class="adm-search-actions"><button type="submit">Search</button>{filtered && <a class="lib-clear" href={libraryHref(base, f, { q: '', source: 'all', details: '', page: 1 }, extra)}>Clear search</a>}</div>
+</form>
+{total > 0 && <p class="adm-summary"><span><strong>{total}</strong> {total === 1 ? 'photo' : 'photos'}{filtered ? ` of ${all}` : ''}{pages > 1 ? ` · page ${page} of ${pages}` : ''}</span></p>}
+{total === 0 ? (
+  <div class="adm-table-card"><p class="adm-empty" id="lib-empty">{all === 0 ? (manage && f.source === 'hidden' ? 'No photos are hidden.' : 'No photos here yet. Photos appear when a story with photos is published, or when someone adds one to the library.') : 'No photos match. Try fewer words, or clear the search.'}</p></div>
+) : (
+  <ul class="lib-grid">
+    {items.map((i) => (
+      <li class="lib-card" data-sha={i.sha}>
+        <div class="lib-frame">
+          {i.src ? <img src={i.src} alt="" width="400" height="300" loading="lazy" decoding="async" /> : <span class="lib-missing">The picture file is missing</span>}
+        </div>
+        <div class="lib-text">
+          {i.hidden && <p class="lib-flag">Hidden from the library</p>}
+          <p class="lib-alt">{i.alt || <em>No description yet</em>}</p>
+          {i.credit && <p class="lib-sub">Credit: {i.credit}</p>}
+          {pick && i.caption && <p class="lib-sub">Caption: {i.caption}</p>}
+          <p class="lib-sub">{used(i)}{i.storyTitle ? `: ${i.storyTitle}${i.uses > 1 ? ' and more' : ''}` : ''}</p>
+        </div>
+        {pick ? (
+          <form method="post" action={`/api/admin/drafts/${pick.draftId}/photos`} class="lib-actions">
+            <input type="hidden" name="version" value={pick.version} />
+            <button type="submit" class="cms-btn" name="op" value={`library:${i.sha}`} disabled={pick.full || !i.src} aria-label={`Add this photo: ${i.alt || 'no description'}`}>Add this photo</button>
+          </form>
+        ) : (
+          <div class="lib-actions"><a class="cms-btn secondary" href={`/admin/media/${i.sha}`} aria-label={`Details: ${i.alt || 'photo with no description'}`}>Details</a></div>
+        )}
+      </li>
+    ))}
+  </ul>
+)}
+{pages > 1 && (
+  <nav class="adm-pager" aria-label="Pages">
+    <p>Page {page} of {pages}</p>
+    <ul>
+      <li>{page > 1 ? <a href={href({ page: page - 1 })} rel="prev">Previous</a> : <span class="adm-disabled">Previous</span>}</li>
+      {pageWindow(page, pages).map((n) => <li>{n === null ? <span aria-hidden="true">…</span> : <a href={href({ page: n })} aria-current={n === page ? 'page' : undefined} aria-label={`Page ${n}`}>{n}</a>}</li>)}
+      <li>{page < pages ? <a href={href({ page: page + 1 })} rel="next">Next</a> : <span class="adm-disabled">Next</span>}</li>
+    </ul>
+  </nav>
+)}

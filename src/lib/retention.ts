@@ -1,6 +1,7 @@
 import { getDb } from './db';
 import { IDLE_MS } from './auth/session';
 import { sweepCovers } from './issue-covers';
+import { sweepLibrary } from './library-sweep';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const AUDIT_RETENTION_MS = 2 * 365 * DAY_MS;
@@ -24,6 +25,8 @@ function safeRun(): void {
     lastRun = Date.now();
     const covers = sweepCovers(); // replaced newsletter covers past their grace period (issue #194)
     if (covers) console.log(`[retention] removed ${covers} old issue covers`);
+    const orphans = sweepLibrary(); // library files a crash left behind (issue #183)
+    if (orphans) console.log(`[retention] removed ${orphans} unused library files`);
     if (n.audit || n.sessions || n.challenges || n.invites) console.log(`[retention] removed ${n.audit} audit entries, ${n.sessions} sessions, ${n.challenges} challenges, ${n.invites} invites`);
   } catch (err) {
     console.error('[retention] failed:', err instanceof Error ? err.message : err);

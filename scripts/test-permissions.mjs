@@ -42,7 +42,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
   check('editors may do everything but admin.manage', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage')));
-  check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.note,draft.submit,draft.view,draft.withdraw', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
+  check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.note,draft.submit,draft.view,draft.withdraw,media.use', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
   for (const [name, over] of [['another person', { createdBy: 2 }], ['nobody', { createdBy: null }], ['a form submission', { source: 'form' }], ['an agent draft', { source: 'agent' }], ['a studio record', { source: 'studio' }], ['an unknown source', { source: 'x' }], ['ever live', { everLive: true }], ['ever-live unknown', { everLive: undefined }]]) {
     const item = { ...own, ...over };
     check(`a contributor cannot open a draft of ${name}`, !P.can(writer, 'draft.view', item) && !P.can(writer, 'draft.edit', item) && P.decideDraft(writer, 'draft.edit', item) === 'hidden');
@@ -74,7 +74,7 @@ function unitSections(writer) {
     const own = at(other, { createdBy: actor.id });
     check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.note,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
     check(`section ${name}: stories inside, not outside, never Featured`, P.can(actor, 'story.edit', { section: mine[0] }) && P.can(actor, 'story.unpublish', { section: mine[0] }) && !P.can(actor, 'story.feature', { section: mine[0] }) && !P.can(actor, 'story.edit', { section: other }) && !P.can(actor, 'story.unpublish', { section: other }));
-    check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,draft.create,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
+    check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,draft.create,media.use,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
     check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/audit', '/admin/homepage', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
     check(`section ${name}: scopes`, P.draftScope(actor).own === actor.id && P.draftScope(actor).sections.join() === mine.join() && P.storyScope(actor).sections.join() === mine.join());
   }
@@ -211,6 +211,7 @@ function snapshot(except) {
   return out.join('\n');
 }
 
+function PNG_HEAD() { return Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]); }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 let serial = 0;
 const BODY = 'Synthetic body text for a permissions test story, long enough to be published.';
@@ -254,6 +255,15 @@ function editorFields(id, over = {}) {
   return { version: ver(id), title: `${d.title} edited`, dek: '', section: d.section, area: d.area, author: d.author, date: d.date, body: d.body, ...over };
 }
 
+/** A synthetic library upload (issue #183), put there directly. */
+const LIB_BYTES = Buffer.concat([PNG_HEAD(), Buffer.from('synthetic library picture')]);
+const LIB = sha(LIB_BYTES);
+function libraryPhoto() {
+  fs.mkdirSync(path.join(scratch, 'uploads', 'library'), { recursive: true });
+  fs.writeFileSync(path.join(scratch, 'uploads', 'library', `${LIB}.png`), LIB_BYTES);
+  run("INSERT OR IGNORE INTO library_photos (sha256, uploaded, ext, bytes, alt, created_at, updated_at) VALUES (?, 1, 'png', ?, 'Synthetic library photo', 1, 1)", LIB, LIB_BYTES.length);
+}
+
 // ---- the matrix ----
 const WHO = ['out', 'writer', 'editor', 'admin'];
 const KINDS = ['own', 'other', 'form', 'agent', 'live'];
@@ -271,16 +281,20 @@ const ACTION_CASES = {
     { name: 'upload', fields: (d) => { const f = new FormData(); f.set('version', ver(d.id)); f.set('op', 'upload'); f.set('photos', new Blob([PNG], { type: 'image/png' }), 'x.png'); return f; } },
     ...['up', 'down', 'lead', 'delete'].map((op) => ({ name: op, fields: (d) => ({ version: ver(d.id), op: `${op}:${d.photoIds[op === 'down' || op === 'delete' ? 0 : 1] ?? 999999}` }) })),
     { name: 'move', fields: (d) => ({ version: ver(d.id), op: `move:${d.photoIds[0] ?? 999999}`, to: '2' }) },
+    // Issue #183: copy a library photo into the draft.
+    { name: 'library', fields: (d) => ({ version: ver(d.id), op: `library:${LIB}` }), prepare: () => libraryPhoto() },
     { name: 'replace', fields: (d) => { const f = new FormData(); f.set('version', ver(d.id)); f.set('op', `replace:${d.photoIds[0] ?? 999999}`); f.set(`replacement_${d.photoIds[0] ?? 999999}`, new Blob([PNG], { type: 'image/png' }), 'y.png'); return f; } },
   ],
   // Review (issue #179): each from a step it is allowed from. `writerOnly`: someone who may publish is refused by the step rules.
+  // "Choose from library" (issue #183): without the editor's fields it only opens the picker.
+  library: [{ name: 'library', fields: (d) => ({ version: ver(d.id) }), readOnly: true }],
   submit: [{ name: 'submit', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'draft') }],
   withdraw: [{ name: 'withdraw', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'submitted'), writerOnly: true }],
   approve: [{ name: 'approve', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'submitted') }],
   changes: [{ name: 'changes', fields: (d) => ({ version: ver(d.id), review_note: 'Synthetic note' }), prepare: (d) => atStep(d, 'submitted') }],
 };
 const atStep = (d, state) => run("UPDATE drafts SET review_state = ? WHERE id = ? AND status <> 'published'", state, d.id);
-const WRITER_ALLOWED = new Set(['save', 'preview', 'upload', 'up', 'down', 'lead', 'delete', 'move', 'replace', 'submit', 'withdraw']);
+const WRITER_ALLOWED = new Set(['save', 'preview', 'upload', 'up', 'down', 'lead', 'delete', 'move', 'replace', 'library', 'submit', 'withdraw']);
 
 async function actionMatrix() {
   for (const [action, cases] of Object.entries(ACTION_CASES)) {
@@ -320,6 +334,7 @@ async function actionMatrix() {
 
 // ---- every other route: [file, method, url, fields, expected status per role, whether an allowed call changes data] ----
 async function routeMatrix() {
+  libraryPhoto();
   const own = await fixture('own'), other = await fixture('other'), live = await fixture('live');
   const layout = JSON.stringify([{ id: 'a', type: 'divider' }]);
   const editorsLayout = Number(run('INSERT INTO editor_layouts(user_id, name, blocks, created_at) VALUES (?, ?, ?, ?)', PEOPLE.editor.id, SECRET.otherTitle, layout, Date.now()).lastInsertRowid);
@@ -344,6 +359,9 @@ async function routeMatrix() {
     'admin/oauth/[provider]/callback.ts': ['/admin/oauth/google/callback', null],
     'admin/published.astro': ['/admin/published', s('login', 403, 200, 200)],
     'admin/editors.astro': ['/admin/editors', s('login', 403, 200, 200)],
+    'admin/media/index.astro': ['/admin/media', all('login', 200)],
+    'admin/media/pick.astro': [`/admin/media/pick?draft=${own.id}`, all('login', 200)],
+    'admin/media/[sha].astro': [`/admin/media/${LIB}`, all('login', 200)],
     'admin/bulk.astro': ['/admin/bulk', s('login', 403, 302, 302)],
     'admin/audit.astro': ['/admin/audit', adminOnly],
     'admin/backups.astro': ['/admin/backups', adminOnly],
@@ -394,6 +412,10 @@ async function routeMatrix() {
       ['GET', `/api/admin/photos/${form.photoIds[0]}`, null, s(401, 404, 200, 200)],
       ['GET', `/api/admin/photos/${agent.photoIds[0]}`, null, s(401, 404, 200, 200)],
       ['GET', '/api/admin/photos/99999999', null, s(401, 404, 404, 404)],
+    ],
+    'api/admin/media/[sha].ts': [
+      ['GET', `/api/admin/media/${LIB}`, null, all(401, 200)],
+      ['GET', `/api/admin/media/${'0'.repeat(64)}`, null, s(401, 404, 404, 404)],
     ],
     'api/admin/layouts.ts': [
       ['GET', '/api/admin/layouts', null, all(401, 200)],
@@ -456,6 +478,17 @@ async function routeMatrix() {
       check(`${who} POST ${url} is 403 and unchanged`, r.status === 403 && snapshot() === before, `${r.status}`);
     }
   }
+  // The library's details and delete forms (issue #183): Editors and administrators only.
+  for (const [who, status] of [['out', 302], ['writer', 403], ['editor', 303], ['admin', 303]]) for (const action of ['save', 'delete', 'hide', 'offer']) {
+    run('DELETE FROM library_photos');
+    run('DELETE FROM draft_photos WHERE library_sha IS NOT NULL');
+    libraryPhoto();
+    if (action === 'offer') run('UPDATE library_photos SET hidden = 1 WHERE sha256 = ?', LIB);
+    const before = snapshot();
+    const r = await req(who === 'out' ? null : who, 'POST', `/admin/media/${LIB}`, { action, version: '1', alt: 'Synthetic changed words', credit: '', caption: '' });
+    check(`${who} POST library ${action} -> ${status}`, r.status === status && (snapshot() !== before) === (status === 303), `${r.status}`);
+  }
+  run('DELETE FROM library_photos');
   // The newsletter cover form (issue #194): administrators only, as a multipart post with a file or a removal.
   run('INSERT INTO newsletter_issues(number, date, title, created_at, updated_at) VALUES (77, ?, ?, 1, 1)', '2026-09-01', 'Synthetic cover issue');
   const coverForm = (remove) => {
@@ -511,7 +544,7 @@ function guard(covered) {
   // A new HTTP method in a listed file must be added here with its cases. ALL is only allowed as a fixed refusal.
   const METHODS = {
     'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST',
-    'api/admin/photos/[id].ts': 'GET', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST',
+    'api/admin/photos/[id].ts': 'GET', 'api/admin/media/[sha].ts': 'GET', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST',
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
   };
@@ -1340,7 +1373,10 @@ function sectionLeaks() {
   const outsideOnly = sectionBodies.filter((b) => b.who === 'youth');
   for (const [name, value] of Object.entries(OUT)) {
     // Their own search box and form echo what they typed.
-    const hit = outsideOnly.find((b) => b.text.includes(value) && !(name === 'title' && (b.url.includes(value) || b.sent.includes(value))));
+    // The photo library (issue #183) names the live stories that use a photo, whatever their section: they are public pages.
+    const live = new Set(q("SELECT title FROM stories WHERE status = 'live' AND draft = 0").map((r) => r.title));
+    const publicOnly = (b) => b.url.startsWith('/admin/media') && [...b.text.matchAll(/OUTSIDETITLE-9c1 \d+/g)].every((m) => live.has(m[0]));
+    const hit = outsideOnly.find((b) => b.text.includes(value) && !(name === 'title' && (b.url.includes(value) || b.sent.includes(value) || publicOnly(b))));
     check(`no section editor response holds the outside ${name}`, !hit, hit ? `${hit.method} ${hit.url}` : '');
   }
   check('checked a useful number of section editor responses', outsideOnly.length > 100, String(outsideOnly.length));
