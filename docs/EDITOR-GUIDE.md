@@ -91,6 +91,19 @@ Editors and administrators can press **Stop offering this photo** under **Detail
 6. If it was uploaded to the library and nothing is listed any more, **Delete from the library** removes the file; it stays blocked.
 7. **These steps do not erase the picture file a published story made.** Its web address (under `/media/`) can keep working for someone who already has it, even after the story is unpublished or the photo replaced, and it may also be in older nightly backups and in a newsletter already sent. If it must be erased, tell an administrator.
 
+## Authors
+
+**Authors** in the menu (Editors and administrators) gives a regular writer a page listing their stories. A profile is **not an account**: making one gives nobody a sign-in, and no email address is ever shown.
+
+- **Only the name is needed.** Title, short bio (plain text) and photo are optional. A photo needs a description. It is shown whole, never cropped, and the file is used as uploaded, including any location the camera saved in it. For a volunteer or a young person, add only what they (or a parent) have agreed to.
+- **Nothing is public** until you tick **Show this profile to readers** *and* a live story links to it. Then the name, title, bio, photo, its description and the linked stories are public at `/authors/<address>/`. Untick the box to hide it again: the page and photo disappear and bylines become plain text.
+- **In the story editor** (Settings, Byline and date), start typing the author and choose a suggestion, or pick from **Author profile**. The name you type is what readers see. The byline links only when it is exactly the profile's name (or one of its **other names**). A suggestion button replaces what you typed with the profile's name; the menu fills only an empty box, so a byline naming two people stays as typed (and does not link). Choose **No profile (name only)** to remove a link. Anyone who may edit a story can choose a visible profile.
+- **Other names** are not listed anywhere, but **a story signed with one links to this profile, so readers can tell it is the same person**. Don't add a pen name or initials that should stay private. The same is true of an old name you keep after renaming.
+- **Saving at the same time:** if someone else saved the profile first, yours is refused and your text stays in the form. Open the latest version in the new tab and make the change there.
+- **Renaming:** the address stays the same. Stories signed with the old name stop linking unless you tick **keep linking stories signed "..."** (same person) or add the old name under **Other names**. Tick **Make a new web address** only if the old address must stop working: you get a new one even if the name did not change (it may end in a number), and the old one is never reused.
+- **Link existing stories** (administrators): shows which live stories are signed with exactly that name, and which are skipped and why. Nothing changes until you press **Link the ticked stories**, at most 50 at a time. It never changes a story's text, name, date or order. **Undo** takes back one step, but leaves (and counts) any story changed since that step or with an open draft. If two profiles share a name, nothing is ticked: tick only that person's stories.
+- A profile that any story or draft uses can be hidden but not deleted.
+
 ## Assignments, due dates, notes and My work
 
 **My work** (`/admin/my-work`, top of the menu) shows what is waiting for you, soonest due first. Each draft appears once, in the first group that fits:

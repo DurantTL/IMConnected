@@ -3,21 +3,24 @@ import StoryPage from '../../components/StoryPage.astro';
 import { asUnavailable, getPublicStories, getPublicStory, renderStoryContent } from '../../lib/public-stories';
 import { bySection } from '../../lib/stories';
 import { startsWithPlainLetter } from '../../lib/story-design';
+import { visibleAuthor } from '../../lib/authors';
 
 // Rendered on the server from the stories table; the middleware caches the result.
 export const prerender = false;
 
 let story: Awaited<ReturnType<typeof getPublicStory>>;
 let all: Awaited<ReturnType<typeof getPublicStories>>;
+let author: ReturnType<typeof visibleAuthor> | undefined;
 try {
   story = await getPublicStory(Astro.params.slug ?? '');
   // An unknown or unpublished story is a real 404.
   if (!story) return new Response(null, { status: 404 });
   all = await getPublicStories();
+  if (story.data.authorPage) author = visibleAuthor(story.data.authorPage) ?? undefined;
 } catch (err) {
   return asUnavailable(err);
 }
 const related = bySection(all, story.data.section).filter((s) => s.id !== story.id).slice(0, 3);
 const { html, used, usedPhotoIndices } = await renderStoryContent(story);
 ---
-<StoryPage story={story} related={related} inlinePhotoUrls={used} inlinePhotoIndices={usedPhotoIndices} dropCapFits={startsWithPlainLetter(html)}><Fragment set:html={html} /></StoryPage>
+<StoryPage author={author ?? undefined} story={story} related={related} inlinePhotoUrls={used} inlinePhotoIndices={usedPhotoIndices} dropCapFits={startsWithPlainLetter(html)}><Fragment set:html={html} /></StoryPage>

@@ -1,0 +1,95 @@
+---
+// "Link existing stories" (issue #184), administrators only: a preview first, then the ticked stories, and an undo.
+import Admin from '../../../../layouts/Admin.astro';
+import { authorNames, getAuthor } from '../../../../lib/authors';
+import { applyLinks, listBatches, previewLinks, undoLinks, LINK_BATCH, SKIP_TEXT } from '../../../../lib/author-links';
+import { can } from '../../../../lib/permissions';
+import { readFormLimited } from '../../../../lib/draft-http';
+import { clientIp } from '../../../../lib/request';
+import { fmtDay } from '../../../../lib/admin-ui';
+import { fmtChicago } from '../../../../lib/scheduled-publish';
+import '../../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'author.link')) return new Response('Administrators only.', { status: 403 });
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 0;
+
+let error = '', success = '';
+let refused: { slug: string; text: string }[] = [];
+// After a submit, the list keeps the person's ticks: one they unticked (or that was refused) stays unticked.
+let ticks: { shown: Set<string>; picked: Set<string> } | null = null;
+if (Astro.request.method === 'POST' && id) {
+  const form = await readFormLimited(Astro.request, 64 * 1024);
+  const ip = clientIp(Astro.request, Astro.clientAddress);
+  if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The form could not be read.'; }
+  else if (form.get('action') === 'undo') {
+    const r = undoLinks(user.id, id, Number(form.get('batch')), ip);
+    if (!r.ok) { Astro.response.status = 409; error = r.message; }
+    else {
+      success = `Unlinked ${r.unlinked} ${r.unlinked === 1 ? 'story' : 'stories'}.`;
+      if (r.open) success += ` ${r.open} ${r.open === 1 ? 'has' : 'have'} an open draft and ${r.open === 1 ? 'was' : 'were'} left linked; finish or reject the draft, then undo again.`;
+      if (r.changed) success += ` ${r.changed} ${r.changed === 1 ? 'story was' : 'stories were'} changed since that step and ${r.changed === 1 ? 'was' : 'were'} left linked; to remove ${r.changed === 1 ? 'its link' : 'their links'}, edit the story and choose No profile.`;
+    }
+  } else {
+    const picked = form.getAll('story').flatMap((v) => {
+      const m = typeof v === 'string' ? /^(\d{1,12}):([A-Za-z0-9][A-Za-z0-9._-]{0,159})$/.exec(v) : null;
+      return m ? [{ rev: Number(m[1]), slug: m[2] }] : [];
+    });
+    ticks = { shown: new Set(form.getAll('shown').map(String)), picked: new Set(picked.map((p) => p.slug)) };
+    const r = applyLinks(user.id, id, Number(form.get('version')), picked, ip);
+    if (!r.ok) { Astro.response.status = 409; error = r.message; }
+    else {
+      success = `Linked ${r.linked} ${r.linked === 1 ? 'story' : 'stories'}.`;
+      refused = r.skipped.map((s) => ({ slug: s.slug, text: SKIP_TEXT[s.reason] }));
+      for (const s of r.skipped) ticks.picked.delete(s.slug);
+    }
+  }
+}
+const a = id ? getAuthor(id) : null;
+if (!a) { Astro.response.status = 404; error ||= 'That profile does not exist.'; }
+const preview = a ? previewLinks(a) : null;
+const batches = a ? listBatches(a.id) : [];
+const ticked = (slug: string) => (ticks?.shown.has(slug) ? ticks.picked.has(slug) : preview!.sameName.length === 0);
+---
+<Admin title={a ? `Link stories to ${a.name}` : 'Author not found'} current="authors">
+  <p><a class="au-link" href={a ? `/admin/authors/${a.id}` : '/admin/authors'}>← Back to the profile</a></p>
+  {a && <div class="admin-page-head"><div><p class="admin-eyebrow">Author profile</p><h1>Link existing stories</h1><p class="admin-note">Stories signed exactly {authorNames(a).map((n) => `“${n}”`).join(' or ')}. Linking changes only which profile the byline points to: never the text, the typed name, the date or the order.{!a.visible && ' This profile is hidden, so readers see nothing until it is shown.'}</p></div></div>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {refused.length > 0 && <ul class="au-pick">{refused.map((s) => <li><strong>{s.slug}</strong> was not linked. {s.text}</li>)}</ul>}
+  {a && preview && (
+    <>
+      {preview.sameName.length > 0 && <p class="admin-error" role="status">Another profile uses one of these names ({preview.sameName.map((o) => `${o.name}${o.title ? `, ${o.title}` : ''}`).join('; ')}). Nothing is ticked: tick only the stories this person wrote.</p>}
+      <h2>Will be linked ({preview.total})</h2>
+      {preview.total > preview.eligible.length && <p class="admin-note">Showing the first {LINK_BATCH}. After linking them, the next ones appear here.</p>}
+      {preview.eligible.length === 0 && <p class="admin-note">No unlinked live stories are signed with this name.</p>}
+      {preview.eligible.length > 0 && (
+        <form method="post" action={`/admin/authors/${a.id}/link`}>
+          <input type="hidden" name="version" value={a.updatedAt} />
+          <ul class="au-pick">{preview.eligible.map((s) => (
+            <li><input type="hidden" name="shown" value={s.slug} /><label><input type="checkbox" name="story" value={`${s.rev}:${s.slug}`} checked={ticked(s.slug)} /><span><strong>{s.title}</strong><br />By {s.author} · {fmtDay(s.date)}</span></label></li>
+          ))}</ul>
+          <button class="cms-btn" type="submit" name="action" value="apply">Link the ticked stories</button>
+        </form>
+      )}
+      {preview.already > 0 && <p class="admin-note">{preview.already} {preview.already === 1 ? 'story is' : 'stories are'} already linked to this profile.</p>}
+      {preview.skippedTotal > 0 && (
+        <>
+          <h2>Skipped ({preview.skippedTotal})</h2>
+          <ul class="au-pick">{preview.skipped.map((s) => <li><strong>{s.title}</strong> · {fmtDay(s.date)}<br />{SKIP_TEXT[s.reason]}</li>)}</ul>
+        </>
+      )}
+      {batches.length > 0 && (
+        <>
+          <h2>Earlier linking</h2>
+          <ul class="au-list">{batches.map((b) => (
+            <li>
+              <div>{b.stories} {b.stories === 1 ? 'story' : 'stories'} linked {fmtChicago(b.createdAt)}{b.undoneAt !== null && ' · undone'}</div>
+              {b.undoneAt === null && <form method="post" action={`/admin/authors/${a.id}/link`}><input type="hidden" name="batch" value={b.id} /><button class="cms-btn secondary" type="submit" name="action" value="undo">Undo<span class="sr-only"> the linking of {fmtChicago(b.createdAt)}</span></button></form>}
+            </li>
+          ))}</ul>
+        </>
+      )}
+    </>
+  )}
+</Admin>

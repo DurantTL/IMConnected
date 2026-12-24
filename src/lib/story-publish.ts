@@ -24,7 +24,7 @@ import { loadActor, loadDraftItem, userMay } from './draft-access';
 import { can, mayMoveStory, mergeAdditional } from './permissions';
 import { invalidateStories } from './public-cache';
 import { mediaDir, resolveMediaFile } from './media';
-import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
+import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, writeDraftAuthor, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { normalizeKeyPoints } from './key-points';
 import { getStoryBySlug, setStoryFeatured, storyExists, unpublishStory as hideStory, writeStory, type Story, type StoryInput, type StoryPhoto } from './story-store';
@@ -271,6 +271,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
   const story: StoryInput = {
     slug, title, dek: dek || undefined, section, additionalSections: draft.additionalSections, newsletterIssue: draft.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(draft.keyPoints), area, column: column || undefined, author, authorTitle: authorTitle || undefined, church: church || undefined,
     date: draft.date, photoCredit: stored.sources.length && photoCredit ? photoCredit : undefined,
+    authorId: draft.authorId, // issue #184: no choice on the draft keeps the story's link
     ...photoFields(stored, alts, title),
     announcement: draft.announcement, photoLayout: draft.photoLayout, storyDesign: draft.storyDesign, dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
     status: 'live', source: draft.source, draftId: draft.id, publishedAt: now, publishedBy: userId, editedAt: now, photoRows: stored.rows,
@@ -302,6 +303,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
         }
       }
       writeStory(story, now, draft.slug ? 'upsert' : 'insert');
+      writeDraftAuthor(draft.id, null); // the story now holds the choice; the draft follows it
       assertFilesExist(stored.files);
       db.exec('COMMIT');
     } catch (err) {
@@ -415,7 +417,7 @@ export function loadStory(slug: string): LoadedStory | null {
   const alts = [s.imageAlt ?? '', ...s.photoAlts];
   return {
     fields: {
-      title: s.title, dek: s.dek ?? '', section: s.section, additionalSections: s.additionalSections, newsletterIssue: s.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(s.keyPoints), area: s.area ?? '', column: s.column ?? '', author: s.author, authorTitle: s.authorTitle ?? '',
+      title: s.title, dek: s.dek ?? '', section: s.section, authorId: s.authorId, additionalSections: s.additionalSections, newsletterIssue: s.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(s.keyPoints), area: s.area ?? '', column: s.column ?? '', author: s.author, authorTitle: s.authorTitle ?? '',
       church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
     },
     photos: sources.map((url, i) => {

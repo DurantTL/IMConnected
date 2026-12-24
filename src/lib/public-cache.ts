@@ -5,6 +5,7 @@
 // No Astro or database imports here: story-store.ts imports this file.
 import { SECTIONS } from './site';
 import { parseIssueNumber } from './issue-pages';
+import { validProfileSlug } from './byline';
 
 export const MAX_ENTRIES = 300;
 export const TTL_MS = 10 * 60 * 1000;
@@ -45,6 +46,8 @@ export function cacheSet(key: string, page: CachedPage, now = Date.now()): void 
 export const cacheSize = () => cache.size;
 
 const PAGE_NUMBER = /^[1-9]\d{0,5}$/;
+/** First path segment of the public profile pages: /authors/<slug>/ (#185 adds its own). */
+const PROFILE_PATHS: readonly string[] = ['authors'];
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/;
 
 /**
@@ -58,6 +61,8 @@ export function publicCacheKey(pathname: string): string | null {
   // /issues/<n> (issue #99): canonical numbers only, so random URLs never fill the cache.
   if (path.startsWith('/issues/')) return path.split('/').length === 3 && parseIssueNumber(path.slice(8)) !== null ? path : null;
   const parts = path.split('/');
+  // /authors/<slug> and /authors/<slug>/page/<n> (issue #184). Only 200 pages are kept, so hidden or unknown ones never are.
+  if (PROFILE_PATHS.includes(parts[1])) return (parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && validProfileSlug(parts[2]) ? path : null;
   if (parts.length === 3 && parts[1] === 'stories') return SLUG.test(parts[2]) ? path : null;
   if (parts.length >= 2 && parts.length <= 5) {
     const section = SECTIONS.find((s) => s.key === parts[1]);

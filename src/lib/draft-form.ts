@@ -37,6 +37,11 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
     featured: form.get('featured') === '1',
     body: text(form, 'body', FIELD_MAX.body, 'The story text'),
   };
+  // Author profile (issue #184). A form without the field (an older page) keeps the link; what may be set is decided on save.
+  // The page also sends what its menu offered (authorProfileWas): an unchanged menu is no change, so a stale tab never
+  // removes a link its user was not shown.
+  const profile = form.get('authorProfile');
+  if (profile !== null && profile !== form.get('authorProfileWas')) fields.authorId = typeof profile === 'string' && /^\d{1,12}$/.test(profile) ? Number(profile) : 0;
   // Story design (issue #193). A form without the field (an older page) keeps the stored choice; an unknown value is refused.
   const design = form.get('storyDesign');
   if (design !== null) {
