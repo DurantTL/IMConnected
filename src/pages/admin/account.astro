@@ -10,6 +10,7 @@ import { generateRecoveryCodes, remainingRecoveryCodes } from '../../lib/auth/re
 import { audit } from '../../lib/auth/audit';
 import { field, readForm } from '../../lib/auth/form';
 import { clientIp } from '../../lib/request';
+import { can, levelLabel } from '../../lib/permissions';
 import { getDb } from '../../lib/db';
 import { PROVIDER_LABEL, beginFlow, enabledProviders, isProvider, listLinks, otherFirstFactors, providerConfig, sessionBinding } from '../../lib/auth/oauth';
 export const prerender = false;
@@ -221,6 +222,9 @@ if (Astro.request.method === 'POST') {
       audit('auth.session_revoked', { userId: user.id, ip });
       message = 'Session signed out.';
     }
+  } else if (action === 'notify' && !can(user, 'submission.notify')) {
+    error = 'You don’t have permission to do that.';
+    Astro.response.status = 403;
   } else if (action === 'notify') {
     const on = field(form, 'notify', 4) === '1';
     db.prepare('UPDATE users SET notify_submissions = ? WHERE id = ?').run(on ? 1 : 0, user.id);
@@ -249,7 +253,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
 <Admin title="My account" current="account">
   <p class="admin-eyebrow">Site</p>
   <h1>My account</h1>
-  <p class="admin-note">{user.name} · {user.email} · {user.role}</p>
+  <p class="admin-note">{user.name} · {user.email} · {levelLabel(user)}</p>
   {message && <p class="admin-ok" role="status">{message}</p>}
   {error && <p class="admin-error" role="alert">{error}</p>}
 
@@ -261,15 +265,17 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
     </section>
   )}
 
-  <section class="admin-card" aria-labelledby="nt">
-    <h2 id="nt">Notifications</h2>
-    <form method="post" action="/admin/account">
-      <input type="hidden" name="action" value="notify" />
-      <label class="notify-check"><input id="notify" name="notify" type="checkbox" value="1" checked={notifyOn} /> Email me when a story is submitted</label>
-      <p class="admin-note">The email names only the story title and church, with a link to the draft. Contact details stay in the dashboard.</p>
-      <button type="submit">Save</button>
-    </form>
-  </section>
+  {can(user, 'submission.notify') && (
+    <section class="admin-card" aria-labelledby="nt">
+      <h2 id="nt">Notifications</h2>
+      <form method="post" action="/admin/account">
+        <input type="hidden" name="action" value="notify" />
+        <label class="notify-check"><input id="notify" name="notify" type="checkbox" value="1" checked={notifyOn} /> Email me when a story is submitted</label>
+        <p class="admin-note">The email names only the story title and church, with a link to the draft. Contact details stay in the dashboard.</p>
+        <button type="submit">Save</button>
+      </form>
+    </section>
+  )}
 
   {!hasPassword && (
     <section class="admin-card" aria-labelledby="pws">

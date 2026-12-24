@@ -7,7 +7,7 @@ import { audit } from './auth/audit';
 import { allocateUserId, resetTwoFactor } from './db/db-core.mjs';
 import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
-import type { Role } from './auth/session';
+import { effectiveLevel, storedLevel, type Level } from './permissions';
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export type Status = 'invited' | 'active' | 'disabled';
@@ -16,7 +16,8 @@ export interface EditorRow {
   id: number;
   name: string;
   email: string;
-  role: Role;
+  /** The effective role: Administrator, Editor or Contributor (issue #177). */
+  role: Level;
   status: Status;
   totp: boolean;
   passkeys: number;
@@ -32,7 +33,7 @@ export interface EditorRow {
 export function listEditors(): EditorRow[] {
   const rows = getDb()
     .prepare(
-      `SELECT u.id, u.name, u.email, u.role, u.status,
+      `SELECT u.id, u.name, u.email, u.role, u.access, u.status,
               EXISTS (SELECT 1 FROM totp_credentials t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp,
               (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkeys,
               (SELECT COUNT(*) FROM recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS recovery,
@@ -40,11 +41,11 @@ export function listEditors(): EditorRow[] {
               (SELECT MAX(i.expires_at) FROM invites i WHERE i.user_id = u.id AND i.used_at IS NULL AND i.expires_at > ?) AS invite_expires
          FROM users u ORDER BY (u.status = 'disabled'), u.role, lower(u.name)`,
     )
-    .all(Date.now()) as { id: number; name: string; email: string; role: Role; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null }[];
+    .all(Date.now()) as { id: number; name: string; email: string; role: string; access: string; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null }[];
   const links = getDb().prepare('SELECT user_id, provider, email_at_link, created_at FROM oauth_accounts ORDER BY created_at').all() as { user_id: number; provider: 'google' | 'microsoft'; email_at_link: string; created_at: number }[];
   return rows.map((r) => ({
     links: links.filter((l) => l.user_id === r.id).map((l) => ({ provider: l.provider, createdAt: l.created_at, email: l.email_at_link })),
-    id: r.id, name: r.name, email: r.email, role: r.role, status: r.status,
+    id: r.id, name: r.name, email: r.email, role: effectiveLevel({ id: r.id, role: r.role, access: r.access }) ?? 'contributor', status: r.status,
     totp: r.totp === 1, passkeys: Number(r.passkeys), recoveryCodes: Number(r.recovery),
     lastSignIn: r.last_sign_in, inviteExpiresAt: r.invite_expires, everActive: r.activated_at !== null,
   }));
@@ -74,13 +75,13 @@ async function deliver(actorName: string, to: string, token: string): Promise<{ 
 }
 
 /** Check invite fields without touching anything (the page calls this before asking for a fresh factor). */
-export function checkInviteInput(input: { email: string; name: string; role: string }): { ok: true; email: string; name: string; role: Role } | { ok: false; error: string } {
+export function checkInviteInput(input: { email: string; name: string; role: string }): { ok: true; email: string; name: string; role: Level } | { ok: false; error: string } {
   const email = input.email.trim().toLowerCase();
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: 'Enter a valid email address.' };
   if (!name) return { ok: false, error: 'Enter the person’s name.' };
-  if (input.role !== 'admin' && input.role !== 'editor') return { ok: false, error: 'Choose a role.' };
-  return { ok: true, email, name, role: input.role as Role };
+  if (!storedLevel(input.role)) return { ok: false, error: 'Choose a role.' };
+  return { ok: true, email, name, role: input.role as Level };
 }
 
 export const userExists = (id: number): boolean => Number.isInteger(id) && id > 0 && getDb().prepare('SELECT 1 FROM users WHERE id = ?').get(id) !== undefined;
@@ -90,6 +91,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
   const checked = checkInviteInput(input);
   if (!checked.ok) return checked;
   const { email, name, role } = checked;
+  const stored = storedLevel(role)!;
   const db = getDb();
   const now = Date.now();
   let userId = 0;
@@ -105,10 +107,10 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     if (existing) {
       userId = existing.id;
       resent = true;
-      db.prepare('UPDATE users SET name = ?, role = ?, updated_at = ? WHERE id = ?').run(name, role, now, userId);
+      db.prepare('UPDATE users SET name = ?, role = ?, access = ?, updated_at = ? WHERE id = ?').run(name, stored.role, stored.access, now, userId);
     } else {
       userId = allocateUserId(db); // ids are never reused, even after a revoked invite
-      db.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'invited', ?, ?)").run(userId, email, name, role, now, now);
+      db.prepare("INSERT INTO users (id, email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'invited', ?, ?)").run(userId, email, name, stored.role, stored.access, now, now);
     }
     token = replaceInvite(userId);
     db.exec('COMMIT');
@@ -124,11 +126,11 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
 /** New 7-day invite for a user who has not accepted yet; the old link stops working. */
 export async function resendInvite(actor: { id: number; name: string }, targetId: number, ip: string): Promise<InviteResult> {
   const db = getDb();
-  const u = db.prepare("SELECT email, role FROM users WHERE id = ? AND status = 'invited'").get(targetId) as { email: string; role: Role } | undefined;
+  const u = db.prepare("SELECT email, role, access FROM users WHERE id = ? AND status = 'invited'").get(targetId) as { email: string; role: string; access: string } | undefined;
   if (!u) return { ok: false, error: 'That person has already accepted, or does not exist.' };
   const token = replaceInvite(targetId);
   const sent = await deliver(actor.name, u.email, token);
-  audit('admin.invite_resent', { userId: actor.id, target: `user:${targetId}`, ip, detail: { role: u.role, emailed: sent.emailed } });
+  audit('admin.invite_resent', { userId: actor.id, target: `user:${targetId}`, ip, detail: { role: effectiveLevel({ id: targetId, ...u }), emailed: sent.emailed } });
   return { ok: true, userId: targetId, resent: true, ...sent };
 }
 
@@ -138,11 +140,11 @@ export type ChangeResult = { ok: true; reinvite?: boolean; disabled?: boolean } 
  * Change a role, or disable/enable, in ONE transaction that also protects the last active admin:
  * the only active admin can be neither demoted nor disabled, whoever asks.
  */
-function change(actor: { id: number }, targetId: number, ip: string, apply: (t: { role: Role; status: Status }) => { role?: Role; status?: Status; action: string; detail?: Record<string, unknown> } | { error: string; status?: number }): ChangeResult {
+function change(actor: { id: number }, targetId: number, ip: string, apply: (t: { role: string; access: string; status: Status }) => { role?: string; access?: string; status?: Status; action: string; detail?: Record<string, unknown> } | { error: string; status?: number }): ChangeResult {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
-    const t = db.prepare('SELECT role, status FROM users WHERE id = ?').get(targetId) as { role: Role; status: Status } | undefined;
+    const t = db.prepare('SELECT role, access, status FROM users WHERE id = ?').get(targetId) as { role: string; access: string; status: Status } | undefined;
     if (!t) {
       db.exec('ROLLBACK');
       return { ok: false, error: 'That person was not found.', status: 404 };
@@ -153,6 +155,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
       return { ok: false, error: next.error, status: next.status ?? 400 };
     }
     const role = next.role ?? t.role;
+    const access = next.access ?? t.access;
     const status = next.status ?? t.status;
     const losesAdmin = t.role === 'admin' && t.status === 'active' && !(role === 'admin' && status === 'active');
     if (losesAdmin) {
@@ -165,7 +168,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     }
     // activated_at is never cleared and is set whenever an account becomes active, so Revoke invite can never delete someone who worked here.
     const now = Date.now();
-    db.prepare("UPDATE users SET role = ?, status = ?, updated_at = ?, activated_at = CASE WHEN ? = 'active' THEN COALESCE(activated_at, ?) ELSE activated_at END WHERE id = ?").run(role, status, now, status, now, targetId);
+    db.prepare("UPDATE users SET role = ?, access = ?, status = ?, updated_at = ?, activated_at = CASE WHEN ? = 'active' THEN COALESCE(activated_at, ?) ELSE activated_at END WHERE id = ?").run(role, access, status, now, status, now, targetId);
     if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId); // signed out at once
     audit(next.action, { userId: actor.id, target: `user:${targetId}`, ip, detail: next.detail });
     db.exec('COMMIT');
@@ -176,11 +179,13 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
   }
 }
 
-export function changeRole(actor: { id: number }, targetId: number, role: string, ip: string): ChangeResult {
-  if (role !== 'admin' && role !== 'editor') return { ok: false, error: 'Choose a role.', status: 400 };
-  return change(actor, targetId, ip, (t) =>
-    t.role === role ? { error: 'That person already has that role.' } : { role, action: 'admin.role_changed', detail: { from: t.role, to: role } },
-  );
+export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string): ChangeResult {
+  const stored = storedLevel(level);
+  if (!stored) return { ok: false, error: 'Choose a role.', status: 400 };
+  return change(actor, targetId, ip, (t) => {
+    const from = effectiveLevel({ id: targetId, role: t.role, access: t.access });
+    return from === level ? { error: 'That person already has that role.' } : { ...stored, action: 'admin.role_changed', detail: { from, to: level } };
+  });
 }
 
 export function disableUser(actor: { id: number }, targetId: number, ip: string): ChangeResult {
@@ -257,11 +262,12 @@ export function revokeInvite(actor: { id: number }, targetId: number, ip: string
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
-    const t = db.prepare("SELECT role, activated_at FROM users WHERE id = ? AND status = 'invited'").get(targetId) as { role: Role; activated_at: number | null } | undefined;
+    const t = db.prepare("SELECT role, access, activated_at FROM users WHERE id = ? AND status = 'invited'").get(targetId) as { role: string; access: string; activated_at: number | null } | undefined;
     if (!t) {
       db.exec('ROLLBACK');
       return { ok: false, error: 'That person has already accepted, or does not exist.', status: 400 };
     }
+    const level = effectiveLevel({ id: targetId, role: t.role, access: t.access });
     db.prepare('DELETE FROM invites WHERE user_id = ?').run(targetId);
     const disable = t.activated_at !== null;
     if (disable) {
@@ -270,7 +276,7 @@ export function revokeInvite(actor: { id: number }, targetId: number, ip: string
     } else {
       db.prepare("DELETE FROM users WHERE id = ? AND status = 'invited' AND activated_at IS NULL").run(targetId);
     }
-    audit('admin.invite_revoked', { userId: actor.id, target: `user:${targetId}`, ip, detail: disable ? { role: t.role, disabled: true } : { role: t.role } });
+    audit('admin.invite_revoked', { userId: actor.id, target: `user:${targetId}`, ip, detail: disable ? { role: level, disabled: true } : { role: level } });
     db.exec('COMMIT');
     return { ok: true, disabled: disable };
   } catch (err) {

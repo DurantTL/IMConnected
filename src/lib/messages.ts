@@ -6,6 +6,8 @@ export const ERRORS = {
   closed: 'This draft is closed. Restore or reopen it to edit.',
   revision_gone: 'That saved revision is no longer available. Reload the history.',
   draft_gone: 'That draft no longer exists.',
+  not_allowed: 'You don’t have permission to do that.',
+  schedule_owner_not_allowed: 'The person who scheduled this may no longer publish it; schedule it again.',
   bad_date: 'The date is not valid.',
   bad_layout: 'That photo layout is not one of the choices.',
   bad_issue: 'That newsletter issue does not exist. Reload the page; an administrator can add issues.',

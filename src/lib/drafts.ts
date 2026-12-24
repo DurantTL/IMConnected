@@ -2,6 +2,8 @@ import { normalizeAdditionalSections, parseAdditionalSections, sectionMembership
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
+import { loadActor, loadDraftItem, userMay, userMayDraft } from './draft-access';
+import { can, type DraftScope } from './permissions';
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { issueExists, normalizeRef, refFromRow, resolveIssueInput, type NewsletterRef } from './newsletter-issues';
@@ -16,7 +18,7 @@ import { dataDir } from './db/db-core.mjs';
 import { canonicalSectionKey, getSection, isValidArea } from './site';
 import { validDate } from './storyfile';
 import { keyPointsJson, normalizeKeyPoints } from './key-points';
-import { ERRORS, type ErrorCode } from './messages';
+import { ERRORS, EditorError, type ErrorCode } from './messages';
 import { checkStoryBlockLength, parseStoredStoryBlocks, normalizeStoryBlocks, storyBlocksToMarkdown, OWN_PHOTO_ERROR, type PhotoCrop, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
 import { DEFAULT_PHOTO_LAYOUT, isPhotoLayout, photoLayoutOrDefault, type PhotoLayout } from './photo-layouts';
 
@@ -368,9 +370,14 @@ const SORT_SQL: Record<DraftSort, string> = {
   scheduled: '(d.publish_at IS NULL) ASC, d.publish_at ASC, d.id ASC',
 };
 
-function draftWhere(f: DraftListFilter): { sql: string; args: (string | number)[] } {
+function draftWhere(f: DraftListFilter, scope: DraftScope): { sql: string; args: (string | number)[] } {
   const where: string[] = [];
   const args: (string | number)[] = [];
+  const own = scopeSql(scope);
+  if (own.sql) {
+    where.push(own.sql);
+    args.push(...own.args);
+  }
   if (f.kind !== 'all') {
     where.push(`${KIND_SQL} = ?`);
     args.push(f.kind);
@@ -420,9 +427,9 @@ export interface DraftListPage {
   filter: DraftListFilter;
 }
 
-export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown } = {}): DraftListPage {
+export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }, scope: DraftScope): DraftListPage {
   const filter = normalizeDraftFilter(input);
-  const { sql, args } = draftWhere(filter);
+  const { sql, args } = draftWhere(filter, scope);
   const total = Number((getDb().prepare(`SELECT COUNT(*) AS c FROM drafts d ${sql}`).get(...args) as { c: number }).c);
   const pages = Math.max(1, Math.ceil(total / filter.perPage));
   const page = Math.min(filter.page, pages);
@@ -466,11 +473,13 @@ export interface DraftStatusCounts {
 }
 
 /** Counts for the status cards: one grouped query, honouring only the content type. */
-export function countDraftsByStatus(kind: ContentKind | 'all' = 'all'): DraftStatusCounts {
+export function countDraftsByStatus(kind: ContentKind | 'all', scope: DraftScope): DraftStatusCounts {
   const counts: DraftStatusCounts = { open: 0, new: 0, in_review: 0, scheduled: 0, rejected: 0 };
+  const own = scopeSql(scope);
+  const where = [kind === 'all' ? '' : `${KIND_SQL} = ?`, own.sql].filter(Boolean);
   const rows = getDb()
-    .prepare(`SELECT d.status AS status, (d.publish_at IS NOT NULL) AS scheduled, COUNT(*) AS c FROM drafts d ${kind === 'all' ? '' : `WHERE ${KIND_SQL} = ?`} GROUP BY d.status, (d.publish_at IS NOT NULL)`)
-    .all(...(kind === 'all' ? [] : [kind])) as Row[];
+    .prepare(`SELECT d.status AS status, (d.publish_at IS NOT NULL) AS scheduled, COUNT(*) AS c FROM drafts d ${where.length ? 'WHERE ' + where.join(' AND ') : ''} GROUP BY d.status, (d.publish_at IS NOT NULL)`)
+    .all(...(kind === 'all' ? [] : [kind]), ...own.args) as Row[];
   for (const r of rows) {
     const c = n(r.c);
     if (r.status === 'new' || r.status === 'in_review') {
@@ -507,11 +516,24 @@ export function takeVersion(id: number, expected: number, userId: number, extra 
   return Number(r.changes) === 1 ? next : null;
 }
 
-export type Failure = { ok: false; reason: 'conflict' | 'locked' | 'invalid'; code: ErrorCode; message: string };
+export type Failure = { ok: false; reason: 'conflict' | 'locked' | 'invalid' | 'forbidden'; code: ErrorCode; message: string };
 export const fail = (reason: Failure['reason'], code: ErrorCode): Failure => ({ ok: false, reason, code, message: ERRORS[code] });
 export type SaveResult = { ok: true; updatedAt: number } | Failure;
 
 const CONFLICT = fail('conflict', 'conflict');
+const FORBIDDEN = fail('forbidden', 'not_allowed');
+/** Issue #177: every shared draft mutation asks here, whatever route called it. A draft the person may not open reads as gone. */
+function refused(userId: number, action: string, id: number): Failure | null {
+  if (userMayDraft(userId, action, id)) return null;
+  return userMayDraft(userId, 'draft.view', id) ? FORBIDDEN : fail('invalid', 'draft_gone');
+}
+
+/** SQL for the drafts a list may cover (permissions.draftScope), with the person's id as a bound value. */
+function scopeSql(scope: DraftScope): { sql: string; args: number[] } {
+  if (scope === 'all') return { sql: '', args: [] };
+  if (scope === 'none') return { sql: '0', args: [] };
+  return { sql: "d.created_by = ? AND d.source = 'editor' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL", args: [scope.own] };
+}
 
 /** Validation common to saving (lenient) — publishing enforces the full rules. */
 export function checkFieldValues(f: DraftFields): ErrorCode | null {
@@ -536,7 +558,13 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
   {
     const cur = getDraft(id);
     if (!cur) return fail('invalid', 'draft_gone') as SaveResult;
+    const actor = loadActor(userId), item = loadDraftItem(id);
+    if (!can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone') as SaveResult;
     if (!isEditable({ status: cur.status })) return fail('locked', 'closed') as SaveResult;
+    if (!can(actor, 'draft.edit', item)) return FORBIDDEN;
+    // Fields this person may not set keep their stored value, whatever was posted or restored.
+    if (!can(actor, 'draft.feature', item)) f = { ...f, featured: cur.featured };
+    if (!can(actor, 'draft.set_issue', item)) f = { ...f, newsletterIssue: undefined };
     const blocks = f.storyBlocks === undefined ? cur.storyBlocks ?? [] : normalizeStoryBlocks(f.storyBlocks);
     if (storyBlockPhotos(blocks).some((b) => b.url)) return fail('invalid', 'block_image_url');
     try { checkStoryBlockLength(blocks); } catch { return fail('invalid', 'body_long'); }
@@ -571,7 +599,10 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
   return tx((): RevisionRestoreResult => {
     const cur = getDraft(id);
     if (!cur) return fail('invalid', 'draft_gone');
+    if (!userMayDraft(userId, 'draft.view', id)) return fail('invalid', 'draft_gone');
     if (!isEditable(cur)) return fail('locked', 'closed');
+    const no = refused(userId, 'draft.edit', id);
+    if (no) return no;
     if (cur.updatedAt !== expected) return CONFLICT;
     const snapshot = readDraftRevision(id, revisionId);
     if (!snapshot) return fail('invalid', 'revision_gone');
@@ -652,6 +683,8 @@ function removeUploadFiles(rels: (string | null)[]): void {
 export function addUploadedPhotos(draftId: number, expected: number, userId: number, files: { rel: string; ext: string }[]): OpResult {
   let res: OpResult;
   try { res = tx((): OpResult => {
+    const no = refused(userId, 'draft.edit', draftId);
+    if (no) return no;
     const v = takeVersion(draftId, expected, userId);
     if (v === null) return lockFailure(draftId);
     if (files.length) recordDraftRevision(draftId, userId, editorialSnapshot(draftId, getDraft(draftId)!));
@@ -676,6 +709,8 @@ export function changePhoto(draftId: number, expected: number, userId: number, o
   let removed: string | null = null;
   let warning: 'markers' | undefined;
   const res = tx((): OpResult => {
+    const no = refused(userId, 'draft.edit', draftId);
+    if (no) return no;
     const photos = listPhotos(draftId);
     const i = photos.findIndex((p) => p.id === photoId);
     if (i === -1) return fail('invalid', 'photo_gone');
@@ -748,6 +783,8 @@ export function replacePhotoFile(draftId: number, expected: number, userId: numb
   let old: string | null = null;
   let res: OpResult;
   try { res = tx((): OpResult => {
+    const no = refused(userId, 'draft.edit', draftId);
+    if (no) return no;
     const row = getDb().prepare('SELECT path, media_key FROM draft_photos WHERE id = ? AND draft_id = ?').get(photoId, draftId) as { path: string | null; media_key: string } | undefined;
     if (!row) return fail('invalid', 'photo_gone');
     const v = takeVersion(draftId, expected, userId);
@@ -781,6 +818,8 @@ export { removeUploadFiles };
 /** Mark a draft rejected (optional internal note). Works from new or in_review. */
 export function rejectDraft(id: number, expected: number, userId: number, note: string): OpResult {
   return tx((): OpResult => {
+    const no = refused(userId, 'draft.reject', id);
+    if (no) return no;
     const now = Date.now();
     const r = getDb()
       .prepare("UPDATE drafts SET publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, status = 'rejected', reject_note = ?, rejected_at = ?, updated_at = ?, updated_by = ? WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')")
@@ -792,6 +831,8 @@ export function rejectDraft(id: number, expected: number, userId: number, note: 
 /** Restoring a rejected draft returns it to in_review. */
 export function restoreDraft(id: number, expected: number, userId: number): OpResult {
   return tx((): OpResult => {
+    const no = refused(userId, 'draft.restore', id);
+    if (no) return no;
     const now = Date.now();
     const next = Math.max(now, expected + 1);
     const r = getDb()
@@ -813,6 +854,11 @@ export const DB_PUBLISH_MARKER = 'db';
 export function publishDraftRow(id: number, expected: number, info: { slug: string; userId: number }, scheduled?: { now: number }): { ok: true; updatedAt: number; firstPublish: boolean } | Failure {
   const now = Date.now();
   const next = Math.max(now, expected + 1);
+  // Issue #177: the actor must be allowed to publish this draft. An inactive scheduler is left to the guard below, which names it.
+  const actor = loadActor(info.userId);
+  if (!(scheduled && actor?.status !== 'active') && !can(actor, 'draft.publish', loadDraftItem(id))) {
+    return scheduled ? fail('forbidden', 'schedule_owner_not_allowed') : FORBIDDEN;
+  }
   try {
     // issue #121: every draft records its first publish here, in the publish transaction, whether or not an email will be sent.
     const firstPublish = (getDb().prepare('SELECT submitter_notified_at FROM drafts WHERE id = ?').get(id) as { submitter_notified_at: number | null } | undefined)?.submitter_notified_at == null;
@@ -905,6 +951,7 @@ export function cleanupRejectedPhotos(now = Date.now(), force = false): number {
 
 /** Put a live story's current content into an existing draft (a draft linked to that slug) and reopen it. */
 export function reloadDraftFromStory(id: number, userId: number, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): void {
+  if (!userMay(userId, 'story.edit', { section: f.section })) throw new EditorError('not_allowed');
   const old = tx(() => resetDraftFromStory(id, userId, f, photos));
   removeUploadFiles(old);
 }
@@ -941,6 +988,7 @@ function remapStoryBlocks(id: number, input: StoryBlock[] | undefined): void {
 
 /** An editor draft for a live story: its text and photos, linked to the story's slug. */
 export function createDraftFromStory(userId: number, slug: string, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): number {
+  if (!userMay(userId, 'story.edit', { section: f.section })) throw new EditorError('not_allowed');
   return tx(() => {
     const id = createDraft({ source: 'editor', userId, fields: f, slug });
     replacePhotos(id, photos);
@@ -959,9 +1007,10 @@ export function saveAuditDue(userId: number, draftId: number): boolean {
 }
 
 /** New plus in-review drafts (the badge on the Drafts nav item). */
-export function countOpenDrafts(kind?: ContentKind): number {
-  const condition = kind ? " AND CASE WHEN json_valid(announcement) THEN COALESCE(json_extract(announcement,'$.kind'),'story') ELSE 'story' END = ?" : '';
-  return Number((getDb().prepare("SELECT COUNT(*) AS c FROM drafts WHERE status IN ('new', 'in_review')" + condition).get(...(kind ? [kind] : [])) as { c: number }).c);
+export function countOpenDrafts(kind: ContentKind | undefined, scope: DraftScope): number {
+  const own = scopeSql(scope);
+  const where = ["d.status IN ('new', 'in_review')", kind ? `${KIND_SQL} = ?` : '', own.sql].filter(Boolean);
+  return Number((getDb().prepare(`SELECT COUNT(*) AS c FROM drafts d WHERE ${where.join(' AND ')}`).get(...(kind ? [kind] : []), ...own.args) as { c: number }).c);
 }
 
 export interface SubmissionInput {

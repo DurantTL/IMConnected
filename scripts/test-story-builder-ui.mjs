@@ -79,7 +79,7 @@ try {
   db = new DatabaseSync(path.join(scratch, 'imconnected.db'));
   db.exec('PRAGMA busy_timeout = 5000');
   const now = Date.now();
-  const userId = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES ('builder-synthetic@example.invalid','Synthetic Editor','editor','active',?,?)").run(now, now).lastInsertRowid);
+  const userId = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES ('builder-synthetic@example.invalid','Synthetic Editor','editor','active',?,?, 'full')").run(now, now).lastInsertRowid);
   const token = randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)').run(createHash('sha256').update(token).digest('hex'), userId, now, now, now + 3600_000);
   const post = (url, form) => fetch(BASE + url, { method: 'POST', headers: { Origin: BASE, Cookie: `__Host-imc_session=${token}` }, body: form, redirect: 'manual' });
@@ -780,7 +780,7 @@ try {
   const ownLayouts = await (await fetch(BASE + '/api/admin/layouts', { headers: { Cookie: `__Host-imc_session=${token}` } })).json(); const savedStructure = ownLayouts.layouts.find((l) => l.id === savedLayoutJson.id);
   check('saved structure strips text, links and photo references and keeps finite styling', savedStructure.name === 'Synthetic <layout>' && !JSON.stringify(savedStructure.blocks).includes('Synthetic **left**') && !JSON.stringify(savedStructure.blocks).includes('photoId') && savedStructure.blocks.at(-1).content[0][0].align === 'center');
   const unauthLayout = await fetch(BASE + '/api/admin/layouts', { redirect: 'manual' }); check('saved layouts are not publicly readable', unauthLayout.status === 401 || unauthLayout.status === 303 || unauthLayout.status === 302);
-  const otherLayoutUser = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES('other-ui-layout@example.invalid','Other Layout Editor','editor','active',?,?)").run(now, now).lastInsertRowid);
+  const otherLayoutUser = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES('other-ui-layout@example.invalid','Other Layout Editor','editor','active',?,?, 'full')").run(now, now).lastInsertRowid);
   const otherLayoutToken = randomBytes(32).toString('base64url'); db.prepare('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)').run(createHash('sha256').update(otherLayoutToken).digest('hex'), otherLayoutUser, now, now, now + 3600_000);
   const otherLayouts = await (await fetch(BASE + '/api/admin/layouts', { headers: { Cookie: `__Host-imc_session=${otherLayoutToken}` } })).json();
   const deleteOther = new FormData(); deleteOther.set('op', 'delete'); deleteOther.set('id', String(savedLayoutJson.id));

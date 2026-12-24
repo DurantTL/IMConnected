@@ -13,6 +13,8 @@ export interface SessionUser {
   email: string;
   name: string;
   role: Role;
+  /** 'full' or 'contributor' (issue #177); decisions go through src/lib/permissions.ts. Read on every request. */
+  access: string;
 }
 export interface Session {
   id: string; // SHA-256 of the token
@@ -50,11 +52,11 @@ export function readSession(token: string | undefined): { session: Session; user
   const row = db
     .prepare(
       `SELECT s.id, s.user_id, s.mfa_passed, s.expires_at, s.last_seen_at, s.fresh_at,
-              u.email, u.name, u.role, u.status
+              u.email, u.name, u.role, u.access, u.status
          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
     )
     .get(id) as
-    | { id: string; user_id: number; mfa_passed: number; expires_at: number; last_seen_at: number; fresh_at: number; email: string; name: string; role: Role; status: string }
+    | { id: string; user_id: number; mfa_passed: number; expires_at: number; last_seen_at: number; fresh_at: number; email: string; name: string; role: Role; access: string; status: string }
     | undefined;
   if (!row) return null;
   const now = Date.now();
@@ -64,7 +66,7 @@ export function readSession(token: string | undefined): { session: Session; user
   }
   return {
     session: { id: row.id, userId: row.user_id, mfaPassed: row.mfa_passed === 1, expiresAt: row.expires_at, lastSeenAt: row.last_seen_at, freshAt: row.fresh_at },
-    user: { id: row.user_id, email: row.email, name: row.name, role: row.role },
+    user: { id: row.user_id, email: row.email, name: row.name, role: row.role, access: row.access },
   };
 }
 

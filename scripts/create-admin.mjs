@@ -35,11 +35,11 @@ try {
   let userId;
   if (existing) {
     userId = existing.id;
-    db.prepare("UPDATE users SET name = ?, role = 'admin', updated_at = ? WHERE id = ?").run(name, now, userId);
+    db.prepare("UPDATE users SET name = ?, role = 'admin', access = 'full', updated_at = ? WHERE id = ?").run(name, now, userId);
     db.prepare('DELETE FROM invites WHERE user_id = ? AND used_at IS NULL').run(userId); // old links stop working
   } else {
     userId = allocateUserId(db); // never reuses an id (migration 009)
-    db.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, 'admin', 'invited', ?, ?)").run(userId, email, name, now, now);
+    db.prepare("INSERT INTO users (id, email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, 'admin', 'full', 'invited', ?, ?)").run(userId, email, name, now, now);
   }
   db.prepare('INSERT INTO invites (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(tokenHash, userId, now + 24 * 60 * 60 * 1000);
   db.prepare('INSERT INTO audit_log (at, user_id, action, target, detail, ip) VALUES (?, NULL, ?, ?, NULL, NULL)').run(now, 'admin.bootstrap', `user:${userId}`);

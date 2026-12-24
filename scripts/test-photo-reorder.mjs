@@ -61,7 +61,7 @@ try {
   db = new DatabaseSync(path.join(scratch, 'imconnected.db'));
   db.exec('PRAGMA busy_timeout = 5000');
   const now = Date.now();
-  const userId = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES ('reorder-synthetic@example.invalid','Synthetic Editor','editor','active',?,?)").run(now, now).lastInsertRowid);
+  const userId = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES ('reorder-synthetic@example.invalid','Synthetic Editor','editor','active',?,?, 'full')").run(now, now).lastInsertRowid);
   const token = randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)').run(createHash('sha256').update(token).digest('hex'), userId, now, now, now + 3600_000);
   const post = (url, form, origin = BASE) => fetch(BASE + url, { method: 'POST', headers: { Origin: origin, Cookie: `__Host-imc_session=${token}` }, body: form, redirect: 'manual' });

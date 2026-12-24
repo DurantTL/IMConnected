@@ -20,6 +20,7 @@ import { slugify, sniffImage } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
 import { getDb } from './db';
+import { userMay } from './draft-access';
 import { invalidateStories } from './public-cache';
 import { mediaDir, resolveMediaFile } from './media';
 import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
@@ -293,6 +294,7 @@ export function unpublishLive(slug: string, userId: number): { title: string } |
   if (!validSlug(slug)) throw new EditorError('slug_bad');
   const row = getStoryBySlug(slug, { includeUnpublished: true });
   if (!row) return null;
+  if (!userMay(userId, 'story.unpublish', { section: row.section })) throw new EditorError('not_allowed');
   tx(() => {
     markUnpublished(slug, userId);
     hideStory(slug, Date.now(), true);
@@ -307,12 +309,13 @@ export function unpublishLive(slug: string, userId: number): { title: string } |
  * transaction and returns only the fields to change (or null for "nothing to change"); it may throw an EditorError to refuse.
  * Returns null when there is no such story.
  */
-export function editLiveStory(slug: string, compute: (story: Story) => Partial<StoryInput> | null): { title: string; changed: boolean } | null {
+export function editLiveStory(slug: string, userId: number, compute: (story: Story) => Partial<StoryInput> | null): { title: string; changed: boolean } | null {
   if (!validSlug(slug)) throw new EditorError('slug_bad');
   let out: { title: string; changed: boolean } | null = null;
   tx(() => {
     const row = getStoryBySlug(slug, { includeUnpublished: true });
     if (!row) return;
+    if (!userMay(userId, 'story.edit', { section: row.section })) throw new EditorError('not_allowed');
     const patch = compute(row);
     out = { title: row.title, changed: !!patch };
     if (!patch) return;

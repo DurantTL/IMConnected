@@ -5,6 +5,7 @@
 // editor or administrator may use it, exactly like the single Publish and Unpublish buttons.
 import Admin from '../../layouts/Admin.astro';
 import { getDraft } from '../../lib/drafts';
+import { can } from '../../lib/permissions';
 import { getStoryBySlug } from '../../lib/story-store';
 import { validSlug } from '../../lib/story-publish';
 import { intParam } from '../../lib/draft-form';
@@ -21,6 +22,7 @@ const draftBased = (a: string) => a === 'publish' || a === 'reject' || a === 'ed
 const isEdit = (a: string) => a === 'edit' || a === 'editstory';
 
 if (Astro.request.method !== 'POST') return Astro.redirect('/admin', 302);
+if (!can(Astro.locals.user, 'bulk.use')) return new Response('You don’t have permission to do that.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 
 interface Item { key: string; title: string; version: number; missing: boolean; ok?: boolean; code?: string; reason?: string; slug?: string; note?: string }
 type Action = 'publish' | 'unpublish' | 'reject' | 'edit' | 'editstory';

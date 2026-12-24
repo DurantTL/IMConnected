@@ -54,7 +54,7 @@ const PNG_B = png(40, 120, 200);
 await fetch(BASE + '/admin/login'); // makes the server open the database and apply migrations
 const mkUser = (email, name) => {
   const now = Date.now();
-  const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES (?, ?, 'editor', 'active', ?, ?)", email, name, now, now).lastInsertRowid);
+  const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES (?, ?, 'editor', 'active', ?, ?, 'full')", email, name, now, now).lastInsertRowid);
   const token = randomBytes(32).toString('base64url');
   run('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)', createHash('sha256').update(token).digest('hex'), id, now, now, now + 3600_000);
   return { id, name, token };
@@ -720,7 +720,7 @@ let S;
 {
   const mkAdmin = (email, name) => {
     const now = Date.now();
-    const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES (?, ?, 'admin', 'active', ?, ?)", email, name, now, now).lastInsertRowid);
+    const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES (?, ?, 'admin', 'active', ?, ?, 'full')", email, name, now, now).lastInsertRowid);
     const token = randomBytes(32).toString('base64url');
     run('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)', createHash('sha256').update(token).digest('hex'), id, now, now, now + 3600_000);
     return { id, name, token };

@@ -34,7 +34,7 @@ try {
   db.prepare('INSERT INTO app_state(key,value,updated_at) VALUES(?,?,?)').run('git_adopted_at',String(Date.now()),Date.now());
   const row = (sql,...v) => db.prepare(sql).get(...v), rows = (sql,...v) => db.prepare(sql).all(...v), run = (sql,...v) => db.prepare(sql).run(...v);
   const now = Date.now(), sessions = {};
-  for (const role of ['admin','editor']) { const id = Number(run('INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES(?,?,?,\'active\',?,?)',`${role}@synthetic.invalid`,`Synthetic ${role}`,role,now,now).lastInsertRowid), token = randomBytes(32).toString('base64url'); run('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)', createHash('sha256').update(token).digest('hex'),id,now,now,now+3600000); sessions[role] = { id,token }; }
+  for (const role of ['admin','editor']) { const id = Number(run('INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES(?,?,?,\'active\',?,?, \'full\')',`${role}@synthetic.invalid`,`Synthetic ${role}`,role,now,now).lastInsertRowid), token = randomBytes(32).toString('base64url'); run('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)', createHash('sha256').update(token).digest('hex'),id,now,now,now+3600000); sessions[role] = { id,token }; }
   const png = flyer(), future = (days) => new Date(now + days * 86400000).toISOString().slice(0,10);
   function live(slug,title,{kind=null,eventDate,hidden=false,draft=false,image=true}={}) {
     const imageUrl = image ? `/media/stories/${slug}/flyer.png` : null, metadata = kind ? JSON.stringify({kind,...(eventDate?{eventDate}:{}),location:'Synthetic Community Hall',links:[]}) : null;

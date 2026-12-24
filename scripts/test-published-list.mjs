@@ -33,8 +33,8 @@ try {
   runMigrations(db, readMigrationsFromDir(path.resolve('src/lib/db/migrations')));
   const now = Date.now();
   db.prepare("INSERT INTO app_state(key,value,updated_at) VALUES('git_adopted_at','synthetic',?)").run(now);
-  const uid = Number(db.prepare("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES ('list-editor@example.test', 'List Editor', 'editor', 'active', ?, ?)").run(now, now).lastInsertRowid);
-  const pubUid = Number(db.prepare("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES ('list-pub@example.test', 'Pat Publisher', 'editor', 'active', ?, ?)").run(now, now).lastInsertRowid);
+  const uid = Number(db.prepare("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES ('list-editor@example.test', 'List Editor', 'editor', 'active', ?, ?, 'full')").run(now, now).lastInsertRowid);
+  const pubUid = Number(db.prepare("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES ('list-pub@example.test', 'Pat Publisher', 'editor', 'active', ?, ?, 'full')").run(now, now).lastInsertRowid);
   const token = randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)').run(createHash('sha256').update(token).digest('hex'), uid, now, now, now + 3600_000);
   for (const [n, date] of [[1, '2026-01-05'], [2, '2026-02-05'], [3, '2026-03-05']]) db.prepare("INSERT INTO newsletter_issues (number, date, title, created_at, updated_at) VALUES (?, ?, '', ?, ?)").run(n, date, now, now);

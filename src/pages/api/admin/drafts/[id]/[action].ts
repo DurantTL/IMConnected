@@ -16,6 +16,8 @@ import { renderStoryBlocksSafe } from '../../../../../lib/story-block-render';
 import { escapeHtml, restrictPreviewImages } from '../../../../../lib/markdown';
 import { renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../../../../lib/story-media-render';
 import { audit } from '../../../../../lib/auth/audit';
+import { loadDraftItem } from '../../../../../lib/draft-access';
+import { can, decideDraft } from '../../../../../lib/permissions';
 import { clientIp } from '../../../../../lib/request';
 import { jsonResponse, readFormLimited, redirectTo, siteUrl } from '../../../../../lib/draft-http';
 
@@ -23,7 +25,8 @@ export const prerender = false;
 
 // Every action is a POST: the middleware checks Origin and the session before this runs.
 
-const ACTIONS = new Set(['save', 'preview', 'photos', 'publish', 'reject', 'restore', 'schedule', 'unschedule']);
+// Each action and the permission it needs (src/lib/permissions.ts).
+const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule' };
 
 export const POST: APIRoute = async ({ params, request, locals, clientAddress }) => {
   const user = locals.user!;
@@ -31,7 +34,10 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const id = intParam(params.id);
   const action = params.action ?? '';
   const draft = id === null ? null : getDraft(id);
-  if (!draft || !ACTIONS.has(action)) return jsonResponse(404, { ok: false, error: 'Not found.' });
+  // A draft this person may not open answers exactly like a missing one, before anything else is read.
+  const allowed = draft && Object.hasOwn(ACTIONS, action) ? decideDraft(user, ACTIONS[action], loadDraftItem(draft.id)) : 'hidden';
+  if (!draft || allowed === 'hidden') return jsonResponse(404, { ok: false, error: 'Not found.' });
+  if (allowed === 'forbidden') return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
   const page = `/admin/drafts/${draft.id}`;
   // The editor's fetch (autosave, Save with JavaScript) sends `Accept: application/json` and keeps its JSON answers. A native
   // form post (no JavaScript) sends a browser Accept header with text/html and gets a redirect back to the editor. Anything
@@ -96,6 +102,10 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   if (action === 'save') {
     if (version === null) return refuse('stale_page');
     let parsed;
+    // Posted values for things this person may not set are dropped before they are even read (saveDraft keeps the stored ones).
+    const item = loadDraftItem(draft.id);
+    if (!can(user, 'draft.set_issue', item)) for (const name of ['newsletterIssuePresent', 'newsletterIssue', 'newsletterPosition']) form.delete(name);
+    if (!can(user, 'draft.feature', item)) form.delete('featured');
     try {
       parsed = readDraftFields(form);
     } catch (err) {
@@ -104,7 +114,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     const r = saveDraft(draft.id, version, parsed.fields, parsed.photoAlts, user.id, parsed.layout, parsed.photoFocus, parsed.photoCaptions);
     if (!r.ok && nativeSave) return redirectTo(page, { e: r.code });
-    if (!r.ok) return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : 400, { ok: false, conflict: r.reason === 'conflict', error: r.message });
+    if (!r.ok) return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', error: r.message });
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
     if (nativeSave) return redirectTo(page, { n: 'saved' });
     return jsonResponse(200, { ok: true, updatedAt: r.updatedAt, savedBy: user.name, savedAt: r.updatedAt });

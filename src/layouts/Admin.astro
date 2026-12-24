@@ -2,6 +2,7 @@
 import '../styles/global.css';
 import { SITE } from '../lib/site';
 import { countOpenDrafts } from '../lib/drafts';
+import { can, draftScope, levelLabel } from '../lib/permissions';
 
 interface Props {
   title: string;
@@ -19,7 +20,8 @@ const signedIn = !!(user && Astro.locals.session?.mfaPassed);
 const waiting: Record<string, number> = {};
 if (signedIn) {
   try {
-    waiting.drafts = countOpenDrafts('story'); waiting.announcements = countOpenDrafts('announcement'); waiting.events = countOpenDrafts('event');
+    const scope = draftScope(user);
+    waiting.drafts = countOpenDrafts('story', scope); waiting.announcements = countOpenDrafts('announcement', scope); waiting.events = countOpenDrafts('event', scope);
   } catch {
     /* the badge is a convenience */
   }
@@ -45,13 +47,13 @@ const groups: { label: string; items: Item[] }[] = [
     { key: 'drafts', href: '/admin', label: 'Stories' },
     { key: 'announcements', href: '/admin/announcements', label: 'Announcements' },
     { key: 'events', href: '/admin/events', label: 'Events' },
-    { key: 'published', href: '/admin/published', label: 'Published' },
+    ...(can(user, 'story.list') ? [{ key: 'published', href: '/admin/published', label: 'Published' }] : []),
   ] },
   ...(isAdmin ? [{ label: 'Newsletter', items: [{ key: 'issues', href: '/admin/issues', label: 'Newsletter issues' }] }] : []),
   { label: 'Site', items: [
     ...(isAdmin ? [{ key: 'navigation', href: '/admin/navigation', label: 'Website menu' }, { key: 'homepage', href: '/admin/homepage', label: 'Home page layout' }, { key: 'backups', href: '/admin/backups', label: 'Backups' }] : []),
     ...(isAdmin ? [{ key: 'header-footer', href: '/admin/header-footer', label: 'Header and footer' }] : []),
-    { key: 'editors', href: '/admin/editors', label: 'Editors' },
+    ...(can(user, 'editors.view') ? [{ key: 'editors', href: '/admin/editors', label: 'Editors' }] : []),
     ...(isAdmin ? [{ key: 'audit', href: '/admin/audit', label: 'Audit log' }] : []),
     { key: 'account', href: '/admin/account', label: 'My account' },
   ] },
@@ -122,7 +124,7 @@ const crumb = trail || title;
         <header class="adm-top">
           <p class="adm-trail"><span class="adm-trail-root">Editor dashboard</span><span class="adm-trail-sep" aria-hidden="true">/</span><span class="adm-trail-here">{crumb}</span></p>
           <a class="admin-public-link" href="/">View website <span aria-hidden="true">→</span></a>
-          {user && <span class="adm-role">{isAdmin ? 'Administrator' : 'Editor'}</span>}
+          {user && <span class="adm-role">{levelLabel(user)}</span>}
           {user && <span class="adm-avatar" aria-hidden="true">{initials}</span>}
         </header>
         <main id="main" class:list={['admin-main', { wide }]}>

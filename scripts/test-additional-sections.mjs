@@ -25,7 +25,7 @@ try {
   check('upgrade preserves legacy stories and drafts with empty memberships', row("SELECT additional_sections FROM stories WHERE slug='synthetic-legacy'").additional_sections === '[]' && row("SELECT additional_sections FROM drafts WHERE title='Synthetic legacy'").additional_sections === '[]');
   const now = Date.now(), session = randomBytes(32).toString('base64url');
   run("INSERT INTO app_state(key,value,updated_at) VALUES('git_adopted_at','synthetic',?)", now);
-  const user = Number(run("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES('synthetic-editor@example.invalid','Synthetic Editor','editor','active',?,?)", now, now).lastInsertRowid);
+  const user = Number(run("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES('synthetic-editor@example.invalid','Synthetic Editor','editor','active',?,?, 'full')", now, now).lastInsertRowid);
   run('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)', createHash('sha256').update(session).digest('hex'), user, now, now, now + 3600000);
   server = spawn(process.execPath, ['dist/server/entry.mjs'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '4881', DATA_DIR: scratch, SITE_URL: base, AUTH_SECRET: 'synthetic-section-auth-' + 'x'.repeat(40), AGENT_API_TOKEN: agent, PUBLISH_TOKEN: studio, PUBLISH_ORIGINS: base, RESEND_API_KEY: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   const logs = []; server.stdout.on('data', (d) => logs.push(String(d))); server.stderr.on('data', (d) => logs.push(String(d)));

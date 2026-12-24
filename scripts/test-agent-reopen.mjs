@@ -22,7 +22,7 @@ try {
   const rows = (sql, ...args) => db.prepare(sql).all(...args);
   const exec = (sql, ...args) => db.prepare(sql).run(...args);
   const now = Date.now(), session = randomBytes(32).toString('base64url');
-  const userId = Number(exec("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES('reopen-synthetic@example.invalid','Synthetic Editor','editor','active',?,?)", now, now).lastInsertRowid);
+  const userId = Number(exec("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES('reopen-synthetic@example.invalid','Synthetic Editor','editor','active',?,?, 'full')", now, now).lastInsertRowid);
   exec('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)', createHash('sha256').update(session).digest('hex'), userId, now, now, now + 3600000);
   const announcement = { kind: 'event', eventDate: '2026-12-01', location: 'Synthetic Hall', links: [{ label: 'Register', url: 'https://example.invalid/register' }], videoUrl: 'https://www.youtube.com/watch?v=abcdefghijk' };
   const body = 'Synthetic published body with **formatting** and {{photo 1}}. This remains live until a person publishes the reviewed update.';

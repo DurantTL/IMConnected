@@ -64,7 +64,7 @@ try {
   });
   const m = await import(pathToFileURL(bundle));
   const now = Date.now();
-  const user = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES ('synthetic@example.invalid','Synthetic Editor','admin','active',?,?)").run(now, now).lastInsertRowid);
+  const user = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES ('synthetic@example.invalid','Synthetic Editor','admin','active',?,?, 'full')").run(now, now).lastInsertRowid);
   const id = m.createDraft({ source: 'editor', userId: user, fields: { title: 'Synthetic modular story', author: 'Synthetic Editor', section: 'news', area: 'conference', body: 'Original Markdown remains editable.' } });
   assert.deepEqual(m.getDraft(id).storyBlocks, []);
   const addPhoto = (draftId, alt, shade) => {
@@ -265,7 +265,7 @@ try {
   const structures = m.listEditorLayouts(user), structure = structures.find((l) => l.id === named);
   assert.equal(structure.name, 'Synthetic <layout>'); assert.equal(structure.blocks[0].content[0][0].align, 'right');
   const storedStructure = JSON.stringify(structure.blocks); for (const forbidden of ['First', 'https:', 'photoId', 'photoIndex', 'focalX', 'Column image']) assert.ok(!storedStructure.includes(forbidden), 'saved layout excludes ' + forbidden);
-  const otherUser = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES('other-layout@example.invalid','Other Synthetic Editor','editor','active',?,?)").run(now, now).lastInsertRowid);
+  const otherUser = Number(db.prepare("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES('other-layout@example.invalid','Other Synthetic Editor','editor','active',?,?, 'full')").run(now, now).lastInsertRowid);
   assert.deepEqual(m.listEditorLayouts(otherUser), []); assert.equal(m.deleteEditorLayout(otherUser, named), false); assert.equal(m.listEditorLayouts(user).length, 1);
   for (let i = 1; i < 50; i++) m.saveEditorLayout(user, 'Synthetic ' + i, [{ id: 'blank', type: 'text', text: 'Private story text' }]);
   assert.throws(() => m.saveEditorLayout(user, 'Excess', sblocks), /up to 50/); assert.equal(m.deleteEditorLayout(user, named), true); assert.equal(m.listEditorLayouts(user).length, 49);
