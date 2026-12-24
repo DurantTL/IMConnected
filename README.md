@@ -55,7 +55,7 @@ Every story is reviewed by a person. Nothing reaches the public site until an ed
  Church member ──► /submit ─────────┐   validated, photos checked, HTML escaped;
                                     │   editors emailed (title, church and link)
  AI agent ──► /api/agent/stories ───┼──► Draft in the dashboard
-                                    │   ("new"; "in review" for a reopened story)
+                                    │   ("new"; a reopened story waits for review)
  Editor ──► "New story" in /admin ──┘         │
                                               ▼
                                       An editor reviews, edits, then Publishes or Rejects

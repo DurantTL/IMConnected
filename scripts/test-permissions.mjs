@@ -32,7 +32,7 @@ async function until(fn, ms = 15000) { const end = Date.now() + ms; while (Date.
 // ================= (a) the pure rules =================
 function unit() {
   const admin = { id: 1, role: 'admin', access: 'contributor' }, editor = { id: 2, role: 'editor', access: 'full' }, writer = { id: 3, role: 'editor', access: 'contributor' };
-  const own = { createdBy: 3, source: 'editor', status: 'in_review', everLive: false, scheduled: false, section: 'news' };
+  const own = { createdBy: 3, source: 'editor', status: 'in_review', everLive: false, scheduled: false, section: 'news', reviewState: 'draft' };
   check('levels: admin, full editor, contributor', P.effectiveLevel(admin) === 'admin' && P.effectiveLevel(editor) === 'editor' && P.effectiveLevel(writer) === 'contributor');
   for (const access of ['', 'FULL', 'Full', 'owner', null, undefined]) check(`an editor with access ${JSON.stringify(access)} is a Contributor`, P.effectiveLevel({ id: 3, role: 'editor', access }) === 'contributor');
   for (const actor of [null, undefined, {}, { id: 3, role: 'owner', access: 'full' }, { id: 3, role: '', access: 'full' }, { id: 0, role: 'admin' }, { id: '1', role: 'admin' }, { id: 1, role: 'admin', status: 'disabled' }, { id: 1, role: 'admin', status: 'invited' }]) {
@@ -42,7 +42,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
   check('editors may do everything but admin.manage', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage')));
-  check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.view', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
+  check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.submit,draft.view,draft.withdraw', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
   for (const [name, over] of [['another person', { createdBy: 2 }], ['nobody', { createdBy: null }], ['a form submission', { source: 'form' }], ['an agent draft', { source: 'agent' }], ['a studio record', { source: 'studio' }], ['an unknown source', { source: 'x' }], ['ever live', { everLive: true }], ['ever-live unknown', { everLive: undefined }]]) {
     const item = { ...own, ...over };
     check(`a contributor cannot open a draft of ${name}`, !P.can(writer, 'draft.view', item) && !P.can(writer, 'draft.edit', item) && P.decideDraft(writer, 'draft.edit', item) === 'hidden');
@@ -60,7 +60,7 @@ function unitSections(writer) {
   const one = { id: 4, role: 'editor', access: 'section', sections: ['youth'] };
   const two = { id: 5, role: 'editor', access: 'section', sections: 'youth,columns,bogus' }; // as group_concat gives it: retired key mapped, unknown dropped
   const none = { id: 3, role: 'editor', access: 'section', sections: 'bogus,' };
-  const at = (section, over = {}) => ({ createdBy: 2, source: 'editor', status: 'in_review', everLive: false, scheduled: false, section, ...over });
+  const at = (section, over = {}) => ({ createdBy: 2, source: 'editor', status: 'in_review', everLive: false, scheduled: false, section, reviewState: 'draft', ...over });
   check('section: the level, and its keys', P.effectiveLevel(one) === 'section' && P.sectionsOf(one).join() === 'youth' && P.sectionsOf(two).join() === 'features,youth' && P.sectionsOf(none).length === 0 && P.sectionsOf(writer).length === 0);
   check('section: sections never matter for another level', P.sectionsOf({ id: 2, role: 'editor', access: 'contributor', sections: ['news'] }).length === 0 && !P.can({ id: 9, role: 'editor', access: 'contributor', sections: ['news'] }, 'draft.view', at('news')));
   for (const [name, actor] of [['one', one], ['two', two]]) {
@@ -72,7 +72,7 @@ function unitSections(writer) {
       check(`section ${name}: ${action} through additionalSections only is refused`, !P.can(actor, action, at(other, { source, additionalSections: mine })));
     }
     const own = at(other, { createdBy: actor.id });
-    check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.view' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
+    check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
     check(`section ${name}: stories inside, not outside, never Featured`, P.can(actor, 'story.edit', { section: mine[0] }) && P.can(actor, 'story.unpublish', { section: mine[0] }) && !P.can(actor, 'story.feature', { section: mine[0] }) && !P.can(actor, 'story.edit', { section: other }) && !P.can(actor, 'story.unpublish', { section: other }));
     check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,draft.create,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
     check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/audit', '/admin/homepage', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
@@ -229,7 +229,8 @@ async function fixture(kind, { photos = 2, status, title, section = 'news', extr
     ...(kind === 'form' ? [secret.name, secret.email, secret.phone, secret.church] : [null, null, null, null]),
     kind === 'agent' ? secret.note : null, kind === 'agent' ? secret.url + serial : null, status === 'rejected' ? secret.reject : null, now, by, now,
   ).lastInsertRowid);
-  run('UPDATE drafts SET additional_sections = ?, featured = ? WHERE id = ?', JSON.stringify(extras), featured, id);
+  // Issue #179: a dashboard draft starts as its writer's to work on (createDraft stores the same).
+  run('UPDATE drafts SET additional_sections = ?, featured = ?, review_state = ? WHERE id = ?', JSON.stringify(extras), featured, source === 'editor' ? 'draft' : 'submitted', id);
   fs.mkdirSync(path.join(scratch, 'uploads', String(id)), { recursive: true });
   const photoIds = [];
   for (let i = 0; i < photos; i++) {
@@ -272,8 +273,14 @@ const ACTION_CASES = {
     { name: 'move', fields: (d) => ({ version: ver(d.id), op: `move:${d.photoIds[0] ?? 999999}`, to: '2' }) },
     { name: 'replace', fields: (d) => { const f = new FormData(); f.set('version', ver(d.id)); f.set('op', `replace:${d.photoIds[0] ?? 999999}`); f.set(`replacement_${d.photoIds[0] ?? 999999}`, new Blob([PNG], { type: 'image/png' }), 'y.png'); return f; } },
   ],
+  // Review (issue #179): each from a step it is allowed from. `writerOnly`: someone who may publish is refused by the step rules.
+  submit: [{ name: 'submit', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'draft') }],
+  withdraw: [{ name: 'withdraw', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'submitted'), writerOnly: true }],
+  approve: [{ name: 'approve', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'submitted') }],
+  changes: [{ name: 'changes', fields: (d) => ({ version: ver(d.id), review_note: 'Synthetic note' }), prepare: (d) => atStep(d, 'submitted') }],
 };
-const WRITER_ALLOWED = new Set(['save', 'preview', 'upload', 'up', 'down', 'lead', 'delete', 'move', 'replace']);
+const atStep = (d, state) => run("UPDATE drafts SET review_state = ? WHERE id = ? AND status <> 'published'", state, d.id);
+const WRITER_ALLOWED = new Set(['save', 'preview', 'upload', 'up', 'down', 'lead', 'delete', 'move', 'replace', 'submit', 'withdraw']);
 
 async function actionMatrix() {
   for (const [action, cases] of Object.entries(ACTION_CASES)) {
@@ -293,6 +300,8 @@ async function actionMatrix() {
         else check(`allowed: writer ${c.name} on own`, (r.status === 200 || r.status === 303) && changed === !c.readOnly && !r.loc.includes('e='), label);
       } else if (kind === 'live') {
         check(`closed draft: ${who} ${c.name} on live is not a permission refusal and publishes nothing new`, ![401, 403, 404].includes(r.status) && (action === 'preview' ? r.status === 200 : !changed), label);
+      } else if (c.writerOnly) {
+        check(`refused by step and unchanged: ${who} ${c.name} on ${kind}`, r.loc.endsWith('e=review_role') && !changed, label);
       } else {
         check(`allowed: ${who} ${c.name} on ${kind}`, (r.status === 200 || r.status === 303) && !r.loc.includes('e=') && changed === !c.readOnly, label);
       }
@@ -664,6 +673,7 @@ async function sectionMatrix(who, mine, away) {
         if (!WRITER_ALLOWED.has(c.name)) check(`${name}: 403 and unchanged`, r.status === 403 && !changed, label);
         else check(`${name}: allowed as a Contributor`, (r.status === 200 || r.status === 303) && changed === !c.readOnly && !r.loc.includes('e='), label);
       } else if (kind === 'live') check(`${name}: closed draft, nothing new`, ![401, 403, 404].includes(r.status) && (action === 'preview' ? r.status === 200 : !changed), label);
+      else if (c.writerOnly) check(`${name}: refused by step`, r.loc.endsWith('e=review_role') && !changed, label);
       else check(`${name}: allowed`, (r.status === 200 || r.status === 303) && !r.loc.includes('e=') && changed === !c.readOnly, label);
     }
     section(`section matrix ${who} ${action}`);

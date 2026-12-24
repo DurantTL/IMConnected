@@ -106,6 +106,13 @@ const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
             </div>
           </details>
     <script is:inline>
+      // Signing out forgets anything kept in this tab (issue #179: a reviewer's unsent note).
+      document.addEventListener('submit', function (e) {
+        if (!e.target || !/\/api\/admin\/logout$/.test(e.target.getAttribute('action') || '')) return;
+        try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf('imc.reviewNote.') === 0) sessionStorage.removeItem(k); }); } catch (err) { /* storage off */ }
+      });
+    </script>
+    <script is:inline>
       (function () {
         var d = document.getElementById('adm-menu');
         if (!d || !window.matchMedia) return;

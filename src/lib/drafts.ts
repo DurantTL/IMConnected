@@ -3,7 +3,8 @@ import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './dra
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
 import { loadActor, loadDraftItem, userMay, userMayDraft } from './draft-access';
-import { can, mayMoveDraft, mergeAdditional, type DraftScope, type StoryScope } from './permissions';
+import { REVIEW_STATES, nextReviewState, readReviewState, writerMayEdit, type ReviewState } from './review-state';
+import { can, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
@@ -26,7 +27,7 @@ import { DEFAULT_PHOTO_LAYOUT, isPhotoLayout, photoLayoutOrDefault, type PhotoLa
 export type DraftStatus = 'new' | 'in_review' | 'published' | 'rejected';
 export type DraftSource = 'form' | 'studio' | 'editor' | 'agent';
 export const STATUSES: DraftStatus[] = ['new', 'in_review', 'published', 'rejected'];
-export const STATUS_LABEL: Record<DraftStatus, string> = { new: 'New', in_review: 'In review', published: 'Published', rejected: 'Rejected' };
+export const STATUS_LABEL: Record<DraftStatus, string> = { new: 'New', in_review: 'Opened', published: 'Published', rejected: 'Rejected' };
 export const SOURCE_LABEL: Record<DraftSource, string> = { form: 'Submit form', studio: 'Studio', editor: 'Editor', agent: 'AI agent' };
 
 /** Rejected drafts keep their photos this long. */
@@ -95,6 +96,11 @@ export interface Draft extends DraftFields {
   publishError: string | null;
   /** The AI agent's suggested time (ms). Advice only; a person schedules. */
   suggestedPublishAt: number | null;
+  /** The review step (issue #179) and the request-changes note (plain text, escaped on output). */
+  reviewState: ReviewState;
+  reviewNote: string | null;
+  reviewNoteByName: string | null;
+  reviewNoteAt: number | null;
 }
 
 export interface DraftPhoto {
@@ -134,6 +140,7 @@ export interface DraftListItem {
   /** Scheduled publishing (issue #124): when it will go live (ms) and the last failed attempt's code, else null. */
   publishAt: number | null;
   publishError: string | null;
+  reviewState: ReviewState;
 }
 
 type Row = Record<string, unknown>;
@@ -144,8 +151,8 @@ const n = (v: unknown) => (typeof v === 'number' ? v : Number(v ?? 0));
 /** Shown as the publisher of a story that Studio published. */
 export const STUDIO_NAME = 'IMConnected Studio';
 
-const DRAFT_SELECT = `SELECT d.*, u.name AS updated_by_name, p.name AS published_by_name, ni.date AS issue_date, ni.title AS issue_title, sb.name AS publish_at_by_name
-  FROM drafts d LEFT JOIN users u ON u.id = d.updated_by LEFT JOIN users p ON p.id = d.published_by LEFT JOIN users sb ON sb.id = d.publish_at_by LEFT JOIN newsletter_issues ni ON ni.number = d.newsletter_issue`;
+const DRAFT_SELECT = `SELECT d.*, u.name AS updated_by_name, p.name AS published_by_name, ni.date AS issue_date, ni.title AS issue_title, sb.name AS publish_at_by_name, rn.name AS review_note_by_name
+  FROM drafts d LEFT JOIN users u ON u.id = d.updated_by LEFT JOIN users p ON p.id = d.published_by LEFT JOIN users sb ON sb.id = d.publish_at_by LEFT JOIN users rn ON rn.id = d.review_note_by LEFT JOIN newsletter_issues ni ON ni.number = d.newsletter_issue`;
 
 function toDraft(r: Row): Draft {
   const blocks = readStoredStoryBlocks(r.story_blocks);
@@ -198,6 +205,10 @@ function toDraft(r: Row): Draft {
     publishFailCount: n(r.publish_fail_count),
     publishError: sn(r.publish_error),
     suggestedPublishAt: r.suggested_publish_at == null ? null : n(r.suggested_publish_at),
+    reviewState: readReviewState(r.review_state, r.review_version, r.updated_at),
+    reviewNote: sn(r.review_note),
+    reviewNoteByName: sn(r.review_note_by_name),
+    reviewNoteAt: r.review_note_at == null ? null : n(r.review_note_at),
   };
 }
 
@@ -249,13 +260,16 @@ export function createDraft(opts: NewDraft): number {
   const r = getDb()
     .prepare(
       `INSERT INTO drafts (status, source, title, dek, section, area, story_column, author, author_title, church, date, photo_credit, photo_layout, featured, body,
-         slug, submitter_name, submitter_email, submitter_phone, submitter_church, email_verified, created_at, created_by, updated_at, updated_by, source_url, agent_note)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         slug, submitter_name, submitter_email, submitter_phone, submitter_church, email_verified, created_at, created_by, updated_at, updated_by, source_url, agent_note, review_state)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       status, opts.source, f.title, f.dek, f.section, f.area, '', f.author, f.authorTitle, f.church, f.date, f.photoCredit, f.photoLayout, f.featured ? 1 : 0, f.body,
       opts.slug ?? null, sub.name ?? null, sub.email ?? null, sub.phone ?? null, sub.church ?? null, opts.emailVerified ? 1 : 0,
       now, opts.userId ?? null, now, opts.userId ?? null, opts.sourceUrl ?? null, opts.agentNote ?? null,
+      // Issue #179: a dashboard draft is its writer's to work on; a form or agent submission waits for review; a published
+      // record (Studio) is closed.
+      opts.source === 'editor' || status === 'published' ? 'draft' : 'submitted',
     );
   const id = Number(r.lastInsertRowid);
   getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(bulletin, JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
@@ -292,9 +306,9 @@ export function listUnpublishedSlugs(): Set<string> {
 
 export type StatusFilter = DraftStatus | 'open' | 'all' | 'scheduled';
 export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
-  { value: 'open', label: 'New and in review' },
+  { value: 'open', label: 'New and opened' },
   { value: 'new', label: 'New' },
-  { value: 'in_review', label: 'In review' },
+  { value: 'in_review', label: 'Opened' },
   { value: 'scheduled', label: 'Scheduled' },
   { value: 'rejected', label: 'Rejected' },
   { value: 'published', label: 'Published' },
@@ -323,6 +337,8 @@ export interface DraftListFilter {
   kind: ContentKind | 'all';
   section: string;
   source: DraftSource | '';
+  /** The review step of open drafts (issue #179), or '' for no filter. */
+  review: ReviewState | '';
   /** A newsletter issue number as digits, `none`, or '' for no filter. */
   issue: string;
   from: string;
@@ -346,6 +362,7 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   const sectionKey = sectionRaw ? (canonicalSectionKey(sectionRaw) as string) : '';
   const section = sectionKey && getSection(sectionKey) ? sectionKey : '';
   const source = DRAFT_SOURCES.includes(raw.source as DraftSource) ? (raw.source as DraftSource) : '';
+  const review = REVIEW_STATES.includes(raw.review as ReviewState) ? (raw.review as ReviewState) : '';
   const issueRaw = str(raw.issue).trim();
   const issue = issueRaw === 'none' ? 'none' : /^[1-9]\d{0,3}$/.test(issueRaw) ? issueRaw : '';
   const date = (v: unknown) => {
@@ -362,10 +379,12 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   const livePage = Number.isInteger(liveNum) && liveNum >= 1 ? Math.min(liveNum, 100_000) : 1;
   // eslint-disable-next-line no-control-regex
   const q = str(raw.q).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, DRAFT_QUERY_MAX).trim();
-  return { q, status, kind, section, source, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
+  return { q, status, kind, section, source, review, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
 }
 
 const KIND_SQL = "CASE WHEN json_valid(d.announcement) THEN COALESCE(json_extract(d.announcement,'$.kind'),'story') ELSE 'story' END";
+/** The same rule as readReviewState(), in SQL. */
+const REVIEW_SQL = "CASE WHEN d.review_state IN ('draft', 'changes') THEN d.review_state WHEN d.review_state = 'approved' AND d.review_version = d.updated_at THEN 'approved' ELSE 'submitted' END";
 const SORT_SQL: Record<DraftSort, string> = {
   updated: 'd.updated_at DESC, d.id DESC',
   created_desc: 'd.created_at DESC, d.id DESC',
@@ -400,6 +419,10 @@ function draftWhere(f: DraftListFilter, scope: DraftScope): { sql: string; args:
   if (f.source) {
     where.push('d.source = ?');
     args.push(f.source);
+  }
+  if (f.review) {
+    where.push(`d.status IN ('new', 'in_review') AND ${REVIEW_SQL} = ?`);
+    args.push(f.review);
   }
   if (f.issue === 'none') where.push('d.newsletter_issue IS NULL');
   else if (f.issue) {
@@ -440,7 +463,7 @@ export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }
   const page = Math.min(filter.page, pages);
   const rows = getDb()
     .prepare(
-      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, d.slug, d.church, d.author, d.submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error,
+      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, d.slug, d.church, d.author, d.submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.review_state, d.review_version,
          ${KIND_SQL} AS kind,
          (SELECT COUNT(*) FROM draft_photos ph WHERE ph.draft_id = d.id) AS photo_count
        FROM drafts d ${sql} ORDER BY ${SORT_SQL[filter.sort]} LIMIT ? OFFSET ?`,
@@ -465,6 +488,7 @@ export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }
     updatedAt: n(r.updated_at),
     publishAt: r.publish_at == null ? null : n(r.publish_at),
     publishError: sn(r.publish_error),
+    reviewState: readReviewState(r.review_state, r.review_version, r.updated_at),
   }));
   return { items, total, page, pages, perPage: filter.perPage, filter: { ...filter, page } };
 }
@@ -521,10 +545,24 @@ export const isEditable = (d: Pick<Draft, 'status'>) => d.status === 'new' || d.
 export function takeVersion(id: number, expected: number, userId: number, extra = ''): number | null {
   // `extra` is a fixed SQL fragment with no bound values.
   const next = Math.max(Date.now(), expected + 1);
+  const before = getDb().prepare('SELECT review_state, review_version FROM drafts WHERE id = ?').get(id) as { review_state: string; review_version: number | null } | undefined;
   const r = getDb()
     .prepare(`UPDATE drafts SET updated_at = ?, updated_by = ?${extra ? ', ' + extra : ''} WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')`)
     .run(next, userId, id, expected);
-  return Number(r.changes) === 1 ? next : null;
+  if (Number(r.changes) !== 1) return null;
+  // Issue #179: an approval moves to the new version only when the person making the change may publish the draft where it
+  // is; anyone else's change sends it back to review. (Without this the version mismatch would end it anyway.)
+  if (before?.review_state === 'approved') {
+    const t = nextReviewState(readReviewState(before.review_state, before.review_version, expected), 'edit', userMayDraft(userId, 'draft.publish', id) ? 'reviewer' : 'writer');
+    if (t.ok) setReviewState(id, t.state, t.state === 'approved' ? next : null);
+  }
+  return next;
+}
+
+/** Store a review step (call inside tx()). The note belongs to 'changes' only. */
+export function setReviewState(id: number, state: ReviewState, approvedVersion: number | null = null): void {
+  getDb().prepare('UPDATE drafts SET review_state = ?, review_version = ? WHERE id = ?').run(state, approvedVersion, id);
+  if (state !== 'changes') getDb().prepare('UPDATE drafts SET review_note = NULL, review_note_by = NULL, review_note_at = NULL WHERE id = ?').run(id);
 }
 
 export type Failure = { ok: false; reason: 'conflict' | 'locked' | 'invalid' | 'forbidden'; code: ErrorCode; message: string };
@@ -536,7 +574,14 @@ const FORBIDDEN = fail('forbidden', 'not_allowed');
 /** Issue #177: every shared draft mutation asks here, whatever route called it. A draft the person may not open reads as gone. */
 function refused(userId: number, action: string, id: number): Failure | null {
   if (userMayDraft(userId, action, id)) return null;
-  return userMayDraft(userId, 'draft.view', id) ? FORBIDDEN : fail('invalid', 'draft_gone');
+  if (!userMayDraft(userId, 'draft.view', id)) return fail('invalid', 'draft_gone');
+  return action === 'draft.edit' && lockedByReview(loadActor(userId), loadDraftItem(id)) ? LOCKED_BY_REVIEW : FORBIDDEN;
+}
+
+const LOCKED_BY_REVIEW = fail('forbidden', 'review_locked');
+/** True when the only thing stopping this person editing this open draft is its review step. */
+export function lockedByReview(actor: Actor | null, item: DraftItem | null): boolean {
+  return !!item && !writerMayEdit(item.reviewState) && !can(actor, 'draft.edit', item) && can(actor, 'draft.edit', { ...item, reviewState: 'draft' });
 }
 
 /** SQL for the drafts a list may cover (permissions.draftScope), with the person's id as a bound value. */
@@ -575,7 +620,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     const actor = loadActor(userId), item = loadDraftItem(id);
     if (!can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone') as SaveResult;
     if (!isEditable({ status: cur.status })) return fail('locked', 'closed') as SaveResult;
-    if (!can(actor, 'draft.edit', item)) return FORBIDDEN;
+    if (!can(actor, 'draft.edit', item)) return lockedByReview(actor, item) ? LOCKED_BY_REVIEW : FORBIDDEN;
     if (cur.modulesUnreadable) return fail('invalid', 'modules_newer') as SaveResult;
     // Issue #178: a change of primary section needs rights over the stored one (read above, inside this transaction) and the new one.
     if (!mayMoveDraft(actor, item!, f.section)) return fail('forbidden', 'section_not_yours') as SaveResult;
@@ -607,9 +652,15 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
-    // Issue #178: a Featured change by someone who may make it also goes onto a linked story that is off the site. (For
-    // anyone else f.featured was reset to the stored value above, so this never runs.)
-    if (cur.slug && f.featured !== cur.featured) setStoryFeatured(cur.slug, f.featured);
+    // Issue #178: a save by someone who may set Featured also puts the draft's value onto a linked story that is off the site
+    // (setStoryFeatured does nothing when the row already matches or the story is live).
+    if (cur.slug && can(actor, 'draft.feature', item)) setStoryFeatured(cur.slug, f.featured);
+    // Issue #179: an approval does not travel with a draft moved to another section.
+    if (f.section !== cur.section) {
+      const state = getDraft(id)!.reviewState;
+      const moved = nextReviewState(state, 'move', 'reviewer');
+      if (moved.ok && moved.state !== state) setReviewState(id, moved.state);
+    }
     const after = editorialSnapshot(id, getDraft(id)!);
     if (forceRevision || JSON.stringify(before) !== JSON.stringify(after)) recordDraftRevision(id, userId, before);
     return { ok: true, updatedAt: v } as SaveResult;
@@ -865,7 +916,9 @@ export function restoreDraft(id: number, expected: number, userId: number): OpRe
     const r = getDb()
       .prepare("UPDATE drafts SET status = 'in_review', rejected_at = NULL, updated_at = ?, updated_by = ? WHERE id = ? AND updated_at = ? AND status = 'rejected'")
       .run(next, userId, id, expected);
-    return Number(r.changes) === 1 ? { ok: true, updatedAt: next } : CONFLICT;
+    if (Number(r.changes) !== 1) return CONFLICT;
+    setReviewState(id, 'submitted'); // issue #179: a restored draft waits for review again
+    return { ok: true, updatedAt: next };
   });
 }
 
@@ -890,7 +943,7 @@ export function publishDraftRow(id: number, expected: number, info: { slug: stri
     // issue #121: every draft records its first publish here, in the publish transaction, whether or not an email will be sent.
     const firstPublish = (getDb().prepare('SELECT submitter_notified_at FROM drafts WHERE id = ?').get(id) as { submitter_notified_at: number | null } | undefined)?.submitter_notified_at == null;
     const r = getDb()
-      .prepare("UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', slug = ?, published_commit = ?, published_at = ?, published_by = ?, updated_at = ?, updated_by = ?, rejected_at = NULL, unpublished_at = NULL, studio_overwrote_at = NULL, published_via_studio = 0 WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')" + (scheduled ? ' AND publish_at IS NOT NULL AND publish_at <= ? AND studio_overwrote_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE users.id = drafts.publish_at_by AND users.status = \'active\')' : ''))
+      .prepare("UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', slug = ?, published_commit = ?, published_at = ?, published_by = ?, updated_at = ?, updated_by = ?, rejected_at = NULL, unpublished_at = NULL, studio_overwrote_at = NULL, published_via_studio = 0, review_state = 'draft', review_version = NULL, review_note = NULL, review_note_by = NULL, review_note_at = NULL WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')" + (scheduled ? ' AND publish_at IS NOT NULL AND publish_at <= ? AND studio_overwrote_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE users.id = drafts.publish_at_by AND users.status = \'active\')' : ''))
       .run(now, info.slug, DB_PUBLISH_MARKER, now, info.userId, next, info.userId, id, expected, ...(scheduled ? [scheduled.now] : []));
     if (Number(r.changes) === 1) return { ok: true, updatedAt: next, firstPublish };
     if (scheduled) {
@@ -940,7 +993,8 @@ export function markUnpublished(slug: string, userId: number): void {
     audit('draft.unschedule', { userId, target: `draft:${r.id}`, detail: { reason: 'unpublished', was: new Date(r.publish_at).toISOString() } });
   }
   getDb()
-    .prepare("UPDATE drafts SET status = CASE WHEN status = 'published' THEN 'in_review' ELSE status END, unpublished_at = ?, updated_at = MAX(?, updated_at + 1), updated_by = ? WHERE slug = ?")
+    // Issue #179: a story back from the site waits for review; an open draft loses any approval.
+    .prepare("UPDATE drafts SET status = CASE WHEN status = 'published' THEN 'in_review' ELSE status END, review_state = CASE WHEN status = 'published' OR review_state = 'approved' THEN 'submitted' ELSE review_state END, review_version = NULL, unpublished_at = ?, updated_at = MAX(?, updated_at + 1), updated_by = ? WHERE slug = ?")
     .run(now, now, userId, slug);
 }
 
@@ -1010,6 +1064,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints ?? []), id);
     const old = replacePhotos(id, photos);
     remapStoryBlocks(id, f.storyBlocks);
+    setReviewState(id, userId === null ? 'submitted' : 'draft'); // issue #179: a person's reopen starts at Draft, the agent's waits for review
     return old;
 }
 
@@ -1180,7 +1235,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           id = cur.id;
           getDb()
             .prepare(
-              "UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
+              "UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
             )
             .run(now, fields.title, fields.dek, fields.section, fields.area, fields.author, fields.date, fields.photoCredit, fields.photoLayout, fields.body, liveKeyPoints, commit, now, now, id);
         } else {
@@ -1309,6 +1364,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         if (input.featured !== undefined) set('featured', input.featured ? 1 : 0);
         if (input.suggestedPublishAt !== undefined) set('suggested_publish_at', input.suggestedPublishAt);
         if (sent('note')) set('agent_note', input.note || null);
+        set('review_state', 'submitted'); // issue #179: what the agent sends waits for review
         const section = sent('section') ? input.section : current.section;
         if (sent('section')) set('section', section);
         let area = current.area;

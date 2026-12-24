@@ -8,6 +8,7 @@
 // CHROMIUM_PATH (default /opt/pw-browsers/chromium), CHROMIUM_NO_SANDBOX=1, AXE_JS.
 import fs from 'node:fs';
 import path from 'node:path';
+import { distSnapshot } from './dist-snapshot.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -35,7 +36,7 @@ const run = (sql, ...args) => { const db = new DatabaseSync(DB_FILE); db.exec('P
 // ---- the server ----
 const env = { ...process.env, DATA_DIR, PORT: String(PORT), SITE_URL: BASE, AUTH_SECRET: 'synthetic-auth-secret-0123456789abcdef', TRUST_PROXY: 'true', PUBLISH_TOKEN: 'made-up-publish-token-0123456789abcdef' };
 delete env.RESEND_API_KEY;
-const server = spawn('node', ['dist/server/entry.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn('node', [distSnapshot()], { env, stdio: ['ignore', 'pipe', 'pipe'] });
 const serverLog = [];
 server.stdout.on('data', (d) => serverLog.push(String(d)));
 server.stderr.on('data', (d) => serverLog.push(String(d)));
@@ -174,7 +175,7 @@ try {
     check('a version-conflict item is NOT offered for one-click retry: no checkbox, no hidden version, only a link to open the draft', !new RegExp(`name="id" value="${B}"`).test(r.text) && !new RegExp(`name="v_${B}"`).test(r.text) && r.text.includes(`/admin/drafts/${B}`) && t.includes('changed since you loaded the list') && !r.text.includes('to try again'));
     check('the result page has a focusable heading and a status message', /<h1[^>]*id="bulk-heading"[^>]*tabindex="-1"/.test(r.text) && /role="status"/.test(r.text));
     const ra = await c1.form('/admin/bulk', { action: 'publish', step: 'run', id: [A], [`v_${A}`]: listVersions[A] });
-    check('re-running an already published draft fails with a plain reason instead of republishing', text(ra.text).includes('Only a new or in-review draft can be published') && q("SELECT COUNT(*) n FROM audit_log WHERE action = 'draft.publish'")[0].n === auditBefore + 2);
+    check('re-running an already published draft fails with a plain reason instead of republishing', text(ra.text).includes('Only a new or opened draft can be published') && q("SELECT COUNT(*) n FROM audit_log WHERE action = 'draft.publish'")[0].n === auditBefore + 2);
 
     // ================= bulk unpublish =================
     const unpubBefore = q("SELECT COUNT(*) n FROM audit_log WHERE action = 'draft.unpublish'")[0].n;
@@ -401,7 +402,7 @@ try {
     check('the draft field chooser lists the drafts, escaped, with no contact details', r.status === 200 && text(r.text).includes('Edit fields on 4 drafts') && !/casey|bulk-mail|555-01/i.test(r.text) && !r.text.includes('<img src=x onerror'), text(r.text).slice(0, 200));
     r = await c1.form('/admin/bulk', body({ step: 'confirm', tick_section: '1', e_section: 'youth|pathfinders', tick_featured: '1', e_featured: 'on', tick_add: '1', e_add: ['kids'] }));
     const ct = text(r.text);
-    check('the draft confirmation lists exactly the ticked fields, no contact details, and explains the saved state', r.status === 200 && ct.includes('Section and category: Youth & Pathfinders / Pathfinders') && ct.includes('Featured: on') && ct.includes('Additional sections: add Kids') && !/casey|bulk-mail|555-01/i.test(r.text) && ct.includes('moves to In review') && ct.includes('AI agent can no longer update it'), ct.slice(0, 300));
+    check('the draft confirmation lists exactly the ticked fields, no contact details, and explains the saved state', r.status === 200 && ct.includes('Section and category: Youth & Pathfinders / Pathfinders') && ct.includes('Featured: on') && ct.includes('Additional sections: add Kids') && !/casey|bulk-mail|555-01/i.test(r.text) && ct.includes('moves to Opened') && ct.includes('AI agent can no longer update it'), ct.slice(0, 300));
     // X3 is edited by a person after the list loaded
     const sv = await c1.form(`/api/admin/drafts/${X3}/save`, { version: version(X3), ...baseFields({ title: 'Bulk Zulu Draft Three', section: 'news', area: 'churches', date: '2026-09-03', dek: 'Changed after the list loaded.' }) });
     const x3 = JSON.stringify(draftRow(X3));

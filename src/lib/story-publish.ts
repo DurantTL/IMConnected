@@ -14,7 +14,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { LIMITS } from './limits';
 import { PUBLISH_LIMITS, PublishError, type PreparedStudioStory } from './publish';
-import { EditorError, ERRORS } from './messages';
+import { EditorError, ERRORS, type ErrorCode } from './messages';
 import { getSection, isValidArea } from './site';
 import { slugify, sniffImage } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
@@ -27,7 +27,7 @@ import { mediaDir, resolveMediaFile } from './media';
 import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { normalizeKeyPoints } from './key-points';
-import { getStoryBySlug, storyExists, unpublishStory as hideStory, writeStory, type Story, type StoryInput, type StoryPhoto } from './story-store';
+import { getStoryBySlug, setStoryFeatured, storyExists, unpublishStory as hideStory, writeStory, type Story, type StoryInput, type StoryPhoto } from './story-store';
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,159}$/;
 export const validSlug = (slug: unknown): slug is string => typeof slug === 'string' && SLUG.test(slug);
@@ -186,44 +186,56 @@ export interface DraftPublished {
 }
 
 /**
+ * Everything that would stop this draft from being published for its content, as error codes in the order publishing
+ * reports them. Submitting for review (issue #179) uses the same list, so the two cannot drift apart.
+ */
+export async function draftProblems(draft: Draft, photoCount: number): Promise<ErrorCode[]> {
+  if (draft.modulesUnreadable) return ['modules_newer'];
+  let blocks: StoryBlock[];
+  try { blocks = normalizeStoryBlocks(draft.storyBlocks ?? []); } catch { return ['blocks_bad']; }
+  const out: ErrorCode[] = [];
+  const title = oneLine(draft.title), author = oneLine(draft.author), dek = oneLine(draft.dek);
+  const body = clean(blocks.length ? storyBlocksToMarkdown(blocks) : draft.body).trim();
+  if (walkStoryBlocks(blocks).some((b) => b.type === 'gallery' && (b.photos?.length ?? 0) < 2)) out.push('blocks_bad');
+  if (walkStoryBlocks(blocks).some((b) => ['button', 'video'].includes(b.type) && !b.url)) out.push('link_unsafe');
+  if (!title) out.push('title_required');
+  if (title.length > LIMITS.title) out.push('title_long');
+  if (!author) out.push('author_required');
+  if (author.length > PUBLISH_LIMITS.author) out.push('author_long');
+  if (dek.length > LIMITS.dek) out.push('dek_long');
+  if (!body) out.push('body_required');
+  let long = body.replace(/&lt;/g, '<').length > LIMITS.bodyMax || body.length > 4 * LIMITS.bodyMax;
+  try { checkStoryBlockLength(blocks); } catch { long = true; } // same rule as saving
+  if (long) out.push('body_long');
+  if (!getSection(draft.section)) out.push('section_required');
+  else if (!isValidArea(draft.section, draft.area || undefined)) out.push('area_bad');
+  if (!validDate(draft.date)) out.push('date_required');
+  if (photoCount > LIMITS.maxPhotos) out.push('photos_many');
+  if (body && !long && (await renderMarkdownSafe(body)).unsafeLinks) out.push('link_unsafe');
+  return [...new Set(out)];
+}
+
+/**
  * Check the draft against the content rules and publish it, all or nothing. `version` is the draft version the editor
  * is looking at: if the draft changed since, nothing is published (EditorError 'conflict'). Throws EditorError with a
  * code an editor can act on; anything else is an unexpected failure (the caller shows "could not publish").
  */
 export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: number, userId: number, scheduled?: { now: number }): Promise<DraftPublished> {
+  const [problem] = await draftProblems(draft, photos.length);
+  if (problem) throw new EditorError(problem);
   const title = oneLine(draft.title);
   const author = oneLine(draft.author);
   const dek = oneLine(draft.dek);
-  if (draft.modulesUnreadable) throw new EditorError('modules_newer');
-  let draftBlocks: StoryBlock[];
-  try { draftBlocks = normalizeStoryBlocks(draft.storyBlocks ?? []); } catch { throw new EditorError('blocks_bad'); }
-  if (walkStoryBlocks(draftBlocks).some((b) => b.type === 'gallery' && (b.photos?.length ?? 0) < 2)) throw new EditorError('blocks_bad');
-  if (walkStoryBlocks(draftBlocks).some((b) => ['button', 'video'].includes(b.type) && !b.url)) throw new EditorError('link_unsafe');
+  const draftBlocks: StoryBlock[] = normalizeStoryBlocks(draft.storyBlocks ?? []);
   // The Markdown is built and measured as typed (the same rule as saving); every "<" becomes &lt; only when it is written
   // (here for the body, in writeStory for the modules), so escaping can never push a field over its limit.
   const body = clean(draftBlocks.length ? storyBlocksToMarkdown(draftBlocks) : draft.body).trim();
   const section = draft.section;
   const area = draft.area || undefined;
-
-  if (!title) throw new EditorError('title_required');
-  if (title.length > LIMITS.title) throw new EditorError('title_long');
-  if (!author) throw new EditorError('author_required');
-  if (author.length > PUBLISH_LIMITS.author) throw new EditorError('author_long');
-  if (dek.length > LIMITS.dek) throw new EditorError('dek_long');
-  if (!body) throw new EditorError('body_required');
-  if (body.replace(/&lt;/g, '<').length > LIMITS.bodyMax || body.length > 4 * LIMITS.bodyMax) throw new EditorError('body_long');
-  try { checkStoryBlockLength(draftBlocks); } catch { throw new EditorError('body_long'); } // same rule as saving
-  if (!getSection(section)) throw new EditorError('section_required');
-  if (!isValidArea(section, area)) throw new EditorError('area_bad');
-  if (!validDate(draft.date)) throw new EditorError('date_required');
   const column = ''; // issue #136: column names are retired
   const authorTitle = oneLine(draft.authorTitle).slice(0, PUBLISH_LIMITS.author);
   const church = oneLine(draft.church).slice(0, 160);
   const photoCredit = oneLine(draft.photoCredit).slice(0, 120);
-  if (photos.length > LIMITS.maxPhotos) throw new EditorError('photos_many');
-
-  const rendered = await renderMarkdownSafe(body);
-  if (rendered.unsafeLinks) throw new EditorError('link_unsafe');
 
   const slug = draft.slug ?? freshSlug(draft.date, title);
   if (!validSlug(slug)) throw new EditorError('slug_bad');
@@ -332,8 +344,17 @@ export function unpublishLive(slug: string, userId: number): { title: string } |
     const row = getStoryBySlug(slug, { includeUnpublished: true });
     if (!row) return null;
     if (!userMay(userId, 'story.unpublish', { section: row.section })) throw new EditorError('not_allowed');
+    // Read before markUnpublished, which records this person as the draft's last changer.
+    const pending = getDb().prepare("SELECT id, featured, updated_by FROM drafts WHERE slug = ? AND status <> 'rejected'").get(slug) as { id: number; featured: number; updated_by: number | null } | undefined;
     markUnpublished(slug, userId);
     hideStory(slug, Date.now(), true);
+    // Issue #178: a Featured choice still pending on the linked draft (made while the story was live) is applied now, by
+    // someone who may set Featured, and only when the draft was last changed by someone who may too: never the AI agent's
+    // (no user) or anyone else's. Otherwise it stays pending. A rejected draft's is not pending.
+    if (pending && row.status === 'live' && userMay(userId, 'story.feature', { section: row.section })) {
+      const changer = pending.updated_by === null ? null : loadActor(pending.updated_by);
+      if (changer && can({ ...changer, status: undefined }, 'draft.feature', loadDraftItem(pending.id))) setStoryFeatured(slug, pending.featured === 1);
+    }
     return row.title;
   });
   if (title === null) return null;

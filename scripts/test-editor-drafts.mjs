@@ -335,7 +335,7 @@ let A, slugA;
   r = await c1.form(`/api/admin/drafts/${id}/reject`, { version: version(id), note: 'Not a fit for this issue (synthetic).' });
   check('reject sets the status and keeps the internal note', r.params.get('n') === 'rejected' && draftRow(id).status === 'rejected' && draftRow(id).reject_note.startsWith('Not a fit') && draftRow(id).rejected_at > 0);
   r = await c1.get(`/admin/drafts/${id}`);
-  check('a rejected draft shows its note and a Restore button, and its fields are locked', r.text.includes('Not a fit for this issue') && r.text.includes('Restore to In review') && /<fieldset[^>]*disabled/.test(r.text));
+  check('a rejected draft shows its note and a Restore button, and its fields are locked', r.text.includes('Not a fit for this issue') && r.text.includes('>Restore draft</button>') && /<fieldset[^>]*disabled/.test(r.text));
   r = await c1.json(`/api/admin/drafts/${id}/save`, { version: version(id), ...baseFields() });
   check('saving a rejected draft is refused', r.status === 423);
   r = await c1.form(`/api/admin/drafts/${id}/publish`, { version: version(id) });

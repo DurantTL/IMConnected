@@ -7,6 +7,7 @@ import { publishedKindCounts } from '../lib/story-store';
 import { listIssues } from '../lib/newsletter-issues';
 import { KIND_LABEL, listHref, pageWindow, sortLabel, type ListView } from '../lib/draft-list-ui';
 import { fmtTime, sectionLabel } from '../lib/admin-ui';
+import { REVIEW_LABEL, REVIEW_STATES, type ReviewState } from '../lib/review-state';
 import { fmtChicago } from '../lib/scheduled-publish';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
@@ -28,7 +29,7 @@ const isSection = sectionsOf(user).length > 0;
 // /admin/announcements and /admin/events are presets of this same page: their content type is fixed by the path.
 const { fixedKind } = Astro.props as { fixedKind?: ContentKind; basePath?: string };
 const q = Astro.url.searchParams;
-const raw = Object.fromEntries(['q', 'status', 'section', 'source', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'].map((k) => [k, q.get(k)]));
+const raw = Object.fromEntries(['q', 'status', 'section', 'source', 'review', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'].map((k) => [k, q.get(k)]));
 const filter = normalizeDraftFilter({ ...raw, kind: fixedKind ?? q.get('kind') }, 'story');
 const result = listDraftsPage(seesBulk ? filter : { ...filter, issue: '' }, scope);
 const f = result.filter;
@@ -68,15 +69,16 @@ const chips: { label: string; remove: string }[] = [];
 if (f.q) chips.push({ label: `Search: ${f.q}`, remove: href({ q: '' }) });
 if (f.section) chips.push({ label: `Section: ${SECTIONS.find((s) => s.key === f.section)?.label ?? f.section}`, remove: href({ section: '' }) });
 if (f.source) chips.push({ label: `Source: ${SOURCE_LABEL[f.source]}`, remove: href({ source: '' }) });
+if (f.review) chips.push({ label: `Review: ${REVIEW_LABEL[f.review]}`, remove: href({ review: '' }) });
 if (f.issue) chips.push({ label: f.issue === 'none' ? 'No newsletter issue' : `Issue #${f.issue}`, remove: href({ issue: '' }) });
 if (f.from) chips.push({ label: `From ${f.from}`, remove: href({ from: '' }) });
 if (f.to) chips.push({ label: `To ${f.to}`, remove: href({ to: '' }) });
-const clearHref = href({ q: '', section: '', source: '', issue: '', from: '', to: '' });
+const clearHref = href({ q: '', section: '', source: '', review: '', issue: '', from: '', to: '' });
 const moreOpen = !!(f.issue || f.from || f.to || f.status === 'published' || f.status === 'all');
 const cards: { key: keyof typeof counts; status: string; label: string; note: string }[] = [
-  { key: 'open', status: 'open', label: 'Needs a person', note: 'New and in review' },
+  { key: 'open', status: 'open', label: 'Needs a person', note: 'New and opened' },
   { key: 'new', status: 'new', label: 'New', note: 'Just received' },
-  { key: 'in_review', status: 'in_review', label: 'In review', note: 'Being edited' },
+  { key: 'in_review', status: 'in_review', label: 'Opened', note: 'Someone has started on it' },
   { key: 'scheduled', status: 'scheduled', label: 'Scheduled', note: 'Waiting for its time' },
   { key: 'rejected', status: 'rejected', label: 'Rejected', note: 'Photos kept 30 days' },
 ];
@@ -92,6 +94,7 @@ const cols: SortCol[] = [
   { key: 'updated', label: 'Updated', sort: 'updated' },
 ];
 const iso = (ms: number) => new Date(ms).toISOString();
+const reviewBadge: Record<ReviewState, string> = { draft: '', submitted: 'new', changes: 'featured', approved: 'live' };
 const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejected' ? 'rejected' : st === 'new' ? 'new' : 'review');
 ---
 <Admin title={queueTitle} current={kind === 'event' ? 'events' : kind === 'announcement' ? 'announcements' : 'drafts'} wide>
@@ -141,7 +144,8 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
             <li>
               <a href={`/admin/drafts/${d.id}`}>{d.title || 'Untitled story'}</a>
               <span class="cms-meta">
-                <span class={`adm-badge ${homeBadge(d.status)}`}>{STATUS_LABEL[d.status]}</span>
+                {d.status === 'new' && <span class="adm-badge new">{STATUS_LABEL[d.status]}</span>}
+                <span class={`adm-badge ${reviewBadge[d.reviewState]}`} data-review-badge={d.reviewState}>{REVIEW_LABEL[d.reviewState]}</span>
                 {d.source === 'form' && d.emailVerified && <span class="adm-badge live">Email verified</span>}
                 {d.source === 'agent' && <span class="adm-badge opendraft">From AI agent</span>}
                 <time datetime={iso(d.createdAt)} data-local>{fmtTime(d.createdAt)}</time>
@@ -193,6 +197,12 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
         <select name="source">
           <option value="">All sources</option>
           {DRAFT_SOURCES.map((s) => <option value={s} selected={s === f.source}>{SOURCE_LABEL[s]}</option>)}
+        </select>
+      </label>
+      <label>Review step
+        <select name="review">
+          <option value="">Any step</option>
+          {REVIEW_STATES.map((s) => <option value={s} selected={s === f.review}>{REVIEW_LABEL[s]}</option>)}
         </select>
       </label>
       <label>Sort by
@@ -291,9 +301,10 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
                     : d.publishError
                     ? <span class="adm-badge rejected">Scheduled publish failed</span>
                     : <span class="adm-badge scheduled">Scheduled</span>
-                ) : (
+                ) : (!pickable(d) || d.status === 'new') && (
                   <span class={`adm-badge ${homeBadge(d.status)}`}>{STATUS_LABEL[d.status]}</span>
                 )}
+                {pickable(d) && <span class={`adm-badge ${reviewBadge[d.reviewState]}`} data-review-badge={d.reviewState}>{REVIEW_LABEL[d.reviewState]}</span>}
                 {scheduled && <span class="adm-when">{d.publishError && d.publishError !== 'modules_newer' ? 'Was set for ' : 'Scheduled for '}<time datetime={iso(d.publishAt!)}>{fmtChicago(d.publishAt!)}</time></span>}
               </div>
             </td>

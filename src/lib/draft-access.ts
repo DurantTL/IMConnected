@@ -1,6 +1,7 @@
 // Loads what src/lib/permissions.ts needs to decide (issue #177). Separate from the rules, so they stay pure.
 import { getDb } from './db';
 import { can, type Actor, type DraftItem } from './permissions';
+import { readReviewState } from './review-state';
 
 /** Failed attempts after which a scheduled publish stops until an editor reschedules (re-exported by scheduled-publish.ts). */
 export const MAX_FAILURES = 3;
@@ -14,7 +15,7 @@ export function loadActor(userId: number): Actor | null {
 
 export function loadDraftItem(draftId: number): DraftItem | null {
   const r = getDb()
-    .prepare('SELECT created_by, source, status, slug, published_commit, published_at, unpublished_at, submitter_notified_at, publish_at, publish_fail_count, section FROM drafts WHERE id = ?')
+    .prepare('SELECT created_by, source, status, slug, published_commit, published_at, unpublished_at, submitter_notified_at, publish_at, publish_fail_count, section, review_state, review_version, updated_at FROM drafts WHERE id = ?')
     .get(draftId) as Record<string, unknown> | undefined;
   if (!r) return null;
   return {
@@ -24,6 +25,7 @@ export function loadDraftItem(draftId: number): DraftItem | null {
     everLive: [r.slug, r.published_commit, r.published_at, r.unpublished_at, r.submitter_notified_at].some((v) => v != null),
     scheduled: r.publish_at != null && Number(r.publish_fail_count) < MAX_FAILURES,
     section: String(r.section),
+    reviewState: readReviewState(r.review_state, r.review_version, r.updated_at),
   };
 }
 

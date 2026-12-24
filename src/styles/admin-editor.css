@@ -321,3 +321,22 @@ body.adm-compact .adm-col, .admin-main:has(.editor-studio), .editor-studio, .ed-
   .ed-seg-opt input:checked + span { background: Highlight; color: HighlightText; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
   .ed-seg-opt input:focus-visible + span { outline: 3px solid CanvasText; outline-offset: -6px; }
 }
+
+/* Review workflow (issue #179). */
+.ed-review-note { margin: 0 0 var(--ed-gap, 16px); padding: 12px 16px; border: 2px solid var(--e-coral); border-radius: 10px; background: var(--e-gold-soft); overflow-wrap: anywhere; }
+.ed-review-note h2 { margin: 0 0 4px; font-size: 1.05rem; }
+.ed-review-text { white-space: pre-wrap; margin: 0 0 4px; }
+.ed-review { margin-bottom: var(--ed-gap, 16px); padding: 12px 16px; }
+.ed-review summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none; }
+.ed-review summary::-webkit-details-marker { display: none; }
+.ed-review-actions { margin: 0 0 12px; }
+.ed-review-actions textarea { min-height: 5rem; width: 100%; box-sizing: border-box; }
+a.studio-review-action { text-align: center; text-decoration: none; }
+/* Once opened, the first button reads as the heading of the confirmation, so there is one button to press. */
+.ed-review details[open] summary.ed-btn.primary { background: none; border-color: transparent; color: var(--adm-navy, #003b5c); padding-left: 0; font-weight: 700; }
+/* A writer's one primary action is Submit for review; Save is the quieter one. */
+.studio-mobile-actions:has(a.studio-review-action) #mobile-save-btn { background: var(--adm-card, #fff); color: var(--adm-navy, #003b5c); border: 1px solid var(--adm-navy, #003b5c); }
+.ed-conflict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.ed-conflict-actions a { display: inline-flex; align-items: center; min-height: 44px; }
+.ed-conflict textarea { width: 100%; box-sizing: border-box; }
+#review-hints { margin-bottom: 10px; }

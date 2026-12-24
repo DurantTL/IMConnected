@@ -11,6 +11,6 @@ const { draft, showNote, mayRestore } = Astro.props;
   <p class="admin-note">Photos are kept for 30 days after rejection, then deleted.</p>
   {mayRestore && <form method="post" action={`/api/admin/drafts/${draft.id}/restore`} id="restore-form">
     <input type="hidden" name="version" value={draft.updatedAt} />
-    <button class="cms-btn" type="submit">Restore to In review</button>
+    <button class="cms-btn" type="submit">Restore draft</button>
   </form>}
 </section>

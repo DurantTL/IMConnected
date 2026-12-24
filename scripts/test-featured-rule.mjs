@@ -5,6 +5,7 @@
 // made by someone with the right: an Editor's change on the draft while the story is off the site, or an Editor's bulk edit
 // of the live story. A change on the draft of a live story stays pending. Nothing y does changes Featured anywhere.
 // Throwaway DATA_DIR, synthetic data only, no network.
+// An Editor who unpublishes applies the Featured choice pending on the draft, so publishing again cannot lose it.
 //   node scripts/test-featured-rule.mjs        # from the repo root; DEPTH (default 4)
 import fs from 'node:fs';
 import os from 'node:os';
@@ -34,6 +35,7 @@ const vite = await createServer({
   plugins: [{ name: 'no-content', resolveId: (id) => (id === 'astro:content' ? '\0no-content' : null), load: (id) => (id === '\0no-content' ? 'export const getCollection = async () => [];' : null) }],
 });
 const load = (name) => vite.ssrLoadModule(`/src/lib/${name}.ts`);
+const G = await load('agent'), A = await load('agent-reopen');
 const D = await load('drafts'), B = await load('bulk-actions'), E = await load('bulk-edit'), P = await load('story-publish'), S = await load('scheduled-publish');
 const db = (await load('db/index')).getDb();
 
@@ -45,7 +47,8 @@ async function story(initial) {
   const id = D.createDraft({ source: 'editor', userId: editor, fields: { title: `Synthetic featured ${serial}`, section: 'youth', area: 'youth', author: 'Synthetic Author', date: '2026-10-01', body: 'Synthetic body text for the featured rule, long enough to be published.', featured: initial === 1 } });
   const r = await B.publishDraftItem(id, D.getDraft(id).updatedAt, editor, 'test');
   if (!r.ok) throw new Error(`fixture publish failed: ${r.code}`);
-  return { id, slug: r.slug, day: 1 };
+  // `changer`: who last changed the draft, tracked by the test itself (issue #179 review: unpublish judges that person).
+  return { id, slug: r.slug, day: 1, changer: 'editor' };
 }
 const row = (t) => db.prepare('SELECT featured, status FROM stories WHERE slug = ?').get(t.slug);
 const live = (t) => row(t).status === 'live';
@@ -58,7 +61,8 @@ const editorSave = (v) => ({
   can: (t) => open(t),
   run: (t, state) => {
     const d = draft(t);
-    if (!live(t) && d.featured !== (v === 1)) state.expected = v;
+    // Off the site, an Editor's save is a decision about the story whether or not the checkbox moved (issue #179 follow-up).
+    if (!live(t)) state.expected = v;
     return D.saveDraft(t.id, d.updatedAt, { ...d, featured: v === 1 }, new Map(), editor);
   },
 });
@@ -66,7 +70,19 @@ const editorBulk = (v) => ({
   can: (t) => live(t) && !open(t),
   run: (t, state) => { state.expected = v; return E.editStoryItem(t.slug, { featured: v === 1 }, editor, 'test'); },
 });
+let reopens = 0;
+/** The AI agent reopens the live story with a Featured choice of its own. */
+const agentReopen = (v) => ({
+  agent: true, can: (t) => live(t) && draft(t).status === 'published',
+  run: (t) => {
+    const raw = JSON.stringify({ slug: t.slug, requestId: `synthetic-featured-${++reopens}`, changes: { featured: v === 1 } });
+    A.reopenAgentStory(A.parseAgentReopen(JSON.parse(raw), raw), 'test');
+    return { ok: true };
+  },
+});
 const STEPS = {
+  'agent reopens, featured on': agentReopen(1),
+  'agent reopens, featured off': agentReopen(0),
   'Editor sets': editorSave(1),
   'Editor clears': editorSave(0),
   'Editor bulk sets': editorBulk(1),
@@ -79,6 +95,14 @@ const STEPS = {
   'y restores': { y: true, can: (t) => draft(t).status === 'rejected', run: (t) => D.restoreDraft(t.id, draft(t).updatedAt, y) },
   'y unpublishes': { y: true, can: (t) => live(t), run: (t) => B.unpublishStoryItem(t.slug, y, 'test') },
   'y publishes': { y: true, can: (t) => open(t), run: (t) => B.publishDraftItem(t.id, draft(t).updatedAt, y, 'test') },
+  // An Editor taking the story down applies the choice still pending on its draft; a rejected draft's is not pending.
+  'Editor unpublishes': {
+    can: (t) => live(t),
+    run: (t, state) => {
+      if (draft(t).status !== 'rejected' && t.changer === 'editor') state.expected = draft(t).featured ? 1 : 0;
+      return B.unpublishStoryItem(t.slug, editor, 'test');
+    },
+  },
   'y bulk edits a date': { y: true, can: (t) => live(t) && !open(t), run: (t) => E.editStoryItem(t.slug, { date: nextDate(t) }, y, 'test') },
   'scheduled publish by y': {
     y: true, can: (t) => open(t),
@@ -102,6 +126,9 @@ async function play(initial, names) {
     const before = draft(t).featured;
     const r = await step.run(t, state);
     checks++;
+    // A live bulk edit and a review step leave a draft's last changer alone.
+    if (step.agent) t.changer = 'agent';
+    else if (!name.includes('bulk')) t.changer = step.y ? 'y' : 'editor';
     if (!r.ok) return { broken: `${name} did not run: ${r.code ?? r.reason ?? r.message}` };
     if (row(t).featured !== state.expected) return { broken: `after "${name}" the story is Featured ${row(t).featured}, the last decision was ${state.expected}` };
     if (step.y && draft(t).featured !== before) return { broken: `"${name}" changed the draft's Featured` };
