@@ -1,0 +1,50 @@
+---
+// Author profiles (issue #184): Editors and administrators. A profile is not a login and holds no email.
+import Admin from '../../../layouts/Admin.astro';
+import { createAuthor, linkedCounts, listAuthors } from '../../../lib/authors';
+import { can } from '../../../lib/permissions';
+import { readFormLimited, redirectTo } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import '../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'author.manage')) return new Response('Not allowed.', { status: 403 });
+
+let error = '', typed = '';
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 8 * 1024);
+  if (!form || form === 'too_big') { error = 'The form could not be read.'; Astro.response.status = 400; }
+  else {
+    typed = String(form.get('name') ?? '');
+    const made = createAuthor(user.id, typed, clientIp(Astro.request, Astro.clientAddress));
+    if (made.ok) return redirectTo(`/admin/authors/${made.id}`, { n: 'saved' });
+    error = made.message; Astro.response.status = 400;
+  }
+}
+const authors = listAuthors();
+const counts = linkedCounts();
+const deleted = Astro.url.searchParams.get('n') === 'rejected';
+---
+<Admin title="Authors" current="authors">
+  <div class="admin-page-head"><div><p class="admin-eyebrow">Stories</p><h1>Authors</h1><p class="admin-note">A profile gives a regular writer a page with their stories. It is not a login: making one never creates an account, and no email address is ever shown.</p></div></div>
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {deleted && <p class="admin-ok" role="status">Profile deleted.</p>}
+  <form method="post" action="/admin/authors" class="au-form">
+    <label>Name of the new author <span class="hint">Only the name is needed. The profile starts hidden.</span><input type="text" name="name" value={typed} maxlength="120" required autocomplete="off" /></label>
+    <div><button class="cms-btn" type="submit">Add author</button></div>
+  </form>
+  <h2>Profiles ({authors.length})</h2>
+  {authors.length === 0 && <p class="admin-note">No author profiles yet.</p>}
+  <ul class="au-list">{authors.map((a) => {
+    const c = counts.get(a.id) ?? { shown: 0, differs: 0 };
+    return (
+      <li>
+        <div>
+          <a class="au-link" href={`/admin/authors/${a.id}`}>{a.name}</a>
+          <p class="hint">{a.title && `${a.title} · `}{!a.visible ? 'Hidden' : c.shown ? 'Public' : 'Shown, waiting for a story'} · {c.shown} live {c.shown === 1 ? 'story' : 'stories'}</p>
+        </div>
+        {a.visible && c.shown > 0 && <a class="au-link" href={`/authors/${a.slug}/`}>View page<span class="sr-only"> of {a.name}</span></a>}
+      </li>
+    );
+  })}</ul>
+</Admin>

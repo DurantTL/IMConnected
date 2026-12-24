@@ -36,6 +36,10 @@ Epic #25 moved published stories and their photos from git into the site's SQLit
 
 
 
+## Author profiles
+
+Migration `050_authors.sql` (additive) adds `authors`, `profile_slugs` (every address ever used, so none is reused), `profile_link_batches` and `profile_link_items` (what "Link existing stories" did, with each story's `rev` afterwards, so undo leaves stories changed since), and `author_id` on `stories` and `drafts`. No foreign key: an id that points nowhere is ignored. On a draft, `NULL` means no choice (publishing keeps the story's link) and `0` means "No profile". Profile photos are `DATA_DIR/uploads/authors/<sha256>.<ext>`: in the nightly media archive and a restore, and served only by `/authors/<slug>/photo`. A replaced or removed file is deleted by a later save or the daily cleanup, after at least an hour. None of this is part of the story format, the archive files or the feeds.
+
 ## Rolling back
 
 Rolling back to the previous release is safe for stories that hold data this release cannot read, such as a module type added later (`story_blocks` that does not parse counts the same way):
@@ -46,6 +50,8 @@ Rolling back to the previous release is safe for stories that hold data this rel
 - **Saved layouts** that cannot be read are left out of the list and kept.
 
 Update to the newer release to edit these stories again. This covers new module types, not new fields added inside an existing type.
+
+**Author profiles** (issue #184). Rolling back to the release before them is safe: it ignores the tables and columns, so there are no author pages or "About the author" blocks, bylines are plain text, and no profile photo is served. Editing and publishing there leaves a story's link as it was, and the links return after updating again. Three small exceptions: **removing** a link does not take effect there (if someone chose "No profile" in a draft and the older release publishes it, the story keeps its link and shows it again after updating; edit the live story with this release, choose "No profile" and publish); a profile chosen in a draft that the older release publishes reaches the story only at its next publish with this release; and a History version saved by the older release has no profile, so restoring it keeps the current one. Hiding or changing a profile needs this release.
 
 ## Writing stories directly
 

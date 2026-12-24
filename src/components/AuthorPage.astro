@@ -1,0 +1,46 @@
+---
+// A visible author's page (issue #184): who they are and their live stories, newest first, PAGE_SIZE a page.
+import Base from '../layouts/Base.astro';
+import StoryCard from './StoryCard.astro';
+import Pagination from './Pagination.astro';
+import AuthorPhoto from './AuthorPhoto.astro';
+import { pageHref } from '../lib/pagination';
+import { hasProfilePhoto } from '../lib/profile-photo';
+import type { Author } from '../lib/authors';
+import type { PublicStory } from '../lib/stories';
+import '../styles/authors.css';
+
+interface Props { author: Author; stories: PublicStory[]; page: number; pages: number }
+const { author, stories, page, pages } = Astro.props;
+const base = `/authors/${author.slug}/`;
+const title = page > 1 ? `${author.name} — page ${page}` : author.name;
+const image = hasProfilePhoto('authors', author.photoFile) ? `${base}photo?v=${author.photoFile.slice(0, 8)}` : undefined;
+const url = new URL(pageHref(base, page), Astro.site).href;
+---
+<Base title={title} description={author.title || `Stories by ${author.name}`} image={image}>
+  <Fragment slot="head">
+    {page > 1 && <link rel="prev" href={new URL(pageHref(base, page - 1), Astro.site)} />}
+    {page < pages && <link rel="next" href={new URL(pageHref(base, page + 1), Astro.site)} />}
+    <script type="application/ld+json" set:html={JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      url,
+      mainEntity: { '@type': 'Person', name: author.name, jobTitle: author.title || undefined, url: new URL(base, Astro.site).href, image: image ? new URL(image, Astro.site).href : undefined },
+    }).replace(/</g, '\\u003c')} />
+  </Fragment>
+  <div class="wrap">
+    <header class="page-head author-head">
+      <AuthorPhoto author={author} eager />
+      <div class="author-head-copy">
+        <h1>{author.name}</h1>
+        {author.title && <p class="author-title">{author.title}</p>}
+        {author.bio.split('\n').filter(Boolean).map((line) => <p class="author-bio">{line}</p>)}
+      </div>
+    </header>
+    <h2 class="author-stories-title">Stories by {author.name}</h2>
+    <div class="grid sec-grid">
+      {stories.map((s) => <StoryCard story={s} variant="row" heading="h3" />)}
+    </div>
+    <Pagination base={base} page={page} pages={pages} />
+  </div>
+</Base>

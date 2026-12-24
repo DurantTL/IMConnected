@@ -102,6 +102,7 @@ if (form) {
           setVersion(data.updatedAt);
           void loadRevisions();
           if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
+          if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: data.author }));
           const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           say(`Last saved ${t} by ${data.savedBy}`);
           return true;

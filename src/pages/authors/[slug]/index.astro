@@ -1,0 +1,11 @@
+---
+import AuthorPage from '../../../components/AuthorPage.astro';
+import { authorPage } from '../../../lib/author-route';
+
+// Rendered on the server; the middleware caches the result (issue #184).
+export const prerender = false;
+
+const view = await authorPage(Astro.params.slug, 1);
+if (view instanceof Response) return view;
+---
+<AuthorPage {...view} />

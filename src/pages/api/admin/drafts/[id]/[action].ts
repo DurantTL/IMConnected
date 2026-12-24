@@ -5,7 +5,7 @@ import { photoFocusStyle, photoFrameHtml } from '../../../../../lib/story-blocks
 import type { APIRoute } from 'astro';
 import {
   addUploadedPhotos, changePhoto, replacePhotoFile, getDraft, isEditable, listPhotos, photoCount, restoreDraft,
-  saveAuditDue, saveDraft, writeUpload, removeUploadFiles, lockedByReview, type OpResult,
+  saveAuditDue, saveDraft, authorPickerState, writeUpload, removeUploadFiles, lockedByReview, type OpResult,
 } from '../../../../../lib/drafts';
 import { readDraftFields, intParam } from '../../../../../lib/draft-form';
 import { publishDraftItem, rejectDraftItem } from '../../../../../lib/bulk-actions';
@@ -171,7 +171,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       const now = getDraft(draft.id)!;
       design = await draftDesignState({ chosen: now.storyDesign, announcement: !!now.announcement, body: now.body, storyBlocks: now.storyBlocks, photos: listPhotos(draft.id), slug: now.slug });
     } catch { /* the note keeps what it last showed */ }
-    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, ...(design ? { design } : {}) });
+    const author = authorPickerState(user, getDraft(draft.id)!); // issue #184: the menu's value and note for the draft as saved
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author, ...(design ? { design } : {}) });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.

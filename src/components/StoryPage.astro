@@ -14,6 +14,9 @@ import { readNavigation } from '../lib/navigation-store';
 import { effectiveDesign } from '../lib/story-design';
 import { mediaPhotoSize } from '../lib/story-design-photo';
 import '../styles/story-design.css';
+import AboutAuthor from './AboutAuthor.astro';
+import type { Author } from '../lib/authors';
+import '../styles/authors.css';
 
 interface Props {
   story: PublicStory;
@@ -22,6 +25,8 @@ interface Props {
   inlinePhotoIndices?: Set<number>;
   /** The body starts with a plain letter, so a drop cap can be shown. */
   dropCapFits?: boolean;
+  /** The linked author's profile (issue #184), when the byline links to one. */
+  author?: Author;
 }
 const { story, related } = Astro.props;
 const d = story.data;
@@ -79,7 +84,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
     headline: d.title,
     description: d.dek,
     datePublished: d.date.toISOString(),
-    author: { '@type': 'Person', name: d.author },
+    author: { '@type': 'Person', name: d.author, url: d.authorPage ? new URL(`/authors/${d.authorPage}/`, Astro.site).href : undefined },
     publisher: { '@type': 'Organization', name: SITE.publisher, url: SITE.publisherUrl },
     image: d.image ? new URL(d.image, Astro.site).href : undefined,
   }).replace(/</g, '\\u003c')} />
@@ -95,7 +100,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
       <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined}>{d.title}</h1>
       {d.dek && <p class="dek">{d.dek}</p>}
       <div class="byline">
-        <span>By <strong>{d.author}</strong>{d.authorTitle && `, ${d.authorTitle}`}</span>
+        <span>By {d.authorPage ? <a class="byline-author" href={`/authors/${d.authorPage}/`}><strong>{d.author}</strong></a> : <strong>{d.author}</strong>}{d.authorTitle && `, ${d.authorTitle}`}</span>
         {d.church && <span>{d.church}</span>}
         <time datetime={d.date.toISOString()}>{formatDate(d.date)}</time>
       </div>
@@ -183,6 +188,8 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
       )}
 
       {d.photoCredit && inlineCount > 0 && !laid && !leadPhoto && <p class="photo-credit">Photo: {d.photoCredit}</p>}
+
+      {d.authorPage && Astro.props.author?.bio && <AboutAuthor author={Astro.props.author} />}
 
       <div class="share">
         <span>Share:</span>

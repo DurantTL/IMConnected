@@ -44,6 +44,8 @@ export interface PublicStory {
     photoLayout?: string;
     /** The page design (src/lib/story-design.ts). Missing means 'standard'. */
     storyDesign?: string;
+    /** Set only when the byline links to a visible author profile (issue #184): its address. Not part of any feed. */
+    authorPage?: string;
     dropCap?: boolean;
     storyBlocks?: StoryBlock[];
     announcement?: Announcement | null;

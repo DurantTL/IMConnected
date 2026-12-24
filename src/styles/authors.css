@@ -1,0 +1,24 @@
+/* Author profiles (issue #184): the byline link, the "About the author" block and the author page. */
+.byline .byline-author { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; margin: -12px 0; color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.byline .byline-author:hover { text-decoration-thickness: 2px; }
+
+/* (.88rem and 66ch: the same measure as the share row below it.) */
+/* A photo keeps its own shape and is never cropped. */
+.author-photo { flex: none; width: auto; height: auto; max-width: 112px; max-height: 140px; border-radius: 4px; }
+
+.about-author { display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: flex-start; max-width: 66ch; margin: 40px auto 0; font-size: .88rem; padding-top: 24px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.about-author-copy { flex: 1 1 260px; min-width: 0; }
+.article .about-author h2 { margin: 0 0 4px; font: 600 1rem/1.4 var(--sans); color: var(--ink-3); }
+.about-author p { margin: 0 0 8px; font-size: 1.0625rem; line-height: 1.6; color: var(--ink-2); }
+.about-author .about-name { color: var(--ink); font: 600 1.3rem/1.3 var(--serif); }
+.about-name span { font: 400 1rem/1.4 var(--sans); color: var(--ink-3); }
+.about-author .about-more { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--brand-text); text-underline-offset: 3px; }
+
+body:not(.admin) .page-head.author-head { display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-start; padding-bottom: 24px; overflow-wrap: anywhere; }
+.author-head .author-photo { max-width: 176px; max-height: 220px; }
+.author-head-copy { flex: 1 1 260px; min-width: 0; }
+body:not(.admin) .page-head.author-head h1 { font-size: clamp(2rem, 4.4vw, 3rem); }
+.author-head .author-title { font-weight: 600; margin-bottom: 8px; }
+.author-head .author-bio { margin-top: 8px; }
+.author-stories-title { margin: 0 0 16px; font: 600 1.5rem/1.25 var(--serif); }
+@media (max-width: 520px) { .about-author .author-photo { max-width: 88px; max-height: 110px; } .author-head .author-photo { max-width: 128px; max-height: 160px; } }
