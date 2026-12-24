@@ -1,0 +1,41 @@
+---
+// A link choice under a typed box in the story editor: "Author profile" (issue #184) and "Church page" (issue #185). The select
+// is the plain way to choose, with or without JavaScript; src/scripts/profile-suggest.ts adds suggestions while typing. The
+// caller lists only entries this person may choose, so nothing here tells a Contributor about a hidden one.
+export interface Choice {
+  id: number;
+  name: string;
+  label: string;
+  detail: string;
+  hidden: boolean;
+  /** All names it answers to; only for people who manage these entries. */
+  names?: string[];
+  /** Fills an empty "Author title". */
+  title?: string;
+}
+interface Props {
+  /** "author" or "church": element ids, the select's name and the event the editor script sends. */
+  kind: 'author' | 'church';
+  field: 'authorProfile' | 'churchPage';
+  inputId: string;
+  label: string;
+  none: string;
+  help: string;
+  choices: Choice[];
+  offered: string;
+  note: string;
+}
+const { kind, field, inputId, label, none, help, choices, offered, note } = Astro.props;
+const noteId = `${kind}-profile-note`;
+---
+<div class={`ed-${kind}`} data-profile-field={kind} data-input={inputId}>
+  <label>{label} <span class="hint">optional</span>
+    <select form="draft-form" name={field} id={`f-${kind}-profile`} aria-describedby={noteId}>
+      <option value="">{none}</option>
+      {choices.map((c) => <option value={c.id} selected={offered === String(c.id)} data-name={c.name} data-names={c.names ? JSON.stringify(c.names) : undefined} data-detail={c.detail} data-title={c.title} data-hidden={c.hidden ? 'true' : undefined}>{c.label}</option>)}
+    </select>
+  </label>
+  <input form="draft-form" type="hidden" name={`${field}Was`} value={offered} />
+  <p class="admin-note">{help}</p>
+  <p class="admin-note ed-profile-note" id={noteId} role="status" aria-live="polite" {...{ [`data-${kind}-note`]: true }}>{note}</p>
+</div>

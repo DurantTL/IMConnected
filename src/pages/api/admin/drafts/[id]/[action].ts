@@ -5,9 +5,10 @@ import { photoFocusStyle, photoFrameHtml } from '../../../../../lib/story-blocks
 import type { APIRoute } from 'astro';
 import {
   addUploadedPhotos, changePhoto, replacePhotoFile, getDraft, isEditable, listPhotos, photoCount, restoreDraft,
-  saveAuditDue, saveDraft, authorPickerState, writeUpload, removeUploadFiles, lockedByReview, type OpResult,
+  saveAuditDue, saveDraft, authorPickerState, churchPickerState, writeUpload, removeUploadFiles, lockedByReview, type OpResult,
 } from '../../../../../lib/drafts';
 import { readDraftFields, intParam } from '../../../../../lib/draft-form';
+import { LINK_FIELD, LINK_KINDS, choiceDropped, choiceDroppedText, type LinkKindName } from '../../../../../lib/link-choice';
 import { publishDraftItem, rejectDraftItem } from '../../../../../lib/bulk-actions';
 import { changeReview, submitForReview } from '../../../../../lib/draft-review';
 import { chicagoLocalToMs, isChicagoGap, scheduleDraft, unscheduleDraft } from '../../../../../lib/scheduled-publish';
@@ -150,6 +151,15 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}</style></head>`) });
   }
 
+  // Issues #184 and #185: the author profile and church page menus as this person may now see them, and which of their
+  // choices the save kept out. A redirect carries those along (`dropped`), so the message is never lost.
+  const linkStates = () => {
+    const stored = getDraft(draft.id)!;
+    return { author: authorPickerState(user, stored), church: churchPickerState(user, stored) };
+  };
+  let dropped: LinkKindName[] = [];
+  const lost = () => (dropped.length ? { dropped: dropped.join(',') } : {});
+
   // The editor form as it stands, saved under the version check. Returns a finished response when it cannot be.
   const saveFields = (): { updatedAt: number } | Response => {
     if (version === null) return refuse('stale_page');
@@ -174,26 +184,30 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), ...(closed ? { closed: true } : {}), ...(r.code === 'section_not_yours' ? { fixable: true } : {}), error: r.message, ...(named ? { lastChange: lastChange() } : {}) });
     }
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
+    const states = linkStates();
+    dropped = LINK_KINDS.filter((kind) => choiceDropped(form.get(LINK_FIELD[kind]), states[kind].offered));
     return { updatedAt: r.updatedAt };
   };
 
   if (action === 'save') {
     const saved = saveFields();
     if (saved instanceof Response) return saved;
-    if (nativeSave) return redirectTo(page, { n: 'saved' });
+    if (nativeSave) return redirectTo(page, { n: dropped.length ? 'saved_choice_dropped' : 'saved', ...lost() });
     // Story design (issue #193): what the editor's note needs, for the draft as just saved. Never fails a save.
     let design: Awaited<ReturnType<typeof draftDesignState>> | undefined;
     try {
       const now = getDraft(draft.id)!;
       design = await draftDesignState({ chosen: now.storyDesign, announcement: !!now.announcement, body: now.body, storyBlocks: now.storyBlocks, photos: listPhotos(draft.id), slug: now.slug });
     } catch { /* the note keeps what it last showed */ }
-    const author = authorPickerState(user, getDraft(draft.id)!); // issue #184: the menu's value and note for the draft as saved
-    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author, ...(design ? { design } : {}) });
+    // Each link menu's value and note for the draft as saved. A choice that was kept out is said in the note's place.
+    const states = linkStates();
+    const menu = (kind: LinkKindName) => (dropped.includes(kind) ? { offered: states[kind].offered, note: choiceDroppedText(kind, can(user, `${kind}.manage`)), refused: true } : states[kind]);
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), ...(design ? { design } : {}) });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.
   if (version === null) return refuse('stale_page');
-  const done = (r: OpResult, code: string) => (r.ok ? redirectTo(page, { n: code }) : redirectTo(page, { e: r.code }));
+  const done = (r: OpResult, code: string) => (r.ok ? redirectTo(page, { n: code, ...lost() }) : redirectTo(page, { e: r.code, ...lost() }));
 
   // ---- "Choose from library" (issue #183) ----
   if (action === 'library') {
@@ -202,6 +216,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (form.has('title')) {
       const saved = saveFields();
       if (saved instanceof Response) return saved;
+      // The picker would lose the message: stay, say it, and the button can be pressed again.
+      if (dropped.length) return redirectTo(page, { n: 'saved_choice_dropped', ...lost() });
     }
     return redirectTo(`/admin/media/pick?draft=${draft.id}`);
   }
@@ -219,7 +235,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     if (action === 'submit') {
       const r = await submitForReview(draft.id, at, user.id, ip);
-      if (!r.ok && r.missing) return redirectTo(page, { e: r.code, missing: r.missing.join(',') });
+      if (!r.ok && r.missing) return redirectTo(page, { e: r.code, missing: r.missing.join(','), ...lost() });
       return done(r, 'review_submitted');
     }
     if (action === 'approve') return done(changeReview(draft.id, at, user.id, 'approve', ip), 'review_approved');

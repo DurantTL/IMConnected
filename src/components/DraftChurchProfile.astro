@@ -1,0 +1,26 @@
+---
+// The "Church page" choice under the Church box (issue #185). Other names are sent only to people who manage entries; for
+// everyone else the server says whether the typed church links.
+import DraftProfileChoice from './DraftProfileChoice.astro';
+import { choosableChurches, churchNames } from '../lib/churches';
+import { CHURCH_TYPES, placeLine } from '../lib/church-fields';
+import { churchPickerState, type Draft } from '../lib/drafts';
+import { can, type Actor } from '../lib/permissions';
+
+/** `refused`: said in the note's place after a choice was not saved. */
+interface Props { draft: Draft; actor: Actor; refused?: string }
+const { draft, actor, refused } = Astro.props;
+const list = choosableChurches(actor);
+const { offered, note } = churchPickerState(actor, draft);
+const manages = can(actor, 'church.manage');
+// The address only tells apart two entries with the same name in the same place.
+const same = (c: (typeof list)[number]) => list.filter((o) => o.name === c.name && o.city === c.city && o.state === c.state).length > 1;
+const detail = (c: (typeof list)[number]) => [CHURCH_TYPES[c.type], placeLine(c.city, c.state), same(c) ? `/churches/${c.slug}/` : '', c.visible ? '' : 'hidden'].filter(Boolean).join(' · ');
+---
+{list.length > 0 && (
+  <DraftProfileChoice
+    kind="church" field="churchPage" inputId="f-church" label="Church page" none="No church page" offered={offered} note={refused ?? note}
+    help="Links the church on the story to its page. Readers always see the church typed above."
+    choices={list.map((c) => ({ id: c.id, name: c.name, label: `${c.name} (${detail(c)})`, detail: detail(c), hidden: !c.visible, names: manages ? churchNames(c) : undefined }))}
+  />
+)}

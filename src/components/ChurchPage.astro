@@ -1,0 +1,72 @@
+---
+// A visible church or school (issue #185): its details, what is coming up and its live stories, one list of PAGE_SIZE a page.
+// A flyer is shown whole.
+import Base from '../layouts/Base.astro';
+import StoryCard from './StoryCard.astro';
+import Pagination from './Pagination.astro';
+import { pageHref } from '../lib/pagination';
+import { formatDate } from '../lib/site';
+import { CHURCH_TYPES, placeLine, websiteHost } from '../lib/church-fields';
+import type { Church } from '../lib/churches';
+import type { PublicStory } from '../lib/stories';
+import '../styles/churches.css';
+
+interface Props { church: Church; upcoming: PublicStory[]; stories: PublicStory[]; page: number; pages: number }
+const { church, upcoming, stories, page, pages } = Astro.props;
+const base = `/churches/${church.slug}/`;
+const type = CHURCH_TYPES[church.type];
+const place = placeLine(church.city, church.state);
+const host = websiteHost(church.website);
+const title = page > 1 ? `${church.name} — page ${page}` : church.name;
+const description = `${type}${place ? ` in ${place}` : ''}. Stories and upcoming events.`;
+const url = new URL(pageHref(base, page), Astro.site).href;
+const eventNote = (s: PublicStory) => {
+  const a = s.data.announcement!;
+  return [a.eventDate ? `Event date: ${formatDate(new Date(`${a.eventDate}T00:00:00Z`))}` : 'Event date to be announced', a.location].filter(Boolean).join(' · ');
+};
+---
+<Base title={title} description={description}>
+  <Fragment slot="head">
+    {page > 1 && <link rel="prev" href={new URL(pageHref(base, page - 1), Astro.site)} />}
+    {page < pages && <link rel="next" href={new URL(pageHref(base, page + 1), Astro.site)} />}
+    <script type="application/ld+json" set:html={JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'ProfilePage',
+      url,
+      mainEntity: {
+        '@type': church.type === 'church' ? 'Church' : church.type === 'school' ? 'School' : 'Organization',
+        name: church.name,
+        url: new URL(base, Astro.site).href,
+        address: church.city || church.state ? { '@type': 'PostalAddress', addressLocality: church.city || undefined, addressRegion: church.state || undefined } : undefined,
+        sameAs: host ? church.website : undefined,
+      },
+    }).replace(/</g, '\\u003c')} />
+  </Fragment>
+  <div class="wrap">
+    <header class="page-head church-head">
+      <h1>{church.name}</h1>
+      <p class="church-place">{[type, place].filter(Boolean).join(' · ')}</p>
+      <div class="church-links">
+        {host && <a class="church-link" href={church.website} rel="noopener"><span class="sr-only">Website: </span>{host}</a>}
+        <a class="church-link" href="/churches/">All churches and schools</a>
+      </div>
+    </header>
+    {upcoming.length > 0 && (
+      <section class="church-block" aria-labelledby="church-upcoming">
+        <h2 id="church-upcoming">Coming up</h2>
+        <div class="grid sec-grid">
+          {upcoming.map((s) => <StoryCard story={s} variant="row" heading="h3" whole note={eventNote(s)} />)}
+        </div>
+      </section>
+    )}
+    {stories.length > 0 && (
+      <section class="church-block" aria-labelledby="church-stories">
+        <h2 id="church-stories">Stories</h2>
+        <div class="grid sec-grid">
+          {stories.map((s) => <StoryCard story={s} variant="row" heading="h3" whole={!!s.data.announcement} />)}
+        </div>
+      </section>
+    )}
+    <Pagination base={base} page={page} pages={pages} previous="Previous" next="Next" />
+  </div>
+</Base>

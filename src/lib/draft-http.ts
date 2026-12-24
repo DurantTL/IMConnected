@@ -8,7 +8,7 @@ export function jsonResponse(status: number, payload: Record<string, unknown>): 
 }
 
 /** 303 back to a page. Only fixed codes travel in the query string (n = a notice in NOTICES, e = an error in ERRORS). */
-export function redirectTo(path: string, params: { n?: string; e?: ErrorCode; pos?: string; of?: string; photo?: string; focus?: string; hash?: 'live' | 'library-added'; missing?: string } = {}): Response {
+export function redirectTo(path: string, params: { n?: string; e?: ErrorCode; pos?: string; of?: string; photo?: string; focus?: string; hash?: 'live' | 'library-added'; missing?: string; dropped?: string } = {}): Response {
   const q = new URLSearchParams();
   if (params.n) q.set('n', params.n);
   if (params.e) q.set('e', params.e);
@@ -17,6 +17,7 @@ export function redirectTo(path: string, params: { n?: string; e?: ErrorCode; po
   if (params.photo && /^\d{1,12}$/.test(params.photo)) q.set('photo', params.photo);
   if (params.focus && /^(up|down|lead|move)$/.test(params.focus)) q.set('focus', params.focus);
   if (params.missing && /^[a-z_,]{1,400}$/.test(params.missing)) q.set('missing', params.missing);
+  if (params.dropped && /^(author|church)(,(author|church))?$/.test(params.dropped)) q.set('dropped', params.dropped);
   const qs = q.toString();
   // `path` may already carry a rebuilt list query (see admin-back.ts); the notice is appended to it.
   const joiner = path.includes('?') ? '&' : '?';
