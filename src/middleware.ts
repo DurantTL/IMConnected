@@ -5,6 +5,7 @@ import { ensureRetention } from './lib/retention';
 import { authSecretOk } from './lib/auth/secret';
 import { cachedPage, publicCacheKey, PUBLIC_CACHE_CONTROL } from './lib/public-cache';
 import { SESSION_COOKIE, readSession, touchSession, clearSessionCookie } from './lib/auth/session';
+import { rememberDestination } from './lib/sign-in-return';
 
 // Runs for every request, including while prerendering public pages at build time. For anything
 // outside /admin and /api/admin it returns immediately without touching the database or cookies. The one
@@ -176,7 +177,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (!found) {
     if (context.cookies.has(SESSION_COOKIE)) clearSessionCookie(context.cookies);
     if (isOpen(kind, path)) return harden(await next());
-    return kind === 'page' ? redirect('/admin/login') : json(401, 'Sign in required.');
+    if (kind !== 'page') return json(401, 'Sign in required.');
+    // Issue #181: a link to a dashboard page (from an email) still leads there after signing in.
+    rememberDestination(context.cookies, request.method, url);
+    return redirect('/admin/login');
   }
 
   touchSession(found.session);
@@ -184,7 +188,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   context.locals.session = found.session;
 
   if (!found.session.mfaPassed && !mfaPending(kind, path)) {
-    return kind === 'page' ? redirect('/admin/2fa') : json(403, 'Two-factor verification required.');
+    if (kind !== 'page') return json(403, 'Two-factor verification required.');
+    rememberDestination(context.cookies, request.method, url);
+    return redirect('/admin/2fa');
   }
   if (context.locals.user?.role !== 'admin' && adminOnly(path, request.method)) {
     return kind === 'api'

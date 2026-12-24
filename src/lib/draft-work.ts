@@ -8,6 +8,7 @@ import { loadActor, loadDraftItem, SECTIONS_SQL } from './draft-access';
 import { can, canBeAssigned, levelLabel, type Actor, type DraftItem } from './permissions';
 import { NEEDS_OWNER_SQL, isOverdue } from './work-sql';
 import { validDate } from './storyfile';
+import { forgetAssignedMail, sendWorkflowMail } from './workflow-mail';
 
 export const NOTE_MAX = 2000;
 export const NOTES_PER_DRAFT = 200;
@@ -80,7 +81,9 @@ function open(draftId: number, userId: number): { actor: Actor; item: DraftItem;
  * `expected` is the work_version the person was looking at.
  */
 export function setWork(draftId: number, userId: number, expected: number, assignee: number | null | 'keep', due: string | 'keep', ip: string): WorkResult {
-  return tx((): WorkResult => {
+  // Set only when the assignee really changes to someone: not for a date, a kept name, a refusal or handing back.
+  let newAssignee: number | null = null, handedBack = false;
+  const result = tx((): WorkResult => {
     const at = open(draftId, userId);
     if ('ok' in at) return at;
     const cur = getDb().prepare('SELECT assignee_id, due_date, work_version FROM drafts WHERE id = ?').get(draftId) as { assignee_id: number | null; due_date: string | null; work_version: number };
@@ -105,8 +108,14 @@ export function setWork(draftId: number, userId: number, expected: number, assig
       audit(nextAssignee === null ? 'draft.unassign' : 'draft.assign', { userId, target: `draft:${draftId}`, detail: { assignee: nextAssignee ?? cur.assignee_id }, ip });
     }
     if (dated) audit('draft.due', { userId, target: `draft:${draftId}`, detail: { due: nextDue }, ip });
+    if (moved) newAssignee = nextAssignee;
+    handedBack = moved && cur.assignee_id === userId; // they gave it up themselves
     return { ok: true };
   });
+  // Issue #181: only after the commit, never awaited, never able to fail the action.
+  if (result.ok && handedBack) forgetAssignedMail(draftId, userId);
+  if (result.ok && newAssignee !== null) sendWorkflowMail('assigned', draftId, userId, newAssignee);
+  return result;
 }
 
 /** Plain text as stored: line breaks kept (as \n), other control characters removed, ends trimmed. */

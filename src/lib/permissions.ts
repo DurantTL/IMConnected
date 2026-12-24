@@ -65,6 +65,12 @@ export function homePath(actor: Actor | null | undefined): '/admin' | '/admin/my
   return effectiveLevel(actor) === 'contributor' ? '/admin/my-work' : '/admin';
 }
 
+/** May this person publish any draft at all, so "sent for review" can ever reach them (issue #181)? */
+export function mayReview(actor: Actor | null | undefined): boolean {
+  const level = rights(actor);
+  return level !== null && level !== 'contributor';
+}
+
 /** The valid section keys in a stored or posted value: retired keys mapped, unknown ones dropped, in site.ts order. */
 export function sectionKeys(value: unknown): string[] {
   const list = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : [];

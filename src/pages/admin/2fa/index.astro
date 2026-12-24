@@ -8,13 +8,13 @@ import { hasPasskey, parseJson, passkeysEnabled } from '../../../lib/auth/passke
 import { audit } from '../../../lib/auth/audit';
 import { field, readForm } from '../../../lib/auth/form';
 import { clientIp } from '../../../lib/request';
-import { homePath } from '../../../lib/permissions';
+import { takeDestination } from '../../../lib/sign-in-return';
 export const prerender = false;
 
 // Step 2 of sign-in: an authenticator code, a recovery code, or one of the user's passkeys. The middleware guarantees a session here.
 const user = Astro.locals.user!;
 const session = Astro.locals.session!;
-if (session.mfaPassed) return Astro.redirect(homePath(user));
+if (session.mfaPassed) return Astro.redirect(takeDestination(Astro.cookies, user));
 const usesTotp = hasConfirmedTotp(user.id);
 const usesPasskey = hasPasskey(user.id) && passkeysEnabled();
 if (!usesTotp && !hasPasskey(user.id)) return Astro.redirect('/admin/2fa/setup');
@@ -39,7 +39,7 @@ if (Astro.request.method === 'POST') {
     if (!rotated) return Astro.redirect('/admin/login', 303);
     recordSuccess(user.email);
     audit('auth.login', { userId: user.id, ip, detail: { method: result } });
-    return Astro.redirect(homePath(user), 303);
+    return Astro.redirect(takeDestination(Astro.cookies, user), 303);
   }
 }
 ---
