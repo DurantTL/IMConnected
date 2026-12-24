@@ -6,10 +6,12 @@ import { SECTIONS, getSection } from '../../lib/site';
 import { noticeText, fmtTime, sectionLabel } from '../../lib/admin-ui';
 import { errorText } from '../../lib/messages';
 import { publishedHref } from '../../lib/admin-back';
+import { can } from '../../lib/permissions';
 import { siteUrl } from '../../lib/draft-http';
 import BulkBar from '../../components/BulkBar.astro';
 export const prerender = false;
 
+if (!can(Astro.locals.user, 'story.list')) return new Response('You don’t have permission to do that.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 const q = Astro.url.searchParams;
 const notice = noticeText(q.get('n'));
 const error = errorText(q.get('e'));

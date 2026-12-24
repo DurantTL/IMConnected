@@ -277,7 +277,7 @@ async function comparePages(label, mapped) {
 function signedInEditor() {
   const now = Date.now();
   const token = 'e2e-session-' + createHash('sha256').update(String(now)).digest('hex').slice(0, 24);
-  const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES ('editor-one@example.test', 'Test Editor', 'editor', 'active', ?, ?)", now, now).lastInsertRowid);
+  const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES ('editor-one@example.test', 'Test Editor', 'editor', 'active', ?, ?, 'full')", now, now).lastInsertRowid);
   run('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)', createHash('sha256').update(token).digest('hex'), id, now, now, now + 3600_000);
   return `__Host-imc_session=${token}`;
 }

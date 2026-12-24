@@ -356,7 +356,7 @@ try {
   check('...an update that leaves photoLayout out keeps the draft\'s layout', a3.status < 300 && a3.data.status === 'updated' && q("SELECT photo_layout p FROM drafts WHERE source = 'agent'")[0].p === 'stack', `${a3.status} ${a3.text.slice(0, 200)}`);
   const a4 = await agentPost(agentStory({ photoLayout: 'twoUp' }));
   check('...and one that sends it changes it', a4.status < 300 && q("SELECT photo_layout p FROM drafts WHERE source = 'agent'")[0].p === 'twoUp');
-  run("UPDATE drafts SET updated_by = ?, updated_at = updated_at + 1 WHERE source = 'agent' AND source_url = 'https://example.test/posts/1'", Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES ('editor-zero@example.test', 'Zero Editor', 'editor', 'active', 1, 1)").lastInsertRowid));
+  run("UPDATE drafts SET updated_by = ?, updated_at = updated_at + 1 WHERE source = 'agent' AND source_url = 'https://example.test/posts/1'", Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES ('editor-zero@example.test', 'Zero Editor', 'editor', 'active', 1, 1, 'full')").lastInsertRowid));
   const a4b = await agentPost(agentStory({ photoLayout: 'stack' }));
   check('...an agent update with photoLayout on a draft an editor has touched is a 409 and the layout stays', a4b.status === 409 && q("SELECT photo_layout p FROM drafts WHERE source_url = 'https://example.test/posts/1'")[0].p === 'twoUp', `${a4b.status} ${a4b.text.slice(0, 160)}`);
   const a5 = await agentPost(agentStory({ title: 'Zz agent default', sourceUrl: 'https://example.test/posts/3' }));
@@ -364,7 +364,7 @@ try {
 
   // ---- the dashboard (an editor inserted straight into the database; sign-in has its own tests) ----
   const now = Date.now();
-  const uid = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES ('editor-one@example.test', 'Test Editor', 'editor', 'active', ?, ?)", now, now).lastInsertRowid);
+  const uid = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES ('editor-one@example.test', 'Test Editor', 'editor', 'active', ?, ?, 'full')", now, now).lastInsertRowid);
   const token = randomBytes(32).toString('base64url');
   run('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)', createHash('sha256').update(token).digest('hex'), uid, now, now, now + 3600_000);
   const ck = { Cookie: `__Host-imc_session=${token}`, Origin: BASE };

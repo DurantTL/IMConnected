@@ -119,7 +119,7 @@ execFileSync('node', ['scripts/create-admin.mjs', INVITEE, 'Ivy Invited'], { env
 // An invited user gets an unused, unexpired invite (`invite: 'expired'` an expired one, `'none'` no row), like the Editors page makes.
 const addUser = (email, name, status, role = 'editor', invite = 'open') => {
   const now = Date.now();
-  run('INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)', email, name, role, status, now, now);
+  run('INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES (?, ?, ?, ?, ?, ?, \'full\')', email, name, role, status, now, now);
   const id = q('SELECT id FROM users WHERE email = ?', email)[0].id;
   if (status === 'invited' && invite !== 'none') {
     run('INSERT INTO invites (token_hash, user_id, expires_at) VALUES (?, ?, ?)', `seed-${email}`, id, invite === 'expired' ? now - 60_000 : now + 3_600_000);
@@ -692,7 +692,7 @@ try {
   check('...with --yes-last-admin it proceeds, says create-admin.mjs is needed, and the account is Invited', sr.status === 0 && /NOBODY can sign in now/.test(sr.stdout) && /create-admin\.mjs/.test(sr.stdout) && lastState().status === 'invited' && lastState().links === 0, `${sr.status} ${sr.stdout} ${sr.stderr}`);
   db2((d) => { // a second active administrator: no flag needed
     const now = Date.now();
-    d.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at, activated_at) VALUES (900, 'second.admin@example.test', 'Second Admin', 'admin', 'active', ?, ?, ?)").run(now, now, now);
+    d.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at, activated_at, access) VALUES (900, 'second.admin@example.test', 'Second Admin', 'admin', 'active', ?, ?, ?, 'full')").run(now, now, now);
     d.prepare("UPDATE users SET status = 'active' WHERE email = 'last.admin@example.test'").run();
     d.prepare("INSERT INTO oauth_accounts (provider, provider_user_id, user_id, email_at_link, created_at) VALUES ('google', 'g-last2', (SELECT id FROM users WHERE email = 'last.admin@example.test'), 'last.admin@example.test', ?)").run(now);
   });

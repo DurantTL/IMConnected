@@ -8,6 +8,7 @@ import { SECTIONS, SECTION_KEYS, canonicalSectionKey, getSection, isValidArea, n
 import { validDate } from './storyfile';
 import { EditorError, ERRORS } from './messages';
 import { audit } from './auth/audit';
+import { userMay } from './draft-access';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 
 /** What the editor ticked. A key that is absent is never touched. */
@@ -163,6 +164,7 @@ const writeFailed = (err: unknown) => {
 
 /** Edit the ticked fields of one new or in-review draft through the editor's own version-checked save (it records a revision). */
 export function editDraftItem(draftId: number, version: number, changes: EditChanges, userId: number, ip: string): EditResult {
+  if (!userMay(userId, 'bulk.use')) return { ok: false, reason: ERRORS.not_allowed };
   const draft = getDraft(draftId);
   if (!draft) return { ok: false, reason: ERRORS.draft_gone };
   if (!isEditable(draft)) return { ok: false, reason: 'Only a new or in-review draft can be edited. This one is closed.' };
@@ -192,11 +194,12 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
 
 /** Edit the ticked fields of one live story through the story writer. Refused when an open draft is linked to it. */
 export function editStoryItem(slug: string, changes: EditChanges, userId: number, ip: string): EditResult {
+  if (!userMay(userId, 'bulk.use')) return { ok: false, reason: ERRORS.not_allowed };
   if (!validSlug(slug)) return { ok: false, reason: ERRORS.slug_bad };
   let changed: string[] = [];
   let refusal = '';
   try {
-    const out = editLiveStory(slug, (story) => {
+    const out = editLiveStory(slug, userId, (story) => {
       if (story.status !== 'live') { refusal = 'This story is not on the site, so it cannot be edited here.'; return null; }
       const linked = [getDraftBySlug(slug), story.draftId !== undefined ? getDraft(story.draftId) : null];
       if (linked.some((d) => d && isEditable(d))) {

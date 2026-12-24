@@ -26,7 +26,7 @@ runMigrations(db, readMigrationsFromDir(path.resolve('src/lib/db/migrations')));
 const now = Date.now();
 db.prepare("INSERT INTO app_state(key,value,updated_at) VALUES('git_adopted_at','synthetic',?)").run(now);
 const user = (email, role) => {
-  const id = Number(db.prepare("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?)").run(email, 'Synthetic ' + role, role, now, now).lastInsertRowid);
+  const id = Number(db.prepare("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES (?, ?, ?, 'active', ?, ?, 'full')").run(email, 'Synthetic ' + role, role, now, now).lastInsertRowid);
   const token = randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)').run(createHash('sha256').update(token).digest('hex'), id, now, now, now + 3600_000);
   return `__Host-imc_session=${token}`;

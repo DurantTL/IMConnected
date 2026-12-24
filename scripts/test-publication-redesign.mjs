@@ -37,7 +37,7 @@ try {
  db=openDatabase(scratch);runMigrations(db,readMigrationsFromDir(path.resolve('src/lib/db/migrations')));
  const run=(sql,...args)=>db.prepare(sql).run(...args), row=(sql,...args)=>db.prepare(sql).get(...args);
  const now=Date.now(); run("INSERT INTO app_state(key,value,updated_at) VALUES('git_adopted_at','synthetic',?)",now);
- const user=Number(run("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES('synthetic-design@example.invalid','Synthetic Editor','admin','active',?,?)",now,now).lastInsertRowid), token=randomBytes(32).toString('base64url');
+ const user=Number(run("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES('synthetic-design@example.invalid','Synthetic Editor','admin','active',?,?, 'full')",now,now).lastInsertRowid), token=randomBytes(32).toString('base64url');
  run('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)',createHash('sha256').update(token).digest('hex'),user,now,now,now+3600000);
  const body='## A place to belong\n\n'+'This is synthetic editorial content created for a local design review. It does not describe a real event, person or congregation. '.repeat(6)+'\n\n> There is room for every story.\n\nA final synthetic paragraph keeps the reading column and line spacing visible.';
  function seed(slug,title,section='news',eventDate=null,extras=[],dek='Stories of connection, service and a living faith. Synthetic preview content.') {

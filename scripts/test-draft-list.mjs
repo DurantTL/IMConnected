@@ -31,7 +31,7 @@ try {
   const rows = (sql, ...v) => db.prepare(sql).all(...v);
   run('INSERT INTO app_state(key,value,updated_at) VALUES(?,?,?)', 'git_adopted_at', String(Date.now()), Date.now());
   const now = Date.now();
-  const user = Number(run("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES('editor@synthetic.invalid','Synthetic editor','editor','active',?,?)", now, now).lastInsertRowid);
+  const user = Number(run("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES('editor@synthetic.invalid','Synthetic editor','editor','active',?,?, 'full')", now, now).lastInsertRowid);
   const token = randomBytes(32).toString('base64url');
   run('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)', createHash('sha256').update(token).digest('hex'), user, now, now, now + 86400000);
   for (const [n, title] of [[5, 'Synthetic issue five'], [6, '']]) run('INSERT INTO newsletter_issues(number,date,title,created_at,updated_at) VALUES(?,?,?,?,?)', n, '2026-09-01', title, now, now);

@@ -414,7 +414,7 @@ try {
     await stopServer();
     const E = (() => {
       const now = Date.now();
-      const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES ('race-editor@example.test', 'Race Editor', 'editor', 'active', ?, ?)", now, now).lastInsertRowid);
+      const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES ('race-editor@example.test', 'Race Editor', 'editor', 'active', ?, ?, 'full')", now, now).lastInsertRowid);
       const token = 'race-' + sha(String(now)).slice(0, 40);
       run('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)', sha(token), id, now, now, now + 3600_000);
       return { id, cookie: `__Host-imc_session=${token}` };

@@ -1,10 +1,13 @@
 import type { APIRoute } from 'astro';
 import { createDraftFromStory, getDraftBySlug, isEditable, reloadDraftFromStory } from '../../../../lib/drafts';
 import { loadStory, validSlug } from '../../../../lib/story-publish';
-import { EditorError } from '../../../../lib/messages';
-import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
+import { EditorError, ERRORS } from '../../../../lib/messages';
+import { jsonResponse, readFormLimited, redirectTo } from '../../../../lib/draft-http';
 import { audit } from '../../../../lib/auth/audit';
 import { clientIp } from '../../../../lib/request';
+
+import { can } from '../../../../lib/permissions';
+import { getStoryBySlug } from '../../../../lib/story-store';
 
 export const prerender = false;
 
@@ -17,6 +20,8 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   const form = await readFormLimited(request, 8 * 1024);
   const slugValue = form && form !== 'too_big' ? form.get('slug') : null;
   const slug = typeof slugValue === 'string' ? slugValue : '';
+  // Issue #177: refused before anything is looked up or loaded.
+  if (!can(user, 'story.edit', { section: (validSlug(slug) && getStoryBySlug(slug)?.section) || '' })) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
   if (!validSlug(slug)) return redirectTo(back, { e: 'slug_bad' });
 
   const existing = getDraftBySlug(slug);

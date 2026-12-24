@@ -1,5 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { getDb } from './lib/db';
+import { mayReachPath } from './lib/permissions';
 import { ensureRetention } from './lib/retention';
 import { authSecretOk } from './lib/auth/secret';
 import { cachedPage, publicCacheKey, PUBLIC_CACHE_CONTROL } from './lib/public-cache';
@@ -193,6 +194,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
             { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
           ),
         );
+  }
+  // Contributors (issue #177) reach only the addresses permissions.ts lists; the routes check the draft again.
+  if (found.session.mfaPassed && !mayReachPath(found.user, path)) {
+    return kind === 'api'
+      ? json(403, 'You don’t have permission to do that.')
+      : harden(new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not allowed</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>Not allowed</h1><p>Your account can’t open this page. <a href="/admin">Back to your drafts</a>.</p></body>', { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
   }
   return harden(await next());
 });

@@ -10,16 +10,23 @@ import { fmtTime, sectionLabel } from '../lib/admin-ui';
 import { fmtChicago } from '../lib/scheduled-publish';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
+import { can, draftScope } from '../lib/permissions';
 import AdminLiveList from './AdminLiveList.astro';
 import { driveConfig } from '../lib/db/gdrive.mjs';
 
 cleanupRejectedPhotos();
+// Issue #177: the list, its counts and its search cover only the drafts this person may open; a Contributor gets no
+// published panel, live section, bulk actions or newsletter issue filter.
+const user = Astro.locals.user!;
+const scope = draftScope(user);
+const seesLive = can(user, 'story.list');
+const seesBulk = can(user, 'bulk.use');
 // /admin/announcements and /admin/events are presets of this same page: their content type is fixed by the path.
 const { fixedKind } = Astro.props as { fixedKind?: ContentKind; basePath?: string };
 const q = Astro.url.searchParams;
 const raw = Object.fromEntries(['q', 'status', 'section', 'source', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'].map((k) => [k, q.get(k)]));
 const filter = normalizeDraftFilter({ ...raw, kind: fixedKind ?? q.get('kind') }, 'story');
-const result = listDraftsPage(filter);
+const result = listDraftsPage(seesBulk ? filter : { ...filter, issue: '' }, scope);
 const f = result.filter;
 const view: ListView = { filter: f, sortParam: DRAFT_SORTS.some((o) => o.value === raw.sort) ? (raw.sort as ListView['sortParam']) : '' };
 const href = (over: Parameters<typeof listHref>[1] = {}) => listHref(view, over);
@@ -29,28 +36,28 @@ const defaultSort = f.status === 'scheduled' ? 'scheduled' : 'updated';
 const DEFAULT_SORT_NOTE = { updated: 'recently updated', scheduled: 'soonest scheduled' } as const;
 const queueTitle = kind === 'event' ? 'Events' : kind === 'announcement' ? 'Announcements' : kind === 'all' ? 'All drafts' : 'Stories';
 const newKind = kind === 'all' ? 'story' : kind;
-const counts = countDraftsByStatus(kind);
+const counts = countDraftsByStatus(kind, scope);
 // The Published card (issue #164): live items of this page's type; it opens the published list, it is not a draft status.
 const livePublishedKind = kind === 'all' ? 'all' : kind;
 // null when the stories table can't be read: the card shows a dash, never a false 0.
 let publishedLive: number | null = null;
-try { publishedLive = publishedKindCounts()[livePublishedKind]; } catch { publishedLive = null; }
+if (seesLive) try { publishedLive = publishedKindCounts()[livePublishedKind]; } catch { publishedLive = null; }
 // On the Announcements and Events pages the live section is on the page itself (issue #168), so the card scrolls to it.
-const hasLive = fixedKind === 'announcement' || fixedKind === 'event';
+const hasLive = seesLive && (fixedKind === 'announcement' || fixedKind === 'event');
 const publishedLink = hasLive ? '#live' : livePublishedKind === 'all' ? '/admin/published' : `/admin/published?kind=${livePublishedKind}`;
-const issues = listIssues();
+const issues = seesBulk ? listIssues() : [];
 const issueKnown = !f.issue || f.issue === 'none' || issues.some((i) => String(i.number) === f.issue);
 
 // The overview blocks belong to the plain, unfiltered /admin view.
 const showHome = !fixedKind && ![...q.keys()].some((k) => k !== 'kind');
-const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_desc' }).items.slice(0, 5) : [];
-const recentPublished = showHome ? listRecentPublished(5) : [];
+const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_desc' }, scope).items.slice(0, 5) : [];
+const recentPublished = showHome && seesLive ? listRecentPublished(5) : [];
 const base = siteUrl();
 // Administrators are told when nightly backups are not set up (no email is sent for that).
 const backupsOff = Astro.locals.user?.role === 'admin' && !driveConfig().configured;
 
 const pickable = (d: DraftListItem) => d.status === 'new' || d.status === 'in_review';
-const canBulk = result.items.some(pickable);
+const canBulk = seesBulk && result.items.some(pickable);
 const first = result.total === 0 ? 0 : (result.page - 1) * result.perPage + 1;
 const last = Math.min(result.total, result.page * result.perPage);
 const chips: { label: string; remove: string }[] = [];
@@ -88,7 +95,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
     <div>
       <p class="admin-eyebrow">Stories</p>
       <h1>{queueTitle}</h1>
-      <p class="admin-note">Search, filter and sort drafts. Nothing goes live until a person publishes it.</p>
+      <p class="admin-note">{seesLive ? 'Search, filter and sort drafts. Nothing goes live until a person publishes it.' : 'These are the drafts you started. An editor publishes them.'}</p>
     </div>
     <div>
       <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {newKind}</button></form>
@@ -110,13 +117,13 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
           </a>
         </li>
       ))}
-      <li>
+      {seesLive && <li>
         <a class="adm-stat" href={publishedLink} aria-label={publishedLive === null ? 'Published, count unavailable, live on the site' : `Published, ${publishedLive}, live on the site`}>
           <span class="adm-stat-label">Published</span>
           <strong>{publishedLive ?? '–'}</strong>
           <span class="adm-stat-note">Live on the site</span>
         </a>
-      </li>
+      </li>}
     </ul>
   </nav>
 
@@ -139,7 +146,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
         </ul>
       )}
     </section>
-    <section class="admin-card" aria-labelledby="home-pub">
+    {seesLive && <section class="admin-card" aria-labelledby="home-pub">
       <h2 id="home-pub"><a class="adm-head-link" href="/admin/published">Newest published</a></h2>
       {recentPublished.length === 0 ? <p class="admin-note">Nothing published yet.</p> : (
         <ul>
@@ -154,7 +161,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
           ))}
         </ul>
       )}
-    </section>
+    </section>}
   </div>}
 
   <form class="adm-search" method="get" action="/admin" role="search" aria-label="Search and filter drafts" id="draft-filters">
@@ -198,14 +205,14 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
             {STATUS_FILTERS.map((o) => <option value={o.value} selected={o.value === f.status}>{o.label}</option>)}
           </select>
         </label>
-        <label>Newsletter issue
+        {seesBulk && <label>Newsletter issue
           <select name="issue">
             <option value="">Any issue</option>
             <option value="none" selected={f.issue === 'none'}>No issue</option>
             {!issueKnown && <option value={f.issue} selected>Issue #{f.issue}</option>}
             {issues.map((i) => <option value={String(i.number)} selected={String(i.number) === f.issue}>Issue #{i.number}</option>)}
           </select>
-        </label>
+        </label>}
         <label>Story date from
           <input type="date" name="from" value={f.from} />
         </label>

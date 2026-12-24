@@ -160,9 +160,9 @@ const get = async (url, cookie) => {
   const sdb = openDatabase(sd);
   runMigrations(sdb, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
   const now0 = Date.now();
-  sdb.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at) VALUES (1, 'a@example.test', 'A', 'admin', 'active', ?, ?)").run(now0, now0);
+  sdb.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at, access) VALUES (1, 'a@example.test', 'A', 'admin', 'active', ?, ?, 'full')").run(now0, now0);
   sdb.exec('BEGIN IMMEDIATE');
-  sdb.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at) VALUES (2, 'b@example.test', 'B', 'editor', 'active', ?, ?)").run(now0, now0);
+  sdb.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at, access) VALUES (2, 'b@example.test', 'B', 'editor', 'active', ?, ?, 'full')").run(now0, now0);
   const snapFile = path.join(SCRATCH, 'snap.db');
   const bytes = await core.snapshotDatabase(sd, snapFile);
   sdb.exec('COMMIT');
@@ -536,7 +536,7 @@ const SEED = { slugs: ['zz-backup-story-one', 'zz-backup-story-two'], files: {} 
   runMigrations(db, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
   const now = Date.now();
   const user = (u, role) => {
-    db.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)").run(u.id, u.email, u.name, role, now, now);
+    db.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at, access) VALUES (?, ?, ?, ?, 'active', ?, ?, 'full')").run(u.id, u.email, u.name, role, now, now);
     db.prepare('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed, fresh_at) VALUES (?, ?, ?, ?, ?, 1, ?)').run(sha(u.token), u.id, now, now, now + 6 * 86400000, now);
   };
   user(ADMIN, 'admin');

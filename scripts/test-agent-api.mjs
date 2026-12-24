@@ -197,7 +197,7 @@ try {
   await fetch(BASE + '/admin/login'); // makes the server open the database and apply migrations
   const mkUser = (email, name, notify = 1) => {
     const now = Date.now();
-    const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at, notify_submissions) VALUES (?, ?, 'editor', 'active', ?, ?, ?)", email, name, now, now, notify).lastInsertRowid);
+    const id = Number(run("INSERT INTO users (email, name, role, status, created_at, updated_at, notify_submissions, access) VALUES (?, ?, 'editor', 'active', ?, ?, ?, 'full')", email, name, now, now, notify).lastInsertRowid);
     const token = randomBytes(32).toString('base64url');
     run('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)', createHash('sha256').update(token).digest('hex'), id, now, now, now + 3600_000);
     return { id, email, token };
@@ -496,7 +496,7 @@ try {
     await fetch(F + '/admin/login'); // opens the database and applies migrations
     check('migration 025 created the agent_requests receipt table', qf("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_requests'").length === 1);
     const now0 = Date.now();
-    const uid = Number(runf("INSERT INTO users (email, name, role, status, created_at, updated_at, notify_submissions) VALUES ('editor-f@e2e-mail.com', 'F Editor', 'editor', 'active', ?, ?, 1)", now0, now0).lastInsertRowid);
+    const uid = Number(runf("INSERT INTO users (email, name, role, status, created_at, updated_at, notify_submissions, access) VALUES ('editor-f@e2e-mail.com', 'F Editor', 'editor', 'active', ?, ?, 1, 'full')", now0, now0).lastInsertRowid);
     const etoken = randomBytes(32).toString('base64url');
     runf('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)', createHash('sha256').update(etoken).digest('hex'), uid, now0, now0, now0 + 3600_000);
     const fpost = (json) => call(F, 'POST', '/api/agent/stories', { token: AGENT_TOKEN, json });
@@ -791,7 +791,7 @@ try {
     const runh = (sql, ...args) => { const db = new DatabaseSync(HDB); db.exec('PRAGMA busy_timeout = 5000'); try { return db.prepare(sql).run(...args); } finally { db.close(); } };
     await fetch(H + '/admin/login');
     const now0 = Date.now();
-    const editorId = Number(runh("INSERT INTO users (email, name, role, status, created_at, updated_at, notify_submissions) VALUES ('batch-editor@e2e-mail.com', 'Batch Editor', 'editor', 'active', ?, ?, 1)", now0, now0).lastInsertRowid);
+    const editorId = Number(runh("INSERT INTO users (email, name, role, status, created_at, updated_at, notify_submissions, access) VALUES ('batch-editor@e2e-mail.com', 'Batch Editor', 'editor', 'active', ?, ?, 1, 'full')", now0, now0).lastInsertRowid);
     const hpost = (json, opts = {}) => call(H, 'POST', '/api/agent/stories', { token: AGENT_TOKEN, json, ...opts });
     const bpost = (json, opts = {}) => call(H, 'POST', '/api/agent/stories/batch', { token: AGENT_TOKEN, json, ...opts });
     const batchMails = () => emails().filter((m) => JSON.stringify(m.to).includes('batch-editor@e2e-mail.com') && /new drafts? from the AI agent/.test(m.subject));

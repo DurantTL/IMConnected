@@ -36,7 +36,7 @@ try {
   const run = (sql, ...args) => db.prepare(sql).run(...args), row = (sql, ...args) => db.prepare(sql).get(...args), rows = (sql, ...args) => db.prepare(sql).all(...args);
   const now = Date.now(), session = randomBytes(32).toString('base64url');
   run("INSERT INTO app_state(key,value,updated_at) VALUES('git_adopted_at','synthetic',?)", now);
-  const userId = Number(run("INSERT INTO users(email,name,role,status,created_at,updated_at) VALUES('formats-editor@example.invalid','Synthetic Editor','editor','active',?,?)", now, now).lastInsertRowid);
+  const userId = Number(run("INSERT INTO users(email,name,role,status,created_at,updated_at, access) VALUES('formats-editor@example.invalid','Synthetic Editor','editor','active',?,?, 'full')", now, now).lastInsertRowid);
   run('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)', createHash('sha256').update(session).digest('hex'), userId, now, now, now + 3600000);
   server = spawn(process.execPath, ['--require', './scripts/test-dns-preload.cjs', 'dist/server/entry.mjs'], { env: { ...process.env, HOST: '127.0.0.1', PORT: '4873', DATA_DIR: scratch, SITE_URL: base, AGENT_API_TOKEN: agentToken, PUBLISH_TOKEN: studioToken, PUBLISH_ORIGINS: studioOrigin, AUTH_SECRET: 'synthetic-formats-auth-' + 'x'.repeat(40), RESEND_API_KEY: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '', TURNSTILE_SECRET_KEY: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
   server.stdout.on('data', (d) => logs.push(String(d))); server.stderr.on('data', (d) => logs.push(String(d)));

@@ -6,6 +6,7 @@ import { isFresh, requireFresh } from '../../lib/auth/fresh';
 import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
 import { field, readForm } from '../../lib/auth/form';
 import { fmtTime } from '../../lib/admin-ui';
+import { LEVEL_LABEL, can, storedLevel } from '../../lib/permissions';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
 
@@ -13,6 +14,8 @@ const user = Astro.locals.user!;
 let session = Astro.locals.session!;
 const isAdmin = user.role === 'admin';
 const ip = clientIp(Astro.request, Astro.clientAddress);
+// Contributors never see this page: it lists the people who edit (issue #177).
+if (!can(user, 'editors.view')) return new Response('You don’t have permission to do that.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 
 let message = '';
 let error = '';
@@ -51,7 +54,7 @@ if (Astro.request.method === 'POST') {
     const c = checkInviteInput({ email: field(form, 'email', 300), name: field(form, 'name', 300), role: field(form, 'role', 20) });
     if (!c.ok) bad = c.error;
   } else if (!/^[1-9]\d{0,9}$/.test(field(form, 'id', 12)) || !userExists(targetId)) bad = 'That person was not found.';
-  else if (action === 'role' && !['admin', 'editor'].includes(field(form, 'role', 20))) bad = 'Choose a role.';
+  else if (action === 'role' && !storedLevel(field(form, 'role', 20))) bad = 'Choose a role.';
   else if (action === 'oauth_unlink' && !['google', 'microsoft'].includes(field(form, 'provider', 20))) bad = 'Choose a provider.';
   if (bad) {
     error = bad;
@@ -94,7 +97,7 @@ const people = listEditors();
 const needFresh = isAdmin && !isFresh(session);
 const hasPk = hasPasskey(user.id) && passkeysEnabled();
 const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
-const roleLabel = (r: string) => (r === 'admin' ? 'Administrator' : 'Editor');
+const roleLabel = (r: keyof typeof LEVEL_LABEL) => LEVEL_LABEL[r];
 const statusBadge = (s: string) => (s === 'active' ? 'ok' : s === 'disabled' ? 'bad' : 'warn');
 const statusLabel = (s: string) => (s === 'active' ? 'Active' : s === 'disabled' ? 'Disabled' : 'Invited');
 const twoFa = (p: (typeof people)[number]) => {
@@ -136,6 +139,7 @@ const twoFa = (p: (typeof people)[number]) => {
           <label for="inv-role">Role</label>
           <select id="inv-role" name="role">
             <option value="editor">Editor (drafts and publishing)</option>
+            <option value="contributor">Contributor (writes their own drafts; can’t publish)</option>
             <option value="admin">Administrator (also manages editors)</option>
           </select>
           {needFresh && <FreshField id="inv-code" hasPasskeys={hasPk} />}
@@ -170,6 +174,7 @@ const twoFa = (p: (typeof people)[number]) => {
                   <input type="hidden" name="assertion" value="" />
                   <label for={`role-${p.id}`}>Role</label>
                   <select id={`role-${p.id}`} name="role">
+                    <option value="contributor" selected={p.role === 'contributor'}>Contributor</option>
                     <option value="editor" selected={p.role === 'editor'}>Editor</option>
                     <option value="admin" selected={p.role === 'admin'}>Administrator</option>
                   </select>

@@ -111,7 +111,7 @@ const YEAR = 365 * 24 * 3600 * 1000;
 {
   const now = Date.now();
   const aid = q('SELECT id FROM users WHERE email = ?', ADMIN.email)[0].id;
-  run("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES ('old.invitee@example.test', 'Old Invitee', 'editor', 'invited', ?, ?)", now, now);
+  run("INSERT INTO users (email, name, role, status, created_at, updated_at, access) VALUES ('old.invitee@example.test', 'Old Invitee', 'editor', 'invited', ?, ?, 'full')", now, now);
   const oid = q("SELECT id FROM users WHERE email = 'old.invitee@example.test'")[0].id;
   run('INSERT INTO invites (token_hash, user_id, expires_at) VALUES (?, ?, ?)', 'seeded-expired-invite', oid, now - 1000);
   run('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed) VALUES (?, ?, ?, ?, ?, 1)', 'seeded-expired-session', aid, now - 9 * 86400000, now - 9 * 86400000, now - 2 * 86400000);
