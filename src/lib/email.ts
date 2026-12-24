@@ -1,5 +1,6 @@
 // Confirmation email (Resend HTTP API, no SDK) and the signed confirm token.
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { withDeadline } from './db/deadline.mjs';
 import { SITE } from './site';
 
 const RESEND_URL = 'https://api.resend.com/emails';
@@ -71,6 +72,19 @@ const SEND_BUDGET_MS = 8000; // for one message, a retry included
 const RETRY_WAIT_MAX_MS = 2000;
 const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** One POST, at most `ms` in all. The status decides; an answer whose body never ends is not waited for. */
+async function post(url: string, key: string, body: string, ms: number): Promise<Response> {
+  const end = Date.now() + ms;
+  const res = await withDeadline(ms, (signal) => fetch(url, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body,
+    signal,
+  }));
+  await withDeadline(Math.max(1, end - Date.now()), () => res.arrayBuffer()).catch(() => {});
+  return res;
+}
+
 /**
  * Posts one message through the Resend HTTP API. Never throws; never logs the address. "Too many requests" (429: not
  * accepted) is tried once more, after its Retry-After (1 s without one, 2 s at most) and only within the same 8 seconds, so
@@ -90,13 +104,7 @@ export async function postEmail(msg: { to: string; subject: string; text: string
   });
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await fetch(env.EMAIL_API_URL || RESEND_URL, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-        body,
-        signal: AbortSignal.timeout(Math.max(1, end - Date.now())),
-      });
-      await res.arrayBuffer().catch(() => {});
+      const res = await post(env.EMAIL_API_URL || RESEND_URL, env.RESEND_API_KEY, body, Math.max(1, end - Date.now()));
       if (res.ok) return { sent: true };
       const after = Number(res.headers.get('retry-after'));
       const wait = Math.min(RETRY_WAIT_MAX_MS, after > 0 ? after * 1000 : 1000);
@@ -127,13 +135,7 @@ export async function postEmailBatch(msgs: { to: string; subject: string; text: 
     let ok = false;
     for (let attempt = 0; attempt < 2 && !ok; attempt++) {
       try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-          body,
-          signal: AbortSignal.timeout(8000),
-        });
-        await res.arrayBuffer().catch(() => {});
+        const res = await post(url, env.RESEND_API_KEY, body, 8000);
         if (res.ok) ok = true;
         else if (res.status === 429 && attempt === 0) {
           const wait = Number(res.headers.get('retry-after'));
