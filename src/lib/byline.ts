@@ -1,7 +1,10 @@
 // Pure rules for bylines and profile addresses (issue #184). No imports, so the server, the browser and the tests share them.
 
-/** A name as compared: canonical Unicode (so "é" typed two ways is one name) and no spaces at the ends. Case matters. */
-export const bylineKey = (name: string): string => name.normalize('NFC').trim();
+/** Characters nobody can see, as the profile names have them removed: two names that look the same are the same name. */
+const INVISIBLE = /[\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+
+/** A name as compared: canonical Unicode (so "é" typed two ways is one name), nothing invisible and no spaces at the ends. Case matters. */
+export const bylineKey = (name: string): string => name.replace(INVISIBLE, '').normalize('NFC').trim();
 
 /** Is the typed byline one of these names? This, not the stored id alone, is what lets a byline link to a profile. */
 export function sameByline(typed: string, names: readonly string[]): boolean {

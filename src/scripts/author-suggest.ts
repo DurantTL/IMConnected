@@ -81,10 +81,12 @@ if (box && input && select && !input.disabled) {
 
   input.addEventListener('input', () => { if (choosing) return; suggest(); noteSoon(); });
   select.addEventListener('change', () => { const o = select.selectedOptions[0]; close(); if (o?.value) fill(o, false); else refreshNote(); });
-  // After each save: what the menu now offers (so the next change is measured from it) and the server's note.
+  // After each save: the server's note, and the choice that save stored, so the next change is measured from it. When the
+  // server holds something this save did not post (a profile shown to readers since this page was opened), the menu here
+  // never offered it: taking it over would turn the next save into "No profile".
   document.getElementById('draft-form')!.addEventListener('editor:author', (e) => {
-    const state = (e as CustomEvent<{ offered: string; note: string }>).detail;
-    was.value = state.offered;
+    const state = (e as CustomEvent<{ offered: string; note: string; posted: FormDataEntryValue | null }>).detail;
+    if (state.offered === state.posted) was.value = state.offered;
     say(state.note);
   });
 

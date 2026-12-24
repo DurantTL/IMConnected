@@ -471,6 +471,7 @@ try {
   await saveDraft(staleDraft, { authorProfile: '', authorProfileWas: String(secret) }, 'writer');
   check('...while removing a link that was shown still works', draftRow(staleDraft).author_id === 0);
   await saveAuthor(secret, { visible: undefined });
+  check('a byline that only looks the same because of an invisible character is the same name', sameByline('Ann\u200b Reed', ['Ann Reed']) && sameByline('Ann Reed\ufeff', ['Ann Reed']) && !sameByline('Ann Reeds', ['Ann Reed']) && !sameByline('\u200b', ['']));
 
   // ---- L3: restoring "no profile" removes a later link ----
   story('2026-09-05-restore', { date: '2026-09-05' });
@@ -755,6 +756,34 @@ try {
     check('choosing from the menu keeps a two-person byline and shows the note', (await author$.inputValue()) === 'Ann Reed and Bo Hart' && /does not match “Jordan Avery”/.test(await pg.locator('#author-profile-note').textContent()), await author$.inputValue());
     for (let i = 0; i < 300 && !(draftRow(bd).author === 'Ann Reed and Bo Hart' && draftRow(bd).author_id === jordan); i++) await sleep(100);
     check('...and autosave stores both names as typed', draftRow(bd).author === 'Ann Reed and Bo Hart' && draftRow(bd).author_id === jordan, JSON.stringify([draftRow(bd).author, draftRow(bd).author_id]));
+    // A page opened while the linked profile was hidden, saved several times after it is shown.
+    {
+      const open$ = await newDraft('Synthetic page left open', {}, 'writer');
+      run('UPDATE drafts SET author_id = ? WHERE id = ?', secret, open$);
+      const wc = await context('writer'), wp = await wc.newPage();
+      await wp.goto(`${BASE}/admin/drafts/${open$}`);
+      await saveAuthor(secret, { visible: '1' });
+      const kept = [];
+      for (const title of ['once', 'twice', 'three times']) {
+        await wp.locator('#f-title').fill(`Synthetic page left open, saved ${title}`);
+        const answered = wp.waitForResponse((r) => r.url().endsWith('/save'));
+        await wp.locator('#save-btn').click();
+        await (await answered).finished();
+        await sleep(150);
+        kept.push(draftRow(open$).author_id);
+      }
+      check('a page left open keeps a link it never showed, however often it is saved', kept.every((v) => v === secret), kept.join());
+      await wp.evaluate((v) => { const s = document.getElementById('f-author-profile'); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); }, String(jordan));
+      let answered = wp.waitForResponse((r) => r.url().endsWith('/save'));
+      await wp.locator('#save-btn').click(); await (await answered).finished(); await sleep(150);
+      const chosen = draftRow(open$).author_id;
+      await wp.evaluate(() => { const s = document.getElementById('f-author-profile'); s.value = ''; s.dispatchEvent(new Event('change', { bubbles: true })); });
+      answered = wp.waitForResponse((r) => r.url().endsWith('/save'));
+      await wp.locator('#save-btn').click(); await (await answered).finished(); await sleep(150);
+      check('...while choosing a profile, and then No profile, still work on that page', chosen === jordan && draftRow(open$).author_id === 0, `${chosen} ${draftRow(open$).author_id}`);
+      await wc.close();
+      await saveAuthor(secret, { visible: undefined });
+    }
     await author$.fill('Jord');
     await pg.getByRole('button', { name: /^Use profile: Jordan Avery/ }).click();
     check('the suggestion button may replace the typed text', (await author$.inputValue()) === 'Jordan Avery');
