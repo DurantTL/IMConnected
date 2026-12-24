@@ -168,11 +168,11 @@ try {
   r = await list('');
   const cnt = (f) => stories.filter(f).length;
   const card = (label) => { const m = r.text.match(new RegExp(`<a class="adm-stat"[^>]*>\\s*<span class="adm-stat-label">${label}</span>\\s*<strong>(\\d+)</strong>`)); return m ? Number(m[1]) : -1; };
-  check('status cards carry counts for the current kind', card('Needs a person') === cnt(open) && card('New') === cnt((d) => d.status === 'new') && card('In review') === cnt((d) => d.status === 'in_review') && card('Scheduled') === cnt((d) => d.publishAt && open(d)) && card('Rejected') === cnt((d) => d.status === 'rejected'));
+  check('status cards carry counts for the current kind', card('Needs a person') === cnt(open) && card('New') === cnt((d) => d.status === 'new') && card('Opened') === cnt((d) => d.status === 'in_review') && card('Scheduled') === cnt((d) => d.publishAt && open(d)) && card('Rejected') === cnt((d) => d.status === 'rejected'));
   check('the active card has aria-current and the others do not', /<a class="adm-stat" href="\/admin"[^>]*aria-current="true"/.test(r.text) && (r.text.match(/class="adm-stat"[^>]*aria-current/g) || []).length === 1);
   r = await list('status=rejected');
   check('card links set status; the Rejected card is current', /href="\/admin\?status=rejected" aria-current="true"/.test(r.text) && r.text.includes('Rejected') && sameSet(r.ids, ids(stories.filter((d) => d.status === 'rejected'))));
-  const evCounts = (await list('', '/admin/events')).text.match(/<strong>(\d+)<\/strong>\s*<span class="adm-stat-note">New and in review/);
+  const evCounts = (await list('', '/admin/events')).text.match(/<strong>(\d+)<\/strong>\s*<span class="adm-stat-note">New and opened/);
   check('cards honour the content type (events page)', evCounts && Number(evCounts[1]) === D.filter((d) => d.kind === 'event' && open(d)).length);
 
   // ---- status filter ----

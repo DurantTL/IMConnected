@@ -175,7 +175,7 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
   if (!can(actor, 'draft.view', item)) return { ok: false, reason: CANNOT_OPEN };
   const draft = getDraft(draftId);
   if (!draft) return { ok: false, reason: CANNOT_OPEN };
-  if (!isEditable(draft)) return { ok: false, reason: 'Only a new or in-review draft can be edited. This one is closed.' };
+  if (!isEditable(draft)) return { ok: false, reason: 'Only a new or opened draft can be edited. This one is closed.' };
   if (version !== draft.updatedAt) return { ok: false, reason: CONFLICT_REASON, code: 'conflict' };
   if (!can(actor, 'draft.edit', item)) return { ok: false, reason: ERRORS.not_allowed };
   if (changes.featured !== undefined && !can(actor, 'draft.feature', item)) return { ok: false, reason: FEATURED_REASON };

@@ -1,0 +1,36 @@
+---
+// Approve and Request changes on the Publish tab (issue #179), for someone who may publish this draft.
+import type { Draft } from '../lib/drafts';
+import { REVIEW_LABEL, REVIEW_NOTE_MAX } from '../lib/review-state';
+
+interface Props { draft: Draft; hasWriter: boolean; own: boolean }
+const { draft, hasWriter, own } = Astro.props;
+const state = draft.reviewState;
+const api = `/api/admin/drafts/${draft.id}`;
+---
+<div class="ed-review-actions" id="review-actions">
+  <p>Review: <strong>{REVIEW_LABEL[state]}</strong></p>
+  {state === 'submitted' || state === 'approved' ? (
+    <>
+      <p class="admin-note">Approving is optional and does not publish anything: you can publish straight away. Approve records that this version has been checked.</p>
+      {state === 'submitted' && <p><button type="submit" class="cms-btn secondary" form="draft-form" formaction={`${api}/approve`} data-review-action="approve">Approve</button></p>}
+      <label class="ed-field">What needs to change? <span class="hint">{hasWriter ? 'the writer sees this note' : 'for editors: no writer can see or resubmit this draft'}</span>
+        <textarea name="review_note" id="review-note-input" form="draft-form" data-editor-local maxlength={REVIEW_NOTE_MAX}></textarea>
+      </label>
+      <p><button type="submit" class="cms-btn secondary" form="draft-form" formaction={`${api}/changes`} data-review-action="changes">Request changes</button></p>
+      {draft.publishAt !== null && <p class="admin-note">Requesting changes also removes the scheduled publish.</p>}
+    </>
+  ) : state === 'changes' ? (
+    <p class="admin-note">{hasWriter ? 'Waiting for the writer to make changes and submit it again.' : 'No writer can resubmit this. Edit it yourself, then publish it or put it back in review.'}</p>
+  ) : (
+    <>
+      <p class="admin-note">Nobody has sent this for review. You can publish it when it is ready.</p>
+      {own && (
+        <>
+          <p class="admin-note">Want a colleague to look first? Send it for review and it appears under “Waiting for review”.</p>
+          <p><button type="submit" class="cms-btn secondary" form="draft-form" formaction={`${api}/submit`} data-review-action="submit">Send for review</button></p>
+        </>
+      )}
+    </>
+  )}
+</div>

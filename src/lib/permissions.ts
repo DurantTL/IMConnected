@@ -1,11 +1,12 @@
 // The only place that decides what a signed-in person may do (issue #177). Pure functions over (actor, action, item):
-// no database (the only import is the section list), and everything that is not recognised is refused. Loading the actor
+// no database (the only imports are the section list and the review states), and everything that is not recognised is refused. Loading the actor
 // or an item for a check is src/lib/draft-access.ts. The AI agent, Studio, the public form and the scheduler's own
 // housekeeping are not people and never come here.
 //
 // Section editors (issue #178): full draft and story actions where the item's PRIMARY section is one of theirs (never
 // Featured), Contributor rights on drafts they started elsewhere, nothing else. With no valid section they are a
 // Contributor. Additional sections never grant anything.
+import { writerMayEdit } from './review-state.ts';
 import { SECTION_KEYS, canonicalSectionKey } from './site.ts';
 
 export type Level = 'admin' | 'editor' | 'section' | 'contributor';
@@ -32,6 +33,8 @@ export interface DraftItem {
   /** A scheduled publish is still going to run. */
   scheduled: boolean;
   section: string;
+  /** The effective review step (issue #179, review-state.ts). Anything but 'draft' or 'changes' is read only for a writer. */
+  reviewState: string;
 }
 
 /** What a decision about a live story needs. */
@@ -42,7 +45,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify'] as const;
 /** Actions on one draft. */
-export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private'] as const;
+export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private', 'draft.submit', 'draft.withdraw', 'draft.request_changes', 'draft.approve'] as const;
 /** Actions on one live story. */
 export const STORY_ACTIONS = ['story.edit', 'story.unpublish', 'story.feature'] as const;
 export const ACTIONS = [...GLOBAL_ACTIONS, ...DRAFT_ACTIONS, ...STORY_ACTIONS] as const;
@@ -97,9 +100,12 @@ function canDraft(actor: Actor, level: Level, action: (typeof DRAFT_ACTIONS)[num
   if (level === 'section' && sectionsOf(actor).includes(item.section)) return action !== 'draft.feature';
   if (!isOwn(actor, item)) return false;
   if (action === 'draft.view') return true;
+  const open = item.status === 'new' || item.status === 'in_review';
   // Once someone has scheduled it, a change would go live without anyone reading it: read only until the schedule is gone.
-  if (action === 'draft.edit') return (item.status === 'new' || item.status === 'in_review') && item.scheduled === false;
-  return false;
+  // While it waits for review or is approved (issue #179), it is read only until it is withdrawn or sent back.
+  if (action === 'draft.edit') return open && item.scheduled === false && writerMayEdit(item.reviewState);
+  // Sending it for review and taking it back; the state machine says from which step.
+  return open && (action === 'draft.submit' || action === 'draft.withdraw');
 }
 
 export function can(actor: Actor | null | undefined, action: string, item?: DraftItem | StoryItem | null): boolean {

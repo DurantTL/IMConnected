@@ -22,7 +22,7 @@ Migration 023 stores the singleton configuration in the existing SQLite database
 
 ## Separate editor screens
 
-**Stories** (`/admin`), **Announcements** (`/admin/announcements`) and **Events** (`/admin/events`) each have their own draft list, open count and New action. Status, section and AI-agent source filters remain available. **All drafts** provides a combined oversight view. New announcement/event actions create typed In review drafts, not live content. Changing a draft's type in Story settings moves it to the corresponding queue after saving. Publishing and existing agent/Studio contracts retain their human review rules.
+**Stories** (`/admin`), **Announcements** (`/admin/announcements`) and **Events** (`/admin/events`) each have their own draft list, open count and New action. Status, section and AI-agent source filters remain available. **All drafts** provides a combined oversight view. New announcement/event actions create typed drafts (shown as Opened), not live content. Changing a draft's type in Story settings moves it to the corresponding queue after saving. Publishing and existing agent/Studio contracts retain their human review rules.
 
 ## Module quick access
 

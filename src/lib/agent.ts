@@ -48,7 +48,7 @@ export function refusalDetails(reason: RefusalReason, id: number | null, slug: s
     published: live
       ? `This story is already published. Use POST /api/agent/stories/reopen with slug ${slug ?? '<slug>'} to propose changes for review.`
       : `This story was published and later unpublished, so it cannot be reopened through the API. An editor must handle it; ${gone}`,
-    in_review: `An editor has this draft in review, so it was not changed. ${gone}`,
+    in_review: `This draft is already open for review. It was not changed; an editor will see it. ${gone}`,
     editor_editing: `An editor is working on this draft, so it was not changed. ${gone}`,
     rejected: `An editor rejected this draft, so it was not changed. ${gone}`,
     open_draft_exists: 'A draft for this story is already waiting for review, so nothing was changed. An editor will see it.',
