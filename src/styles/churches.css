@@ -1,0 +1,31 @@
+/* Church and school pages (issue #185): the story line's link, the entry page and the list. */
+.byline .byline-church { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; margin: -12px 0; color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.byline .byline-church:hover { text-decoration-thickness: 2px; }
+
+body:not(.admin) .page-head.church-head { overflow-wrap: anywhere; padding-bottom: 8px; }
+body:not(.admin) .page-head.church-head h1 { font-size: clamp(2rem, 4.4vw, 3rem); }
+.church-links { display: flex; flex-wrap: wrap; gap: 0 28px; }
+.church-link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--brand-text); text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+
+.church-block { margin-bottom: 40px; }
+.church-block h2 { margin: 0 0 16px; font: 600 1.5rem/1.25 var(--serif); }
+.church-block .card { overflow-wrap: anywhere; }
+.church-block .card-note { font-size: 1rem; font-weight: 700; color: var(--brand-text); }
+
+.church-search { max-width: 560px; margin-bottom: 24px; }
+.church-search label { display: block; margin-bottom: 6px; font-weight: 700; }
+.church-search div { display: flex; flex-wrap: wrap; gap: 8px; }
+.church-search input { flex: 1 1 200px; min-width: 0; min-height: 48px; padding: 8px 12px; font: 400 1.0625rem/1.4 var(--sans); color: var(--ink); background: #fff; border: 1px solid #6b7c82; border-radius: 4px; }
+.church-search .btn { min-height: 48px; }
+.church-found { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: 0 0 16px; overflow-wrap: anywhere; }
+.church-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 28px; }
+.church-list li { border-top: 1px solid var(--line); } /* taste-skill-ignore: a directory list, divided as the site's other lists are */
+.church-list a { display: block; min-height: 44px; padding: 12px 0; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.church-list strong { display: block; font: 600 1.25rem/1.3 var(--serif); }
+.church-list a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.church-list span { display: block; font-size: 1rem; color: var(--ink-2); }
+.church-empty { max-width: 60ch; margin-bottom: 64px; }
+.church-empty p { font-size: 1.125rem; line-height: 1.5; color: var(--ink-2); }
+.churches-page { padding-bottom: 24px; }
+@media (min-width: 640px) { .church-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .church-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

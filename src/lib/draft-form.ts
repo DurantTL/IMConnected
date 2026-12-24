@@ -42,6 +42,9 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   // removes a link its user was not shown.
   const profile = form.get('authorProfile');
   if (profile !== null && profile !== form.get('authorProfileWas')) fields.authorId = typeof profile === 'string' && /^\d{1,12}$/.test(profile) ? Number(profile) : 0;
+  // Church or school page (issue #185): the same rule, with its own menu.
+  const church = form.get('churchPage');
+  if (church !== null && church !== form.get('churchPageWas')) fields.churchId = typeof church === 'string' && /^\d{1,12}$/.test(church) ? Number(church) : 0;
   // Story design (issue #193). A form without the field (an older page) keeps the stored choice; an unknown value is refused.
   const design = form.get('storyDesign');
   if (design !== null) {

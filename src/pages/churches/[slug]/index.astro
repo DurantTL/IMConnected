@@ -1,0 +1,11 @@
+---
+import ChurchPage from '../../../components/ChurchPage.astro';
+import { churchPage } from '../../../lib/church-route';
+
+// Rendered on the server; the middleware caches the result (issue #185).
+export const prerender = false;
+
+const view = await churchPage(Astro.params.slug, 1);
+if (view instanceof Response) return view;
+---
+<ChurchPage {...view} />

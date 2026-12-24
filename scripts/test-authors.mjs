@@ -184,7 +184,7 @@ try {
   } else console.log('SKIP  comparison with and rollback to the release before (set MAIN_DIR to its built checkout)');
 
   await start();
-  const applied = q("SELECT name FROM schema_migrations WHERE name >= '050'").map((r) => r.name);
+  const applied = q("SELECT name FROM schema_migrations WHERE name LIKE '050%'").map((r) => r.name);
   check('migration 050 applied to a database with stories, and rewrote none of them', applied.join() === '050_authors.sql' && q('SELECT COUNT(*) n FROM stories WHERE author_id IS NULL')[0].n === 4 && q('SELECT COUNT(*) n FROM stories')[0].n === 4, applied.join());
 
   // ================= unlinked stories are exactly as before =================

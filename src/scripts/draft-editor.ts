@@ -153,6 +153,7 @@ if (form) {
           void loadRevisions();
           if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
           if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: { ...data.author, posted: sent.get('authorProfile') } }));
+          if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
           const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           say(`Last saved ${t} by ${data.savedBy}`);
           return true;

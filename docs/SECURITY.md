@@ -46,3 +46,13 @@ The story editor's heartbeat (`POST /api/admin/drafts/<id>/presence`, issue #182
 - It is kept in memory only (at most 2,000 tabs, 20 per person), expires after 65 seconds, and writes nothing to the database, the audit log or the server log. It never changes a draft and is not a lock.
 - After a version conflict, the person whose save was refused is told the name of whoever changed the draft last and when.
 - The editor page sends the id of the person who opened it with its saves and heartbeat. If the request arrives under another person's session (someone else signed in on the same computer), it is refused before the draft is looked at. This only prevents mix-ups: it grants nothing, and a request without the id is handled as before.
+
+## Church and school pages
+
+- Entries hold only what an editor types: name, type, city, state and website. Nothing is seeded or imported, and no contact person, email or phone is stored.
+- Nothing is public until an entry is shown and, for its page and the list, a live story links to it. Hidden, unknown, empty and malformed addresses answer the same 404, `no-store`, never cached.
+- Websites are absolute `https://` addresses only: no user name or password, port, IP address, single-word host or internationalised (`xn--`) host. They are shown as the host name with `rel="noopener"`.
+- `GET /api/churches` is public and returns the names of visible entries only (with city and state for two of the same name): no ids, addresses, counts, hidden entries or anything about who submitted. It is cached like a page, so a hidden name can linger up to about 6 minutes in a browser or CDN.
+- The public form stores the typed church as text and never links it. The submitter's church in the contact details is never matched or shown.
+- The `/churches/` search is a GET with the term cut to 80 characters, escaped on output, never cached and `noindex`. It matches in memory; nothing typed reaches SQL.
+- Permissions and forged ids behave as for author profiles. Audit entries hold ids, field names and counts, never names.

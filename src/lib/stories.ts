@@ -46,6 +46,8 @@ export interface PublicStory {
     storyDesign?: string;
     /** Set only when the byline links to a visible author profile (issue #184): its address. Not part of any feed. */
     authorPage?: string;
+    /** Set only when the typed church links to a visible church or school entry (issue #185): its address. Not part of any feed. */
+    churchPage?: string;
     dropCap?: boolean;
     storyBlocks?: StoryBlock[];
     announcement?: Announcement | null;

@@ -11,6 +11,7 @@ import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
 import { authorNames, getAuthor, mayChoose } from './authors';
 import { sameByline } from './byline';
+import { churchNames, getChurch, listChurches, mayChooseChurch } from './churches';
 import { LIMITS } from './limits';
 import { issueExists, normalizeRef, refFromRow, resolveIssueInput, type NewsletterRef } from './newsletter-issues';
 // Story drafts: the rows in `drafts` / `draft_photos` and the uploaded photo files under DATA_DIR/uploads/.
@@ -57,6 +58,8 @@ export interface DraftFields {
   /** The linked author profile (issue #184). undefined = no choice (kept on a save; a publish keeps the story's); 0 = "No profile". */
   authorId?: number;
   church: string;
+  /** The linked church or school entry (issue #185), with the same meaning as authorId. */
+  churchId?: number;
   date: string;
   photoCredit: string;
   /** How the story page arranges the photos (src/lib/photo-layouts.ts). */
@@ -189,6 +192,7 @@ function toDraft(r: Row): Draft {
     author: s(r.author),
     authorTitle: s(r.author_title),
     authorId: r.author_id == null ? undefined : n(r.author_id),
+    churchId: r.church_id == null ? undefined : n(r.church_id),
     church: s(r.church),
     date: s(r.date),
     photoCredit: s(r.photo_credit),
@@ -296,6 +300,7 @@ export function createDraft(opts: NewDraft): number {
   getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(bulletin, JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
   writeDraftDesign(id, f.storyDesign, f.dropCap);
   if (f.authorId !== undefined) writeDraftAuthor(id, f.authorId);
+  if (f.churchId !== undefined) writeDraftChurch(id, f.churchId);
   if (f.newsletterIssue) writeDraftIssue(id, f.newsletterIssue);
   if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
   if (blocks !== undefined) getDb().prepare('UPDATE drafts SET story_blocks = ?, body = ? WHERE id = ?').run(JSON.stringify(blocks), blocks.length ? storyBlocksToMarkdown(blocks) : f.body, id);
@@ -310,6 +315,11 @@ function writeDraftDesign(id: number, design: StoryDesign | undefined, dropCap: 
 /** Sets a draft's author profile choice: null = no choice, 0 = "No profile". */
 export function writeDraftAuthor(id: number, authorId: number | null): void {
   getDb().prepare('UPDATE drafts SET author_id = ? WHERE id = ?').run(authorId, id);
+}
+
+/** The same for its church or school page. */
+export function writeDraftChurch(id: number, churchId: number | null): void {
+  getDb().prepare('UPDATE drafts SET church_id = ? WHERE id = ?').run(churchId, id);
 }
 
 /** Sets (or, with null, clears) a draft's newsletter issue and position. The issue row must already exist. */
@@ -762,7 +772,9 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (storyBlockPhotos(blocks).some((b) => b.photoId !== undefined && !ownedPhotos.some((p) => p.id === b.photoId))) return fail('invalid', 'photo_gone');
     const body = blocks.length ? storyBlocksToMarkdown(blocks) : f.body;
     if (f.newsletterIssue && !issueExists(f.newsletterIssue.number)) return fail('invalid', 'bad_issue');
-    const link = authorChoice(cur, f.authorId, actor);
+    const link = linkChoice('author', cur, f.authorId, actor);
+    const church = linkChoice('church', cur, f.churchId, actor);
+    if (church && !f.church.trim()) f = { ...f, church: getChurch(church)!.name };
     // Choosing a profile with nothing typed fills the byline in; typed text is never replaced.
     if (link) {
       const chosen = getAuthor(link)!;
@@ -783,6 +795,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     for (const [pid, caption] of photoCaptions) cap.run(caption.slice(0, 300), pid, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
     if (link !== null) writeDraftAuthor(id, link);
+    if (church !== null) writeDraftChurch(id, church);
     getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
@@ -801,24 +814,44 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
   }
 }
 
-/** The profile a draft is linked to as its editor sees it: its own choice, else the story's. 0 = none. */
-export function draftAuthorId(draft: Pick<Draft, 'authorId' | 'slug'>): number {
-  if (draft.authorId !== undefined) return draft.authorId;
-  const live = draft.slug ? (getDb().prepare('SELECT author_id FROM stories WHERE slug = ?').get(draft.slug) as { author_id: number | null } | undefined) : undefined;
-  return Number(live?.author_id ?? 0);
+// ---- the author profile and church page links (issues #184 and #185) ----
+
+/** The two links a draft can hold. `column` and `field` are fixed names from this file, never input. */
+const DRAFT_LINKS = {
+  author: { column: 'author_id', field: 'authorId', typed: 'author', get: getAuthor, names: authorNames, may: mayChoose },
+  church: { column: 'church_id', field: 'churchId', typed: 'church', get: getChurch, names: churchNames, may: mayChooseChurch },
+} as const;
+type LinkKind = keyof typeof DRAFT_LINKS;
+type LinkedDraft = Pick<Draft, 'authorId' | 'churchId' | 'slug'>;
+
+/** The entry a draft is linked to as its editor sees it: its own choice, else the story's. 0 = none. */
+function draftLinkId(kind: LinkKind, draft: LinkedDraft): number {
+  const { column, field } = DRAFT_LINKS[kind];
+  const chosen = draft[field];
+  if (chosen !== undefined) return chosen;
+  const live = draft.slug ? (getDb().prepare(`SELECT ${column} AS id FROM stories WHERE slug = ?`).get(draft.slug) as { id: number | null } | undefined) : undefined;
+  return Number(live?.id ?? 0);
+}
+export const draftAuthorId = (draft: LinkedDraft): number => draftLinkId('author', draft);
+export const draftChurchId = (draft: LinkedDraft): number => draftLinkId('church', draft);
+
+/** May this person newly pick (or knowingly remove) this entry? Hidden without the right, unknown and forged ids are alike. */
+function visibleLink(kind: LinkKind, actor: Actor | null | undefined, id: number): boolean {
+  if (kind === 'author') { const a = id > 0 ? getAuthor(id) : null; return !!a && mayChoose(actor, a); }
+  const c = id > 0 ? getChurch(id) : null;
+  return !!c && mayChooseChurch(actor, c);
 }
 
 /**
- * What a posted profile choice changes: an id or 0 to store, or null to keep what is there. A person can only newly pick a
- * profile they may choose (a hidden, unknown or forged id is silently kept out, all alike), and can only remove a link they
- * could see, so nothing here tells anyone about a hidden profile.
+ * What a posted choice changes: an id or 0 to store, or null to keep what is there. A person can only newly pick an entry they
+ * may choose (a hidden, unknown or forged id is silently kept out, all alike), and can only remove a link they could see, so
+ * nothing here tells anyone about a hidden entry.
  */
-function authorChoice(cur: Draft, posted: number | undefined, actor: Actor | null): number | null {
+function linkChoice(kind: LinkKind, cur: Draft, posted: number | undefined, actor: Actor | null): number | null {
   if (posted === undefined) return null;
-  const effective = draftAuthorId(cur);
+  const effective = draftLinkId(kind, cur);
   if (posted === effective) return null;
-  const visibleToActor = (id: number) => { const a = id > 0 ? getAuthor(id) : null; return !!a && mayChoose(actor, a); };
-  return visibleToActor(posted > 0 ? posted : effective) ? posted : null;
+  return visibleLink(kind, actor, posted > 0 ? posted : effective) ? posted : null;
 }
 
 /**
@@ -826,12 +859,30 @@ function authorChoice(cur: Draft, posted: number | undefined, actor: Actor | nul
  * see) and the note under it. Worked out here, so other names never have to reach a page that may not list them.
  */
 export function authorPickerState(actor: Actor | null | undefined, draft: Pick<Draft, 'authorId' | 'slug' | 'author'>): { offered: string; note: string } {
-  const linked = draftAuthorId(draft);
+  const linked = draftAuthorId(draft as LinkedDraft);
   const a = linked > 0 ? getAuthor(linked) : null;
   if (!a || !mayChoose(actor, a)) return { offered: '', note: '' };
   const note = !sameByline(draft.author, authorNames(a)) ? `The name typed does not match “${a.name}”, so the byline will not link. Type it that way, or choose No profile.`
     : a.visible ? '' : 'This profile is hidden, so readers see no link until it is shown.';
   return { offered: String(a.id), note };
+}
+
+/**
+ * The same for "Church page". With nothing chosen yet, a typed church that is an entry's name is pointed out, so an editor
+ * confirms it: a form submission never links itself.
+ */
+export function churchPickerState(actor: Actor | null | undefined, draft: Pick<Draft, 'churchId' | 'slug' | 'church'>): { offered: string; note: string } {
+  const linked = draftChurchId(draft as LinkedDraft);
+  const c = linked > 0 ? getChurch(linked) : null;
+  if (c && mayChooseChurch(actor, c)) {
+    const note = !sameByline(draft.church, churchNames(c)) ? `The church typed does not match “${c.name}”, so the story will not link to its page. Type it that way, or choose No church page.`
+      : c.visible ? '' : 'This entry is hidden, so readers see no link until it is shown.';
+    return { offered: String(c.id), note };
+  }
+  if (linked > 0 || draft.churchId === 0) return { offered: '', note: '' };
+  const matches = listChurches().filter((o) => mayChooseChurch(actor, o) && sameByline(draft.church, churchNames(o)));
+  if (!matches.length) return { offered: '', note: '' };
+  return { offered: '', note: matches.length === 1 ? `The church typed matches “${matches[0].name}”. To link the story to its page, choose it under Church page.` : 'The church typed matches more than one entry. To link the story, choose the right one under Church page.' };
 }
 
 export type RevisionRestoreResult = { ok: true; updatedAt: number; warnings: string[]; replacedKept: boolean } | Failure;
@@ -878,15 +929,19 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     const fields = { ...snapshot.fields, body: markers.body, storyBlocks: blocks, newsletterIssue: snapshotIssue && issueExists(snapshotIssue.number) ? snapshotIssue : null, keyPoints: normalizeKeyPoints(snapshot.fields.keyPoints) }; // an older revision has no key points: restores to none
     const alts = new Map<number, string>(), focus = new Map<number, PhotoCrop>(), captions = new Map<number, string>();
     for (const p of snapshot.photos) { const match = byKey.get(p.key); if (match) { alts.set(match.id, p.alt); captions.set(match.id, p.caption ?? ''); focus.set(match.id, { focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit ?? 'cover', fitFill: p.fitFill ?? 'blur' }); } } // a pre-027 revision restores the default fit
-    // Author profile (issue #184): restoring is not choosing, so it bypasses the picker's rule. A revision from before profiles
-    // keeps the current link; a profile deleted since is dropped.
-    const { authorId: was, ...rest } = fields as typeof fields & { authorId?: number | null };
+    // Author profile (issue #184) and church page (issue #185): restoring is not choosing, so it bypasses the picker's rule. A
+    // revision from before them keeps the current link; an entry deleted since is dropped.
+    const { authorId: was, churchId: wasChurch, ...rest } = fields as typeof fields & { authorId?: number | null; churchId?: number | null };
     const saved = saveDraftInTransaction(id, expected, rest, alts, userId, fields.photoLayout, focus, true, captions);
     if (!saved.ok) return saved;
     // The snapshot holds the effective choice. Writing it only when it differs leaves a draft that follows its story alone.
     if (was !== undefined) {
       const want = was && getAuthor(was) ? was : 0;
       if (want !== draftAuthorId(getDraft(id)!)) writeDraftAuthor(id, want);
+    }
+    if (wasChurch !== undefined) {
+      const want = wasChurch && getChurch(wasChurch) ? wasChurch : 0;
+      if (want !== draftChurchId(getDraft(id)!)) writeDraftChurch(id, want);
     }
     const position = getDb().prepare('UPDATE draft_photos SET position=? WHERE draft_id=? AND id=?');
     ordered.forEach((p, index) => position.run(index, id, p.id));
@@ -1268,6 +1323,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
       .run(f.title, f.dek, f.section, f.area, '', f.author, f.authorTitle, f.church, f.date, f.photoCredit, f.photoLayout, f.featured ? 1 : 0, f.body, now, userId, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
     writeDraftAuthor(id, f.authorId ?? null); // a reopened draft mirrors the story
+    writeDraftChurch(id, f.churchId ?? null);
     getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(announcementJson(f.announcement), JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
     writeDraftIssue(id, f.newsletterIssue ?? null);
     getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints ?? []), id);
@@ -1444,7 +1500,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           id = cur.id;
           getDb()
             .prepare(
-              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
+              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
             )
             .run(now, fields.title, fields.dek, fields.section, fields.area, fields.author, fields.date, fields.photoCredit, fields.photoLayout, fields.body, liveKeyPoints, commit, now, now, id);
         } else {

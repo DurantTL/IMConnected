@@ -139,7 +139,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const kind = guardedKind(path);
   if (!kind) {
     if (context.request.method !== 'GET') return next();
-    const key = publicCacheKey(path);
+    // A search on the churches list (issue #185) is never cached: the key is the path, and terms are unbounded.
+    const key = path === '/churches' && url.search ? null : publicCacheKey(path);
     return key ? servePublic(key, next) : next();
   }
 

@@ -19,9 +19,12 @@ export function editorialSnapshot(id: number, f: DraftFields): EditorialSnapshot
     church: f.church, date: f.date, photoCredit: f.photoCredit, photoLayout: f.photoLayout, storyDesign: storyDesignOrDefault(f.storyDesign), dropCap: f.dropCap === true, featured: f.featured, body: f.body,
     storyBlocks: normalizeStoryBlocks(f.storyBlocks ?? []), announcement: normalizeAnnouncement(f.announcement),
   };
-  // Author profile (issue #184): the choice in effect (the draft's, else its story's; 0 = none), so restoring a revision
-  // that had no profile removes a later one. A revision saved before profiles has no key, and restoring it keeps the link.
-  fields.authorId = Number((getDb().prepare('SELECT COALESCE(d.author_id, s.author_id, 0) AS a FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { a: number } | undefined)?.a ?? 0);
+  // Author profile (issue #184) and church page (issue #185): the choice in effect (the draft's, else its story's; 0 = none),
+  // so restoring a revision that had no link removes a later one. A revision saved before them has no key, and restoring it
+  // keeps the link.
+  const links = getDb().prepare('SELECT COALESCE(d.author_id, s.author_id, 0) AS a, COALESCE(d.church_id, s.church_id, 0) AS c FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { a: number; c: number } | undefined;
+  fields.authorId = Number(links?.a ?? 0);
+  fields.churchId = Number(links?.c ?? 0);
   const rows = getDb().prepare('SELECT id, media_key, alt, caption, focal_x, focal_y, zoom, fit, fit_fill FROM draft_photos WHERE draft_id=? ORDER BY position, id').all(id) as Record<string, unknown>[];
   const photos = rows.map((p) => ({ id: Number(p.id), key: String(p.media_key), alt: String(p.alt), caption: String(p.caption), focalX: Number(p.focal_x), focalY: Number(p.focal_y), zoom: Number(p.zoom), fit: photoFit(p.fit), fitFill: photoFitFill(p.fit_fill) }));
   return { fields, photos };

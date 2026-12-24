@@ -316,6 +316,31 @@ const areaMap = Object.fromEntries(submittable.map((s) => [s.key, s.areas ?? []]
     }
   }
 
+  // Church and school suggestions (issue #185): asked for only when the field is first used, never waited on, and the field
+  // takes any text whether or not they arrive.
+  const churchInput = document.getElementById('church');
+  churchInput.addEventListener('focus', async () => {
+    try {
+      const res = await fetch('/api/churches', { headers: { Accept: 'application/json' } });
+      if (!res.ok) return;
+      const { entries } = await res.json();
+      if (!Array.isArray(entries) || !entries.length) return;
+      const list = document.createElement('datalist');
+      list.id = 'church-options';
+      for (const entry of entries) {
+        const option = document.createElement('option');
+        option.value = String(entry.name);
+        if (entry.detail) option.label = String(entry.detail);
+        list.append(option);
+      }
+      form.append(list);
+      churchInput.setAttribute('list', list.id);
+      churchInput.setAttribute('autocomplete', 'off');
+    } catch {
+      /* no suggestions; the field works as before */
+    }
+  }, { once: true });
+
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if ([...(photos.files || [])].filter((f) => f.size > 0).length > LIMITS.maxPhotos) return show(`Please choose up to ${LIMITS.maxPhotos} photos.`, 'error');

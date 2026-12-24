@@ -1,0 +1,15 @@
+---
+import ChurchPage from '../../../../components/ChurchPage.astro';
+import { churchNotFound, churchPage } from '../../../../lib/church-route';
+import { parsePageNumber } from '../../../../lib/pagination';
+
+export const prerender = false;
+
+const n = parsePageNumber(Astro.params.n);
+if (n === null) return churchNotFound();
+const view = await churchPage(Astro.params.slug, n);
+if (view instanceof Response) return view;
+// Page 1 lives at the plain address. Checked after the entry, so a hidden one answers 404 like any other.
+if (n === 1) return Astro.redirect(`/churches/${view.church.slug}/`, 301);
+---
+<ChurchPage {...view} />

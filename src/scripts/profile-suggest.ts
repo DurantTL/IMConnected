@@ -1,32 +1,51 @@
-// Suggestions under the story editor's Author box (issue #184): matching profiles as ordinary buttons (Tab or the arrow
-// keys reach them, Escape closes), announced politely. A suggestion button fills the name and selects the profile; the menu
-// fills only an empty box, so a byline naming two people is never replaced. Typing never selects or removes a profile by
-// itself. Without this script the "Author profile" menu does the same job.
+// Suggestions under a typed box in the story editor: the Author box (issue #184) and the Church box (issue #185). Matching
+// entries are ordinary buttons (Tab or the arrow keys reach them, Escape closes), announced politely. A suggestion button
+// fills the box and selects the entry; the menu fills only an empty box, so text naming two people or places is never
+// replaced. Typing never selects or removes an entry by itself. Without this script the menu does the same job.
 import { sameByline } from '../lib/byline';
 
-const box = document.querySelector<HTMLElement>('[data-author-field]');
-const input = document.getElementById('f-author') as HTMLInputElement | null;
-const select = document.getElementById('f-author-profile') as HTMLSelectElement | null;
+/** What is said for each box; {name} is the chosen entry's name. Kept here, so a page never carries a sentence it is not showing. */
+const WORDS = {
+  author: {
+    hidden: 'This profile is hidden, so readers see no link until it is shown.',
+    mismatch: 'The name typed does not match “{name}”, so the byline will not link. Type it that way, or choose No profile.',
+    unsure: 'The byline links to “{name}” only if the name typed is one that profile signs as. Saving checks it.',
+    suggestions: 'Matching author profiles', use: 'Use profile: ', one: 'matching profile below the Author box.', many: 'matching profiles below the Author box.', linked: 'Linked to the profile {name}.',
+  },
+  church: {
+    hidden: 'This entry is hidden, so readers see no link until it is shown.',
+    mismatch: 'The church typed does not match “{name}”, so the story will not link to its page. Type it that way, or choose No church page.',
+    unsure: 'The story links to “{name}” only if the church typed is one of its names. Saving checks it.',
+    suggestions: 'Matching churches and schools', use: 'Use church page: ', one: 'matching church or school below the Church box.', many: 'matching churches and schools below the Church box.', linked: 'Linked to the church page {name}.',
+  },
+};
 
-if (box && input && select && !input.disabled) {
-  const title = document.querySelector<HTMLInputElement>('input[name="authorTitle"]');
-  const note = box.querySelector<HTMLElement>('[data-author-note]')!;
+function setUp(box: HTMLElement): void {
+  const kind = box.dataset.profileField!;
+  const input = document.getElementById(box.dataset.input!) as HTMLInputElement | null;
+  const select = document.getElementById(`f-${kind}-profile`) as HTMLSelectElement | null;
+  if (!input || !select || input.disabled) return;
+  const words = WORDS[kind as keyof typeof WORDS];
+  const named = (text: string, name: string) => text.split('{name}').join(name);
+  const title = kind === 'author' ? document.querySelector<HTMLInputElement>('input[name="authorTitle"]') : null;
+  const note = box.querySelector<HTMLElement>(`[data-${kind}-note]`)!;
   const fold = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
   const options = () => Array.from(select.options).filter((o) => o.value);
-  // Other names are on the page only for people who manage profiles; the others match on the name, and the server has the
-  // last word on the note after each save.
+  // Other names are on the page only for people who manage these entries; the others match on the name, and the server has
+  // the last word on the note after each save.
   const names = (o: HTMLOptionElement): string[] => (o.dataset.names ? JSON.parse(o.dataset.names) : [o.dataset.name!]);
-  const was = box.querySelector<HTMLInputElement>('input[name="authorProfileWas"]')!;
+  const was = box.querySelector<HTMLInputElement>('input[type="hidden"]')!;
   let timer: number | undefined;
   /** Change the note only when the words change, so it is announced once. */
   const say = (text: string) => { window.clearTimeout(timer); if (note.textContent !== text) note.textContent = text; };
 
   const wrap = document.createElement('div');
-  wrap.className = 'ed-author-wrap';
+  wrap.className = `ed-${kind}-wrap`;
   const label = input.closest('label')!;
   label.after(wrap);
-  wrap.innerHTML = '<ul class="ed-author-suggest" id="author-suggestions" aria-label="Matching author profiles" hidden></ul><p class="sr-only" role="status" aria-live="polite"></p>';
+  wrap.innerHTML = `<ul class="ed-suggest ed-${kind}-suggest" id="${kind}-suggestions" hidden></ul><p class="sr-only" role="status" aria-live="polite"></p>`;
   const list = wrap.querySelector('ul')!;
+  list.setAttribute('aria-label', words.suggestions);
   const status = wrap.querySelector('p')!;
   const close = () => { list.hidden = true; list.textContent = ''; };
   const buttons = () => Array.from(list.querySelectorAll('button'));
@@ -34,15 +53,13 @@ if (box && input && select && !input.disabled) {
   function refreshNote(): void {
     const o = select!.selectedOptions[0];
     if (!o?.value) return say('');
-    if (sameByline(input!.value, names(o))) return say(o.dataset.hidden ? 'This profile is hidden, so readers see no link until it is shown.' : '');
-    say(o.dataset.names
-      ? `The name typed does not match “${o.dataset.name}”, so the byline will not link. Type it that way, or choose No profile.`
-      : `The byline links to “${o.dataset.name}” only if the name typed is one that profile signs as. Saving checks it.`);
+    if (sameByline(input!.value, names(o))) return say(o.dataset.hidden ? words.hidden : '');
+    say(named(o.dataset.names ? words.mismatch : words.unsure, o.dataset.name!));
   }
   /** While typing, wait for a pause before saying anything. */
   const noteSoon = () => { window.clearTimeout(timer); timer = window.setTimeout(refreshNote, 800); };
   let choosing = false; // fill() fires input events of its own: they must not reopen the list
-  /** Fill the byline for a chosen profile (`replace` = the person pressed its button) and tell the editor script. */
+  /** Fill the box for a chosen entry (`replace` = the person pressed its button) and tell the editor script. */
   function fill(o: HTMLOptionElement, replace: boolean): void {
     if (!input!.value.trim() || (replace && !sameByline(input!.value, names(o)))) input!.value = o.dataset.name!;
     if (title && !title.value.trim() && o.dataset.title && sameByline(input!.value, names(o))) title.value = o.dataset.title;
@@ -61,14 +78,14 @@ if (box && input && select && !input.disabled) {
       b.type = 'button';
       const hint = document.createElement('span'), name = document.createElement('strong');
       hint.className = 'sr-only';
-      hint.textContent = 'Use profile: ';
+      hint.textContent = words.use;
       name.textContent = o.dataset.name!;
       b.append(hint, name);
       if (o.dataset.detail) { const detail = document.createElement('span'); detail.textContent = ` ${o.dataset.detail}`; b.append(detail); }
       b.addEventListener('click', () => {
         select!.value = o.value;
         fill(o, true);
-        status.textContent = `Linked to the profile ${o.textContent}.`;
+        status.textContent = named(words.linked, o.textContent ?? '');
         input!.focus();
         close();
       });
@@ -76,7 +93,7 @@ if (box && input && select && !input.disabled) {
       list.append(li);
     }
     list.hidden = !found.length;
-    status.textContent = found.length ? `${found.length} matching ${found.length === 1 ? 'profile' : 'profiles'} below the Author box.` : '';
+    status.textContent = found.length ? `${found.length} ${found.length === 1 ? words.one : words.many}` : '';
   }
 
   input.addEventListener('input', () => { if (choosing) return; suggest(); noteSoon(); });
@@ -84,7 +101,7 @@ if (box && input && select && !input.disabled) {
   // After each save: the server's note, and the choice that save stored, so the next change is measured from it. When the
   // server holds something this save did not post (a profile shown to readers since this page was opened), the menu here
   // never offered it: taking it over would turn the next save into "No profile".
-  document.getElementById('draft-form')!.addEventListener('editor:author', (e) => {
+  document.getElementById('draft-form')!.addEventListener(`editor:${kind}`, (e) => {
     const state = (e as CustomEvent<{ offered: string; note: string; posted: FormDataEntryValue | null }>).detail;
     if (state.offered === state.posted) was.value = state.offered;
     say(state.note);
@@ -107,3 +124,5 @@ if (box && input && select && !input.disabled) {
     setTimeout(() => { if (!wrap.contains(document.activeElement) && document.activeElement !== input) close(); }, 200);
   });
 }
+
+for (const box of document.querySelectorAll<HTMLElement>('[data-profile-field]')) setUp(box);

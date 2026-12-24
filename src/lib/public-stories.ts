@@ -8,6 +8,7 @@ import { storyBlockPhotos, mapStoryPhotos, type StoryBlock } from './story-block
 import type { PublicStory } from './stories';
 import { getStoryBySlug, listStories, LIST_MAX, type Story } from './story-store';
 import { bylineSlug, publicLinks, visibleAuthor, type Author } from './authors';
+import { publicChurchLinks, visibleChurch, type Church } from './churches';
 import { adoptionDone, adoptionInFlight } from './story-adopt';
 import { getDb } from './db';
 import { cacheGeneration, TTL_MS } from './public-cache';
@@ -21,7 +22,10 @@ function photoUrl(s: Story, index: number, original: string): string {
   return row?.path ? `/media/${row.path}` : original;
 }
 
-export function toPublicStory(s: Story, links: ReturnType<typeof publicLinks> = publicLinks()): PublicStory {
+/** The visible authors and churches a story may link to. */
+const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks() });
+
+export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets()): PublicStory {
   const lead = s.image ? 1 : 0;
   return {
     id: s.slug,
@@ -37,8 +41,9 @@ export function toPublicStory(s: Story, links: ReturnType<typeof publicLinks> = 
       column: s.column,
       author: s.author,
       authorTitle: s.authorTitle,
-      authorPage: bylineSlug(links, s.authorId, s.author),
+      authorPage: bylineSlug(links.authors, s.authorId, s.author),
       church: s.church,
+      churchPage: bylineSlug(links.churches, s.churchId, s.church ?? ''),
       date: new Date(`${s.date}T00:00:00.000Z`),
       image: s.image ? photoUrl(s, 0, s.image) : undefined,
       imageAlt: s.imageAlt,
@@ -64,7 +69,7 @@ export function toPublicStory(s: Story, links: ReturnType<typeof publicLinks> = 
 /** Every live story straight from the table, newest first. Not cached: callers that need the freshest answer (the Studio list) use it. */
 export function listLiveFromDb(): PublicStory[] {
   const out: PublicStory[] = [];
-  const links = publicLinks();
+  const links = profileTargets();
   for (let offset = 0; ; offset += LIST_MAX) {
     const page = listStories({ limit: LIST_MAX, offset });
     for (const s of page) if (!s.draft) out.push(toPublicStory(s, links));
@@ -149,6 +154,22 @@ export async function getPublicAuthor(slug: string | undefined): Promise<{ autho
     if (!author) return null;
     const stories = all.filter((s) => s.data.authorPage === author.slug);
     return stories.length ? { author, stories } : null;
+  } catch (err) {
+    throw new StoriesUnavailable(err);
+  }
+}
+
+/**
+ * A visible church or school with its live stories, newest first, or null: hidden, unknown and empty entries are alike
+ * (issue #185). Throws StoriesUnavailable when the tables can't be read.
+ */
+export async function getPublicChurch(slug: string | undefined): Promise<{ church: Church; stories: PublicStory[] } | null> {
+  const all = await getPublicStories();
+  try {
+    const church = visibleChurch(slug);
+    if (!church) return null;
+    const stories = all.filter((s) => s.data.churchPage === church.slug);
+    return stories.length ? { church, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
   }

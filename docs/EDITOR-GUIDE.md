@@ -104,6 +104,19 @@ Editors and administrators can press **Stop offering this photo** under **Detail
 - **Link existing stories** (administrators): shows which live stories are signed with exactly that name, and which are skipped and why. Nothing changes until you press **Link the ticked stories**, at most 50 at a time. It never changes a story's text, name, date or order. **Undo** takes back one step, but leaves (and counts) any story changed since that step or with an open draft. If two profiles share a name, nothing is ticked: tick only that person's stories.
 - A profile that any story or draft uses can be hidden but not deleted.
 
+## Churches and schools
+
+**Churches & schools** in the menu (Editors and administrators) gives a church, school or club a page with its stories and upcoming events. The list starts empty: add only what you know is right.
+
+- **Add** a name and a type. City, state and website are optional; the website must be the full `https://` address and is shown as its host name.
+- **Nothing is public** until you tick **Show this entry to readers** and a live story links to it. Then `/churches/<address>/` shows the name, type, city, state, website and linked stories, with **Coming up** events first. Untick the box to hide it: the page goes and the church on each story becomes plain text. A visible entry's name is also suggested on the public submit form, even before it has a story.
+- **In the story editor** (Settings, Church), start typing and choose a suggestion, or pick from **Church page**. The church you type is what readers see, and it links only when it is exactly the entry's name or one of its **other names**. A suggestion button replaces what you typed; the menu fills only an empty box. **No church page** removes a link. Anyone who may edit a story can choose a visible entry.
+- **Submissions** never link by themselves. When the church a submitter typed matches an entry, the editor says so; choose it if it is the right one. The submitter's own church in the contact details is private and is never used for this.
+- **Renaming** and **saving at the same time** work as for authors: keep the old name if stories typed that way should still link; a refused save keeps your text.
+- **Link existing stories** (administrators): lists live stories whose church is typed exactly as one of the names, and those skipped and why. Nothing changes until you press **Link the ticked stories** (at most 50 at a time). It never changes a story's text, church, date or order. **Undo** takes back one step, leaving and counting stories changed since. If two entries share a name, nothing is ticked.
+- An entry that any story or draft uses can be hidden but not deleted.
+- **The list of all churches** is at `/churches/`, grouped by state, with a search. It is not in the website menu. To add it, an administrator opens **Website menu** (`/admin/navigation`), adds a link to `/churches/` and saves. Do that once some entries are public.
+
 ## Assignments, due dates, notes and My work
 
 **My work** (`/admin/my-work`, top of the menu) shows what is waiting for you, soonest due first. Each draft appears once, in the first group that fits:

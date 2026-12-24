@@ -12,12 +12,13 @@ import DraftReviewActions from '../../../components/DraftReviewActions.astro';
 import { REVIEW_LABEL } from '../../../lib/review-state';
 import DraftWork from '../../../components/DraftWork.astro';
 import DraftAuthorProfile from '../../../components/DraftAuthorProfile.astro';
+import DraftChurchProfile from '../../../components/DraftChurchProfile.astro';
 import DraftRejectForm from '../../../components/DraftRejectForm.astro';
 import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
 import { SECTIONS } from '../../../lib/site';
 import { LIMITS } from '../../../lib/limits';
 import { PHOTO_LAYOUTS } from '../../../lib/photo-layouts';
-import { SOURCE_LABEL, STATUS_LABEL, getDraft, isEditable, listPhotos, librarySource } from '../../../lib/drafts';
+import { SOURCE_LABEL, STATUS_LABEL, getDraft, isEditable, listPhotos, librarySource, churchPickerState } from '../../../lib/drafts';
 import { getLibraryItem } from '../../../lib/media-library';
 import { noticeText, fmtTime, looksLikeEmail, sectionLabel } from '../../../lib/admin-ui';
 import { errorText, ERRORS } from '../../../lib/messages';
@@ -631,12 +632,13 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
               </label>
                 </div></div>
               </details>
-              <details class="ed-group" data-group="church" data-group-default="closed" open>
+              <details class="ed-group" data-group="church" data-group-default="closed" data-group-auto-open={churchPickerState(Astro.locals.user!, draft).note ? 'true' : undefined} open>
                 <summary class="ed-group-summary"><span>Church</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <label>Church
-                <input form="draft-form" type="text" name="church" value={draft.church} maxlength="160" autocomplete="off" />
+                <input form="draft-form" type="text" id="f-church" name="church" value={draft.church} maxlength="160" autocomplete="off" aria-describedby="church-profile-note" />
               </label>
+              <DraftChurchProfile draft={draft} actor={Astro.locals.user!} />
                 </div></div>
               </details>
               <details class="ed-group" data-group="announcement" data-group-default="closed" data-announcement-group open>
@@ -803,4 +805,4 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
 <script type="application/json" id="story-builder-data" set:html={JSON.stringify({ emptyStory: !draft?.body.trim() && !(draft?.storyBlocks?.length), photos: photos.map((p) => ({ id: p.id, src: p.path ? `/api/admin/photos/${p.id}` : p.url && safeImg(p.url) ? p.url : '', alt: p.alt, focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill })) }).replace(/</g, '\\u003c')}></script>
 <script>import '../../../scripts/draft-editor';
 import '../../../scripts/photo-reorder';
-import '../../../scripts/author-suggest';</script>
+import '../../../scripts/profile-suggest';</script>

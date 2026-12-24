@@ -24,8 +24,10 @@ interface Props {
   priority?: boolean;
   /** Show the photo whole (an announcement flyer is never cropped); a saved whole-photo fit already does. */
   whole?: boolean;
+  /** One line above the byline, used for an event's date on a church page (issue #185). */
+  note?: string;
 }
-const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false } = Astro.props;
+const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false, note } = Astro.props;
 const d = story.data;
 const section = getSection(d.section);
 const sub = hideArea ? '' : areaLabel(d.section, d.area);
@@ -56,7 +58,7 @@ const kickerShown = showKicker && !!(kickerSection || kickerSub);
     {kickerShown && <span class="kicker">{kickerSection}{kickerSection && kickerSub && <span class="sep">/</span>}{kickerSub}</span>}
     <Heading>{d.title}</Heading>
     {showDek && d.dek && <p class="dek">{d.dek}</p>}
-    <span class="meta">{d.author}{d.church ? ` · ${d.church}` : ''} · {formatDate(d.date)}</span>
+    {note && <span class="card-note">{note}</span>}<span class="meta">{d.author}{d.church ? ` · ${d.church}` : ''} · {formatDate(d.date)}</span>
     {variant === 'lead' && <span class="card-read">Read the story <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span>}
   </div>
 </a>
