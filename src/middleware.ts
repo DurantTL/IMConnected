@@ -16,6 +16,10 @@ import { rememberDestination } from './lib/sign-in-return';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+// The editor's heartbeat (issue #182). It is sent by a page left open, not by a person doing something, so it must not
+// slide the idle timeout; it also leaves the session cookie alone (another tab may have just signed in again).
+const HEARTBEAT_PATH = /^\/api\/admin\/drafts\/\d{1,12}\/presence$/;
+
 // Reachable with no session. Invite links are exactly /admin/invite/<token> (one segment), so a
 // future /admin/invite page (an admin inviting an editor) stays behind sign-in.
 // Google / Microsoft sign-in start and return (GET only; the callback checks its own state cookie). Also reachable
@@ -106,8 +110,8 @@ const adminOnly = (path: string, method: string) =>
   (!SAFE_METHODS.has(method) && path === '/admin/editors');
 
 const redirect = (to: string) => harden(new Response(null, { status: 302, headers: { Location: to } }));
-const json = (status: number, error: string) =>
-  harden(new Response(JSON.stringify({ ok: false, error }), { status, headers: { 'Content-Type': 'application/json' } }));
+const json = (status: number, error: string, extra: Record<string, string> = {}) =>
+  harden(new Response(JSON.stringify({ ok: false, error, ...extra }), { status, headers: { 'Content-Type': 'application/json' } }));
 
 /** A cached or freshly rendered public page, with the headers that let Cloudflare keep it briefly. */
 async function servePublic(key: string, next: () => Promise<Response>): Promise<Response> {
@@ -173,9 +177,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return json(403, 'Cross-origin request blocked.');
   }
 
+  const heartbeat = HEARTBEAT_PATH.test(path);
   const found = readSession(context.cookies.get(SESSION_COOKIE)?.value);
   if (!found) {
-    if (context.cookies.has(SESSION_COOKIE)) clearSessionCookie(context.cookies);
+    if (!heartbeat && context.cookies.has(SESSION_COOKIE)) clearSessionCookie(context.cookies);
     if (isOpen(kind, path)) return harden(await next());
     if (kind !== 'page') return json(401, 'Sign in required.');
     // Issue #181: a link to a dashboard page (from an email) still leads there after signing in.
@@ -183,12 +188,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
     return redirect('/admin/login');
   }
 
-  touchSession(found.session);
+  if (!heartbeat) touchSession(found.session);
   context.locals.user = found.user;
   context.locals.session = found.session;
 
   if (!found.session.mfaPassed && !mfaPending(kind, path)) {
-    if (kind !== 'page') return json(403, 'Two-factor verification required.');
+    if (kind !== 'page') return json(403, 'Two-factor verification required.', { reason: 'mfa' });
     rememberDestination(context.cookies, request.method, url);
     return redirect('/admin/2fa');
   }

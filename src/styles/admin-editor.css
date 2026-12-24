@@ -339,6 +339,22 @@ a.studio-review-action { text-align: center; text-decoration: none; }
 .ed-conflict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .ed-conflict-actions a { display: inline-flex; align-items: center; min-height: 44px; }
 .ed-conflict textarea { width: 100%; box-sizing: border-box; }
+/* Issue #182: the "not saved", "signed out" and "also editing" messages float above the page, so nothing moves under
+   someone who is typing, and they are in view wherever the page is scrolled to. */
+.ed-dock { position: fixed; z-index: 40; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: min(600px, calc(100vw - 112px)); max-height: 60vh; overflow-y: auto; pointer-events: none; }
+.editor-studio .ed-dock > [hidden] { display: none; }
+.editor-studio .ed-dock > .admin-error { pointer-events: auto; width: 100%; box-sizing: border-box; margin: 0; box-shadow: 0 6px 24px rgb(0 40 60 / .22); }
+.ed-dock > .admin-error p { margin: 0 0 6px; }
+.ed-dock [data-copy-status]:empty { display: none; }
+.ed-dock > .admin-error textarea { height: 20vh; }
+.editor-studio .ed-dock [data-msg-full][hidden], .editor-studio .ed-dock [data-msg-show][hidden] { display: none; }
+.ed-dock [data-msg-show], .ed-dock [data-msg-hide] { min-height: 44px; min-width: 44px; }
+/* Top corner, so it is in reach even when a short screen makes the message scroll. */
+.ed-dock [data-msg-hide] { float: right; position: sticky; top: 0; z-index: 1; margin: 0 0 4px 8px; }
+.editor-studio .ed-dock > .admin-error:has([data-msg-show]:not([hidden])) { width: auto; padding: 4px; }
+/* The notice has nothing to press, so it never catches a tap meant for what is behind it. */
+.editor-studio .ed-presence { max-width: 100%; box-sizing: border-box; margin: 0; padding: 8px 14px; font-weight: 700; font-size: .92rem; line-height: 1.4; color: #fff; background: var(--adm-navy, #003b5c); border-radius: 10px; box-shadow: 0 4px 16px rgb(0 40 60 / .28); overflow-wrap: anywhere; }
+@media (max-width: 860px) { .ed-dock { left: 12px; width: calc(100vw - 24px); max-height: 52vh; } }
 #review-hints { margin-bottom: 10px; }
 
 /* Story design choice (issue #193). */

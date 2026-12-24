@@ -3,6 +3,8 @@
 import './story-builder';
 import './editor-shell';
 import { revealEditorTarget } from './editor-groups';
+import { appRefused, startPresence, type Lost } from './editor-presence';
+import { startDock } from './editor-dock';
 
 const form = document.getElementById('draft-form') as HTMLFormElement | null;
 
@@ -25,6 +27,26 @@ if (form) {
   let dirty = false;
   let saving: Promise<boolean> | null = null;
   let conflict = false;
+  // Issue #182: who else has this draft open, and whether this tab is still signed in.
+  const dock = startDock();
+  const presence = startPresence(() => {
+    say('You’re signed in again.');
+    if (dirty) void save();
+  }, (message) => dock.unfold(message));
+  // The person this page was opened by, sent with every save so it is never saved under someone else's sign-in.
+  const pageUser = document.querySelector<HTMLElement>('.editor-studio')?.dataset.user ?? '';
+  const asPage: Record<string, string> = pageUser ? { 'X-Page-User': pageUser } : {};
+  const markPost = (target: HTMLFormElement) => {
+    if (!pageUser || target.querySelector('input[name=page_user]')) return;
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'page_user';
+    input.value = pageUser;
+    target.append(input);
+  };
+  let stuck = false; // a save the server refused as it stands: not tried again until something changes
+  let copied = false; // the text was copied and nothing has been typed since
+  let reloading = false; // "Reload" was pressed on purpose
 
   const setVersion = (v: number | string) => {
     for (const el of document.querySelectorAll<HTMLInputElement>('input[name="version"]')) el.value = String(v);
@@ -35,6 +57,13 @@ if (form) {
     statusEl.dataset.bad = bad ? 'true' : 'false'; // a problem is shown in full, a normal "Saved ..." may be cut short
     statusEl.style.color = bad ? '#8a1f11' : '';
     if (bad && /key point/i.test(msg)) revealEditorTarget(document.querySelector('.ed-key-points'));
+  };
+
+  // Said without the full-width row a longer problem takes, so the text below does not move while someone types (issue
+  // #182); the floating message beside it says what happened and what to do.
+  const notSaved = () => {
+    say('Not saved');
+    statusEl.style.color = '#8a1f11';
   };
 
   const revisionChoice = document.getElementById('draft-revision-choice') as HTMLSelectElement | null;
@@ -70,8 +99,8 @@ if (form) {
       if (workspace) { workspace.inert = true; workspace.setAttribute('aria-busy', 'true'); }
       if (fields) fields.disabled = true;
       const data = new FormData(); data.set('version', String((form!.elements.namedItem('version') as HTMLInputElement).value)); data.set('revisionId', revisionId);
-      const response = await fetch(form!.dataset.revisions!, { method: 'POST', credentials: 'same-origin', body: data }), result = await response.json();
-      if (!response.ok || !result.ok) throw new Error(result.error || 'Could not restore this revision.');
+      const response = await fetch(form!.dataset.revisions!, { method: 'POST', credentials: 'same-origin', headers: asPage, body: data }), result = await response.json();
+      if (!response.ok || !result.ok) throw new Error([result.lastChange, result.error || 'Could not restore this revision.'].filter(Boolean).join(' '));
       dirty = false; setVersion(result.updatedAt);
       window.location.assign(`${window.location.pathname}?revision_restored=1${result.warnings?.length ? '&missing_media=1' : ''}${result.replacedKept ? '&photo_replaced_kept=1' : ''}#history`);
       navigating = true;
@@ -87,6 +116,25 @@ if (form) {
   });
   void loadRevisions();
 
+  function showNotSaved(text: string) {
+    conflictEl.querySelector('[data-conflict-text]')!.textContent = text;
+    dock.unfold(conflictEl);
+    conflictEl.hidden = false;
+    notSaved();
+  }
+  function finallyRefused() {
+    conflict = true;
+    presence.stop();
+    for (const link of conflictEl.querySelectorAll<HTMLElement>('[data-conflict-latest], [data-conflict-reload]')) link.hidden = true;
+    showNotSaved('You can’t change this draft any more, so your changes were not saved.');
+  }
+  // Short, so the text below does not move; the reason is almost always the connection.
+  const couldNotSave = () => {
+    say('Could not save');
+    statusEl.title = 'Could not save. Check your connection.';
+    statusEl.style.color = '#8a1f11';
+  };
+
   // ---- save ----
   async function save(): Promise<boolean> {
     if (!editable || conflict) return !conflict;
@@ -97,9 +145,10 @@ if (form) {
       dirty = false;
       try {
         const sent = new FormData(form!);
-        const res = await fetch(form!.dataset.save!, { method: 'POST', body: sent, credentials: 'same-origin', headers: { Accept: 'application/json' } });
-        const data = await res.json().catch(() => ({}));
+        const res = await fetch(form!.dataset.save!, { method: 'POST', body: sent, credentials: 'same-origin', headers: { Accept: 'application/json', ...asPage } });
+        const data = (await res.json().catch(() => null)) ?? {};
         if (res.ok && data.ok) {
+          presence.ok();
           setVersion(data.updatedAt);
           void loadRevisions();
           if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
@@ -109,22 +158,39 @@ if (form) {
           return true;
         }
         dirty = true;
-        if (data.conflict || data.locked) {
+        if (!appRefused(data)) {
+          // Not the app speaking (a proxy, a restart, a sign-in page): nothing is known about the draft. Autosave goes on.
+          couldNotSave();
+        } else if (data.conflict || data.locked || data.closed) {
           conflict = true;
+          // Who and when (issue #182). The banner floats, so neither a Save nor an autosave moves the page or the focus.
+          const who = data.lastChange || 'Someone else changed this draft.';
+          // Their own save says both possibilities itself (issue #182).
+          let text = who.startsWith('You saved this in another tab') ? who : `${who} Your changes were not saved.`;
           if (data.locked) {
-            conflictEl.querySelector('[data-conflict-text]')!.textContent = 'This draft is now with a reviewer, so your changes were not saved.';
+            text = `This draft is now with a reviewer, so your changes were not saved. ${data.lastChange ?? ''}`;
             conflictEl.querySelector('[data-conflict-reload]')!.textContent = 'Then reload and withdraw it from review';
           }
-          conflictEl.hidden = false;
-          conflictEl.scrollIntoView({ block: 'center' });
-          say('Not saved. Copy what you typed, then reload.', true);
+          showNotSaved(text);
+        } else if (res.status === 401 || (res.status === 403 && data.reason === 'mfa') || data.reason === 'other_user') {
+          const why: Lost = res.status === 401 ? 'signed_out' : data.reason === 'mfa' ? 'mfa' : 'other_user';
+          presence.lost(why);
+          notSaved();
+        } else if (res.status === 404 || (res.status === 403 && !data.fixable)) {
+          // Final: published, rejected, moved or no longer theirs. The answer says nothing about which, and neither does this.
+          finallyRefused();
+        } else if (data.error) {
+          // Refused as it stands (too long, a bad date, a section they don't look after, which choosing another one fixes): autosave waits for a change, so it can't keep the session alive.
+          // Too busy or too slow (408, 429) and an unreadable transfer are not the draft's fault.
+          stuck = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429 && !data.retry;
+          say(data.error, true);
         } else {
-          say(data.error || 'Could not save. Try again.', true);
+          couldNotSave();
         }
         return false;
       } catch {
         dirty = true;
-        say('Could not save. Check your connection.', true);
+        couldNotSave();
         return false;
       } finally {
         saving = null;
@@ -134,8 +200,7 @@ if (form) {
   }
 
   // "Copy my text" on the not-saved banner: what is in the boxes now, so it can be pasted after reloading.
-  const copyButton = conflictEl.querySelector<HTMLButtonElement>('[data-copy-unsaved]');
-  copyButton?.addEventListener('click', async () => {
+  async function copyText(status: HTMLElement) {
     const value = (name: string) => (form!.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '';
     let text = body.value;
     // A module story keeps its words in the hidden module list; the body box holds only an older copy.
@@ -165,12 +230,12 @@ if (form) {
       others.push(`${place ? `Photo ${place}, ` : ''}${name}: ${el.value.trim() || '(emptied)'}`);
     }
     const all = [value('title'), value('dek'), text, others.join('\n')].filter((v) => v.trim()).join('\n\n');
-    const status = conflictEl.querySelector<HTMLElement>('[data-copy-status]')!;
     try {
       await navigator.clipboard.writeText(all);
+      copied = true;
       status.textContent = 'Copied. You can paste it after reloading.';
     } catch {
-      const box = document.createElement('textarea');
+      const box = status.parentElement!.querySelector<HTMLTextAreaElement>('textarea[data-editor-local]') ?? document.createElement('textarea');
       box.value = all;
       box.readOnly = true;
       box.rows = 8;
@@ -180,20 +245,57 @@ if (form) {
       status.after(box);
       box.select();
     }
+  }
+  for (const [button, status] of [['[data-copy-unsaved]', '[data-copy-status]'], ['[data-copy-signed-out]', '[data-signed-copy-status]']]) {
+    document.querySelector(button)?.addEventListener('click', () => void copyText(document.querySelector<HTMLElement>(status)!));
+  }
+  conflictEl.querySelector('[data-conflict-reload]')?.addEventListener('click', (e) => {
+    const click = e as MouseEvent;
+    if (!(click.ctrlKey || click.metaKey || click.shiftKey || click.altKey)) reloading = true;
   });
+
+  // A button that can't go ahead must be seen to answer: unfold whichever message says why.
+  const showWhy = () => {
+    for (const message of document.querySelectorAll<HTMLElement>('#ed-dock .ed-conflict:not([hidden])')) dock.unfold(message);
+  };
 
   // A response for an older snapshot does not mean later edits were saved.
   async function flushSaves(): Promise<boolean> {
     if (!editable) return true; // nothing can change, so there is nothing to wait for
     while (dirty || saving) {
-      if (!(await save())) return false;
+      if (!(await save())) { showWhy(); return false; }
     }
+    if (conflict) showWhy();
     return !conflict;
+  }
+
+  // Before a button posts the page away: save, then ask that this is still the same person's session, so that a refusal
+  // can't take typed text (a review note, a reason) with it.
+  let posting = false; // one press at a time while it is being asked
+  async function mayPost(): Promise<boolean> {
+    if (posting) return false;
+    posting = true;
+    try {
+      return await askToPost();
+    } finally {
+      posting = false;
+    }
+  }
+  async function askToPost(): Promise<boolean> {
+    if (!(await flushSaves())) return false;
+    const answer = await presence.check();
+    if (answer === 'ok') return true;
+    if (answer === 'unreachable') couldNotSave();
+    else if (answer === 'gone') finallyRefused();
+    showWhy();
+    return false;
   }
 
   form.addEventListener('input', (event) => {
     if (event.target instanceof Element && event.target.closest('[data-editor-local]')) return;
     dirty = true;
+    stuck = false;
+    copied = false;
     schedulePreview();
   });
   form.addEventListener('submit', (e) => {
@@ -202,10 +304,11 @@ if (form) {
     void flushSaves();
   });
   setInterval(() => {
-    if (dirty && !saving && !conflict) void save();
+    if (dirty && !saving && !conflict && !stuck && !presence.isSignedOut()) void save();
   }, 20000);
   window.addEventListener('beforeunload', (e) => {
-    if (dirty && !conflict) e.preventDefault();
+    // Anything not saved is worth a warning, whatever stopped the save (issue #182).
+    if ((dirty || saving) && !copied && !reloading) e.preventDefault();
   });
 
   // A reviewer's note is kept in this tab until it has been sent: a conflict or a reload must not lose it.
@@ -232,7 +335,7 @@ if (form) {
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-review-action]')) button.addEventListener('click', (e) => {
     e.preventDefault();
     if (button.dataset.reviewAction === 'approve' && noteBox?.value.trim() && !window.confirm('You typed a note for “Request changes”. Approving does not send it. Approve anyway?')) return;
-    void flushSaves().then((ok) => {
+    void mayPost().then((ok) => {
       if (!ok) return;
       if (button.dataset.reviewAction !== 'submit') store(() => sessionStorage.setItem(`${noteKey}.sent`, '1'));
       const post = document.createElement('form');
@@ -241,6 +344,7 @@ if (form) {
       post.hidden = true;
       const add = (name: string, value: string) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = value; post.append(input); };
       add('version', (form!.elements.namedItem('version') as HTMLInputElement).value);
+      if (pageUser) add('page_user', pageUser);
       if (button.dataset.reviewAction === 'changes' && noteBox) add('review_note', noteBox.value);
       document.body.append(post);
       post.submit();
@@ -258,7 +362,7 @@ if (form) {
   // pending edits are saved the usual way, then the picker opens.
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-library-open]')) button.addEventListener('click', (e) => {
     e.preventDefault();
-    void flushSaves().then((ok) => { if (ok) window.location.assign(button.dataset.libraryOpen!); });
+    void mayPost().then((ok) => { if (ok) window.location.assign(button.dataset.libraryOpen!); });
   });
   // "Submit for review" in the top bar opens the confirmation and moves to it.
   for (const link of document.querySelectorAll('[data-open-review]')) link.addEventListener('click', (e) => {
@@ -280,12 +384,13 @@ if (form) {
         e.preventDefault();
         return;
       }
-      if (!dirty && !saving) return;
+      markPost(other);
       e.preventDefault();
-      void flushSaves().then((ok) => {
+      void mayPost().then((ok) => {
         if (!ok) return;
         resubmitting = true;
-        other.requestSubmit(submitter ?? undefined);
+        other.requestSubmit(submitter ?? undefined); // the submit event is sent before this returns
+        resubmitting = false;
       });
     });
   }
@@ -319,6 +424,8 @@ if (form) {
       revealEditorTarget(body); body.focus();
       actions[btn.dataset.md!]?.();
       dirty = true;
+      stuck = false;
+      copied = false;
       schedulePreview();
     });
   }
