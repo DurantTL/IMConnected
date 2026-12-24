@@ -1,54 +1,205 @@
 ---
 // Administrators only (src/middleware.ts guards the path and this page checks the role again): the newsletter issues that stories
 // point at (issue #98). An issue's date is the day it was sent. Edits are version-checked and audited; an issue that a draft or
-// story still uses cannot be deleted. Nothing here shows contacts.
+// story still uses cannot be deleted. `?issue=<n>` edits one issue's cover, headline, editor's note and cover story (issue #194),
+// so the list never renders an upload form per issue. Nothing here shows contacts.
 import Admin from '../../layouts/Admin.astro';
-import { deleteIssue, listIssuesWithCounts, updateIssue } from '../../lib/newsletter-issues';
+import { COVER_LIMITS, deleteIssue, getIssue, listIssuesWithCounts, updateIssue } from '../../lib/newsletter-issues';
+import { checkCover, coverUrl, type CoverUpload } from '../../lib/issue-covers';
+import { groupByIssue, parseIssueNumber } from '../../lib/issue-pages';
+import { getPublicStories, StoriesUnavailable } from '../../lib/public-stories';
 import { readFormLimited } from '../../lib/draft-http';
+import { LIMITS } from '../../lib/limits';
 export const prerender = false;
 const user = Astro.locals.user!;
 if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
-let error = '', success = '';
-if (Astro.request.method === 'POST') {
-  const form = await readFormLimited(Astro.request, 16 * 1024);
-  const text = (name: string) => (form && form !== 'too_big' && typeof form.get(name) === 'string' ? String(form.get(name)) : '');
-  const number = /^\d{1,4}$/.test(text('number')) ? Number(text('number')) : 0;
-  const version = /^\d{1,16}$/.test(text('version')) ? Number(text('version')) : -1;
-  if (!form || form === 'too_big' || !number || version < 0) { Astro.response.status = 400; error = 'The form could not be read. Reload the page and try again.'; }
-  else {
-    const result = text('action') === 'delete' ? deleteIssue(number, version, user.id) : updateIssue(number, version, { date: text('date'), title: text('title') }, user.id);
-    if (result.ok) success = text('action') === 'delete' ? `Issue #${number} deleted.` : `Issue #${number} saved.`;
-    else { Astro.response.status = result.reason === 'conflict' || result.reason === 'in_use' ? 409 : result.reason === 'gone' ? 404 : 400; error = result.message; }
+
+const rawIssue = Astro.url.searchParams.get('issue');
+const editing = rawIssue === null ? null : parseIssueNumber(rawIssue);
+
+/** The live stories of one issue, in the issue's order: the only ones that can be chosen as its cover story. */
+async function liveStories(n: number): Promise<{ slug: string; title: string }[]> {
+  try {
+    const group = groupByIssue(await getPublicStories()).find((g) => g.number === n);
+    return group ? group.stories.map((s) => ({ slug: s.id, title: s.data.title })) : [];
+  } catch (err) {
+    if (err instanceof StoriesUnavailable) return [];
+    throw err;
   }
 }
-const issues = listIssuesWithCounts();
+
+let error = '', success = '', hadFile = false, conflictIssue = 0, tooBig = false;
+let typed: Record<string, string> | null = null; // what was sent, kept on screen after a refusal
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, (LIMITS.maxPhotoMB * 3) * 1024 * 1024);
+  const read = form && form !== 'too_big' ? form : null;
+  const text = (name: string) => (typeof read?.get(name) === 'string' ? String(read.get(name)) : '');
+  const sent = (name: string) => (read?.has(name) ? text(name) : undefined);
+  const number = /^\d{1,4}$/.test(text('number')) ? Number(text('number')) : 0;
+  const version = /^\d{1,16}$/.test(text('version')) ? Number(text('version')) : -1;
+  const action = text('action');
+  if (form === 'too_big') { Astro.response.status = 413; tooBig = true; error = `That upload is too large, so nothing was saved. A cover photo can be at most ${LIMITS.maxPhotoMB} MB. Your browser’s Back button returns to what you typed.`; }
+  else if (!read || !number || version < 0) { Astro.response.status = 400; error = 'The form could not be read. Reload the page and try again.'; }
+  else {
+    typed = Object.fromEntries([...read.entries()].filter((e): e is [string, string] => typeof e[1] === 'string'));
+    const file = read.get('cover');
+    hadFile = file instanceof File && !!(file.size || file.name);
+    let cover: CoverUpload | undefined;
+    let refused = '';
+    // A newly chosen file wins over "Remove the cover photo".
+    const removeTicked = text('removeCover') === '1';
+    if (action !== 'delete' && hadFile) {
+      const checked = await checkCover(file as File);
+      if (typeof checked === 'string') refused = checked;
+      else cover = checked;
+    }
+    if (refused) { Astro.response.status = 400; error = refused; }
+    else {
+      const storyChoices = action === 'delete' ? [] : (await liveStories(number)).map((s) => s.slug);
+      try {
+        const result = action === 'delete'
+          ? deleteIssue(number, version, user.id)
+          : updateIssue(number, version, {
+              date: text('date'), title: text('title'), headline: sent('headline'), note: sent('note'),
+              coverAlt: sent('coverAlt'), coverCredit: sent('coverCredit'), coverStory: sent('coverStory'),
+              storyChoices, cover, removeCover: removeTicked && !cover,
+            }, user.id);
+        if (result.ok) {
+          success = action === 'delete' ? `Issue #${number} deleted.`
+            : removeTicked && cover ? `Issue #${number} saved with the new cover photo. “Remove the cover photo” was ignored because you also chose a new file.`
+            : removeTicked ? `Issue #${number} saved and its cover removed.` : `Issue #${number} saved.`;
+          typed = null;
+        } else {
+          Astro.response.status = result.reason === 'conflict' || result.reason === 'in_use' ? 409 : result.reason === 'gone' ? 404 : 400;
+          error = result.message;
+          // The form keeps the old version, so saving it again can never overwrite the other person's change.
+          if (result.reason === 'conflict' && editing === number) {
+            conflictIssue = number;
+            error = 'Someone else changed this issue while you were editing, so nothing was saved. What you typed is still in the form below. Open the latest version, copy across what you want to keep, and save it there.';
+          }
+        }
+      } catch (err) {
+        console.error(`[issues] issue ${number} could not be saved:`, err instanceof Error ? err.message : err);
+        Astro.response.status = 500;
+        error = 'The issue could not be saved and nothing was changed. Please try again.';
+      }
+    }
+  }
+}
+const one = editing === null ? null : getIssue(editing);
+if (rawIssue !== null && !one && !error) { Astro.response.status = 404; error = 'That issue no longer exists.'; }
+const choices = one ? await liveStories(one.number) : [];
+const missingStory = one && one.coverStory && !choices.some((s) => s.slug === one.coverStory) ? one.coverStory : '';
+const field = (name: string, stored: string) => typed?.[name] ?? stored;
+const issues = one ? [] : listIssuesWithCounts();
+const liveSlugs = new Map<number, Set<string>>();
+if (issues.some((i) => i.coverStory)) {
+  try {
+    for (const g of groupByIssue(await getPublicStories())) liveSlugs.set(g.number, new Set(g.stories.map((s) => s.id)));
+  } catch (err) { if (!(err instanceof StoriesUnavailable)) throw err; }
+}
 ---
-<Admin title="Newsletter issues" current="issues" wide>
-  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Archive</p><h1>Newsletter issues</h1><p class="admin-note">Each issue's date is the day it was sent; the title is optional. Stories point at an issue from their Story settings, and the AI agent creates issues as it sends stories. Correct a date or title here. An issue can be deleted only when no draft or story uses it.</p></div></div>
-  {error && <p class="admin-error" role="alert">{error}</p>}
+<Admin title={one ? `Newsletter issue #${one.number}` : 'Newsletter issues'} current="issues" wide>
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Archive</p><h1>{one ? `Issue #${one.number}: cover and contents` : 'Newsletter issues'}</h1><p class="admin-note">{one
+    ? 'A cover photo, headline, editor’s note and cover story are all optional. They open this issue’s public page; with none of them it shows the plain list of stories.'
+    : 'Each issue’s date is the day it was sent; the title is optional. Stories point at an issue from their Story settings, and the AI agent creates issues as it sends stories. Correct a date or title here. An issue can be deleted only when no draft or story uses it.'}</p></div></div>
+  {error && <p class="admin-error" role="alert">{error}{hadFile && one ? ' Choose the cover photo again before saving.' : ''}</p>}
+  {conflictIssue > 0 && <p><a class="issue-back" href={`/admin/issues?issue=${conflictIssue}`} target="_blank" rel="noopener">Open the latest version in a new tab</a></p>}
+  {tooBig && editing !== null && <p><a class="issue-back" href={`/admin/issues?issue=${editing}`}>Open the form for issue #{editing} again</a></p>}
   {success && <p class="admin-ok" role="status">{success}</p>}
-  {issues.length === 0 && <p class="admin-note">No newsletter issues yet.</p>}
+  {rawIssue !== null && <p><a class="issue-back" href="/admin/issues">Back to all issues</a>{one && <a class="issue-back" href={`/issues/${one.number}/`}>View the issue page</a>}</p>}
+  {one && (
+    <form method="post" action={`/admin/issues?issue=${one.number}`} enctype="multipart/form-data" class="cover-form">
+      <input type="hidden" name="number" value={one.number} />
+      <input type="hidden" name="version" value={typed?.version ?? one.updatedAt} />
+      <label>Date sent<input type="date" name="date" value={field('date', one.date)} required /></label>
+      <label>Title <span class="hint">optional</span><input type="text" name="title" value={field('title', one.title)} maxlength="200" autocomplete="off" /></label>
+      <label>Cover headline <span class="hint">optional, up to {COVER_LIMITS.headline} characters</span><input type="text" name="headline" value={field('headline', one.headline)} maxlength={COVER_LIMITS.headline} autocomplete="off" /></label>
+      <label>Editor’s note <span class="hint">optional, up to {COVER_LIMITS.note} characters; plain text, each new line starts a paragraph</span><textarea name="note" rows="6" maxlength={COVER_LIMITS.note}>{field('note', one.note)}</textarea></label>
+      <fieldset>
+        <legend>Cover photo</legend>
+        {one.coverFile
+          ? <img class="cover-preview" src={coverUrl(one.coverFile)} alt={one.coverAlt} />
+          : <p class="admin-note">No cover photo yet. The Issues page shows the issue number instead.</p>}
+        <label>{one.coverFile ? 'Replace the cover photo' : 'Choose a cover photo'} <span class="hint">JPG, PNG, WebP or AVIF, up to {LIMITS.maxPhotoMB} MB. It is shown whole, never cropped.</span><input type="file" name="cover" accept="image/jpeg,image/png,image/webp,image/avif" data-max-mb={LIMITS.maxPhotoMB} aria-describedby="cover-size-error" /></label>
+        <p id="cover-size-error" class="admin-error cover-warning" role="alert" hidden></p>
+        {one.coverFile && (
+          <div>
+            <label class="cover-remove"><input type="checkbox" name="removeCover" value="1" checked={typed?.removeCover === '1'} aria-describedby="cover-remove-note" />Remove the cover photo</label>
+            <p id="cover-remove-note" class="admin-note cover-warning">When you save, this takes the photo, its description and its credit off the issue. If you also choose a new file, the new file is used instead.</p>
+          </div>
+        )}
+        <label>Describe the cover for people who can’t see it <span class="hint">required with a cover, up to {COVER_LIMITS.alt} characters</span><input type="text" name="coverAlt" value={field('coverAlt', one.coverAlt)} maxlength={COVER_LIMITS.alt} autocomplete="off" /></label>
+        <label>Photo credit <span class="hint">optional, up to {COVER_LIMITS.credit} characters</span><input type="text" name="coverCredit" value={field('coverCredit', one.coverCredit)} maxlength={COVER_LIMITS.credit} autocomplete="off" /></label>
+      </fieldset>
+      <label>Cover story <span class="hint">optional; one of this issue’s live stories</span>
+        <select name="coverStory">
+          <option value="" selected={!field('coverStory', one.coverStory)}>No cover story</option>
+          {choices.map((s) => <option value={s.slug} selected={field('coverStory', one.coverStory) === s.slug}>{s.title}</option>)}
+          {missingStory && <option value={missingStory} selected={field('coverStory', one.coverStory) === missingStory}>Not live in this issue: {missingStory}</option>}
+        </select>
+      </label>
+      {missingStory && <p class="admin-note cover-warning">The chosen cover story is not live in this issue right now, so readers see no cover story. It shows again if that story comes back.</p>}
+      <div class="issue-actions">
+        <button class="cms-btn" type="submit" name="action" value="save">Save issue #{one.number}</button>
+      </div>
+    </form>
+  )}
+  {!one && issues.length === 0 && <p class="admin-note">No newsletter issues yet.</p>}
   <ul class="issue-list">{issues.map((i) => (
     <li class="issue-row">
-      <form method="post" class="issue-form">
+      <form method="post" action="/admin/issues" class="issue-form">
         <input type="hidden" name="number" value={i.number} />
         <input type="hidden" name="version" value={i.updatedAt} />
         <h2>Issue #{i.number}</h2>
-        <p class="admin-note">{i.stories} published {i.stories === 1 ? 'story' : 'stories'} · {i.drafts} open {i.drafts === 1 ? 'draft' : 'drafts'}</p>
+        <p class="admin-note">{i.stories} published {i.stories === 1 ? 'story' : 'stories'} · {i.drafts} open {i.drafts === 1 ? 'draft' : 'drafts'} · {i.coverFile ? 'has a cover' : 'no cover'}{i.coverStory && !liveSlugs.get(i.number)?.has(i.coverStory) && ' · the cover story is not live in this issue'}</p>
         <label>Date sent<input type="date" name="date" value={i.date} required /></label>
         <label>Title <span class="hint">optional</span><input type="text" name="title" value={i.title} maxlength="200" autocomplete="off" /></label>
         <div class="issue-actions">
           <button class="cms-btn" type="submit" name="action" value="save">Save issue #{i.number}</button>
+          <a class="cms-btn secondary" href={`/admin/issues?issue=${i.number}`}>Cover and note<span class="sr-only"> for issue #{i.number}</span></a>
           <button class="cms-btn danger" type="submit" name="action" value="delete" formnovalidate title="Refused while any story or draft still uses this issue">Delete issue #{i.number}</button>
         </div>
       </form>
     </li>
   ))}</ul>
 </Admin>
+<script>
+  // Say so before sending a cover that is too large: the server would refuse the whole form (issue #194).
+  const form = document.querySelector<HTMLFormElement>('.cover-form');
+  const input = form?.querySelector<HTMLInputElement>('input[type=file]');
+  const message = form?.querySelector<HTMLElement>('#cover-size-error');
+  if (form && input && message) {
+    const tooLarge = () => {
+      const file = input.files?.[0];
+      const max = Number(input.dataset.maxMb);
+      const over = !!file && file.size > max * 1024 * 1024;
+      message.hidden = !over;
+      message.textContent = over ? `That photo is larger than ${max} MB. Choose a smaller one; nothing has been sent.` : '';
+      input.setAttribute('aria-invalid', String(over));
+      return over;
+    };
+    input.addEventListener('change', tooLarge);
+    form.addEventListener('submit', (event) => { if (tooLarge()) { event.preventDefault(); input.focus(); } });
+  }
+</script>
 <style>
   .issue-list{padding:0;list-style:none;display:grid;gap:12px}
   .issue-row{padding:18px;border:1px solid var(--line);border-radius:8px}
   .issue-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end}
   .issue-form h2,.issue-form .admin-note,.issue-actions{grid-column:1/-1;margin:0}
   .issue-actions{display:flex;flex-wrap:wrap;gap:12px}
+  .issue-back{display:inline-flex;align-items:center;min-height:44px;margin-right:20px}
+  .cover-form{display:grid;gap:16px;max-width:640px}
+  .cover-form label{display:grid;gap:4px;min-width:0}
+  .cover-form input,.cover-form select,.cover-form textarea{box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:44px;font:inherit}
+  .cover-form fieldset{display:grid;gap:14px;min-width:0;margin:0;padding:14px;border:1px solid var(--line);border-radius:8px}
+  .cover-form fieldset .admin-note{margin:0}
+  .cover-preview{display:block;width:min(100%,220px);aspect-ratio:4/5;object-fit:scale-down;background:var(--surface-2);border:1px solid var(--line)}
+  .cover-warning{margin:0}
+  .cover-warning[hidden]{display:none}
+  .cover-form .cover-remove{display:flex;align-items:center;gap:10px;min-height:44px}
+  .cover-form .cover-remove input{width:24px;min-height:24px;height:24px}
+  .issue-form label{display:grid;gap:4px;min-width:0}
+  .issue-form input:not([type=hidden]){box-sizing:border-box;width:100%;min-width:0;min-height:44px;font:inherit}
 </style>

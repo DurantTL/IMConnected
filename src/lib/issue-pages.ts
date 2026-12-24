@@ -2,6 +2,7 @@
 // Pure array and string work, shared by the two routes and the page cache key. The issue's own date and title travel with each
 // public story (newsletterIssue.date / .title, joined from newsletter_issues), so no extra database read is needed here.
 import type { PublicStory } from './stories';
+import { SECTIONS, type Section } from './site';
 
 /** Stories shown per issue on the /issues/ list. */
 export const PREVIEW_COUNT = 3;
@@ -36,6 +37,14 @@ export function groupByIssue(stories: PublicStory[]): IssueGroup[] {
   for (const g of groups.values()) g.stories = g.stories.map((s, i) => ({ s, i })).sort((a, b) => pos(a.s) - pos(b.s) || a.i - b.i).map((x) => x.s);
   return [...groups.values()].sort((a, b) => b.number - a.number);
 }
+
+/** The contents list (issue #194): primary sections in the site's order, stories within each in the issue's order. */
+export function bySectionOfIssue(stories: PublicStory[]): { section: Section; stories: PublicStory[] }[] {
+  return SECTIONS.map((section) => ({ section, stories: stories.filter((s) => s.data.section === section.key) })).filter((g) => g.stories.length);
+}
+
+/** The editor's note as paragraphs: every line break starts a new one. */
+export const noteParagraphs = (note: string): string[] => note.split(/\n+/).map((p) => p.trim()).filter(Boolean);
 
 /** The latest issue (home page, issue #115): the highest-numbered issue with at least one live story, or null. */
 export function latestIssue(stories: PublicStory[]): IssueGroup | null {

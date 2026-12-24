@@ -1,0 +1,46 @@
+/* Newsletter issue covers and contents (issue #194): the opening of a printed magazine, phone first. The cover is shown whole in
+   one 4:5 frame (never cropped), and nothing here moves or reacts to hover beyond the underline on a link. */
+.issue-frame { aspect-ratio: 4 / 5; background: var(--surface-2); border: 1px solid var(--line); overflow: hidden; }
+/* scale-down: like contain, but a small cover is never enlarged into a blur. */
+.issue-frame img { display: block; width: 100%; height: 100%; object-fit: scale-down; }
+
+.issue-opening { display: grid; gap: 24px; padding: clamp(20px, 4vw, 48px) 0 28px; border-bottom: 2px solid var(--ink); }
+.issue-cover { margin: 0; justify-self: center; width: min(78%, 260px); }
+.issue-cover figcaption { margin-top: 6px; font-size: .875rem; line-height: 1.4; color: var(--ink-3); overflow-wrap: anywhere; }
+.issue-masthead { min-width: 0; overflow-wrap: anywhere; }
+body:not(.admin) .issue-masthead .kicker { font-size: .875rem; line-height: 1.5; }
+body:not(.admin) .issue-masthead h1 { margin: 10px 0 0; text-wrap: balance; font-family: var(--serif); font-weight: 600; font-size: clamp(2.1rem, 5vw, 3.6rem); letter-spacing: -.035em; line-height: 1.1; }
+.issue-name { margin: 8px 0 0; font: 400 1.25rem/1.4 var(--serif); color: var(--ink-2); }
+.issue-cover-story { display: grid; margin: 20px 0 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.issue-cover-story span { font: 700 .8125rem/1.5 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.issue-cover-story a { display: inline-flex; align-items: center; min-height: 44px; font: 600 1.3rem/1.3 var(--serif); color: var(--ink); text-underline-offset: 4px; }
+.issue-note { margin-top: 20px; max-width: 62ch; }
+.issue-note h2 { margin: 0 0 6px; font: 700 .8125rem/1.5 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.issue-note p { margin: 0 0 12px; font: 400 1.15rem/1.65 var(--serif); }
+.issue-count { margin: 16px 0 0; color: var(--ink-2); font-size: 1.0625rem; }
+.issue-count a { display: inline-flex; align-items: center; min-height: 44px; }
+
+.issue-contents { margin: 0 0 32px; padding: 24px 0 8px; border-bottom: 1px solid var(--line); }
+.issue-contents h2 { margin: 0 0 14px; font: 600 1.6rem/1.2 var(--serif); letter-spacing: -.015em; }
+.issue-contents-groups { columns: 280px; column-gap: 40px; }
+.issue-contents-groups > div { break-inside: avoid; margin-bottom: 20px; }
+.issue-contents h3 { margin: 0; padding-bottom: 6px; border-bottom: 2px solid var(--ink); font: 700 .8125rem/1.5 var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.issue-contents ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.issue-contents li { border-bottom: 1px solid var(--line); }
+.issue-contents a { display: flex; align-items: center; min-height: 44px; padding: 8px 0; font: 400 1.125rem/1.35 var(--serif); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.issue-contents a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+@media (min-width: 760px) {
+  .issue-opening.has-cover { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 40px; align-items: start; }
+  .issue-cover { width: min(100%, 440px); justify-self: start; }
+}
+
+/* /issues/: each cover, or a plain number where there is none, beside its heading. */
+.issue-id { display: flex; align-items: flex-end; gap: 16px; min-width: 0; }
+.issue-id > div:last-child { min-width: 0; }
+.issue-thumb { flex: 0 0 96px; width: 96px; aspect-ratio: 4 / 5; box-sizing: border-box; }
+a.issue-thumb { display: block; }
+.issue-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1px solid var(--line); border-top: 3px solid var(--ink); background: var(--surface); }
+.issue-tile span { font: 700 .8125rem/1.5 var(--sans); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.issue-tile strong { font: 600 2rem/1.1 var(--serif); }
+@media (min-width: 760px) { .issue-thumb { flex-basis: 132px; width: 132px; } }
