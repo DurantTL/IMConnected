@@ -74,7 +74,7 @@
 .adm-pager li a:hover { border-color: var(--adm-navy, #003b5c); }
 .adm-pager li a[aria-current="page"] { background: var(--adm-navy, #003b5c); border-color: var(--adm-navy, #003b5c); color: #fff; }
 .adm-pager li span { border-color: transparent; background: none; color: var(--adm-muted, #536872); }
-.adm-pager li span.adm-disabled { border-color: var(--adm-line, #dce6ea); opacity: .55; }
+.adm-pager li span.adm-disabled { border-color: var(--adm-line, #dce6ea); color: var(--adm-muted, #536872); border-style: dashed; }
 
 @media (max-width: 767px) {
   .adm-search-q { grid-column: auto; }

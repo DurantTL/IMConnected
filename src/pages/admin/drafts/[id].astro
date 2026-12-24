@@ -99,7 +99,7 @@ const photosSummary = draft ? (photos.length ? `${photos.length} ${photos.length
 const storySummary = draft ? (isModular ? `${countStoryBlocks(draft.storyBlocks ?? [])} ${countStoryBlocks(draft.storyBlocks ?? []) === 1 ? 'module' : 'modules'}` : hasBody ? `Markdown · ${wordCount} ${wordCount === 1 ? 'word' : 'words'}` : 'No text yet') : '';
 const libraryGroups: [string, string][] = [['writing', 'Writing'], ['media', 'Images & video'], ['layout', 'Layout & structure'], ['actions', 'Links & buttons']];
 const notesTitle = isAgent ? 'AI agent' : 'Submitter & notes';
-const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draft.status === 'rejected' ? 'Rejected' : scheduledAt !== null ? `Scheduled for ${fmtChicago(scheduledAt)}` : draft.status === 'new' ? 'New' : 'In review · saved';
+const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draft.status === 'rejected' ? 'Rejected' : scheduledAt !== null && scheduleStopped ? 'Schedule stopped' : scheduledAt !== null ? `Scheduled for ${fmtChicago(scheduledAt)}` : draft.status === 'new' ? 'New' : 'In review · saved';
 ---
 <Admin title={draft ? draft.title || 'Untitled story' : 'Draft not found'} current={draft?.announcement?.kind === 'event' ? 'events' : draft?.announcement ? 'announcements' : 'drafts'} wide compact>
   {!draft ? (
@@ -114,7 +114,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
         <div class="ed-title">
           <h1 class="ed-headline" title={draft.title || 'Untitled story'}>{draft.title || 'Untitled story'}</h1>
           <p class="ed-subline">
-          <span class={`ed-chip ${draft.status === 'published' ? 'ok' : draft.status === 'rejected' ? 'bad' : scheduledAt !== null ? 'ok' : 'warn'}`} data-editor-chip>{chipText}</span>
+          <span class={`ed-chip ${draft.status === 'published' ? 'ok' : draft.status === 'rejected' ? 'bad' : scheduledAt !== null && !scheduleStopped ? 'ok' : 'warn'}`} data-editor-chip>{chipText}</span>
           {isAgent && <span class="ed-chip">From AI agent</span>}
           <span class="ed-live">{draft.live ? 'Live' : 'Not live · draft only'}</span><span class="ed-status" id="save-status" role="status" aria-live="polite">
             {draft.updatedByName ? <>Last saved <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time> by {draft.updatedByName}</> : <>Last saved <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time></>}

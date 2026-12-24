@@ -140,14 +140,16 @@ async function req(who, method, url, fields, headers = {}) {
 }
 
 // Everything a refusal must leave untouched (sessions slide their own timestamps, so they are not here).
-const TABLES = ['drafts', 'draft_photos', 'draft_revisions', 'stories', 'story_photos', 'editor_layouts', 'newsletter_issues', 'site_navigation', 'homepage_layout', 'site_chrome', 'invites', 'password_credentials', 'oauth_accounts'];
+// Every table is compared except: sessions and users (compared by column below), the audit log and sign-in attempts (a refusal may be
+// recorded), one-time challenges, migrations, and the search index's own shadow tables (stories is compared).
+const SKIP_TABLES = /^(sqlite_.*|sessions|users|audit_log|login_attempts|webauthn_challenges|schema_migrations|migrations|stories_fts.*)$/;
 function snapshot() {
-  const out = TABLES.map((t) => JSON.stringify(q(`SELECT * FROM ${t}`)));
+  const out = q("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name).filter((t) => !SKIP_TABLES.test(t)).map((t) => JSON.stringify(q(`SELECT * FROM ${t}`)));
   out.push(JSON.stringify(q('SELECT id, email, name, role, access, status, notify_submissions FROM users ORDER BY id')));
   const files = [];
   const walk = (d) => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) e.isDirectory() ? walk(path.join(d, e.name)) : files.push(path.join(d, e.name)); };
   walk(path.join(scratch, 'uploads')); walk(path.join(scratch, 'media'));
-  out.push(files.sort().join());
+  out.push(files.sort().map((f) => `${f}:${sha(fs.readFileSync(f))}`).join());
   return out.join('\n');
 }
 
@@ -411,6 +413,19 @@ function guard(covered) {
   const listed = new Set([...covered.pages, ...covered.api]);
   const missing = files.filter((f) => !listed.has(f)), stale = [...listed].filter((f) => !files.includes(f));
   check('every file under src/pages/admin and src/pages/api/admin is in the test matrix', missing.length === 0 && stale.length === 0, `missing: ${missing.join()} stale: ${stale.join()}`);
+  // A new HTTP method in a listed file must be added here with its cases. ALL is only allowed as a fixed refusal.
+  const METHODS = {
+    'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST',
+    'api/admin/photos/[id].ts': 'GET', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST',
+    'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
+    'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
+  };
+  const wrong = files.filter((f) => f.endsWith('.ts')).filter((f) => {
+    const text = fs.readFileSync(path.join(ROOT, 'src/pages', f), 'utf8');
+    const found = [...text.matchAll(/export\s+(?:const|let|var|async\s+function|function)\s+(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ALL)\b/g)].map((m) => m[1]).sort().join();
+    return found !== METHODS[f] || /export\s*(\*|\{)/.test(text);
+  });
+  check('every admin route exports only the HTTP methods the matrix covers', wrong.length === 0, wrong.join());
   const src = fs.readFileSync(path.join(ROOT, 'src/pages/api/admin/drafts/[id]/[action].ts'), 'utf8');
   const actions = [.../const ACTIONS[^=]*= \{([^}]*)\}/.exec(src)[1].matchAll(/(\w+): '/g)].map((m) => m[1]);
   check('every draft action is in the test matrix', actions.length >= 8 && actions.every((a) => ACTION_CASES[a]) && Object.keys(ACTION_CASES).every((a) => actions.includes(a)), actions.join());
@@ -541,6 +556,8 @@ async function accounts() {
   run('UPDATE drafts SET publish_at = ? WHERE id IN (?, ?)', Date.now() - 1000, due.id, control.id);
   check('the other editor’s schedule publishes', await until(() => draftRow(control.id).status === 'published'));
   check('the demoted editor’s schedule stops with schedule_owner_not_allowed', await until(() => draftRow(due.id).publish_error === 'schedule_owner_not_allowed'), JSON.stringify([draftRow(due.id).status, draftRow(due.id).publish_error]));
+  const stopped = await req('admin', 'GET', `/admin/drafts/${due.id}`);
+  check('a stopped schedule is not labelled as scheduled', /data-editor-chip[^>]*>Schedule stopped</.test(stopped.text), /data-editor-chip[^>]*>([^<]*)/.exec(stopped.text)?.[1]);
   await sleep(1200);
   row = draftRow(due.id);
   check('...it is not published, is not retried, and is audited', row.status === 'in_review' && row.slug === null && row.publish_fail_count === 3 && !one('SELECT 1 x FROM stories WHERE title = ?', due.title) && q("SELECT COUNT(*) n FROM audit_log WHERE action = 'draft.schedule_failed' AND target = ?", `draft:${due.id}`)[0].n === 1, JSON.stringify([row.status, row.publish_fail_count]));

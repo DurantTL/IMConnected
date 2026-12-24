@@ -16,5 +16,5 @@
 - A draft a person may not open answers 404, the same as a missing one; an action they may not perform on a draft they can open answers 403. Contributor lists and counts are scoped in the SQL query.
 - Submitter contact details, AI agent notes, source links and internal reject notes are never rendered for a Contributor, and new-submission emails never go to them.
 - A scheduled draft publishes only if the person who scheduled it is still active and may still publish it.
-- **Rollback:** an older image does not know about Contributors and would treat them as full Editors. Disable those accounts before rolling back.
+- **Rollback:** an older image does not know about Contributors and would treat them as full Editors. Disable those accounts before rolling back. An Editor invited while the older image runs becomes a Contributor when the newer one returns; an administrator sets the role again.
 - `scripts/test-permissions.mjs` tries every admin page, API route and draft action as each role and fails when one is added without being listed.
