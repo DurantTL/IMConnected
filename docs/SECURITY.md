@@ -35,3 +35,13 @@
 - Contributors and section editors can't manage profiles; only administrators link existing stories. Someone who may only choose a profile is shown visible ones, and a hidden, unknown or forged id posted by hand is ignored the same way, so it reveals nothing.
 - Bios are plain text, escaped on output. Photos are checked by file signature, size (10 MB) and pixel limits. They are **not re-encoded**: location data in a camera file is published with it (the editor says so).
 - Feeds, `/stories.json`, `/api/stories`, search, Studio and the AI agent carry and set nothing about profiles. Audit entries hold ids and counts, never names.
+
+## Editing presence
+
+The story editor's heartbeat (`POST /api/admin/drafts/<id>/presence`, issue #182) tells an editor who else has a draft open.
+
+- It goes through the same session, two-step and Origin checks as every admin request, and only someone who may open the draft gets an answer. A hidden draft answers like a missing one. Each person listed is checked again, so someone who lost access or was disabled is not named. Only names are sent, never email addresses.
+- **It does not count as activity.** The idle timeout (12 hours) and the 7-day limit end a session exactly as before, however long an editor stays open. It does not set or clear the session cookie.
+- It is kept in memory only (at most 2,000 tabs, 20 per person), expires after 65 seconds, and writes nothing to the database, the audit log or the server log. It never changes a draft and is not a lock.
+- After a version conflict, the person whose save was refused is told the name of whoever changed the draft last and when.
+- The editor page sends the id of the person who opened it with its saves and heartbeat. If the request arrives under another person's session (someone else signed in on the same computer), it is refused before the draft is looked at. This only prevents mix-ups: it grants nothing, and a request without the id is handled as before.

@@ -6,6 +6,8 @@ import { listDraftRevisions } from '../../../../../lib/draft-revisions';
 import { intParam } from '../../../../../lib/draft-form';
 import { jsonResponse, readFormLimited } from '../../../../../lib/draft-http';
 import { ERRORS } from '../../../../../lib/messages';
+import { lastChangeSentence } from '../../../../../lib/last-change';
+import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 export const prerender = false;
 export const GET: APIRoute = ({ params, locals }) => {
   try {
@@ -16,6 +18,7 @@ export const GET: APIRoute = ({ params, locals }) => {
   } catch { return jsonResponse(503, { ok: false, error: 'Revision history is unavailable.' }); }
 };
 export const POST: APIRoute = async ({ params, locals, request }) => {
+  if (otherUser(request.headers.get('x-page-user'), locals.user!.id)) return jsonResponse(409, { ok: false, reason: 'other_user', error: OTHER_USER });
   const id = intParam(params.id);
   const allowed = id === null ? 'hidden' : decideDraft(locals.user, 'draft.edit', loadDraftItem(id));
   if (id === null || allowed === 'hidden') return jsonResponse(404, { ok: false, error: 'Draft not found.' });
@@ -29,7 +32,7 @@ export const POST: APIRoute = async ({ params, locals, request }) => {
   if (version === null || revisionId === null) return jsonResponse(400, { ok: false, error: 'Choose a revision and reload if this page is out of date.' });
   try {
     const result = restoreDraftRevision(id, version, revisionId, locals.user!.id);
-    if (!result.ok) return jsonResponse(result.reason === 'conflict' ? 409 : result.reason === 'locked' ? 423 : result.reason === 'forbidden' ? 403 : 404, { ok: false, conflict: result.reason === 'conflict', error: result.message });
+    if (!result.ok) return jsonResponse(result.reason === 'conflict' ? 409 : result.reason === 'locked' ? 423 : result.reason === 'forbidden' ? 403 : 404, { ok: false, conflict: result.reason === 'conflict', error: result.message, ...(result.reason === 'conflict' ? { lastChange: lastChangeSentence(id, locals.user!.id) } : {}) });
     return jsonResponse(200, result);
   } catch { return jsonResponse(503, { ok: false, error: 'The revision could not be restored. Please try again.' }); }
 };

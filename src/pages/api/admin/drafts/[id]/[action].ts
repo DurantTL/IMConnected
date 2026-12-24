@@ -22,6 +22,8 @@ import { escapeHtml, restrictPreviewImages } from '../../../../../lib/markdown';
 import { renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../../../../lib/story-media-render';
 import { audit } from '../../../../../lib/auth/audit';
 import { loadDraftItem } from '../../../../../lib/draft-access';
+import { lastChangeSentence } from '../../../../../lib/last-change';
+import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 import { can, decideDraft } from '../../../../../lib/permissions';
 import { clientIp } from '../../../../../lib/request';
 import { jsonResponse, readFormLimited, redirectTo, siteUrl } from '../../../../../lib/draft-http';
@@ -45,6 +47,11 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const ip = clientIp(request, clientAddress);
   const id = intParam(params.id);
   const action = params.action ?? '';
+  // Issue #182: asked before the draft is looked at, so the answer says nothing about it.
+  const mixedUp = () => (/application\/json/i.test(request.headers.get('accept') ?? '')
+    ? jsonResponse(409, { ok: false, reason: 'other_user', error: OTHER_USER })
+    : redirectTo(id !== null && Object.hasOwn(ACTIONS, action) ? `/admin/drafts/${id}` : '/admin', { e: 'other_user' }));
+  if (otherUser(request.headers.get('x-page-user'), user.id)) return mixedUp();
   const draft = id === null ? null : getDraft(id);
   // A draft this person may not open answers exactly like a missing one, before anything else is read.
   const allowed = draft && Object.hasOwn(ACTIONS, action) ? decideDraft(user, ACTIONS[action], loadDraftItem(draft.id)) : 'hidden';
@@ -59,14 +66,18 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const accept = request.headers.get('accept') ?? '';
   const nativeSave = action === 'save' && !/application\/json/i.test(accept) && /text\/html/i.test(accept);
   const isJson = (action === 'save' && !nativeSave) || action === 'preview';
-  const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code] }) : redirectTo(page, { e: code }));
+  // An unreadable form is a broken transfer, not a wrong draft: the editor tries it again.
+  const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code], ...(code === 'form_unreadable' ? { retry: true } : {}) }) : redirectTo(page, { e: code }));
 
-  if (locked) return isJson ? jsonResponse(403, { ok: false, locked: true, error: ERRORS.review_locked }) : refuse('review_locked');
+  // Issue #182: "not saved" names who changed it last and when. Only reached by someone who may open the draft.
+  const lastChange = () => lastChangeSentence(draft.id, user.id);
+  if (locked) return isJson ? jsonResponse(403, { ok: false, locked: true, error: ERRORS.review_locked, lastChange: lastChange() }) : refuse('review_locked');
 
   const maxBytes = action === 'photos' ? (LIMITS.maxPhotos * LIMITS.maxPhotoMB + 2) * 1024 * 1024 : 400 * 1024;
   const form = await readFormLimited(request, maxBytes);
   if (form === 'too_big') return refuse('too_big', 413);
   if (!form) return refuse('form_unreadable');
+  if (otherUser(form.get('page_user'), user.id)) return mixedUp();
   const version = intParam(form.get('version'));
 
   if (action === 'preview') {
@@ -156,7 +167,12 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     const r = saveDraft(draft.id, version, parsed.fields, parsed.photoAlts, user.id, parsed.layout, parsed.photoFocus, parsed.photoCaptions);
     if (!r.ok && !isJson) return redirectTo(page, { e: r.code });
-    if (!r.ok) return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), error: r.message });
+    if (!r.ok) {
+      // Published or rejected by someone else in the meantime is a conflict too: the typed text must be kept the same way.
+      const closed = r.code === 'closed';
+      const named = r.reason === 'conflict' || closed || r.code === 'review_locked';
+      return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), ...(closed ? { closed: true } : {}), ...(r.code === 'section_not_yours' ? { fixable: true } : {}), error: r.message, ...(named ? { lastChange: lastChange() } : {}) });
+    }
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
     return { updatedAt: r.updatedAt };
   };

@@ -2,6 +2,7 @@
 // text up here, so a crafted link can never put its own words on an editor's screen.
 export const ERRORS = {
   generic: 'Something went wrong. Please try again.',
+  other_user: 'Someone else is signed in on this computer now, so nothing was saved.',
   conflict: 'Someone else changed this draft, so nothing was saved. Copy anything you just typed first (press your browser’s Back button if it is gone). Reload to see their changes.',
   closed: 'This draft is closed. Restore or reopen it to edit.',
   revision_gone: 'That saved revision is no longer available. Reload the history.',

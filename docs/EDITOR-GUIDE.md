@@ -121,6 +121,31 @@ A due date is a day in Central Time. A draft is **Overdue** from the start of th
 
 **Notes.** Every draft has a notes thread (**Notes** at the top of the draft). Notes are shared: editors who can open the draft and its writer can all read them, so write about the work, not about people. Whoever sent in a public-form or AI agent draft can’t read them. Notes move with a draft to another section, so that section’s editors can read them, and the writer or an earlier editor may lose access. Notes are plain text up to 2,000 characters, at most 200 a draft. You can delete your own note (administrators can delete any), after confirming. Once a draft is published or rejected its notes can be read but not added to; opening it for editing again allows more. A reviewer's request-changes note appears in the same thread while it applies. Notes are never published and never sent to the AI agent, Studio or anyone who submitted through the public form. Save your story before opening the notes page; the browser warns you if you haven't.
 
+## When someone else has the same draft open
+
+The editor shows a note at the bottom of the screen: "Ana is also editing this", or "Ana and 2 others are also editing this". It appears within half a minute and goes away within a minute and a half of them leaving (at once when they close the page or go elsewhere). Someone who can only read the draft is shown as "also has this open". Your own second tab or phone does not count. A tab in the background sends nothing, so after about a minute others stop seeing you until you come back to it.
+
+It is a notice, not a lock. Both people can type, and the first to save wins. If your save is refused:
+
+- A message says who changed the draft and when (Central Time), for example "Ana saved this on Dec 24, 2026, 3:12 PM Central Time." It may also be the AI agent, a scheduled publish or IMConnected Studio.
+- Your text stays on the page. Press **Copy my text** (if the browser won't copy, a box appears to copy from).
+- **Open the latest version in a new tab** to compare and paste your changes there. **Reload** shows their version in this tab and discards what you typed.
+- Nothing is overwritten, and there is no "save anyway".
+- If the message says "You saved this in another tab, or your last save did go through", it was your own save (the connection may have dropped before the answer came back). Open the latest version to check.
+- If the draft was published or rejected, or is no longer yours to change, the message says only that you can't change it any more. Copy your text.
+
+Press **Hide** to fold a message to one line ("Not saved. Show"); Save or another button unfolds it again. If you try to leave with unsaved text, the browser asks first, unless you pressed **Reload** or have copied the text and typed nothing since.
+
+Adding a note, assigning someone or setting a due date never refuses anyone's save. Review steps (submit, withdraw, approve, request changes) and scheduling do.
+
+**If you have been signed out** (12 hours without doing anything, or 7 days after signing in), the editor says so and stops checking. Your text is still on the page. Use **Sign in again in a new tab**, sign in with the same account and come back: anything not yet saved is saved by itself. Leaving the editor open does not keep you signed in.
+
+**On a shared computer**, if someone else signs in, your open page saves nothing under their name; it says someone else is signed in. Your text stays on the page: open a new tab, sign them out and sign in as yourself, and when you come back your changes save (or copy the text). Buttons such as Request changes or Publish send nothing until then, so a typed note is not lost.
+
+If it only says "Could not save", the connection or the server did not answer. Your text stays on the page and the editor keeps trying.
+
+Without JavaScript there is no note; a refused save returns to the editor and says who changed the draft last.
+
 ## Email when a draft needs you
 
 | What happened | Who is emailed | Setting on My account (on by default) |
