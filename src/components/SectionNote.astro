@@ -1,0 +1,23 @@
+---
+// Issue #178: says which sections a section editor holds, in words, wherever the dashboard is narrowed to them.
+import { effectiveLevel, sectionsOf } from '../lib/permissions';
+import { getSection } from '../lib/site';
+
+interface Props { list: 'drafts' | 'published' | 'account' }
+const user = Astro.locals.user;
+const isSection = effectiveLevel(user) === 'section';
+const names = sectionsOf(user).map((k) => getSection(k)!.label);
+const held = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+const what = {
+  drafts: 'This list holds drafts whose primary section is yours, and drafts you started elsewhere (an editor publishes those).',
+  published: 'This list and its counts cover only live stories whose primary section is yours.',
+  account: 'You can edit and publish there. Elsewhere you can write drafts for an editor to publish.',
+}[Astro.props.list];
+---
+{isSection && (
+  <p class="admin-note" data-section-note>
+    {held
+      ? <><strong>You are a section editor for {held}.</strong> {what}</>
+      : <><strong>You are a section editor with no section assigned.</strong> Until an administrator ticks one, you can only write your own drafts.</>}
+  </p>
+)}

@@ -3,7 +3,8 @@ import { createDraft } from '../../../../lib/drafts';
 import { audit } from '../../../../lib/auth/audit';
 import { clientIp } from '../../../../lib/request';
 import { redirectTo, readFormLimited, jsonResponse } from '../../../../lib/draft-http';
-import { can } from '../../../../lib/permissions';
+import { can, sectionsOf } from '../../../../lib/permissions';
+import { getSection } from '../../../../lib/site';
 
 export const prerender = false;
 
@@ -15,7 +16,9 @@ export const POST: APIRoute = async ({ locals, request, clientAddress }) => {
   if (!form || form === 'too_big') return jsonResponse(400, { error: 'The new-draft form is unreadable or too large.' });
   const kind = form.get('kind') ?? 'story';
   if (!['story', 'announcement', 'event'].includes(String(kind))) return jsonResponse(400, { error: 'Choose a story, announcement or event.' });
-  const id = createDraft({ source: 'editor', userId: user.id, ...(kind === 'announcement' || kind === 'event' ? { fields: { announcement: { kind, links: [] } } } : {}) });
+  // Issue #178: a section editor's new draft starts in their first section (they can change it, as a Contributor can).
+  const mine = getSection(sectionsOf(user)[0] ?? '');
+  const id = createDraft({ source: 'editor', userId: user.id, fields: { ...(mine ? { section: mine.key, area: mine.areas?.[0].key ?? '' } : {}), ...(kind === 'announcement' || kind === 'event' ? { announcement: { kind, links: [] } } : {}) } });
   audit('draft.create', { userId: user.id, target: `draft:${id}`, detail: { source: 'editor', kind }, ip: clientIp(request, clientAddress) });
   return redirectTo(`/admin/drafts/${id}`);
 };

@@ -20,7 +20,8 @@ import { slugify, sniffImage } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
 import { getDb } from './db';
-import { userMay } from './draft-access';
+import { loadActor, loadDraftItem, userMay } from './draft-access';
+import { can, mayMoveStory, mergeAdditional } from './permissions';
 import { invalidateStories } from './public-cache';
 import { mediaDir, resolveMediaFile } from './media';
 import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
@@ -180,6 +181,8 @@ export interface DraftPublished {
   uploaded: Map<number, string>;
   /** True when this publish was the draft's first (issue #121: the only one that may email the submitter). */
   firstPublish: boolean;
+  /** The draft's Featured setting differs from the story's and this person may not set it, so the story's was kept (issue #178). */
+  featuredKept: boolean;
 }
 
 /**
@@ -264,14 +267,28 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
   // One transaction, no await inside: draft row (version check + slug) and the story rows change together.
   const db = getDb();
   let firstPublish = false;
+  let featuredKept = false;
   try {
     db.exec('BEGIN IMMEDIATE');
     try {
       // A new address may have been taken since freshSlug looked (another process); never take another story's.
       if (!draft.slug && (storyExists(slug) || getDraftBySlug(slug))) throw new EditorError('slug_taken');
+      if (scheduled) requireLastChangeAllowed(draft.id);
       const r = publishDraftRow(draft.id, version, { slug, userId }, scheduled);
       if (!r.ok) throw new EditorError(r.code);
       firstPublish = r.firstPublish;
+      // Issue #178: "Publish changes" over a story (live or not) also needs rights over the section it is stored in now. And
+      // once a story exists, its Featured value is the only one someone who may not set Featured ever publishes with. The
+      // draft keeps its own value, so an Editor's choice that was not applied stays visible.
+      const row = db.prepare('SELECT section, featured FROM stories WHERE slug = ?').get(slug) as { section: string; featured: number } | undefined;
+      if (row) {
+        const actor = loadActor(userId);
+        if (!can(actor, 'story.edit', { section: row.section })) throw new EditorError(scheduled ? 'schedule_owner_not_allowed' : 'not_allowed');
+        if (!can(actor, 'story.feature', { section: row.section })) {
+          featuredKept = story.featured !== (row.featured === 1);
+          story.featured = row.featured === 1;
+        }
+      }
       writeStory(story, now, draft.slug ? 'upsert' : 'insert');
       assertFilesExist(stored.files);
       db.exec('COMMIT');
@@ -285,7 +302,25 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     throw err;
   }
   invalidateStories();
-  return { slug, title, uploaded: stored.uploaded, firstPublish };
+  return { slug, title, uploaded: stored.uploaded, firstPublish, featuredKept };
+}
+
+/**
+ * A second guard for a scheduled publish (issue #178), inside its transaction. Scheduling records the scheduler as the last
+ * person to change the draft, and every later change by a person records theirs, so a different last changer means it was
+ * edited after scheduling: they must be allowed to publish it where it is now (and over the live story it would replace).
+ * Only the last change is known; the write rules (mayMoveDraft) are what stop the change in the first place.
+ * The last changer is judged by their role and sections as they are now, not by whether their account is still active
+ * (their edit does not become suspect when they leave; the scheduler must still be active). A missing user passes.
+ */
+function requireLastChangeAllowed(draftId: number): void {
+  const d = getDb().prepare('SELECT updated_by, publish_at_by, slug FROM drafts WHERE id = ?').get(draftId) as { updated_by: number | null; publish_at_by: number | null; slug: string | null } | undefined;
+  if (!d || d.updated_by === null || d.publish_at_by === null || d.updated_by === d.publish_at_by) return;
+  const found = loadActor(d.updated_by);
+  if (!found) return;
+  const editor = { ...found, status: undefined };
+  const live = d.slug ? (getDb().prepare('SELECT section FROM stories WHERE slug = ?').get(d.slug) as { section: string } | undefined) : undefined;
+  if (!can(editor, 'draft.publish', loadDraftItem(draftId)) || (live && !can(editor, 'story.edit', { section: live.section }))) throw new EditorError('schedule_changed_not_allowed');
 }
 
 // ---- unpublish and edit ----
@@ -293,15 +328,17 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
 /** Take a story off the site and return its draft (if any) to review, in one transaction. Null when there is no such story. */
 export function unpublishLive(slug: string, userId: number): { title: string } | null {
   if (!validSlug(slug)) throw new EditorError('slug_bad');
-  const row = getStoryBySlug(slug, { includeUnpublished: true });
-  if (!row) return null;
-  if (!userMay(userId, 'story.unpublish', { section: row.section })) throw new EditorError('not_allowed');
-  tx(() => {
+  const title = tx(() => {
+    const row = getStoryBySlug(slug, { includeUnpublished: true });
+    if (!row) return null;
+    if (!userMay(userId, 'story.unpublish', { section: row.section })) throw new EditorError('not_allowed');
     markUnpublished(slug, userId);
     hideStory(slug, Date.now(), true);
+    return row.title;
   });
+  if (title === null) return null;
   invalidateStories();
-  return { title: row.title };
+  return { title };
 }
 
 /**
@@ -320,12 +357,19 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
     const patch = compute(row);
     out = { title: row.title, changed: !!patch };
     if (!patch) return;
+    // Issue #178: a new primary section needs both; Featured only for those who may set it; other people's additional sections stay.
+    const actor = loadActor(userId);
+    if (patch.section !== undefined && patch.section !== row.section && !mayMoveStory(actor, row.section, patch.section)) throw new EditorError('section_not_yours');
+    if (patch.featured !== undefined && patch.featured !== row.featured && !can(actor, 'story.feature', { section: row.section })) throw new EditorError('not_allowed');
+    if (patch.additionalSections) patch.additionalSections = mergeAdditional(actor, row.additionalSections ?? [], patch.additionalSections);
     const now = Date.now();
     // contentHash is cleared like every dashboard write; editedAt makes the one-time import leave the story alone.
     const next = { ...row, ...patch, contentHash: undefined, editedAt: now };
+    // The closed draft's Featured follows only a real change, so a pending choice on it survives other people's edits.
+    const featured = next.featured !== row.featured ? next.featured : undefined;
     writeStory(next, now);
     // The closed draft linked to this story keeps the same metadata, so unpublishing and publishing again cannot revert the edit.
-    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured: next.featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined });
+    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined });
   });
   const result = out as { title: string; changed: boolean } | null;
   if (result?.changed) invalidateStories();

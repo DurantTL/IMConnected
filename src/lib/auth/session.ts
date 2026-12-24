@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { AstroCookies } from 'astro';
 import { getDb } from '../db';
+import { SECTIONS_SQL } from '../draft-access';
+import { sectionKeys } from '../permissions';
 
 export const SESSION_COOKIE = '__Host-imc_session';
 export const IDLE_MS = 12 * 60 * 60 * 1000; // 12 h without a request
@@ -13,8 +15,10 @@ export interface SessionUser {
   email: string;
   name: string;
   role: Role;
-  /** 'full' or 'contributor' (issue #177); decisions go through src/lib/permissions.ts. Read on every request. */
+  /** 'full', 'section' or 'contributor' (issues #177, #178); decisions go through src/lib/permissions.ts. Read on every request. */
   access: string;
+  /** A section editor's sections, read on every request. */
+  sections?: string[];
 }
 export interface Session {
   id: string; // SHA-256 of the token
@@ -52,11 +56,11 @@ export function readSession(token: string | undefined): { session: Session; user
   const row = db
     .prepare(
       `SELECT s.id, s.user_id, s.mfa_passed, s.expires_at, s.last_seen_at, s.fresh_at,
-              u.email, u.name, u.role, u.access, u.status
+              u.email, u.name, u.role, u.access, u.status, ${SECTIONS_SQL}
          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
     )
     .get(id) as
-    | { id: string; user_id: number; mfa_passed: number; expires_at: number; last_seen_at: number; fresh_at: number; email: string; name: string; role: Role; access: string; status: string }
+    | { id: string; user_id: number; mfa_passed: number; expires_at: number; last_seen_at: number; fresh_at: number; email: string; name: string; role: Role; access: string; status: string; sections: string | null }
     | undefined;
   if (!row) return null;
   const now = Date.now();
@@ -66,7 +70,7 @@ export function readSession(token: string | undefined): { session: Session; user
   }
   return {
     session: { id: row.id, userId: row.user_id, mfaPassed: row.mfa_passed === 1, expiresAt: row.expires_at, lastSeenAt: row.last_seen_at, freshAt: row.fresh_at },
-    user: { id: row.user_id, email: row.email, name: row.name, role: row.role, access: row.access },
+    user: { id: row.user_id, email: row.email, name: row.name, role: row.role, access: row.access, sections: sectionKeys(row.sections) },
   };
 }
 

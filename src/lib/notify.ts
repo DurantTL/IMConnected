@@ -1,16 +1,16 @@
 // Tells the editors who opted in that a story arrived. Only the title and church leave the database
 // (never the submitter's name, email, phone or story text), and a failure never fails the submission.
 import { getDb } from './db';
-import { loadDraftItem } from './draft-access';
+import { SECTIONS_SQL, loadDraftItem } from './draft-access';
 import { can, type Actor } from './permissions';
 import { buildBatchNotice, buildSubmissionNotice, postEmailBatch } from './email';
 
 /**
  * Opted-in active people who may be told about new submissions, each with the drafts (of `draftIds`) they may open
- * (issue #177): a Contributor is never told about a submission.
+ * (issue #177): a Contributor is never told about a submission, a section editor only about ones in their sections.
  */
 export function notifyRecipients(draftIds: number[]): { email: string; draftIds: number[] }[] {
-  const rows = getDb().prepare("SELECT id, email, role, access, status FROM users WHERE status = 'active' AND notify_submissions = 1 ORDER BY id").all() as unknown as (Actor & { email: string })[];
+  const rows = getDb().prepare(`SELECT u.id, u.email, u.role, u.access, u.status, ${SECTIONS_SQL} FROM users u WHERE u.status = 'active' AND u.notify_submissions = 1 ORDER BY u.id`).all() as unknown as (Actor & { email: string })[];
   const items = draftIds.map((id) => ({ id, item: loadDraftItem(id) }));
   return rows
     .filter((u) => can(u, 'submission.notify'))

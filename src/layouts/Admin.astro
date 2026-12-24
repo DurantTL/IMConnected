@@ -2,7 +2,8 @@
 import '../styles/global.css';
 import { SITE } from '../lib/site';
 import { countOpenDrafts } from '../lib/drafts';
-import { can, draftScope, levelLabel } from '../lib/permissions';
+import { can, draftScope, levelLabel, sectionsOf } from '../lib/permissions';
+import { getSection } from '../lib/site';
 
 interface Props {
   title: string;
@@ -60,6 +61,8 @@ const groups: { label: string; items: Item[] }[] = [
 ];
 const initials = (user?.name || user?.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 const crumb = trail || title;
+// Issue #178: a section editor's sections, as the tooltip of their name (the lists say it in words too).
+const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
 ---
 <!doctype html>
 <html lang="en">
@@ -97,7 +100,7 @@ const crumb = trail || title;
               )}
               <div class="adm-user">
                 <a class="adm-site-link" href="/">View website <span aria-hidden="true">→</span></a>
-                <p class="adm-who"><span class="adm-avatar" aria-hidden="true">{initials}</span><span class="adm-who-text">{user.name || user.email}</span></p>
+                <p class="adm-who" title={held ? `Section editor: ${held}` : undefined}><span class="adm-avatar" aria-hidden="true">{initials}</span><span class="adm-who-text">{user.name || user.email}</span></p>
                 <form method="post" action="/api/admin/logout"><button type="submit" title="Sign out"><span class="adm-label">Sign out</span></button></form>
               </div>
             </div>

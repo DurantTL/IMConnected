@@ -8,6 +8,7 @@ import { listHref, pageWindow, type ListView } from '../lib/draft-list-ui';
 import { fmtTime, sectionLabel } from '../lib/admin-ui';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
+import { storyScope } from '../lib/permissions';
 
 interface Props { kind: 'announcement' | 'event'; view: ListView; back: string }
 const { kind, view, back } = Astro.props;
@@ -19,7 +20,7 @@ const f = parsePublishedFilter(new URLSearchParams({ kind, perPage: '25', page: 
 let items: PublishedRow[] = [];
 let total = 0, page = 1, pages = 1;
 let failed = false;
-try { ({ items, total, page, pages } = listStoriesPage(f)); } catch (err) {
+try { ({ items, total, page, pages } = listStoriesPage(f, storyScope(Astro.locals.user))); } catch (err) {
   failed = true;
   console.error('[admin] could not read the live list', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
 }

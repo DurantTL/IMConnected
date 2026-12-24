@@ -62,7 +62,7 @@
 .adm-badge.new { background: var(--adm-purple-soft, #f1eaf7); color: var(--adm-purple, #582c83); border-color: transparent; }
 .adm-badge.review { background: var(--adm-gold-soft, #fff5d7); color: #6b4b00; border-color: transparent; }
 .adm-badge.scheduled { background: var(--adm-navy-soft, #e6f0f4); color: var(--adm-navy, #003b5c); border-color: transparent; }
-.adm-badge.rejected { background: var(--adm-coral-soft, #f8e9e6); color: var(--adm-coral, #a95549); border-color: transparent; }
+.adm-badge.rejected { background: var(--adm-coral-soft, #f8e9e6); color: #8f3f34; border-color: transparent; }
 .adm-badge.live { background: var(--adm-green-soft, #e5f3ed); color: var(--adm-green, #267357); border-color: transparent; }
 .adm-badge.featured { background: var(--adm-gold-soft, #fff5d7); color: #6b4b00; border-color: transparent; }
 .adm-badge.opendraft { background: var(--adm-purple-soft, #f1eaf7); color: var(--adm-purple, #582c83); border-color: transparent; }
