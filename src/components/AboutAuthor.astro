@@ -1,0 +1,19 @@
+---
+// "About the author" at the end of a story (issue #184): only for a linked, visible profile with a bio. Outside #article-body,
+// so "Listen to this story" never reads it; it prints with the story.
+import AuthorPhoto from './AuthorPhoto.astro';
+import type { Author } from '../lib/authors';
+import '../styles/authors.css';
+
+interface Props { author: Author }
+const { author } = Astro.props;
+---
+<section class="about-author" aria-labelledby="about-author-title">
+  <AuthorPhoto author={author} />
+  <div class="about-author-copy">
+    <h2 id="about-author-title">About the author</h2>
+    <p class="about-name">{author.name}{author.title && <span>, {author.title}</span>}</p>
+    {author.bio.split('\n').filter(Boolean).map((line) => <p>{line}</p>)}
+    <a class="about-more" href={`/authors/${author.slug}/`}>More stories by {author.name}</a>
+  </div>
+</section>

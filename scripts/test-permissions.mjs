@@ -41,7 +41,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of ['draft.destroy', 'admin', '', 'toString', 'constructor', '__proto__']) check(`unknown action ${JSON.stringify(action)} is refused (${actor.id})`, !P.can(actor, action, own));
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
-  check('editors may do everything but admin.manage', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage')));
+  check('editors may do everything but admin.manage and linking existing stories', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage' && a !== 'author.link')));
   check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.note,draft.submit,draft.view,draft.withdraw,media.use', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
   for (const [name, over] of [['another person', { createdBy: 2 }], ['nobody', { createdBy: null }], ['a form submission', { source: 'form' }], ['an agent draft', { source: 'agent' }], ['a studio record', { source: 'studio' }], ['an unknown source', { source: 'x' }], ['ever live', { everLive: true }], ['ever-live unknown', { everLive: undefined }]]) {
     const item = { ...own, ...over };
@@ -52,7 +52,7 @@ function unit() {
   check('storedLevel: only the three roles', P.storedLevel('owner') === null && P.storedLevel('') === null && P.storedLevel('contributor').access === 'contributor' && P.storedLevel('editor').access === 'full');
   check('list scope', P.draftScope(admin) === 'all' && P.draftScope(editor) === 'all' && P.draftScope(writer).own === 3);
   unitSections(writer);
-  for (const p of ['/admin/editors', '/admin/published', '/admin/bulk', '/admin/audit', '/admin/new-page', '/api/admin/stories/edit', '/api/admin/new', '/api/admin', '/admin/drafts/1/x', '/admin/%65ditors']) check(`a contributor cannot reach ${p}`, !P.mayReachPath(writer, p));
+  for (const p of ['/admin/editors', '/admin/authors', '/admin/authors/1', '/admin/authors/1/link', '/admin/authors/1/photo', '/admin/published', '/admin/bulk', '/admin/audit', '/admin/new-page', '/api/admin/stories/edit', '/api/admin/new', '/api/admin', '/admin/drafts/1/x', '/admin/%65ditors']) check(`a contributor cannot reach ${p}`, !P.mayReachPath(writer, p));
 }
 
 // ---- section editors (issue #178), pure ----
@@ -75,7 +75,7 @@ function unitSections(writer) {
     check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.note,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
     check(`section ${name}: stories inside, not outside, never Featured`, P.can(actor, 'story.edit', { section: mine[0] }) && P.can(actor, 'story.unpublish', { section: mine[0] }) && !P.can(actor, 'story.feature', { section: mine[0] }) && !P.can(actor, 'story.edit', { section: other }) && !P.can(actor, 'story.unpublish', { section: other }));
     check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,draft.create,media.use,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
-    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/audit', '/admin/homepage', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
+    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/authors', '/admin/authors/1/link', '/admin/audit', '/admin/homepage', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
     check(`section ${name}: scopes`, P.draftScope(actor).own === actor.id && P.draftScope(actor).sections.join() === mine.join() && P.storyScope(actor).sections.join() === mine.join());
   }
   check('section two: moving between their two is allowed, out and in are not', P.mayMoveDraft(two, at('youth'), 'features') && !P.mayMoveDraft(two, at('youth'), 'news') && !P.mayMoveDraft(two, at('news'), 'youth') && P.mayMoveStory(two, 'youth', 'features') && !P.mayMoveStory(two, 'youth', 'news') && !P.mayMoveStory(two, 'news', 'youth'));
@@ -341,7 +341,13 @@ async function routeMatrix() {
   const s = (out, writer, editor, admin) => ({ out, writer, editor, admin });
   const all = (out, x) => s(out, x, x, x);
   const adminOnly = s('login', 403, 403, 200);
+  // Author profiles (issue #184): one synthetic profile for the pages that need an id.
+  const author = Number(run("INSERT INTO authors (slug, name, created_at, updated_at) VALUES ('synthetic-matrix-author', 'Synthetic Matrix Author', 1, 1)").lastInsertRowid);
   const PAGES = {
+    'admin/authors/index.astro': ['/admin/authors', s('login', 403, 200, 200)],
+    'admin/authors/[id]/index.astro': [`/admin/authors/${author}`, s('login', 403, 200, 200)],
+    'admin/authors/[id]/link.astro': [`/admin/authors/${author}/link`, s('login', 403, 403, 200)],
+    'admin/authors/[id]/photo.ts': [`/admin/authors/${author}/photo`, s('login', 403, 404, 404)],
     'admin/index.astro': ['/admin', all('login', 200)],
     'admin/announcements.astro': ['/admin/announcements', all('login', 200)],
     'admin/events.astro': ['/admin/events', all('login', 200)],
@@ -546,7 +552,7 @@ function guard(covered) {
   // A new HTTP method in a listed file must be added here with its cases. ALL is only allowed as a fixed refusal.
   const METHODS = {
     'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST',
-    'api/admin/photos/[id].ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST',
+    'api/admin/photos/[id].ts': 'GET', 'admin/authors/[id]/photo.ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST',
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
   };
@@ -822,7 +828,7 @@ async function sectionEditors(covered) {
   for (const [file, [url]] of Object.entries(covered.PAGES)) {
     const own = await fixture('own', { owner: 'youth', section: 'youth' });
     const target = file === 'admin/drafts/[id].astro' ? `/admin/drafts/${own.id}` : url;
-    const status = { 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/header-footer.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200 }[file];
+    const status = { 'admin/authors/index.astro': 403, 'admin/authors/[id]/index.astro': 403, 'admin/authors/[id]/link.astro': 403, 'admin/authors/[id]/photo.ts': 403, 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/header-footer.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200 }[file];
     const r = await req('youth', 'GET', target);
     if (status) check(`section editor GET ${file} -> ${status}`, r.status === status, `${r.status}`);
   }

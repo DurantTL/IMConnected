@@ -9,6 +9,8 @@ import { can, effectiveLevel, sectionsOf, mayMoveDraft, mergeAdditional, type Ac
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
+import { authorNames, getAuthor, mayChoose } from './authors';
+import { sameByline } from './byline';
 import { LIMITS } from './limits';
 import { issueExists, normalizeRef, refFromRow, resolveIssueInput, type NewsletterRef } from './newsletter-issues';
 // Story drafts: the rows in `drafts` / `draft_photos` and the uploaded photo files under DATA_DIR/uploads/.
@@ -52,6 +54,8 @@ export interface DraftFields {
   column: string;
   author: string;
   authorTitle: string;
+  /** The linked author profile (issue #184). undefined = no choice (kept on a save; a publish keeps the story's); 0 = "No profile". */
+  authorId?: number;
   church: string;
   date: string;
   photoCredit: string;
@@ -184,6 +188,7 @@ function toDraft(r: Row): Draft {
     column: '', // issue #136: column names are retired (migration 036 cleared them)
     author: s(r.author),
     authorTitle: s(r.author_title),
+    authorId: r.author_id == null ? undefined : n(r.author_id),
     church: s(r.church),
     date: s(r.date),
     photoCredit: s(r.photo_credit),
@@ -290,6 +295,7 @@ export function createDraft(opts: NewDraft): number {
   const id = Number(r.lastInsertRowid);
   getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(bulletin, JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
   writeDraftDesign(id, f.storyDesign, f.dropCap);
+  if (f.authorId !== undefined) writeDraftAuthor(id, f.authorId);
   if (f.newsletterIssue) writeDraftIssue(id, f.newsletterIssue);
   if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
   if (blocks !== undefined) getDb().prepare('UPDATE drafts SET story_blocks = ?, body = ? WHERE id = ?').run(JSON.stringify(blocks), blocks.length ? storyBlocksToMarkdown(blocks) : f.body, id);
@@ -299,6 +305,11 @@ export function createDraft(opts: NewDraft): number {
 /** Sets a draft's page design; an undefined value keeps the stored one. */
 function writeDraftDesign(id: number, design: StoryDesign | undefined, dropCap: boolean | undefined): void {
   getDb().prepare('UPDATE drafts SET story_design = COALESCE(?, story_design), drop_cap = COALESCE(?, drop_cap) WHERE id = ?').run(design ?? null, dropCap === undefined ? null : dropCap ? 1 : 0, id);
+}
+
+/** Sets a draft's author profile choice: null = no choice, 0 = "No profile". */
+export function writeDraftAuthor(id: number, authorId: number | null): void {
+  getDb().prepare('UPDATE drafts SET author_id = ? WHERE id = ?').run(authorId, id);
 }
 
 /** Sets (or, with null, clears) a draft's newsletter issue and position. The issue row must already exist. */
@@ -751,6 +762,12 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (storyBlockPhotos(blocks).some((b) => b.photoId !== undefined && !ownedPhotos.some((p) => p.id === b.photoId))) return fail('invalid', 'photo_gone');
     const body = blocks.length ? storyBlocksToMarkdown(blocks) : f.body;
     if (f.newsletterIssue && !issueExists(f.newsletterIssue.number)) return fail('invalid', 'bad_issue');
+    const link = authorChoice(cur, f.authorId, actor);
+    // Choosing a profile with nothing typed fills the byline in; typed text is never replaced.
+    if (link) {
+      const chosen = getAuthor(link)!;
+      if (!f.author.trim()) f = { ...f, author: chosen.name, authorTitle: f.authorTitle.trim() ? f.authorTitle : chosen.title };
+    }
     const v = takeVersion(id, expected, userId, "status = 'in_review'");
     if (v === null) return CONFLICT;
     const before = editorialSnapshot(id, cur);
@@ -765,6 +782,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     const cap = getDb().prepare('UPDATE draft_photos SET caption = ? WHERE id = ? AND draft_id = ?');
     for (const [pid, caption] of photoCaptions) cap.run(caption.slice(0, 300), pid, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
+    if (link !== null) writeDraftAuthor(id, link);
     getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
@@ -781,6 +799,39 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (forceRevision || JSON.stringify(before) !== JSON.stringify(after)) recordDraftRevision(id, userId, before);
     return { ok: true, updatedAt: v } as SaveResult;
   }
+}
+
+/** The profile a draft is linked to as its editor sees it: its own choice, else the story's. 0 = none. */
+export function draftAuthorId(draft: Pick<Draft, 'authorId' | 'slug'>): number {
+  if (draft.authorId !== undefined) return draft.authorId;
+  const live = draft.slug ? (getDb().prepare('SELECT author_id FROM stories WHERE slug = ?').get(draft.slug) as { author_id: number | null } | undefined) : undefined;
+  return Number(live?.author_id ?? 0);
+}
+
+/**
+ * What a posted profile choice changes: an id or 0 to store, or null to keep what is there. A person can only newly pick a
+ * profile they may choose (a hidden, unknown or forged id is silently kept out, all alike), and can only remove a link they
+ * could see, so nothing here tells anyone about a hidden profile.
+ */
+function authorChoice(cur: Draft, posted: number | undefined, actor: Actor | null): number | null {
+  if (posted === undefined) return null;
+  const effective = draftAuthorId(cur);
+  if (posted === effective) return null;
+  const visibleToActor = (id: number) => { const a = id > 0 ? getAuthor(id) : null; return !!a && mayChoose(actor, a); };
+  return visibleToActor(posted > 0 ? posted : effective) ? posted : null;
+}
+
+/**
+ * The story editor's "Author profile" state for one person: the value its menu shows ('' = no profile or one they may not
+ * see) and the note under it. Worked out here, so other names never have to reach a page that may not list them.
+ */
+export function authorPickerState(actor: Actor | null | undefined, draft: Pick<Draft, 'authorId' | 'slug' | 'author'>): { offered: string; note: string } {
+  const linked = draftAuthorId(draft);
+  const a = linked > 0 ? getAuthor(linked) : null;
+  if (!a || !mayChoose(actor, a)) return { offered: '', note: '' };
+  const note = !sameByline(draft.author, authorNames(a)) ? `The name typed does not match “${a.name}”, so the byline will not link. Type it that way, or choose No profile.`
+    : a.visible ? '' : 'This profile is hidden, so readers see no link until it is shown.';
+  return { offered: String(a.id), note };
 }
 
 export type RevisionRestoreResult = { ok: true; updatedAt: number; warnings: string[]; replacedKept: boolean } | Failure;
@@ -827,8 +878,16 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     const fields = { ...snapshot.fields, body: markers.body, storyBlocks: blocks, newsletterIssue: snapshotIssue && issueExists(snapshotIssue.number) ? snapshotIssue : null, keyPoints: normalizeKeyPoints(snapshot.fields.keyPoints) }; // an older revision has no key points: restores to none
     const alts = new Map<number, string>(), focus = new Map<number, PhotoCrop>(), captions = new Map<number, string>();
     for (const p of snapshot.photos) { const match = byKey.get(p.key); if (match) { alts.set(match.id, p.alt); captions.set(match.id, p.caption ?? ''); focus.set(match.id, { focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit ?? 'cover', fitFill: p.fitFill ?? 'blur' }); } } // a pre-027 revision restores the default fit
-    const saved = saveDraftInTransaction(id, expected, fields, alts, userId, fields.photoLayout, focus, true, captions);
+    // Author profile (issue #184): restoring is not choosing, so it bypasses the picker's rule. A revision from before profiles
+    // keeps the current link; a profile deleted since is dropped.
+    const { authorId: was, ...rest } = fields as typeof fields & { authorId?: number | null };
+    const saved = saveDraftInTransaction(id, expected, rest, alts, userId, fields.photoLayout, focus, true, captions);
     if (!saved.ok) return saved;
+    // The snapshot holds the effective choice. Writing it only when it differs leaves a draft that follows its story alone.
+    if (was !== undefined) {
+      const want = was && getAuthor(was) ? was : 0;
+      if (want !== draftAuthorId(getDraft(id)!)) writeDraftAuthor(id, want);
+    }
     const position = getDb().prepare('UPDATE draft_photos SET position=? WHERE draft_id=? AND id=?');
     ordered.forEach((p, index) => position.run(index, id, p.id));
     const missing = removedReferences || markers.missing || snapshot.photos.some((p) => !byKey.has(p.key));
@@ -1208,6 +1267,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
       )
       .run(f.title, f.dek, f.section, f.area, '', f.author, f.authorTitle, f.church, f.date, f.photoCredit, f.photoLayout, f.featured ? 1 : 0, f.body, now, userId, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
+    writeDraftAuthor(id, f.authorId ?? null); // a reopened draft mirrors the story
     getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(announcementJson(f.announcement), JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
     writeDraftIssue(id, f.newsletterIssue ?? null);
     getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints ?? []), id);
@@ -1384,7 +1444,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           id = cur.id;
           getDb()
             .prepare(
-              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
+              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
             )
             .run(now, fields.title, fields.dek, fields.section, fields.area, fields.author, fields.date, fields.photoCredit, fields.photoLayout, fields.body, liveKeyPoints, commit, now, now, id);
         } else {

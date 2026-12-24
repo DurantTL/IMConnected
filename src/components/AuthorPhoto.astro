@@ -1,0 +1,12 @@
+---
+// A profile's photo, whole (never cropped), from the address that checks the profile is public (issue #184).
+import type { Author } from '../lib/authors';
+import { hasProfilePhoto, profilePhotoSize } from '../lib/profile-photo';
+
+interface Props { author: Author; eager?: boolean }
+const { author, eager = false } = Astro.props;
+const size = author.photoFile ? profilePhotoSize('authors', author.photoFile) : null;
+// The query only tells a browser the photo changed; the address always serves the current one.
+const src = `/authors/${author.slug}/photo?v=${author.photoFile.slice(0, 8)}`;
+---
+{hasProfilePhoto('authors', author.photoFile) && <img class="author-photo" src={src} alt={author.photoAlt} width={size?.width} height={size?.height} loading={eager ? 'eager' : 'lazy'} decoding="async" />}

@@ -11,6 +11,7 @@ import DraftReview from '../../../components/DraftReview.astro';
 import DraftReviewActions from '../../../components/DraftReviewActions.astro';
 import { REVIEW_LABEL } from '../../../lib/review-state';
 import DraftWork from '../../../components/DraftWork.astro';
+import DraftAuthorProfile from '../../../components/DraftAuthorProfile.astro';
 import DraftRejectForm from '../../../components/DraftRejectForm.astro';
 import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
 import { SECTIONS } from '../../../lib/site';
@@ -594,8 +595,9 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                 <summary class="ed-group-summary"><span>Byline and date</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <label>Author
-                <input form="draft-form" type="text" id="f-author" name="author" value={draft.author} maxlength="120" autocomplete="off" />
+                <input form="draft-form" type="text" id="f-author" name="author" value={draft.author} maxlength="120" autocomplete="off" aria-describedby="author-profile-note" />
               </label>
+              <DraftAuthorProfile draft={draft} actor={Astro.locals.user!} />
               <label>Author title
                 <input form="draft-form" type="text" name="authorTitle" value={draft.authorTitle} maxlength="120" autocomplete="off" />
               </label>
@@ -778,4 +780,5 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
 
 <script type="application/json" id="story-builder-data" set:html={JSON.stringify({ emptyStory: !draft?.body.trim() && !(draft?.storyBlocks?.length), photos: photos.map((p) => ({ id: p.id, src: p.path ? `/api/admin/photos/${p.id}` : p.url && safeImg(p.url) ? p.url : '', alt: p.alt, focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill })) }).replace(/</g, '\\u003c')}></script>
 <script>import '../../../scripts/draft-editor';
-import '../../../scripts/photo-reorder';</script>
+import '../../../scripts/photo-reorder';
+import '../../../scripts/author-suggest';</script>

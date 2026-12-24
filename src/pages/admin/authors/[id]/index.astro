@@ -1,0 +1,126 @@
+---
+// One author profile (issue #184): edit, show or hide, delete when nothing points at it. Works without JavaScript.
+import Admin from '../../../../layouts/Admin.astro';
+import { AUTHOR_LIMITS, authorInUse, deleteAuthor, getAuthor, linkedCounts, updateAuthor } from '../../../../lib/authors';
+import { checkProfilePhoto, hasProfilePhoto, type PhotoUpload } from '../../../../lib/profile-photo';
+import { can } from '../../../../lib/permissions';
+import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
+import { noticeText } from '../../../../lib/admin-ui';
+import { clientIp } from '../../../../lib/request';
+import { LIMITS } from '../../../../lib/limits';
+import '../../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'author.manage')) return new Response('Not allowed.', { status: 403 });
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 0;
+
+let error = '', success = '', hadFile = false;
+let typed: Record<string, string> | null = null; // what was sent, kept on screen after a refusal
+let conflict = false; // someone else saved: the form keeps the old version, so sending it again is refused again
+if (Astro.request.method === 'POST' && id) {
+  const form = await readFormLimited(Astro.request, (LIMITS.maxPhotoMB + 2) * 1024 * 1024);
+  const ip = clientIp(Astro.request, Astro.clientAddress);
+  if (form === 'too_big') { Astro.response.status = 413; error = `That upload is too large, so nothing was saved. A photo can be at most ${LIMITS.maxPhotoMB} MB.`; }
+  else if (!form || !/^\d{1,16}$/.test(String(form.get('version') ?? ''))) { Astro.response.status = 400; error = 'The form could not be read. Reload the page and try again.'; }
+  else {
+    const text = (name: string) => (typeof form.get(name) === 'string' ? String(form.get(name)) : '');
+    const version = Number(form.get('version'));
+    if (text('action') === 'delete') {
+      const r = deleteAuthor(user.id, id, version, ip);
+      if (r.ok) return redirectTo('/admin/authors', { n: 'rejected' });
+      Astro.response.status = r.reason === 'invalid' ? 400 : r.reason === 'gone' ? 404 : 409;
+      error = r.message;
+    } else {
+      typed = Object.fromEntries([...form.entries()].filter((e): e is [string, string] => typeof e[1] === 'string'));
+      const file = form.get('photo');
+      hadFile = file instanceof File && !!(file.size || file.name);
+      // A chosen file can't be put back after a refusal, so a ticked "remove" must not stay behind alone.
+      if (hadFile) delete typed.removePhoto;
+      let photo: PhotoUpload | undefined, refused = '';
+      if (hadFile) {
+        const checked = await checkProfilePhoto(file as File);
+        if (typeof checked === 'string') refused = checked;
+        else photo = checked;
+      }
+      const r = refused ? null : updateAuthor(user.id, id, version, {
+        name: text('name'), title: text('title'), bio: text('bio'), otherNames: text('otherNames'), photoAlt: text('photoAlt'),
+        visible: text('visible') === '1', photo, removePhoto: text('removePhoto') === '1' && !photo,
+        keepOldName: text('keepOldName') === '1', newAddress: text('newAddress') === '1',
+      }, ip);
+      if (r?.ok) {
+        typed = null;
+        success = r.newSlug ? `Profile saved. The web address is now /authors/${r.newSlug}/; the old one no longer works.` : 'Profile saved.';
+        if (r.renamedFrom) {
+          const differs = linkedCounts().get(id)?.differs ?? 0;
+          if (differs) success += ` ${differs} live ${differs === 1 ? 'story is' : 'stories are'} signed differently and ${differs === 1 ? 'does' : 'do'} not link now. If “${r.renamedFrom}” is this same person, add it under Other names and save.`;
+        }
+      } else {
+        Astro.response.status = !r || r.reason === 'invalid' ? 400 : r.reason === 'gone' ? 404 : r.reason === 'forbidden' ? 403 : 409;
+        conflict = r?.ok === false && r.reason === 'conflict';
+        error = conflict ? 'Someone else changed this profile while you were editing, so nothing was saved. What you typed is still in the form below. Open the latest version, copy across what you want to keep, and save it there.' : refused || r!.message;
+      }
+    }
+  }
+}
+const a = id ? getAuthor(id) : null;
+if (!a && !error) { Astro.response.status = 404; error = 'That profile does not exist.'; }
+const counts = a ? linkedCounts().get(a.id) ?? { shown: 0, differs: 0 } : { shown: 0, differs: 0 };
+const inUse = a ? authorInUse(a.id) : false;
+// A refused save keeps the typed text AND the version it was typed over (as issue covers do), never a newer one.
+const field = (name: string, stored: string) => typed?.[name] ?? stored;
+const version = typed ? typed.version : a?.updatedAt;
+const ticked = (name: string, stored: boolean) => (typed ? typed[name] === '1' : stored);
+const notice = success || (Astro.request.method === 'GET' ? noticeText(Astro.url.searchParams.get('n')) : '');
+---
+<Admin title={a ? a.name : 'Author not found'} current="authors">
+  <p><a class="au-link" href="/admin/authors">← All authors</a></p>
+  {a && <div class="admin-page-head"><div><p class="admin-eyebrow">Author profile</p><h1>{a.name}</h1></div></div>}
+  {error && <p class="admin-error" role="alert">{error}{hadFile && !conflict ? ' Choose the photo again before saving.' : ''}</p>}
+  {conflict && a && <p><a class="au-link" href={`/admin/authors/${a.id}`} target="_blank" rel="noopener">Open the latest version in a new tab</a></p>}
+  {notice && <p class="admin-ok" role="status">{notice}</p>}
+  {a && (
+    <>
+      <div class="au-public">
+        <p><strong>{!a.visible ? 'Hidden. Readers see nothing about this profile.' : counts.shown ? 'Public.' : 'Shown, but no live story links to it yet, so readers see nothing.'}</strong></p>
+        {a.visible && counts.shown > 0 && <p><a class="au-link" href={`/authors/${a.slug}/`}>View the author page</a></p>}
+        <p>When shown and linked to a live story, this is public at <strong>/authors/{a.slug}/</strong>: the name, title, short bio, photo with its description, and the linked stories. Other names are not listed, but a story signed with one links here. No account or email address is ever shown.</p>
+        <p>Only the name is needed. For a volunteer or a young person, add only what they (or a parent) have agreed to.</p>
+        <p>{counts.shown} live {counts.shown === 1 ? 'story links' : 'stories link'} to it.{counts.differs > 0 && ` ${counts.differs} more ${counts.differs === 1 ? 'is' : 'are'} linked but signed with a different name, so ${counts.differs === 1 ? 'it shows' : 'they show'} no link.`}</p>
+        {can(user, 'author.link') && <p><a class="au-link" href={`/admin/authors/${a.id}/link`}>Link existing stories</a></p>}
+      </div>
+      <form method="post" action={`/admin/authors/${a.id}`} enctype="multipart/form-data" class="au-form">
+        <input type="hidden" name="version" value={version} />
+        <label>Name <span class="hint">A byline links only when it is exactly this name (or one below).</span><input type="text" name="name" value={field('name', a.name)} maxlength={AUTHOR_LIMITS.name} required autocomplete="off" /></label>
+        <label class="au-check"><input type="checkbox" name="keepOldName" value="1" checked={ticked('keepOldName', false)} />If I change the name, keep linking stories signed “{a.name}” (same person; readers can tell)</label>
+        <label>Other names this person signs as <span class="hint">optional, one per line. A story signed this way will link to this profile, so readers can tell it is the same person. Don’t add a pen name or initials that should stay private.</span><textarea name="otherNames" rows="2">{field('otherNames', a.otherNames.join('\n'))}</textarea></label>
+        <label>Title <span class="hint">optional, for example “Youth volunteer”</span><input type="text" name="title" value={field('title', a.title)} maxlength={AUTHOR_LIMITS.title} autocomplete="off" /></label>
+        <label>Short bio <span class="hint">optional, up to {AUTHOR_LIMITS.bio} characters; plain text, each new line starts a paragraph</span><textarea name="bio" rows="5" maxlength={AUTHOR_LIMITS.bio}>{field('bio', a.bio)}</textarea></label>
+        <fieldset>
+          <legend>Photo</legend>
+          {hasProfilePhoto('authors', a.photoFile)
+            ? <img class="au-photo" src={`/admin/authors/${a.id}/photo?v=${a.photoFile.slice(0, 8)}`} alt={a.photoAlt} />
+            : <p class="admin-note">No photo. The profile works without one.</p>}
+          {a.photoFile && !hasProfilePhoto('authors', a.photoFile) && <p class="admin-error">The photo file is missing from the server, so readers see no photo. Choose it again, or remove it.</p>}
+          <label>{a.photoFile ? 'Replace the photo' : 'Choose a photo'} <span class="hint">optional; JPG, PNG, WebP or AVIF, up to {LIMITS.maxPhotoMB} MB. It is shown whole, never cropped. The file is used as it is, including any location the camera saved in it.</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif" /></label>
+          {a.photoFile && <label class="au-check"><input type="checkbox" name="removePhoto" value="1" checked={typed?.removePhoto === '1'} />Remove the photo</label>}
+          <label>Describe the photo for people who can’t see it <span class="hint">required with a photo</span><input type="text" name="photoAlt" value={field('photoAlt', a.photoAlt)} maxlength={AUTHOR_LIMITS.alt} autocomplete="off" /></label>
+        </fieldset>
+        <label class="au-check"><input type="checkbox" name="visible" value="1" checked={ticked('visible', a.visible)} />Show this profile to readers</label>
+        <label class="au-check"><input type="checkbox" name="newAddress" value="1" checked={ticked('newAddress', false)} />Make a new web address from the name (the old address, /authors/{a.slug}/, stops working)</label>
+        <p class="admin-note">The web address otherwise stays the same when the name changes.</p>
+        <div><button class="cms-btn" type="submit" name="action" value="save">Save profile</button></div>
+      </form>
+      <div class="au-delete">
+      <h2>Delete</h2>
+      {inUse ? <p class="admin-note">Stories or drafts point at this profile, so it can’t be deleted. Untick “Show this profile to readers” to hide it.</p> : (
+        <form method="post" action={`/admin/authors/${a.id}`}>
+          <input type="hidden" name="version" value={version} />
+          <p class="admin-note">Nothing points at this profile.</p>
+          <label class="au-check"><input type="checkbox" required />Yes, delete {a.name}’s profile</label>
+          <button class="cms-btn danger" type="submit" name="action" value="delete">Delete profile</button>
+        </form>
+      )}
+      </div>
+    </>
+  )}
+</Admin>

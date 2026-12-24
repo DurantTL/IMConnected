@@ -291,18 +291,19 @@ const WORKFLOW_TEXT: Record<WorkflowKind, { subject: string; what: string }> = {
 // Persian and Indic words), the visible Arabic and Syriac number marks, and the tags of the regional flag emoji.
 const KEPT_FORMAT = /(\u{1F3F4}[\u{E0020}-\u{E007E}]+\u{E007F}|[\u200C\u200D\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2])|\p{Cf}/gu;
 
+/** Text as one well-formed line: no line breaks, control, text-direction or other invisible characters (also used for author names, #184). */
+export const plainLine = (v: string): string =>
+  oneLine(String(v).toWellFormed().replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(KEPT_FORMAT, (_, kept: string | undefined) => kept ?? ''));
+/** Is anything left that a reader could see? */
+export const hasVisibleText = (v: string): boolean => !!v.replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}]/gu, '');
+
 /**
  * A title as one safe line: well-formed, no line breaks, control, text-direction or other invisible characters (no header
  * tricks), at most 150 characters. A title with nothing visible left is "Untitled story".
  */
 export function mailTitle(title: string): string {
-  const t = oneLine(
-    String(title)
-      .toWellFormed()
-      .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
-      .replace(KEPT_FORMAT, (_, kept: string | undefined) => kept ?? ''),
-  );
-  if (!t.replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}]/gu, '')) return 'Untitled story';
+  const t = plainLine(title);
+  if (!hasVisibleText(t)) return 'Untitled story';
   const chars = [...t];
   return chars.length > 150 ? chars.slice(0, 149).join('') + '\u2026' : t;
 }

@@ -7,6 +7,7 @@ import { storyBlockPhotos, mapStoryPhotos, type StoryBlock } from './story-block
 // Photo addresses on these pages are the row's /media copy when we hold the file, else the photo's own address.
 import type { PublicStory } from './stories';
 import { getStoryBySlug, listStories, LIST_MAX, type Story } from './story-store';
+import { bylineSlug, publicLinks, visibleAuthor, type Author } from './authors';
 import { adoptionDone, adoptionInFlight } from './story-adopt';
 import { getDb } from './db';
 import { cacheGeneration, TTL_MS } from './public-cache';
@@ -20,7 +21,7 @@ function photoUrl(s: Story, index: number, original: string): string {
   return row?.path ? `/media/${row.path}` : original;
 }
 
-export function toPublicStory(s: Story): PublicStory {
+export function toPublicStory(s: Story, links: ReturnType<typeof publicLinks> = publicLinks()): PublicStory {
   const lead = s.image ? 1 : 0;
   return {
     id: s.slug,
@@ -36,6 +37,7 @@ export function toPublicStory(s: Story): PublicStory {
       column: s.column,
       author: s.author,
       authorTitle: s.authorTitle,
+      authorPage: bylineSlug(links, s.authorId, s.author),
       church: s.church,
       date: new Date(`${s.date}T00:00:00.000Z`),
       image: s.image ? photoUrl(s, 0, s.image) : undefined,
@@ -62,9 +64,10 @@ export function toPublicStory(s: Story): PublicStory {
 /** Every live story straight from the table, newest first. Not cached: callers that need the freshest answer (the Studio list) use it. */
 export function listLiveFromDb(): PublicStory[] {
   const out: PublicStory[] = [];
+  const links = publicLinks();
   for (let offset = 0; ; offset += LIST_MAX) {
     const page = listStories({ limit: LIST_MAX, offset });
-    for (const s of page) if (!s.draft) out.push(toPublicStory(s));
+    for (const s of page) if (!s.draft) out.push(toPublicStory(s, links));
     if (page.length < LIST_MAX) return out;
   }
 }
@@ -130,6 +133,22 @@ export async function getPublicStory(slug: string): Promise<PublicStory | undefi
     await ready();
     const s = getStoryBySlug(slug);
     return s && !s.draft ? toPublicStory(s) : undefined;
+  } catch (err) {
+    throw new StoriesUnavailable(err);
+  }
+}
+
+/**
+ * A visible profile with its live stories, newest first, or null: hidden, unknown and empty profiles are alike (issue #184).
+ * Throws StoriesUnavailable when the tables can't be read.
+ */
+export async function getPublicAuthor(slug: string | undefined): Promise<{ author: Author; stories: PublicStory[] } | null> {
+  const all = await getPublicStories();
+  try {
+    const author = visibleAuthor(slug);
+    if (!author) return null;
+    const stories = all.filter((s) => s.data.authorPage === author.slug);
+    return stories.length ? { author, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
   }
