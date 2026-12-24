@@ -242,6 +242,8 @@ try {
     for (let i = 0; i < 50 && !draftRow(later).publish_error; i++) await delay(100);
     await delay(700);
     check('it waits while unreadable', draftRow(later).status === 'in_review' && draftRow(later).publish_claimed_at !== null && draftRow(later).publish_fail_count === 0);
+    const inbox = await (await req('/admin?status=scheduled')).text();
+    check('the drafts list says it is waiting, not failed', inbox.includes('Waiting for a site update') && !inbox.includes('Scheduled publish failed') && !inbox.includes('Was set for'));
     run('UPDATE drafts SET story_blocks = ?, body = ?, publish_claimed_at = ? WHERE id = ?', readable, words, Date.now() - 6 * 60_000, later); // updated site, five minutes on
     for (let i = 0; i < 50 && draftRow(later).status !== 'published'; i++) await delay(100);
     check('and publishes by itself after the update', draftRow(later).status === 'published' && draftRow(later).publish_error === null, draftRow(later).publish_error);

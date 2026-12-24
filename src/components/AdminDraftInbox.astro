@@ -281,13 +281,15 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
             <td class="adm-cell-status">
               <div class="adm-cell-stack">
                 {scheduled ? (
-                  d.publishError
+                  d.publishError === 'modules_newer'
+                    ? <span class="adm-badge scheduled">Waiting for a site update</span>
+                    : d.publishError
                     ? <span class="adm-badge rejected">Scheduled publish failed</span>
                     : <span class="adm-badge scheduled">Scheduled</span>
                 ) : (
                   <span class={`adm-badge ${homeBadge(d.status)}`}>{STATUS_LABEL[d.status]}</span>
                 )}
-                {scheduled && <span class="adm-when">{d.publishError ? 'Was set for ' : 'Scheduled for '}<time datetime={iso(d.publishAt!)}>{fmtChicago(d.publishAt!)}</time></span>}
+                {scheduled && <span class="adm-when">{d.publishError && d.publishError !== 'modules_newer' ? 'Was set for ' : 'Scheduled for '}<time datetime={iso(d.publishAt!)}>{fmtChicago(d.publishAt!)}</time></span>}
               </div>
             </td>
             <td data-label="Section">{sectionLabel(d.section)}</td>
