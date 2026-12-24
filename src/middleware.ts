@@ -93,6 +93,7 @@ function harden(res: Response): Response {
 const adminOnly = (path: string, method: string) =>
   path === '/admin/navigation' ||
   path === '/admin/homepage' ||
+  path === '/admin/homepage/preview' ||
   path === '/admin/header-footer' ||
   path === '/admin/issues' ||
   path === '/admin/audit' ||

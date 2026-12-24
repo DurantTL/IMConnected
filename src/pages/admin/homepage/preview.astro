@@ -1,0 +1,46 @@
+---
+// Administrator-only preview of the home page with a staged, unsaved layout and front page design (issue #192).
+// It renders the real public page through HomePage.astro. It saves nothing, writes no audit entry and never touches the public
+// page cache: the middleware does not cache /admin paths, hardens them (no-store, noindex) and checks the role before this runs.
+import Base from '../../../layouts/Base.astro';
+import HomePage from '../../../components/HomePage.astro';
+import { asUnavailable, getPublicStories } from '../../../lib/public-stories';
+import { readHomepageLayout } from '../../../lib/homepage-layout-store';
+import { normalizeHomepageBlocks, normalizeHomepageDesign, DESIGN_INFO } from '../../../lib/homepage-layout';
+import { readHomepageBlocks, readHomepageDesignField } from '../../../lib/homepage-form';
+import { readFormLimited } from '../../../lib/draft-http';
+export const prerender = false;
+if (Astro.locals.user?.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+// Only the editor's Preview button (a POST) shows a preview; opening the address directly goes back to the editor.
+if (Astro.request.method !== 'POST') return Astro.redirect('/admin/homepage', 303);
+
+let blocks, design, error = '';
+try {
+  const form = await readFormLimited(Astro.request, 64 * 1024);
+  if (!form || form === 'too_big') throw new Error('The layout form is unreadable or too large.');
+  const sent = readHomepageBlocks(form);
+  if (!sent.length) throw new Error('The layout form was empty.');
+  blocks = normalizeHomepageBlocks(sent);
+  design = normalizeHomepageDesign(readHomepageDesignField(form, readHomepageLayout().design));
+} catch (e) {
+  error = e instanceof Error ? e.message : 'The preview could not be built.';
+}
+if (error) Astro.response.status = 400;
+let stories: Awaited<ReturnType<typeof getPublicStories>> | undefined;
+if (!error) {
+  try { stories = await getPublicStories(); } catch (err) { return asUnavailable(err); }
+}
+---
+<Base current="home" title="Home page preview" noindex>
+  <div class="preview-bar" role="status">
+    <p><strong>Preview: not saved.</strong> {error ? 'This preview could not be built.' : <>This is the home page with the {DESIGN_INFO[design!].label} design and the layout you have on screen. Nothing here is on the live site.</>} <a href="/admin/homepage">Back to the home page layout</a></p>
+  </div>
+  {error ? (
+    <div class="wrap"><p class="preview-error" role="alert">{error} Close this tab and check the layout form, then try Preview again.</p></div>
+  ) : <HomePage stories={stories!} blocks={blocks!} design={design!} />}
+</Base>
+<style>
+  .preview-bar{background:#0B3954;color:#fff;padding:10px var(--gutter,16px);font:600 .9375rem/1.5 var(--sans)}.preview-bar p{margin:0 auto;max-width:var(--wrap,1320px)}
+  .preview-bar a{color:#fff;text-underline-offset:4px;display:inline-flex;align-items:center;min-height:44px}
+  .preview-error{margin:32px 0;padding:14px 18px;border-left:4px solid #b3412b;background:#fff;font:600 1rem/1.5 var(--sans)}
+</style>

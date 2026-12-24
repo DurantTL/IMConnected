@@ -1,0 +1,44 @@
+---
+// The home page's Top stories block (issue #192) in one of three front page designs. All three get the same lead and
+// the same (up to three) other stories from HomePage.astro; only the layout differs. Classic is the original markup, unchanged.
+import StoryCard from './StoryCard.astro';
+import type { PublicStory } from '../lib/stories';
+import type { HomepageDesign } from '../lib/homepage-layout';
+
+interface Props { design: HomepageDesign; lead: PublicStory; side: PublicStory[]; /** The lead photo is the first thing to load. */ priority?: boolean }
+const { design, lead, side, priority = false } = Astro.props;
+// An announcement's flyer is never cropped in the new designs.
+const flyer = !!lead.data.announcement;
+---
+{design === 'classic' ? (
+  <section class="hero" aria-label="Top stories">
+    <StoryCard story={lead} variant="lead" />
+    <aside class="hero-side" aria-labelledby="latest-title">
+      <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">From around our conference</h2></div>
+      <ol class="latest-stories">{side.map((s) => <li><StoryCard story={s} variant="compact" /></li>)}</ol>
+      <a class="intro-link" href="/news/">All conference news <span aria-hidden="true">→</span></a>
+    </aside>
+  </section>
+) : design === 'newspaper' ? (
+  <section class:list={['top-stories', 'top-newspaper', { 'top-alone': side.length === 0 }]} aria-label="Top stories" data-design="newspaper">
+    <StoryCard story={lead} variant="lead" priority={priority} whole={flyer} />
+    {side.length > 0 && (
+      <aside class="top-side" aria-labelledby="latest-title">
+        <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">From around our conference</h2></div>
+        <ol class="latest-stories">{side.map((s) => <li><StoryCard story={s} variant="compact" /></li>)}</ol>
+        <a class="intro-link" href="/news/">All conference news <span aria-hidden="true">→</span></a>
+      </aside>
+    )}
+  </section>
+) : (
+  <section class:list={['top-stories', 'top-cover', { 'top-alone': side.length === 0 }]} aria-label="Top stories" data-design="cover">
+    <StoryCard story={lead} variant="lead" priority={priority} whole={flyer} />
+    {side.length > 0 && (
+      <div class="top-more" role="group" aria-labelledby="latest-title">
+        <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">From around our conference</h2></div>
+        <ol class="top-more-list" style={`--top-more-count:${side.length}`}>{side.map((s) => <li><StoryCard story={s} /></li>)}</ol>
+        <a class="intro-link" href="/news/">All conference news <span aria-hidden="true">→</span></a>
+      </div>
+    )}
+  </section>
+)}

@@ -953,3 +953,84 @@ body:not(.admin) .site-footer .fine,
 body:not(.admin) .block-head p:not(.eyebrow),
 body:not(.admin) .footer-bottom .fine { font-size: .875rem; }
 body:not(.admin) .card p.dek { font-size: 1rem; }
+
+/* ---- Front page designs for the Top stories block (issue #192): Newspaper and Magazine cover ----
+   Classic keeps the .hero rules above. The two new designs use the same stories, tokens and type; they only change the layout.
+   Square corners, 1px rules and no shadows or card surfaces; no motion. Titles wrap and are never clamped. */
+html body:not(.admin) .top-stories { display: grid; padding: 20px 0 0; }
+html body:not(.admin) .top-stories .card.lead { border: 0; border-radius: 0; background: none; overflow: visible; gap: 0; min-width: 0; }
+html body:not(.admin) .top-stories .card.lead .media { border-radius: 0; }
+html body:not(.admin) .top-stories .card.lead .media[data-fit=contain] { aspect-ratio: 4 / 3; }
+html body:not(.admin) .top-stories .card.lead .card-copy { padding: 20px 0 0; background: none; gap: 12px; }
+html body:not(.admin) .top-stories .card.lead:hover .media img { transform: none; }
+/* A lead with no photo is a plain, ruled headline block (not the navy panel of the classic page). */
+html body:not(.admin) .top-stories .card.lead.without-photo { min-height: 0; background: none; color: inherit; border-top: 4px solid var(--ink); justify-content: flex-start; }
+html body:not(.admin) .top-stories .card.lead.without-photo::before { content: none; }
+html body:not(.admin) .top-stories .card.lead.without-photo .card-copy { padding: 18px 0 0; gap: 12px; }
+html body:not(.admin) .top-stories .card.lead.without-photo h2 { max-width: none; }
+html body:not(.admin) .top-stories .card.lead.without-photo .kicker { color: var(--sec, var(--brand-text)); }
+html body:not(.admin) .top-stories .card.lead.without-photo .dek { color: var(--ink-2); font-family: var(--sans); font-size: 1.0625rem; max-width: 65ch; }
+html body:not(.admin) .top-stories .card.lead.without-photo .meta { color: var(--ink-3); font-size: .875rem; }
+html body:not(.admin) .top-stories .card.lead.without-photo .card-read { border-color: var(--line); }
+html body:not(.admin) .top-stories .latest-heading h2 { font-size: 1.25rem; }
+html body:not(.admin) .top-stories .intro-link { align-self: start; }
+
+/* Newspaper: a dominant lead (two thirds) beside a column of headlines separated by rules. */
+html body:not(.admin) .top-newspaper { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+html body:not(.admin) .top-newspaper.top-alone { grid-template-columns: minmax(0, 1fr); }
+html body:not(.admin) .top-newspaper .card.lead .media { aspect-ratio: 16 / 10; }
+html body:not(.admin) .top-newspaper .card.lead h2 { font-size: clamp(2rem, 3.6vw, 3.4rem); line-height: 1.08; }
+html body:not(.admin) .top-newspaper .top-side { display: flex; flex-direction: column; gap: 16px; padding: 0 0 0 28px; margin-left: 28px; border-left: 1px solid var(--line); min-width: 0; }
+html body:not(.admin) .top-newspaper .latest-heading { padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
+html body:not(.admin) .top-newspaper .latest-stories { gap: 0; }
+html body:not(.admin) .top-newspaper .latest-stories li { padding: 16px 0; border-bottom: 1px solid var(--line); }
+html body:not(.admin) .top-newspaper .latest-stories li:first-child { padding-top: 4px; }
+html body:not(.admin) .top-newspaper .latest-stories .card.compact h3 { font-size: 1.1875rem; line-height: 1.25; }
+html body:not(.admin) .top-newspaper .latest-stories .card.compact .media { border-radius: 0; }
+@media (max-width: 920px) {
+  html body:not(.admin) .top-newspaper .latest-stories .card.compact .media { display: block; flex-basis: 80px; }
+}
+@media (max-width: 860px) {
+  html body:not(.admin) .top-newspaper { grid-template-columns: minmax(0, 1fr); }
+  html body:not(.admin) .top-newspaper .top-side { padding: 28px 0 0; margin: 28px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* Magazine cover: one large photo with its headline beneath, then the other stories in a row (stacked on a phone). */
+html body:not(.admin) .top-cover { grid-template-columns: minmax(0, 1fr); gap: 0; }
+html body:not(.admin) .top-cover .card.lead .media { aspect-ratio: 3 / 2; }
+html body:not(.admin) .top-cover .card.lead .card-copy { padding-top: 22px; }
+html body:not(.admin) .top-cover .card.lead h2 { font-size: clamp(2rem, 4.4vw, 3.6rem); line-height: 1.06; }
+html body:not(.admin) .top-cover .card.lead .dek { font-size: 1.125rem; max-width: 65ch; }
+html body:not(.admin) .top-cover .top-more { margin-top: 32px; padding-top: 20px; border-top: 2px solid var(--ink); display: grid; gap: 18px; min-width: 0; }
+html body:not(.admin) .top-cover .top-more-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+html body:not(.admin) .top-cover .top-more-list li { padding: 18px 0; border-top: 1px solid var(--line); min-width: 0; }
+html body:not(.admin) .top-cover .top-more-list li:first-child { border-top: 0; padding-top: 0; }
+html body:not(.admin) .top-cover .card.default { background: none; border: 0; border-radius: 0; overflow: visible; gap: 12px; }
+html body:not(.admin) .top-cover .card.default .media { border-radius: 0; aspect-ratio: 3 / 2; }
+html body:not(.admin) .top-cover .card.default .card-copy { padding: 0; gap: 8px; }
+html body:not(.admin) .top-cover .card.default h3 { font-size: 1.3rem; }
+@media (max-width: 899px) {
+  /* Under 900px the supporting stories are rows (title and byline, a photo of at most 200px on the right) so three of them stay short. */
+  html body:not(.admin) .top-cover .card.default { flex-direction: row-reverse; align-items: flex-start; gap: 16px; }
+  html body:not(.admin) .top-cover .card.default .media { flex: 0 0 clamp(96px, 28vw, 200px); aspect-ratio: 4 / 3; }
+  html body:not(.admin) .top-cover .card.default .card-copy { flex: 1 1 0; }
+}
+@media (min-width: 900px) {
+  html body:not(.admin) .top-cover .top-more-list { grid-template-columns: repeat(var(--top-more-count, 3), minmax(0, 1fr)); column-gap: 0; }
+  html body:not(.admin) .top-cover .top-more-list li, html body:not(.admin) .top-cover .top-more-list li:first-child { padding: 0 24px; border-top: 0; }
+  html body:not(.admin) .top-cover .top-more-list li:first-child { padding-left: 0; }
+  html body:not(.admin) .top-cover .top-more-list li:last-child { padding-right: 0; }
+  html body:not(.admin) .top-cover .top-more-list li + li { border-left: 1px solid var(--line); }
+}
+@media (min-width: 861px) {
+  html body:not(.admin) .top-cover .card.lead .media { aspect-ratio: 2 / 1; }
+}
+@media (min-width: 1100px) {
+  html body:not(.admin) .top-cover .card.lead .media { aspect-ratio: 21 / 9; }
+}
+@media (max-width: 650px) {
+  html body:not(.admin) .top-stories .card.lead .card-copy { padding: 16px 0 0; }
+  html body:not(.admin) .top-cover .card.lead h2, html body:not(.admin) .top-newspaper .card.lead h2 { font-size: 2.1rem; }
+  html body:not(.admin) .top-stories .card.lead.without-photo .card-copy { padding: 16px 0 0; }
+  html body:not(.admin) .top-stories .card.lead.without-photo h2 { font-size: 2.1rem; }
+}
