@@ -76,6 +76,21 @@ A due date is a day in Central Time. A draft is **Overdue** from the start of th
 
 **Notes.** Every draft has a notes thread (**Notes** at the top of the draft). Notes are shared: editors who can open the draft and its writer can all read them, so write about the work, not about people. Whoever sent in a public-form or AI agent draft can’t read them. Notes move with a draft to another section, so that section’s editors can read them, and the writer or an earlier editor may lose access. Notes are plain text up to 2,000 characters, at most 200 a draft. You can delete your own note (administrators can delete any), after confirming. Once a draft is published or rejected its notes can be read but not added to; opening it for editing again allows more. A reviewer's request-changes note appears in the same thread while it applies. Notes are never published and never sent to the AI agent, Studio or anyone who submitted through the public form. Save your story before opening the notes page; the browser warns you if you haven't.
 
+## Email when a draft needs you
+
+| What happened | Who is emailed | Setting on My account (on by default) |
+| --- | --- | --- |
+| A draft was sent for review | Everyone who can publish it in its current section (section editors: their sections only) | Email me when a draft is sent for review (not shown to Contributors) |
+| Changes were requested | The person who created the draft, if they can still open it | Email me when changes are requested on my draft |
+| It was approved | The person who created the draft, if they can still open it | Email me when my draft is approved |
+| It was assigned | The new assignee | Email me when a draft is assigned to me |
+
+You are never emailed about your own action. Accounts that are invited, disabled or without two-step sign-in get nothing. Each email holds only the title, what happened and a link: never the story, a note or anyone's contact details. Drafts from the public form and the AI agent have no creator account, so approving them or asking for changes emails nobody (the form sender's one thank-you email on publishing is unchanged).
+
+Only the buttons on a draft and the assignment form send these. Bulk actions, publishing, scheduled publishing, unpublishing, restoring, moving a draft to another section, changing only a due date, handing a draft back, the AI agent and the public form send none of them. Approving an already approved draft sends nothing. To avoid repeats, the same person is not emailed "sent for review" or "assigned" about the same draft again within 15 minutes: taking a draft back and sending it again, or assigning it back and forth, sends nothing more. After a reviewer requests changes, sending it again emails the reviewers as usual.
+
+A link in an email still works when you are signed out: after you sign in you arrive at that draft. If the email service is down, the action still happens and that email is not sent later. Nothing is sent when email is not configured, and nothing is ever sent for things that happened before this feature was installed.
+
 ## Reviewing submissions
 
 1. Sign in at `/admin`. The **Drafts** link shows a count of new and in-review drafts, and the top of the inbox lists the 5 newest drafts and the 5 newest published stories.
@@ -83,7 +98,7 @@ A due date is a day in Central Time. A draft is **Overdue** from the start of th
 3. Edit it in the browser: headline, summary (`dek`), Markdown body, photos and alt text, and **Featured** to put it at the top of the home page. Submitted text is plain text with HTML escaped; add Markdown formatting (headings, quotes, links) during review.
 4. **Publish** puts it on the live site at once ("Published. It's live now", with a link), or **Reject** declines it. Only a person does either.
 
-Each editor can turn "Email me when a story is submitted" on or off under **My account** (on by default). The email holds only the story title and church, with a link to the draft.
+Each editor can turn "Email me when a story is submitted" on or off under **My account** (on by default). The email holds only the story title and church, with a link to the draft. It goes only to people who may open that draft. See [Email when a draft needs you](#email-when-a-draft-needs-you) for the other emails.
 
 
 ## Editor dashboard

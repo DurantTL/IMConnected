@@ -9,6 +9,7 @@ import { can } from './permissions';
 import { nextReviewState, REVIEW_NOTE_MAX } from './review-state';
 import { draftProblems } from './story-publish';
 import type { ErrorCode } from './messages';
+import { forgetReviewMail, sendWorkflowMail } from './workflow-mail';
 
 export type ReviewAction = 'submit' | 'withdraw' | 'request_changes' | 'approve';
 export type ReviewResult = (OpResult & { unscheduled?: boolean }) & { missing?: ErrorCode[] };
@@ -23,7 +24,9 @@ export function lastChangeWasReviewStep(id: number, updatedAt: number): boolean 
 }
 
 export function changeReview(id: number, expected: number, userId: number, action: ReviewAction, ip: string, note = ''): ReviewResult {
-  return tx((): ReviewResult => {
+  // Who to tell, set only when this action really moved the draft to a new step (approving an approved draft tells nobody).
+  let tell: 'review' | 'changes' | 'approved' | null = null;
+  const result = tx((): ReviewResult => {
     const cur = getDraft(id);
     const actor = loadActor(userId), item = loadDraftItem(id);
     if (!cur || !item || !can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone');
@@ -53,8 +56,13 @@ export function changeReview(id: number, expected: number, userId: number, actio
       }
     }
     audit(`draft.${action}`, { userId, target: `draft:${id}`, ip });
+    if (next.state !== cur.reviewState) tell = action === 'submit' ? 'review' : action === 'request_changes' ? 'changes' : action === 'approve' ? 'approved' : null;
     return { ok: true, updatedAt: version, ...(unscheduled ? { unscheduled } : {}) };
   });
+  // Issue #181: only after the commit, never awaited, never able to fail the action.
+  if (result.ok && action === 'request_changes') forgetReviewMail(id);
+  if (result.ok && tell) sendWorkflowMail(tell, id, userId);
+  return result;
 }
 
 /**

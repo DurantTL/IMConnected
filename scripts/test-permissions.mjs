@@ -146,7 +146,7 @@ function migration043() {
   runMigrations(d, all.filter((m) => m.name < '043'));
   for (const [email, role, access] of [['a', 'admin', 'full'], ['e', 'editor', 'full'], ['c', 'editor', 'contributor']]) d.prepare('INSERT INTO users (email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, ?, \'active\', 1, 1)').run(`${email}@synthetic.invalid`, email, role, access);
   const before = JSON.stringify(d.prepare('SELECT * FROM users ORDER BY id').all());
-  const applied = runMigrations(d, all);
+  const applied = runMigrations(d, all.filter((m) => m.name < '044')); // 043 alone: later ones add columns
   check('migration 043 on a populated database changes no account', applied[0] === '043_section_editors.sql' && JSON.stringify(d.prepare('SELECT * FROM users ORDER BY id').all()) === before, applied.join());
   d.prepare("INSERT INTO user_sections (user_id, section) VALUES (3, 'youth')").run();
   d.prepare('DELETE FROM users WHERE id = 3').run();

@@ -1,4 +1,4 @@
-import { homePath } from '../../../../lib/permissions';
+import { takeDestination } from '../../../../lib/sign-in-return';
 import type { APIRoute } from 'astro';
 import { audit } from '../../../../lib/auth/audit';
 import { beginFlow, isProvider, providerConfig, warnIfOverridden } from '../../../../lib/auth/oauth';
@@ -18,7 +18,7 @@ export const GET: APIRoute = ({ params, cookies, request, clientAddress, locals 
   if (!isProvider(provider)) return new Response('Not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
   // An editor who has already passed 2FA is simply sent on (like /admin/login): a cross-site link can't sign them down or start a flow.
   // Linking a provider is a separate, fresh-factor POST from My account.
-  if (locals.session?.mfaPassed) return new Response(null, { status: 303, headers: { Location: homePath(locals.user), 'Cache-Control': 'no-store' } });
+  if (locals.session?.mfaPassed) return new Response(null, { status: 303, headers: { Location: takeDestination(cookies, locals.user), 'Cache-Control': 'no-store' } });
   const cfg = providerConfig(provider);
   if (!cfg) return back('unavailable');
   const ip = clientIp(request, clientAddress);
