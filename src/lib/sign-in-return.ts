@@ -5,6 +5,7 @@
 // middleware's rules and each page's own permission checks all still apply.
 import type { AstroCookies } from 'astro';
 import { safeDraftBack, safePublishedBack } from './admin-back';
+import { calendarHref, readCalendarView } from './calendar-dates';
 import { homePath, mayReachPath, type Actor } from './permissions';
 
 export const NEXT_COOKIE = '__Host-imc_next';
@@ -26,6 +27,7 @@ export function safeDestination(raw: unknown): string | null {
   // No encoding, dots or doubled slashes in the path: it must be written exactly as one of ours.
   if (!/^\/admin(\/[a-z0-9-]+)*\/?$/.test(path)) return null;
   path = path.replace(/\/$/, '');
+  if (path === '/admin/calendar') return query ? calendarHref(readCalendarView(new URLSearchParams(query))) : path;
   if (LISTS.includes(path)) return safeDraftBack(query ? `${path}?${query}` : path);
   if (path === '/admin/published') return safePublishedBack(query ? `${path}?${query}` : path);
   if (path === '/admin/issues') {

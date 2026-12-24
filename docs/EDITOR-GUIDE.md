@@ -121,6 +121,22 @@ A due date is a day in Central Time. A draft is **Overdue** from the start of th
 
 **Notes.** Every draft has a notes thread (**Notes** at the top of the draft). Notes are shared: editors who can open the draft and its writer can all read them, so write about the work, not about people. Whoever sent in a public-form or AI agent draft can’t read them. Notes move with a draft to another section, so that section’s editors can read them, and the writer or an earlier editor may lose access. Notes are plain text up to 2,000 characters, at most 200 a draft. You can delete your own note (administrators can delete any), after confirming. Once a draft is published or rejected its notes can be read but not added to; opening it for editing again allows more. A reviewer's request-changes note appears in the same thread while it applies. Notes are never published and never sent to the AI agent, Studio or anyone who submitted through the public form. Save your story before opening the notes page; the browser warns you if you haven't.
 
+## Calendar
+
+**Calendar** (`/admin/calendar`, under My work in the menu) shows one month: what is scheduled to publish, when drafts are due, upcoming events, newsletter issues and published stories. It is read only. Open an entry to work on it; you change a date or a schedule in the story editor, where publishing is confirmed. The week starts on **Sunday**, and every day and time is **Central Time**.
+
+- **Scheduled** will publish by itself at the time shown. **Schedule stopped** means publishing failed and someone has to schedule it again.
+- **Due** is the day a draft should be finished. **Overdue** means the day has passed and the draft is still open. A draft with both a due date and a schedule appears on both days, and each entry mentions the other.
+- **Event** is the day a published event happens. **Event, not published** is an event still in a draft. Only today and later are listed.
+- **Issue** is the day a newsletter issue was sent.
+- **Published** is on the website, shown on the date printed on the story.
+
+Scheduled entries are a moment (a day and a time). Due dates, event dates, story dates and issue dates are whole days.
+
+The buttons under **Show** turn each kind off and on. **Previous**, **Today** and **Next** keep your choice, and the address can be bookmarked. A busy day shows three entries and **n more**, which opens the whole day. On a phone or small tablet the month is a list, day by day, showing the days that have something (and today).
+
+What you see follows your role. Contributors see their own drafts, and section editors their sections' drafts and their own. Everyone sees published stories and events. Administrators see every newsletter issue and are taken to Newsletter issues; others see an issue once it has a story on the website, and are taken to its public page.
+
 ## When someone else has the same draft open
 
 The editor shows a note at the bottom of the screen: "Ana is also editing this", or "Ana and 2 others are also editing this". It appears within half a minute and goes away within a minute and a half of them leaving (at once when they close the page or go elsewhere). Someone who can only read the draft is shown as "also has this open". Your own second tab or phone does not count. A tab in the background sends nothing, so after about a minute others stop seeing you until you come back to it.
