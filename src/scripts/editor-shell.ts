@@ -1,6 +1,7 @@
 // The story editor's shell: the top bar, the one movable sidebar with its tabs, the layout menu, the resize handle and the
 // preview dialog. Everything here is an enhancement: without JavaScript the page is the canvas followed by every sidebar
 // panel, and every form submits. The module builder (story-builder.ts) meets this file through editor-bus.ts.
+import { designProblem, designNoteText } from '../lib/story-design';
 import { editorBus } from './editor-bus';
 import { keepInView, revealEditorTarget } from './editor-groups';
 import {
@@ -308,6 +309,36 @@ if (root && form && body && sidebar) {
     }
   }, true);
   syncAnnouncementGroup();
+  // Story design (issue #193): the note follows the choice, the content type and the first photo's zoom and fit as they are
+  // changed; after each save the server says what it sees (the same rule), including whether the photo sits in the text.
+  const designGroup = root.querySelector<HTMLElement>('[data-design-group]');
+  const designAnnounce = document.getElementById('design-announce');
+  const syncDesignNote = () => {
+    const note = designGroup?.querySelector<HTMLElement>('[data-design-note]');
+    if (!designGroup || !note) return;
+    const data = designGroup.dataset;
+    const number = (value: string | undefined) => (value ? Number(value) : undefined);
+    const zoom = data.lead ? document.querySelector<HTMLInputElement>(`input[name="photo_${data.lead}_zoom"]`) : null;
+    const whole = data.lead ? document.querySelector<HTMLInputElement>(`input[type="checkbox"][name="photo_${data.lead}_fit"]`) : null;
+    const photo = { present: !!data.lead, inline: data.inline === '1', width: number(data.width), height: number(data.height), zoom: number(zoom?.value ?? data.zoom), fit: whole ? (whole.checked ? 'contain' : 'cover') : data.fit };
+    const problem = designProblem(kindRadios.length ? currentKind() !== 'story' : data.announcement === '1', photo);
+    const chosen = document.querySelector<HTMLInputElement>('input[name="storyDesign"]:checked')?.value ?? 'standard';
+    const text = designNoteText(chosen, problem, photo);
+    if (note.textContent === text) return; // said only when it changes
+    note.textContent = text;
+    // Someone writing a Standard story isn't told about designs they didn't ask for; the note itself stays visible.
+    if (designAnnounce) designAnnounce.textContent = chosen === 'standard' ? '' : text || 'Feature and Photo essay can be used now.';
+  };
+  form.addEventListener('input', syncDesignNote);
+  form.addEventListener('change', syncDesignNote);
+  form.addEventListener('editor:design', (event) => {
+    if (!designGroup) return;
+    const { lead, photo, announcement } = (event as CustomEvent<{ lead: number | null; announcement: boolean; photo: { inline?: boolean; width?: number; height?: number; zoom?: number; fit?: string } }>).detail;
+    const set = (name: string, value: string | number | undefined | null) => { if (value === undefined || value === null || value === '') delete designGroup.dataset[name]; else designGroup.dataset[name] = String(value); };
+    set('lead', lead); set('width', photo.width); set('height', photo.height); set('zoom', photo.zoom); set('fit', photo.fit);
+    set('inline', photo.inline ? '1' : ''); set('announcement', announcement ? '1' : '');
+    syncDesignNote();
+  });
   // A thumbnail without a description says so, and stops saying so as soon as one is typed.
   form.addEventListener('input', (event) => {
     const field = event.target as HTMLInputElement | null;

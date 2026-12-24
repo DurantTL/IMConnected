@@ -2,6 +2,7 @@
 import StoryPage from '../../components/StoryPage.astro';
 import { asUnavailable, getPublicStories, getPublicStory, renderStoryContent } from '../../lib/public-stories';
 import { bySection } from '../../lib/stories';
+import { startsWithPlainLetter } from '../../lib/story-design';
 
 // Rendered on the server from the stories table; the middleware caches the result.
 export const prerender = false;
@@ -19,4 +20,4 @@ try {
 const related = bySection(all, story.data.section).filter((s) => s.id !== story.id).slice(0, 3);
 const { html, used, usedPhotoIndices } = await renderStoryContent(story);
 ---
-<StoryPage story={story} related={related} inlinePhotoUrls={used} inlinePhotoIndices={usedPhotoIndices}><Fragment set:html={html} /></StoryPage>
+<StoryPage story={story} related={related} inlinePhotoUrls={used} inlinePhotoIndices={usedPhotoIndices} dropCapFits={startsWithPlainLetter(html)}><Fragment set:html={html} /></StoryPage>

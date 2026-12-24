@@ -23,6 +23,7 @@ import { validDate } from './storyfile';
 import { keyPointsJson, normalizeKeyPoints } from './key-points';
 import { ERRORS, EditorError, type ErrorCode } from './messages';
 import { checkStoryBlockLength, readStoredStoryBlocks, normalizeStoryBlocks, storyBlocksToMarkdown, OWN_PHOTO_ERROR, type PhotoCrop, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
+import { DEFAULT_STORY_DESIGN, isStoryDesign, storyDesignOrDefault, type StoryDesign } from './story-design';
 import { DEFAULT_PHOTO_LAYOUT, isPhotoLayout, photoLayoutOrDefault, type PhotoLayout } from './photo-layouts';
 
 export type DraftStatus = 'new' | 'in_review' | 'published' | 'rejected';
@@ -55,6 +56,10 @@ export interface DraftFields {
   photoCredit: string;
   /** How the story page arranges the photos (src/lib/photo-layouts.ts). */
   photoLayout: PhotoLayout;
+  /** The story page design (issue #193, src/lib/story-design.ts). undefined = not sent (a save keeps the stored one). */
+  storyDesign?: StoryDesign;
+  /** The Feature design's optional drop cap. undefined = not sent. */
+  dropCap?: boolean;
   featured: boolean;
   body: string;
   storyBlocks?: StoryBlock[];
@@ -182,6 +187,8 @@ function toDraft(r: Row): Draft {
     date: s(r.date),
     photoCredit: s(r.photo_credit),
     photoLayout: photoLayoutOrDefault(r.photo_layout),
+    storyDesign: storyDesignOrDefault(r.story_design),
+    dropCap: n(r.drop_cap) === 1,
     featured: n(r.featured) === 1,
     body: s(r.body),
     storyBlocks: blocks ?? undefined,
@@ -241,7 +248,7 @@ export function tx<T>(fn: () => T): T {
 export const todayUtc = () => new Date().toISOString().slice(0, 10);
 
 export function emptyFields(over: Partial<DraftFields> = {}): DraftFields {
-  return { title: '', dek: '', section: 'news', area: 'conference', column: '', author: '', authorTitle: '', church: '', date: todayUtc(), photoCredit: '', photoLayout: DEFAULT_PHOTO_LAYOUT, featured: false, body: '', announcement: null, ...over };
+  return { title: '', dek: '', section: 'news', area: 'conference', column: '', author: '', authorTitle: '', church: '', date: todayUtc(), photoCredit: '', photoLayout: DEFAULT_PHOTO_LAYOUT, storyDesign: DEFAULT_STORY_DESIGN, dropCap: false, featured: false, body: '', announcement: null, ...over };
 }
 
 export interface NewDraft {
@@ -281,10 +288,16 @@ export function createDraft(opts: NewDraft): number {
     );
   const id = Number(r.lastInsertRowid);
   getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(bulletin, JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
+  writeDraftDesign(id, f.storyDesign, f.dropCap);
   if (f.newsletterIssue) writeDraftIssue(id, f.newsletterIssue);
   if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
   if (blocks !== undefined) getDb().prepare('UPDATE drafts SET story_blocks = ?, body = ? WHERE id = ?').run(JSON.stringify(blocks), blocks.length ? storyBlocksToMarkdown(blocks) : f.body, id);
   return id;
+}
+
+/** Sets a draft's page design; an undefined value keeps the stored one. */
+function writeDraftDesign(id: number, design: StoryDesign | undefined, dropCap: boolean | undefined): void {
+  getDb().prepare('UPDATE drafts SET story_design = COALESCE(?, story_design), drop_cap = COALESCE(?, drop_cap) WHERE id = ?').run(design ?? null, dropCap === undefined ? null : dropCap ? 1 : 0, id);
 }
 
 /** Sets (or, with null, clears) a draft's newsletter issue and position. The issue row must already exist. */
@@ -700,6 +713,7 @@ export function checkFieldValues(f: DraftFields): ErrorCode | null {
   try { normalizeAdditionalSections(f.additionalSections, f.section); } catch { return 'bad_section'; }
   if (f.date && !validDate(f.date)) return 'bad_date';
   if (!isPhotoLayout(f.photoLayout)) return 'bad_layout';
+  if (f.storyDesign !== undefined && !isStoryDesign(f.storyDesign)) return 'bad_design';
   return null;
 }
 
@@ -749,6 +763,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     // Captions (issue #84): a photo missing from the map keeps its caption (an older form or client that has no caption field).
     const cap = getDb().prepare('UPDATE draft_photos SET caption = ? WHERE id = ? AND draft_id = ?');
     for (const [pid, caption] of photoCaptions) cap.run(caption.slice(0, 300), pid, id);
+    writeDraftDesign(id, f.storyDesign, f.dropCap);
     getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
@@ -1159,6 +1174,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
         "UPDATE drafts SET status = 'in_review', rejected_at = NULL, studio_overwrote_at = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = ?, author = ?, author_title = ?, church = ?, date = ?, photo_credit = ?, photo_layout = ?, featured = ?, body = ?, updated_at = MAX(?, updated_at + 1), updated_by = ? WHERE id = ?",
       )
       .run(f.title, f.dek, f.section, f.area, '', f.author, f.authorTitle, f.church, f.date, f.photoCredit, f.photoLayout, f.featured ? 1 : 0, f.body, now, userId, id);
+    writeDraftDesign(id, f.storyDesign, f.dropCap);
     getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(announcementJson(f.announcement), JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
     writeDraftIssue(id, f.newsletterIssue ?? null);
     getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints ?? []), id);
@@ -1342,6 +1358,8 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           id = createDraft({ source: 'studio', status: 'published', fields, slug: st.slug });
           getDb().prepare('UPDATE drafts SET published_commit = ?, published_at = ?, published_via_studio = 1, key_points = ? WHERE id = ?').run(commit, now, liveKeyPoints, id);
         }
+        const liveDesign = getDb().prepare('SELECT story_design, drop_cap FROM stories WHERE slug = ?').get(st.slug) as { story_design: string; drop_cap: number } | undefined;
+        if (liveDesign) writeDraftDesign(id, storyDesignOrDefault(liveDesign.story_design), liveDesign.drop_cap === 1);
         // Photos: only a Studio draft's own are replaced (it holds no uploads); another draft's uploaded files are never deleted.
         // A rejected draft may still hold its uploads: they are replaced and the files deleted once the commit below succeeds.
         const keepsUploads = cur && cur.source !== 'studio' && cur.status !== 'rejected' && listPhotos(id).some((p) => p.path);

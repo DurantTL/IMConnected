@@ -44,6 +44,8 @@ export function toPublicStory(s: Story): PublicStory {
       photos: s.photos.map((p, i) => photoUrl(s, lead + i, p)),
       photoAlts: s.photoAlts,
       photoLayout: s.photoLayout,
+      storyDesign: s.storyDesign,
+      dropCap: s.dropCap,
       announcement: s.announcement,
       storyBlocks: s.storyBlocks && mapStoryPhotos(s.storyBlocks, (block) => {
         if (!block.url) return block;

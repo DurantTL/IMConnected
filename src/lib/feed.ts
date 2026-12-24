@@ -6,6 +6,7 @@ import { storyUrl } from './stories';
 import { getPublicStories } from './public-stories';
 import { getSection, areaLabel, normalizeAdditionalSections } from './site';
 import { photoLayoutOrDefault } from './photo-layouts';
+import { storyDesignOrDefault } from './story-design';
 import { stripMediaMarkers } from './story-media';
 import { normalizeKeyPoints } from './key-points';
 
@@ -44,6 +45,8 @@ export interface FeedItem {
   photoCaptions: string[];
   /** How the story page arranges the photos: one, twoUp, heroGrid, mosaic, stack, carousel or threeUp (one = lead photo, others in a row) */
   photoLayout: string;
+  /** Additive (issue #193): the chosen page design, standard, feature or photoEssay. Announcements and events are always standard. The page itself may still show Standard when the first photo is not suitable. */
+  storyDesign: string;
   storyBlocks?: StoryBlock[];
   announcement?: Announcement | null;
   photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy' }[];
@@ -72,6 +75,7 @@ export interface FeedSource {
     photos: string[];
     photoAlts: string[];
     photoLayout?: string;
+    storyDesign?: string;
     storyBlocks?: StoryBlock[];
     announcement?: Announcement | null;
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
@@ -106,6 +110,7 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     photos: d.photos.map(abs),
     photoAlts: d.photos.map((_, i) => d.photoAlts[i] ?? ''),
     photoLayout: photoLayoutOrDefault(d.photoLayout),
+    storyDesign: d.announcement ? 'standard' : storyDesignOrDefault(d.storyDesign),
     ...(leadCaption ? { imageCaption: leadCaption } : {}),
     photoCaptions: d.photos.map((_, i) => d.photoFocus?.[i + (d.image ? 1 : 0)]?.caption ?? ''),
     ...(d.storyBlocks?.length ? { storyBlocks: mapStoryPhotos(escapeStoryBlocks(d.storyBlocks), (b) => b.url ? { ...b, url: abs(b.url) } : b) } : {}),

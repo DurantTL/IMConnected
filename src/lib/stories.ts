@@ -42,6 +42,9 @@ export interface PublicStory {
     photoAlts: string[];
     /** How the photos are arranged on the page (src/lib/photo-layouts.ts). Missing means 'one', the original look. */
     photoLayout?: string;
+    /** The page design (src/lib/story-design.ts). Missing means 'standard'. */
+    storyDesign?: string;
+    dropCap?: boolean;
     storyBlocks?: StoryBlock[];
     announcement?: Announcement | null;
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
