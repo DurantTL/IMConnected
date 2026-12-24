@@ -63,10 +63,22 @@ Instructions for AI coding agents (Codex, Claude) working in this repo.
 - Use synthetic data only in sample stories, tests, screenshots and commits. Submitter contact details (email, phone) live only in the database and the editor-only panel in `/admin` ; never copy them into story rows, issues, logs, prompts, commits, or the emails sent to editors.
 - Agents never connect to the production database or create real accounts; test against a throwaway `DATA_DIR` with synthetic data and delete it.
 - The AI agent can only create `new` drafts, or update a draft that is still `new` and untouched, through `/api/agent/stories`. Publishing, rejecting and editing anything else stay a person's actions. Agents building this repo must never call the real `/api/agent/*` endpoints or use or ask for `AGENT_API_TOKEN`; test only against a local build with a made-up token.
-- Only a person may publish, unpublish or reject a draft in the dashboard, merge any PR, deploy or pull a new image on the server, change secrets, run `scripts/import-git-stories.mjs --apply` or restore a backup against a real server's data, or send a newsletter. Agents may prepare reviewable changes but must not cross those gates.
+- Only a person may publish, unpublish or reject a draft in the dashboard, merge any PR (except as "Auto-merge for approved epics" below allows), deploy or pull a new image on the server, change secrets, run `scripts/import-git-stories.mjs --apply` or restore a backup against a real server's data, or send a newsletter. Agents may prepare reviewable changes but must not cross those gates.
 - The Studio "Publish to IMConnected" button (`/api/publish`) is a person's action. Agents must never call `/api/publish` against the real site (it now publishes instantly and irreversibly to the live database), and must never use or ask for `PUBLISH_TOKEN` (the same token guards `GET /api/stories`). Test it only against a local build with a throwaway `DATA_DIR` and a made-up token.
 - Only a person sets `GDRIVE_SERVICE_ACCOUNT_JSON` or `GDRIVE_FOLDER_ID` (the owner's Google key), or runs `scripts/restore-backup.mjs` against a real server's data. Agents never create a Google project or key, never ask for or use the real values, and test restores only into a throwaway `DATA_DIR`.
 - Never log submitter email addresses or phone numbers (log the draft id or PR number instead). Editor notification emails carry only the escaped title and church plus a link. Agents must never send real email: test with `RESEND_API_KEY` unset, or point `EMAIL_API_URL` at a local mock of the Resend endpoint. Use only Cloudflare's documented Turnstile test keys, or `TURNSTILE_VERIFY_URL` pointing at a local mock.
+
+## Auto-merge for approved epics
+On 2026-12-24 the owner asked Claude Code to auto-merge the work in epics #174, #175 and #176 and to keep going through their issues. For PRs that Claude Code opens for those epics' `codex-ready` issues, and for the rules PR that added this section, an agent may merge into `main` when **all** of these hold:
+- The PR covers one issue and meets its acceptance criteria.
+- `npm run build` and the suites covering the change pass, run by the main session and not only by the builder.
+- The reviewer has reviewed it, and no blocking, medium, accessibility, escaping, permission or data-correctness finding is open.
+- Every check on the PR is green on its final commit, and no person has an unanswered comment or requested change.
+- For a public design change, the before and after screenshots are in the PR and were sent to the owner. This stands in for waiting for the owner's visual review; the owner can ask for changes afterwards.
+
+**A merge reaches the live site.** The daily build publishes `main` and moves the `deploy` branch, which the server follows (`docs/OPERATIONS.md`). So never merge a half-working feature or a migration that an existing database hasn't been tested against, and tell the owner what each merge will change on the site. Agents never run the build workflow by hand or move `deploy`.
+
+This covers merging only. Never bypass a failing check or branch protection. Publishing, deployment, secrets, real data, newsletters and every other gate above stay a person's action. `needs-decision` and `needs-human` issues (such as #199) are not covered, and neither is any other PR. The owner can withdraw this at any time; remove this section when the three epics are closed.
 
 ## Editorial voice (for any sample or generated copy)
 Warm but professional, faith-oriented without being overly formal, inverted-pyramid news style. Never invent names, events, quotes or facts about real people or churches.

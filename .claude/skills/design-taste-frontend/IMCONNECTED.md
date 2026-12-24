@@ -80,4 +80,5 @@ The skill's current version has no numeric dials, so the owner's settings are wr
    design skill.
 3. The repo's own checks (`npm run build`, the end-to-end suites in `CLAUDE.md`) and the reviewer.
 4. Send the owner a preview (before and after screenshots at phone and desktop width) for visual
-   review. Nothing goes live on the skill's say-so alone; a person merges and deploys.
+   review. Nothing goes live on the skill's say-so alone; a person merges and deploys. The one
+   exception is merging under "Auto-merge for approved epics" in `AGENTS.md`; a person still deploys.
