@@ -609,6 +609,8 @@ try {
     const early = [], late = [];
     const attempt = async (mode, wait, double = false) => {
       const { context, page } = await open({ viewport: { width: 1280, height: 900 }, hasTouch: mode === 'touch' });
+      // When each press really landed after the new page appeared: on a busy machine "early" can arrive late, and a late press may open the link.
+      await context.addInitScript(() => { let at = null; addEventListener('pagereveal', (e) => { at = performance.now(); const over = () => { window.__over = true; }; if (e.viewTransition) e.viewTransition.finished.then(over, over); else over(); if (location.pathname === '/issues/') sessionStorage.setItem('test.presses', '[]'); }); addEventListener('pointerdown', () => { if (location.pathname !== '/issues/') return; const all = JSON.parse(sessionStorage.getItem('test.presses') || '[]'); all.push(at === null ? -1 : Math.round(performance.now() - at)); sessionStorage.setItem('test.presses', JSON.stringify(all)); }, true); });
       await context.addInitScript(() => { addEventListener('pagereveal', (e) => { window.__during = !!e.viewTransition; window.__at = performance.now(); }); addEventListener('click', (e) => { if (location.pathname === '/issues/' && e.target.closest?.('a')) window.__opened = true; }, true); });
       await page.goto(BASE + '/news/', { waitUntil: 'load' });
       const link = page.locator('.section-nav-row .nav a[href="/features/"]'); const box = await link.boundingBox(); const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -618,20 +620,25 @@ try {
       await page.waitForURL(BASE + '/issues/', { waitUntil: 'commit' }); await page.waitForFunction(() => window.__during !== undefined, null, { polling: 5 });
       const during = await page.evaluate(() => window.__during);
       if (wait) await page.waitForFunction((ms) => performance.now() - window.__at >= ms, wait, { polling: 5 });
+      // A mouse click made while the change is still running is dropped by the browser (a documented limit), and a busy machine draws it out: wait for its real end.
+      if (wait && mode === 'mouse') await page.waitForFunction(() => window.__over, null, { polling: 5 });
       if (mode === 'key') { await link.focus(); await page.keyboard.press('Enter'); } else { await press(); if (double) await press(); }
       if (wait >= 250 || mode === 'key') await page.waitForURL(BASE + '/features/', { timeout: 3000 }).catch(() => {}); else await delay(600);
-      const result = { label: `${double ? 'double ' : ''}${mode} at ${wait}ms`, during, url: page.url().slice(BASE.length), opened: await page.evaluate(() => !!window.__opened) };
+      const result = { label: `${double ? 'double ' : ''}${mode} at ${wait}ms`, during, url: page.url().slice(BASE.length), opened: await page.evaluate(() => !!window.__opened), presses: await page.evaluate(() => JSON.parse(sessionStorage.getItem('test.presses') || '[]')) };
       await context.close();
       return result;
     };
     for (const [mode, double] of [['mouse', false], ['touch', false], ['mouse', true], ['touch', true]]) {
-      const r = await attempt(mode, 0, double);
+      // Only a run whose presses all landed within the 150ms window says anything about early presses.
+      let r = null;
+      for (let i = 0; i < 12 && !(r && r.presses.length === (double ? 2 : 1) && r.presses.every((ms) => ms < 150)); i++) r = await attempt(mode, 0, double);
+      if (r.presses.length !== (double ? 2 : 1) || r.presses.some((ms) => ms >= 150)) { early.push(`never early enough to judge: ${JSON.stringify(r)}`); continue; }
       if (!r.during || r.url !== '/issues/' || r.opened) early.push(JSON.stringify(r));
     }
     for (const mode of ['mouse', 'touch', 'key']) { const r = await attempt(mode, 250); if (!r.during || r.url !== '/features/') late.push(JSON.stringify(r)); }
     const keyboard = await attempt('key', 0);
     check('a press or double click in the first moments of a page change activates nothing on the new page', !early.length, early.join(' | '));
-    check('a press from 250ms on works, and so does the keyboard at any time', !late.length && keyboard.url === '/features/', `${late.join(' | ')} ${keyboard.url}`);
+    check('a click once the change is over works, a tap from 250ms on too, and the keyboard at any time', !late.length && keyboard.url === '/features/', `${late.join(' | ')} ${keyboard.url}`);
     const { context, page } = await open();
     await go(page, BASE + '/news/');
     check('the render-blocking hint only applies where transitions do', /<link rel="expect" href="#main" blocking="render" media="\(prefers-reduced-motion: no-preference\)"/.test(await page.content()));

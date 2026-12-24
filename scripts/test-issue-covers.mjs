@@ -177,6 +177,15 @@ try {
     r = await save(20, { coverAlt: 'A made-up description' }, file);
     check(`${name} is refused and nothing is written`, r.status === 400 && /cover photo (must be|is larger)/.test(r.text) && row(20).cover_file === '' && mediaFiles().length === 0, `${r.status} ${mediaFiles()}`);
   }
+  r = await save(20, { removeCover: '1', coverAlt: 'A made-up description' }, { bytes: Buffer.from('GIF89a0000000000'), name: 'cover.gif', type: 'image/gif' });
+  check('a refused save with a new file never comes back with "Remove the cover photo" ticked', r.status === 400 && !/name="removeCover" value="1"[^>]*checked/.test(r.text), String(r.status));
+  const goneForm = new FormData();
+  for (const [k, v] of Object.entries({ number: '20', version: ver(20), action: 'save', date: row(20).date, title: 'Typed title' })) goneForm.set(k, v);
+  const kept = row(20);
+  run('DELETE FROM newsletter_issues WHERE number = 20');
+  r = await send('/admin/issues?issue=20', goneForm);
+  check('saving an issue someone deleted says how to get the typed text back', r.status === 404 && r.text.includes('Back button returns to what you typed'), String(r.status));
+  run(`INSERT INTO newsletter_issues (${Object.keys(kept).join(', ')}) VALUES (${Object.keys(kept).map(() => '?').join(', ')})`, ...Object.values(kept));
   r = await save(20, { coverAlt: 'x' }, { bytes: Buffer.concat([A, Buffer.alloc(31 * 1024 * 1024)]) });
   check('a far too large upload is 413 and nothing is written', r.status === 413 && mediaFiles().length === 0, String(r.status));
   let earlier = '';

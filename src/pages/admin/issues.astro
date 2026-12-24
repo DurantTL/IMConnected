@@ -44,6 +44,8 @@ if (Astro.request.method === 'POST') {
     typed = Object.fromEntries([...read.entries()].filter((e): e is [string, string] => typeof e[1] === 'string'));
     const file = read.get('cover');
     hadFile = file instanceof File && !!(file.size || file.name);
+    // A browser can't put a chosen file back after a refusal, so a ticked box must not stay behind alone and remove the cover next time.
+    if (hadFile) delete typed.removeCover;
     let cover: CoverUpload | undefined;
     let refused = '';
     // A newly chosen file wins over "Remove the cover photo".
@@ -72,6 +74,7 @@ if (Astro.request.method === 'POST') {
         } else {
           Astro.response.status = result.reason === 'conflict' || result.reason === 'in_use' ? 409 : result.reason === 'gone' ? 404 : 400;
           error = result.message;
+          if (result.reason === 'gone' && action !== 'delete') error += ' Your browser’s Back button returns to what you typed.';
           // The form keeps the old version, so saving it again can never overwrite the other person's change.
           if (result.reason === 'conflict' && editing === number) {
             conflictIssue = number;
