@@ -60,6 +60,8 @@ export const ERRORS = {
   schedule_none: 'This draft has no suggested time.',
   save_invalid: 'Some fields were not valid, so nothing was saved. Check the fields and save again.',
   section_unknown: 'That story uses a section this editor does not know.',
+  modules_newer: 'This story uses modules from a newer version of the site and can’t be edited here. Nothing was changed. Update the site, then try again.',
+  modules_newer_revision: 'That saved version uses modules from a newer version of the site, so it can’t be restored here. Nothing was changed.',
 } as const;
 
 export type ErrorCode = keyof typeof ERRORS;

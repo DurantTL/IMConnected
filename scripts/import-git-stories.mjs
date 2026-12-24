@@ -193,6 +193,7 @@ for (const f of files) {
   try {
     const s = readStory(path.join(DIR, f));
     const row = db.prepare('SELECT * FROM stories WHERE slug = ?').get(slug);
+    if (row && blockMod.readStoredStoryBlocks(row.story_blocks) === null) { tally.skipped++; console.log(`  skip     ${slug}  (its modules are from a newer version of the site: left exactly as it is, even with --force)`); continue; }
     const requestedAdditionalSections = s.additionalSections;
     s.additionalSections = site.normalizeAdditionalSections(s.additionalSections === undefined ? JSON.parse(row?.additional_sections ?? '[]') : s.additionalSections, s.section);
     const edited = row && (row.source !== 'git' || row.edited_at !== null);
@@ -226,7 +227,8 @@ for (const f of files) {
       const status = s.draft ? 'unpublished' : 'live';
       db.exec('BEGIN IMMEDIATE');
       try {
-        const current = db.prepare('SELECT additional_sections FROM stories WHERE slug=?').get(slug);
+        const current = db.prepare('SELECT additional_sections, story_blocks FROM stories WHERE slug=?').get(slug);
+        if (current && blockMod.readStoredStoryBlocks(current.story_blocks) === null) throw new Error('its modules are from a newer version of the site: left as it is');
         s.additionalSections = site.normalizeAdditionalSections(requestedAdditionalSections === undefined ? JSON.parse(current?.additional_sections ?? '[]') : requestedAdditionalSections, s.section);
         const cols = [s.title, s.dek ?? null, s.section, s.area ?? null, '', s.author, s.authorTitle ?? null, s.church ?? null, s.date, s.image ?? null, s.imageAlt ?? null, s.photoCredit ?? null,
           JSON.stringify(s.photos), JSON.stringify(s.photoAlts), s.featured ? 1 : 0, s.draft ? 1 : 0, s.body, status, 'git', Date.parse(s.date), now, sha256(JSON.stringify([s, rows])), s.photoLayout, JSON.stringify(s.storyBlocks), s.announcement ? JSON.stringify(s.announcement) : null, JSON.stringify(s.additionalSections)];

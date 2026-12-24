@@ -19,7 +19,7 @@ import { canonicalSectionKey, getSection, isValidArea } from './site';
 import { validDate } from './storyfile';
 import { keyPointsJson, normalizeKeyPoints } from './key-points';
 import { ERRORS, EditorError, type ErrorCode } from './messages';
-import { checkStoryBlockLength, parseStoredStoryBlocks, normalizeStoryBlocks, storyBlocksToMarkdown, OWN_PHOTO_ERROR, type PhotoCrop, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
+import { checkStoryBlockLength, readStoredStoryBlocks, normalizeStoryBlocks, storyBlocksToMarkdown, OWN_PHOTO_ERROR, type PhotoCrop, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
 import { DEFAULT_PHOTO_LAYOUT, isPhotoLayout, photoLayoutOrDefault, type PhotoLayout } from './photo-layouts';
 
 export type DraftStatus = 'new' | 'in_review' | 'published' | 'rejected';
@@ -55,6 +55,8 @@ export interface DraftFields {
   featured: boolean;
   body: string;
   storyBlocks?: StoryBlock[];
+  /** Read-only field of a stored draft: its modules come from a newer version. Every write of its content is refused. */
+  modulesUnreadable?: boolean;
 }
 
 export interface Draft extends DraftFields {
@@ -145,6 +147,7 @@ const DRAFT_SELECT = `SELECT d.*, u.name AS updated_by_name, p.name AS published
   FROM drafts d LEFT JOIN users u ON u.id = d.updated_by LEFT JOIN users p ON p.id = d.published_by LEFT JOIN users sb ON sb.id = d.publish_at_by LEFT JOIN newsletter_issues ni ON ni.number = d.newsletter_issue`;
 
 function toDraft(r: Row): Draft {
+  const blocks = readStoredStoryBlocks(r.story_blocks);
   return {
     id: n(r.id),
     status: r.status as DraftStatus,
@@ -165,7 +168,8 @@ function toDraft(r: Row): Draft {
     photoLayout: photoLayoutOrDefault(r.photo_layout),
     featured: n(r.featured) === 1,
     body: s(r.body),
-    storyBlocks: parseStoredStoryBlocks(r.story_blocks),
+    storyBlocks: blocks ?? undefined,
+    ...(blocks === null ? { modulesUnreadable: true } : {}),
     announcement: parseAnnouncement(r.announcement),
     slug: sn(r.slug),
     publishedCommit: sn(r.published_commit),
@@ -500,6 +504,12 @@ export function getPhoto(id: number): DraftPhoto | null {
   return r ? toPhoto(r) : null;
 }
 
+/** True when the stored draft holds modules this version can't read: nothing may rewrite its content. */
+export function hasUnreadableModules(id: number): boolean {
+  const row = getDb().prepare('SELECT story_blocks FROM drafts WHERE id = ?').get(id) as { story_blocks: string | null } | undefined;
+  return !!row && readStoredStoryBlocks(row.story_blocks) === null;
+}
+
 /** A draft can be edited while it is new or in review. */
 export const isEditable = (d: Pick<Draft, 'status'>) => d.status === 'new' || d.status === 'in_review';
 
@@ -562,6 +572,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (!can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone') as SaveResult;
     if (!isEditable({ status: cur.status })) return fail('locked', 'closed') as SaveResult;
     if (!can(actor, 'draft.edit', item)) return FORBIDDEN;
+    if (cur.modulesUnreadable) return fail('invalid', 'modules_newer') as SaveResult;
     // Fields this person may not set keep their stored value, whatever was posted or restored.
     if (!can(actor, 'draft.feature', item)) f = { ...f, featured: cur.featured };
     if (!can(actor, 'draft.set_issue', item)) f = { ...f, newsletterIssue: undefined };
@@ -603,9 +614,11 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     if (!isEditable(cur)) return fail('locked', 'closed');
     const no = refused(userId, 'draft.edit', id);
     if (no) return no;
+    if (cur.modulesUnreadable) return fail('invalid', 'modules_newer');
     if (cur.updatedAt !== expected) return CONFLICT;
     const snapshot = readDraftRevision(id, revisionId);
     if (!snapshot) return fail('invalid', 'revision_gone');
+    if (readStoredStoryBlocks(snapshot.fields.storyBlocks ?? []) === null) return fail('invalid', 'modules_newer_revision');
     const current = editorialSnapshot(id, cur);
     const byKey = new Map(current.photos.map((p) => [p.key, p]));
     // A photo replaced since the revision has a new media_key; follow the recorded lineage so the slot (place, references, metadata) survives.
@@ -685,6 +698,7 @@ export function addUploadedPhotos(draftId: number, expected: number, userId: num
   try { res = tx((): OpResult => {
     const no = refused(userId, 'draft.edit', draftId);
     if (no) return no;
+    if (hasUnreadableModules(draftId)) return fail('invalid', 'modules_newer');
     const v = takeVersion(draftId, expected, userId);
     if (v === null) return lockFailure(draftId);
     if (files.length) recordDraftRevision(draftId, userId, editorialSnapshot(draftId, getDraft(draftId)!));
@@ -711,6 +725,7 @@ export function changePhoto(draftId: number, expected: number, userId: number, o
   const res = tx((): OpResult => {
     const no = refused(userId, 'draft.edit', draftId);
     if (no) return no;
+    if (hasUnreadableModules(draftId)) return fail('invalid', 'modules_newer');
     const photos = listPhotos(draftId);
     const i = photos.findIndex((p) => p.id === photoId);
     if (i === -1) return fail('invalid', 'photo_gone');
@@ -785,6 +800,7 @@ export function replacePhotoFile(draftId: number, expected: number, userId: numb
   try { res = tx((): OpResult => {
     const no = refused(userId, 'draft.edit', draftId);
     if (no) return no;
+    if (hasUnreadableModules(draftId)) return fail('invalid', 'modules_newer');
     const row = getDb().prepare('SELECT path, media_key FROM draft_photos WHERE id = ? AND draft_id = ?').get(photoId, draftId) as { path: string | null; media_key: string } | undefined;
     if (!row) return fail('invalid', 'photo_gone');
     const v = takeVersion(draftId, expected, userId);
@@ -958,6 +974,7 @@ export function reloadDraftFromStory(id: number, userId: number, f: DraftFields,
 
 /** Caller owns the transaction and removes returned superseded uploads only after COMMIT. */
 export function resetDraftFromStory(id: number, userId: number | null, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): string[] {
+    if (hasUnreadableModules(id)) throw new EditorError('modules_newer');
     const now = Date.now();
     getDb()
       .prepare(
@@ -1115,6 +1132,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
     for (const st of stories) {
       const fields = emptyFields({ title: st.title, dek: st.dek, section: st.section, additionalSections: st.additionalSections, area: st.area ?? '', author: st.author, date: st.date, photoCredit: st.photoCredit, photoLayout: st.photoLayout, body: st.body, announcement: st.announcement });
       const cur = getDraftBySlug(st.slug);
+      if (cur && !isEditable(cur) && cur.modulesUnreadable) throw new EditorError('modules_newer');
       let id: number;
       if (cur && isEditable(cur)) {
         id = cur.id;
@@ -1246,6 +1264,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         id = Number(existing.id);
         status = 'updated';
         const current = getDraft(id)!;
+        if (current.modulesUnreadable) throw new AgentConflict('modules_newer', ERRORS.modules_newer, 409, { reason: 'modules_newer', message: ERRORS.modules_newer });
         // Omitted keys keep the stored value; "" (or null) on an optional text field clears it.
         const sets: string[] = [];
         const args: (string | number | null)[] = [];

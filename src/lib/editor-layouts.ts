@@ -1,5 +1,5 @@
 import { getDb } from './db';
-import { normalizeStoryBlocks, mapStoryBlocks, countStoryBlocks, type StoryBlock } from './story-blocks';
+import { normalizeStoryBlocks, readStoredStoryBlocks, mapStoryBlocks, countStoryBlocks, type StoryBlock } from './story-blocks';
 /** Structures contain settings and kinds only: no copied prose, links, alt text or media identities. */
 export function storyLayoutStructure(input: unknown): StoryBlock[] {
   const blocks = normalizeStoryBlocks(input);
@@ -17,7 +17,10 @@ export function storyLayoutStructure(input: unknown): StoryBlock[] {
   }));
 }
 export function listEditorLayouts(userId: number): { id: number; name: string; blocks: StoryBlock[] }[] {
-  return (getDb().prepare('SELECT id, name, blocks FROM editor_layouts WHERE user_id=? ORDER BY id DESC LIMIT 50').all(userId) as { id: number; name: string; blocks: string }[]).map((r) => ({ id: r.id, name: r.name, blocks: normalizeStoryBlocks(JSON.parse(r.blocks)) }));
+  return (getDb().prepare('SELECT id, name, blocks FROM editor_layouts WHERE user_id=? ORDER BY id DESC LIMIT 50').all(userId) as { id: number; name: string; blocks: string }[]).flatMap((r) => {
+    const blocks = readStoredStoryBlocks(r.blocks); // a newer version's layout is left out, never deleted or rewritten
+    return blocks === null ? [] : [{ id: r.id, name: r.name, blocks }];
+  });
 }
 export function saveEditorLayout(userId: number, name: unknown, input: unknown): number {
   if (typeof name !== 'string' || !name.trim() || name.length > 80 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error('Name the layout using up to 80 characters.');

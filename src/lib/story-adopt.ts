@@ -230,7 +230,7 @@ export async function adoptBuiltStories(): Promise<AdoptResult> {
       if (failSlug() === slug) throw new Error('test failure');
       const prev = getStoryBySlug(slug, { includeUnpublished: true });
       const protectedRow = (r: { source: string; editedAt?: number } | undefined) => !!r && (r.source !== 'git' || (r.editedAt !== undefined && r.editedAt > appliedAt));
-      if (protectedRow(prev)) { result.notGit++; continue; } // changed in the database: the build is older by definition
+      if (protectedRow(prev) || prev?.modulesUnreadable) { result.notGit++; continue; } // changed in the database: the build is older by definition
       // 1. Files first: stat, hash and copy with no transaction open.
       const known = prev?.photoRows ?? [];
       const prevSrc = prev ? [...(prev.image ? [prev.image] : []), ...prev.photos] : [];

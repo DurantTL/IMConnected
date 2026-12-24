@@ -313,6 +313,15 @@ export function parseStoryBlocks(input: unknown): StoryBlock[] {
 }
 export const parseStoredStoryBlocks = parseStoryBlocks;
 
+/**
+ * Stored module data as this version reads it, or null when it can't (a module type from a newer version, bad JSON, a wrong
+ * shape). A reader then shows the stored Markdown body; a writer must refuse, so the stored modules are never replaced.
+ */
+export function readStoredStoryBlocks(raw: unknown): StoryBlock[] | null {
+  if (raw === null || raw === undefined || raw === '') return [];
+  try { return parseStoryBlocks(raw); } catch { return null; }
+}
+
 // "<" is left for escapeHtmlInMarkdown (every consumer applies it), so it never turns into the text `\&lt;`.
 const plainMarkdown = (value: string) => value.replace(/[\\`*_[\]>#]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
 

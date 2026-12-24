@@ -3,6 +3,9 @@ import { countStoryBlocks } from '../../../lib/story-blocks';
 import { isMediaMarkerLine, parsePhotoMarker, galleryMarker } from '../../../lib/story-media';
 import { paragraphLines } from '../../../lib/story-media-render';
 import Admin from '../../../layouts/Admin.astro';
+import DraftRejected from '../../../components/DraftRejected.astro';
+import DraftScheduled from '../../../components/DraftScheduled.astro';
+import DraftRejectForm from '../../../components/DraftRejectForm.astro';
 import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
 import { SECTIONS } from '../../../lib/site';
 import { LIMITS } from '../../../lib/limits';
@@ -15,7 +18,7 @@ import { listIssues } from '../../../lib/newsletter-issues';
 import { driveConfig } from '../../../lib/db/gdrive.mjs';
 import { loadDraftItem } from '../../../lib/draft-access';
 import { can } from '../../../lib/permissions';
-import { fmtChicago, msToChicagoInput, errorTextFor, MAX_FAILURES, STOP_AT_ONCE } from '../../../lib/scheduled-publish';
+import { fmtChicago, msToChicagoInput, errorTextFor, MAX_FAILURES } from '../../../lib/scheduled-publish';
 import '../../../styles/story-builder.css';
 import '../../../styles/admin-editor.css';
 export const prerender = false;
@@ -107,6 +110,21 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
       <h1>Draft not found</h1>
       <p class="admin-note"><a href="/admin">Back to the drafts</a></p>
     </>
+  ) : draft.modulesUnreadable ? (
+    <div class="ed ed-unreadable">
+      <h1>{draft.title || 'Untitled story'}</h1>
+      {notice && <p class="admin-ok" role="status">{notice}</p>}
+      {error && <p class="admin-error" role="alert">{error}</p>}
+      <p class="admin-error" id="modules-newer">This story uses modules from a newer version of the site and can’t be edited here. Nothing in it has been changed. Update the site to edit it.</p>
+      <p id="draft-status">Status: <strong>{chipText}</strong> · {draft.live ? 'Live' : 'Not live'}</p>
+      {draft.status === 'rejected' && <DraftRejected draft={draft} showNote={maySeePrivate} mayRestore={may('draft.restore')} />}
+      {scheduledAt !== null && (mayPublish
+        ? <section class="ed-card"><h2>Schedule</h2><DraftScheduled draft={draft} at={scheduledAt} mayUnschedule={may('draft.unschedule')} /></section>
+        : <p class="admin-note" id="draft-read-only">This draft is scheduled to be published on {fmtChicago(scheduledAt)}.</p>)}
+      {open && may('draft.reject') && <section class="ed-card"><h2>Reject this draft</h2><DraftRejectForm draft={draft} /></section>}
+      {draft.live && liveUrl && <p><a class="cms-btn" href={liveUrl}>View it on the site</a></p>}
+      <p><a class="cms-btn" href="/admin">Back to the drafts</a></p>
+    </div>
   ) : (
     <div class="ed editor-studio" data-draft={draft.id} data-side="right">
       <header class="ed-bar" id="ed-bar">
@@ -184,15 +202,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
       )}
 
       {draft.status === 'rejected' && (
-        <section class="ed-card ed-closed">
-          <h2>Rejected</h2>
-          {maySeePrivate && draft.rejectNote && <p><strong>Note:</strong> {draft.rejectNote}</p>}
-          <p class="admin-note">Photos are kept for 30 days after rejection, then deleted.</p>
-          {may('draft.restore') && <form method="post" action={`/api/admin/drafts/${draft.id}/restore`} id="restore-form">
-            <input type="hidden" name="version" value={draft.updatedAt} />
-            <button class="cms-btn" type="submit">Restore to In review</button>
-          </form>}
-        </section>
+        <DraftRejected draft={draft} showNote={maySeePrivate} mayRestore={may('draft.restore')} />
       )}
       <div class="ed-body" id="ed-body">
         <div class="ed-canvas" id="ed-canvas" tabindex="-1">
@@ -617,14 +627,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
             <summary class="ed-group-summary"><span id="schedule-heading">Publish at a set time</span>{scheduledAt !== null && <span class="ed-group-note">Scheduled</span>}</summary>
             <div class="ed-group-body">
             {scheduledAt !== null ? (
-              <>
-                <p class="admin-ok" role="status" id="scheduled-for"><strong>Scheduled for <time datetime={new Date(scheduledAt).toISOString()}>{fmtChicago(scheduledAt)}</time>.</strong>{draft.publishAtByName ? ` Scheduled by ${draft.publishAtByName}.` : ''} The server publishes it then, at the version saved at that moment.</p>
-                {draft.publishError && <p class="admin-error" role="alert" id="scheduled-failed"><strong>Scheduled publish failed.</strong> {errorTextFor(draft.publishError)} {STOP_AT_ONCE.has(draft.publishError) ? 'It was not retried. Schedule it again, or publish it now.' : scheduleStopped ? `It tried ${MAX_FAILURES} times and has stopped. Fix the problem and schedule it again, or publish it now.` : `Attempt ${draft.publishFailCount} of ${MAX_FAILURES}; it will try again shortly.`}</p>}
-                <form id="unschedule-form" method="post" action={`/api/admin/drafts/${draft.id}/unschedule`}>
-                  <input type="hidden" name="version" value={draft.updatedAt} />
-                  <button type="submit" class="cms-btn secondary">Unschedule</button>
-                </form>
-              </>
+              <DraftScheduled draft={draft} at={scheduledAt} mayUnschedule />
             ) : <p class="admin-note">Choose a day and time and the server publishes this draft then. Times are Central Time (America/Chicago). You can unschedule it, or publish it now, until then.</p>}
             {suggestionAt !== null && (
               <div class="studio-suggestion" id="agent-suggestion">
@@ -651,13 +654,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
           <details class="ed-group" id="reject-details" data-group="reject" data-group-default="closed" open>
             <summary class="ed-group-summary"><span>Reject this draft</span></summary>
             <div class="ed-group-body">
-            <form id="reject-form" method="post" action={`/api/admin/drafts/${draft.id}/reject`}>
-              <input type="hidden" name="version" value={draft.updatedAt} />
-              <label class="ed-field">Internal note (optional, never published)
-                <textarea name="note" maxlength="500"></textarea>
-              </label>
-              <p><button type="submit" class="cms-btn danger">Reject draft</button></p>
-            </form>
+            <DraftRejectForm draft={draft} />
             </div>
           </details>
             </section>

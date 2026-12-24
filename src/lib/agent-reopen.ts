@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { EditorError, ERRORS } from './messages';
 import { getDb } from './db';
 import { mergeAgentAnnouncement, resolveAgentIssue, createDraft, getDraftBySlug, resetDraftFromStory, tx, writeUpload, removeUploadFiles } from './drafts';
 import { loadStory, validSlug } from './story-publish';
@@ -45,7 +46,13 @@ export function reopenAgentStory(input: ReopenRequest, ip: string): { id: number
         const touched = (db.prepare('SELECT updated_by FROM drafts WHERE id=?').get(existing.id) as { updated_by: number | null }).updated_by !== null;
         throw new AgentConflict('already_reviewed', 'This story already has an open or rejected draft. Ask an editor to review it.', 409, refusalDetails(refusalReason(existing.status, touched), existing.source === 'agent' ? existing.id : null, input.slug));
       }
-      const story = loadStory(input.slug);
+      // The closed linked draft may hold newer modules although the story does not: same answer, before anything is written.
+      if (existing?.modulesUnreadable) throw new AgentConflict('modules_newer', ERRORS.modules_newer, 409, { reason: 'modules_newer', message: ERRORS.modules_newer });
+      let story: ReturnType<typeof loadStory>;
+      try { story = loadStory(input.slug); } catch (err) {
+        if (err instanceof EditorError && err.code === 'modules_newer') throw new AgentConflict('modules_newer', err.message, 409, { reason: 'modules_newer', message: err.message });
+        throw err;
+      }
       if (!story) throw new AgentConflict('story_not_found', 'No public story exists at that slug.', 404);
       if (Object.hasOwn(input.changes, 'body') && story.fields.storyBlocks?.length) throw new AgentConflict('module_body_conflict', 'This story uses editor modules. Omit body to preserve them, or ask an editor to update the modules.', 409, { reason: 'module_body_conflict', message: 'This story uses editor modules, so the body cannot be replaced. Omit body to preserve the modules, or ask an editor to update them.' });
       // Existing public fields may predate agent limits or contain expanded Markdown escapes.

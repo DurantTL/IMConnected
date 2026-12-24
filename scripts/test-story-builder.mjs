@@ -270,7 +270,7 @@ try {
   for (let i = 1; i < 50; i++) m.saveEditorLayout(user, 'Synthetic ' + i, [{ id: 'blank', type: 'text', text: 'Private story text' }]);
   assert.throws(() => m.saveEditorLayout(user, 'Excess', sblocks), /up to 50/); assert.equal(m.deleteEditorLayout(user, named), true); assert.equal(m.listEditorLayouts(user).length, 49);
   // Typed agent announcements preserve omission/clearing and remain subject to human review.
-  const agentBase = { title: 'Synthetic event flyer', body: 'Accessible synthetic event summary.', author: 'Synthetic Editor', section: 'news', area: 'conference', sourceUrl: 'https://example.invalid/source/bulletin', photos: [{ data: `data:image/png;base64,${syntheticPng(33).toString('base64')}`, alt: 'Synthetic event flyer' }] };
+  const agentBase = { title: 'Synthetic event flyer', body: 'Accessible synthetic event summary, padded past the fifty character floor.', author: 'Synthetic Editor', section: 'news', area: 'conference', sourceUrl: 'https://example.invalid/source/bulletin', photos: [{ data: `data:image/png;base64,${syntheticPng(33).toString('base64')}`, alt: 'Synthetic event flyer' }] };
   const bulletin = { kind: 'event', eventDate: '2026-12-01', location: 'Synthetic Hall <north>', links: [{ label: 'Register <here>', url: 'https://example.invalid/register' }], videoUrl: 'https://youtu.be/abcdefghijk' };
   const ainput = m.parseAgentStory({ ...agentBase, announcement: bulletin });
   const acreated = m.upsertAgentDraft(ainput), aid = acreated.id;
