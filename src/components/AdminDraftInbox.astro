@@ -10,7 +10,8 @@ import { fmtTime, sectionLabel } from '../lib/admin-ui';
 import { fmtChicago } from '../lib/scheduled-publish';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
-import { can, draftScope } from '../lib/permissions';
+import { can, draftScope, sectionsOf, storyScope } from '../lib/permissions';
+import SectionNote from './SectionNote.astro';
 import AdminLiveList from './AdminLiveList.astro';
 import { driveConfig } from '../lib/db/gdrive.mjs';
 
@@ -21,6 +22,9 @@ const user = Astro.locals.user!;
 const scope = draftScope(user);
 const seesLive = can(user, 'story.list');
 const seesBulk = can(user, 'bulk.use');
+// Issue #178: a section editor's live counts and panels follow the primary section of the live story.
+const liveScope = storyScope(user);
+const isSection = sectionsOf(user).length > 0;
 // /admin/announcements and /admin/events are presets of this same page: their content type is fixed by the path.
 const { fixedKind } = Astro.props as { fixedKind?: ContentKind; basePath?: string };
 const q = Astro.url.searchParams;
@@ -41,7 +45,7 @@ const counts = countDraftsByStatus(kind, scope);
 const livePublishedKind = kind === 'all' ? 'all' : kind;
 // null when the stories table can't be read: the card shows a dash, never a false 0.
 let publishedLive: number | null = null;
-if (seesLive) try { publishedLive = publishedKindCounts()[livePublishedKind]; } catch { publishedLive = null; }
+if (seesLive) try { publishedLive = publishedKindCounts(liveScope)[livePublishedKind]; } catch { publishedLive = null; }
 // On the Announcements and Events pages the live section is on the page itself (issue #168), so the card scrolls to it.
 const hasLive = seesLive && (fixedKind === 'announcement' || fixedKind === 'event');
 const publishedLink = hasLive ? '#live' : livePublishedKind === 'all' ? '/admin/published' : `/admin/published?kind=${livePublishedKind}`;
@@ -51,7 +55,7 @@ const issueKnown = !f.issue || f.issue === 'none' || issues.some((i) => String(i
 // The overview blocks belong to the plain, unfiltered /admin view.
 const showHome = !fixedKind && ![...q.keys()].some((k) => k !== 'kind');
 const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_desc' }, scope).items.slice(0, 5) : [];
-const recentPublished = showHome && seesLive ? listRecentPublished(5) : [];
+const recentPublished = showHome && seesLive ? listRecentPublished(5, liveScope) : [];
 const base = siteUrl();
 // Administrators are told when nightly backups are not set up (no email is sent for that).
 const backupsOff = Astro.locals.user?.role === 'admin' && !driveConfig().configured;
@@ -96,6 +100,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
       <p class="admin-eyebrow">Stories</p>
       <h1>{queueTitle}</h1>
       <p class="admin-note">{seesLive ? 'Search, filter and sort drafts. Nothing goes live until a person publishes it.' : 'These are the drafts you started. An editor publishes them.'}</p>
+      <SectionNote list="drafts" />
     </div>
     <div>
       <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {newKind}</button></form>
@@ -242,7 +247,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
   </div>
 
   {result.total === 0 ? (
-    <div class="adm-table-card"><p class="adm-empty">No drafts match. {chips.length > 0 ? <a href={clearHref}>Clear filters</a> : 'Items of this content type will appear here.'}</p></div>
+    <div class="adm-table-card"><p class="adm-empty">No drafts match. {chips.length > 0 ? <a href={clearHref}>Clear filters</a> : isSection ? 'Nothing of this type is waiting in your sections, and you have no drafts of your own.' : 'Items of this content type will appear here.'}</p></div>
   ) : (
     <>
     {canBulk && <BulkBar ariaLabel={hasLive ? "Bulk actions for drafts" : "Bulk actions"} action="publish" label="Publish selected" noun="drafts" back={Astro.url.pathname + Astro.url.search} more={[{ action: "edit", label: "Edit fields" }, { action: "reject", label: "Reject selected", danger: true }]} />}

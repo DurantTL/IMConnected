@@ -3,9 +3,10 @@ import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './dra
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
 import { loadActor, loadDraftItem, userMay, userMayDraft } from './draft-access';
-import { can, type DraftScope } from './permissions';
+import { can, mayMoveDraft, mergeAdditional, type DraftScope, type StoryScope } from './permissions';
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
+import { setStoryFeatured } from './story-store';
 import { issueExists, normalizeRef, refFromRow, resolveIssueInput, type NewsletterRef } from './newsletter-issues';
 // Story drafts: the rows in `drafts` / `draft_photos` and the uploaded photo files under DATA_DIR/uploads/.
 // Submitter contact fields live here for signed-in editors to read. They are never logged or committed.
@@ -539,10 +540,13 @@ function refused(userId: number, action: string, id: number): Failure | null {
 }
 
 /** SQL for the drafts a list may cover (permissions.draftScope), with the person's id as a bound value. */
-function scopeSql(scope: DraftScope): { sql: string; args: number[] } {
+function scopeSql(scope: DraftScope): { sql: string; args: (string | number)[] } {
   if (scope === 'all') return { sql: '', args: [] };
   if (scope === 'none') return { sql: '0', args: [] };
-  return { sql: "d.created_by = ? AND d.source = 'editor' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL", args: [scope.own] };
+  const own = "d.created_by = ? AND d.source = 'editor' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL";
+  if (!scope.sections?.length) return { sql: own, args: [scope.own] };
+  // A section editor (issue #178): drafts whose primary section is theirs, or their own as a Contributor.
+  return { sql: `(d.section IN (${scope.sections.map(() => '?').join(', ')}) OR (${own}))`, args: [...scope.sections, scope.own] };
 }
 
 /** Validation common to saving (lenient) — publishing enforces the full rules. */
@@ -573,9 +577,13 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (!isEditable({ status: cur.status })) return fail('locked', 'closed') as SaveResult;
     if (!can(actor, 'draft.edit', item)) return FORBIDDEN;
     if (cur.modulesUnreadable) return fail('invalid', 'modules_newer') as SaveResult;
+    // Issue #178: a change of primary section needs rights over the stored one (read above, inside this transaction) and the new one.
+    if (!mayMoveDraft(actor, item!, f.section)) return fail('forbidden', 'section_not_yours') as SaveResult;
     // Fields this person may not set keep their stored value, whatever was posted or restored.
     if (!can(actor, 'draft.feature', item)) f = { ...f, featured: cur.featured };
-    if (!can(actor, 'draft.set_issue', item)) f = { ...f, newsletterIssue: undefined };
+    if (!can(actor, 'draft.set_issue', item) || !can(actor, 'draft.set_issue', { ...item!, section: f.section })) f = { ...f, newsletterIssue: undefined };
+    // A section editor changes only their own additional sections; the others stored stay.
+    if (f.additionalSections !== undefined) f = { ...f, additionalSections: mergeAdditional(actor, normalizeAdditionalSections(cur.additionalSections), normalizeAdditionalSections(f.additionalSections)) };
     const blocks = f.storyBlocks === undefined ? cur.storyBlocks ?? [] : normalizeStoryBlocks(f.storyBlocks);
     if (storyBlockPhotos(blocks).some((b) => b.url)) return fail('invalid', 'block_image_url');
     try { checkStoryBlockLength(blocks); } catch { return fail('invalid', 'body_long'); }
@@ -599,6 +607,9 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
+    // Issue #178: a Featured change by someone who may make it also goes onto a linked story that is off the site. (For
+    // anyone else f.featured was reset to the stored value above, so this never runs.)
+    if (cur.slug && f.featured !== cur.featured) setStoryFeatured(cur.slug, f.featured);
     const after = editorialSnapshot(id, getDraft(id)!);
     if (forceRevision || JSON.stringify(before) !== JSON.stringify(after)) recordDraftRevision(id, userId, before);
     return { ok: true, updatedAt: v } as SaveResult;
@@ -938,12 +949,12 @@ export function markUnpublished(slug: string, userId: number): void {
  * Unpublish returns it to review with the edited section, category, featured flag and date instead of stale ones. Call inside
  * the transaction that wrote the story. Open drafts are never touched (the bulk edit refuses those stories).
  */
-export function syncPublishedDraftFields(slug: string, draftId: number | undefined, f: { section: string; area: string; column: string; additionalSections: string[]; featured: boolean; date: string; announcement?: Announcement | null }): void {
+export function syncPublishedDraftFields(slug: string, draftId: number | undefined, f: { section: string; area: string; column: string; additionalSections: string[]; featured?: boolean; date: string; announcement?: Announcement | null }): void {
   const now = Date.now();
   // `announcement` undefined keeps the closed draft's value; null or an object (a bulk content-type change, issue #154) replaces it.
   getDb()
-    .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, featured = ?, date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
-    .run(f.section, f.area, '', JSON.stringify(f.additionalSections), f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), now, slug, draftId ?? -1);
+    .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, featured = COALESCE(?, featured), date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
+    .run(f.section, f.area, '', JSON.stringify(f.additionalSections), f.featured === undefined ? null : f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), now, slug, draftId ?? -1);
 }
 
 let lastCleanup = 0;
@@ -965,10 +976,23 @@ export function cleanupRejectedPhotos(now = Date.now(), force = false): number {
   return photos.length;
 }
 
+/** story.edit in every one of these sections (those that exist), or EditorError. */
+function requireStoryRights(userId: number, sections: (string | null | undefined)[]): void {
+  if (!sections.every((section) => section == null || userMay(userId, 'story.edit', { section }))) throw new EditorError('not_allowed');
+}
+
 /** Put a live story's current content into an existing draft (a draft linked to that slug) and reopen it. */
 export function reloadDraftFromStory(id: number, userId: number, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): void {
-  if (!userMay(userId, 'story.edit', { section: f.section })) throw new EditorError('not_allowed');
-  const old = tx(() => resetDraftFromStory(id, userId, f, photos));
+  const old = tx(() => {
+    // Read inside the transaction: the draft's stored section and the live story's (issue #178).
+    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, s.section AS live, s.featured AS featured FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { draft: string; kept: number; live: string | null; featured: number | null } | undefined;
+    requireStoryRights(userId, [f.section, stored?.draft, stored?.live]);
+    // Featured (issue #178): someone who may not set it never changes the draft's value, so an Editor's choice that is not
+    // applied yet survives a reload (and is shown as a difference). Anyone else gets the story's value, read here.
+    const may = userMay(userId, 'story.feature', { section: f.section });
+    const featured = !may && stored ? stored.kept === 1 : stored?.featured == null ? f.featured : stored.featured === 1;
+    return resetDraftFromStory(id, userId, { ...f, featured }, photos);
+  });
   removeUploadFiles(old);
 }
 
@@ -1005,9 +1029,11 @@ function remapStoryBlocks(id: number, input: StoryBlock[] | undefined): void {
 
 /** An editor draft for a live story: its text and photos, linked to the story's slug. */
 export function createDraftFromStory(userId: number, slug: string, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): number {
-  if (!userMay(userId, 'story.edit', { section: f.section })) throw new EditorError('not_allowed');
   return tx(() => {
-    const id = createDraft({ source: 'editor', userId, fields: f, slug });
+    const live = getDb().prepare('SELECT section, featured FROM stories WHERE slug = ?').get(slug) as { section: string; featured: number } | undefined;
+    requireStoryRights(userId, [f.section, live?.section]);
+    // A new draft copies the story's Featured value as it is now.
+    const id = createDraft({ source: 'editor', userId, fields: { ...f, featured: live ? live.featured === 1 : f.featured }, slug });
     replacePhotos(id, photos);
     remapStoryBlocks(id, f.storyBlocks);
     return id;
@@ -1101,13 +1127,17 @@ export interface StudioStory {
 }
 
 /** Recent live stories for the inbox overview: only the columns it shows. */
-export function listRecentPublished(limit: number): { slug: string; title: string; publishedAt: number | null; publishedByName: string | null }[] {
+export function listRecentPublished(limit: number, scope: StoryScope): { slug: string; title: string; publishedAt: number | null; publishedByName: string | null }[] {
+  if (scope === 'none') return [];
+  // A section editor (issue #178): by the LIVE story's primary section, and the live title (a draft's may hold unpublished changes).
+  const mine = scope === 'all' ? [] : scope.sections;
   const rows = getDb()
     .prepare(
-      `SELECT d.slug, d.title, d.published_at, d.published_via_studio, u.name AS by_name FROM drafts d LEFT JOIN users u ON u.id = d.published_by
+      `SELECT d.slug, ${scope === 'all' ? 'd.title' : 's.title'} AS title, d.published_at, d.published_via_studio, u.name AS by_name FROM drafts d LEFT JOIN users u ON u.id = d.published_by
+       ${scope === 'all' ? '' : `JOIN stories s ON s.slug = d.slug AND s.section IN (${mine.map(() => '?').join(', ')})`}
        WHERE d.slug IS NOT NULL AND d.published_commit IS NOT NULL AND d.unpublished_at IS NULL ORDER BY d.published_at DESC LIMIT ?`,
     )
-    .all(limit) as Row[];
+    .all(...mine, limit) as Row[];
   return rows.map((r) => ({
     slug: s(r.slug),
     title: s(r.title),

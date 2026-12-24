@@ -5,8 +5,11 @@ import { can, type Actor, type DraftItem } from './permissions';
 /** Failed attempts after which a scheduled publish stops until an editor reschedules (re-exported by scheduled-publish.ts). */
 export const MAX_FAILURES = 3;
 
+/** user_sections of the user row `u`, joined, for the same query that reads the role (read fresh on every check). */
+export const SECTIONS_SQL = '(SELECT group_concat(us.section) FROM user_sections us WHERE us.user_id = u.id) AS sections';
+
 export function loadActor(userId: number): Actor | null {
-  return (getDb().prepare('SELECT id, role, access, status FROM users WHERE id = ?').get(userId) as unknown as Actor | undefined) ?? null;
+  return (getDb().prepare(`SELECT u.id, u.role, u.access, u.status, ${SECTIONS_SQL} FROM users u WHERE u.id = ?`).get(userId) as unknown as Actor | undefined) ?? null;
 }
 
 export function loadDraftItem(draftId: number): DraftItem | null {

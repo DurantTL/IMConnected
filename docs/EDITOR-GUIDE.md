@@ -8,11 +8,25 @@ Everything an editor or administrator does at `/admin`. Sign-in details are in [
 | --- | --- |
 | **Administrator** | Everything, including accounts, the audit log, backups and the site settings. |
 | **Editor** | All drafts and published stories: edit, publish, schedule, reject, unpublish, bulk actions. |
+| **Section editor** | The same, without Featured, for drafts and stories whose **primary** section is one of theirs; Contributor rights on drafts they started in other sections. |
 | **Contributor** | Start a story, announcement or event; edit, preview, add photos to and restore revisions of the drafts they started; manage My account. |
 
 A Contributor (for example a church, school or club leader) cannot publish, schedule, reject, unpublish, set **Featured** or a newsletter issue, use bulk actions, or open anyone else's drafts, photos or revisions, and never sees submitter contact details, AI agent notes or internal reject notes. Their lists, counts and search cover only their own drafts, and they get no emails about new submissions. A draft of theirs is read only while an editor has it scheduled, and once it has been published they no longer see it. An administrator sets the role when inviting or under **Editors, Manage, Change role**; it applies on that person's next click. A schedule set by someone who later becomes a Contributor does not run: the draft shows why, and an editor schedules it again.
 
-**Before rolling back** to an older version of the site, disable every Contributor account (Editors, Manage, Disable). An older version does not know the role and would treat them as full Editors.
+### Section editors
+
+An administrator picks **Section editor** and ticks at least one section, when inviting or later under **Editors, Manage, Change role or sections**. Sections can be changed at any time and apply on the person's next click; the dashboard says which sections they hold.
+
+- They review, edit, publish, schedule, reject and unpublish items whose primary section is theirs, on their own, with no final approval. They see submitter contact details and notes on those drafts only, and get new-submission emails only for them.
+- Being listed in their section only as an additional section gives no access.
+- Moving a draft to another primary section needs both sections to be theirs. A draft they started themselves may move anywhere, but they can publish it only when it is in one of their sections; while someone has it scheduled, it can move only between their sections.
+- They add and remove only their own additional sections; other sections already set are kept.
+- They cannot set or clear **Featured**. Once a story has been published, their publish keeps the story's own Featured setting, even if it has since been taken off the site; if the draft says otherwise, the Publish tab and the result say so, and an Editor makes the change (publish the draft, or Published, Edit fields). Only a story published for the first time uses the draft's setting. An Editor who changes Featured on the draft of a story that is off the site changes the story at once; on a live story the change waits until it is published.
+- If they lose a section, what they scheduled there stops, and the draft says why.
+- A scheduled publish also stops if the last person to change the draft could not publish it where it is now, for example an Editor who has since been made a Contributor. Review the draft and schedule it again. A disabled account alone does not stop it.
+- If no section is left (for example, a section was retired), they have Contributor rights only.
+
+**Before rolling back** to an older version of the site, disable every Contributor and Section editor account (Editors, Manage, Disable). An older version may not know the role and would treat them as full Editors.
 
 ## Reviewing submissions
 

@@ -28,6 +28,7 @@ export const NOTICES: Record<string, string> = {
   unscheduled: 'Schedule removed. Nothing will be published automatically.',
   // 'published' is shown by the draft page itself, with a link to the story.
   published: "Published. It's live now.",
+  published_featured_kept: "Published. It's live now. The Featured change was not applied.",
   unpublished: "Story unpublished. It's off the site now.",
 };
 

@@ -17,7 +17,9 @@ import { siteUrl } from '../../../lib/draft-http';
 import { listIssues } from '../../../lib/newsletter-issues';
 import { driveConfig } from '../../../lib/db/gdrive.mjs';
 import { loadDraftItem } from '../../../lib/draft-access';
-import { can } from '../../../lib/permissions';
+import { getStoryBySlug } from '../../../lib/story-store';
+import { FEATURED_NOT_APPLIED } from '../../../lib/bulk-actions';
+import { can, extraChoices, sectionChoices } from '../../../lib/permissions';
 import { fmtChicago, msToChicagoInput, errorTextFor, MAX_FAILURES } from '../../../lib/scheduled-publish';
 import '../../../styles/story-builder.css';
 import '../../../styles/admin-editor.css';
@@ -33,16 +35,28 @@ if (!draft) {
   Astro.response.status = 404;
 }
 const photos = draft ? listPhotos(draft.id) : [];
+// Issue #178: a section editor is offered only the primary sections they may move this draft to (the stored one stays
+// listed) and can tick only their own additional sections; the others are shown locked and kept when saved.
+const menu = draft && item ? sectionChoices(Astro.locals.user, item) : null;
+const primaryOptions = SECTIONS.filter((s) => !menu || menu.includes(s.key) || s.key === draft?.section);
+const ownExtras = extraChoices(Astro.locals.user);
+const lockedExtra = (key: string) => !!ownExtras && !ownExtras.includes(key);
 const issues = maySetIssue ? listIssues() : [];
 const open = draft ? isEditable(draft) : false;
 const editable = open && may('draft.edit');
 const q = Astro.url.searchParams;
-const published = q.get('n') === 'published';
+const featuredNotApplied = q.get('n') === 'published_featured_kept';
+const published = q.get('n') === 'published' || featuredNotApplied;
 const movedAt = ['photo_moved', 'photos'].includes(q.get('n') ?? '') && /^\d{1,3}$/.test(q.get('pos') ?? '') && /^\d{1,3}$/.test(q.get('of') ?? '') ? `Photo moved to position ${q.get('pos')} of ${q.get('of')}.` : '';
 const notice = movedAt || noticeText(q.get('n'));
 // With JavaScript a photo move or replace is announced through #photo-reorder-live after the page settles (photo-reorder.ts removes this status's role then); without it the status below is announced as usual.
 const photoNotice = ['photo_moved', 'photos', 'photos_markers', 'photo_replaced', 'photo_unchanged'].includes(q.get('n') ?? '') && /^\d{1,12}$/.test(q.get('photo') ?? '');
 const error = errorText(q.get('e'));
+// Issue #178: the story's Featured setting (live or not) can differ from the draft's; someone who may not set it
+// publishes the story's.
+const storyRow = draft?.slug ? getStoryBySlug(draft.slug, { includeUnpublished: true }) : undefined;
+const featuredDiffers = !!draft && !!storyRow && storyRow.featured !== draft.featured;
+const onOff = (v: boolean) => (v ? 'on' : 'off');
 const liveUrl = draft?.slug ? `${siteUrl()}/stories/${draft.slug}/` : '';
 const isAgent = draft?.source === 'agent';
 const libraryModules = [
@@ -170,7 +184,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
 
       {published && (
         <p class="admin-ok" role="status">
-          Published. It's live now at <a href={liveUrl}>{liveUrl}</a>.
+          Published. It's live now at <a href={liveUrl}>{liveUrl}</a>.{featuredNotApplied ? ` ${FEATURED_NOT_APPLIED}` : ''}
         </p>
       )}
       {notice && !published && <p class="admin-ok" role="status">{notice}</p>}
@@ -190,6 +204,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
             This story is live{draft.publishedAt ? <> since <time datetime={new Date(draft.publishedAt).toISOString()} data-local>{fmtTime(draft.publishedAt)}</time></> : null}{draft.publishedByName ? ` (published by ${draft.publishedByName})` : ''}.
             {liveUrl && <> <a href={liveUrl}>View it on the site</a>.</>}
           </p>
+          {featuredDiffers && <p class="admin-note" id="featured-differs">This draft has Featured {onOff(draft.featured)}, but the story has it {onOff(!draft.featured)}. An Editor or administrator can change it with Edit fields on the Published list.</p>}
           <form method="post" action="/api/admin/stories/edit">
             <input type="hidden" name="slug" value={draft.slug ?? ''} />
             <button class="cms-btn" type="submit">Edit this story</button>
@@ -490,13 +505,14 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
               <label>Section
                 <select form="draft-form" name="section" id="f-section">
                   {!SECTIONS.some((s) => s.key === draft.section) && <option value="" selected>Choose a section</option>}
-                  {SECTIONS.map((s) => <option value={s.key} selected={s.key === draft.section}>{s.label}</option>)}
+                  {primaryOptions.map((s) => <option value={s.key} selected={s.key === draft.section}>{s.label}</option>)}
                 </select>
               </label>
               <fieldset class="full additional-sections"><legend>Additional sections</legend>
                 <input form="draft-form" type="hidden" name="additionalSectionsPresent" value="1" />
                 <p class="hint">Keep one primary section above. Add other sections where readers should also find this story; its category belongs to the primary section.</p>
-                <div style="display:flex;flex-wrap:wrap;gap:12px 24px">{SECTIONS.map((s) => <label style="display:flex;align-items:center;gap:8px"><input form="draft-form" type="checkbox" name="additionalSections" value={s.key} checked={s.key === draft.section || draft.additionalSections?.includes(s.key)} disabled={s.key === draft.section} />{s.label}</label>)}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:12px 24px">{SECTIONS.map((s) => <label style="display:flex;align-items:center;gap:8px"><input form="draft-form" type="checkbox" name="additionalSections" value={s.key} checked={s.key === draft.section || draft.additionalSections?.includes(s.key)} disabled={s.key === draft.section || lockedExtra(s.key)} data-locked={lockedExtra(s.key) ? '' : undefined} />{s.label}</label>)}</div>
+                {ownExtras && <p class="hint" id="section-editor-hint">You can tick only your own sections here; other sections already ticked are kept.{mayPublish ? (menu ? ' You can move this draft only between your sections.' : '') : ' This draft is outside your sections, so an editor publishes it. To publish it yourself, move it to one of your sections, save and reload.'}{mayFeature ? '' : ' Only an Editor can set Featured.'}</p>}
               </fieldset>
               <label id="f-area-wrap">Category
                 <select form="draft-form" name="area" id="f-area">
@@ -619,6 +635,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
           <p class="admin-note">
             {draft.live ? 'This story is already live. Publishing overwrites it with these changes. ' : ''}Publishing saves your changes, checks the story and puts it on the live site. It is live at once.
           </p>
+          {featuredDiffers && !mayFeature && <p class="admin-error" role="status" id="featured-not-applied">This draft has Featured {onOff(draft.featured)}, but the story has it {onOff(!draft.featured)}. If you publish or schedule, the story keeps Featured {onOff(!draft.featured)}: an Editor or administrator must publish the Featured change.</p>}
           <form id="publish-form" method="post" action={`/api/admin/drafts/${draft.id}/publish`}>
             <input type="hidden" name="version" value={draft.updatedAt} />
             <button type="submit" class="cms-btn">{scheduledAt !== null ? 'Publish now' : draft.slug ? 'Publish changes' : 'Publish'}</button>

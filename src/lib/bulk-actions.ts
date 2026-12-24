@@ -10,10 +10,12 @@ import { userMayDraft } from './draft-access';
 import { notifySubmitterOfPublication } from './submitter-notice';
 
 export const BULK_MAX = 50;
+/** Said after a publish that kept the story's Featured value (issue #178). */
+export const FEATURED_NOT_APPLIED = 'The Featured change on this draft was not applied: the story keeps its setting until an Editor or administrator publishes the change.';
 
 const publishing = new Set<number>();
 
-export type ItemResult = { ok: true; slug: string; title: string } | { ok: false; code: ErrorCode };
+export type ItemResult = { ok: true; slug: string; title: string; featuredKept?: boolean } | { ok: false; code: ErrorCode };
 
 /**
  * Publish one draft at the version the person was looking at. `scheduled` (issue #124) is set only by the scheduler, which
@@ -35,7 +37,7 @@ export async function publishDraftItem(draftId: number, version: number, userId:
     const out = await publishDraft(draft, listPhotos(draft.id), version, userId, opts.scheduled);
     // Housekeeping after the story is recorded: a failure here must never read as "not published".
     try {
-      audit('draft.publish', { userId, target: `draft:${draft.id}`, detail: opts.scheduled ? { slug: out.slug, scheduled: true } : { slug: out.slug }, ip });
+      audit('draft.publish', { userId, target: `draft:${draft.id}`, detail: { slug: out.slug, ...(opts.scheduled ? { scheduled: true } : {}), ...(out.featuredKept ? { featuredKept: true } : {}) }, ip });
       retireUploads(draft.id, out.uploaded);
     } catch (err) {
       console.error('[drafts] published; cleanup afterwards failed', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
@@ -43,7 +45,7 @@ export async function publishDraftItem(draftId: number, version: number, userId:
     // After the commit, and only for the draft's first publish: the one thank-you email to a confirmed form submitter.
     // Started without waiting, so the response never waits for the email service; it can never block or undo the publish.
     if (out.firstPublish) void notifySubmitterOfPublication(draft.id, out.slug, out.title, { userId, ip }).catch(() => console.error(`[drafts] submitter notice for draft ${draft.id} failed unexpectedly`));
-    return { ok: true, slug: out.slug, title: out.title };
+    return { ok: true, slug: out.slug, title: out.title, ...(out.featuredKept ? { featuredKept: true } : {}) };
   } catch (err) {
     if (err instanceof EditorError) return { ok: false, code: err.code };
     console.error('[drafts] publish failed', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');

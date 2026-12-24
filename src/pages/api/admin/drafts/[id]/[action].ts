@@ -207,5 +207,5 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
 
   // ---- publish ----
   const out = await publishDraftItem(draft.id, version ?? -1, user.id, ip);
-  return out.ok ? redirectTo(page, { n: 'published' }) : redirectTo(page, { e: out.code });
+  return out.ok ? redirectTo(page, { n: out.featuredKept ? 'published_featured_kept' : 'published' }) : redirectTo(page, { e: out.code });
 };
