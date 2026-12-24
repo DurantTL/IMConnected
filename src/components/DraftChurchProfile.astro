@@ -7,8 +7,9 @@ import { CHURCH_TYPES, placeLine } from '../lib/church-fields';
 import { churchPickerState, type Draft } from '../lib/drafts';
 import { can, type Actor } from '../lib/permissions';
 
-interface Props { draft: Draft; actor: Actor }
-const { draft, actor } = Astro.props;
+/** `refused`: said in the note's place after a choice was not saved. */
+interface Props { draft: Draft; actor: Actor; refused?: string }
+const { draft, actor, refused } = Astro.props;
 const list = choosableChurches(actor);
 const { offered, note } = churchPickerState(actor, draft);
 const manages = can(actor, 'church.manage');
@@ -18,7 +19,7 @@ const detail = (c: (typeof list)[number]) => [CHURCH_TYPES[c.type], placeLine(c.
 ---
 {list.length > 0 && (
   <DraftProfileChoice
-    kind="church" field="churchPage" inputId="f-church" label="Church page" none="No church page" offered={offered} note={note}
+    kind="church" field="churchPage" inputId="f-church" label="Church page" none="No church page" offered={offered} note={refused ?? note}
     help="Links the church on the story to its page. Readers always see the church typed above."
     choices={list.map((c) => ({ id: c.id, name: c.name, label: `${c.name} (${detail(c)})`, detail: detail(c), hidden: !c.visible, names: manages ? churchNames(c) : undefined }))}
   />

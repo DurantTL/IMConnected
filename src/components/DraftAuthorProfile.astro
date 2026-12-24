@@ -6,8 +6,9 @@ import { authorNames, choosableAuthors } from '../lib/authors';
 import { authorPickerState, type Draft } from '../lib/drafts';
 import { can, type Actor } from '../lib/permissions';
 
-interface Props { draft: Draft; actor: Actor }
-const { draft, actor } = Astro.props;
+/** `refused`: said in the note's place after a choice was not saved. */
+interface Props { draft: Draft; actor: Actor; refused?: string }
+const { draft, actor, refused } = Astro.props;
 const list = choosableAuthors(actor);
 const { offered, note } = authorPickerState(actor, draft);
 const manages = can(actor, 'author.manage');
@@ -17,7 +18,7 @@ const label = (a: (typeof list)[number]) => `${[a.name, a.title].filter(Boolean)
 ---
 {list.length > 0 && (
   <DraftProfileChoice
-    kind="author" field="authorProfile" inputId="f-author" label="Author profile" none="No profile (name only)" offered={offered} note={note}
+    kind="author" field="authorProfile" inputId="f-author" label="Author profile" none="No profile (name only)" offered={offered} note={refused ?? note}
     help="Links the byline to that person’s page. Readers always see the name typed above."
     choices={list.map((a) => ({ id: a.id, name: a.name, label: label(a), detail: [a.title, address(a), a.visible ? '' : 'hidden'].filter(Boolean).join(' · '), hidden: !a.visible, names: manages ? authorNames(a) : undefined, title: a.title }))}
   />

@@ -40,6 +40,7 @@ export function websiteHref(value: string): string {
   const v = value.trim();
   if (!v) return '';
   if (!/^https:\/\//i.test(v)) throw new Error(WEBSITE_HELP);
+  if (v.length > 2048) throw new Error(WEBSITE_LONG);
   let u: URL;
   try { u = new URL(navigationHref(v.replace(/^https:\/\//i, 'https://'))); } catch { throw new Error(WEBSITE_HELP); }
   // The host as typed, before the browser's own normalisation, must be plain letters, digits, dots and hyphens.

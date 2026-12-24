@@ -36,6 +36,7 @@ function setUp(box: HTMLElement): void {
   const names = (o: HTMLOptionElement): string[] => (o.dataset.names ? JSON.parse(o.dataset.names) : [o.dataset.name!]);
   const was = box.querySelector<HTMLInputElement>('input[type="hidden"]')!;
   let timer: number | undefined;
+  let kept = ''; // the "not saved" message still standing
   /** Change the note only when the words change, so it is announced once. */
   const say = (text: string) => { window.clearTimeout(timer); if (note.textContent !== text) note.textContent = text; };
 
@@ -100,12 +101,24 @@ function setUp(box: HTMLElement): void {
   select.addEventListener('change', () => { const o = select.selectedOptions[0]; close(); if (o?.value) fill(o, false); else refreshNote(); });
   // After each save: the server's note, and the choice that save stored, so the next change is measured from it. When the
   // server holds something this save did not post (a profile shown to readers since this page was opened), the menu here
-  // never offered it: taking it over would turn the next save into "No profile".
+  // never offered it: taking it over would turn the next save into "No profile". A choice the server kept out (`refused`) is
+  // different: the person asked for something, so the menu goes back to what is stored (unless they have chosen again while
+  // the save was on its way) and the message stays until they touch the box or the menu.
   document.getElementById('draft-form')!.addEventListener(`editor:${kind}`, (e) => {
-    const state = (e as CustomEvent<{ offered: string; note: string; posted: FormDataEntryValue | null }>).detail;
+    const state = (e as CustomEvent<{ offered: string; note: string; posted: FormDataEntryValue | null; refused?: boolean }>).detail;
+    if (state.refused) {
+      if (select.value === state.posted) {
+        select.value = options().some((o) => o.value === state.offered) ? state.offered : '';
+        was.value = select.value;
+      }
+      kept = state.note;
+      return say(state.note);
+    }
     if (state.offered === state.posted) was.value = state.offered;
+    if (kept && select.value === was.value) return; // a later autosave neither repeats the message nor replaces it
     say(state.note);
   });
+  for (const el of [input, select]) el.addEventListener('input', () => { kept = ''; });
 
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' && !list.hidden) { e.preventDefault(); buttons()[0]?.focus(); }

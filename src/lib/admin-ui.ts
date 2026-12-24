@@ -16,6 +16,7 @@ export const sectionLabel = (key: string, area?: string) => {
 /** Messages for the fixed ?n= codes the action routes redirect with. */
 export const NOTICES: Record<string, string> = {
   saved: 'Changes saved.',
+  saved_choice_dropped: 'Your other changes were saved.',
   work_saved: 'Saved.',
   work_handed_back: 'You handed this back. Nobody is assigned now.',
   note_added: 'Note added.',

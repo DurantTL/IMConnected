@@ -44,6 +44,7 @@ if (form) {
     input.value = pageUser;
     target.append(input);
   };
+  const kept: string[] = []; // each link choice a save has kept out, in order
   let stuck = false; // a save the server refused as it stands: not tried again until something changes
   let copied = false; // the text was copied and nothing has been typed since
   let reloading = false; // "Reload" was pressed on purpose
@@ -93,7 +94,7 @@ if (form) {
     const wasInert = workspace?.inert ?? false, wasDisabled = fields?.disabled ?? false;
     let navigating = false;
     try {
-      if (!(await flushSaves())) return;
+      if (!(await flushBeforeLeaving())) return;
       // A restore replaces the form on reload. Prevent edits and photo/module actions
       // after the final save, rather than silently losing input during its request.
       if (workspace) { workspace.inert = true; workspace.setAttribute('aria-busy', 'true'); }
@@ -155,7 +156,12 @@ if (form) {
           if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: { ...data.author, posted: sent.get('authorProfile') } }));
           if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
           const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-          say(`Last saved ${t} by ${data.savedBy}`);
+          // Issues #184 and #185: a choice that was kept out is announced by its field's own note. When that note is out of
+          // sight (another tab, a closed group) the save status says it instead.
+          const refused = ['author', 'church'].filter((kind) => data[kind]?.refused);
+          if (refused.length) kept.push(...refused);
+          const unseen = refused.filter((kind) => !document.querySelector(`[data-${kind}-note]`)?.getClientRects().length).map((kind) => String(data[kind].note));
+          say([`Last saved ${t} by ${data.savedBy}${unseen.length ? '.' : ''}`, ...unseen].join(' '), unseen.length > 0);
           return true;
         }
         dirty = true;
@@ -270,6 +276,16 @@ if (form) {
     return !conflict;
   }
 
+  // Save before something that leaves or reloads the page. If that save kept a link choice out, stop here: the message would
+  // be lost, and the person might publish without knowing. Pressing again goes ahead.
+  async function flushBeforeLeaving(): Promise<boolean> {
+    const before = kept.length;
+    if (!(await flushSaves())) return false;
+    if (kept.length === before) return true;
+    document.querySelector(`[data-${kept[kept.length - 1]}-note]`)?.scrollIntoView({ block: 'nearest' });
+    return false;
+  }
+
   // Before a button posts the page away: save, then ask that this is still the same person's session, so that a refusal
   // can't take typed text (a review note, a reason) with it.
   let posting = false; // one press at a time while it is being asked
@@ -283,7 +299,7 @@ if (form) {
     }
   }
   async function askToPost(): Promise<boolean> {
-    if (!(await flushSaves())) return false;
+    if (!(await flushBeforeLeaving())) return false;
     const answer = await presence.check();
     if (answer === 'ok') return true;
     if (answer === 'unreachable') couldNotSave();

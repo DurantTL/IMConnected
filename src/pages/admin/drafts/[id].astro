@@ -12,6 +12,7 @@ import DraftReviewActions from '../../../components/DraftReviewActions.astro';
 import { REVIEW_LABEL } from '../../../lib/review-state';
 import DraftWork from '../../../components/DraftWork.astro';
 import DraftAuthorProfile from '../../../components/DraftAuthorProfile.astro';
+import { choiceDroppedText, droppedKinds } from '../../../lib/link-choice';
 import DraftChurchProfile from '../../../components/DraftChurchProfile.astro';
 import DraftRejectForm from '../../../components/DraftRejectForm.astro';
 import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
@@ -75,6 +76,8 @@ const notice = movedAt || noticeText(q.get('n'));
 // With JavaScript a photo move or replace is announced through #photo-reorder-live after the page settles (photo-reorder.ts removes this status's role then); without it the status below is announced as usual.
 const photoNotice = ['photo_moved', 'photos', 'photos_markers', 'photo_replaced', 'photo_unchanged'].includes(q.get('n') ?? '') && /^\d{1,12}$/.test(q.get('photo') ?? '');
 const error = errorText(q.get('e'));
+// Issues #184 and #185: a choice the save before this redirect kept out.
+const dropped = Object.fromEntries(droppedKinds(q.get('dropped')).map((kind) => [kind, choiceDroppedText(kind, can(Astro.locals.user!, `${kind}.manage`))])) as Partial<Record<'author' | 'church', string>>;
 // Issue #182: after a version conflict (a plain form post ends here), say who changed the draft last and when.
 const changedBy = draft && q.get('e') === 'conflict' ? lastChangeSentence(draft.id, Astro.locals.user!.id) : '';
 // Issue #183: after "Add this photo" the messages are inside the Photos card, where the page lands. A story has one photo
@@ -232,6 +235,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
         </p>
       )}
       {notice && !published && !addedPhoto && <p class="admin-ok" role="status">{notice}</p>}
+      {Object.values(dropped).map((text) => <p class="admin-error" role="alert" data-choice-dropped>{text}</p>)}
       {error && !missing && <p class="admin-error" role="alert" tabindex={q.get('n') === 'library_failed' ? '-1' : undefined} autofocus={q.get('n') === 'library_failed' ? true : undefined}>{error}</p>}
       {changedBy && <p class="admin-note" id="changed-by">Latest change: {changedBy}</p>}
       <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
@@ -614,13 +618,13 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
               <p class="ed-design-note" id="design-note" data-design-note>{design!.note}</p>
                 </div>
               </details>
-              <details class="ed-group" data-group="byline" data-group-default="closed" open>
+              <details class="ed-group" data-group="byline" data-group-default="closed" data-group-auto-open={dropped.author ? 'true' : undefined} open>
                 <summary class="ed-group-summary"><span>Byline and date</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <label>Author
                 <input form="draft-form" type="text" id="f-author" name="author" value={draft.author} maxlength="120" autocomplete="off" aria-describedby="author-profile-note" />
               </label>
-              <DraftAuthorProfile draft={draft} actor={Astro.locals.user!} />
+              <DraftAuthorProfile draft={draft} actor={Astro.locals.user!} refused={dropped.author} />
               <label>Author title
                 <input form="draft-form" type="text" name="authorTitle" value={draft.authorTitle} maxlength="120" autocomplete="off" />
               </label>
@@ -632,13 +636,13 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
               </label>
                 </div></div>
               </details>
-              <details class="ed-group" data-group="church" data-group-default="closed" data-group-auto-open={churchPickerState(Astro.locals.user!, draft).note ? 'true' : undefined} open>
+              <details class="ed-group" data-group="church" data-group-default="closed" data-group-auto-open={dropped.church || churchPickerState(Astro.locals.user!, draft).note ? 'true' : undefined} open>
                 <summary class="ed-group-summary"><span>Church</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <label>Church
                 <input form="draft-form" type="text" id="f-church" name="church" value={draft.church} maxlength="160" autocomplete="off" aria-describedby="church-profile-note" />
               </label>
-              <DraftChurchProfile draft={draft} actor={Astro.locals.user!} />
+              <DraftChurchProfile draft={draft} actor={Astro.locals.user!} refused={dropped.church} />
                 </div></div>
               </details>
               <details class="ed-group" data-group="announcement" data-group-default="closed" data-announcement-group open>

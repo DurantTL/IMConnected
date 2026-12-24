@@ -678,6 +678,65 @@ try {
   const reopened = await editLive(roundSlug);
   check('editing the story again gives the draft the story’s link', reopened === round && draftRow(round).church_id === open1, `${reopened} ${draftRow(round).church_id}`);
 
+  // ================= a choice that is kept out is said, never reported as saved =================
+  const ASK = { church: 'Your choice of church page was not saved. Ask an Editor to set it.', author: 'Your choice of author profile was not saved. Ask an Editor to set it.' };
+  const openA = await addAuthor('Visible Teller'), shutA = await addAuthor('Unseen Teller');
+  run('UPDATE authors SET visible = 1, updated_at = updated_at + 1 WHERE id = ?', openA);
+  const openC = await addChurch('Visible Teller Church'), shutC = await addChurch('Unseen Teller Church');
+  await saveChurch(openC, { visible: '1' });
+  const tell = async (title, hidden = false, who = 'writer') => {
+    const id = await newDraft(title, { author: 'Visible Teller', church: 'Visible Teller Church' }, who);
+    if (hidden) run('UPDATE drafts SET church_id = ?, author_id = ? WHERE id = ?', shutC, shutA, id);
+    return id;
+  };
+  const answer = async (id, over, who = 'writer') => { const x = await saveDraft(id, over, who); const body = JSON.parse(x.text); delete body.updatedAt; delete body.savedAt; return { status: x.status, body }; };
+  const both = (value) => ({ churchPage: value.church, churchPageWas: '', authorProfile: value.author, authorProfileWas: '' });
+  const hiddenOne = await tell('Synthetic tell hidden', true);
+  const viaHidden = await answer(hiddenOne, { title: 'Synthetic tell hidden, saved', ...both({ church: String(openC), author: String(openA) }) });
+  const viaMissing = await answer(await tell('Synthetic tell missing'), { title: 'Synthetic tell hidden, saved', ...both({ church: '999999', author: '999999' }) });
+  const viaForged = await answer(await tell('Synthetic tell forged'), { title: 'Synthetic tell hidden, saved', ...both({ church: String(shutC), author: String(shutA) }) });
+  const viaNonsense = await answer(await tell('Synthetic tell nonsense'), { title: 'Synthetic tell hidden, saved', ...both({ church: '1 OR 1=1', author: '-4' }) });
+  check('a hidden link, a missing id, a forged id and nonsense give byte for byte the same answer', new Set([viaHidden, viaMissing, viaForged, viaNonsense].map((x) => JSON.stringify(x))).size === 1, [viaHidden, viaMissing, viaForged].map((x) => JSON.stringify([x.body.church, x.body.author])).join(' | '));
+  check('...which says the choice was not saved, for both at once, and nothing else about why', viaHidden.status === 200 && viaHidden.body.church.note === ASK.church && viaHidden.body.church.refused === true && viaHidden.body.church.offered === '' && viaHidden.body.author.note === ASK.author && viaHidden.body.author.refused === true, JSON.stringify(viaHidden.body));
+  check('...while the rest of the save counts and the hidden links stay', draftRow(hiddenOne).title === 'Synthetic tell hidden, saved' && draftRow(hiddenOne).church_id === shutC && draftRow(hiddenOne).author_id === shutA);
+  let quiet = await answer(hiddenOne, { title: 'Untouched menus', ...both({ church: '', author: '' }) });
+  check('a blank menu that was never touched says nothing (church)', !quiet.body.church.refused && !quiet.body.author.refused, JSON.stringify(quiet.body));
+  const plainOne = await tell('Synthetic tell accepted');
+  quiet = await answer(plainOne, both({ church: String(openC), author: String(openA) }));
+  check('an accepted choice says nothing', !quiet.body.church.refused && !quiet.body.author.refused && draftRow(plainOne).church_id === openC);
+  quiet = await answer(plainOne, { churchPage: 'nonsense', churchPageWas: String(openC) });
+  check('nonsense never removes a link', draftRow(plainOne).church_id === openC && quiet.body.church.note === ASK.church && quiet.body.church.offered === String(openC), JSON.stringify([draftRow(plainOne).church_id, quiet.body.church]));
+  await saveChurch(openC, { visible: undefined });
+  quiet = await answer(plainOne, { churchPage: String(openC), churchPageWas: String(openC) });
+  check('an entry hidden since the page was opened: the same words', quiet.body.church.note === ASK.church && quiet.body.church.offered === '' && draftRow(plainOne).church_id === openC, JSON.stringify(quiet.body.church));
+  await saveChurch(openC, { visible: '1' });
+  const forManager = await answer(await tell('Synthetic tell manager', false, 'editor'), { churchPage: '999999', churchPageWas: '', authorProfile: '999999', authorProfileWas: '' }, 'editor');
+  check('someone who may see every entry is told what really happened', forManager.body.church.note === 'Your choice of church page was not saved: that entry no longer exists.' && forManager.body.author.note === 'Your choice of author profile was not saved: that profile no longer exists.', JSON.stringify(forManager.body));
+
+  // Without JavaScript: a plain form post, a redirect and the page it lands on.
+  const native = (id, action, over, who = 'writer') => send(`/api/admin/drafts/${id}/${action}`, editorFields(id, over), { who, accept: 'text/html' });
+  const nojsDraft = await tell('Synthetic tell no script', true);
+  let n = await native(nojsDraft, 'save', both({ church: String(openC), author: String(openA) }));
+  check('without JavaScript the redirect names both, not a plain "saved"', n.status === 303 && n.loc === `/admin/drafts/${nojsDraft}?n=saved_choice_dropped&dropped=author%2Cchurch`, `${n.status} ${n.loc}`);
+  let landed = (await get(n.loc, 'writer')).text;
+  check('...and the page says it once as an alert, tied to each field, with the field open', landed.split('role="alert" data-choice-dropped').length === 3 && landed.includes(`>${ASK.church}</p>`) && note(landed) === ASK.church && landed.includes(`id="author-profile-note" role="status" aria-live="polite" data-author-note="true">${ASK.author}<`) && /data-group="church"[^>]*data-group-auto-open="true"/.test(landed) && /data-group="byline"[^>]*data-group-auto-open="true"/.test(landed) && /Your other changes were saved\./.test(landed) && !/>Changes saved\.</.test(landed), note(landed));
+  n = await native(nojsDraft, 'save', { churchPage: String(openC), churchPageWas: '' });
+  check('...one kind alone names only that one', n.loc.endsWith('dropped=church'), n.loc);
+  n = await native(nojsDraft, 'save', both({ church: '', author: '' }));
+  check('...and an untouched menu is a plain "saved"', n.loc === `/admin/drafts/${nojsDraft}?n=saved`, n.loc);
+  n = await native(nojsDraft, 'submit', both({ church: String(openC), author: '' }));
+  check('Submit for review keeps the message through its redirect', /n=review_submitted/.test(n.loc) && /dropped=church/.test(n.loc), n.loc);
+  check('...and the page it lands on shows it', (await get(n.loc, 'writer')).text.includes(`>${ASK.church}</p>`));
+  const short = await tell('Synthetic tell incomplete', true);
+  n = await native(short, 'submit', { body: '', ...both({ church: String(openC), author: '' }) });
+  check('...also when the submit is refused for something missing', /e=review_incomplete/.test(n.loc) && /dropped=church/.test(n.loc), n.loc);
+  n = await native(short, 'library', both({ church: String(openC), author: '' }));
+  check('"Choose from library" stays in the editor to say it', n.loc === `/admin/drafts/${short}?n=saved_choice_dropped&dropped=church`, n.loc);
+  check('a made-up `dropped` value shows nothing', !(await get(`/admin/drafts/${short}?dropped=%3Cscript%3E,everything`, 'writer')).text.includes('data-choice-dropped'));
+  const longOne = await addChurch('Very Long Website Church');
+  const tooLong = await saveChurch(longOne, { website: 'https://example.org/' + 'a'.repeat(3000) });
+  check('a website over 2,048 characters is refused as too long', tooLong.status === 400 && /role="alert">That web address is too long/.test(tooLong.text), tooLong.text.match(/role="alert">([^<]*)/)?.[1]);
+
   // ================= browsers =================
   let chromium = null;
   try { chromium = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || ROOT, 'node_modules', 'x.js'))('playwright').chromium; } catch { /* not here */ }
@@ -746,6 +805,110 @@ try {
     check('a page left open never drops a link it did not show, over two saves', draftRow(sd).title === 'Second save in this tab' && draftRow(sd).church_id === secret, `${draftRow(sd).title} ${draftRow(sd).church_id}`);
     await sc.close();
     await saveChurch(secret, { visible: undefined });
+
+    // ---- a choice that is kept out, in a real browser ----
+    {
+      const sc = await context('section');
+      const sp = await sc.newPage();
+      sp.on('pageerror', (e) => errors.push(e.message));
+      const choose = async (church, author) => { await openChurchGroup(sp); await sp.evaluate(() => { document.querySelector('#f-author').closest('details').open = true; }); if (church !== null) await sp.locator('#f-church-profile').selectOption(church); if (author !== null) await sp.locator('#f-author-profile').selectOption(author); };
+      const state = () => sp.evaluate(() => ({ church: document.querySelector('#f-church-profile').value, author: document.querySelector('#f-author-profile').value, churchNote: document.querySelector('#church-profile-note').textContent, authorNote: document.querySelector('#author-profile-note').textContent, status: document.getElementById('save-status').textContent }));
+      const sent = [];
+      sp.on('request', (req) => { if (req.url().endsWith('/save')) { const body = req.postData() ?? ''; sent.push(Object.fromEntries([...body.matchAll(/name="(churchPage|churchPageWas|authorProfile|authorProfileWas)"\r\n\r\n([^\r]*)/g)].map((m) => [m[1], m[2]]))); } });
+      const saveNow = async () => { const done = sp.waitForResponse((res) => res.url().endsWith('/save')); await sp.locator('#save-btn').click(); await done; await sp.waitForTimeout(300); };
+
+      const one1 = await tell('Synthetic browser tell', true, 'section');
+      await sp.goto(`${BASE}/admin/drafts/${one1}`);
+      await choose(String(openC), String(openA));
+      await sp.evaluate(() => { window.__said = []; for (const kind of ['church', 'author']) { const el = document.querySelector(`[data-${kind}-note]`); new MutationObserver(() => window.__said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true }); } });
+      await saveNow();
+      let now1 = await state();
+      check('with JavaScript: the menus go back to what is stored and each field says its choice was not saved', now1.church === '' && now1.author === '' && now1.churchNote === ASK.church && now1.authorNote === ASK.author, JSON.stringify(now1));
+      check('...the status still says the rest was saved, and does not say it a second time', /^Last saved .* by Synthetic section$/.test(now1.status), now1.status);
+      await sp.locator('input[name="title"]').first().fill('Synthetic browser tell, typed on');
+      const auto = sp.waitForResponse((res) => res.url().endsWith('/save'), { timeout: 45000 });
+      await auto;
+      await sp.waitForTimeout(300);
+      now1 = await state();
+      const said = await sp.evaluate(() => window.__said);
+      check('...autosave does not send the choice again, repeat the message or replace it', sent.length === 2 && ['churchPage', 'churchPageWas', 'authorProfile', 'authorProfileWas'].every((key) => sent[1][key] === '') && now1.churchNote === ASK.church && said.filter((t) => t === ASK.church).length === 1 && said.filter((t) => t === ASK.author).length === 1 && draftRow(one1).title === 'Synthetic browser tell, typed on', JSON.stringify([sent.at(-1), said, now1]));
+
+      // The note is out of sight (another tab of the sidebar): the save status says it.
+      const two = await tell('Synthetic browser tell unseen', true, 'section');
+      await sp.goto(`${BASE}/admin/drafts/${two}`);
+      await choose(String(openC), null);
+      await sp.evaluate(() => document.querySelector('[data-open-panel="review"]').click());
+      await saveNow();
+      now1 = await state();
+      check('with its field out of sight, the save status says it', now1.status.includes(ASK.church) && /^Last saved /.test(now1.status), now1.status);
+
+      // A choice changed while the save is on its way is left alone.
+      const slow = await tell('Synthetic browser slow save', true, 'section');
+      await sp.goto(`${BASE}/admin/drafts/${slow}`);
+      await choose(String(openC), null);
+      let release;
+      const gate = new Promise((resolve) => { release = resolve; });
+      await sp.route('**/save', async (route) => { await gate; await route.continue(); });
+      sent.length = 0;
+      await sp.locator('#save-btn').click();
+      await sp.waitForTimeout(300);
+      await sp.locator('#f-church-profile').selectOption(String(school));
+      release();
+      // The Save button's flush sends what changed meanwhile straight after the first answer.
+      for (let i = 0; i < 100 && sent.length < 2; i++) await sleep(100);
+      await sp.unroute('**/save');
+      await sp.waitForTimeout(800);
+      check('a choice made while the save was on its way is not wiped by its answer: the next save sends it', sent.length === 2 && sent[0].churchPage === String(openC) && sent[1].churchPage === String(school) && sent[1].churchPageWas === '', JSON.stringify(sent));
+      now1 = await state();
+      check('...and when that one is kept out too, that is said and the menu goes back', now1.church === '' && now1.churchNote === ASK.church, JSON.stringify(now1));
+
+      // Publish: the save before it keeps the choice out, so nothing is published until the person has seen that.
+      const pubOne = await tell('Synthetic browser tell publish', true, 'section');
+      await sp.goto(`${BASE}/admin/drafts/${pubOne}`);
+      await choose(String(openC), null);
+      await sp.evaluate(() => document.querySelector('[data-open-panel="review"]').click());
+      sp.on('dialog', (dialog) => dialog.accept());
+      const publishButton = sp.locator('#publish-form button[type="submit"]');
+      await sp.evaluate(() => { const c = document.querySelector('#publish-form input[type="checkbox"]'); if (c) c.checked = true; });
+      await publishButton.click();
+      await sp.waitForTimeout(2500);
+      check('Publish stops and says the choice was not saved', draftRow(pubOne).status !== 'published' && (await state()).status.includes(ASK.church) && new URL(sp.url()).pathname === `/admin/drafts/${pubOne}` && !sp.url().includes('n='), `${draftRow(pubOne).status} ${(await state()).status} ${sp.url()}`);
+      await publishButton.click();
+      await sp.waitForURL(/n=published/, { timeout: 15000 }).catch(() => {});
+      check('...and pressing again publishes, with the hidden link as it was', draftRow(pubOne).status === 'published' && storyRow(draftRow(pubOne).slug).church_id === shutC, `${draftRow(pubOne).status} ${sp.url()}`);
+
+      // Submit for review, the same.
+      const wc2 = await context('writer');
+      const wp2 = await wc2.newPage();
+      const review = await tell('Synthetic browser tell review', true);
+      await wp2.goto(`${BASE}/admin/drafts/${review}`);
+      await wp2.evaluate(() => { document.querySelector('[data-open-panel="settings"]')?.click(); document.querySelector('#f-church').closest('details').open = true; });
+      await wp2.locator('#f-church-profile').selectOption(String(openC));
+      const submitButton = wp2.locator('[data-review-action="submit"]').first();
+      const openSubmit = () => wp2.evaluate(() => { const box = document.querySelector('[data-review-confirm]'); if (box) box.open = true; });
+      await openSubmit();
+      await submitButton.click();
+      await wp2.waitForTimeout(2500);
+      check('Submit for review stops the same way', draftRow(review).review_state !== 'submitted' && (await wp2.locator('#church-profile-note').textContent()) === ASK.church && !/dropped|n=review/.test(wp2.url()), `${draftRow(review).review_state} ${wp2.url()}`);
+      await openSubmit();
+      await submitButton.click();
+      await wp2.waitForURL(/n=review_submitted/, { timeout: 15000 }).catch(() => {});
+      check('...and then submits', draftRow(review).review_state === 'submitted', `${draftRow(review).review_state} ${wp2.url()}`);
+      await wc2.close();
+      await sc.close();
+
+      // Without JavaScript, pressed in a browser.
+      const nc = await context('writer', { javaScriptEnabled: false, reducedMotion: 'reduce' });
+      const np2 = await nc.newPage();
+      const plain = await tell('Synthetic browser tell no script', true);
+      await np2.goto(`${BASE}/admin/drafts/${plain}`);
+      await np2.locator('#f-church-profile').selectOption(String(openC));
+      await np2.locator('#f-author-profile').selectOption(String(openA));
+      await np2.locator('#save-btn').click();
+      await np2.waitForURL(/dropped=/);
+      check('without JavaScript: both messages show, and the menus show what is stored', (await np2.getByRole('alert').filter({ hasText: 'was not saved' }).count()) === 2 && (await np2.locator('#f-church-profile').inputValue()) === '' && (await np2.locator('#f-author-profile').inputValue()) === '');
+      await nc.close();
+    }
 
     // ---- without JavaScript ----
     const nd = await newDraft('Synthetic no-script story', { church: '' });
