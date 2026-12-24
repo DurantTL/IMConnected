@@ -16,7 +16,8 @@ export const isStoryDesign = (v: unknown): v is StoryDesign => typeof v === 'str
 /** Lenient: a stored or imported value. Anything unknown or missing is Standard. */
 export const storyDesignOrDefault = (v: unknown): StoryDesign => (isStoryDesign(v) ? v : DEFAULT_STORY_DESIGN);
 
-/** The wide opening photo: a 16:9 frame at most OPENER.width CSS pixels wide, so anything smaller would be enlarged and blur. */
+/** The smallest suitable opening photo, measured in a 16:9 crop. Feature draws up to 1600 CSS pixels wide, so the
+ *  smallest one is enlarged by a third on a very wide screen: slightly soft, and better than refusing most photos. */
 export const OPENER = { width: 1200, height: 675, minShape: 1.2 } as const;
 
 export type DesignProblem = 'announcement' | 'no_photo' | 'photo_inline' | 'unknown_size' | 'too_narrow' | 'too_small';
@@ -65,7 +66,7 @@ export function designProblemText(problem: DesignProblem, photo?: { width?: numb
     case 'photo_inline': return 'The first photo is placed inside the story text. Take it out of the text so it can open the page.';
     case 'unknown_size': return 'The size of the first photo can’t be checked. Upload the photo itself instead of linking to it.';
     case 'too_narrow': return `The first photo${size} is upright or nearly square. A wide photo is needed.`;
-    case 'too_small': return `The first photo${size} is too small to open the page wide without blurring. It needs at least ${OPENER.width} × ${OPENER.height} pixels after any zoom.`;
+    case 'too_small': return `The first photo${size} is too small to open the page. It needs at least ${OPENER.width} × ${OPENER.height} pixels after any zoom; 1600 pixels wide or more looks best.`;
   }
 }
 

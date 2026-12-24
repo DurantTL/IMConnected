@@ -504,9 +504,19 @@ try {
   seedStory('long-word', [BIG(0)], { title: 'Intergenerational Pathfinders' });
   seedStory('focal', [{ bytes: BIG(2), focalX: 30, focalY: 80, zoom: 1.2 }]);
   seedStory('whole', [{ bytes: BIG(3), fit: 'contain' }]);
-  for (const slugName of ['long-title', 'long-word', 'focal', 'whole']) setDesign(slugName, 'feature');
+  const address = 'Sign up at https://example.invalid/community-health-fair/registration-and-details before Friday.';
+  seedStory('address-feature', [BIG(0)], { dek: address });
+  seedStory('address-essay', [BIG(1)], { dek: address });
+  for (const slugName of ['long-title', 'long-word', 'focal', 'whole', 'address-feature']) setDesign(slugName, 'feature');
+  setDesign('address-essay', 'photoEssay');
   await restart();
   check('a 140-character title is the test title', long140.length >= 140);
+  for (const slugName of ['address-feature', 'address-essay']) {
+    const { context, page } = await open(320, `/stories/${slugName}/`);
+    const m = await page.evaluate(() => ({ design: /design-(feature|essay)/.exec(document.querySelector('.article').className)?.[1], page: document.documentElement.scrollWidth - document.documentElement.clientWidth }));
+    check(`320px ${slugName}: a long web address in the summary doesn't scroll the page sideways`, m.design === slugName.split('-')[1] && m.page <= 0, JSON.stringify(m));
+    await context.close();
+  }
   for (const width of [360, 390, 768, 1024, 1280]) {
     for (const slugName of ['long-title', 'long-word']) {
       const { context, page } = await open(width, `/stories/${slugName}/`);
@@ -564,6 +574,12 @@ try {
     await page.locator('#f-body').fill(inText);
     await saveNow();
     check('note: typing the photo line in and saving shows it again, announces it, and the preview agrees', /inside the story text/.test(await note()) && /inside the story text/.test(await said()) && /inside the story text/.test(await preview(id)), await note());
+    // On a Standard story the note may change, but nothing is announced about designs the writer didn't choose.
+    await page.evaluate(() => { document.querySelector('input[name="storyDesign"][value="standard"]').click(); });
+    await saveNow();
+    check('note: on a Standard story the note stays visible and nothing is announced', /can’t be used yet/.test(await note()) && await said() === '', `${await note()} | ${await said()}`);
+    await page.evaluate(() => { document.querySelector('input[name="storyDesign"][value="feature"]').click(); });
+    check('note: choosing Feature again announces why it can’t be used', /inside the story text/.test(await said()), await said());
     // Image modules.
     // The builder keeps the hidden list and the text projection together; here both are set as it would set them.
     const modules = async (list) => { await page.locator('#story-blocks').evaluate((el, v) => { el.value = v; document.getElementById('f-body').value = JSON.parse(v).filter((b) => b.text).map((b) => b.text).join('\n\n'); el.form.dispatchEvent(new Event('input', { bubbles: true })); }, JSON.stringify(list)); const saved = await saveNow(); if (!saved.ok) check('note: the module save is accepted', false, saved.error); };

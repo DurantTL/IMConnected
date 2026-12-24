@@ -4,6 +4,8 @@
 body:not(.admin) .article.design-feature h1 { font-size: clamp(2.5rem, 5.4vw, 4.5rem); line-height: 1.05; margin-block: 10px 12px; max-width: none; overflow-wrap: break-word; text-wrap: balance; }
 body:not(.admin) .article.design-feature h1.is-long { font-size: clamp(2.25rem, 4.4vw, 3.4rem); line-height: 1.1; }
 body:not(.admin) .article.design-feature .dek { font-size: clamp(1.3rem, 1rem + 1.1vw, 1.85rem); line-height: 1.4; max-width: 52ch; }
+/* A long web address in a summary wraps instead of scrolling a small phone sideways. */
+body:not(.admin) .article:is(.design-feature, .design-essay) .dek { overflow-wrap: break-word; }
 
 /* A tighter header than Standard, so the larger headline does not push the opening photo off the first screen. */
 body:not(.admin) .article.design-feature .article-breadcrumb { margin-bottom: 16px; }

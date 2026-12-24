@@ -326,7 +326,8 @@ if (root && form && body && sidebar) {
     const text = designNoteText(chosen, problem, photo);
     if (note.textContent === text) return; // said only when it changes
     note.textContent = text;
-    if (designAnnounce) designAnnounce.textContent = text || 'Feature and Photo essay can be used now.';
+    // Someone writing a Standard story isn't told about designs they didn't ask for; the note itself stays visible.
+    if (designAnnounce) designAnnounce.textContent = chosen === 'standard' ? '' : text || 'Feature and Photo essay can be used now.';
   };
   form.addEventListener('input', syncDesignNote);
   form.addEventListener('change', syncDesignNote);
