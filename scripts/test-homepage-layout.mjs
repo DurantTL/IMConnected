@@ -191,7 +191,7 @@ try {
   r = await post(s.blocks, 'x');
   check('a malformed version is refused', r.status === 400 && saved().version === s.version);
   const audits = rows("SELECT detail,target,user_id FROM audit_log WHERE action='homepage.update'");
-  check('every save writes a homepage.update audit entry with counts and the version only', audits.length === saved().version && audits.every((a) => a.target === 'site:homepage' && a.user_id === sessions.admin.id && Object.keys(JSON.parse(a.detail)).sort().join() === 'blocks,rails,version,visible' && !/synthetic|section/i.test(a.detail)));
+  check('every save writes a homepage.update audit entry with counts and the version only', audits.length === saved().version && audits.every((a) => a.target === 'site:homepage' && a.user_id === sessions.admin.id && Object.keys(JSON.parse(a.detail)).sort().join() === 'blocks,design,rails,version,visible' && !/synthetic|section/i.test(a.detail)));
   check('saving the layout never writes story rows', storyState() === storiesBefore);
 
   // Fallbacks: a damaged saved layout, then an unreadable table.
@@ -219,7 +219,7 @@ try {
 
   // Screenshots.
   if (shots) {
-    run('CREATE TABLE homepage_layout (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL CHECK(version>0), blocks TEXT NOT NULL CHECK(json_valid(blocks) AND length(blocks)<=30000), updated_at INTEGER NOT NULL) STRICT');
+    run('CREATE TABLE homepage_layout (id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL CHECK(version>0), blocks TEXT NOT NULL CHECK(json_valid(blocks) AND length(blocks)<=30000), design TEXT NOT NULL DEFAULT \'classic\', updated_at INTEGER NOT NULL) STRICT');
     const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/workspace/.tools/browser', 'package.json'));
     const { chromium } = require('playwright');
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });

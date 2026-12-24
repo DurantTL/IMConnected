@@ -6,7 +6,24 @@ import { SECTIONS, canonicalSectionKey, getSection } from './site.ts';
 export const FIXED_BLOCKS = ['intro', 'spotlight', 'featured', 'hero', 'latest_issue', 'topics', 'community', 'archive', 'cta'] as const;
 export type FixedBlockKey = typeof FIXED_BLOCKS[number];
 export interface HomepageBlock { key: string; visible: boolean; section?: string }
-export interface HomepageLayout { version: number; blocks: HomepageBlock[] }
+export interface HomepageLayout { version: number; blocks: HomepageBlock[]; design: HomepageDesign }
+
+/** Front page designs for the Top stories block (issue #192). They change only how the same stories are laid out. */
+export const DESIGNS = ['classic', 'newspaper', 'cover'] as const;
+export type HomepageDesign = typeof DESIGNS[number];
+export const DEFAULT_DESIGN: HomepageDesign = 'classic';
+export const DESIGN_INFO: Record<HomepageDesign, { label: string; note: string }> = {
+  classic: { label: 'Classic', note: 'A lead story with the latest stories beside it. Today\u2019s page.' },
+  newspaper: { label: 'Newspaper', note: 'One dominant lead and a column of headlines, separated by rules.' },
+  cover: { label: 'Magazine cover', note: 'One large lead photo with its headline beneath, then three more stories.' },
+};
+/** Strict: for saving. An unknown design is refused (never silently replaced). */
+export function normalizeHomepageDesign(value: unknown): HomepageDesign {
+  if (typeof value !== 'string' || !(DESIGNS as readonly string[]).includes(value)) throw new Error('Choose one of the front page designs.');
+  return value as HomepageDesign;
+}
+/** Lenient: for reading stored data. Anything unknown is the classic design; never throws. */
+export const readableHomepageDesign = (value: unknown): HomepageDesign => typeof value === 'string' && (DESIGNS as readonly string[]).includes(value) ? value as HomepageDesign : DEFAULT_DESIGN;
 export const RAIL_LIMIT = 8;
 export const RAIL_KEY = /^rail-[a-z0-9]{1,16}$/;
 export const isRailKey = (key: string) => RAIL_KEY.test(key);
@@ -39,7 +56,7 @@ export function defaultBlocks(): HomepageBlock[] {
     { key: 'archive', visible: true }, { key: 'cta', visible: true },
   ];
 }
-export const defaultLayout = (): HomepageLayout => ({ version: 0, blocks: defaultBlocks() });
+export const defaultLayout = (): HomepageLayout => ({ version: 0, blocks: defaultBlocks(), design: DEFAULT_DESIGN });
 
 export const newRailKey = (taken: Set<string>): string => {
   let key: string;
