@@ -11,6 +11,7 @@ import { audit } from '../../lib/auth/audit';
 import { field, readForm } from '../../lib/auth/form';
 import { clientIp } from '../../lib/request';
 import { can, levelLabel } from '../../lib/permissions';
+import SectionNote from '../../components/SectionNote.astro';
 import { getDb } from '../../lib/db';
 import { PROVIDER_LABEL, beginFlow, enabledProviders, isProvider, listLinks, otherFirstFactors, providerConfig, sessionBinding } from '../../lib/auth/oauth';
 export const prerender = false;
@@ -254,6 +255,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
   <p class="admin-eyebrow">Site</p>
   <h1>My account</h1>
   <p class="admin-note">{user.name} · {user.email} · {levelLabel(user)}</p>
+  <SectionNote list="account" />
   {message && <p class="admin-ok" role="status">{message}</p>}
   {error && <p class="admin-error" role="alert">{error}</p>}
 

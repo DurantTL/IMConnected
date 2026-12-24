@@ -7,7 +7,9 @@ import { audit } from './auth/audit';
 import { allocateUserId, resetTwoFactor } from './db/db-core.mjs';
 import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
-import { effectiveLevel, storedLevel, type Level } from './permissions';
+import { effectiveLevel, sectionKeys, storedLevel, type Level } from './permissions';
+import { SECTION_KEYS, canonicalSectionKey } from './site';
+import { SECTIONS_SQL } from './draft-access';
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export type Status = 'invited' | 'active' | 'disabled';
@@ -18,6 +20,8 @@ export interface EditorRow {
   email: string;
   /** The effective role: Administrator, Editor or Contributor (issue #177). */
   role: Level;
+  /** A section editor's sections (issue #178). */
+  sections: string[];
   status: Status;
   totp: boolean;
   passkeys: number;
@@ -33,7 +37,7 @@ export interface EditorRow {
 export function listEditors(): EditorRow[] {
   const rows = getDb()
     .prepare(
-      `SELECT u.id, u.name, u.email, u.role, u.access, u.status,
+      `SELECT u.id, u.name, u.email, u.role, u.access, u.status, ${SECTIONS_SQL},
               EXISTS (SELECT 1 FROM totp_credentials t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp,
               (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkeys,
               (SELECT COUNT(*) FROM recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS recovery,
@@ -41,11 +45,11 @@ export function listEditors(): EditorRow[] {
               (SELECT MAX(i.expires_at) FROM invites i WHERE i.user_id = u.id AND i.used_at IS NULL AND i.expires_at > ?) AS invite_expires
          FROM users u ORDER BY (u.status = 'disabled'), u.role, lower(u.name)`,
     )
-    .all(Date.now()) as { id: number; name: string; email: string; role: string; access: string; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null }[];
+    .all(Date.now()) as { id: number; name: string; email: string; role: string; access: string; sections: string | null; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null }[];
   const links = getDb().prepare('SELECT user_id, provider, email_at_link, created_at FROM oauth_accounts ORDER BY created_at').all() as { user_id: number; provider: 'google' | 'microsoft'; email_at_link: string; created_at: number }[];
   return rows.map((r) => ({
     links: links.filter((l) => l.user_id === r.id).map((l) => ({ provider: l.provider, createdAt: l.created_at, email: l.email_at_link })),
-    id: r.id, name: r.name, email: r.email, role: effectiveLevel({ id: r.id, role: r.role, access: r.access }) ?? 'contributor', status: r.status,
+    id: r.id, name: r.name, email: r.email, role: effectiveLevel({ id: r.id, role: r.role, access: r.access }) ?? 'contributor', sections: sectionKeys(r.sections), status: r.status,
     totp: r.totp === 1, passkeys: Number(r.passkeys), recoveryCodes: Number(r.recovery),
     lastSignIn: r.last_sign_in, inviteExpiresAt: r.invite_expires, everActive: r.activated_at !== null,
   }));
@@ -64,7 +68,9 @@ export const inviteLink = (token: string) => `${siteUrl()}/admin/invite/${token}
 
 export type InviteResult =
   | { ok: true; userId: number; link: string; emailed: boolean; emailError?: string; resent: boolean }
-  | { ok: false; error: string };
+  | { ok: false; error: string; field?: InviteField };
+/** Which field of the invite form an error belongs to. */
+export type InviteField = 'name' | 'email' | 'role' | 'sections';
 
 const EMAIL_RE = /^[^\s@<>"',;:]+@[^\s@<>"',;:]+\.[^\s@<>"',;:]+$/;
 
@@ -74,23 +80,46 @@ async function deliver(actorName: string, to: string, token: string): Promise<{ 
   return res.sent ? { link, emailed: true } : { link, emailed: false, emailError: res.reason };
 }
 
+/**
+ * The sections posted for a role (issue #178): a section editor needs at least one and every value must be a section of
+ * site.ts; for any other role they are not used. Keys only, in site.ts order.
+ */
+export function checkSections(role: string, posted: readonly string[] = []): { ok: true; sections: string[] } | { ok: false; error: string } {
+  if (role !== 'section') return { ok: true, sections: [] };
+  if (posted.some((k) => !(SECTION_KEYS as readonly string[]).includes(canonicalSectionKey(k)))) return { ok: false, error: 'Choose sections from the list.' };
+  const sections = sectionKeys(posted);
+  return sections.length ? { ok: true, sections } : { ok: false, error: 'Tick at least one section for a Section editor.' };
+}
+
+/** Replace a user's sections. Call inside the transaction that sets the role. */
+function writeSections(userId: number, sections: readonly string[]): void {
+  const db = getDb();
+  db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(userId);
+  const ins = db.prepare('INSERT INTO user_sections (user_id, section) VALUES (?, ?)');
+  for (const k of sections) ins.run(userId, k);
+}
+
+const storedSections = (userId: number): string[] => sectionKeys((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
+
 /** Check invite fields without touching anything (the page calls this before asking for a fresh factor). */
-export function checkInviteInput(input: { email: string; name: string; role: string }): { ok: true; email: string; name: string; role: Level } | { ok: false; error: string } {
+export function checkInviteInput(input: { email: string; name: string; role: string; sections?: string[] }): { ok: true; email: string; name: string; role: Level; sections: string[] } | { ok: false; error: string; field: InviteField } {
   const email = input.email.trim().toLowerCase();
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 200);
-  if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: 'Enter a valid email address.' };
-  if (!name) return { ok: false, error: 'Enter the person’s name.' };
-  if (!storedLevel(input.role)) return { ok: false, error: 'Choose a role.' };
-  return { ok: true, email, name, role: input.role as Level };
+  if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: 'Enter a valid email address.', field: 'email' };
+  if (!name) return { ok: false, error: 'Enter the person’s name.', field: 'name' };
+  if (!storedLevel(input.role)) return { ok: false, error: 'Choose a role.', field: 'role' };
+  const picked = checkSections(input.role, input.sections);
+  if (!picked.ok) return { ...picked, field: 'sections' };
+  return { ok: true, email, name, role: input.role as Level, sections: picked.sections };
 }
 
 export const userExists = (id: number): boolean => Number.isInteger(id) && id > 0 && getDb().prepare('SELECT 1 FROM users WHERE id = ?').get(id) !== undefined;
 
 /** Create an invited user (or re-invite one still waiting) and send or hand back the link. */
-export async function inviteEditor(actor: { id: number; name: string }, input: { email: string; name: string; role: string }, ip: string): Promise<InviteResult> {
+export async function inviteEditor(actor: { id: number; name: string }, input: { email: string; name: string; role: string; sections?: string[] }, ip: string): Promise<InviteResult> {
   const checked = checkInviteInput(input);
   if (!checked.ok) return checked;
-  const { email, name, role } = checked;
+  const { email, name, role, sections } = checked;
   const stored = storedLevel(role)!;
   const db = getDb();
   const now = Date.now();
@@ -102,7 +131,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     const existing = db.prepare('SELECT id, status FROM users WHERE email = ?').get(email) as { id: number; status: Status } | undefined;
     if (existing && existing.status !== 'invited') {
       db.exec('ROLLBACK');
-      return { ok: false, error: 'That email already has an account.' };
+      return { ok: false, error: 'That email already has an account.', field: 'email' };
     }
     if (existing) {
       userId = existing.id;
@@ -112,6 +141,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
       userId = allocateUserId(db); // ids are never reused, even after a revoked invite
       db.prepare("INSERT INTO users (id, email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'invited', ?, ?)").run(userId, email, name, stored.role, stored.access, now, now);
     }
+    writeSections(userId, sections);
     token = replaceInvite(userId);
     db.exec('COMMIT');
   } catch (err) {
@@ -119,7 +149,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     throw err;
   }
   const sent = await deliver(actor.name, email, token);
-  audit(resent ? 'admin.invite_resent' : 'admin.invite', { userId: actor.id, target: `user:${userId}`, ip, detail: { role, emailed: sent.emailed } });
+  audit(resent ? 'admin.invite_resent' : 'admin.invite', { userId: actor.id, target: `user:${userId}`, ip, detail: { role, ...(sections.length ? { sections } : {}), emailed: sent.emailed } });
   return { ok: true, userId, resent, ...sent };
 }
 
@@ -140,7 +170,7 @@ export type ChangeResult = { ok: true; reinvite?: boolean; disabled?: boolean } 
  * Change a role, or disable/enable, in ONE transaction that also protects the last active admin:
  * the only active admin can be neither demoted nor disabled, whoever asks.
  */
-function change(actor: { id: number }, targetId: number, ip: string, apply: (t: { role: string; access: string; status: Status }) => { role?: string; access?: string; status?: Status; action: string; detail?: Record<string, unknown> } | { error: string; status?: number }): ChangeResult {
+function change(actor: { id: number }, targetId: number, ip: string, apply: (t: { role: string; access: string; status: Status }) => { role?: string; access?: string; status?: Status; sections?: string[]; action: string; detail?: Record<string, unknown> } | { error: string; status?: number }): ChangeResult {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -169,6 +199,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     // activated_at is never cleared and is set whenever an account becomes active, so Revoke invite can never delete someone who worked here.
     const now = Date.now();
     db.prepare("UPDATE users SET role = ?, access = ?, status = ?, updated_at = ?, activated_at = CASE WHEN ? = 'active' THEN COALESCE(activated_at, ?) ELSE activated_at END WHERE id = ?").run(role, access, status, now, status, now, targetId);
+    if (next.sections) writeSections(targetId, next.sections);
     if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId); // signed out at once
     audit(next.action, { userId: actor.id, target: `user:${targetId}`, ip, detail: next.detail });
     db.exec('COMMIT');
@@ -179,12 +210,21 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
   }
 }
 
-export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string): ChangeResult {
+export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string, posted: string[] = []): ChangeResult {
   const stored = storedLevel(level);
   if (!stored) return { ok: false, error: 'Choose a role.', status: 400 };
+  const picked = checkSections(level, posted);
+  if (!picked.ok) return { ok: false, error: picked.error, status: 400 };
+  const sections = picked.sections;
   return change(actor, targetId, ip, (t) => {
     const from = effectiveLevel({ id: targetId, role: t.role, access: t.access });
-    return from === level ? { error: 'That person already has that role.' } : { ...stored, action: 'admin.role_changed', detail: { from, to: level } };
+    if (from === level) {
+      // Same role: for a section editor this changes their sections.
+      const previous = storedSections(targetId);
+      if (level !== 'section' || previous.join() === sections.join()) return { error: 'That person already has that role.' };
+      return { sections, action: 'admin.sections_changed', detail: { sections, previous } };
+    }
+    return { ...stored, sections, action: 'admin.role_changed', detail: { from, to: level, ...(sections.length ? { sections } : {}) } };
   });
 }
 

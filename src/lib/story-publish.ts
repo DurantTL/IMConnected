@@ -14,19 +14,20 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { LIMITS } from './limits';
 import { PUBLISH_LIMITS, PublishError, type PreparedStudioStory } from './publish';
-import { EditorError, ERRORS } from './messages';
+import { EditorError, ERRORS, type ErrorCode } from './messages';
 import { getSection, isValidArea } from './site';
 import { slugify, sniffImage } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
 import { getDb } from './db';
-import { userMay } from './draft-access';
+import { loadActor, loadDraftItem, userMay } from './draft-access';
+import { can, mayMoveStory, mergeAdditional } from './permissions';
 import { invalidateStories } from './public-cache';
 import { mediaDir, resolveMediaFile } from './media';
 import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { normalizeKeyPoints } from './key-points';
-import { getStoryBySlug, storyExists, unpublishStory as hideStory, writeStory, type Story, type StoryInput, type StoryPhoto } from './story-store';
+import { getStoryBySlug, setStoryFeatured, storyExists, unpublishStory as hideStory, writeStory, type Story, type StoryInput, type StoryPhoto } from './story-store';
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,159}$/;
 export const validSlug = (slug: unknown): slug is string => typeof slug === 'string' && SLUG.test(slug);
@@ -180,6 +181,38 @@ export interface DraftPublished {
   uploaded: Map<number, string>;
   /** True when this publish was the draft's first (issue #121: the only one that may email the submitter). */
   firstPublish: boolean;
+  /** The draft's Featured setting differs from the story's and this person may not set it, so the story's was kept (issue #178). */
+  featuredKept: boolean;
+}
+
+/**
+ * Everything that would stop this draft from being published for its content, as error codes in the order publishing
+ * reports them. Submitting for review (issue #179) uses the same list, so the two cannot drift apart.
+ */
+export async function draftProblems(draft: Draft, photoCount: number): Promise<ErrorCode[]> {
+  if (draft.modulesUnreadable) return ['modules_newer'];
+  let blocks: StoryBlock[];
+  try { blocks = normalizeStoryBlocks(draft.storyBlocks ?? []); } catch { return ['blocks_bad']; }
+  const out: ErrorCode[] = [];
+  const title = oneLine(draft.title), author = oneLine(draft.author), dek = oneLine(draft.dek);
+  const body = clean(blocks.length ? storyBlocksToMarkdown(blocks) : draft.body).trim();
+  if (walkStoryBlocks(blocks).some((b) => b.type === 'gallery' && (b.photos?.length ?? 0) < 2)) out.push('blocks_bad');
+  if (walkStoryBlocks(blocks).some((b) => ['button', 'video'].includes(b.type) && !b.url)) out.push('link_unsafe');
+  if (!title) out.push('title_required');
+  if (title.length > LIMITS.title) out.push('title_long');
+  if (!author) out.push('author_required');
+  if (author.length > PUBLISH_LIMITS.author) out.push('author_long');
+  if (dek.length > LIMITS.dek) out.push('dek_long');
+  if (!body) out.push('body_required');
+  let long = body.replace(/&lt;/g, '<').length > LIMITS.bodyMax || body.length > 4 * LIMITS.bodyMax;
+  try { checkStoryBlockLength(blocks); } catch { long = true; } // same rule as saving
+  if (long) out.push('body_long');
+  if (!getSection(draft.section)) out.push('section_required');
+  else if (!isValidArea(draft.section, draft.area || undefined)) out.push('area_bad');
+  if (!validDate(draft.date)) out.push('date_required');
+  if (photoCount > LIMITS.maxPhotos) out.push('photos_many');
+  if (body && !long && (await renderMarkdownSafe(body)).unsafeLinks) out.push('link_unsafe');
+  return [...new Set(out)];
 }
 
 /**
@@ -188,39 +221,21 @@ export interface DraftPublished {
  * code an editor can act on; anything else is an unexpected failure (the caller shows "could not publish").
  */
 export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: number, userId: number, scheduled?: { now: number }): Promise<DraftPublished> {
+  const [problem] = await draftProblems(draft, photos.length);
+  if (problem) throw new EditorError(problem);
   const title = oneLine(draft.title);
   const author = oneLine(draft.author);
   const dek = oneLine(draft.dek);
-  if (draft.modulesUnreadable) throw new EditorError('modules_newer');
-  let draftBlocks: StoryBlock[];
-  try { draftBlocks = normalizeStoryBlocks(draft.storyBlocks ?? []); } catch { throw new EditorError('blocks_bad'); }
-  if (walkStoryBlocks(draftBlocks).some((b) => b.type === 'gallery' && (b.photos?.length ?? 0) < 2)) throw new EditorError('blocks_bad');
-  if (walkStoryBlocks(draftBlocks).some((b) => ['button', 'video'].includes(b.type) && !b.url)) throw new EditorError('link_unsafe');
+  const draftBlocks: StoryBlock[] = normalizeStoryBlocks(draft.storyBlocks ?? []);
   // The Markdown is built and measured as typed (the same rule as saving); every "<" becomes &lt; only when it is written
   // (here for the body, in writeStory for the modules), so escaping can never push a field over its limit.
   const body = clean(draftBlocks.length ? storyBlocksToMarkdown(draftBlocks) : draft.body).trim();
   const section = draft.section;
   const area = draft.area || undefined;
-
-  if (!title) throw new EditorError('title_required');
-  if (title.length > LIMITS.title) throw new EditorError('title_long');
-  if (!author) throw new EditorError('author_required');
-  if (author.length > PUBLISH_LIMITS.author) throw new EditorError('author_long');
-  if (dek.length > LIMITS.dek) throw new EditorError('dek_long');
-  if (!body) throw new EditorError('body_required');
-  if (body.replace(/&lt;/g, '<').length > LIMITS.bodyMax || body.length > 4 * LIMITS.bodyMax) throw new EditorError('body_long');
-  try { checkStoryBlockLength(draftBlocks); } catch { throw new EditorError('body_long'); } // same rule as saving
-  if (!getSection(section)) throw new EditorError('section_required');
-  if (!isValidArea(section, area)) throw new EditorError('area_bad');
-  if (!validDate(draft.date)) throw new EditorError('date_required');
   const column = ''; // issue #136: column names are retired
   const authorTitle = oneLine(draft.authorTitle).slice(0, PUBLISH_LIMITS.author);
   const church = oneLine(draft.church).slice(0, 160);
   const photoCredit = oneLine(draft.photoCredit).slice(0, 120);
-  if (photos.length > LIMITS.maxPhotos) throw new EditorError('photos_many');
-
-  const rendered = await renderMarkdownSafe(body);
-  if (rendered.unsafeLinks) throw new EditorError('link_unsafe');
 
   const slug = draft.slug ?? freshSlug(draft.date, title);
   if (!validSlug(slug)) throw new EditorError('slug_bad');
@@ -264,14 +279,28 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
   // One transaction, no await inside: draft row (version check + slug) and the story rows change together.
   const db = getDb();
   let firstPublish = false;
+  let featuredKept = false;
   try {
     db.exec('BEGIN IMMEDIATE');
     try {
       // A new address may have been taken since freshSlug looked (another process); never take another story's.
       if (!draft.slug && (storyExists(slug) || getDraftBySlug(slug))) throw new EditorError('slug_taken');
+      if (scheduled) requireLastChangeAllowed(draft.id);
       const r = publishDraftRow(draft.id, version, { slug, userId }, scheduled);
       if (!r.ok) throw new EditorError(r.code);
       firstPublish = r.firstPublish;
+      // Issue #178: "Publish changes" over a story (live or not) also needs rights over the section it is stored in now. And
+      // once a story exists, its Featured value is the only one someone who may not set Featured ever publishes with. The
+      // draft keeps its own value, so an Editor's choice that was not applied stays visible.
+      const row = db.prepare('SELECT section, featured FROM stories WHERE slug = ?').get(slug) as { section: string; featured: number } | undefined;
+      if (row) {
+        const actor = loadActor(userId);
+        if (!can(actor, 'story.edit', { section: row.section })) throw new EditorError(scheduled ? 'schedule_owner_not_allowed' : 'not_allowed');
+        if (!can(actor, 'story.feature', { section: row.section })) {
+          featuredKept = story.featured !== (row.featured === 1);
+          story.featured = row.featured === 1;
+        }
+      }
       writeStory(story, now, draft.slug ? 'upsert' : 'insert');
       assertFilesExist(stored.files);
       db.exec('COMMIT');
@@ -285,7 +314,25 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     throw err;
   }
   invalidateStories();
-  return { slug, title, uploaded: stored.uploaded, firstPublish };
+  return { slug, title, uploaded: stored.uploaded, firstPublish, featuredKept };
+}
+
+/**
+ * A second guard for a scheduled publish (issue #178), inside its transaction. Scheduling records the scheduler as the last
+ * person to change the draft, and every later change by a person records theirs, so a different last changer means it was
+ * edited after scheduling: they must be allowed to publish it where it is now (and over the live story it would replace).
+ * Only the last change is known; the write rules (mayMoveDraft) are what stop the change in the first place.
+ * The last changer is judged by their role and sections as they are now, not by whether their account is still active
+ * (their edit does not become suspect when they leave; the scheduler must still be active). A missing user passes.
+ */
+function requireLastChangeAllowed(draftId: number): void {
+  const d = getDb().prepare('SELECT updated_by, publish_at_by, slug FROM drafts WHERE id = ?').get(draftId) as { updated_by: number | null; publish_at_by: number | null; slug: string | null } | undefined;
+  if (!d || d.updated_by === null || d.publish_at_by === null || d.updated_by === d.publish_at_by) return;
+  const found = loadActor(d.updated_by);
+  if (!found) return;
+  const editor = { ...found, status: undefined };
+  const live = d.slug ? (getDb().prepare('SELECT section FROM stories WHERE slug = ?').get(d.slug) as { section: string } | undefined) : undefined;
+  if (!can(editor, 'draft.publish', loadDraftItem(draftId)) || (live && !can(editor, 'story.edit', { section: live.section }))) throw new EditorError('schedule_changed_not_allowed');
 }
 
 // ---- unpublish and edit ----
@@ -293,15 +340,26 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
 /** Take a story off the site and return its draft (if any) to review, in one transaction. Null when there is no such story. */
 export function unpublishLive(slug: string, userId: number): { title: string } | null {
   if (!validSlug(slug)) throw new EditorError('slug_bad');
-  const row = getStoryBySlug(slug, { includeUnpublished: true });
-  if (!row) return null;
-  if (!userMay(userId, 'story.unpublish', { section: row.section })) throw new EditorError('not_allowed');
-  tx(() => {
+  const title = tx(() => {
+    const row = getStoryBySlug(slug, { includeUnpublished: true });
+    if (!row) return null;
+    if (!userMay(userId, 'story.unpublish', { section: row.section })) throw new EditorError('not_allowed');
+    // Read before markUnpublished, which records this person as the draft's last changer.
+    const pending = getDb().prepare("SELECT id, featured, updated_by FROM drafts WHERE slug = ? AND status <> 'rejected'").get(slug) as { id: number; featured: number; updated_by: number | null } | undefined;
     markUnpublished(slug, userId);
     hideStory(slug, Date.now(), true);
+    // Issue #178: a Featured choice still pending on the linked draft (made while the story was live) is applied now, by
+    // someone who may set Featured, and only when the draft was last changed by someone who may too: never the AI agent's
+    // (no user) or anyone else's. Otherwise it stays pending. A rejected draft's is not pending.
+    if (pending && row.status === 'live' && userMay(userId, 'story.feature', { section: row.section })) {
+      const changer = pending.updated_by === null ? null : loadActor(pending.updated_by);
+      if (changer && can({ ...changer, status: undefined }, 'draft.feature', loadDraftItem(pending.id))) setStoryFeatured(slug, pending.featured === 1);
+    }
+    return row.title;
   });
+  if (title === null) return null;
   invalidateStories();
-  return { title: row.title };
+  return { title };
 }
 
 /**
@@ -320,12 +378,19 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
     const patch = compute(row);
     out = { title: row.title, changed: !!patch };
     if (!patch) return;
+    // Issue #178: a new primary section needs both; Featured only for those who may set it; other people's additional sections stay.
+    const actor = loadActor(userId);
+    if (patch.section !== undefined && patch.section !== row.section && !mayMoveStory(actor, row.section, patch.section)) throw new EditorError('section_not_yours');
+    if (patch.featured !== undefined && patch.featured !== row.featured && !can(actor, 'story.feature', { section: row.section })) throw new EditorError('not_allowed');
+    if (patch.additionalSections) patch.additionalSections = mergeAdditional(actor, row.additionalSections ?? [], patch.additionalSections);
     const now = Date.now();
     // contentHash is cleared like every dashboard write; editedAt makes the one-time import leave the story alone.
     const next = { ...row, ...patch, contentHash: undefined, editedAt: now };
+    // The closed draft's Featured follows only a real change, so a pending choice on it survives other people's edits.
+    const featured = next.featured !== row.featured ? next.featured : undefined;
     writeStory(next, now);
     // The closed draft linked to this story keeps the same metadata, so unpublishing and publishing again cannot revert the edit.
-    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured: next.featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined });
+    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined });
   });
   const result = out as { title: string; changed: boolean } | null;
   if (result?.changed) invalidateStories();

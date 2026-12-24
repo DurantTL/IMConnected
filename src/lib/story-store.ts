@@ -1,4 +1,5 @@
 import { EditorError } from './messages';
+import type { StoryScope } from './permissions';
 import { SECTIONS, canonicalSectionKey, getSection, normalizeAdditionalSections, parseAdditionalSections, sectionMembershipSql } from './site';
 import { parseAnnouncement, announcementJson, type Announcement } from './announcement';
 import { refFromRow, type NewsletterRef } from './newsletter-issues';
@@ -304,6 +305,17 @@ export function unpublishStory(slug: string, now = Date.now(), edited = false): 
   return Number(r.changes) > 0;
 }
 
+/**
+ * Set Featured on a story that is NOT on the site (issue #178): the decision of someone who may set it, made on the linked
+ * draft, so that a later publish by someone who may not uses it. A live story is left alone (the change waits for a
+ * publish). `rev` and `edited_at` move as for every person's change. No transaction of its own, and nothing public
+ * changes, so there is no cache to clear. True when a row changed.
+ */
+export function setStoryFeatured(slug: string, featured: boolean, now = Date.now()): boolean {
+  const r = getDb().prepare("UPDATE stories SET featured = ?, edited_at = MAX(?, COALESCE(edited_at, 0) + 1), rev = rev + 1 WHERE slug = ? AND status <> 'live' AND featured <> ?").run(featured ? 1 : 0, editStamp(now), slug, featured ? 1 : 0);
+  return Number(r.changes) > 0;
+}
+
 /** Whether a story row exists, live or not. */
 export function storyExists(slug: string): boolean {
   return !!getDb().prepare('SELECT 1 FROM stories WHERE slug = ?').get(slug);
@@ -459,9 +471,23 @@ function orderFor(sort: PublishedSort, now: number): { sql: string; args: string
   };
 }
 
-function publishedWhere(f: PublishedFilter, now: number): { sql: string; args: (string | number)[] } {
+/**
+ * The live stories a person's lists and counts cover (issue #178): everything, or the ones whose PRIMARY section is one of
+ * a section editor's. Every value is bound. Anything else sees nothing.
+ */
+function scopeCond(scope: StoryScope): { sql: string; args: string[] } {
+  if (scope === 'all') return { sql: '', args: [] };
+  if (scope === 'none' || !scope.sections.length) return { sql: '0', args: [] };
+  return { sql: `s.section IN (${scope.sections.map(() => '?').join(', ')})`, args: scope.sections };
+}
+/** ' AND <scope>' or ''. */
+const andScope = (cond: { sql: string }) => (cond.sql ? ` AND ${cond.sql}` : '');
+
+function publishedWhere(f: PublishedFilter, now: number, scope: StoryScope): { sql: string; args: (string | number)[] } {
   const where = ["s.status = 'live'", 's.draft = 0'];
   const args: (string | number)[] = [];
+  const mine = scopeCond(scope);
+  if (mine.sql) { where.push(mine.sql); args.push(...mine.args); }
   if (f.kind !== 'all') { where.push(`${PUB_KIND_SQL} = ?`); args.push(f.kind); }
   if (f.q) {
     const like = `%${escapeLike(f.q)}%`;
@@ -482,9 +508,9 @@ function publishedWhere(f: PublishedFilter, now: number): { sql: string; args: (
 }
 
 /** One page of the Published list and how many stories match all filters. The page is clamped to the last one. */
-export function listStoriesPage(f: PublishedFilter, now = Date.now()): { items: PublishedRow[]; total: number; page: number; pages: number } {
+export function listStoriesPage(f: PublishedFilter, scope: StoryScope, now = Date.now()): { items: PublishedRow[]; total: number; page: number; pages: number } {
   const db = getDb();
-  const { sql, args } = publishedWhere(f, now);
+  const { sql, args } = publishedWhere(f, now, scope);
   const order = orderFor(f.sort, now);
   const total = Number((db.prepare(`SELECT COUNT(*) AS n ${PUB_FROM} ${sql}`).get(...args) as { n: number }).n);
   const pages = Math.max(1, Math.ceil(total / f.perPage));
@@ -505,24 +531,27 @@ export function listStoriesPage(f: PublishedFilter, now = Date.now()): { items: 
 export interface PublishedCounts { all: number; featured: number; openDraft: number; editedThisMonth: number; thisYear: number; year: string }
 
 /** The summary cards: one aggregate query over the live set (of one content type when `kind` is not 'all'). */
-export function publishedCounts(now = Date.now(), kind: PublishedKind = 'all'): PublishedCounts {
+export function publishedCounts(scope: StoryScope, now = Date.now(), kind: PublishedKind = 'all'): PublishedCounts {
   const { year, startMs } = chicagoMonthStart(now);
+  const mine = scopeCond(scope);
   const r = getDb().prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(s.featured = 1), 0) AS f, COALESCE(SUM(${OPEN_DRAFT}), 0) AS o,
-      COALESCE(SUM((${EDITED_COND}) AND s.edited_at >= ?), 0) AS e, COALESCE(SUM(substr(s.date, 1, 4) = ?), 0) AS y ${PUB_FROM} WHERE s.status = 'live' AND s.draft = 0${kind === 'all' ? '' : ` AND ${PUB_KIND_SQL} = ?`}`).get(startMs, year, ...(kind === 'all' ? [] : [kind])) as Row;
+      COALESCE(SUM((${EDITED_COND}) AND s.edited_at >= ?), 0) AS e, COALESCE(SUM(substr(s.date, 1, 4) = ?), 0) AS y ${PUB_FROM} WHERE s.status = 'live' AND s.draft = 0${andScope(mine)}${kind === 'all' ? '' : ` AND ${PUB_KIND_SQL} = ?`}`).get(startMs, year, ...mine.args, ...(kind === 'all' ? [] : [kind])) as Row;
   return { all: Number(r.n), featured: Number(r.f), openDraft: Number(r.o), editedThisMonth: Number(r.e), thisYear: Number(r.y), year };
 }
 
 /** Values for the filter menus: issues and years that at least one live story has. */
-export function publishedFacets(): { issues: number[]; years: string[] } {
+export function publishedFacets(scope: StoryScope): { issues: number[]; years: string[] } {
   const db = getDb();
-  const issues = (db.prepare("SELECT DISTINCT newsletter_issue AS n FROM stories WHERE status = 'live' AND draft = 0 AND newsletter_issue IS NOT NULL ORDER BY n DESC").all() as { n: number }[]).map((r) => Number(r.n));
-  const years = (db.prepare("SELECT DISTINCT substr(date, 1, 4) AS y FROM stories WHERE status = 'live' AND draft = 0 ORDER BY y DESC").all() as { y: string }[]).map((r) => String(r.y)).filter((y) => /^\d{4}$/.test(y));
+  const mine = scopeCond(scope);
+  const issues = (db.prepare(`SELECT DISTINCT s.newsletter_issue AS n FROM stories s WHERE s.status = 'live' AND s.draft = 0 AND s.newsletter_issue IS NOT NULL${andScope(mine)} ORDER BY n DESC`).all(...mine.args) as { n: number }[]).map((r) => Number(r.n));
+  const years = (db.prepare(`SELECT DISTINCT substr(s.date, 1, 4) AS y FROM stories s WHERE s.status = 'live' AND s.draft = 0${andScope(mine)} ORDER BY y DESC`).all(...mine.args) as { y: string }[]).map((r) => String(r.y)).filter((y) => /^\d{4}$/.test(y));
   return { issues, years };
 }
 
 /** Live, non-draft items per content type: one grouped read-only query (the tabs and the Published cards). */
-export function publishedKindCounts(): Record<PublishedKind, number> {
-  const rows = getDb().prepare(`SELECT ${PUB_KIND_SQL} AS kind, COUNT(*) AS n FROM stories s WHERE s.status = 'live' AND s.draft = 0 GROUP BY 1`).all() as { kind: string; n: number }[];
+export function publishedKindCounts(scope: StoryScope): Record<PublishedKind, number> {
+  const mine = scopeCond(scope);
+  const rows = getDb().prepare(`SELECT ${PUB_KIND_SQL} AS kind, COUNT(*) AS n FROM stories s WHERE s.status = 'live' AND s.draft = 0${andScope(mine)} GROUP BY 1`).all(...mine.args) as { kind: string; n: number }[];
   const out: Record<PublishedKind, number> = { all: 0, story: 0, announcement: 0, event: 0 };
   for (const r of rows) {
     const k = r.kind === 'announcement' || r.kind === 'event' ? r.kind : 'story';
@@ -536,9 +565,11 @@ export function publishedKindCounts(): Record<PublishedKind, number> {
  * Live items per section for one content type ('all' for every type), by membership: a story counts under its primary
  * section and under each additional section, once per section. Every section in site.ts is present, empty ones as 0.
  */
-export function publishedSectionCounts(kind: PublishedKind = 'all'): Record<string, number> {
-  const cond = `s.status = 'live' AND s.draft = 0${kind === 'all' ? '' : ` AND ${PUB_KIND_SQL} = ?`}`;
-  const args = kind === 'all' ? [] : [kind, kind];
+export function publishedSectionCounts(scope: StoryScope, kind: PublishedKind = 'all'): Record<string, number> {
+  const mine = scopeCond(scope);
+  const cond = `s.status = 'live' AND s.draft = 0${andScope(mine)}${kind === 'all' ? '' : ` AND ${PUB_KIND_SQL} = ?`}`;
+  const one = [...mine.args, ...(kind === 'all' ? [] : [kind])];
+  const args = [...one, ...one];
   const rows = getDb().prepare(`SELECT m.k AS k, COUNT(*) AS n FROM (
       SELECT s.id AS id, s.section AS k FROM stories s WHERE ${cond}
       UNION

@@ -1,0 +1,23 @@
+---
+// One line in the story editor (issue #180): who is working on the draft, when it is due, and the way to its notes.
+import { getWork } from '../lib/draft-work';
+import { assigneeText, fmtDay } from '../lib/admin-ui';
+
+interface Props { draftId: number; viewerId: number; mayAssign: boolean; open: boolean }
+const { draftId, viewerId, mayAssign, open } = Astro.props;
+const work = getWork(draftId)!;
+const href = `/admin/drafts/${draftId}/notes`;
+---
+<div class="ed-work" id="draft-work" role="group" aria-label="Assignment and notes">
+  <span class="ed-work-who">{assigneeText(work, viewerId, mayAssign)}</span>
+  {work.dueDate && <span>Due {fmtDay(work.dueDate)}{work.overdue && <> <strong class="ed-work-overdue">Overdue</strong></>}</span>}
+  <a href={`${href}#notes`} id="notes-link">Notes ({work.noteCount})</a>
+  {mayAssign && open && <a href={`${href}#assign`} id="assign-link">Assign or set due date</a>}
+</div>
+<style is:global>
+  .ed-work { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin: 0; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); font-size: .92rem; min-width: 0; }
+  .ed-work a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+  .ed-work > span { padding: 6px 0; overflow-wrap: anywhere; }
+  .ed-work-who { font-weight: 600; }
+  .ed-work-overdue { display: inline-block; padding: 0 10px; border-radius: 999px; background: var(--adm-coral-soft, #f8e9e6); color: #8f3f34; }
+</style>

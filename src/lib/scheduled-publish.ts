@@ -122,7 +122,7 @@ export function unscheduleDraft(id: number, expected: number, userId: number, ip
 const DUE_SQL = `publish_at IS NOT NULL AND publish_at <= ? AND status IN ('new', 'in_review') AND publish_fail_count < ${MAX_FAILURES} AND (publish_claimed_at IS NULL OR publish_claimed_at < ?)`;
 
 /** Failures that are no use retrying: the scheduler stops at once (the failure count jumps to the limit) until an editor reschedules. */
-export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote']);
+export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote', 'schedule_changed_not_allowed']);
 
 /**
  * Three tries, then an editor must look: every failed attempt is counted, whatever the reason (except the stop-at-once codes,

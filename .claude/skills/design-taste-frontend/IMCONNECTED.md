@@ -26,8 +26,44 @@ The skill's current version has no numeric dials, so the owner's settings are wr
 | Dial | Setting | What it means here |
 | --- | --- | --- |
 | Design variance | **Low** | Keep the existing grid, components and editorial order. Change proportion, spacing and emphasis inside them. No new layout devices, no asymmetry for its own sake, no section that looks unlike the rest of the site. |
-| Motion intensity | **Low** | State feedback only (focus, press, the existing carousel). No scroll entrances, no scroll scenes, no signature move, no parallax. Every transition has a `prefers-reduced-motion` fallback. |
+| Motion intensity | **Medium** | Calm, quick movement that never gets in the way of reading, exactly as listed under "Motion" below. Every movement is off under `prefers-reduced-motion: reduce`. |
 | Visual density | **Medium** | A news front page shows several stories per screen. Tighten slack space, never squeeze reading text. Gaps between home page blocks stay in the site's own spacing scale (roughly 48-96px on desktop, 32-56px on a phone), not the skill's 120-240px. |
+
+## Motion
+
+**Owner decision (2026-12-24), quoted from issue #197:** "the owner asked for more animation. This moves
+the motion setting in `IMCONNECTED.md` from Low to **Medium**." Everything else in this file stays. The
+result should be noticeable and pleasant for a church news magazine read by all ages.
+
+Allowed, and only this:
+
+- A native cross-document view transition between public pages (CSS only, no client router): a short
+  cross-fade, the header staying still, and a story card's photo carried into the story's opening photo
+  where their shapes agree.
+- Entrances for blocks and cards **below the first screen**, once per page view: a 16px rise (with a
+  light fade as it comes over the edge), staggered 60ms apart for at most five items.
+- Press, hover, keyboard-focus and open feedback on cards, buttons, chips, filters, menu and pagination
+  links, share and player controls, and the phone menu. A card zooms its photo gently inside its frame
+  and draws a 3px bar just below its text; it does not lift, shrink or gain a shadow. A button is filled
+  from the left, behind its label and clipped to its own shape, and a press is one step deeper at once.
+  Links draw a bar; arrows lean 3px. No rings, outlines or tints over text (focus rings stay as they are).
+
+**Never transform the element that receives the click** (an `a`, `button`, `summary`, input, `.btn` or
+`.card`, or anything holding one), on hover or on press: not `transform`, `translate`, `scale` or
+`rotate`. A moving edge loses clicks and makes hover flicker. Move something inside it (the photo in its
+frame, an arrow) or draw a `::before` / `::after` that ignores the pointer and stays inside the control.
+Labels stay at 4.5:1 and icons at 3:1 in every state. Colour states show for every reader; the movement
+(sweep, arrow, zoom) only without reduced motion. In forced colours there are no fills and the card bar
+is `CanvasText`.
+
+Timing and easing come from the tokens in `src/styles/global.css` `:root`: `--dur-press` 120ms,
+`--dur-quick` 200ms, `--dur-medium` 320ms (feedback and transitions never exceed 400ms), `--dur-enter`
+600ms (entrances only), `--ease-out`, `--ease-in-out`.
+
+Still forbidden: scroll scenes, scroll hijacking, parallax, pinned or signature moves, animation
+libraries, new autoplay, animating anything but transform and opacity, layout shift, content hidden or
+unreadable while waiting for a script, anything on the first screen waiting to appear, animated focus
+rings, anything available only on hover, motion in print or in `/admin`, and `will-change` left on.
 
 ## Identity that stays
 
@@ -54,7 +90,7 @@ The skill's current version has no numeric dials, so the owner's settings are wr
 
 | Skill rule | Here |
 | --- | --- |
-| Step 9 motion layer and the inspector's `still-page` floor | Off (motion low). |
+| Step 9 motion layer and the inspector's `still-page` floor | Off: "Motion" above is the whole list, whatever the skill's motion layer suggests. |
 | Picture floor (`few-pictures`, `no-real-pictures`, `no-footage`, `no-poster`), `scripts/assets.mjs`, bundled photographs, drawn stand-ins | Off. A news site shows only its own story photos. Never search, download or add found pictures. |
 | "No eyebrows" / tiny labels | A story's section name above its headline is editorial navigation (a kicker), not ornament, and stays. It must be readable (at least 13px, real contrast); letter-spaced caps are allowed only if they already exist and pass contrast. |
 | Two-line headline rule | Applies to headings the design sets (page and block titles), not to story titles, which wrap freely and are never truncated. |

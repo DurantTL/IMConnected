@@ -5,6 +5,10 @@ import { paragraphLines } from '../../../lib/story-media-render';
 import Admin from '../../../layouts/Admin.astro';
 import DraftRejected from '../../../components/DraftRejected.astro';
 import DraftScheduled from '../../../components/DraftScheduled.astro';
+import DraftReview from '../../../components/DraftReview.astro';
+import DraftReviewActions from '../../../components/DraftReviewActions.astro';
+import { REVIEW_LABEL } from '../../../lib/review-state';
+import DraftWork from '../../../components/DraftWork.astro';
 import DraftRejectForm from '../../../components/DraftRejectForm.astro';
 import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
 import { SECTIONS } from '../../../lib/site';
@@ -12,12 +16,15 @@ import { LIMITS } from '../../../lib/limits';
 import { PHOTO_LAYOUTS } from '../../../lib/photo-layouts';
 import { SOURCE_LABEL, STATUS_LABEL, getDraft, isEditable, listPhotos } from '../../../lib/drafts';
 import { noticeText, fmtTime, looksLikeEmail, sectionLabel } from '../../../lib/admin-ui';
-import { errorText } from '../../../lib/messages';
+import { errorText, ERRORS } from '../../../lib/messages';
 import { siteUrl } from '../../../lib/draft-http';
 import { listIssues } from '../../../lib/newsletter-issues';
 import { driveConfig } from '../../../lib/db/gdrive.mjs';
-import { loadDraftItem } from '../../../lib/draft-access';
-import { can } from '../../../lib/permissions';
+import { lastChangeWasReviewStep } from '../../../lib/draft-review';
+import { loadActor, loadDraftItem } from '../../../lib/draft-access';
+import { getStoryBySlug } from '../../../lib/story-store';
+import { FEATURED_NOT_APPLIED } from '../../../lib/bulk-actions';
+import { can, extraChoices, sectionChoices } from '../../../lib/permissions';
 import { fmtChicago, msToChicagoInput, errorTextFor, MAX_FAILURES } from '../../../lib/scheduled-publish';
 import '../../../styles/story-builder.css';
 import '../../../styles/admin-editor.css';
@@ -33,16 +40,39 @@ if (!draft) {
   Astro.response.status = 404;
 }
 const photos = draft ? listPhotos(draft.id) : [];
+// Issue #178: a section editor is offered only the primary sections they may move this draft to (the stored one stays
+// listed) and can tick only their own additional sections; the others are shown locked and kept when saved.
+const menu = draft && item ? sectionChoices(Astro.locals.user, item) : null;
+const primaryOptions = SECTIONS.filter((s) => !menu || menu.includes(s.key) || s.key === draft?.section);
+const ownExtras = extraChoices(Astro.locals.user);
+const lockedExtra = (key: string) => !!ownExtras && !ownExtras.includes(key);
 const issues = maySetIssue ? listIssues() : [];
 const open = draft ? isEditable(draft) : false;
 const editable = open && may('draft.edit');
+// Issue #179: a writer may edit this draft but not publish it; their way forward is Submit for review.
+const writer = open && !mayPublish;
+const maySubmit = may('draft.submit');
+const canSubmit = writer && editable && maySubmit;
+// Issue #179: is there someone who can send it back after "Changes requested"? (Not for form and agent drafts.)
+// A review step moves the draft's time without being anyone's edit of it, so no editor's name is put beside that time.
+const reviewStepLast = !!draft && lastChangeWasReviewStep(draft.id, draft.updatedAt);
+const creator = item?.createdBy != null ? loadActor(item.createdBy) : null;
+const hasWriter = !!creator && !!item && can(creator, 'draft.submit', item);
 const q = Astro.url.searchParams;
-const published = q.get('n') === 'published';
+// The list of what is missing replaces the plain error only when there really is one to show.
+const missing = open && q.get('e') === 'review_incomplete' && (q.get('missing') ?? '').split(',').some((c) => Object.hasOwn(ERRORS, c)) ? q.get('missing') : null;
+const featuredNotApplied = q.get('n') === 'published_featured_kept';
+const published = q.get('n') === 'published' || featuredNotApplied;
 const movedAt = ['photo_moved', 'photos'].includes(q.get('n') ?? '') && /^\d{1,3}$/.test(q.get('pos') ?? '') && /^\d{1,3}$/.test(q.get('of') ?? '') ? `Photo moved to position ${q.get('pos')} of ${q.get('of')}.` : '';
 const notice = movedAt || noticeText(q.get('n'));
 // With JavaScript a photo move or replace is announced through #photo-reorder-live after the page settles (photo-reorder.ts removes this status's role then); without it the status below is announced as usual.
 const photoNotice = ['photo_moved', 'photos', 'photos_markers', 'photo_replaced', 'photo_unchanged'].includes(q.get('n') ?? '') && /^\d{1,12}$/.test(q.get('photo') ?? '');
 const error = errorText(q.get('e'));
+// Issue #178: the story's Featured setting (live or not) can differ from the draft's; someone who may not set it
+// publishes the story's.
+const storyRow = draft?.slug ? getStoryBySlug(draft.slug, { includeUnpublished: true }) : undefined;
+const featuredDiffers = !!draft && !!storyRow && storyRow.featured !== draft.featured;
+const onOff = (v: boolean) => (v ? 'on' : 'off');
 const liveUrl = draft?.slug ? `${siteUrl()}/stories/${draft.slug}/` : '';
 const isAgent = draft?.source === 'agent';
 const libraryModules = [
@@ -103,7 +133,10 @@ const photosSummary = draft ? (photos.length ? `${photos.length} ${photos.length
 const storySummary = draft ? (isModular ? `${countStoryBlocks(draft.storyBlocks ?? [])} ${countStoryBlocks(draft.storyBlocks ?? []) === 1 ? 'module' : 'modules'}` : hasBody ? `Markdown · ${wordCount} ${wordCount === 1 ? 'word' : 'words'}` : 'No text yet') : '';
 const libraryGroups: [string, string][] = [['writing', 'Writing'], ['media', 'Images & video'], ['layout', 'Layout & structure'], ['actions', 'Links & buttons']];
 const notesTitle = isAgent ? 'AI agent' : 'Submitter & notes';
-const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draft.status === 'rejected' ? 'Rejected' : scheduledAt !== null && scheduleStopped ? 'Schedule stopped' : scheduledAt !== null ? `Scheduled for ${fmtChicago(scheduledAt)}` : draft.status === 'new' ? 'New' : 'In review · saved';
+const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draft.status === 'rejected' ? 'Rejected' : scheduledAt !== null && scheduleStopped ? 'Schedule stopped' : scheduledAt !== null ? `Scheduled for ${fmtChicago(scheduledAt)}` : draft.status === 'new' ? 'New' : REVIEW_LABEL[draft.reviewState];
+const chipClass = !draft ? '' : draft.status === 'published' ? 'ok' : draft.status === 'rejected' ? 'bad' : scheduledAt !== null ? (scheduleStopped ? 'warn' : 'ok') : draft.status === 'in_review' && draft.reviewState === 'approved' ? 'ok' : 'warn';
+// The review chip is shown beside the status chip unless the status chip already says it.
+const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== null) ? REVIEW_LABEL[draft.reviewState] : '';
 ---
 <Admin title={draft ? draft.title || 'Untitled story' : 'Draft not found'} current={draft?.announcement?.kind === 'event' ? 'events' : draft?.announcement ? 'announcements' : 'drafts'} wide compact>
   {!draft ? (
@@ -118,6 +151,8 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
       {error && <p class="admin-error" role="alert">{error}</p>}
       <p class="admin-error" id="modules-newer">This story uses modules from a newer version of the site and can’t be edited here. Nothing in it has been changed. Update the site to edit it.</p>
       <p id="draft-status">Status: <strong>{chipText}</strong> · {draft.live ? 'Live' : 'Not live'}</p>
+      {open && <p id="draft-review">Review: <strong>{REVIEW_LABEL[draft.reviewState]}</strong></p>}
+      <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
       {draft.status === 'rejected' && <DraftRejected draft={draft} showNote={maySeePrivate} mayRestore={may('draft.restore')} />}
       {scheduledAt !== null && (mayPublish
         ? <section class="ed-card"><h2>Schedule</h2><DraftScheduled draft={draft} at={scheduledAt} mayUnschedule={may('draft.unschedule')} /></section>
@@ -127,16 +162,17 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
       <p><a class="cms-btn" href="/admin">Back to the drafts</a></p>
     </div>
   ) : (
-    <div class="ed editor-studio" data-draft={draft.id} data-side="right">
+    <div class="ed editor-studio" data-draft={draft.id} data-user={Astro.locals.user!.id} data-open={open ? 'true' : 'false'} data-side="right">
       <header class="ed-bar" id="ed-bar">
         <a class="studio-back ed-back" data-kind-back href={draft.announcement?.kind === 'event' ? '/admin/events' : draft.announcement ? '/admin/announcements' : '/admin'}>← {draft.announcement?.kind === 'event' ? 'Events' : draft.announcement ? 'Announcements' : 'Stories'}</a>
         <div class="ed-title">
           <h1 class="ed-headline" title={draft.title || 'Untitled story'}>{draft.title || 'Untitled story'}</h1>
           <p class="ed-subline">
-          <span class={`ed-chip ${draft.status === 'published' ? 'ok' : draft.status === 'rejected' ? 'bad' : scheduledAt !== null && !scheduleStopped ? 'ok' : 'warn'}`} data-editor-chip>{chipText}</span>
+          <span class={`ed-chip ${chipClass}`} data-editor-chip>{chipText}</span>
+          {reviewChip && <span class="ed-chip" data-review-chip>{reviewChip}</span>}
           {isAgent && <span class="ed-chip">From AI agent</span>}
           <span class="ed-live">{draft.live ? 'Live' : 'Not live · draft only'}</span><span class="ed-status" id="save-status" role="status" aria-live="polite">
-            {draft.updatedByName ? <>Last saved <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time> by {draft.updatedByName}</> : <>Last saved <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time></>}
+            {reviewStepLast ? <>Last changed <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time></> : draft.updatedByName ? <>Last saved <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time> by {draft.updatedByName}</> : <>Last saved <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time></>}
           </span></p>
         </div>
         <nav class="ed-nav" aria-label="Editor sections">
@@ -152,6 +188,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
           <button type="button" class="ed-btn" data-studio-preview data-js-only>Preview</button>
           <button type="submit" form="draft-form" class="ed-btn outline" id="save-btn" disabled={!editable}>Save changes</button>
           {editable && mayPublish && <a class="ed-btn primary ed-publish" href="#publish-form" data-open-panel="review">Publish</a>}
+          {canSubmit && <a class="ed-btn primary ed-publish" href="#review-card" data-open-review>Submit for review</a>}
           <button type="button" class="ed-icon-btn" id="ed-layout-button" aria-label="Layout options" aria-expanded="false" aria-controls="ed-layout-menu" data-js-only><span aria-hidden="true">⋮</span></button>
         </span>
       </header>
@@ -166,23 +203,30 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
       <div class="studio-mobile-actions" role="group" aria-label="Story actions">
         <button type="submit" form="draft-form" class="cms-btn" id="mobile-save-btn" aria-describedby="save-status" disabled={!editable}>Save changes</button>
         {editable && mayPublish && <button type="button" class="cms-btn studio-review-action" data-open-panel="review">Review &amp; publish</button>}
+        {canSubmit && <a class="cms-btn studio-review-action" href="#review-card" data-open-review>Submit for review</a>}
         <span data-mobile-save-status aria-hidden="true"></span>
       </div>
 
       {published && (
         <p class="admin-ok" role="status">
-          Published. It's live now at <a href={liveUrl}>{liveUrl}</a>.
+          Published. It's live now at <a href={liveUrl}>{liveUrl}</a>.{featuredNotApplied ? ` ${FEATURED_NOT_APPLIED}` : ''}
         </p>
       )}
       {notice && !published && <p class="admin-ok" role="status">{notice}</p>}
-      {error && <p class="admin-error" role="alert">{error}</p>}
+      {error && !missing && <p class="admin-error" role="alert">{error}</p>}
+      <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
+      {open && <DraftReview draft={draft} writer={writer} maySubmit={maySubmit} mayWithdraw={may('draft.withdraw')} scheduled={!!item?.scheduled} missing={missing} hasWriter={hasWriter} hints={writer && canSubmit ? { keyed: KEYED, problems } : null} />}
       {Astro.url.searchParams.get('revision_restored') === '1' && <p role="status" class="admin-ok" id="revision-restored">Saved revision restored to this draft. Review it before publishing.</p>}
       {Astro.url.searchParams.get('missing_media') === '1' && <p role="alert" class="admin-error" id="revision-missing-media">Some older photos are no longer available. Missing module references were removed; review inline markers and the first photo or flyer before publishing.</p>}
       {Astro.url.searchParams.get('photo_replaced_kept') === '1' && <p role="status" class="admin-ok" id="revision-replaced-kept">A photo was replaced after that saved version. The newer photo file was kept in its place, with the older alt text, caption and crop.</p>}
       {draft.studioOverwroteAt && (draft.status === 'new' || draft.status === 'in_review') && (
         <p class="admin-error" role="status">IMConnected Studio published over this story on <time datetime={new Date(draft.studioOverwroteAt).toISOString()} data-local>{fmtTime(draft.studioOverwroteAt)}</time>; your saved edits here are not live.</p>
       )}
-      <p id="conflict" class="admin-error" role="alert" hidden>Someone else changed this draft, so your changes were not saved. <a href={`/admin/drafts/${draft.id}`}>Reload to see their changes</a>.</p>
+      <div id="conflict" class="admin-error ed-conflict" role="alert" hidden>
+        <p><span data-conflict-text>Someone else changed this draft, so your changes were not saved.</span> <strong>Copy what you just typed first.</strong></p>
+        <p class="ed-conflict-actions"><button type="button" class="cms-btn secondary" data-copy-unsaved>Copy my text</button> <a href={`/admin/drafts/${draft.id}`} data-conflict-reload>Reload to see their changes</a></p>
+        <p role="status" data-copy-status></p>
+      </div>
 
       {draft.status === 'published' && (
         <section class="ed-card ed-closed">
@@ -191,6 +235,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
             This story is live{draft.publishedAt ? <> since <time datetime={new Date(draft.publishedAt).toISOString()} data-local>{fmtTime(draft.publishedAt)}</time></> : null}{draft.publishedByName ? ` (published by ${draft.publishedByName})` : ''}.
             {liveUrl && <> <a href={liveUrl}>View it on the site</a>.</>}
           </p>
+          {featuredDiffers && <p class="admin-note" id="featured-differs">This draft has Featured {onOff(draft.featured)}, but the story has it {onOff(!draft.featured)}. An Editor or administrator can change it with Edit fields on the Published list.</p>}
           <form method="post" action="/api/admin/stories/edit">
             <input type="hidden" name="slug" value={draft.slug ?? ''} />
             <button class="cms-btn" type="submit">Edit this story</button>
@@ -198,7 +243,7 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
         </section>
       )}
 
-      {open && !editable && (
+      {open && !editable && !(writer && (draft.reviewState === 'submitted' || draft.reviewState === 'approved') && !item?.scheduled) && (
         <p class="admin-note" role="status" id="draft-read-only">This draft is scheduled to be published{scheduledAt !== null ? <> on {fmtChicago(scheduledAt)}</> : null}, so you can’t change it. Ask an editor if it needs a change.</p>
       )}
 
@@ -491,13 +536,14 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
               <label>Section
                 <select form="draft-form" name="section" id="f-section">
                   {!SECTIONS.some((s) => s.key === draft.section) && <option value="" selected>Choose a section</option>}
-                  {SECTIONS.map((s) => <option value={s.key} selected={s.key === draft.section}>{s.label}</option>)}
+                  {primaryOptions.map((s) => <option value={s.key} selected={s.key === draft.section}>{s.label}</option>)}
                 </select>
               </label>
               <fieldset class="full additional-sections"><legend>Additional sections</legend>
                 <input form="draft-form" type="hidden" name="additionalSectionsPresent" value="1" />
                 <p class="hint">Keep one primary section above. Add other sections where readers should also find this story; its category belongs to the primary section.</p>
-                <div style="display:flex;flex-wrap:wrap;gap:12px 24px">{SECTIONS.map((s) => <label style="display:flex;align-items:center;gap:8px"><input form="draft-form" type="checkbox" name="additionalSections" value={s.key} checked={s.key === draft.section || draft.additionalSections?.includes(s.key)} disabled={s.key === draft.section} />{s.label}</label>)}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:12px 24px">{SECTIONS.map((s) => <label style="display:flex;align-items:center;gap:8px"><input form="draft-form" type="checkbox" name="additionalSections" value={s.key} checked={s.key === draft.section || draft.additionalSections?.includes(s.key)} disabled={s.key === draft.section || lockedExtra(s.key)} data-locked={lockedExtra(s.key) ? '' : undefined} />{s.label}</label>)}</div>
+                {ownExtras && <p class="hint" id="section-editor-hint">You can tick only your own sections here; other sections already ticked are kept.{mayPublish ? (menu ? ' You can move this draft only between your sections.' : '') : ' This draft is outside your sections, so an editor publishes it. To publish it yourself, move it to one of your sections, save and reload.'}{mayFeature ? '' : ' Only an Editor can set Featured.'}</p>}
               </fieldset>
               <label id="f-area-wrap">Category
                 <select form="draft-form" name="area" id="f-area">
@@ -617,9 +663,12 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
           <div class="studio-review-summary"><div><span>Story</span><strong data-review-title>{draft.title || 'Untitled story'}</strong></div><div><span>Author</span><strong data-review-author>{draft.author || 'Add an author in Story settings'}</strong></div><div><span>Content</span><strong data-review-content>{draft.storyBlocks?.length ? `${countStoryBlocks(draft.storyBlocks)} modules` : 'Markdown story'}</strong></div><div><span>Photos</span><strong>{photos.length} {photos.length === 1 ? 'photo' : 'photos'}</strong></div></div>
           <ul class="studio-review-checklist"><li>Check the headline, names and facts.</li><li>Confirm permission to use the story and photos.</li><li>Read the phone preview and describe your images with alt text.</li></ul>
           {backupsOff && <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Published stories now live only in this server's database, so there is no other copy. You can still publish. <a href="/admin/backups">See how to set up backups</a>.</p>}
+          <DraftReviewActions draft={draft} hasWriter={hasWriter} own={item?.createdBy === Astro.locals.user!.id} />
           <p class="admin-note">
             {draft.live ? 'This story is already live. Publishing overwrites it with these changes. ' : ''}Publishing saves your changes, checks the story and puts it on the live site. It is live at once.
           </p>
+          {featuredDiffers && mayFeature && <p class="admin-note ed-featured-check" role="status" id="featured-will-change">This draft has Featured <strong>{onOff(draft.featured)}</strong>, but the {draft.live ? 'live story' : 'story'} has it <strong>{onOff(!draft.featured)}</strong>. Publishing makes it {onOff(draft.featured)}. To keep it {onOff(!draft.featured)}, change “Feature on the home page” in Settings first.</p>}
+          {featuredDiffers && !mayFeature && <p class="admin-error" role="status" id="featured-not-applied">This draft has Featured {onOff(draft.featured)}, but the story has it {onOff(!draft.featured)}. If you publish or schedule, the story keeps Featured {onOff(!draft.featured)}: an Editor or administrator must publish the Featured change.</p>}
           <form id="publish-form" method="post" action={`/api/admin/drafts/${draft.id}/publish`}>
             <input type="hidden" name="version" value={draft.updatedAt} />
             <button type="submit" class="cms-btn">{scheduledAt !== null ? 'Publish now' : draft.slug ? 'Publish changes' : 'Publish'}</button>

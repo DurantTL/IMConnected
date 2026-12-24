@@ -24,6 +24,14 @@
   --serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
   --sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
+  /* Motion tokens (issue #197, reused by #198): press, quick (hover and page cross-fade), medium (open, image), enter (entrances). */
+  --dur-press: 120ms;
+  --dur-quick: 200ms;
+  --dur-medium: 320ms;
+  --dur-enter: 600ms;
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+  --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+
   --radius: 14px;
   --wrap: 1320px;
   --gutter: clamp(16px, 4vw, 32px);
@@ -127,8 +135,7 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 /* ---------- Cards ---------- */
 .card { display: flex; flex-direction: column; gap: 12px; text-decoration: none; color: inherit; min-width: 0; overflow-wrap: anywhere; }
 .card .media { aspect-ratio: 16 / 10; border-radius: var(--radius); overflow: hidden; background: var(--surface-2); }
-.card .media img { width: 100%; height: 100%; object-fit: cover; transition: transform .35s ease; }
-.card:hover .media img { transform: scale(1.03); }
+.card .media img { width: 100%; height: 100%; object-fit: cover; }
 .card h3 { margin: 0; font-family: var(--serif); font-size: 1.22rem; line-height: 1.25; letter-spacing: -0.005em; }
 .card:hover :is(h2, h3) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .card p.dek { margin: 0; color: var(--ink-2); font-size: 0.95rem; }
@@ -183,7 +190,6 @@ body:not(.admin) .card.row .media { flex: 0 0 104px; width: 104px; aspect-ratio:
 body:not(.admin) .card.row .card-copy { flex: 1 1 auto; gap: 4px; }
 body:not(.admin) .card.row .kicker, body:not(.admin) .card.row p.dek { display: none; }
 body:not(.admin) .card.row :is(h2, h3) { font-size: 1.1875rem; line-height: 1.25; }
-body:not(.admin) .sec-lead .card:hover, body:not(.admin) .sec-grid .card:hover { translate: none; box-shadow: none; }
 @media (min-width: 768px) {
   .sec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 28px; align-items: start; }
   body:not(.admin) .card.row { flex-direction: column; justify-content: flex-start; gap: 12px; }
@@ -195,7 +201,6 @@ body:not(.admin) .sec-lead .card:hover, body:not(.admin) .sec-grid .card:hover {
   body:not(.admin) .card.row.without-photo { background: var(--surface-2); border-radius: 4px; padding: 20px; }
 }
 @media (min-width: 1024px) { .sec-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .sec-lead { margin-bottom: 32px; } }
-@media (hover: none), (prefers-reduced-motion: reduce) { .sec-lead .card:hover .media img, .sec-grid .card:hover .media img { transform: none; } }
 
 /* ---------- Article ---------- */
 .article { max-width: 760px; margin: 0 auto; padding: 36px 0 0; }
@@ -350,7 +355,7 @@ html.video-open { overflow: hidden; }
 .viewer-img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; user-select: none; -webkit-user-drag: none; transform-origin: center; touch-action: none; }
 .viewer-img.zoomed { cursor: grab; }
 .viewer-img.zoomed:active { cursor: grabbing; }
-@media (prefers-reduced-motion: no-preference) { .viewer-img.smooth { transition: transform 0.2s ease-out; } }
+@media (prefers-reduced-motion: no-preference) { .viewer-img.smooth { transition: transform var(--dur-quick) var(--ease-out); } }
 .viewer-zoom { position: absolute; top: 12px; left: 12px; max-width: calc(100% - 84px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 359px) { .viewer-zoom-level { display: none; } } /* the live region still announces the level */
 .viewer-zoom .viewer-btn { position: static; min-width: 48px; padding: 0 0 2px; }
@@ -555,10 +560,9 @@ body:not(.admin) .site-footer .footer-bottom { border-top-color:#52716d; }
 .spotlight-heading{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:22px}.spotlight-heading h2{font:600 clamp(1.7rem,3vw,2.5rem)/1.1 var(--serif);letter-spacing:-.03em;margin:8px 0 0;color:#173f46}.spotlight-controls{display:flex;flex-wrap:wrap;align-items:center;gap:20px}.spotlight-controls>a{font:600 .78rem/1.4 var(--sans);color:#224f55;text-underline-offset:5px}.spotlight-controls [data-slider-controls]{display:flex;gap:8px}.spotlight-controls [hidden],.spotlight-status[hidden]{display:none!important}.spotlight-controls button{border-color:#799996;background:transparent;color:#224f55}.spotlight-controls button:disabled{opacity:.4;cursor:default}
 .spotlight-track{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;overscroll-behavior-inline:contain;padding:0;margin:0;list-style:none;scrollbar-color:#5e8784 #dbe5de;scrollbar-width:thin;min-width:0}.spotlight-slide{flex:0 0 100%;display:grid;grid-template-columns:minmax(0,1fr) 34%;background:#0B3954;color:#fff;scroll-snap-align:start;scroll-snap-stop:always;min-width:0;border-radius:3px;overflow:hidden}.spotlight-copy{padding:clamp(22px,4vw,48px);display:flex;flex-direction:column;align-items:start}.spotlight-copy h3{font:600 clamp(1.6rem,3.5vw,3rem)/1.12 var(--serif);letter-spacing:-.03em;margin:0 0 18px;overflow-wrap:anywhere}.spotlight-copy h3 a{color:inherit;text-decoration:none}.spotlight-copy h3 a:hover{text-decoration:underline;text-underline-offset:5px}.spotlight-details{display:flex;flex-wrap:wrap;gap:8px 16px;font:600 .85rem/1.5 var(--sans);color:#f2cb89}.spotlight-dek{font:400 .95rem/1.6 var(--sans);color:#e2ece7;max-width:52ch;margin:18px 0}.spotlight-read{margin-top:auto;padding-top:24px;color:#fff;font:600 .85rem/1.4 var(--sans);display:flex;justify-content:space-between;gap:28px;align-self:stretch;text-underline-offset:5px}.spotlight-flyer{display:grid;place-items:center;padding:18px;background:#dfe7dc;min-width:0}.spotlight-flyer img{display:block;width:auto;max-width:100%;height:auto;max-height:340px;object-fit:contain}.spotlight-symbol{padding:30px;color:#f0cd8b;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:24px;background:#214d53}.spotlight-symbol span{font:400 1.7rem/1.2 var(--serif)}.spotlight-status{font:500 .72rem/1.4 var(--sans);color:#365b5a;text-align:right;margin:12px 0 0}.event-spotlight :focus-visible{outline:3px solid #be641b;outline-offset:4px}
 .content-queues{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}.content-queues a{padding:11px 16px;border:1px solid var(--line);border-radius:999px;font-weight:600;font-size:.85rem;text-decoration:none;min-height:44px}.content-queues a[aria-current]{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
-@media(hover:hover) and (prefers-reduced-motion:no-preference){.card{transition:box-shadow .25s ease,translate .25s ease}.card:hover{translate:0 -3px;box-shadow:0 10px 24px #123d4610}.section-nav-row .nav a{position:relative}.section-nav-row .nav a::after{content:"";position:absolute;left:0;right:0;bottom:-3px;height:2px;background:currentColor;transform:scaleX(0);transform-origin:left;transition:transform .28s ease}.section-nav-row .nav a:hover::after{transform:scaleX(1)}}
-@media(max-width:920px){.mobile-nav{display:grid;grid-template-rows:0fr;visibility:hidden;pointer-events:none;transition:grid-template-rows .3s ease,visibility .3s}.mobile-nav-inner{min-height:0;overflow:hidden}.mobile-nav[data-open=true]{display:grid;grid-template-rows:1fr;visibility:visible;pointer-events:auto}.mobile-nav[data-open=true] .mobile-nav-inner{overflow:auto}.spotlight-heading{align-items:start}.spotlight-controls{justify-content:end;gap:10px}.spotlight-slide{grid-template-columns:minmax(0,1fr) 36%}}
+@media(max-width:920px){.mobile-nav{display:grid;grid-template-rows:0fr;visibility:hidden;pointer-events:none}.mobile-nav-inner{min-height:0;overflow:hidden}.mobile-nav[data-open=true]{display:grid;grid-template-rows:1fr;visibility:visible;pointer-events:auto}.mobile-nav[data-open=true] .mobile-nav-inner{overflow:auto}.spotlight-heading{align-items:start}.spotlight-controls{justify-content:end;gap:10px}.spotlight-slide{grid-template-columns:minmax(0,1fr) 36%}}
 @media(max-width:620px){.event-spotlight{margin:8px 0 30px;padding:18px}.spotlight-heading{display:block}.spotlight-controls{justify-content:space-between;margin-top:18px}.spotlight-slide{grid-template-columns:minmax(0,1fr)}.spotlight-flyer{order:-1;padding:16px}.spotlight-flyer img{max-height:240px}.spotlight-symbol{display:none}.spotlight-copy{padding:24px}.spotlight-copy h3{font-size:1.9rem}.spotlight-heading h2{font-size:2rem}}
-@media(prefers-reduced-motion:reduce){.mobile-nav{transition:none}.card{transition:none!important}.spotlight-track{scroll-behavior:auto}}
+@media(prefers-reduced-motion:reduce){.spotlight-track{scroll-behavior:auto}}
 
 body:not(.admin) .section-nav-row .nav{flex:1;flex-wrap:wrap;gap:6px 22px;min-width:0}body:not(.admin) .section-nav-row .nav a{max-width:18em;overflow-wrap:anywhere}body:not(.admin) .masthead-edition{flex-shrink:0}
 
@@ -956,14 +960,14 @@ body:not(.admin) .card p.dek { font-size: 1rem; }
 
 /* ---- Front page designs for the Top stories block (issue #192): Newspaper and Magazine cover ----
    Classic keeps the .hero rules above. The two new designs use the same stories, tokens and type; they only change the layout.
-   Square corners, 1px rules and no shadows or card surfaces; no motion. Titles wrap and are never clamped. */
+   Square corners, 1px rules and no shadows or card surfaces; no lift (the photo zoom in the motion rules below is the only
+   motion). Titles wrap and are never clamped. */
 html body:not(.admin) .top-stories { display: grid; padding: 20px 0 0; }
 html body:not(.admin) .top-stories .card.lead { border: 0; border-radius: 0; background: none; overflow: visible; gap: 0; min-width: 0; }
 html body:not(.admin) .top-stories .card.lead .media { border-radius: 0; }
 html body:not(.admin) .top-stories .card.lead .media[data-fit=contain] { aspect-ratio: 4 / 3; }
 html body:not(.admin) .top-stories .card.lead .card-copy { padding: 20px 0 0; background: none; gap: 12px; }
-html body:not(.admin) .top-stories .card:hover { translate: none; box-shadow: none; }
-html body:not(.admin) .top-stories .card:hover .media img { transform: none; }
+html body:not(.admin) .top-stories .card:hover { box-shadow: none; }
 /* A whole photo (a flyer) sits on a tinted frame so its edges read as deliberate, at any size. */
 html body:not(.admin) .top-stories .media[data-fit=contain][data-fit-fill=paper] { background: var(--surface-2); }
 /* A lead with no photo is a plain, ruled headline block (not the navy panel of the classic page). */
@@ -1039,3 +1043,92 @@ html body:not(.admin) .top-cover .card.default h3 { font-size: 1.3rem; }
   html body:not(.admin) .top-stories .card.lead.without-photo .card-copy { padding: 16px 0 0; }
   html body:not(.admin) .top-stories .card.lead.without-photo h2 { font-size: 2.1rem; }
 }
+
+/* ---- Motion (issue #197, IMCONNECTED.md "Motion"): interaction feedback ----
+   THE RULE: never transform the element that takes the click, on hover or press: a moving edge loses
+   clicks and makes hover flicker. Only something inside it moves (the photo in its frame, an arrow) or a
+   ::before / ::after drawn on it, which never takes the pointer. The colour changes show for everyone;
+   the movement (sweep, arrow, zoom) only with prefers-reduced-motion: no-preference. Nothing is
+   hover-only: keyboard focus and a press by touch answer too. Focus rings are never animated. */
+
+/* Buttons, chips, filters, pagination, share and player controls: on hover a fill sweeps in from the left,
+   behind the label and clipped to the control's own shape; a press is one step deeper, at once. The
+   tones keep the label at 4.5:1 or better. */
+body:not(.admin) :is(.btn, .chip, a.pager-num, a.pager-step, .share a, .share button, .listen button, .listen-settings summary, .icon-btn, .spotlight-choices button, .spotlight-read, .board-filters button, a.issue-step, .photos-carousel-bar button) { position: relative; }
+body:not(.admin) .viewer-zoom .viewer-btn { position: relative; }
+body:not(.admin) :is(.btn, .chip, a.pager-num, a.pager-step, .share a, .share button, .listen button, .listen-settings summary, .icon-btn, .spotlight-choices button, .spotlight-read, .board-filters button, a.issue-step, .photos-carousel-bar button, .viewer-btn) { isolation: isolate; overflow: hidden; overflow: clip; --fill: var(--accent-soft); --fill-press: var(--line); }
+body:not(.admin) .btn:not(.accent, .ghost) { --fill: var(--brand-text); --fill-press: #072c42; }
+body:not(.admin) .story-video-heading .btn { --fill: var(--accent-soft); --fill-press: var(--line); }
+/* The mint buttons stay mint (a pale fill would fade into the pale bands they sit on): lighter on hover,
+   deeper on a press. */
+body:not(.admin) :is(.btn.accent, .footer-statement .btn, .spotlight-read, .spotlight-choices button[aria-current]) { --fill: color-mix(in srgb, var(--accent) 60%, #fff); --fill-press: color-mix(in srgb, var(--accent) 84%, var(--brand-text)); }
+body:not(.admin) :is(.chip[aria-current], .pager-num[aria-current], .board-filters button[aria-pressed=true]) { --fill: var(--brand-text); --fill-press: #072c42; }
+body:not(.admin) :is(.menu-toggle, .spotlight-controls button, .spotlight-choices button:not([aria-current]), .viewer-btn) { --fill: var(--ink-2); --fill-press: var(--ink-3); }
+body:not(.admin) :is(.btn, .chip, a.pager-num, a.pager-step, .share a, .share button, .listen button, .listen-settings summary, .icon-btn, .spotlight-choices button, .spotlight-read, .board-filters button, a.issue-step, .photos-carousel-bar button, .viewer-btn)::before { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fill); pointer-events: none; transform: scaleX(0); transform-origin: left; }
+body:not(.admin) :is(.btn, .chip, a.pager-num, a.pager-step, .share a, .share button, .listen button, .listen-settings summary, .icon-btn, .spotlight-choices button, .spotlight-read, .board-filters button, a.issue-step, .photos-carousel-bar button, .viewer-btn):is(:focus-visible, :active):not(:disabled, [aria-disabled=true])::before { transform: none; }
+body:not(.admin) :is(.btn, .chip, a.pager-num, a.pager-step, .share a, .share button, .listen button, .listen-settings summary, .icon-btn, .spotlight-choices button, .spotlight-read, .board-filters button, a.issue-step, .photos-carousel-bar button, .viewer-btn):active:not(:disabled, [aria-disabled=true])::before { background: var(--fill-press); transition: none; }
+/* A filled button's own hairline border takes the fill's colour, so no ring of the old colour is left. */
+body:not(.admin) .btn:not(.ghost):is(:focus-visible, :active) { border-color: var(--fill); }
+body:not(.admin) .btn:not(.ghost):active { border-color: var(--fill-press); }
+@media (hover: hover) { body:not(.admin) .btn:not(.ghost):hover { border-color: var(--fill); } body:not(.admin) .btn:not(.ghost):active { border-color: var(--fill-press); } }
+/* The fill replaces the older hover changes, some of which left too little contrast. */
+body:not(.admin) .btn:hover { filter: none; }
+body:not(.admin) :is(.chip, a.pager-num, a.pager-step):not([aria-current]):hover { background: var(--surface-2); }
+body:not(.admin) .spotlight-controls button:hover { background: transparent; color: #fff; }
+body:not(.admin) .viewer-btn:hover { background: rgba(20, 24, 30, 0.8); }
+
+/* Cards: a bar just below the text (inside the box where the card already pads it). */
+body:not(.admin) :is(.card, .featured-link) { position: relative; }
+body:not(.admin) :is(.card, .featured-link)::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 3px; background: var(--sec, var(--brand-text)); pointer-events: none; transform: scaleX(0); transform-origin: left; }
+body:not(.admin) :is(.card.lead, .card.default, .featured-link)::after { bottom: 0; }
+html body:not(.admin) .top-stories .card::after { bottom: -6px; }
+body:not(.admin) .card.lead.without-photo::after { background: #2DD4BF; }
+body:not(.admin) :is(.card, .featured-link):is(:focus-visible, :active)::after { transform: none; }
+body:not(.admin) :is(.card, .featured-link):active .media img { opacity: .85; }
+body:not(.admin) .card-read svg { margin-right: 4px; } /* room for the arrow to lean into */
+
+/* Menu, footer and plain text links: a bar under the link (at the far side in the phone menu). */
+body:not(.admin) :is(.mobile-nav a:not(.btn), .site-footer li a, .topic-directory > a, .header-search, .search-text-button, .spotlight-controls > a) { position: relative; }
+body:not(.admin) :is(.mobile-nav a:not(.btn), .site-footer li a, .topic-directory > a, .header-search, .search-text-button, .spotlight-controls > a)::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: currentColor; pointer-events: none; transform: scaleX(0); transform-origin: left; }
+body:not(.admin) .mobile-nav a:not(.btn)::before { left: auto; top: 6px; bottom: 6px; width: 4px; height: auto; transform: scaleY(0); }
+body:not(.admin) :is(.mobile-nav a:not(.btn), .site-footer li a, .topic-directory > a, .header-search, .search-text-button, .spotlight-controls > a):is(:focus-visible, :active)::before { transform: none; }
+/* The section menu: an underline sweeps in on hover and thickens on a press. */
+body:not(.admin) .section-nav-row .nav a { position: relative; }
+body:not(.admin) .section-nav-row .nav a::after { content: ""; position: absolute; left: 0; right: 0; bottom: -3px; height: 2px; background: currentColor; pointer-events: none; transform: scaleX(0); transform-origin: left bottom; }
+body:not(.admin) .section-nav-row .nav a:active::after { transform: scaleY(2.5); }
+
+@media (hover: hover) {
+  body:not(.admin) :is(.btn, .chip, a.pager-num, a.pager-step, .share a, .share button, .listen button, .listen-settings summary, .icon-btn, .spotlight-choices button, .spotlight-read, .board-filters button, a.issue-step, .photos-carousel-bar button, .viewer-btn):hover:not(:disabled, [aria-disabled=true])::before { transform: none; }
+  body:not(.admin) :is(.card, .featured-link):hover::after { transform: none; }
+  body:not(.admin) :is(.mobile-nav a:not(.btn), .site-footer li a, .topic-directory > a, .header-search, .search-text-button, .spotlight-controls > a):hover::before { transform: none; }
+  body:not(.admin) .section-nav-row .nav a:hover:not(:active)::after { transform: none; }
+}
+@media (forced-colors: active) {
+  body:not(.admin) :is(.btn, .chip, a.pager-num, a.pager-step, .share a, .share button, .listen button, .listen-settings summary, .icon-btn, .spotlight-choices button, .spotlight-read, .board-filters button, a.issue-step, .photos-carousel-bar button, .viewer-btn)::before, body:not(.admin) :is(.mobile-nav a:not(.btn), .site-footer li a, .topic-directory > a, .header-search, .search-text-button, .spotlight-controls > a)::before { display: none; }
+  body:not(.admin) :is(.card, .featured-link)::after { background: CanvasText; }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  body:not(.admin) :is(.btn, .chip, a.pager-num, a.pager-step, .share a, .share button, .listen button, .listen-settings summary, .icon-btn, .spotlight-choices button, .spotlight-read, .board-filters button, a.issue-step, .photos-carousel-bar button, .viewer-btn)::before, body:not(.admin) :is(.card, .featured-link)::after, body:not(.admin) :is(.mobile-nav a:not(.btn), .site-footer li a, .topic-directory > a, .header-search, .search-text-button, .spotlight-controls > a)::before,
+  body:not(.admin) .section-nav-row .nav a::after { transition: transform var(--dur-quick) var(--ease-out); }
+
+  /* Cards: a gentle photo zoom inside its clipped frame, around the saved focal point and zoom. */
+  body:not(.admin) :is(.card, .featured-link) .media img { transition: transform var(--dur-medium) var(--ease-out), opacity var(--dur-press) var(--ease-out); }
+  body:not(.admin) :is(.card, .featured-link):focus-visible .media img { transform: scale(1.05); }
+  body:not(.admin) .card .media[data-fit=contain] img { transition: none; }
+
+  /* Arrows lean forward, inside their links. */
+  body:not(.admin) :is(.card-read svg, .intro-link span, .spotlight-read span, .home-news-heading > a span, .board-read span, .topic-count span) { display: inline-block; transition: translate var(--dur-quick) var(--ease-out); }
+  body:not(.admin) :is(.card, .featured-link, .intro-link, .spotlight-read, .home-news-heading > a, .board-read, .topic-directory > a):focus-visible :is(.card-read svg, span[aria-hidden=true]) { translate: 3px 0; }
+
+  /* Opening: the phone menu and the listen settings slide in. The layout itself changes at once. */
+  body:not(.admin) .mobile-nav[data-open=true] .mobile-nav-inner,
+  body:not(.admin) .listen-settings[open] .listen-panel { animation: motion-open var(--dur-medium) var(--ease-out); }
+}
+@media screen and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  body:not(.admin) :is(.card, .featured-link):hover .media img { transform: scale(1.05); }
+  body:not(.admin) :is(.card, .featured-link, .intro-link, .spotlight-read, .home-news-heading > a, .board-read, .topic-directory > a):hover :is(.card-read svg, span[aria-hidden=true]) { translate: 3px 0; }
+}
+@keyframes motion-open { from { opacity: .35; transform: translateY(-12px); } }
+/* An entrance still waiting (site-motion.ts) never reaches paper. */
+@media print { [data-motion] { transform: none !important; opacity: 1 !important; } }

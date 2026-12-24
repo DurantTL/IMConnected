@@ -112,7 +112,8 @@ const json = (status: number, error: string) =>
 async function servePublic(key: string, next: () => Promise<Response>): Promise<Response> {
   const out = await cachedPage(key, async () => {
     const res = await next();
-    if (res.status !== 200) return { response: res };
+    // A page that says no-store is a degraded one (issue #194: issue extras unreadable): served, never kept.
+    if (res.status !== 200 || res.headers.get('Cache-Control') === 'no-store') return { response: res };
     return { page: { body: await res.text(), type: res.headers.get('Content-Type') || 'text/html; charset=utf-8' } };
   });
   if ('page' in out) {

@@ -8,7 +8,8 @@ import { SECTIONS, SECTION_KEYS, canonicalSectionKey, getSection, isValidArea, n
 import { validDate } from './storyfile';
 import { EditorError, ERRORS } from './messages';
 import { audit } from './auth/audit';
-import { userMay } from './draft-access';
+import { loadActor, loadDraftItem, userMay } from './draft-access';
+import { can, mayMoveDraft, mergeAdditional, type Actor } from './permissions';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 
 /** What the editor ticked. A key that is absent is never touched. */
@@ -127,7 +128,7 @@ function nextAnnouncement(cur: Announcement | null, c: EditChanges): { ok: true;
  * move the old primary into the extras, and the new primary is dropped from the extras (the rule everywhere else, see
  * docs/MULTIPLE-SECTIONS.md). Returns the new values and the NAMES of the fields that really changed.
  */
-export function applyEdit(cur: EditTarget, c: EditChanges): { ok: true; patch: Patch; changed: string[] } | { ok: false; reason: string } {
+export function applyEdit(cur: EditTarget, c: EditChanges, actor: Actor | null): { ok: true; patch: Patch; changed: string[] } | { ok: false; reason: string } {
   let section = cur.section;
   let area = cur.area ?? '';
   if (c.section) { section = c.section.section; area = c.section.area; }
@@ -138,7 +139,8 @@ export function applyEdit(cur: EditTarget, c: EditChanges): { ok: true; patch: P
   const extras = new Set<string>(cur.additionalSections ?? []);
   for (const k of c.add ?? []) extras.add(k);
   for (const k of c.remove ?? []) extras.delete(k);
-  const additionalSections = normalizeAdditionalSections([...extras], section);
+  // Issue #178: a section editor adds and removes only their own sections; the others stored stay.
+  const additionalSections = normalizeAdditionalSections(mergeAdditional(actor, cur.additionalSections ?? [], [...extras]), section);
   const patch: Patch = { section, area, column: '', additionalSections, featured: c.featured ?? cur.featured, date: c.date ?? cur.date };
   if (c.contentType) {
     const next = nextAnnouncement(cur.announcement ?? null, c);
@@ -156,6 +158,10 @@ export function applyEdit(cur: EditTarget, c: EditChanges): { ok: true; patch: P
   return { ok: true, patch, changed };
 }
 
+/** One answer for a draft or story this person may not open and for a missing one: no title, no details. */
+export const CANNOT_OPEN = 'You can’t open this item, or it no longer exists. Nothing was changed.';
+const FEATURED_REASON = 'Only an Editor or an administrator can change Featured. Nothing was changed.';
+
 const CONFLICT_REASON = 'Version conflict: this draft was changed after the list loaded, so nothing was changed. Open it to review the changes.';
 const writeFailed = (err: unknown) => {
   console.error('[bulk] edit failed', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
@@ -165,12 +171,17 @@ const writeFailed = (err: unknown) => {
 /** Edit the ticked fields of one new or in-review draft through the editor's own version-checked save (it records a revision). */
 export function editDraftItem(draftId: number, version: number, changes: EditChanges, userId: number, ip: string): EditResult {
   if (!userMay(userId, 'bulk.use')) return { ok: false, reason: ERRORS.not_allowed };
+  const actor = loadActor(userId), item = loadDraftItem(draftId);
+  if (!can(actor, 'draft.view', item)) return { ok: false, reason: CANNOT_OPEN };
   const draft = getDraft(draftId);
-  if (!draft) return { ok: false, reason: ERRORS.draft_gone };
-  if (!isEditable(draft)) return { ok: false, reason: 'Only a new or in-review draft can be edited. This one is closed.' };
+  if (!draft) return { ok: false, reason: CANNOT_OPEN };
+  if (!isEditable(draft)) return { ok: false, reason: 'Only a new or opened draft can be edited. This one is closed.' };
   if (version !== draft.updatedAt) return { ok: false, reason: CONFLICT_REASON, code: 'conflict' };
-  const applied = applyEdit(draft, changes);
+  if (!can(actor, 'draft.edit', item)) return { ok: false, reason: ERRORS.not_allowed };
+  if (changes.featured !== undefined && !can(actor, 'draft.feature', item)) return { ok: false, reason: FEATURED_REASON };
+  const applied = applyEdit(draft, changes, actor);
   if (!applied.ok) return applied;
+  if (!mayMoveDraft(actor, item!, applied.patch.section)) return { ok: false, reason: ERRORS.section_not_yours };
   const title = draft.title || 'Untitled story';
   if (applied.changed.length === 0) return { ok: true, title, changed: [] };
   // An explicit whitelist of editorial fields (never contact details). storyBlocks stays undefined (and announcement unless the content type is ticked) so the save keeps them.
@@ -206,7 +217,9 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
         refusal = 'An open draft exists for this story. Edit it there, so the draft and the live story do not drift apart.';
         return null;
       }
-      const applied = applyEdit(story, changes);
+      const actor = loadActor(userId);
+      if (changes.featured !== undefined && !can(actor, 'story.feature', { section: story.section })) { refusal = FEATURED_REASON; return null; }
+      const applied = applyEdit(story, changes, actor);
       if (!applied.ok) { refusal = applied.reason; return null; }
       changed = applied.changed;
       if (changed.length === 0) return null;

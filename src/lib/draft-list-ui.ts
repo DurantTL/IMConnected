@@ -31,6 +31,10 @@ export function listHref(view: ListView, over: Overrides = {}): string {
   if (f.status !== 'open') params.set('status', f.status);
   if (f.section) params.set('section', f.section);
   if (f.source) params.set('source', f.source);
+  if (f.review) params.set('review', f.review);
+  if (f.assigned) params.set('assigned', f.assigned);
+  if (f.overdue) params.set('overdue', f.overdue);
+  if (f.work) params.set('work', f.work);
   if (f.issue) params.set('issue', f.issue);
   if (f.from) params.set('from', f.from);
   if (f.to) params.set('to', f.to);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Roles and permissions (issue #177): the pure rules, the 041-or-earlier to 042 migration on a database with accounts,
-// and an end-to-end matrix over every admin page, API route and action as signed out, Contributor, Editor and
-// Administrator against the BUILT server, asserting that the database is unchanged whenever something is refused.
+// Roles and permissions (issues #177 and #178): the pure rules, the migrations (042, 043) on a database with accounts,
+// and an end-to-end matrix over every admin page, API route and action as signed out, Contributor, Section editor
+// (inside and outside their sections), Editor and Administrator against the BUILT server, asserting that the database is unchanged whenever something is refused.
 // Throwaway DATA_DIR, synthetic data only, a local mock of the email endpoint; no network.
 //   npm run build
 //   node scripts/test-permissions.mjs          # from the repo root; PORT (default 4621), MAIL_PORT (default PORT+1)
@@ -32,7 +32,7 @@ async function until(fn, ms = 15000) { const end = Date.now() + ms; while (Date.
 // ================= (a) the pure rules =================
 function unit() {
   const admin = { id: 1, role: 'admin', access: 'contributor' }, editor = { id: 2, role: 'editor', access: 'full' }, writer = { id: 3, role: 'editor', access: 'contributor' };
-  const own = { createdBy: 3, source: 'editor', status: 'in_review', everLive: false, scheduled: false, section: 'news' };
+  const own = { createdBy: 3, source: 'editor', status: 'in_review', everLive: false, scheduled: false, section: 'news', reviewState: 'draft' };
   check('levels: admin, full editor, contributor', P.effectiveLevel(admin) === 'admin' && P.effectiveLevel(editor) === 'editor' && P.effectiveLevel(writer) === 'contributor');
   for (const access of ['', 'FULL', 'Full', 'owner', null, undefined]) check(`an editor with access ${JSON.stringify(access)} is a Contributor`, P.effectiveLevel({ id: 3, role: 'editor', access }) === 'contributor');
   for (const actor of [null, undefined, {}, { id: 3, role: 'owner', access: 'full' }, { id: 3, role: '', access: 'full' }, { id: 0, role: 'admin' }, { id: '1', role: 'admin' }, { id: 1, role: 'admin', status: 'disabled' }, { id: 1, role: 'admin', status: 'invited' }]) {
@@ -42,7 +42,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
   check('editors may do everything but admin.manage', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage')));
-  check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.view', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
+  check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.note,draft.submit,draft.view,draft.withdraw', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
   for (const [name, over] of [['another person', { createdBy: 2 }], ['nobody', { createdBy: null }], ['a form submission', { source: 'form' }], ['an agent draft', { source: 'agent' }], ['a studio record', { source: 'studio' }], ['an unknown source', { source: 'x' }], ['ever live', { everLive: true }], ['ever-live unknown', { everLive: undefined }]]) {
     const item = { ...own, ...over };
     check(`a contributor cannot open a draft of ${name}`, !P.can(writer, 'draft.view', item) && !P.can(writer, 'draft.edit', item) && P.decideDraft(writer, 'draft.edit', item) === 'hidden');
@@ -51,7 +51,42 @@ function unit() {
   check('decideDraft: forbidden for something they may open', P.decideDraft(writer, 'draft.publish', own) === 'forbidden' && P.decideDraft(writer, 'draft.edit', own) === 'ok' && P.decideDraft(writer, 'draft.view', null) === 'hidden');
   check('storedLevel: only the three roles', P.storedLevel('owner') === null && P.storedLevel('') === null && P.storedLevel('contributor').access === 'contributor' && P.storedLevel('editor').access === 'full');
   check('list scope', P.draftScope(admin) === 'all' && P.draftScope(editor) === 'all' && P.draftScope(writer).own === 3);
+  unitSections(writer);
   for (const p of ['/admin/editors', '/admin/published', '/admin/bulk', '/admin/audit', '/admin/new-page', '/api/admin/stories/edit', '/api/admin/new', '/api/admin', '/admin/drafts/1/x', '/admin/%65ditors']) check(`a contributor cannot reach ${p}`, !P.mayReachPath(writer, p));
+}
+
+// ---- section editors (issue #178), pure ----
+function unitSections(writer) {
+  const one = { id: 4, role: 'editor', access: 'section', sections: ['youth'] };
+  const two = { id: 5, role: 'editor', access: 'section', sections: 'youth,columns,bogus' }; // as group_concat gives it: retired key mapped, unknown dropped
+  const none = { id: 3, role: 'editor', access: 'section', sections: 'bogus,' };
+  const at = (section, over = {}) => ({ createdBy: 2, source: 'editor', status: 'in_review', everLive: false, scheduled: false, section, reviewState: 'draft', ...over });
+  check('section: the level, and its keys', P.effectiveLevel(one) === 'section' && P.sectionsOf(one).join() === 'youth' && P.sectionsOf(two).join() === 'features,youth' && P.sectionsOf(none).length === 0 && P.sectionsOf(writer).length === 0);
+  check('section: sections never matter for another level', P.sectionsOf({ id: 2, role: 'editor', access: 'contributor', sections: ['news'] }).length === 0 && !P.can({ id: 9, role: 'editor', access: 'contributor', sections: ['news'] }, 'draft.view', at('news')));
+  for (const [name, actor] of [['one', one], ['two', two]]) {
+    const mine = P.sectionsOf(actor), other = 'news';
+    for (const source of ['editor', 'form', 'agent']) for (const action of P.DRAFT_ACTIONS) {
+      check(`section ${name}: ${action} on a ${source} draft inside is ${action !== 'draft.feature'}`, P.can(actor, action, at(mine[0], { source })) === (action !== 'draft.feature'));
+      check(`section ${name}: ${action} on a ${source} draft outside is refused`, !P.can(actor, action, at(other, { source })));
+      // Additional sections are not part of the item at all: listing it in theirs grants nothing.
+      check(`section ${name}: ${action} through additionalSections only is refused`, !P.can(actor, action, at(other, { source, additionalSections: mine })));
+    }
+    const own = at(other, { createdBy: actor.id });
+    check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.note,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
+    check(`section ${name}: stories inside, not outside, never Featured`, P.can(actor, 'story.edit', { section: mine[0] }) && P.can(actor, 'story.unpublish', { section: mine[0] }) && !P.can(actor, 'story.feature', { section: mine[0] }) && !P.can(actor, 'story.edit', { section: other }) && !P.can(actor, 'story.unpublish', { section: other }));
+    check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,draft.create,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
+    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/audit', '/admin/homepage', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
+    check(`section ${name}: scopes`, P.draftScope(actor).own === actor.id && P.draftScope(actor).sections.join() === mine.join() && P.storyScope(actor).sections.join() === mine.join());
+  }
+  check('section two: moving between their two is allowed, out and in are not', P.mayMoveDraft(two, at('youth'), 'features') && !P.mayMoveDraft(two, at('youth'), 'news') && !P.mayMoveDraft(two, at('news'), 'youth') && P.mayMoveStory(two, 'youth', 'features') && !P.mayMoveStory(two, 'youth', 'news') && !P.mayMoveStory(two, 'news', 'youth'));
+  check('section: their own draft moves anywhere, someone else’s never into theirs', P.mayMoveDraft(one, at('news', { createdBy: one.id }), 'youth') && P.mayMoveDraft(one, at('youth', { createdBy: one.id }), 'news') && !P.mayMoveDraft(one, at('news'), 'youth') && !P.mayMoveDraft(one, at('news', { createdBy: one.id, everLive: true }), 'youth'));
+  check('section: only their own additional sections change; the others stay; forged ones are ignored', P.mergeAdditional(one, ['news', 'youth'], ['kids']).join() === 'news' && P.mergeAdditional(one, ['news'], ['youth', 'features']).join() === 'news,youth' && P.mergeAdditional(writer, ['news'], ['kids']).join() === 'kids');
+  check('section: a scheduled own draft needs both sections, and the menu says so', !P.mayMoveDraft(one, at('youth', { createdBy: one.id, scheduled: true }), 'news') && !P.mayMoveDraft(one, at('news', { createdBy: one.id, scheduled: true }), 'youth') && P.mayMoveDraft(two, at('youth', { createdBy: two.id, scheduled: true }), 'features') && P.sectionChoices(one, at('youth', { createdBy: one.id, scheduled: true })).join() === 'youth' && !P.mayMoveDraft(writer, at('youth', { createdBy: writer.id, scheduled: true }), 'news'));
+  check('section: an editor offers only theirs', P.sectionChoices(one, at('youth')).join() === 'youth' && P.sectionChoices(one, at('news', { createdBy: one.id })) === null && P.sectionChoices(writer, at('news')) === null && P.extraChoices(writer) === null);
+  const items = [at('news'), at('youth'), at('news', { createdBy: 3 }), at('youth', { createdBy: 3, scheduled: true })];
+  check('section with no valid section is exactly a Contributor', P.ACTIONS.every((a) => items.every((i) => P.can(none, a, i) === P.can(writer, a, i))) && P.draftScope(none).own === 3 && !P.draftScope(none).sections && P.storyScope(none) === 'none' && !P.mayReachPath(none, '/admin/published'));
+  check('section: storedLevel', P.storedLevel('section').access === 'section' && P.storedLevel('section').role === 'editor');
+  check('story scope', P.storyScope(writer) === 'none' && P.storyScope(null) === 'none' && P.storyScope({ id: 2, role: 'editor', access: 'full' }) === 'all');
 }
 
 // ================= (d) the migration =================
@@ -86,6 +121,8 @@ function migrate() {
   const applied = runMigrations(db, all);
   check('migration 042 applies on a database with accounts, sessions and passkeys', applied.includes('042_contributor_access.sql'), applied.join());
   check('...and loses or changes nothing that existed', snap() === before);
+  check('migration 043 applies with it: an empty user_sections table', applied.includes('043_section_editors.sql') && q('SELECT * FROM user_sections').length === 0, applied.join());
+  migration043();
   check('...every existing account has full access (nobody gains or loses anything)', q("SELECT COUNT(*) n FROM users WHERE access = 'full'")[0].n === 5);
   run("INSERT INTO users (email, name, role, status, created_at, updated_at) VALUES ('default@synthetic.invalid', 'Default', 'editor', 'disabled', ?, ?)", now, now);
   check('...and a row inserted without saying gets the least access', one("SELECT access FROM users WHERE email = 'default@synthetic.invalid'").access === 'contributor');
@@ -101,15 +138,35 @@ function migrate() {
   check('scripts/create-admin.mjs creates an administrator with full access', row.role === 'admin' && row.access === 'full', JSON.stringify(row));
 }
 
+/** 043 alone, on a database that already has every role. */
+function migration043() {
+  const dir = path.join(scratch, 'm043');
+  const d = openDatabase(dir);
+  const all = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations'));
+  runMigrations(d, all.filter((m) => m.name < '043'));
+  for (const [email, role, access] of [['a', 'admin', 'full'], ['e', 'editor', 'full'], ['c', 'editor', 'contributor']]) d.prepare('INSERT INTO users (email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, ?, \'active\', 1, 1)').run(`${email}@synthetic.invalid`, email, role, access);
+  const before = JSON.stringify(d.prepare('SELECT * FROM users ORDER BY id').all());
+  const applied = runMigrations(d, all);
+  check('migration 043 on a populated database changes no account', applied[0] === '043_section_editors.sql' && JSON.stringify(d.prepare('SELECT * FROM users ORDER BY id').all()) === before, applied.join());
+  d.prepare("INSERT INTO user_sections (user_id, section) VALUES (3, 'youth')").run();
+  d.prepare('DELETE FROM users WHERE id = 3').run();
+  check('...and a deleted account takes its sections with it', d.prepare('SELECT COUNT(*) n FROM user_sections').get().n === 0);
+  d.close();
+}
+
 // ================= server, mail mock, clients =================
 const SECRET = { email: 'private-submitter-7f3@contacts.invalid', phone: '555-0199-7f3', name: 'Privatename Sevenfthree', church: 'Privatechurch 7f3', note: 'agentnote-7f3 private', url: 'https://example.invalid/private-source-7f3', reject: 'rejectnote-7f3', otherTitle: 'SECRETTITLE-7f3' };
 const contributorBodies = [];
-const sentMail = [], mailText = [];
+// What a section editor must never see: values that exist only on items outside their sections.
+const OUT = { email: 'outside-submitter-9c1@contacts.invalid', phone: '555-0199-9c1', name: 'Outsidename Nineonec', church: 'Outsidechurch 9c1', note: 'agentnote-9c1 outside', url: 'https://example.invalid/outside-source-9c1', reject: 'rejectnote-9c1', title: 'OUTSIDETITLE-9c1' };
+const sectionBodies = [];
+const SECTION_PEOPLE = new Set(['youth', 'two', 'none']);
+const sentMail = [], mailText = [], mailBox = [];
 async function start() {
   mail = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
-    req.on('end', () => { try { const j = JSON.parse(body); for (const m of Array.isArray(j) ? j : [j]) { sentMail.push(...m.to); mailText.push(m.text ?? ''); } } catch { /* not json */ } res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"data":[]}'); });
+    req.on('end', () => { try { const j = JSON.parse(body); for (const m of Array.isArray(j) ? j : [j]) { sentMail.push(...m.to); mailText.push(m.text ?? ''); mailBox.push({ to: [].concat(m.to).join(), text: `${m.subject} ${m.text} ${m.html}` }); } } catch { /* not json */ } res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"data":[]}'); });
   });
   await new Promise((r) => mail.listen(MAIL_PORT, '127.0.0.1', r));
   server = spawn(process.execPath, ['dist/server/entry.mjs'], {
@@ -136,6 +193,7 @@ async function req(who, method, url, fields, headers = {}) {
   const res = await fetch(BASE + url, { method, headers: h, body, redirect: 'manual' });
   const text = await res.text();
   if (who === 'writer') contributorBodies.push({ url, method, text: text + ' ' + (res.headers.get('location') ?? '') });
+  if (SECTION_PEOPLE.has(who)) sectionBodies.push({ who, url, method, sent: fields instanceof FormData ? '' : JSON.stringify(fields ?? ''), text: text + ' ' + (res.headers.get('location') ?? '') });
   return { status: res.status, loc: res.headers.get('location') ?? '', text };
 }
 
@@ -157,19 +215,22 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 let serial = 0;
 const BODY = 'Synthetic body text for a permissions test story, long enough to be published.';
 /** A fresh draft: kind own (the contributor's), other (an editor's), form, agent, or live (the contributor's, published). */
-async function fixture(kind, { photos = 2, status, title } = {}) {
+const AREA = { news: 'conference', youth: 'youth', features: '', kids: '' };
+async function fixture(kind, { photos = 2, status, title, section = 'news', extras = [], owner = 'writer', secret = SECRET, featured = 0 } = {}) {
   serial++;
   const now = Date.now();
-  const by = kind === 'own' || kind === 'live' ? PEOPLE.writer.id : kind === 'other' ? PEOPLE.editor.id : null;
+  const by = kind === 'own' || kind === 'live' ? PEOPLE[owner].id : kind === 'other' ? PEOPLE.editor.id : null;
   const source = kind === 'form' || kind === 'agent' ? kind : 'editor';
-  const name = title ?? (kind === 'own' || kind === 'live' ? `Synthetic mine ${serial}` : `${SECRET.otherTitle} ${serial}`);
+  const name = title ?? (secret === OUT && kind !== 'own' ? `${OUT.title} ${serial}` : kind === 'own' || kind === 'live' ? `Synthetic mine ${serial}` : `${SECRET.otherTitle} ${serial}`);
   const id = Number(run(
     `INSERT INTO drafts (status, source, title, section, area, author, date, body, submitter_name, submitter_email, submitter_phone, submitter_church, agent_note, source_url, reject_note, created_at, created_by, updated_at)
-     VALUES (?, ?, ?, 'news', 'conference', 'Synthetic Author', '2026-10-01', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    status ?? (source === 'editor' ? 'in_review' : 'new'), source, name, BODY,
-    ...(kind === 'form' ? [SECRET.name, SECRET.email, SECRET.phone, SECRET.church] : [null, null, null, null]),
-    kind === 'agent' ? SECRET.note : null, kind === 'agent' ? SECRET.url + serial : null, status === 'rejected' ? SECRET.reject : null, now, by, now,
+     VALUES (?, ?, ?, ?, ?, 'Synthetic Author', '2026-10-01', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    status ?? (source === 'editor' ? 'in_review' : 'new'), source, name, section, AREA[section], BODY,
+    ...(kind === 'form' ? [secret.name, secret.email, secret.phone, secret.church] : [null, null, null, null]),
+    kind === 'agent' ? secret.note : null, kind === 'agent' ? secret.url + serial : null, status === 'rejected' ? secret.reject : null, now, by, now,
   ).lastInsertRowid);
+  // Issue #179: a dashboard draft starts as its writer's to work on (createDraft stores the same).
+  run('UPDATE drafts SET additional_sections = ?, featured = ?, review_state = ? WHERE id = ?', JSON.stringify(extras), featured, source === 'editor' ? 'draft' : 'submitted', id);
   fs.mkdirSync(path.join(scratch, 'uploads', String(id)), { recursive: true });
   const photoIds = [];
   for (let i = 0; i < photos; i++) {
@@ -212,8 +273,14 @@ const ACTION_CASES = {
     { name: 'move', fields: (d) => ({ version: ver(d.id), op: `move:${d.photoIds[0] ?? 999999}`, to: '2' }) },
     { name: 'replace', fields: (d) => { const f = new FormData(); f.set('version', ver(d.id)); f.set('op', `replace:${d.photoIds[0] ?? 999999}`); f.set(`replacement_${d.photoIds[0] ?? 999999}`, new Blob([PNG], { type: 'image/png' }), 'y.png'); return f; } },
   ],
+  // Review (issue #179): each from a step it is allowed from. `writerOnly`: someone who may publish is refused by the step rules.
+  submit: [{ name: 'submit', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'draft') }],
+  withdraw: [{ name: 'withdraw', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'submitted'), writerOnly: true }],
+  approve: [{ name: 'approve', fields: (d) => ({ version: ver(d.id) }), prepare: (d) => atStep(d, 'submitted') }],
+  changes: [{ name: 'changes', fields: (d) => ({ version: ver(d.id), review_note: 'Synthetic note' }), prepare: (d) => atStep(d, 'submitted') }],
 };
-const WRITER_ALLOWED = new Set(['save', 'preview', 'upload', 'up', 'down', 'lead', 'delete', 'move', 'replace']);
+const atStep = (d, state) => run("UPDATE drafts SET review_state = ? WHERE id = ? AND status <> 'published'", state, d.id);
+const WRITER_ALLOWED = new Set(['save', 'preview', 'upload', 'up', 'down', 'lead', 'delete', 'move', 'replace', 'submit', 'withdraw']);
 
 async function actionMatrix() {
   for (const [action, cases] of Object.entries(ACTION_CASES)) {
@@ -233,6 +300,8 @@ async function actionMatrix() {
         else check(`allowed: writer ${c.name} on own`, (r.status === 200 || r.status === 303) && changed === !c.readOnly && !r.loc.includes('e='), label);
       } else if (kind === 'live') {
         check(`closed draft: ${who} ${c.name} on live is not a permission refusal and publishes nothing new`, ![401, 403, 404].includes(r.status) && (action === 'preview' ? r.status === 200 : !changed), label);
+      } else if (c.writerOnly) {
+        check(`refused by step and unchanged: ${who} ${c.name} on ${kind}`, r.loc.endsWith('e=review_role') && !changed, label);
       } else {
         check(`allowed: ${who} ${c.name} on ${kind}`, (r.status === 200 || r.status === 303) && !r.loc.includes('e=') && changed === !c.readOnly, label);
       }
@@ -264,6 +333,8 @@ async function routeMatrix() {
     'admin/drafts/index.astro': ['/admin/drafts', all('login', 302)],
     'admin/drafts/[id].astro': [`/admin/drafts/${own.id}`, all('login', 200)],
     'admin/account.astro': ['/admin/account', all('login', 200)],
+    'admin/my-work.astro': ['/admin/my-work', all('login', 200)],
+    'admin/drafts/[id]/notes.astro': [`/admin/drafts/${own.id}/notes`, all('login', 200)],
     'admin/2fa/index.astro': ['/admin/2fa', all('login', 302)],
     // Existing behaviour, not a role: someone with no second factor may enroll, someone who has one may not.
     'admin/2fa/setup.astro': ['/admin/2fa/setup', s('login', 200, 403, 403)],
@@ -385,6 +456,27 @@ async function routeMatrix() {
       check(`${who} POST ${url} is 403 and unchanged`, r.status === 403 && snapshot() === before, `${r.status}`);
     }
   }
+  // The newsletter cover form (issue #194): administrators only, as a multipart post with a file or a removal.
+  run('INSERT INTO newsletter_issues(number, date, title, created_at, updated_at) VALUES (77, ?, ?, 1, 1)', '2026-09-01', 'Synthetic cover issue');
+  const coverForm = (remove) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ number: '77', version: String(one('SELECT updated_at u FROM newsletter_issues WHERE number = 77').u), action: 'save', date: '2026-09-01', title: 'Synthetic cover issue', headline: 'Synthetic headline', note: '', coverAlt: 'Synthetic cover', coverCredit: '', coverStory: '' })) f.set(k, v);
+    if (remove) f.set('removeCover', '1');
+    else f.set('cover', new Blob([PNG], { type: 'image/png' }), 'cover.png');
+    return f;
+  };
+  for (const [action, remove] of [['save', false], ['remove', true]]) {
+    for (const who of ['out', 'writer', 'editor']) {
+      const before = snapshot();
+      const r = await req(who === 'out' ? null : who, 'POST', '/admin/issues?issue=77', coverForm(remove));
+      check(`${who} POST cover form (${action}) is refused and unchanged`, r.status === (who === 'out' ? 302 : 403) && snapshot() === before, `${r.status}`);
+    }
+    const before = snapshot();
+    const r = await req('admin', 'POST', '/admin/issues?issue=77', coverForm(remove));
+    check(`admin POST cover form (${action}) works`, r.status === 200 && snapshot() !== before, `${r.status}`);
+  }
+  run('DELETE FROM newsletter_issues WHERE number = 77');
+  fs.rmSync(path.join(scratch, 'media', 'issues'), { recursive: true, force: true });
   // My account: the notification setting is not theirs to change.
   const before = snapshot();
   const n = await req('writer', 'POST', '/admin/account', { action: 'notify', notify: '1' });
@@ -405,7 +497,7 @@ async function routeMatrix() {
     const r = await req(person, 'POST', '/api/admin/logout');
     check(`${who} can sign out`, r.status < 400 && (!person || !one('SELECT 1 x FROM sessions WHERE id = ?', sha(PEOPLE[person].token))), `${r.status}`);
   }
-  return { pages: Object.keys(PAGES), api: Object.keys(API) };
+  return { pages: Object.keys(PAGES), api: Object.keys(API), PAGES };
 }
 
 // ================= (c) nothing is left out of the matrix =================
@@ -571,6 +663,689 @@ async function accounts() {
   check('the demoted editor can no longer publish directly', (await req('editor2', 'POST', `/api/admin/drafts/${due.id}/publish`, { version: ver(due.id) })).status === 404);
 }
 
+// ================= section editors (issue #178) =================
+const secondMfa = (userId) => addSession(userId);
+function person(name, sections, access = 'section') {
+  const now = Date.now();
+  const id = Number(run('INSERT INTO users (email, name, role, access, status, created_at, updated_at, activated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', `${name}@synthetic.invalid`, `Synthetic ${name}`, 'editor', access, 'active', now, now, now).lastInsertRowid);
+  for (const k of sections) run('INSERT INTO user_sections (user_id, section) VALUES (?, ?)', id, k);
+  PEOPLE[name] = { id, token: secondMfa(id) };
+}
+const setSections = (name, sections) => { run('DELETE FROM user_sections WHERE user_id = ?', PEOPLE[name].id); for (const k of sections) run('INSERT INTO user_sections (user_id, section) VALUES (?, ?)', PEOPLE[name].id, k); };
+const post = (who, url, fields, headers = { Accept: 'application/json' }) => req(who, 'POST', url, fields, headers);
+const act = (who, id, action, fields) => post(who, `/api/admin/drafts/${id}/${action}`, fields);
+const listed = (fields, name, values) => { const p = new URLSearchParams(fields); for (const v of values) p.append(name, v); return p; };
+const extrasOf = (id) => JSON.parse(draftRow(id).additional_sections).sort().join();
+
+/** Every draft action, for one person, on every kind of draft, inside, outside and listed there through additionalSections only. */
+async function sectionMatrix(who, mine, away) {
+  const PLACES = { inside: {}, outside: { secret: OUT }, extraOnly: { secret: OUT, extras: ['youth'] } };
+  for (const [action, cases] of Object.entries(ACTION_CASES)) {
+    for (const c of cases) for (const [place, opts] of Object.entries(PLACES)) for (const kind of KINDS) {
+      const section = place === 'inside' ? mine : away;
+      const d = await fixture(kind, { ...opts, section, owner: who });
+      c.prepare?.(d);
+      const fields = c.fields(d);
+      const before = snapshot();
+      const r = await act(who, d.id, action, fields);
+      const changed = snapshot() !== before;
+      const label = `${r.status} ${r.loc} ${r.text.slice(0, 140)}${changed ? ' CHANGED' : ''}`;
+      const name = `${who} ${c.name} on ${kind} (${place})`;
+      if (place !== 'inside' && kind !== 'own') check(`${name}: 404 and unchanged`, r.status === 404 && !changed, label);
+      else if (place !== 'inside') {
+        if (!WRITER_ALLOWED.has(c.name)) check(`${name}: 403 and unchanged`, r.status === 403 && !changed, label);
+        else check(`${name}: allowed as a Contributor`, (r.status === 200 || r.status === 303) && changed === !c.readOnly && !r.loc.includes('e='), label);
+      } else if (kind === 'live') check(`${name}: closed draft, nothing new`, ![401, 403, 404].includes(r.status) && (action === 'preview' ? r.status === 200 : !changed), label);
+      else if (c.writerOnly) check(`${name}: refused by step`, r.loc.endsWith('e=review_role') && !changed, label);
+      else check(`${name}: allowed`, (r.status === 200 || r.status === 303) && !r.loc.includes('e=') && changed === !c.readOnly, label);
+    }
+    section(`section matrix ${who} ${action}`);
+  }
+}
+
+/**
+ * Issue #180: every action of the notes and assignment page, as every role on every kind of draft, with the database
+ * unchanged whenever it is refused. Also who is shown names.
+ */
+async function workMatrix() {
+  const cast = ['out', 'writer', 'editor', 'admin', 'youth', 'none'];
+  const notesUrl = (id) => `/admin/drafts/${id}/notes`;
+  const noteOf = (draftId, who) => Number(run('INSERT INTO draft_notes (draft_id, author_id, body, created_at) VALUES (?, ?, ?, ?)', draftId, PEOPLE[who].id, 'Synthetic note', Date.now()).lastInsertRowid);
+  const workVersion = (id) => String(draftRow(id).work_version);
+  const OPS = {
+    assign: (d) => ({ op: 'assign', work_version: workVersion(d.id), assignee: String(PEOPLE.editor.id), due: '2027-03-01' }),
+    due: (d) => ({ op: 'assign', work_version: workVersion(d.id), assignee: '', due: '2027-03-02' }),
+    hand_back: (d, who) => { run('UPDATE drafts SET assignee_id = ? WHERE id = ?', PEOPLE[who]?.id ?? PEOPLE.editor.id, d.id); return { op: 'hand_back', work_version: workVersion(d.id) }; },
+    hand_back_other: (d, who) => { run('UPDATE drafts SET assignee_id = ? WHERE id = ?', who === 'editor' ? PEOPLE.admin.id : PEOPLE.editor.id, d.id); return { op: 'hand_back', work_version: workVersion(d.id) }; },
+    note: () => ({ op: 'note', note: 'Synthetic new note' }),
+    delete_own: (d, who) => ({ op: 'delete_note', note_id: String(noteOf(d.id, PEOPLE[who] ? who : 'editor')) }),
+    delete_other: (d, who) => ({ op: 'delete_note', note_id: String(noteOf(d.id, who === 'editor' ? 'admin' : 'editor')) }),
+  };
+  const PLACES = [['own', 'own', 'news'], ['other in youth', 'other', 'youth'], ['other in news', 'other', 'news'], ['form in news', 'form', 'news']];
+  for (const who of cast) for (const [place, kind, section] of PLACES) for (const [name, fields] of Object.entries(OPS)) {
+    if (who === 'out' && kind !== 'own') continue;
+    const d = await fixture(kind, { section, owner: who === 'out' ? 'writer' : who, photos: 0, secret: kind === 'own' || section === 'youth' ? SECRET : OUT });
+    const body = fields(d, who);
+    const was = draftRow(d.id);
+    const before = snapshot();
+    const r = await req(who === 'out' ? null : who, 'POST', notesUrl(d.id), body);
+    const changed = snapshot() !== before;
+    const level = who === 'admin' || who === 'editor' ? 'full' : who === 'youth' && section === 'youth' ? 'full' : kind === 'own' ? 'own' : 'none';
+    const want = who === 'out' ? 401
+      : level === 'none' ? 404
+      : name === 'note' || name === 'delete_own' ? 303
+      : name === 'delete_other' ? (who === 'admin' ? 303 : 403)
+      : name === 'hand_back' ? 303
+      : level === 'full' ? 303 : 403;
+    const got = who === 'out' && r.status === 302 ? 401 : r.status;
+    check(`work: ${who} ${name} on ${place} -> ${want}`, got === want && changed === (want === 303), `${r.status} ${r.loc}${changed ? ' CHANGED' : ''}`);
+    check(`work: ${who} ${name} on ${place} leaves the version, last changer, review and status alone`, ['updated_at', 'updated_by', 'review_state', 'review_version', 'status'].every((col) => draftRow(d.id)[col] === was[col]));
+  }
+  // A draft a person may not open answers exactly like a missing one, for reading and for posting.
+  const hidden = await fixture('form', { photos: 0 });
+  const [a, b] = [await req('writer', 'GET', notesUrl(hidden.id)), await req('writer', 'GET', notesUrl(99999999))];
+  check('work: a hidden draft’s notes page is the missing draft’s page', a.status === 404 && b.status === 404 && a.text === b.text);
+  const [c, e] = [await post('writer', notesUrl(hidden.id), { op: 'note', note: 'x' }, {}), await post('writer', notesUrl(99999999), { op: 'note', note: 'x' }, {})];
+  check('work: ...also when posting to it', c.status === 404 && e.status === 404 && c.text === e.text);
+  // Names of other people are only for someone who may assign the draft.
+  const mine = await fixture('own', { photos: 0 });
+  run('UPDATE drafts SET assignee_id = ?, due_date = ? WHERE id = ?', PEOPLE.youth.id, '2027-01-02', mine.id);
+  for (const url of [notesUrl(mine.id), `/admin/drafts/${mine.id}`, '/admin?kind=all', `/admin?kind=all&assigned=${PEOPLE.youth.id}`, '/admin/my-work']) {
+    const r = await req('writer', 'GET', url);
+    check(`work: a Contributor is shown no other person’s name on ${url}`, r.status === 200 && !/Synthetic youth|Synthetic editor/.test(r.text), String(r.status));
+  }
+  const page = await req('admin', 'GET', notesUrl(mine.id));
+  check('work: someone who may assign sees the name, and no address', page.text.includes('Synthetic youth') && !/@synthetic\.invalid/.test(page.text.split('<main')[1]));
+  section('work actions');
+}
+
+async function sectionEditors(covered) {
+  person('youth', ['youth']);
+  person('two', ['youth', 'news']);
+  person('none', ['retired-section']);
+
+  // With no valid section left: exactly a Contributor, on every draft action and route.
+  for (const [action, cases] of Object.entries(ACTION_CASES)) for (const kind of ['own', 'other', 'form']) {
+    const c = cases[0];
+    const d = await fixture(kind, { owner: 'none', secret: kind === 'own' ? SECRET : OUT });
+    c.prepare?.(d);
+    const fields = c.fields(d);
+    const before = snapshot();
+    const r = await act('none', d.id, action, fields);
+    const changed = snapshot() !== before;
+    if (kind !== 'own') check(`no sections: ${action} on ${kind} is 404`, r.status === 404 && !changed, `${r.status}`);
+    else if (!WRITER_ALLOWED.has(c.name)) check(`no sections: ${action} on own is 403`, r.status === 403 && !changed, `${r.status}`);
+    else check(`no sections: ${action} on own is allowed`, [200, 303].includes(r.status), `${r.status}`);
+  }
+  for (const url of ['/admin/published', '/admin/bulk']) check(`no sections: ${url} is 403`, (await req('none', 'GET', url)).status === 403);
+  check('no sections: the dashboard explains it', (await req('none', 'GET', '/admin')).text.includes('section editor with no section assigned'));
+
+  await sectionMatrix('youth', 'youth', 'news');
+  await sectionMatrix('two', 'youth', 'kids');
+
+  // Every page of the dashboard.
+  for (const [file, [url]] of Object.entries(covered.PAGES)) {
+    const own = await fixture('own', { owner: 'youth', section: 'youth' });
+    const target = file === 'admin/drafts/[id].astro' ? `/admin/drafts/${own.id}` : url;
+    const status = { 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/header-footer.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200 }[file];
+    const r = await req('youth', 'GET', target);
+    if (status) check(`section editor GET ${file} -> ${status}`, r.status === status, `${r.status}`);
+  }
+  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/header-footer', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
+    const before = snapshot();
+    const r = await post('youth', url, { action: 'role', id: String(PEOPLE.youth.id), role: 'admin' });
+    check(`section editor POST ${url} is 403 and unchanged`, r.status === 403 && snapshot() === before, `${r.status}`);
+  }
+  // Photos, revisions.
+  const inside = await fixture('form', { section: 'youth' }), outside = await fixture('form', { secret: OUT }), extraOnly = await fixture('form', { secret: OUT, extras: ['youth'] });
+  for (const [d, status] of [[inside, 200], [outside, 404], [extraOnly, 404]]) {
+    check(`section editor photo -> ${status}`, (await req('youth', 'GET', `/api/admin/photos/${d.photoIds[0]}`)).status === status);
+    check(`section editor revisions -> ${status}`, (await req('youth', 'GET', `/api/admin/drafts/${d.id}/revisions`)).status === status);
+    check(`section editor draft page -> ${status}`, (await req('youth', 'GET', `/admin/drafts/${d.id}`)).status === status);
+  }
+  let page = await req('youth', 'GET', `/admin/drafts/${inside.id}`);
+  check('inside: contacts, publish and issue controls, no Featured, only their section in the menu, other additional sections locked', page.text.includes(SECRET.email) && page.text.includes('publish-form') && page.text.includes('name="newsletterIssue"') && !page.text.includes('name="featured"') && /<select[^>]*id="f-section"[^>]*>\s*<option value="youth"[^>]*>[^<]*<\/option>\s*<\/select>/.test(page.text) && /value="news"[^>]*disabled[^>]*data-locked/.test(page.text), page.text.match(/<select[^>]*id="f-section"[\s\S]{0,300}/)?.[0]);
+  check('...and their name carries the sections', page.text.includes('title="Section editor: Youth &amp; Pathfinders"') || page.text.includes('title="Section editor: Youth &#38; Pathfinders"'));
+
+  // ---- forged section moves ----
+  const moves = async (who, d, to, fields = {}) => act(who, d.id, 'save', editorFields(d.id, { section: to, area: AREA[to], ...fields }));
+  let d = await fixture('other', { section: 'youth' });
+  let before = snapshot();
+  let r = await moves('youth', d, 'news');
+  check('save: moving a draft out of their section is 403 and unchanged', r.status === 403 && snapshot() === before && r.text.includes('sections you look after'), `${r.status} ${r.text}`);
+  r = await req('youth', 'POST', `/api/admin/drafts/${d.id}/save`, editorFields(d.id, { section: 'news', area: 'conference' }), { Accept: 'text/html' });
+  check('...the same without JavaScript: redirected with the error, unchanged', r.status === 303 && r.loc.endsWith('e=section_not_yours') && snapshot() === before, r.loc);
+  check('...two sections: between their own is fine', (await moves('two', d, 'news')).status === 200 && draftRow(d.id).section === 'news');
+  r = await moves('two', d, 'features');
+  check('...but not to a third', r.status === 403 && draftRow(d.id).section === 'news');
+  d = await fixture('form', { secret: OUT });
+  before = snapshot();
+  r = await moves('youth', d, 'youth');
+  check('save: someone else’s draft can never be moved into their section', r.status === 404 && snapshot() === before, `${r.status}`);
+  // Their own draft outside: a Contributor's choice, and publishable once it is in their section.
+  d = await fixture('own', { owner: 'youth' });
+  before = snapshot();
+  r = await act('youth', d.id, 'publish', { version: ver(d.id) });
+  check('own draft outside their sections cannot be published', r.status === 403 && snapshot() === before, `${r.status}`);
+  r = await act('youth', d.id, 'schedule', { version: ver(d.id), publish_at: '2027-05-01T09:00' });
+  check('...or scheduled', r.status === 403 && snapshot() === before, `${r.status}`);
+  check('...but may move to any section', (await moves('youth', d, 'features')).status === 200);
+  check('...including into theirs', (await moves('youth', d, 'youth')).status === 200);
+  r = await act('youth', d.id, 'publish', { version: ver(d.id) });
+  check('...and then published', r.loc.includes('n=published') && one('SELECT section FROM stories WHERE slug = ?', draftRow(d.id).slug)?.section === 'youth', r.loc);
+  d = await fixture('own', { owner: 'youth', section: 'youth' });
+  check('own draft inside may be moved out', (await moves('youth', d, 'news')).status === 200);
+  check('...and is then not publishable by them', (await act('youth', d.id, 'publish', { version: ver(d.id) })).status === 403);
+  // Ever-live: a story they loaded for editing is not "own"; both sections are needed.
+  const live = await fixture('live', { owner: 'youth', section: 'youth' });
+  r = await req('youth', 'POST', '/api/admin/stories/edit', { slug: live.slug });
+  const reopened = Number(r.loc.split('/').pop());
+  check('reopen: a live story in their section loads into a draft', r.status === 303 && reopened > 0, `${r.status} ${r.loc}`);
+  before = snapshot();
+  r = await moves('youth', { id: reopened }, 'news');
+  check('...which cannot be moved out', r.status === 403 && snapshot() === before, `${r.status}`);
+
+  // Revision restore that would move the draft.
+  d = await fixture('other');
+  await moves('editor', d, 'youth');
+  const oldRevision = one('SELECT id FROM draft_revisions WHERE draft_id = ? ORDER BY id DESC', d.id).id; // section news
+  before = snapshot();
+  r = await post('youth', `/api/admin/drafts/${d.id}/revisions`, { version: ver(d.id), revisionId: String(oldRevision) });
+  check('revision restore: one that moves the draft out is 403 and unchanged', r.status === 403 && snapshot() === before, `${r.status} ${r.text}`);
+  r = await post('two', `/api/admin/drafts/${d.id}/revisions`, { version: ver(d.id), revisionId: String(oldRevision) });
+  check('...allowed for someone with both', r.status === 200 && draftRow(d.id).section === 'news', `${r.status} ${r.text}`);
+
+  // Stale role: the page was loaded, then the section was taken away.
+  d = await fixture('form', { section: 'youth' });
+  const loaded = editorFields(d.id);
+  setSections('youth', ['kids']);
+  before = snapshot();
+  r = await act('youth', d.id, 'save', loaded);
+  check('a section taken away between load and save: 404, unchanged, same session', r.status === 404 && snapshot() === before, `${r.status}`);
+  setSections('youth', ['youth']);
+
+  // Reopen (stories/edit) and Unpublish outside.
+  const far = await fixture('live', { secret: OUT, extras: ['youth'], owner: 'editor' });
+  run('UPDATE drafts SET title = ? WHERE id = ?', `${OUT.title} live`, far.id);
+  run('UPDATE stories SET title = ?, additional_sections = ?, rev = rev + 1 WHERE slug = ?', `${OUT.title} live`, JSON.stringify(['youth']), far.slug);
+  for (const url of ['/api/admin/stories/edit', '/api/admin/stories/unpublish']) {
+    before = snapshot();
+    r = await post('youth', url, { slug: far.slug });
+    check(`${url} on a story only listed in their section is 403 and unchanged`, r.status === 403 && snapshot() === before, `${r.status}`);
+  }
+  const near = await fixture('live', { section: 'youth' });
+  check('unpublish inside works', (await req('youth', 'POST', '/api/admin/stories/unpublish', { slug: near.slug })).loc.includes('n=unpublished'));
+
+  // Edit-live: a draft in their section over a story stored elsewhere.
+  const moved = await fixture('live', { owner: 'writer' });
+  await req('editor', 'POST', '/api/admin/stories/edit', { slug: moved.slug });
+  await moves('editor', moved, 'youth');
+  before = snapshot();
+  r = await act('youth', moved.id, 'publish', { version: ver(moved.id) });
+  check('publish changes: the live story’s stored section must be theirs too', r.loc.includes('e=not_allowed') && snapshot() === before, r.loc);
+  // ...and the scheduler reports the same.
+  r = await act('youth', moved.id, 'schedule', { version: ver(moved.id), publish_at: '2027-05-01T09:00' });
+  check('(it can be scheduled: the draft is in their section)', r.loc.includes('n=scheduled'), r.loc);
+  run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() - 1000, moved.id);
+  check('...but the scheduled publish stops at once', await until(() => draftRow(moved.id).publish_error === 'schedule_owner_not_allowed') && draftRow(moved.id).publish_fail_count === 3 && one('SELECT section FROM stories WHERE slug = ?', moved.slug).section === 'news', draftRow(moved.id).publish_error);
+
+  await additionalAndFeatured(moves);
+  await scheduledMoves(moves);
+  await featuredDecisions(moves);
+  await featuredSequences();
+  await lastChanger();
+  await bulk();
+  await lists();
+  await scheduling(moves);
+  await emails();
+  await accountsPage();
+}
+
+async function additionalAndFeatured(moves) {
+  const posted = (d, keys, over = {}) => listed(editorFields(d.id, { additionalSectionsPresent: '1', ...over }), 'additionalSections', keys);
+  let d = await fixture('other', { section: 'youth', extras: ['news', 'kids'] });
+  let r = await act('youth', d.id, 'save', posted(d, ['features', 'youth']));
+  check('additional sections: forged ones ignored, others’ kept', r.status === 200 && extrasOf(d.id) === 'kids,news', `${r.status} ${extrasOf(d.id)}`);
+  r = await act('youth', d.id, 'save', posted(d, []));
+  check('...unticking everything keeps them too', r.status === 200 && extrasOf(d.id) === 'kids,news', extrasOf(d.id));
+  d = await fixture('other', { section: 'youth', extras: ['news', 'kids'] });
+  await act('two', d.id, 'save', posted(d, []));
+  check('...they remove their own and only their own', extrasOf(d.id) === 'kids', extrasOf(d.id));
+  await act('two', d.id, 'save', posted(d, ['news', 'features']));
+  check('...and add their own only', extrasOf(d.id) === 'kids,news', extrasOf(d.id));
+  d = await fixture('own', { owner: 'youth' });
+  await act('youth', d.id, 'save', posted(d, ['kids']));
+  check('their own draft outside: still only their own extras', extrasOf(d.id) === '', extrasOf(d.id));
+  d = await fixture('own');
+  await act('writer', d.id, 'save', posted(d, ['kids']));
+  check('a Contributor’s extras behave as before', extrasOf(d.id) === 'kids');
+
+  // Featured: kept on save; a publish never changes it on an existing story.
+  d = await fixture('other', { section: 'youth' });
+  await act('youth', d.id, 'save', editorFields(d.id, { featured: '1' }));
+  check('Featured is ignored on save', draftRow(d.id).featured === 0);
+  d = await fixture('other', { section: 'youth', featured: 1 });
+  await act('youth', d.id, 'save', editorFields(d.id));
+  check('...and kept at its stored value', draftRow(d.id).featured === 1);
+  r = await act('youth', d.id, 'publish', { version: ver(d.id) });
+  check('a new draft an Editor featured publishes as it is', r.loc.includes('n=published') && one('SELECT featured FROM stories WHERE slug = ?', draftRow(d.id).slug).featured === 1, r.loc);
+  for (const [liveValue, scheduled] of [[1, false], [0, false], [1, true]]) {
+    d = await fixture('live', { section: 'youth', featured: liveValue });
+    await req('youth', 'POST', '/api/admin/stories/edit', { slug: d.slug });
+    run('UPDATE drafts SET featured = ? WHERE id = ?', 1 - liveValue, d.id);
+    if (scheduled) {
+      await act('youth', d.id, 'schedule', { version: ver(d.id), publish_at: '2027-05-01T09:00' });
+      run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() - 1000, d.id);
+      check('(scheduled publish ran)', await until(() => draftRow(d.id).status === 'published'), draftRow(d.id).publish_error);
+    } else await act('youth', d.id, 'publish', { version: ver(d.id) });
+    check(`publish changes${scheduled ? ' (scheduled)' : ''} keeps the live Featured value ${liveValue}`, draftRow(d.id).status === 'published' && one('SELECT featured FROM stories WHERE slug = ?', d.slug).featured === liveValue && draftRow(d.id).featured === 1 - liveValue);
+  }
+  // The newsletter issue: theirs inside, never on an own draft outside.
+  d = await fixture('other', { section: 'youth' });
+  await act('youth', d.id, 'save', editorFields(d.id, { newsletterIssuePresent: '1', newsletterIssue: '5' }));
+  check('they set the newsletter issue in their section', draftRow(d.id).newsletter_issue === 5);
+  d = await fixture('own', { owner: 'youth' });
+  await act('youth', d.id, 'save', editorFields(d.id, { newsletterIssuePresent: '1', newsletterIssue: '5' }));
+  check('...not outside', draftRow(d.id).newsletter_issue === null);
+}
+
+/** A schedule someone else set must not carry a section editor's change outside their sections. */
+async function scheduledMoves(moves) {
+  const due = (id) => run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() - 1000, id);
+  const inNews = () => Number(one("SELECT COUNT(*) n FROM stories WHERE section = 'news'").n);
+  const scheduledBy = async (who, d) => check('(scheduled)', (await act(who, d.id, 'schedule', { version: ver(d.id), publish_at: '2027-05-01T09:00' })).loc.includes('n=scheduled'));
+  const paths = {
+    'save (JSON)': async (d) => { const r = await moves('youth', d, 'news', { body: `${BODY} Forged new text.` }); return r.status === 403 && r.text.includes('sections you look after'); },
+    'save (native)': async (d) => { const r = await req('youth', 'POST', `/api/admin/drafts/${d.id}/save`, editorFields(d.id, { section: 'news', area: 'conference' }), { Accept: 'text/html' }); return r.status === 303 && r.loc.endsWith('e=section_not_yours'); },
+    'bulk edit': async (d) => { const r = await req('youth', 'POST', '/admin/bulk', { action: 'edit', step: 'run', id: String(d.id), [`v_${d.id}`]: ver(d.id), tick_section: '1', e_section: 'news|conference' }); return r.text.includes('sections you look after'); },
+    'revision restore': async (d, revision) => { const r = await post('youth', `/api/admin/drafts/${d.id}/revisions`, { version: ver(d.id), revisionId: String(revision) }); return r.status === 403; },
+  };
+  for (const [name, attempt] of Object.entries(paths)) {
+    const d = await fixture('own', { owner: 'youth', section: 'youth' });
+    await moves('youth', d, 'news');
+    await moves('youth', d, 'youth'); // leaves a revision that says News
+    const revision = one('SELECT id FROM draft_revisions WHERE draft_id = ? ORDER BY id DESC', d.id).id;
+    await scheduledBy('editor', d);
+    const news = inNews(), before = snapshot();
+    check(`scheduled own draft, ${name}: the move out is refused and nothing changes`, await attempt(d, revision) && snapshot() === before, JSON.stringify([draftRow(d.id).section]));
+    due(d.id);
+    await until(() => draftRow(d.id).status === 'published' || draftRow(d.id).publish_fail_count > 0);
+    check(`...and the due schedule publishes nothing in News (${name})`, inNews() === news && one('SELECT section FROM stories WHERE slug = ?', draftRow(d.id).slug ?? '')?.section === 'youth', JSON.stringify([draftRow(d.id).status, draftRow(d.id).publish_error]));
+  }
+  // Allowed: between two of their own sections while scheduled.
+  let d = await fixture('own', { owner: 'two', section: 'youth' });
+  await scheduledBy('editor', d);
+  check('a scheduled draft may move between two of their own sections', (await moves('two', d, 'news')).status === 200);
+  due(d.id);
+  check('...and then publishes there', await until(() => draftRow(d.id).status === 'published') && one('SELECT section FROM stories WHERE slug = ?', draftRow(d.id).slug).section === 'news', draftRow(d.id).publish_error);
+  d = await fixture('own', { owner: 'youth', section: 'youth' });
+  await scheduledBy('editor', d);
+  const page = await req('youth', 'GET', `/admin/drafts/${d.id}`);
+  check('the section menu of their scheduled draft offers only their sections', !/<select[^>]*id="f-section"[^>]*>(?:(?!<\/select>)[\s\S])*value="news"/.test(page.text));
+  // The race: the schedule arrives between loading the editor and saving, with the old version and with the current one.
+  d = await fixture('own', { owner: 'youth', section: 'youth' });
+  const loaded = editorFields(d.id, { section: 'news', area: 'conference' });
+  await scheduledBy('editor', d);
+  for (const [name, fields] of [['the version it loaded', loaded], ['the current version', { ...loaded, version: ver(d.id) }]]) {
+    const before = snapshot();
+    const r = await act('youth', d.id, 'save', fields);
+    check(`schedule set between load and save, ${name}: refused inside the transaction`, [403, 409].includes(r.status) && snapshot() === before, `${r.status}`);
+  }
+
+  // The scheduler's own guard: the last change was by someone who may not publish what the schedule would publish.
+  const stops = async (id, label) => {
+    due(id);
+    check(label, await until(() => draftRow(id).publish_error !== null || draftRow(id).status === 'published') && draftRow(id).publish_error === 'schedule_changed_not_allowed' && draftRow(id).publish_fail_count === 3 && draftRow(id).status !== 'published', JSON.stringify([draftRow(id).status, draftRow(id).publish_error]));
+  };
+  const live = await fixture('live', { owner: 'writer' }); // live in News
+  await req('editor', 'POST', '/api/admin/stories/edit', { slug: live.slug });
+  await moves('editor', live, 'youth');
+  await scheduledBy('editor', live);
+  const newsStory = JSON.stringify(one('SELECT * FROM stories WHERE slug = ?', live.slug));
+  check('(they may edit the draft, which is in their section)', (await act('youth', live.id, 'save', editorFields(live.id, { body: `${BODY} Changed after scheduling.` }))).status === 200);
+  await stops(live.id, 'scheduler: a later change by someone who may not publish over the live News story stops the schedule');
+  check('...which is untouched', JSON.stringify(one('SELECT * FROM stories WHERE slug = ?', live.slug)) === newsStory);
+  check('...and the draft page says why', (await req('editor', 'GET', `/admin/drafts/${live.id}`)).text.includes('changed by someone who may not publish it'));
+  // As if a write rule had let the move through: the guard still refuses.
+  d = await fixture('own', { owner: 'youth', section: 'youth' });
+  await scheduledBy('editor', d);
+  run("UPDATE drafts SET section = 'news', area = 'conference', updated_by = ? WHERE id = ?", PEOPLE.youth.id, d.id);
+  const news = inNews();
+  await stops(d.id, 'scheduler: a draft moved out of their section by the last editor is not published');
+  check('...nothing appears in News', inNews() === news);
+  // Allowed changes keep publishing.
+  for (const [name, by, later] of [['a section editor edits a schedule in their section', 'editor', 'youth'], ['an Editor edits a section editor’s schedule', 'youth', 'editor']]) {
+    d = await fixture('other', { section: 'youth' });
+    await scheduledBy(by, d);
+    await act(later, d.id, 'save', editorFields(d.id));
+    due(d.id);
+    check(`scheduler: ${name} and it still publishes`, await until(() => draftRow(d.id).status === 'published'), draftRow(d.id).publish_error);
+  }
+}
+
+/** Featured when a section editor publishes: an Editor's choice is applied off the site, and never silently dropped on it. */
+async function featuredDecisions(moves) {
+  const due = (id) => run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() - 1000, id);
+  const liveFeatured = (d) => one('SELECT featured FROM stories WHERE slug = ?', d.slug).featured;
+  const NOT_APPLIED = 'The Featured change on this draft was not applied';
+  async function prepare(storyValue, draftValue, { unpublished = false } = {}) {
+    const d = await fixture('live', { section: 'youth', featured: storyValue });
+    if (unpublished) await req('editor', 'POST', '/api/admin/stories/unpublish', { slug: d.slug });
+    else await req('editor', 'POST', '/api/admin/stories/edit', { slug: d.slug });
+    await act('editor', d.id, 'save', editorFields(d.id, draftValue ? { featured: '1' } : {}));
+    check('(the Editor’s choice is on the draft)', draftRow(d.id).featured === draftValue && draftRow(d.id).status === 'in_review', JSON.stringify([draftRow(d.id).featured, draftRow(d.id).status]));
+    return d;
+  }
+  const single = (d) => act('youth', d.id, 'publish', { version: ver(d.id) });
+  const bulkPublish = (d) => req('youth', 'POST', '/admin/bulk', { action: 'publish', step: 'run', id: String(d.id), [`v_${d.id}`]: ver(d.id) });
+  const scheduled = async (d) => { await act('youth', d.id, 'schedule', { version: ver(d.id), publish_at: '2027-05-01T09:00' }); due(d.id); await until(() => draftRow(d.id).status === 'published'); };
+  for (const [how, publish] of [['single', single], ['bulk', bulkPublish], ['scheduled', scheduled]]) {
+    for (const [storyValue, draftValue] of [[1, 0], [0, 1]]) {
+      // (a) off the site: the draft's value applies.
+      let d = await prepare(storyValue, draftValue, { unpublished: true });
+      await publish(d);
+      check(`${how}: republishing an unpublished story uses the draft's Featured ${draftValue}`, draftRow(d.id).status === 'published' && liveFeatured(d) === draftValue, JSON.stringify([draftRow(d.id).status, liveFeatured(d)]));
+      // (b) on the site: kept, said before and after, and the Editor's choice stays on the draft.
+      d = await prepare(storyValue, draftValue);
+      const tab = await req('youth', 'GET', `/admin/drafts/${d.id}`);
+      check(`${how}: the Publish tab says a full Editor must publish the Featured change (${storyValue}->${draftValue})`, tab.text.includes('id="featured-not-applied"'));
+      const r = await publish(d);
+      check(`...the live value stays and the draft keeps the choice`, draftRow(d.id).status === 'published' && liveFeatured(d) === storyValue && draftRow(d.id).featured === draftValue, JSON.stringify([draftRow(d.id).status, liveFeatured(d), draftRow(d.id).featured]));
+      const closed = await req('youth', 'GET', `/admin/drafts/${d.id}`);
+      check('...the closed draft shows the difference', closed.text.includes('id="featured-differs"'));
+      if (how === 'single') check('...the result notice says it was not applied', r.loc.endsWith('n=published_featured_kept') && (await req('youth', 'GET', r.loc)).text.includes(NOT_APPLIED), r.loc);
+      if (how === 'bulk') check('...the bulk result notes it on the item', r.text.includes(NOT_APPLIED), `${r.status}`);
+      check('...and it is audited', one("SELECT detail FROM audit_log WHERE action = 'draft.publish' AND target = ? ORDER BY id DESC", `draft:${d.id}`).detail.includes('"featuredKept":true'));
+    }
+  }
+  const d = await prepare(0, 1);
+  check('an Editor sees no such note', !(await req('editor', 'GET', `/admin/drafts/${d.id}`)).text.includes('id="featured-not-applied"'));
+  const r = await act('editor', d.id, 'publish', { version: ver(d.id) });
+  check('...and their publish applies it', r.loc.endsWith('n=published') && liveFeatured(d) === 1, r.loc);
+  const same = await prepare(1, 1);
+  check('no note when Featured does not change', !(await req('youth', 'GET', `/admin/drafts/${same.id}`)).text.includes('id="featured-not-applied"') && (await single(same)).loc.endsWith('n=published'));
+}
+
+/** The reported ways Featured came back against an Editor's later decision (the full table is scripts/test-featured-rule.mjs). */
+async function featuredSequences() {
+  const row = (d) => one('SELECT featured, status FROM stories WHERE slug = ?', d.slug);
+  const y = (d, action) => act('youth', d.id, action, { version: ver(d.id) });
+  const open = (d) => req('youth', 'POST', '/api/admin/stories/edit', { slug: d.slug });
+  const unpublish = (d) => req('youth', 'POST', '/api/admin/stories/unpublish', { slug: d.slug });
+  const editorBulk = (d, v) => req('editor', 'POST', '/admin/bulk', { action: 'editstory', step: 'run', slug: d.slug, tick_featured: '1', e_featured: v ? 'on' : 'off' });
+  for (const [before, after] of [[1, 0], [0, 1]]) {
+    const d = await fixture('live', { section: 'youth', featured: before });
+    await open(d);
+    await y(d, 'reject');
+    await editorBulk(d, after);
+    check(`(an Editor turns Featured ${after} on the live story)`, row(d).featured === after);
+    await y(d, 'restore');
+    await unpublish(d);
+    check('(y unpublishes)', row(d).status === 'unpublished' && draftRow(d.id).status === 'in_review');
+    const tab = await req('youth', 'GET', `/admin/drafts/${d.id}`);
+    check('...the Publish tab compares the draft with the story although it is off the site', tab.text.includes('id="featured-not-applied"'));
+    const r = await y(d, 'publish');
+    check(`reject, Editor ${after}, restore, unpublish, publish: Featured stays ${after}`, row(d).status === 'live' && row(d).featured === after && r.loc.endsWith('n=published_featured_kept'), `${row(d).featured} ${r.loc}`);
+    check('...and the draft keeps its own value', draftRow(d.id).featured === before);
+  }
+  // "Not applied" cannot be turned into "applied" by unpublishing and publishing again.
+  for (const [liveValue, pending] of [[0, 1], [1, 0]]) {
+    const d = await fixture('live', { section: 'youth', featured: liveValue });
+    await req('editor', 'POST', '/api/admin/stories/edit', { slug: d.slug });
+    await act('editor', d.id, 'save', editorFields(d.id, pending ? { featured: '1' } : {}));
+    await y(d, 'publish');
+    await unpublish(d);
+    await y(d, 'publish');
+    check(`not applied, then unpublish and publish by y: still ${liveValue}`, row(d).status === 'live' && row(d).featured === liveValue && draftRow(d.id).featured === pending, JSON.stringify([row(d), draftRow(d.id).featured]));
+    // y's live bulk edit and reload leave the Editor's pending choice alone.
+    await req('youth', 'POST', '/admin/bulk', { action: 'editstory', step: 'run', slug: d.slug, tick_date: '1', e_date: '2026-11-20' });
+    check('y’s live bulk edit does not reset the pending choice', draftRow(d.id).featured === pending && one('SELECT date FROM stories WHERE slug = ?', d.slug).date === '2026-11-20');
+    await open(d);
+    check('...nor does loading the story for editing again', draftRow(d.id).status === 'in_review' && draftRow(d.id).featured === pending && row(d).featured === liveValue);
+  }
+  // Off the site, an Editor's change goes to the story too, touching nothing else but rev and edited_at.
+  const d = await fixture('live', { section: 'youth' });
+  await req('editor', 'POST', '/api/admin/stories/unpublish', { slug: d.slug });
+  const was = one('SELECT * FROM stories WHERE slug = ?', d.slug);
+  await act('editor', d.id, 'save', editorFields(d.id, { featured: '1' }));
+  const is = one('SELECT * FROM stories WHERE slug = ?', d.slug);
+  const moved = Object.keys(is).filter((k) => is[k] !== was[k]).sort().join();
+  check('an Editor’s change off the site is written to the story: featured, rev, edited_at only', moved === 'edited_at,featured,rev' && is.featured === 1 && is.rev === was.rev + 1, moved);
+}
+
+/** The scheduler's last-change guard goes by role and sections, not by whether the account is still active. */
+async function lastChanger() {
+  const due = (id) => run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() - 1000, id);
+  person('leaver', [], 'full');
+  person('leaversection', ['youth']);
+  const cases = [
+    ['a disabled full Editor', 'leaver', () => run("UPDATE users SET status = 'disabled' WHERE id = ?", PEOPLE.leaver.id), true],
+    ['a disabled section editor of that section', 'leaversection', () => run("UPDATE users SET status = 'disabled' WHERE id = ?", PEOPLE.leaversection.id), true],
+    ['a disabled section editor of another section', 'leaversection', () => { run("UPDATE users SET status = 'disabled' WHERE id = ?", PEOPLE.leaversection.id); setSections('leaversection', ['kids']); }, false],
+    ['a demoted Editor', 'leaver', () => run("UPDATE users SET access = 'contributor' WHERE id = ?", PEOPLE.leaver.id), false],
+    ['nobody (null)', 'leaver', (id) => run('UPDATE drafts SET updated_by = NULL WHERE id = ?', id), true],
+  ];
+  for (const [name, who, then, publishes] of cases) {
+    run("UPDATE users SET status = 'active', access = CASE WHEN id = ? THEN 'full' ELSE access END WHERE id IN (?, ?)", PEOPLE.leaver.id, PEOPLE.leaver.id, PEOPLE.leaversection.id);
+    setSections('leaversection', ['youth']);
+    PEOPLE[who].token = addSession(PEOPLE[who].id);
+    const d = await fixture('other', { section: 'youth' });
+    await act('admin', d.id, 'schedule', { version: ver(d.id), publish_at: '2027-05-01T09:00' });
+    check(`(${name} edits the scheduled draft)`, (await act(who, d.id, 'save', editorFields(d.id))).status === 200 && draftRow(d.id).updated_by === PEOPLE[who].id);
+    then(d.id);
+    due(d.id);
+    await until(() => draftRow(d.id).status === 'published' || draftRow(d.id).publish_error !== null);
+    if (publishes) check(`last change by ${name}: publishes`, draftRow(d.id).status === 'published', draftRow(d.id).publish_error);
+    else {
+      check(`last change by ${name}: stops`, draftRow(d.id).status !== 'published' && draftRow(d.id).publish_error === 'schedule_changed_not_allowed', draftRow(d.id).publish_error);
+      check('...and the draft says what to do', (await req('admin', 'GET', `/admin/drafts/${d.id}`)).text.includes('Review the draft and schedule it again.'));
+    }
+  }
+}
+
+async function bulk() {
+  const run2 = (who, fields) => req(who, 'POST', '/admin/bulk', fields);
+  const ids = (items, over = {}) => { const p = new URLSearchParams({ step: 'run', ...over }); for (const d of items) { p.append('id', String(d.id)); p.set(`v_${d.id}`, ver(d.id)); } return p; };
+  const slugs = (items, over = {}) => { const p = new URLSearchParams({ step: 'run', ...over }); for (const d of items) p.append('slug', d.slug); return p; };
+  const results = (r) => Number(/<h1 id="bulk-heading"[^>]*>(\d+) of/.exec(r.text)?.[1]);
+  for (const action of ['publish', 'reject', 'edit']) {
+    const mine = await fixture('other', { section: 'youth' }), theirs = await fixture('form', { secret: OUT }), listedOnly = await fixture('form', { secret: OUT, extras: ['youth'] });
+    const others = JSON.stringify([draftRow(theirs.id), draftRow(listedOnly.id)]);
+    const r = await run2('youth', ids([theirs, mine, listedOnly], { action, tick_date: '1', e_date: '2026-11-11' }));
+    check(`bulk ${action}: each item on its own`, r.status === 200 && results(r) === 1 && JSON.stringify([draftRow(theirs.id), draftRow(listedOnly.id)]) === others && !r.text.includes(OUT.title) && (r.text.match(/An item you can’t open/g) ?? []).length === 2 && !r.text.includes(`/admin/drafts/${theirs.id}`), `${r.status} ${results(r)}`);
+    check(`...the allowed one went through`, action === 'publish' ? draftRow(mine.id).status === 'published' : action === 'reject' ? draftRow(mine.id).status === 'rejected' : draftRow(mine.id).date === '2026-11-11');
+    const confirm = await run2('youth', ids([theirs, listedOnly, { id: 99999999 }], { action, step: 'confirm', tick_date: '1', e_date: '2026-11-11' }));
+    check(`bulk ${action} confirmation names nothing hidden, and a missing item looks the same`, !confirm.text.includes(OUT.title) && !confirm.text.includes('No longer exists') && (confirm.text.match(/An item you can’t open/g) ?? []).length === 3);
+  }
+  for (const action of ['unpublish', 'editstory']) {
+    const mine = await fixture('live', { section: 'youth' }), theirs = await fixture('live', { secret: OUT, owner: 'editor' });
+    const row = JSON.stringify(one('SELECT * FROM stories WHERE slug = ?', theirs.slug));
+    const r = await run2('youth', slugs([theirs, mine], { action, tick_date: '1', e_date: '2026-11-12' }));
+    check(`bulk ${action}: each story on its own`, results(r) === 1 && JSON.stringify(one('SELECT * FROM stories WHERE slug = ?', theirs.slug)) === row && !r.text.includes(OUT.title), `${r.status} ${results(r)}`);
+  }
+  // Forged section moves and Featured through bulk edit.
+  let d = await fixture('other', { section: 'youth', extras: ['kids'] });
+  const move = { action: 'edit', tick_section: '1', e_section: 'news|conference' };
+  let before = snapshot();
+  let r = await run2('youth', ids([d], move));
+  check('bulk edit: a move out is refused with a reason, unchanged', r.text.includes('sections you look after') && snapshot() === before, `${r.status}`);
+  r = await run2('youth', ids([d], { action: 'edit', tick_featured: '1', e_featured: 'on' }));
+  check('bulk edit: Featured is refused per item with a reason', r.text.includes('can change Featured') && snapshot() === before, `${r.status}`);
+  r = await run2('youth', listed(ids([d], { action: 'edit', tick_add: '1', tick_remove: '1' }), 'e_add', ['news']));
+  r = await run2('youth', listed(listed(ids([d], { action: 'edit', tick_add: '1' }), 'e_add', ['news']), 'e_add', ['features']));
+  check('bulk edit: forged additional sections are ignored', extrasOf(d.id) === 'kids', extrasOf(d.id));
+  r = await run2('youth', listed(ids([d], { action: 'edit', tick_remove: '1' }), 'e_remove', ['kids']));
+  check('...and others’ cannot be removed', extrasOf(d.id) === 'kids', extrasOf(d.id));
+  d = await fixture('live', { section: 'youth' });
+  before = snapshot();
+  r = await run2('youth', slugs([d], { ...move, action: 'editstory' }));
+  check('bulk edit live: a move out is refused, unchanged', r.text.includes('sections you look after') && snapshot() === before, `${r.status}`);
+  r = await run2('youth', slugs([d], { action: 'editstory', tick_featured: '1', e_featured: 'on' }));
+  check('bulk edit live: Featured refused', r.text.includes('can change Featured') && snapshot() === before);
+  r = await run2('two', slugs([d], { ...move, action: 'editstory' }));
+  check('bulk edit live: a move between two of theirs works', one('SELECT section FROM stories WHERE slug = ?', d.slug).section === 'news');
+  const fields = await run2('youth', ids([await fixture('other', { section: 'youth' })], { action: 'edit', step: '' }));
+  check('bulk chooser offers only their sections and no Featured', !/value="news\|/.test(fields.text) && !/name="e_add" value="news"/.test(fields.text) && !fields.text.includes('name="tick_featured"') && /name="e_add" value="youth"/.test(fields.text));
+}
+
+async function lists() {
+  const mineWhere = `(section = 'youth' OR (created_by = ${PEOPLE.youth.id} AND source = 'editor' AND slug IS NULL AND published_at IS NULL AND unpublished_at IS NULL))`;
+  run("UPDATE drafts SET newsletter_issue = 6 WHERE title LIKE 'OUTSIDETITLE%' AND newsletter_issue IS NULL");
+  run("UPDATE stories SET newsletter_issue = 6, date = '2019-01-01', rev = rev + 1 WHERE section <> 'youth'");
+  const urls = ['/admin', '/admin?status=all&kind=all&perPage=100', '/admin?status=published&kind=all&perPage=100', '/admin?status=all&kind=all&section=news', '/admin?status=all&kind=all&section=youth&perPage=100', `/admin?status=all&kind=all&q=${OUT.title}`, '/admin?status=scheduled&kind=all', '/admin/announcements?status=all', '/admin/events?status=all', '/admin?status=all&kind=all&issue=6&perPage=100'];
+  for (const url of urls) {
+    const page = await req('youth', 'GET', url);
+    const found = [...page.text.matchAll(/href="\/admin\/drafts\/(\d+)"/g)].map((m) => Number(m[1]));
+    const theirs = found.filter((id) => !one(`SELECT 1 x FROM drafts WHERE id = ? AND ${mineWhere}`, id));
+    check(`section list ${url} holds only theirs`, page.status === 200 && theirs.length === 0, `${page.status} ${theirs.join()}`);
+  }
+  const count = (sql) => Number(one(sql).n);
+  const page = await req('youth', 'GET', '/admin');
+  const openStories = count(`SELECT COUNT(*) n FROM drafts WHERE ${mineWhere} AND status IN ('new','in_review') AND announcement IS NULL`);
+  const liveStories = count("SELECT COUNT(*) n FROM stories WHERE status = 'live' AND draft = 0 AND section = 'youth'");
+  check('status card, badge and Published card count only theirs', Number(/Needs a person<\/span>\s*<strong>(\d+)/.exec(page.text)?.[1]) === openStories && Number(/title="Stories"[\s\S]*?class="nav-count"><span aria-hidden="true">(\d+)/.exec(page.text)?.[1]) === openStories && page.text.includes(`Published, ${liveStories}, live on the site`), `${openStories} ${liveStories}`);
+  check('the list says which section they hold', page.text.includes('You are a section editor for Youth'));
+  for (const url of ['/admin/published', '/admin/published?section=news', '/admin/published?issue=6', `/admin/published?q=${OUT.title}`, '/admin/published?kind=all&perPage=100&sort=section', '/admin/published?featured=yes', '/admin/published?openDraft=yes', '/admin/published?year=2019']) {
+    const p = await req('youth', 'GET', url);
+    const found = [...p.text.matchAll(/class="bulk-item"[^>]*name="slug" value="([^"]+)"/g)].map((m) => m[1]);
+    const theirs = found.filter((slug) => !one("SELECT 1 x FROM stories WHERE slug = ? AND section = 'youth'", slug));
+    check(`published ${url} holds only theirs`, p.status === 200 && theirs.length === 0, `${p.status} ${theirs.join()}`);
+    check(`...with no other section's numbers, years or menu entries (${url})`, Number(/All <span class="adm-kind-n">\((\d+)\)/.exec(p.text)?.[1]) === liveStories && !/<option value="news"/.test(p.text) && !/<option value="2019"(?![^>]*selected)/.test(p.text) && (url.includes('issue=6') || !/<option value="6"/.test(p.text)), /adm-kind-n">\((\d+)/.exec(p.text)?.[1]);
+  }
+  const events = await req('youth', 'GET', '/admin/announcements');
+  check('the live section counts only theirs', events.text.includes(`Live announcements (${count("SELECT COUNT(*) n FROM stories WHERE status='live' AND section='youth' AND json_extract(announcement,'$.kind')='announcement'")})`));
+  // A whitelisted `back` keeps working.
+  const n = await fixture('live', { section: 'youth' });
+  const r = await req('youth', 'POST', '/api/admin/stories/unpublish', { slug: n.slug, back: '/admin/published?kind=story&sort=title' });
+  check('back round trip', r.loc.startsWith('/admin/published?') && r.loc.includes('sort=title') && r.loc.includes('n=unpublished'), r.loc);
+  // A new draft starts in their section.
+  const made = await req('youth', 'POST', '/api/admin/drafts/new', { kind: 'story' });
+  check('a new draft starts in their first section', draftRow(Number(made.loc.split('/').pop())).section === 'youth' && draftRow(Number(made.loc.split('/').pop())).area === 'youth');
+}
+
+async function scheduling(moves) {
+  const due = (id) => run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() - 1000, id);
+  const stops = async (d) => {
+    due(d.id);
+    check('...stops at once with schedule_owner_not_allowed', await until(() => draftRow(d.id).publish_error === 'schedule_owner_not_allowed') && draftRow(d.id).publish_fail_count === 3 && draftRow(d.id).status !== 'published', JSON.stringify([draftRow(d.id).status, draftRow(d.id).publish_error]));
+  };
+  let d = await fixture('other', { section: 'youth' });
+  check('a section editor schedules in their section', (await act('youth', d.id, 'schedule', { version: ver(d.id), publish_at: '2027-05-01T09:00' })).loc.includes('n=scheduled'));
+  setSections('youth', ['kids']);
+  await stops(d);
+  setSections('youth', ['youth']);
+  d = await fixture('other', { section: 'youth' });
+  await act('youth', d.id, 'schedule', { version: ver(d.id), publish_at: '2027-05-01T09:00' });
+  await moves('editor', d, 'news');
+  await stops(d);
+  d = await fixture('other', { section: 'youth' });
+  await act('youth', d.id, 'schedule', { version: ver(d.id), publish_at: '2027-05-01T09:00' });
+  due(d.id);
+  check('...and one that is still theirs publishes', await until(() => draftRow(d.id).status === 'published'), draftRow(d.id).publish_error);
+}
+
+async function emails() {
+  run('UPDATE users SET notify_submissions = 1');
+  const agent = (path, body) => fetch(BASE + path, { method: 'POST', headers: { Authorization: 'Bearer made-up-agent-token-' + 'p'.repeat(24), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const got = (name) => mailBox.filter((m) => m.to === `${name}@synthetic.invalid`);
+  for (const [section, who] of [['youth', ['youth', 'two']], ['news', ['two']]]) {
+    mailBox.length = 0;
+    await agent('/api/agent/stories', { title: `Synthetic notice ${section}`, section, area: AREA[section], author: 'Synthetic Agent', body: BODY });
+    await until(() => got('admin').length >= 1 && who.every((w) => got(w).length >= 1), 5000);
+    await sleep(300);
+    check(`a ${section} submission reaches exactly the section editors who hold it`, ['youth', 'two', 'none', 'writer'].filter((w) => got(w).length).join() === who.join(), mailBox.map((m) => m.to).join());
+  }
+  mailBox.length = 0;
+  await agent('/api/agent/stories/batch', { requestId: 'synthetic-batch-sections-1', stories: [['youth', 'Synthetic batch youth'], ['news', 'Synthetic batch news']].map(([section, title]) => ({ title, section, area: AREA[section], author: 'Synthetic Agent', body: BODY, sourceUrl: `https://example.invalid/${section}-batch` })) });
+  await until(() => got('youth').length && got('two').length, 5000);
+  await sleep(300);
+  check('the batch summary lists only what each may open', got('youth')[0]?.text.includes('Synthetic batch youth') && !got('youth')[0].text.includes('Synthetic batch news') && got('two')[0]?.text.includes('Synthetic batch news') && got('two')[0].text.includes('Synthetic batch youth') && got('none').length === 0);
+}
+
+async function accountsPage() {
+  const editors = (fields, keys = []) => post('admin', '/admin/editors', listed(fields, 'sections', keys), {});
+  const rows = (email) => q('SELECT s.section FROM user_sections s JOIN users u ON u.id = s.user_id WHERE u.email = ? ORDER BY 1', email).map((x) => x.section).join();
+  const lastAudit = () => one("SELECT action, detail FROM audit_log WHERE action LIKE 'admin.%' ORDER BY id DESC");
+  const email = 'new.section@synthetic.invalid';
+  const invite = { action: 'invite', name: 'Synthetic Section', email, role: 'section' };
+  for (const [name, keys] of [['no section', []], ['an unknown section', ['youth', 'bogus']]]) {
+    const before = snapshot();
+    const r = await editors(invite, keys);
+    check(`invite with ${name} is refused, unchanged`, r.status === 400 && snapshot() === before && !one('SELECT 1 x FROM users WHERE email = ?', email), `${r.status}`);
+  }
+  mailText.length = 0;
+  let r = await editors(invite, ['youth', 'columns']);
+  const u = () => one('SELECT * FROM users WHERE email = ?', email);
+  check('invite a section editor with sections', r.status === 200 && u()?.access === 'section' && u().role === 'editor' && rows(email) === 'features,youth', `${r.status} ${rows(email)}`);
+  check('...audited with section keys only', lastAudit().action === 'admin.invite' && lastAudit().detail.includes('"sections":["features","youth"]') && !lastAudit().detail.includes('@'), lastAudit().detail);
+  const id = u().id;
+  await editors({ action: 'resend', id: String(id) });
+  check('resend keeps role and sections', u().access === 'section' && rows(email) === 'features,youth');
+  const link = mailText.join('\n').match(/http:\/\/localhost:\d+\/admin\/invite\/[A-Za-z0-9_-]+/g)?.at(-1);
+  await fetch(link, { method: 'POST', redirect: 'manual', headers: { Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name: 'Synthetic Section', password: 'synthetic-long-password-1', confirm: 'synthetic-long-password-1' }) });
+  check('accepting the invite keeps them', u().status === 'active' && u().access === 'section' && rows(email) === 'features,youth', u().status);
+  for (const [fields, keys] of [[{ role: 'section' }, []], [{ role: 'section' }, ['bogus']], [{ role: 'section' }, ['youth', 'features']]]) {
+    const before = snapshot();
+    r = await editors({ action: 'role', id: String(id), ...fields }, keys);
+    check(`change to ${JSON.stringify(keys)} refused, unchanged`, r.status >= 400 && snapshot() === before, `${r.status}`);
+  }
+  r = await editors({ action: 'role', id: String(id), role: 'section' }, ['kids']);
+  check('change sections only', r.status === 200 && rows(email) === 'kids' && lastAudit().action === 'admin.sections_changed' && lastAudit().detail === '{"sections":["kids"],"previous":["features","youth"]}', lastAudit().detail);
+  for (const action of ['disable', 'enable', 'reset2fa']) {
+    await editors({ action, id: String(id) });
+    check(`${action} keeps role and sections`, u().access === 'section' && rows(email) === 'kids', `${u().status} ${rows(email)}`);
+  }
+  r = await editors({ action: 'role', id: String(id), role: 'editor' }, ['youth']);
+  check('another role removes the sections', r.status === 200 && u().access === 'full' && rows(email) === '');
+  r = await editors({ action: 'role', id: String(id), role: 'section' }, ['youth']);
+  check('...and back, audited', rows(email) === 'youth' && lastAudit().detail === '{"from":"editor","to":"section","sections":["youth"]}', lastAudit().detail);
+  let before = snapshot();
+  r = await editors({ action: 'role', id: String(PEOPLE.admin.id), role: 'section' }, ['youth']);
+  check('the last administrator cannot become a section editor', r.status === 409 && snapshot() === before, `${r.status}`);
+  // A fresh second factor is needed.
+  run('UPDATE sessions SET fresh_at = 0 WHERE user_id = ?', PEOPLE.admin.id);
+  before = snapshot();
+  r = await editors({ action: 'role', id: String(id), role: 'section' }, ['kids']);
+  check('without a fresh factor nothing changes', r.status >= 400 && snapshot() === before, `${r.status}`);
+  run('UPDATE sessions SET fresh_at = ? WHERE user_id = ?', Date.now(), PEOPLE.admin.id);
+  // A failed submit keeps what was typed, ties the message to the field and moves focus there (no script involved).
+  const hostile = 'Synthetic "><script>alert(1)</script>';
+  let bad = await editors({ action: 'invite', name: hostile, email: 'kept@synthetic.invalid', role: 'section' });
+  const tag = (html, idOrName) => html.match(new RegExp(`<(input|fieldset|select)[^>]*${idOrName}[^>]*>`))?.[0] ?? '';
+  check('invite without a section keeps the name, email and role, escaped', bad.status === 400 && !bad.text.includes('"><script>alert') && /value="Synthetic &(quot|#34);/.test(bad.text) && tag(bad.text, 'id="inv-email"').includes('value="kept@synthetic.invalid"') && /<option value="section" selected/.test(bad.text), tag(bad.text, 'id="inv-name"'));
+  const group = bad.text.match(/<fieldset class="ec-sections"[^>]*inv-sections-error[\s\S]*?<\/fieldset>/)?.[0] ?? '';
+  check('...the Sections group is invalid, described by the message inside it, and focused', group.includes('aria-invalid="true"') && group.includes('id="inv-sections-error"') && group.includes('Tick at least one section') && /<input[^>]*autofocus/.test(group), group.slice(0, 300));
+  bad = await editors({ action: 'invite', name: 'Kept Name', email: 'not-an-email', role: 'section' }, ['youth', 'kids']);
+  check('another invite error keeps the ticks and marks its own field', bad.status === 400 && /value="youth" checked/.test(bad.text) && /value="kids" checked/.test(bad.text) && /aria-invalid="true"[^>]*aria-describedby="ec-error"[^>]*autofocus/.test(tag(bad.text, 'id="inv-email"')), tag(bad.text, 'id="inv-email"'));
+  bad = await editors({ action: 'invite', name: 'Kept Name', email: 'admin@synthetic.invalid', role: 'section' }, ['youth']);
+  check('...also for an address that already has an account', bad.status === 400 && tag(bad.text, 'id="inv-email"').includes('value="admin@synthetic.invalid"') && /value="youth" checked/.test(bad.text));
+  const manage = (html) => [...html.matchAll(/<details class="ec-manage" open[\s\S]*?<\/details>/g)].map((m) => m[0]);
+  bad = await editors({ action: 'role', id: String(id), role: 'section' });
+  check('a role change without a section reopens that person’s Manage with their choice', bad.status === 400 && manage(bad.text).length === 1 && manage(bad.text)[0].includes(`id="role-${id}"`) && /<option value="section" selected/.test(manage(bad.text)[0]) && !/value="youth" checked/.test(manage(bad.text)[0]) && manage(bad.text)[0].includes('aria-invalid="true"') && /<input[^>]*autofocus/.test(manage(bad.text)[0]), manage(bad.text)[0]?.slice(0, 400));
+  bad = await editors({ action: 'role', id: String(PEOPLE.admin.id), role: 'section' }, ['youth']);
+  check('...a refused role change keeps the choice too', bad.status === 409 && manage(bad.text).length === 1 && /<option value="section" selected/.test(manage(bad.text)[0]) && /value="youth" checked/.test(manage(bad.text)[0]) && /<select[^>]*autofocus/.test(manage(bad.text)[0]), `${bad.status}`);
+  const pg = await req('admin', 'GET', '/admin/editors');
+  check('a normal visit has nothing open, invalid or autofocused', !/aria-invalid|autofocus|<details class="ec-manage" open/.test(pg.text));
+  check('the page shows the role, its sections and the checkboxes', pg.text.includes('Sections: Youth &amp; Pathfinders') || pg.text.includes('Sections: Youth &#38; Pathfinders'));
+  check('...checkboxes in the invite form without script', /id="inv-role"[\s\S]*?name="sections" value="youth"/.test(pg.text));
+  // An invited, never-active section editor who is revoked is deleted with their sections.
+  await editors({ ...invite, email: 'typo.section@synthetic.invalid' }, ['youth']);
+  const typo = one("SELECT id FROM users WHERE email = 'typo.section@synthetic.invalid'").id;
+  await editors({ action: 'revoke', id: String(typo) });
+  check('revoke deletes the account and its sections', !one('SELECT 1 x FROM users WHERE id = ?', typo) && !one('SELECT 1 x FROM user_sections WHERE user_id = ?', typo));
+}
+
+/** Nothing about an item outside their sections ever reached a section editor. */
+function sectionLeaks() {
+  const outsideOnly = sectionBodies.filter((b) => b.who === 'youth');
+  for (const [name, value] of Object.entries(OUT)) {
+    // Their own search box and form echo what they typed.
+    const hit = outsideOnly.find((b) => b.text.includes(value) && !(name === 'title' && (b.url.includes(value) || b.sent.includes(value))));
+    check(`no section editor response holds the outside ${name}`, !hit, hit ? `${hit.method} ${hit.url}` : '');
+  }
+  check('checked a useful number of section editor responses', outsideOnly.length > 100, String(outsideOnly.length));
+}
+
 // (f) nothing private ever reached a Contributor.
 function leaks() {
   for (const [name, value] of Object.entries(SECRET)) {
@@ -582,6 +1357,43 @@ function leaks() {
 }
 
 // ================= screenshots and axe (optional) =================
+/** The accounts error state in a real browser, with and without JavaScript. */
+async function errorState() {
+  for (const js of [true, false]) for (const width of [390, 1280]) {
+    const mode = `${js ? 'js' : 'nojs'} ${width}`;
+    run('UPDATE sessions SET fresh_at = ? WHERE user_id = ?', Date.now(), PEOPLE.admin.id);
+    const ctx = await browser.newContext({ viewport: { width, height: 900 }, bypassCSP: true, javaScriptEnabled: js });
+    await ctx.addCookies([{ name: '__Host-imc_session', value: PEOPLE.admin.token, domain: 'localhost', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
+    const page = await ctx.newPage();
+    const submit = async (form) => { await Promise.all([page.waitForNavigation(), form.locator('button[type=submit]').click()]); await page.waitForLoadState('networkidle'); };
+    const focused = () => page.evaluate(() => `${document.activeElement?.getAttribute('name')}:${document.activeElement?.closest('fieldset')?.getAttribute('aria-invalid')}`);
+    const axe = async (name) => {
+      await page.screenshot({ path: path.join(SHOTS, `${name}-${js ? 'js' : 'nojs'}-${width}.png`) });
+      if (!js || !process.env.AXE_JS) return; // axe itself needs script; the markup is the same either way
+      await page.addScriptTag({ path: process.env.AXE_JS });
+      const found = await page.evaluate(async () => (await window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21aa'] })).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`));
+      check(`axe on ${name} at ${width}`, found.length === 0, found.join(' | '));
+    };
+    await page.goto(`${BASE}/admin/editors`, { waitUntil: 'networkidle' });
+    const invite = page.locator('section[aria-labelledby="ec-invite"] form');
+    await invite.locator('[name=name]').fill('Synthetic Typed Name');
+    await invite.locator('[name=email]').fill('typed@synthetic.invalid');
+    await invite.locator('[name=role]').selectOption('section');
+    await submit(invite);
+    check(`${mode}: the invite keeps its values and focus lands in Sections`, await invite.locator('[name=name]').inputValue() === 'Synthetic Typed Name' && await invite.locator('[name=email]').inputValue() === 'typed@synthetic.invalid' && await invite.locator('[name=role]').inputValue() === 'section' && await focused() === 'sections:true', await focused());
+    await axe('invite-error');
+    await page.goto(`${BASE}/admin/editors`, { waitUntil: 'networkidle' });
+    const person = page.locator('.cms-item', { hasText: 'shotyouth@synthetic.invalid' });
+    await person.locator('summary').click();
+    const role = person.locator('form', { has: page.locator('input[value=role]') });
+    await role.locator('input[value=youth]').uncheck();
+    await submit(role);
+    check(`${mode}: the role form reopens with the submitted choice and focus on it`, await person.locator('details').getAttribute('open') !== null && await role.locator('input[value=youth]').isChecked() === false && await role.locator('[name=role]').inputValue() === 'section' && await focused() === 'sections:true', await focused());
+    await axe('role-error');
+    await ctx.close();
+  }
+}
+
 async function shots() {
   fs.mkdirSync(SHOTS, { recursive: true });
   const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'));
@@ -589,6 +1401,10 @@ async function shots() {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   const own = await fixture('own', { title: 'Synthetic church picnic recap', photos: 0 });
   const pages = [['contributor-dashboard', 'writer', '/admin'], ['contributor-editor', 'writer', `/admin/drafts/${own.id}`], ['contributor-account', 'writer', '/admin/account'], ['admin-editors', 'admin', '/admin/editors']];
+  person('shotyouth', ['youth']);
+  const inside = await fixture('form', { section: 'youth', title: 'Synthetic youth rally recap', photos: 0 });
+  await fixture('live', { section: 'youth', title: 'Synthetic pathfinder campout', photos: 0 });
+  pages.push(['section-dashboard', 'shotyouth', '/admin'], ['section-published', 'shotyouth', '/admin/published'], ['section-editor', 'shotyouth', `/admin/drafts/${inside.id}`], ['admin-editors-row', 'admin', '/admin/editors']);
   for (const [name, who, url] of pages) for (const width of [390, 1280]) {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, bypassCSP: true });
     await ctx.addCookies([{ name: '__Host-imc_session', value: PEOPLE[who].token, domain: 'localhost', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
@@ -598,6 +1414,8 @@ async function shots() {
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     run('UPDATE drafts SET title = ? WHERE id = ?', 'Synthetic church picnic recap', own.id);
     await page.goto(BASE + url, { waitUntil: 'networkidle' });
+    if (name === 'section-editor' && width === 1280) await page.click('a[data-editor-nav="settings"]');
+    if (name === 'admin-editors-row') await page.locator('.cms-item', { hasText: 'shotyouth@synthetic.invalid' }).locator('summary').click();
     if (name === 'contributor-editor') {
       // Editing still works in the browser: the autosave must succeed without the Publish tab.
       await page.fill('#f-title', 'Synthetic church picnic recap, edited');
@@ -613,6 +1431,7 @@ async function shots() {
     }
     await ctx.close();
   }
+  await errorState();
 }
 
 try {
@@ -633,7 +1452,11 @@ try {
   section('contributor');
   await accounts();
   section('accounts and demotion');
+  await sectionEditors(covered);
+  section('section editors');
+  await workMatrix();
   leaks();
+  sectionLeaks();
   if (SHOTS) await shots();
 } catch (err) {
   fails++;

@@ -4,10 +4,11 @@ import { renderInlinePhoto } from '../../../../../lib/story-media-render';
 import type { APIRoute } from 'astro';
 import {
   addUploadedPhotos, changePhoto, replacePhotoFile, getDraft, isEditable, listPhotos, photoCount, restoreDraft,
-  saveAuditDue, saveDraft, writeUpload, removeUploadFiles, type OpResult,
+  saveAuditDue, saveDraft, writeUpload, removeUploadFiles, lockedByReview, type OpResult,
 } from '../../../../../lib/drafts';
 import { readDraftFields, intParam } from '../../../../../lib/draft-form';
 import { publishDraftItem, rejectDraftItem } from '../../../../../lib/bulk-actions';
+import { changeReview, submitForReview } from '../../../../../lib/draft-review';
 import { chicagoLocalToMs, isChicagoGap, scheduleDraft, unscheduleDraft } from '../../../../../lib/scheduled-publish';
 import { ERRORS, type ErrorCode } from '../../../../../lib/messages';
 import { LIMITS } from '../../../../../lib/limits';
@@ -26,7 +27,9 @@ export const prerender = false;
 // Every action is a POST: the middleware checks Origin and the session before this runs.
 
 // Each action and the permission it needs (src/lib/permissions.ts).
-const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule' };
+const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule', submit: 'draft.submit', withdraw: 'draft.withdraw', approve: 'draft.approve', changes: 'draft.request_changes' };
+// Issue #179: these may post the whole editor form (no JavaScript), which is saved first so no older version is sent.
+const SAVES_FIRST = new Set(['submit', 'approve', 'changes']);
 
 export const POST: APIRoute = async ({ params, request, locals, clientAddress }) => {
   const user = locals.user!;
@@ -37,7 +40,9 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // A draft this person may not open answers exactly like a missing one, before anything else is read.
   const allowed = draft && Object.hasOwn(ACTIONS, action) ? decideDraft(user, ACTIONS[action], loadDraftItem(draft.id)) : 'hidden';
   if (!draft || allowed === 'hidden') return jsonResponse(404, { ok: false, error: 'Not found.' });
-  if (allowed === 'forbidden') return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
+  // Issue #179: a form page left open while the draft went to review gets a plain explanation, not a JSON error.
+  const locked = allowed === 'forbidden' && ACTIONS[action] === 'draft.edit' && lockedByReview(user, loadDraftItem(draft.id));
+  if (allowed === 'forbidden' && !locked) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
   const page = `/admin/drafts/${draft.id}`;
   // The editor's fetch (autosave, Save with JavaScript) sends `Accept: application/json` and keeps its JSON answers. A native
   // form post (no JavaScript) sends a browser Accept header with text/html and gets a redirect back to the editor. Anything
@@ -46,6 +51,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const nativeSave = action === 'save' && !/application\/json/i.test(accept) && /text\/html/i.test(accept);
   const isJson = (action === 'save' && !nativeSave) || action === 'preview';
   const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code] }) : redirectTo(page, { e: code }));
+
+  if (locked) return isJson ? jsonResponse(403, { ok: false, locked: true, error: ERRORS.review_locked }) : refuse('review_locked');
 
   const maxBytes = action === 'photos' ? (LIMITS.maxPhotos * LIMITS.maxPhotoMB + 2) * 1024 * 1024 : 400 * 1024;
   const form = await readFormLimited(request, maxBytes);
@@ -99,7 +106,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}</style></head>`) });
   }
 
-  if (action === 'save') {
+  // The editor form as it stands, saved under the version check. Returns a finished response when it cannot be.
+  const saveFields = (): { updatedAt: number } | Response => {
     if (version === null) return refuse('stale_page');
     let parsed;
     // Posted values for things this person may not set are dropped before they are even read (saveDraft keeps the stored ones).
@@ -109,20 +117,48 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     try {
       parsed = readDraftFields(form);
     } catch (err) {
-      // The text of a field problem is free-form, so a redirect carries only a fixed code.
-      return nativeSave ? redirectTo(page, { e: 'save_invalid' }) : jsonResponse(400, { ok: false, error: (err as Error).message });
+      // The text of a field problem is free-form, so a redirect carries only a fixed code. Every plain form post (Save,
+      // Submit, Approve, Request changes) is answered with a page, never JSON.
+      return isJson ? jsonResponse(400, { ok: false, error: (err as Error).message }) : redirectTo(page, { e: 'save_invalid' });
     }
     const r = saveDraft(draft.id, version, parsed.fields, parsed.photoAlts, user.id, parsed.layout, parsed.photoFocus, parsed.photoCaptions);
-    if (!r.ok && nativeSave) return redirectTo(page, { e: r.code });
-    if (!r.ok) return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', error: r.message });
+    if (!r.ok && !isJson) return redirectTo(page, { e: r.code });
+    if (!r.ok) return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), error: r.message });
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
+    return { updatedAt: r.updatedAt };
+  };
+
+  if (action === 'save') {
+    const saved = saveFields();
+    if (saved instanceof Response) return saved;
     if (nativeSave) return redirectTo(page, { n: 'saved' });
-    return jsonResponse(200, { ok: true, updatedAt: r.updatedAt, savedBy: user.name, savedAt: r.updatedAt });
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.
   if (version === null) return refuse('stale_page');
   const done = (r: OpResult, code: string) => (r.ok ? redirectTo(page, { n: code }) : redirectTo(page, { e: r.code }));
+
+  // ---- review (issue #179) ----
+  if (action === 'withdraw') return done(changeReview(draft.id, version, user.id, 'withdraw', ip), 'review_withdrawn');
+  if (SAVES_FIRST.has(action)) {
+    let at = version;
+    // `title` marks a post of the editor form itself (the script saves first and posts only the version).
+    if (form.has('title')) {
+      if (!can(user, 'draft.edit', loadDraftItem(draft.id))) return refuse('not_allowed');
+      const saved = saveFields();
+      if (saved instanceof Response) return saved;
+      at = saved.updatedAt;
+    }
+    if (action === 'submit') {
+      const r = await submitForReview(draft.id, at, user.id, ip);
+      if (!r.ok && r.missing) return redirectTo(page, { e: r.code, missing: r.missing.join(',') });
+      return done(r, 'review_submitted');
+    }
+    if (action === 'approve') return done(changeReview(draft.id, at, user.id, 'approve', ip), 'review_approved');
+    const r = changeReview(draft.id, at, user.id, 'request_changes', ip, String(form.get('review_note') ?? ''));
+    return done(r, r.ok && r.unscheduled ? 'review_changes_unscheduled' : 'review_changes');
+  }
 
   if (action === 'reject') {
     const note = String(form.get('note') ?? '').slice(0, 500).trim();
@@ -207,5 +243,5 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
 
   // ---- publish ----
   const out = await publishDraftItem(draft.id, version ?? -1, user.id, ip);
-  return out.ok ? redirectTo(page, { n: 'published' }) : redirectTo(page, { e: out.code });
+  return out.ok ? redirectTo(page, { n: out.featuredKept ? 'published_featured_kept' : 'published' }) : redirectTo(page, { e: out.code });
 };

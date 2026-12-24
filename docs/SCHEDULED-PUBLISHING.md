@@ -35,6 +35,10 @@ has `scheduled: true`, the submitter email of issue #121, and cache invalidation
 - **The owner must still be active:** a schedule runs only while the person who set it is an active user. Otherwise it fails at
   once with `schedule_owner_inactive` ("The person who scheduled this can no longer sign in; schedule it again"), with no retries.
   The scheduler likewise refuses at once (`schedule_studio_overwrote`) if Studio has published over the draft.
+- **The scheduler must still be allowed:** it fails at once with `schedule_owner_not_allowed` when they may no longer publish that
+  draft (or the story it would replace), and with `schedule_changed_not_allowed` when the last person to change the draft after it
+  was scheduled may not publish it where it is now. That person is judged by their role and sections, not by whether the
+  account is still active (a disabled Editor passes). If they have since been demoted, review the draft and schedule it again.
 - **Not a failure:** losing a race with an editor's save or another publish (`conflict`, `already_publishing`) releases the claim
   and tries again on the next check without counting.
 - **Failure:** the draft stays scheduled, shows "Scheduled publish failed" with the plain-language reason, and

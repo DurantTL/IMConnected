@@ -1,0 +1,66 @@
+---
+// The review step at the top of the story editor (issue #179): the request-changes note, and for the writer (someone who
+// may not publish this draft) the Submit for review and Withdraw actions. Works without JavaScript.
+import type { Draft } from '../lib/drafts';
+import { fmtTime } from '../lib/admin-ui';
+import { ERRORS } from '../lib/messages';
+
+interface Hint { key?: string; text: string; panel: string; href: string }
+interface Props { draft: Draft; writer: boolean; maySubmit: boolean; mayWithdraw: boolean; scheduled: boolean; missing: string | null; hasWriter: boolean; hints: { keyed: Hint[]; problems: Hint[] } | null }
+const { draft, writer, maySubmit, mayWithdraw, scheduled, missing, hasWriter, hints } = Astro.props;
+const state = draft.reviewState;
+const api = `/api/admin/drafts/${draft.id}`;
+const canSend = maySubmit && !scheduled && (state === 'draft' || state === 'changes');
+// Only our own fixed texts are shown, whatever the address says.
+const problems = (missing ?? '').split(',').filter((c) => Object.hasOwn(ERRORS, c)).map((c) => ERRORS[c as keyof typeof ERRORS].replace(' before publishing', ''));
+---
+{problems.length > 0 && (
+  <div class="admin-error" role="alert" id="review-missing">
+    <p><strong>Not sent for review yet.</strong> Your work is saved. Please fix:</p>
+    <ul>{problems.map((p) => <li>{p}</li>)}</ul>
+  </div>
+)}
+{state === 'changes' && draft.reviewNote && (
+  <section class="ed-review-note" id="review-note" aria-labelledby="review-note-heading">
+    <h2 id="review-note-heading">Changes requested</h2>
+    <p class="ed-review-text">{draft.reviewNote}</p>
+    {!hasWriter && <p><strong>No writer can resubmit this.</strong> Edit it yourself, then publish it or put it back in review.</p>}
+    <p class="admin-note">From {draft.reviewNoteByName ?? 'a reviewer'}{draft.reviewNoteAt ? <>, <time datetime={new Date(draft.reviewNoteAt).toISOString()} data-local>{fmtTime(draft.reviewNoteAt)}</time></> : null}</p>
+  </section>
+)}
+{canSend && writer && (
+  <section class="ed-card ed-review" id="review-card">
+    {hints && (
+      <div id="review-hints">
+        <ul class="ed-problems" aria-label="Things to fix before submitting" hidden={hints.problems.length === 0}>
+          {hints.keyed.map((p) => <li data-problem={p.key} hidden={!hints.problems.some((x) => x.key === p.key)}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}
+          {hints.problems.filter((p) => !p.key).map((p) => <li><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}
+        </ul>
+        <p class="ed-ok" hidden={hints.problems.length > 0}>Nothing is missing.</p>
+      </div>
+    )}
+    <details data-review-confirm>
+      <summary class="ed-btn primary">{state === 'changes' ? 'Submit again for review' : 'Submit for review'}</summary>
+      <p>An editor will check this draft. <strong>You won’t be able to change it until they send it back, or you withdraw it.</strong></p>
+      <button type="submit" class="cms-btn" form="draft-form" formaction={`${api}/submit`} data-review-action="submit">Yes, submit it for review</button>
+    </details>
+  </section>
+)}
+{canSend && !writer && state === 'changes' && (
+  <p><button type="submit" class="cms-btn secondary" form="draft-form" formaction={`${api}/submit`} data-review-action="submit">Put back in review</button></p>
+)}
+{writer && (state === 'submitted' || state === 'approved') && (
+  <section class="ed-card ed-review" id="review-card">
+    <p role="status" id={scheduled ? 'review-waiting' : 'draft-read-only'}>
+      {state === 'approved' ? <strong>Approved.</strong> : <strong>Waiting for review.</strong>}
+      {state === 'approved' ? ' An editor will publish it.' : ' An editor will check it.'} You can read it but not change it.
+    </p>
+    {mayWithdraw && !scheduled && (
+      <form method="post" action={`${api}/withdraw`} id="withdraw-form">
+        <input type="hidden" name="version" value={draft.updatedAt} />
+        <p class="admin-note">Need to fix something? Withdraw it, edit, and submit it again{state === 'approved' ? ' (it will need approval again)' : ''}.</p>
+        <button type="submit" class="cms-btn secondary">Withdraw from review</button>
+      </form>
+    )}
+  </section>
+)}

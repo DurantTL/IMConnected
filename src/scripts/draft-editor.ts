@@ -106,11 +106,15 @@ if (form) {
           return true;
         }
         dirty = true;
-        if (data.conflict) {
+        if (data.conflict || data.locked) {
           conflict = true;
+          if (data.locked) {
+            conflictEl.querySelector('[data-conflict-text]')!.textContent = 'This draft is now with a reviewer, so your changes were not saved.';
+            conflictEl.querySelector('[data-conflict-reload]')!.textContent = 'Then reload and withdraw it from review';
+          }
           conflictEl.hidden = false;
           conflictEl.scrollIntoView({ block: 'center' });
-          say('Not saved. Reload to see the other changes.', true);
+          say('Not saved. Copy what you typed, then reload.', true);
         } else {
           say(data.error || 'Could not save. Try again.', true);
         }
@@ -125,6 +129,55 @@ if (form) {
     })();
     return saving;
   }
+
+  // "Copy my text" on the not-saved banner: what is in the boxes now, so it can be pasted after reloading.
+  const copyButton = conflictEl.querySelector<HTMLButtonElement>('[data-copy-unsaved]');
+  copyButton?.addEventListener('click', async () => {
+    const value = (name: string) => (form!.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '';
+    let text = body.value;
+    // A module story keeps its words in the hidden module list; the body box holds only an older copy.
+    try {
+      const blocks = JSON.parse(value('storyBlocks') || '[]') as unknown[];
+      if (blocks.length) {
+        const words: string[] = [];
+        const walk = (node: unknown, key = '') => {
+          if (typeof node === 'string') { if (/^(text|items|alt|by|cite|label|title|caption)$/.test(key) && node.trim()) words.push(node); }
+          else if (Array.isArray(node)) node.forEach((child) => walk(child, key));
+          else if (node && typeof node === 'object') for (const [k, child] of Object.entries(node)) walk(child, k);
+        };
+        walk(blocks);
+        text = words.join('\n\n');
+      }
+    } catch { /* keep the body box */ }
+    // Then every other text box that was changed on this page, under its own label.
+    const others: string[] = [];
+    for (const el of Array.from(form!.elements)) {
+      if (!(el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && /^(text|url|date|number|search|email|tel)$/.test(el.type)))) continue;
+      if (['title', 'dek', 'body'].includes(el.name) || !el.name || el.closest('[data-editor-local]') || el.value === el.defaultValue) continue;
+      const label = el.labels?.[0]?.cloneNode(true) as HTMLElement | undefined;
+      label?.querySelectorAll('.hint, input, select, textarea, output').forEach((part) => part.remove());
+      const photo = /^photo_(\d+)_/.exec(el.name);
+      const place = photo ? Array.from(document.querySelectorAll('[data-photo-item]')).findIndex((li) => (li as HTMLElement).dataset.photoItem === photo[1]) + 1 : 0;
+      const name = (label?.textContent ?? el.name).replace(/\s+/g, ' ').trim();
+      others.push(`${place ? `Photo ${place}, ` : ''}${name}: ${el.value.trim() || '(emptied)'}`);
+    }
+    const all = [value('title'), value('dek'), text, others.join('\n')].filter((v) => v.trim()).join('\n\n');
+    const status = conflictEl.querySelector<HTMLElement>('[data-copy-status]')!;
+    try {
+      await navigator.clipboard.writeText(all);
+      status.textContent = 'Copied. You can paste it after reloading.';
+    } catch {
+      const box = document.createElement('textarea');
+      box.value = all;
+      box.readOnly = true;
+      box.rows = 8;
+      box.setAttribute('aria-label', 'Your unsaved text');
+      box.setAttribute('data-editor-local', '');
+      status.textContent = 'Select and copy this text:';
+      status.after(box);
+      box.select();
+    }
+  });
 
   // A response for an older snapshot does not mean later edits were saved.
   async function flushSaves(): Promise<boolean> {
@@ -152,7 +205,55 @@ if (form) {
     if (dirty && !conflict) e.preventDefault();
   });
 
-  // Photo, publish, reject and restore are ordinary form posts; save pending edits first.
+  // A reviewer's note is kept in this tab until it has been sent: a conflict or a reload must not lose it.
+  const noteBox = document.getElementById('review-note-input') as HTMLTextAreaElement | null;
+  const studio = form.closest<HTMLElement>('.editor-studio');
+  const notePrefix = 'imc.reviewNote.';
+  const mine = `${notePrefix}${studio?.dataset.user ?? ''}.`;
+  const noteKey = `${mine}${studio?.dataset.draft ?? ''}`;
+  const store = (fn: () => void) => { try { fn(); } catch { /* storage may be off: the note is then only on the page */ } };
+  store(() => {
+    // Another person's notes (the tab was shared) are dropped, and so is the note of a draft that is now closed.
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(notePrefix) && !key.startsWith(mine)) sessionStorage.removeItem(key);
+    if (studio?.dataset.open === 'false') sessionStorage.removeItem(noteKey);
+    const result = new URLSearchParams(location.search).get('n') ?? '';
+    if (sessionStorage.getItem(`${noteKey}.sent`) && /^review_(changes|changes_unscheduled|approved)$/.test(result)) sessionStorage.removeItem(noteKey);
+    sessionStorage.removeItem(`${noteKey}.sent`);
+    const kept = sessionStorage.getItem(noteKey);
+    if (noteBox && kept) noteBox.value = kept;
+  });
+  noteBox?.addEventListener('input', () => store(() => { if (noteBox.value) sessionStorage.setItem(noteKey, noteBox.value); else sessionStorage.removeItem(noteKey); }));
+
+  // Review (issue #179). Without JavaScript these buttons post the whole editor form, which the server saves first. Here
+  // the pending edits are saved the usual way and only the version (and the note) is posted, so nothing older is ever sent.
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-review-action]')) button.addEventListener('click', (e) => {
+    e.preventDefault();
+    if (button.dataset.reviewAction === 'approve' && noteBox?.value.trim() && !window.confirm('You typed a note for “Request changes”. Approving does not send it. Approve anyway?')) return;
+    void flushSaves().then((ok) => {
+      if (!ok) return;
+      if (button.dataset.reviewAction !== 'submit') store(() => sessionStorage.setItem(`${noteKey}.sent`, '1'));
+      const post = document.createElement('form');
+      post.method = 'post';
+      post.action = button.formAction;
+      post.hidden = true;
+      const add = (name: string, value: string) => { const input = document.createElement('input'); input.type = 'hidden'; input.name = name; input.value = value; post.append(input); };
+      add('version', (form!.elements.namedItem('version') as HTMLInputElement).value);
+      if (button.dataset.reviewAction === 'changes' && noteBox) add('review_note', noteBox.value);
+      document.body.append(post);
+      post.submit();
+    });
+  });
+  // "Submit for review" in the top bar opens the confirmation and moves to it.
+  for (const link of document.querySelectorAll('[data-open-review]')) link.addEventListener('click', (e) => {
+    const box = document.querySelector<HTMLDetailsElement>('[data-review-confirm]');
+    if (!box) return;
+    e.preventDefault();
+    box.open = true;
+    box.querySelector('summary')!.focus();
+    box.scrollIntoView({ block: 'center' });
+  });
+
+  // Photo, publish, reject, restore and withdraw are ordinary form posts; save pending edits first.
   for (const other of document.querySelectorAll<HTMLFormElement>('#photo-form, #publish-form, #reject-form, #schedule-form, #suggest-form, #unschedule-form')) {
     let resubmitting = false;
     other.addEventListener('submit', (e) => {
@@ -226,7 +327,7 @@ if (form) {
 
   // ---- section decides which categories and the column field are offered ----
   function syncSection() {
-    for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[name=additionalSections]')) { const primary = checkbox.value === section.value; checkbox.disabled = primary; if (primary) checkbox.checked = true; }
+    for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[name=additionalSections]')) { const primary = checkbox.value === section.value; checkbox.disabled = primary || checkbox.dataset.locked !== undefined; if (primary) checkbox.checked = true; }
     const hasAreas = Array.from(area.options).some((o) => o.value !== '' && o.dataset.section === section.value);
     for (const opt of Array.from(area.options)) opt.hidden = opt.value === '' ? hasAreas : opt.dataset.section !== section.value;
     if (area.selectedOptions[0]?.hidden) {

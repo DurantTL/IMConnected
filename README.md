@@ -14,7 +14,7 @@ Every story is reviewed by a person. Nothing reaches the public site until an ed
 - **A magazine front page** with an event spotlight, a featured story, top stories, the latest newsletter issue, section rails and a "From the archive" shelf. Administrators can change the order of these blocks and hide any of them.
 - **Sections:** News (Conference, Churches, Schools, Camp), Features, Youth & Pathfinders (Youth, Pathfinders, Adventurers) and Kids. A story can appear in more than one section.
 - **Announcements and events** at `/announcements/`, shown as full-size flyers with the date, location, link buttons and an optional video.
-- **Newsletter issues** at `/issues/`. Each IMConnected issue gets its own page, and a story links back to the issue it first appeared in.
+- **Newsletter issues** at `/issues/`. Each IMConnected issue gets its own page, which can open with a cover, editor's note and contents list, and a story links back to the issue it first appeared in.
 - **Story pages** include:
   - photo layouts (one hero, two up, hero plus grid, mosaic, stack, carousel, three up);
   - captions and a full-screen photo viewer;
@@ -55,7 +55,7 @@ Every story is reviewed by a person. Nothing reaches the public site until an ed
  Church member ──► /submit ─────────┐   validated, photos checked, HTML escaped;
                                     │   editors emailed (title, church and link)
  AI agent ──► /api/agent/stories ───┼──► Draft in the dashboard
-                                    │   ("new"; "in review" for a reopened story)
+                                    │   ("new"; a reopened story waits for review)
  Editor ──► "New story" in /admin ──┘         │
                                               ▼
                                       An editor reviews, edits, then Publishes or Rejects

@@ -2,15 +2,19 @@
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
 import { SECTIONS } from '../lib/site';
-import { DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
+import { WORK_LABEL, assignSections, DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
 import { publishedKindCounts } from '../lib/story-store';
 import { listIssues } from '../lib/newsletter-issues';
 import { KIND_LABEL, listHref, pageWindow, sortLabel, type ListView } from '../lib/draft-list-ui';
-import { fmtTime, sectionLabel } from '../lib/admin-ui';
+import { assigneeText, fmtDay, fmtTime, sectionLabel } from '../lib/admin-ui';
+import { assignedPeople } from '../lib/draft-work';
+import { isOverdue } from '../lib/work-sql';
+import { REVIEW_LABEL, REVIEW_STATES, type ReviewState } from '../lib/review-state';
 import { fmtChicago } from '../lib/scheduled-publish';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
-import { can, draftScope } from '../lib/permissions';
+import { can, draftScope, sectionsOf, storyScope } from '../lib/permissions';
+import SectionNote from './SectionNote.astro';
 import AdminLiveList from './AdminLiveList.astro';
 import { driveConfig } from '../lib/db/gdrive.mjs';
 
@@ -21,12 +25,23 @@ const user = Astro.locals.user!;
 const scope = draftScope(user);
 const seesLive = can(user, 'story.list');
 const seesBulk = can(user, 'bulk.use');
+// Issue #178: a section editor's live counts and panels follow the primary section of the live story.
+const liveScope = storyScope(user);
+const isSection = sectionsOf(user).length > 0;
 // /admin/announcements and /admin/events are presets of this same page: their content type is fixed by the path.
 const { fixedKind } = Astro.props as { fixedKind?: ContentKind; basePath?: string };
 const q = Astro.url.searchParams;
-const raw = Object.fromEntries(['q', 'status', 'section', 'source', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'].map((k) => [k, q.get(k)]));
+const raw = Object.fromEntries(['q', 'status', 'section', 'source', 'review', 'assigned', 'overdue', 'work', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'].map((k) => [k, q.get(k)]));
 const filter = normalizeDraftFilter({ ...raw, kind: fixedKind ?? q.get('kind') }, 'story');
-const result = listDraftsPage(seesBulk ? filter : { ...filter, issue: '' }, scope);
+// Issue #180: "needs a new owner" and another person's name are for people who may assign; theirs is dropped from the
+// address for everyone else (the query would ignore it anyway).
+const assignIn = assignSections(user);
+const assigns = assignIn === null || assignIn.length > 0;
+if (!assigns && filter.assigned !== 'me' && filter.assigned !== 'nobody') filter.assigned = '';
+const assignees = assigns ? assignedPeople(user) : [];
+const assigneeName = (value: string) => assignees.find((p) => String(p.id) === value)?.name ?? 'someone';
+const mayAssignHere = (section: string) => assignIn === null || assignIn.includes(section);
+const result = listDraftsPage(seesBulk ? filter : { ...filter, issue: '' }, scope, user);
 const f = result.filter;
 const view: ListView = { filter: f, sortParam: DRAFT_SORTS.some((o) => o.value === raw.sort) ? (raw.sort as ListView['sortParam']) : '' };
 const href = (over: Parameters<typeof listHref>[1] = {}) => listHref(view, over);
@@ -41,7 +56,7 @@ const counts = countDraftsByStatus(kind, scope);
 const livePublishedKind = kind === 'all' ? 'all' : kind;
 // null when the stories table can't be read: the card shows a dash, never a false 0.
 let publishedLive: number | null = null;
-if (seesLive) try { publishedLive = publishedKindCounts()[livePublishedKind]; } catch { publishedLive = null; }
+if (seesLive) try { publishedLive = publishedKindCounts(liveScope)[livePublishedKind]; } catch { publishedLive = null; }
 // On the Announcements and Events pages the live section is on the page itself (issue #168), so the card scrolls to it.
 const hasLive = seesLive && (fixedKind === 'announcement' || fixedKind === 'event');
 const publishedLink = hasLive ? '#live' : livePublishedKind === 'all' ? '/admin/published' : `/admin/published?kind=${livePublishedKind}`;
@@ -51,7 +66,7 @@ const issueKnown = !f.issue || f.issue === 'none' || issues.some((i) => String(i
 // The overview blocks belong to the plain, unfiltered /admin view.
 const showHome = !fixedKind && ![...q.keys()].some((k) => k !== 'kind');
 const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_desc' }, scope).items.slice(0, 5) : [];
-const recentPublished = showHome && seesLive ? listRecentPublished(5) : [];
+const recentPublished = showHome && seesLive ? listRecentPublished(5, liveScope) : [];
 const base = siteUrl();
 // Administrators are told when nightly backups are not set up (no email is sent for that).
 const backupsOff = Astro.locals.user?.role === 'admin' && !driveConfig().configured;
@@ -64,15 +79,19 @@ const chips: { label: string; remove: string }[] = [];
 if (f.q) chips.push({ label: `Search: ${f.q}`, remove: href({ q: '' }) });
 if (f.section) chips.push({ label: `Section: ${SECTIONS.find((s) => s.key === f.section)?.label ?? f.section}`, remove: href({ section: '' }) });
 if (f.source) chips.push({ label: `Source: ${SOURCE_LABEL[f.source]}`, remove: href({ source: '' }) });
+if (f.review) chips.push({ label: `Review: ${REVIEW_LABEL[f.review]}`, remove: href({ review: '' }) });
+if (f.work) chips.push({ label: `My work: ${WORK_LABEL[f.work]}`, remove: href({ work: '' }) });
+if (f.assigned) chips.push({ label: f.assigned === 'me' ? 'Assigned to me' : f.assigned === 'nobody' ? 'Nobody assigned' : f.assigned === 'needs_owner' ? 'Needs a new owner' : `Assigned to ${assigneeName(f.assigned)}`, remove: href({ assigned: '' }) });
+if (f.overdue) chips.push({ label: 'Overdue', remove: href({ overdue: '' }) });
 if (f.issue) chips.push({ label: f.issue === 'none' ? 'No newsletter issue' : `Issue #${f.issue}`, remove: href({ issue: '' }) });
 if (f.from) chips.push({ label: `From ${f.from}`, remove: href({ from: '' }) });
 if (f.to) chips.push({ label: `To ${f.to}`, remove: href({ to: '' }) });
-const clearHref = href({ q: '', section: '', source: '', issue: '', from: '', to: '' });
+const clearHref = href({ q: '', section: '', source: '', review: '', assigned: '', overdue: '', work: '', issue: '', from: '', to: '' });
 const moreOpen = !!(f.issue || f.from || f.to || f.status === 'published' || f.status === 'all');
 const cards: { key: keyof typeof counts; status: string; label: string; note: string }[] = [
-  { key: 'open', status: 'open', label: 'Needs a person', note: 'New and in review' },
+  { key: 'open', status: 'open', label: 'Needs a person', note: 'New and opened' },
   { key: 'new', status: 'new', label: 'New', note: 'Just received' },
-  { key: 'in_review', status: 'in_review', label: 'In review', note: 'Being edited' },
+  { key: 'in_review', status: 'in_review', label: 'Opened', note: 'Someone has started on it' },
   { key: 'scheduled', status: 'scheduled', label: 'Scheduled', note: 'Waiting for its time' },
   { key: 'rejected', status: 'rejected', label: 'Rejected', note: 'Photos kept 30 days' },
 ];
@@ -88,6 +107,7 @@ const cols: SortCol[] = [
   { key: 'updated', label: 'Updated', sort: 'updated' },
 ];
 const iso = (ms: number) => new Date(ms).toISOString();
+const reviewBadge: Record<ReviewState, string> = { draft: '', submitted: 'new', changes: 'featured', approved: 'live' };
 const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejected' ? 'rejected' : st === 'new' ? 'new' : 'review');
 ---
 <Admin title={queueTitle} current={kind === 'event' ? 'events' : kind === 'announcement' ? 'announcements' : 'drafts'} wide>
@@ -96,6 +116,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
       <p class="admin-eyebrow">Stories</p>
       <h1>{queueTitle}</h1>
       <p class="admin-note">{seesLive ? 'Search, filter and sort drafts. Nothing goes live until a person publishes it.' : 'These are the drafts you started. An editor publishes them.'}</p>
+      <SectionNote list="drafts" />
     </div>
     <div>
       <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {newKind}</button></form>
@@ -136,7 +157,8 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
             <li>
               <a href={`/admin/drafts/${d.id}`}>{d.title || 'Untitled story'}</a>
               <span class="cms-meta">
-                <span class={`adm-badge ${homeBadge(d.status)}`}>{STATUS_LABEL[d.status]}</span>
+                {d.status === 'new' && <span class="adm-badge new">{STATUS_LABEL[d.status]}</span>}
+                <span class={`adm-badge ${reviewBadge[d.reviewState]}`} data-review-badge={d.reviewState}>{REVIEW_LABEL[d.reviewState]}</span>
                 {d.source === 'form' && d.emailVerified && <span class="adm-badge live">Email verified</span>}
                 {d.source === 'agent' && <span class="adm-badge opendraft">From AI agent</span>}
                 <time datetime={iso(d.createdAt)} data-local>{fmtTime(d.createdAt)}</time>
@@ -166,6 +188,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
 
   <form class="adm-search" method="get" action="/admin" role="search" aria-label="Search and filter drafts" id="draft-filters">
     {f.perPage !== 25 && <input type="hidden" name="perPage" value={f.perPage} />}
+    {f.work && <input type="hidden" name="work" value={f.work} />}
     <div class="adm-search-grid">
       <label class="adm-search-q">Search
         <input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder="Title, church, author or text" autocomplete="off" />
@@ -188,6 +211,28 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
         <select name="source">
           <option value="">All sources</option>
           {DRAFT_SOURCES.map((s) => <option value={s} selected={s === f.source}>{SOURCE_LABEL[s]}</option>)}
+        </select>
+      </label>
+      <label>Review step
+        <select name="review">
+          <option value="">Any step</option>
+          {REVIEW_STATES.map((s) => <option value={s} selected={s === f.review}>{REVIEW_LABEL[s]}</option>)}
+        </select>
+      </label>
+      <label>Assigned to
+        <select name="assigned">
+          <option value="">Anyone</option>
+          <option value="me" selected={f.assigned === 'me'}>Me</option>
+          <option value="nobody" selected={f.assigned === 'nobody'}>Nobody</option>
+          {assigns && <option value="needs_owner" selected={f.assigned === 'needs_owner'}>Needs a new owner</option>}
+          {assignees.map((p) => <option value={String(p.id)} selected={f.assigned === String(p.id)}>{p.name}</option>)}
+          {/^\d+$/.test(f.assigned) && !assignees.some((p) => String(p.id) === f.assigned) && <option value={f.assigned} selected>Someone</option>}
+        </select>
+      </label>
+      <label>Due date
+        <select name="overdue">
+          <option value="">Any</option>
+          <option value="yes" selected={f.overdue === 'yes'}>Overdue only</option>
         </select>
       </label>
       <label>Sort by
@@ -242,7 +287,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
   </div>
 
   {result.total === 0 ? (
-    <div class="adm-table-card"><p class="adm-empty">No drafts match. {chips.length > 0 ? <a href={clearHref}>Clear filters</a> : 'Items of this content type will appear here.'}</p></div>
+    <div class="adm-table-card"><p class="adm-empty">No drafts match. {chips.length > 0 ? <a href={clearHref}>Clear filters</a> : isSection ? 'Nothing of this type is waiting in your sections, and you have no drafts of your own.' : 'Items of this content type will appear here.'}</p></div>
   ) : (
     <>
     {canBulk && <BulkBar ariaLabel={hasLive ? "Bulk actions for drafts" : "Bulk actions"} action="publish" label="Publish selected" noun="drafts" back={Astro.url.pathname + Astro.url.search} more={[{ action: "edit", label: "Edit fields" }, { action: "reject", label: "Reject selected", danger: true }]} />}
@@ -277,6 +322,14 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
             <td class="adm-cell-story">
               <a class="adm-title" href={`/admin/drafts/${d.id}`}>{title}</a>
               <span class="adm-sub">{d.church ? `${d.church} · ` : ''}{KIND_LABEL[d.kind]} · {d.photoCount} {d.photoCount === 1 ? 'photo' : 'photos'}</span>
+              {(d.assigneeId !== null || d.dueDate) && (
+                <span class="adm-sub adm-work">
+                  {d.assigneeId !== null && <span class={d.needsOwner && mayAssignHere(d.section) ? 'adm-work-needs' : undefined}>{assigneeText(d, user.id, mayAssignHere(d.section))}</span>}
+                  {d.assigneeId !== null && d.dueDate && !(d.needsOwner && mayAssignHere(d.section)) && ' · '}
+                  {d.dueDate && <span>Due {fmtDay(d.dueDate)}</span>}
+                  {isOverdue(d.dueDate, d.status) && <> <span class="adm-badge rejected">Overdue</span></>}
+                </span>
+              )}
             </td>
             <td class="adm-cell-status">
               <div class="adm-cell-stack">
@@ -286,9 +339,10 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
                     : d.publishError
                     ? <span class="adm-badge rejected">Scheduled publish failed</span>
                     : <span class="adm-badge scheduled">Scheduled</span>
-                ) : (
+                ) : (!pickable(d) || d.status === 'new') && (
                   <span class={`adm-badge ${homeBadge(d.status)}`}>{STATUS_LABEL[d.status]}</span>
                 )}
+                {pickable(d) && <span class={`adm-badge ${reviewBadge[d.reviewState]}`} data-review-badge={d.reviewState}>{REVIEW_LABEL[d.reviewState]}</span>}
                 {scheduled && <span class="adm-when">{d.publishError && d.publishError !== 'modules_newer' ? 'Was set for ' : 'Scheduled for '}<time datetime={iso(d.publishAt!)}>{fmtChicago(d.publishAt!)}</time></span>}
               </div>
             </td>

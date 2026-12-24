@@ -6,7 +6,8 @@ import { SECTIONS, getSection } from '../../lib/site';
 import { noticeText, fmtTime, sectionLabel } from '../../lib/admin-ui';
 import { errorText } from '../../lib/messages';
 import { publishedHref } from '../../lib/admin-back';
-import { can } from '../../lib/permissions';
+import { can, storyScope } from '../../lib/permissions';
+import SectionNote from '../../components/SectionNote.astro';
 import { siteUrl } from '../../lib/draft-http';
 import BulkBar from '../../components/BulkBar.astro';
 export const prerender = false;
@@ -17,6 +18,9 @@ const notice = noticeText(q.get('n'));
 const error = errorText(q.get('e'));
 const base = siteUrl();
 const f = parsePublishedFilter(q);
+// Issue #178: a section editor's list, cards, tabs, menus and counts cover only live stories whose primary section is theirs.
+const scope = storyScope(Astro.locals.user);
+const sectionMenu = scope === 'all' ? SECTIONS : SECTIONS.filter((s) => scope !== 'none' && scope.sections.includes(s.key));
 
 let items: PublishedRow[] = [];
 let total = 0, page = 1, pages = 1;
@@ -26,12 +30,12 @@ let kindCounts = { all: 0, story: 0, announcement: 0, event: 0 };
 let sectionCounts: Record<string, number> = {};
 let loadFailed = false;
 try {
-  const res = listStoriesPage(f);
+  const res = listStoriesPage(f, scope);
   ({ items, total, page, pages } = res);
-  counts = publishedCounts(Date.now(), f.kind);
-  facets = publishedFacets();
-  kindCounts = publishedKindCounts();
-  sectionCounts = publishedSectionCounts(f.kind);
+  counts = publishedCounts(scope, Date.now(), f.kind);
+  facets = publishedFacets(scope);
+  kindCounts = publishedKindCounts(scope);
+  sectionCounts = publishedSectionCounts(scope, f.kind);
 } catch (err) {
   loadFailed = true;
   console.error('[admin] could not read the story list', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
@@ -96,6 +100,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
       <p class="admin-eyebrow">Stories</p>
       <h1>{KIND_TITLE[f.kind]}</h1>
       <p class="admin-note">Editing loads the story's current text into a draft. Publishing that draft overwrites the same story, and the change is live at once.</p>
+      <SectionNote list="published" />
     </div>
   </div>
   {notice && <p class="admin-ok" role="status">{notice}</p>}
@@ -119,7 +124,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
       <label>Section
         <select name="section">
           <option value="">All sections</option>
-          {SECTIONS.map((s) => <option value={s.key} selected={f.section === s.key}>{s.label} ({sectionCounts[s.key] ?? 0})</option>)}
+          {sectionMenu.map((s) => <option value={s.key} selected={f.section === s.key}>{s.label} ({sectionCounts[s.key] ?? 0})</option>)}
         </select>
       </label>
       <label>Area

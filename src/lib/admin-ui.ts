@@ -16,18 +16,28 @@ export const sectionLabel = (key: string, area?: string) => {
 /** Messages for the fixed ?n= codes the action routes redirect with. */
 export const NOTICES: Record<string, string> = {
   saved: 'Changes saved.',
+  work_saved: 'Saved.',
+  work_handed_back: 'You handed this back. Nobody is assigned now.',
+  note_added: 'Note added.',
+  note_deleted: 'Note deleted.',
   rejected: 'Draft rejected. Its photos are kept for 30 days.',
-  restored: 'Draft restored to In review.',
+  restored: 'Draft restored. It is marked Opened.',
   uploaded: 'Photos uploaded.',
   photos: 'Photos updated.',
   photo_moved: 'Photo order saved. Inline photo markers still point at the same photos.',
   photos_markers: 'Photos updated. Some inline photo or gallery markers changed or could not be kept; review the inline photos.',
   photo_unchanged: 'The photo is already in that place.',
   photo_replaced: 'Photo replaced. Its alt text, caption, crop and place in the story were kept.',
+  review_submitted: 'Sent for review. You can read it but not change it until a reviewer sends it back or you withdraw it.',
+  review_withdrawn: 'Withdrawn from review. You can edit it again.',
+  review_changes: 'Changes requested. The note is now at the top of the draft.',
+  review_changes_unscheduled: 'Changes requested. The scheduled publish was removed, so nothing will be published automatically.',
+  review_approved: 'Approved. It is not published yet: use Publish or schedule it.',
   scheduled: 'Scheduled. The server will publish it at the time shown, and you can unschedule it until then.',
   unscheduled: 'Schedule removed. Nothing will be published automatically.',
   // 'published' is shown by the draft page itself, with a link to the story.
   published: "Published. It's live now.",
+  published_featured_kept: "Published. It's live now. The Featured change was not applied.",
   unpublished: "Story unpublished. It's off the site now.",
 };
 
@@ -36,3 +46,14 @@ export const NOTICES: Record<string, string> = {
 export const noticeText = (code: string | null | undefined): string => (code && Object.hasOwn(NOTICES, code) ? NOTICES[code] : '');
 
 export const looksLikeEmail = (v: string) => /^[^\s@<>"',;:?&]+@[^\s@<>"',;:?&]+\.[^\s@<>"',;:?&]+$/.test(v);
+
+/** A YYYY-MM-DD day in words: "Fri, Oct 3, 2026". The day is read as written, whatever the server's zone. */
+export const fmtDay = (day: string): string => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(day + 'T12:00:00Z'));
+
+/** Who a draft is assigned to, as this viewer may see it (issue #180): names only for someone who may assign it. */
+export function assigneeText(w: { assigneeId: number | null; assigneeName: string | null; needsOwner: boolean }, viewerId: number, mayAssign: boolean): string {
+  if (w.assigneeId === null) return 'Nobody assigned';
+  if (mayAssign && w.needsOwner) return `Needs a new owner (was ${w.assigneeName ?? 'someone'})`;
+  if (w.assigneeId === viewerId) return 'Assigned to you';
+  return mayAssign ? `Assigned to ${w.assigneeName ?? 'someone'}` : 'Assigned to someone else';
+}
