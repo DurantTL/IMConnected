@@ -72,17 +72,23 @@ const SEND_BUDGET_MS = 8000; // for one message, a retry included
 const RETRY_WAIT_MAX_MS = 2000;
 const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** One POST, at most `ms` in all. The status decides; an answer whose body never ends is not waited for. */
+/** One POST, at most `ms` in all. The status decides; an answer whose body never ends is dropped, not waited for. */
 async function post(url: string, key: string, body: string, ms: number): Promise<Response> {
-  const end = Date.now() + ms;
-  const res = await withDeadline(ms, (signal) => fetch(url, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body,
-    signal,
-  }));
-  await withDeadline(Math.max(1, end - Date.now()), () => res.arrayBuffer()).catch(() => {});
-  return res;
+  let res: Response | undefined;
+  try {
+    await withDeadline(ms, async (signal) => {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body,
+        signal,
+      });
+      await res.arrayBuffer();
+    });
+  } catch (err) {
+    if (!res) throw err;
+  }
+  return res!;
 }
 
 /**
