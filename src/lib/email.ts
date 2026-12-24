@@ -1,5 +1,6 @@
 // Confirmation email (Resend HTTP API, no SDK) and the signed confirm token.
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { withDeadline } from './db/deadline.mjs';
 import { SITE } from './site';
 
 const RESEND_URL = 'https://api.resend.com/emails';
@@ -67,35 +68,61 @@ export function buildConfirmEmail(title: string, confirmUrl: string) {
 
 export type SendResult = { sent: true } | { sent: false; reason: string };
 
-/** Posts one message through the Resend HTTP API. Never throws; never logs the address. */
+const SEND_BUDGET_MS = 8000; // for one message, a retry included
+const RETRY_WAIT_MAX_MS = 2000;
+const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** One POST, at most `ms` in all. The status decides; an answer whose body never ends is dropped, not waited for. */
+async function post(url: string, key: string, body: string, ms: number): Promise<Response> {
+  let res: Response | undefined;
+  try {
+    await withDeadline(ms, async (signal) => {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body,
+        signal,
+      });
+      await res.arrayBuffer();
+    });
+  } catch (err) {
+    if (!res) throw err;
+  }
+  return res!;
+}
+
+/**
+ * Posts one message through the Resend HTTP API. Never throws; never logs the address. "Too many requests" (429: not
+ * accepted) is tried once more, after its Retry-After (1 s without one, 2 s at most) and only within the same 8 seconds, so
+ * no caller can wait longer than before. A timeout, a 5xx or anything else is never sent again: it may have been accepted.
+ */
 export async function postEmail(msg: { to: string; subject: string; text: string; html: string }, env = process.env): Promise<SendResult> {
   if (!env.RESEND_API_KEY) return { sent: false, reason: 'email sending is not configured' };
   if (!env.EMAIL_FROM) return { sent: false, reason: 'sender address is not configured' };
-  try {
-    const res = await fetch(env.EMAIL_API_URL || RESEND_URL, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: env.EMAIL_FROM,
-        to: [msg.to],
-        reply_to: env.EMAIL_REPLY_TO || SITE.contactEmail,
-        subject: msg.subject,
-        text: msg.text,
-        html: msg.html,
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-    await res.arrayBuffer().catch(() => {});
-    if (!res.ok) return { sent: false, reason: `the email service answered ${res.status}` };
-    return { sent: true };
-  } catch (err) {
-    return { sent: false, reason: err instanceof Error && err.name === 'TimeoutError' ? 'the email service timed out' : 'the email service could not be reached' };
+  const end = Date.now() + SEND_BUDGET_MS;
+  const body = JSON.stringify({
+    from: env.EMAIL_FROM,
+    to: [msg.to],
+    reply_to: env.EMAIL_REPLY_TO || SITE.contactEmail,
+    subject: msg.subject,
+    text: msg.text,
+    html: msg.html,
+  });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const res = await post(env.EMAIL_API_URL || RESEND_URL, env.RESEND_API_KEY, body, Math.max(1, end - Date.now()));
+      if (res.ok) return { sent: true };
+      const after = Number(res.headers.get('retry-after'));
+      const wait = Math.min(RETRY_WAIT_MAX_MS, after > 0 ? after * 1000 : 1000);
+      if (res.status !== 429 || attempt > 0 || Date.now() + wait + 500 > end) return { sent: false, reason: `the email service answered ${res.status}` };
+      await sleepMs(wait);
+    } catch (err) {
+      return { sent: false, reason: err instanceof Error && err.name === 'TimeoutError' ? 'the email service timed out' : 'the email service could not be reached' };
+    }
   }
 }
 
 const BATCH_MAX = 100; // Resend's limit per batch request
-const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 /**
  * Sends one message per recipient through Resend's batch endpoint (POST <emails URL>/batch, a JSON array), 100 at a
  * time. A 429 is retried once after its retry-after (capped at 5 s). Never throws; never logs addresses.
@@ -114,13 +141,7 @@ export async function postEmailBatch(msgs: { to: string; subject: string; text: 
     let ok = false;
     for (let attempt = 0; attempt < 2 && !ok; attempt++) {
       try {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-          body,
-          signal: AbortSignal.timeout(8000),
-        });
-        await res.arrayBuffer().catch(() => {});
+        const res = await post(url, env.RESEND_API_KEY, body, 8000);
         if (res.ok) ok = true;
         else if (res.status === 429 && attempt === 0) {
           const wait = Number(res.headers.get('retry-after'));
@@ -247,4 +268,56 @@ ${err ? `<p>Last error: <code>${escHtml(err)}</code></p>` : ''}
 <p style="font-size:14px;color:#555">You get this email once a day while backups keep failing, because you are an administrator.</p>
 </body></html>`;
   return { subject: `${SITE.name}: backups need attention`, text, html };
+}
+
+export type WorkflowKind = 'review' | 'changes' | 'approved' | 'assigned';
+
+/** The setting's label on My account, also named at the foot of its email. */
+export const WORKFLOW_LABEL: Record<WorkflowKind, string> = {
+  review: 'Email me when a draft is sent for review',
+  changes: 'Email me when changes are requested on my draft',
+  approved: 'Email me when my draft is approved',
+  assigned: 'Email me when a draft is assigned to me',
+};
+
+const WORKFLOW_TEXT: Record<WorkflowKind, { subject: string; what: string }> = {
+  review: { subject: 'Ready for review', what: 'A draft was sent for review.' },
+  changes: { subject: 'Changes requested', what: 'An editor asked for changes to your draft. Their note is waiting for you in the dashboard.' },
+  approved: { subject: 'Approved', what: 'Your draft was approved. Approving does not publish it.' },
+  assigned: { subject: 'Assigned to you', what: 'A draft was assigned to you.' },
+};
+
+// Invisible format characters are removed, but not the ones real text needs: the joiners (U+200D for emoji, U+200C for
+// Persian and Indic words), the visible Arabic and Syriac number marks, and the tags of the regional flag emoji.
+const KEPT_FORMAT = /(\u{1F3F4}[\u{E0020}-\u{E007E}]+\u{E007F}|[\u200C\u200D\u0600-\u0605\u06DD\u070F\u0890\u0891\u08E2])|\p{Cf}/gu;
+
+/**
+ * A title as one safe line: well-formed, no line breaks, control, text-direction or other invisible characters (no header
+ * tricks), at most 150 characters. A title with nothing visible left is "Untitled story".
+ */
+export function mailTitle(title: string): string {
+  const t = oneLine(
+    String(title)
+      .toWellFormed()
+      .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+      .replace(KEPT_FORMAT, (_, kept: string | undefined) => kept ?? ''),
+  );
+  if (!t.replace(/[\s\p{Default_Ignorable_Code_Point}\p{M}]/gu, '')) return 'Untitled story';
+  const chars = [...t];
+  return chars.length > 150 ? chars.slice(0, 149).join('') + '\u2026' : t;
+}
+
+/** A workflow email (issue #181): what happened, the escaped title and a dashboard link. Never story or note text, names or contacts. */
+export function buildWorkflowEmail(kind: WorkflowKind, title: string, link: string) {
+  const t = mailTitle(title);
+  const { subject, what } = WORKFLOW_TEXT[kind];
+  const why = `You get this email because "${WORKFLOW_LABEL[kind]}" is on in My account.`;
+  const text = [what, '', `Title: ${t}`, '', `Open it in the dashboard: ${link}`, '', why].join('\n');
+  const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
+<p>${escHtml(what)}</p>
+<p style="overflow-wrap:anywhere"><strong>${escHtml(t)}</strong></p>
+<p style="margin:28px 0"><a href="${escHtml(link)}" style="background:#1f4e79;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:600">Open in the dashboard</a></p>
+<p style="font-size:14px;color:#555">${escHtml(why)}</p>
+</body></html>`;
+  return { subject: `${subject}: ${t}`, text, html };
 }

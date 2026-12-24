@@ -9,7 +9,7 @@ import { finishRegistration, parseJson, passkeysEnabled } from '../../../lib/aut
 import { audit } from '../../../lib/auth/audit';
 import { field, readForm } from '../../../lib/auth/form';
 import { clientIp } from '../../../lib/request';
-import { homePath } from '../../../lib/permissions';
+import { takeDestination } from '../../../lib/sign-in-return';
 export const prerender = false;
 
 // First-time authenticator enrollment. Allowed without 2FA only while the user has no confirmed second
@@ -76,6 +76,8 @@ if (Astro.request.method === 'POST') {
   }
 }
 
+// Enrollment just finished a full sign-in: the button leads where the person was going (issue #181).
+const continueTo = codes ? takeDestination(Astro.cookies, user) : '';
 const secret = codes ? null : pendingTotpSecret(user.id);
 const qr = secret ? await totpQrSvg(secret, user.email) : '';
 const groups = secret ? secret.match(/.{1,4}/g)!.join(' ') : '';
@@ -89,7 +91,7 @@ const groups = secret ? secret.match(/.{1,4}/g)!.join(' ') : '';
         <ol class="recovery-codes">
           {codes.map((c) => <li><code>{c}</code></li>)}
         </ol>
-        <p><a class="admin-button" href={homePath(user)}>I’ve saved them, continue</a></p>
+        <p><a class="admin-button" href={continueTo}>I’ve saved them, continue</a></p>
       </div>
     </>
   ) : (

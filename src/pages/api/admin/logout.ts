@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { SESSION_COOKIE, readSession, revokeSession, clearSessionCookie } from '../../../lib/auth/session';
 import { audit } from '../../../lib/auth/audit';
 import { clientIp } from '../../../lib/request';
+import { forgetDestination } from '../../../lib/sign-in-return';
 
 export const prerender = false;
 
@@ -13,5 +14,6 @@ export const POST: APIRoute = ({ cookies, request, clientAddress }) => {
     audit('auth.logout', { userId: found.user.id, ip: clientIp(request, clientAddress) });
   }
   clearSessionCookie(cookies);
+  forgetDestination(cookies);
   return new Response(null, { status: 303, headers: { Location: '/admin/login', 'Cache-Control': 'no-store' } });
 };

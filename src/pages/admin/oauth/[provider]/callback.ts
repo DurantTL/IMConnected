@@ -1,4 +1,4 @@
-import { homePath } from '../../../../lib/permissions';
+import { takeDestination } from '../../../../lib/sign-in-return';
 import type { APIRoute } from 'astro';
 import { SESSION_COOKIE, createSession, readSession, revokeSession, setSessionCookie } from '../../../../lib/auth/session';
 import { audit } from '../../../../lib/auth/audit';
@@ -46,7 +46,7 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
   const dest = linking ? '/admin/account' : '/admin/login';
   const fail = (shown: string) => go(`${dest}?oauth=${shown}`);
   if (!cfg) return fail('unavailable');
-  if (!linking && me) return go(homePath(me)); // already signed in: nothing to do (a sign-in never replaces a full session)
+  if (!linking && me) return go(takeDestination(cookies, me)); // already signed in: nothing to do (a sign-in never replaces a full session)
   if (linking && (!me || me.id !== flow.uid || !locals.session || sessionBinding(locals.session.id) !== flow.sid)) {
     // A link cookie used by another session (even of the same editor, e.g. after signing out and in), another editor or nobody: refused, nothing linked.
     audit('auth.oauth_failed', { userId: me?.id ?? null, ip, detail: { provider, reason: 'link_session' } });

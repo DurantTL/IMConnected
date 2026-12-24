@@ -9,7 +9,7 @@ import { field, readForm } from '../../lib/auth/form';
 import { clientIp } from '../../lib/request';
 import { getDb } from '../../lib/db';
 import { loadActor } from '../../lib/draft-access';
-import { homePath } from '../../lib/permissions';
+import { takeDestination } from '../../lib/sign-in-return';
 import { PROVIDER_LABEL, enabledProviders } from '../../lib/auth/oauth';
 export const prerender = false;
 
@@ -40,7 +40,7 @@ if (Astro.request.method === 'GET' && oauthCode) {
 }
 
 const existing = readSession(Astro.cookies.get(SESSION_COOKIE)?.value);
-if (Astro.request.method === 'GET' && existing?.session.mfaPassed) return Astro.redirect(homePath(existing.user));
+if (Astro.request.method === 'GET' && existing?.session.mfaPassed) return Astro.redirect(takeDestination(Astro.cookies, existing.user));
 
 if (Astro.request.method === 'POST') {
   const form = await readForm(Astro.request);
@@ -66,7 +66,7 @@ if (Astro.request.method === 'POST') {
         const { token } = createSession(res.userId, { ip, userAgent: Astro.request.headers.get('user-agent'), mfaPassed: true });
         setSessionCookie(Astro.cookies, token);
         audit('auth.login', { userId: res.userId, ip, detail: { method: 'passkey' } });
-        return Astro.redirect(homePath(loadActor(res.userId)), 303);
+        return Astro.redirect(takeDestination(Astro.cookies, loadActor(res.userId)), 303);
       }
       audit(res.status === 'counter' ? 'auth.passkey_counter_rejected' : 'auth.passkey_failed', {
         userId: res.userId ?? null,
