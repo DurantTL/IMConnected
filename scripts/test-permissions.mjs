@@ -143,8 +143,8 @@ async function req(who, method, url, fields, headers = {}) {
 // Every table is compared except: sessions and users (compared by column below), the audit log and sign-in attempts (a refusal may be
 // recorded), one-time challenges, migrations, and the search index's own shadow tables (stories is compared).
 const SKIP_TABLES = /^(sqlite_.*|sessions|users|audit_log|login_attempts|webauthn_challenges|schema_migrations|migrations|stories_fts.*)$/;
-function snapshot() {
-  const out = q("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name).filter((t) => !SKIP_TABLES.test(t)).map((t) => JSON.stringify(q(`SELECT * FROM ${t}`)));
+function snapshot(except) {
+  const out = q("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name).filter((t) => t !== except && !SKIP_TABLES.test(t)).map((t) => JSON.stringify(q(`SELECT * FROM ${t}`)));
   out.push(JSON.stringify(q('SELECT id, email, name, role, access, status, notify_submissions FROM users ORDER BY id')));
   const files = [];
   const walk = (d) => { if (!fs.existsSync(d)) return; for (const e of fs.readdirSync(d, { withFileTypes: true })) e.isDirectory() ? walk(path.join(d, e.name)) : files.push(path.join(d, e.name)); };
@@ -285,12 +285,15 @@ async function routeMatrix() {
   };
   for (const [file, [url, expect]] of Object.entries(PAGES)) {
     for (const who of WHO) {
-      const before = snapshot();
+      const enrolling = file === 'admin/2fa/setup.astro' && who === 'writer';
+      const before = snapshot(enrolling ? 'totp_credentials' : undefined);
       const r = await req(who === 'out' ? null : who, 'GET', url);
       if (expect === null) check(`${who} GET ${file} is not blocked by role`, r.status !== 403, `${r.status}`);
       else if (expect[who] === 'login') check(`${who} GET ${file} goes to sign-in`, r.status === 302 && r.loc === '/admin/login', `${r.status} ${r.loc}`);
       else check(`${who} GET ${file} -> ${expect[who]}`, r.status === expect[who], `${r.status}`);
-      check(`${who} GET ${file} changes nothing`, snapshot() === before);
+      // Existing behavior: someone with no second factor yet gets a pending authenticator secret of their own when they open the setup page.
+      if (enrolling) check(`${who} GET ${file} changes nothing but their own pending 2FA setup`, snapshot('totp_credentials') === before && !one('SELECT 1 x FROM totp_credentials WHERE user_id <> ?', PEOPLE.writer.id));
+      else check(`${who} GET ${file} changes nothing`, snapshot() === before);
     }
   }
   section('pages');
