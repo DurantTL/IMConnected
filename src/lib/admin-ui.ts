@@ -16,6 +16,10 @@ export const sectionLabel = (key: string, area?: string) => {
 /** Messages for the fixed ?n= codes the action routes redirect with. */
 export const NOTICES: Record<string, string> = {
   saved: 'Changes saved.',
+  work_saved: 'Saved.',
+  work_handed_back: 'You handed this back. Nobody is assigned now.',
+  note_added: 'Note added.',
+  note_deleted: 'Note deleted.',
   rejected: 'Draft rejected. Its photos are kept for 30 days.',
   restored: 'Draft restored. It is marked Opened.',
   uploaded: 'Photos uploaded.',
@@ -42,3 +46,14 @@ export const NOTICES: Record<string, string> = {
 export const noticeText = (code: string | null | undefined): string => (code && Object.hasOwn(NOTICES, code) ? NOTICES[code] : '');
 
 export const looksLikeEmail = (v: string) => /^[^\s@<>"',;:?&]+@[^\s@<>"',;:?&]+\.[^\s@<>"',;:?&]+$/.test(v);
+
+/** A YYYY-MM-DD day in words: "Fri, Oct 3, 2026". The day is read as written, whatever the server's zone. */
+export const fmtDay = (day: string): string => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(day + 'T12:00:00Z'));
+
+/** Who a draft is assigned to, as this viewer may see it (issue #180): names only for someone who may assign it. */
+export function assigneeText(w: { assigneeId: number | null; assigneeName: string | null; needsOwner: boolean }, viewerId: number, mayAssign: boolean): string {
+  if (w.assigneeId === null) return 'Nobody assigned';
+  if (mayAssign && w.needsOwner) return `Needs a new owner (was ${w.assigneeName ?? 'someone'})`;
+  if (w.assigneeId === viewerId) return 'Assigned to you';
+  return mayAssign ? `Assigned to ${w.assigneeName ?? 'someone'}` : 'Assigned to someone else';
+}

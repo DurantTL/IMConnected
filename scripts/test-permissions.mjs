@@ -42,7 +42,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
   check('editors may do everything but admin.manage', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage')));
-  check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.submit,draft.view,draft.withdraw', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
+  check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.note,draft.submit,draft.view,draft.withdraw', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
   for (const [name, over] of [['another person', { createdBy: 2 }], ['nobody', { createdBy: null }], ['a form submission', { source: 'form' }], ['an agent draft', { source: 'agent' }], ['a studio record', { source: 'studio' }], ['an unknown source', { source: 'x' }], ['ever live', { everLive: true }], ['ever-live unknown', { everLive: undefined }]]) {
     const item = { ...own, ...over };
     check(`a contributor cannot open a draft of ${name}`, !P.can(writer, 'draft.view', item) && !P.can(writer, 'draft.edit', item) && P.decideDraft(writer, 'draft.edit', item) === 'hidden');
@@ -72,7 +72,7 @@ function unitSections(writer) {
       check(`section ${name}: ${action} through additionalSections only is refused`, !P.can(actor, action, at(other, { source, additionalSections: mine })));
     }
     const own = at(other, { createdBy: actor.id });
-    check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
+    check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.note,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
     check(`section ${name}: stories inside, not outside, never Featured`, P.can(actor, 'story.edit', { section: mine[0] }) && P.can(actor, 'story.unpublish', { section: mine[0] }) && !P.can(actor, 'story.feature', { section: mine[0] }) && !P.can(actor, 'story.edit', { section: other }) && !P.can(actor, 'story.unpublish', { section: other }));
     check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,draft.create,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
     check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/audit', '/admin/homepage', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
@@ -333,6 +333,8 @@ async function routeMatrix() {
     'admin/drafts/index.astro': ['/admin/drafts', all('login', 302)],
     'admin/drafts/[id].astro': [`/admin/drafts/${own.id}`, all('login', 200)],
     'admin/account.astro': ['/admin/account', all('login', 200)],
+    'admin/my-work.astro': ['/admin/my-work', all('login', 200)],
+    'admin/drafts/[id]/notes.astro': [`/admin/drafts/${own.id}/notes`, all('login', 200)],
     'admin/2fa/index.astro': ['/admin/2fa', all('login', 302)],
     // Existing behaviour, not a role: someone with no second factor may enroll, someone who has one may not.
     'admin/2fa/setup.astro': ['/admin/2fa/setup', s('login', 200, 403, 403)],
@@ -699,6 +701,62 @@ async function sectionMatrix(who, mine, away) {
     }
     section(`section matrix ${who} ${action}`);
   }
+}
+
+/**
+ * Issue #180: every action of the notes and assignment page, as every role on every kind of draft, with the database
+ * unchanged whenever it is refused. Also who is shown names.
+ */
+async function workMatrix() {
+  const cast = ['out', 'writer', 'editor', 'admin', 'youth', 'none'];
+  const notesUrl = (id) => `/admin/drafts/${id}/notes`;
+  const noteOf = (draftId, who) => Number(run('INSERT INTO draft_notes (draft_id, author_id, body, created_at) VALUES (?, ?, ?, ?)', draftId, PEOPLE[who].id, 'Synthetic note', Date.now()).lastInsertRowid);
+  const workVersion = (id) => String(draftRow(id).work_version);
+  const OPS = {
+    assign: (d) => ({ op: 'assign', work_version: workVersion(d.id), assignee: String(PEOPLE.editor.id), due: '2027-03-01' }),
+    due: (d) => ({ op: 'assign', work_version: workVersion(d.id), assignee: '', due: '2027-03-02' }),
+    hand_back: (d, who) => { run('UPDATE drafts SET assignee_id = ? WHERE id = ?', PEOPLE[who]?.id ?? PEOPLE.editor.id, d.id); return { op: 'hand_back', work_version: workVersion(d.id) }; },
+    hand_back_other: (d, who) => { run('UPDATE drafts SET assignee_id = ? WHERE id = ?', who === 'editor' ? PEOPLE.admin.id : PEOPLE.editor.id, d.id); return { op: 'hand_back', work_version: workVersion(d.id) }; },
+    note: () => ({ op: 'note', note: 'Synthetic new note' }),
+    delete_own: (d, who) => ({ op: 'delete_note', note_id: String(noteOf(d.id, PEOPLE[who] ? who : 'editor')) }),
+    delete_other: (d, who) => ({ op: 'delete_note', note_id: String(noteOf(d.id, who === 'editor' ? 'admin' : 'editor')) }),
+  };
+  const PLACES = [['own', 'own', 'news'], ['other in youth', 'other', 'youth'], ['other in news', 'other', 'news'], ['form in news', 'form', 'news']];
+  for (const who of cast) for (const [place, kind, section] of PLACES) for (const [name, fields] of Object.entries(OPS)) {
+    if (who === 'out' && kind !== 'own') continue;
+    const d = await fixture(kind, { section, owner: who === 'out' ? 'writer' : who, photos: 0, secret: kind === 'own' || section === 'youth' ? SECRET : OUT });
+    const body = fields(d, who);
+    const was = draftRow(d.id);
+    const before = snapshot();
+    const r = await req(who === 'out' ? null : who, 'POST', notesUrl(d.id), body);
+    const changed = snapshot() !== before;
+    const level = who === 'admin' || who === 'editor' ? 'full' : who === 'youth' && section === 'youth' ? 'full' : kind === 'own' ? 'own' : 'none';
+    const want = who === 'out' ? 401
+      : level === 'none' ? 404
+      : name === 'note' || name === 'delete_own' ? 303
+      : name === 'delete_other' ? (who === 'admin' ? 303 : 403)
+      : name === 'hand_back' ? 303
+      : level === 'full' ? 303 : 403;
+    const got = who === 'out' && r.status === 302 ? 401 : r.status;
+    check(`work: ${who} ${name} on ${place} -> ${want}`, got === want && changed === (want === 303), `${r.status} ${r.loc}${changed ? ' CHANGED' : ''}`);
+    check(`work: ${who} ${name} on ${place} leaves the version, last changer, review and status alone`, ['updated_at', 'updated_by', 'review_state', 'review_version', 'status'].every((col) => draftRow(d.id)[col] === was[col]));
+  }
+  // A draft a person may not open answers exactly like a missing one, for reading and for posting.
+  const hidden = await fixture('form', { photos: 0 });
+  const [a, b] = [await req('writer', 'GET', notesUrl(hidden.id)), await req('writer', 'GET', notesUrl(99999999))];
+  check('work: a hidden draft’s notes page is the missing draft’s page', a.status === 404 && b.status === 404 && a.text === b.text);
+  const [c, e] = [await post('writer', notesUrl(hidden.id), { op: 'note', note: 'x' }, {}), await post('writer', notesUrl(99999999), { op: 'note', note: 'x' }, {})];
+  check('work: ...also when posting to it', c.status === 404 && e.status === 404 && c.text === e.text);
+  // Names of other people are only for someone who may assign the draft.
+  const mine = await fixture('own', { photos: 0 });
+  run('UPDATE drafts SET assignee_id = ?, due_date = ? WHERE id = ?', PEOPLE.youth.id, '2027-01-02', mine.id);
+  for (const url of [notesUrl(mine.id), `/admin/drafts/${mine.id}`, '/admin?kind=all', `/admin?kind=all&assigned=${PEOPLE.youth.id}`, '/admin/my-work']) {
+    const r = await req('writer', 'GET', url);
+    check(`work: a Contributor is shown no other person’s name on ${url}`, r.status === 200 && !/Synthetic youth|Synthetic editor/.test(r.text), String(r.status));
+  }
+  const page = await req('admin', 'GET', notesUrl(mine.id));
+  check('work: someone who may assign sees the name, and no address', page.text.includes('Synthetic youth') && !/@synthetic\.invalid/.test(page.text.split('<main')[1]));
+  section('work actions');
 }
 
 async function sectionEditors(covered) {
@@ -1396,6 +1454,7 @@ try {
   section('accounts and demotion');
   await sectionEditors(covered);
   section('section editors');
+  await workMatrix();
   leaks();
   sectionLeaks();
   if (SHOTS) await shots();

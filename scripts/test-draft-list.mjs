@@ -405,6 +405,19 @@ try {
   check('the live bulk bar offers Unpublish and Edit fields only', /id="bulk-live-event"[\s\S]*Unpublish selected[\s\S]*Edit fields/.test(evHtml) && !/bulk-live-event[\s\S]{0,900}Reject selected/.test(evHtml));
   check('no submitter contact details on either page', [evHtml, annHtml].every((h) => !h.includes('contacts.invalid') && !h.includes('555-0100') && !h.includes('Submitter Person')));
 
+  // ---- issue #180: assignment and due date filters (the full rules are in test-my-work.mjs) ----
+  const two = rows("SELECT id FROM drafts WHERE status IN ('new', 'in_review') ORDER BY id LIMIT 2").map((x) => x.id);
+  run('UPDATE drafts SET assignee_id = ?, due_date = ? WHERE id = ?', user, '2001-01-01', two[0]);
+  run('UPDATE drafts SET due_date = ? WHERE id = ?', '2099-01-01', two[1]);
+  const titles = async (qs) => [...(await get('/admin?kind=all&' + qs)).text.matchAll(/class="adm-title" href="\/admin\/drafts\/(\d+)"/g)].map((m) => Number(m[1]));
+  check('assigned=me lists only mine', (await titles('assigned=me')).join() === String(two[0]));
+  check('overdue=yes lists only past due dates', (await titles('overdue=yes')).join() === String(two[0]));
+  check('sort=due puts the soonest first and undated last', (await titles('sort=due')).slice(0, 2).join() === two.join());
+  const unfiltered = (await titles('')).length;
+  for (const bad of ['assigned=anyone', 'assigned=0', 'assigned=-1', 'overdue=true', 'work=everything']) check(`${bad} falls back to no filter`, (await titles(bad)).length === unfiltered);
+  const linked = (await get('/admin?kind=all&assigned=me&overdue=yes&perPage=50')).text;
+  check('the filters stay in the list links and the bulk back address', linked.includes('assigned=me&#38;overdue=yes') || linked.includes('assigned=me&amp;overdue=yes'));
+  run('UPDATE drafts SET assignee_id = NULL, due_date = NULL');
   // ---- layout in a real browser (optional) ----
   const root = process.env.PLAYWRIGHT_ROOT || '/opt/node-tools';
   let chromium = null;

@@ -8,6 +8,7 @@ import DraftScheduled from '../../../components/DraftScheduled.astro';
 import DraftReview from '../../../components/DraftReview.astro';
 import DraftReviewActions from '../../../components/DraftReviewActions.astro';
 import { REVIEW_LABEL } from '../../../lib/review-state';
+import DraftWork from '../../../components/DraftWork.astro';
 import DraftRejectForm from '../../../components/DraftRejectForm.astro';
 import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
 import { SECTIONS } from '../../../lib/site';
@@ -150,6 +151,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
       <p class="admin-error" id="modules-newer">This story uses modules from a newer version of the site and can’t be edited here. Nothing in it has been changed. Update the site to edit it.</p>
       <p id="draft-status">Status: <strong>{chipText}</strong> · {draft.live ? 'Live' : 'Not live'}</p>
       {open && <p id="draft-review">Review: <strong>{REVIEW_LABEL[draft.reviewState]}</strong></p>}
+      <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
       {draft.status === 'rejected' && <DraftRejected draft={draft} showNote={maySeePrivate} mayRestore={may('draft.restore')} />}
       {scheduledAt !== null && (mayPublish
         ? <section class="ed-card"><h2>Schedule</h2><DraftScheduled draft={draft} at={scheduledAt} mayUnschedule={may('draft.unschedule')} /></section>
@@ -211,6 +213,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
       )}
       {notice && !published && <p class="admin-ok" role="status">{notice}</p>}
       {error && !missing && <p class="admin-error" role="alert">{error}</p>}
+      <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
       {open && <DraftReview draft={draft} writer={writer} maySubmit={maySubmit} mayWithdraw={may('draft.withdraw')} scheduled={!!item?.scheduled} missing={missing} hasWriter={hasWriter} hints={writer && canSubmit ? { keyed: KEYED, problems } : null} />}
       {Astro.url.searchParams.get('revision_restored') === '1' && <p role="status" class="admin-ok" id="revision-restored">Saved revision restored to this draft. Review it before publishing.</p>}
       {Astro.url.searchParams.get('missing_media') === '1' && <p role="alert" class="admin-error" id="revision-missing-media">Some older photos are no longer available. Missing module references were removed; review inline markers and the first photo or flyer before publishing.</p>}

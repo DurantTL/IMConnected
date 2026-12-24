@@ -1,0 +1,67 @@
+---
+// My work (issue #180): what this person should look at next, soonest due first. Every row is a draft they may open.
+import Admin from '../../layouts/Admin.astro';
+import '../../styles/admin-lists.css';
+import { WORK_LABEL, cleanupRejectedPhotos, type WorkGroup } from '../../lib/drafts';
+import { listWork, myWorkGroups } from '../../lib/my-work';
+import { KIND_LABEL } from '../../lib/draft-list-ui';
+import { fmtDay, sectionLabel } from '../../lib/admin-ui';
+import { REVIEW_LABEL } from '../../lib/review-state';
+import { isOverdue } from '../../lib/work-sql';
+export const prerender = false;
+
+cleanupRejectedPhotos();
+const user = Astro.locals.user!;
+const SHOWN = 10;
+const groups = myWorkGroups(user).map((key) => ({ key, result: listWork(user, key) }));
+const allEmpty = groups.every((g) => g.result.total === 0);
+const EMPTY: Record<WorkGroup, string> = {
+  changes: 'Nobody has asked you for changes.',
+  assigned: 'Nothing is assigned to you.',
+  review: 'Nothing is waiting for your review.',
+  mine: 'You have no drafts of your own in progress.',
+};
+---
+<Admin title="My work" current="my-work">
+  <div class="admin-page-head">
+    <div>
+      <h1>My work</h1>
+      <p class="admin-note">What is waiting for you, soonest due first. Nothing goes live until an editor publishes it.</p>
+    </div>
+    <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value="story" /><button class="cms-btn" type="submit">New story</button></form>
+  </div>
+
+  {allEmpty && <p class="admin-card mw-done" id="all-done"><strong>You’re all caught up.</strong> To write something new, choose “New story”. To look around, open <a href="/admin">the drafts list</a>.</p>}
+
+  {groups.map(({ key, result }) => (
+    <section class="admin-card mw-group" data-group={key} aria-labelledby={`mw-${key}`}>
+      <h2 id={`mw-${key}`}>{WORK_LABEL[key]} ({result.total})</h2>
+      {result.total === 0 ? <p class="admin-note">{EMPTY[key]}</p> : (
+        <ul>
+          {result.items.slice(0, SHOWN).map((d) => (
+            <li>
+              <a class="adm-title" href={`/admin/drafts/${d.id}`}>{d.title || 'Untitled story'}</a>
+              <span class="mw-meta">
+                <span>{KIND_LABEL[d.kind]}</span>
+                <span>{sectionLabel(d.section)}</span>
+                <span>{d.publishAt !== null ? (d.scheduleStopped ? 'Schedule stopped' : 'Scheduled') : REVIEW_LABEL[d.reviewState]}</span>
+                {d.dueDate ? <span>Due {fmtDay(d.dueDate)}</span> : <span>No due date</span>}
+                {isOverdue(d.dueDate, d.status) && <strong class="adm-badge rejected">Overdue</strong>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {result.total > SHOWN && <p><a class="mw-all" href={`/admin?kind=all&work=${key}&sort=due`}>See all {result.total}<span class="visually-hidden">: {WORK_LABEL[key]}</span></a></p>}
+    </section>
+  ))}
+</Admin>
+<style is:global>
+  .mw-group, .mw-done { max-width: 860px; margin-bottom: 16px; }
+  .mw-group h2 { margin: 0 0 8px; font-size: 1.15rem; }
+  .mw-group ul { list-style: none; margin: 0; padding: 0; }
+  .mw-group li { padding: 4px 0 10px; border-top: 1px solid var(--adm-line); min-width: 0; }
+  .mw-group .adm-title { display: flex; align-items: center; min-height: 44px; }
+  .mw-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: .86rem; color: var(--adm-muted); }
+  .mw-all { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+</style>

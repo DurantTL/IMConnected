@@ -59,6 +59,23 @@ Each open draft has a review step, shown at the top of the editor and in the lis
 - Moving an approved draft to another section, or a change by someone who cannot publish it, returns it to **Waiting for review**.
 - To see what is waiting, use **Review step** above the drafts list.
 
+## Assignments, due dates, notes and My work
+
+**My work** (`/admin/my-work`, top of the menu) shows what is waiting for you, soonest due first. Each draft appears once, in the first group that fits:
+
+1. **Changes requested from me**: drafts you wrote or are assigned to that an editor sent back.
+2. **Assigned to me**.
+3. **Waiting for my review** (editors and section editors): submitted drafts you can publish, other than your own.
+4. **My drafts**: drafts you started that are not listed above.
+
+The number beside My work counts the first two groups. Contributors start here after signing in; everyone else, section editors included, starts on the drafts list and finds My work in the menu. A link to a particular page still opens that page when you are signed in.
+
+**Assigning.** Open a draft and choose **Assign or set due date**. Only someone who can publish the draft can assign it or set a due date, and only people who can work on it are listed. Assigning gives nobody any extra access. If the person can no longer work on it (their account was disabled, their role or sections changed, the draft moved section, or it was scheduled), it shows **Needs a new owner** to those who can assign. A writer keeps their own draft while it is waiting for review. Anyone can **Hand it back** when it is assigned to them. If two people change the assignment at once, the second is told and asked to choose again. Publishing or rejecting a draft clears the assignee and due date; a draft still open when Studio publishes over its story keeps them.
+
+A due date is a day in Central Time. A draft is **Overdue** from the start of the following day. The drafts lists show the assignee and due date and can filter by **Assigned to** and **Overdue only**, or sort by due date.
+
+**Notes.** Every draft has a notes thread (**Notes** at the top of the draft). Notes are shared: editors who can open the draft and its writer can all read them, so write about the work, not about people. Whoever sent in a public-form or AI agent draft can’t read them. Notes move with a draft to another section, so that section’s editors can read them, and the writer or an earlier editor may lose access. Notes are plain text up to 2,000 characters, at most 200 a draft. You can delete your own note (administrators can delete any), after confirming. Once a draft is published or rejected its notes can be read but not added to; opening it for editing again allows more. A reviewer's request-changes note appears in the same thread while it applies. Notes are never published and never sent to the AI agent, Studio or anyone who submitted through the public form. Save your story before opening the notes page; the browser warns you if you haven't.
+
 ## Reviewing submissions
 
 1. Sign in at `/admin`. The **Drafts** link shows a count of new and in-review drafts, and the top of the inbox lists the 5 newest drafts and the 5 newest published stories.

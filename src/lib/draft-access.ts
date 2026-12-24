@@ -1,10 +1,11 @@
 // Loads what src/lib/permissions.ts needs to decide (issue #177). Separate from the rules, so they stay pure.
 import { getDb } from './db';
+import { MAX_FAILURES } from './work-sql';
 import { can, type Actor, type DraftItem } from './permissions';
 import { readReviewState } from './review-state';
 
-/** Failed attempts after which a scheduled publish stops until an editor reschedules (re-exported by scheduled-publish.ts). */
-export const MAX_FAILURES = 3;
+// Failed attempts after which a scheduled publish stops until an editor reschedules (re-exported by scheduled-publish.ts).
+export { MAX_FAILURES };
 
 /** user_sections of the user row `u`, joined, for the same query that reads the role (read fresh on every check). */
 export const SECTIONS_SQL = '(SELECT group_concat(us.section) FROM user_sections us WHERE us.user_id = u.id) AS sections';
