@@ -922,7 +922,12 @@ if (browser) {
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     const dialogs = [];
-    page.on('dialog', async (d) => { dialogs.push(d.message()); await d.dismiss(); });
+    // Issue #182: leaving with unsaved text warns (the browser's own dialog). One deliberate departure below accepts it.
+    let leave = false, warned = false;
+    page.on('dialog', async (d) => {
+      if (leave && d.type() === 'beforeunload') { warned = true; return d.accept(); }
+      dialogs.push(d.message()); await d.dismiss();
+    });
     const noOverflow = async () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
     const shot = async (name) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, name), fullPage: true }); } };
 
@@ -990,7 +995,10 @@ if (browser) {
     check('the browser shows "reload to see changes" on a stale save and does not overwrite', /Reload to see their changes/.test(await page.textContent('#conflict')) && draftRow(W).body === 'Other text');
     await shot('editor-conflict-390.png');
     // photo operation saves pending edits first, then reloads
+    leave = true;
     await page.goto(`${BASE}/admin/drafts/${W}`);
+    leave = false;
+    check('leaving a page with unsaved text after a conflict asks first', warned);
     await page.locator('[data-studio-tab=settings]').click();
     await page.fill('input[name=title]', 'Title edited before a photo change');
     await page.locator('#photos').scrollIntoViewIfNeeded();

@@ -406,6 +406,14 @@ async function routeMatrix() {
     'api/admin/[...path].ts': [['GET', '/api/admin/nothing', null, s(401, 403, 404, 404)], ['POST', '/api/admin/nothing', { a: '1' }, s(401, 403, 404, 404)]],
     'api/admin/drafts/new.ts': [['POST', '/api/admin/drafts/new', { kind: 'event' }, s(401, 303, 303, 303), true]],
     'api/admin/drafts/[id]/[action].ts': [], // the action matrix above
+    // Issue #182: the heartbeat is only for someone who may open the draft, and writes nothing.
+    'api/admin/drafts/[id]/presence.ts': [
+      ['POST', `/api/admin/drafts/${own.id}/presence`, { tab: 'matrixtab0001', n: '1' }, all(401, 200)],
+      ['POST', `/api/admin/drafts/${other.id}/presence`, { tab: 'matrixtab0001', n: '1' }, s(401, 404, 200, 200)],
+      ['POST', `/api/admin/drafts/${form.id}/presence`, { tab: 'matrixtab0001', n: '1' }, s(401, 404, 200, 200)],
+      ['POST', `/api/admin/drafts/${live.id}/presence`, { tab: 'matrixtab0001', n: '1' }, s(401, 404, 200, 200)],
+      ['POST', '/api/admin/drafts/99999999/presence', { tab: 'matrixtab0001', n: '1' }, s(401, 404, 404, 404)],
+    ],
     'api/admin/drafts/[id]/revisions.ts': [
       ['GET', `/api/admin/drafts/${own.id}/revisions`, null, all(401, 200)],
       ['GET', `/api/admin/drafts/${other.id}/revisions`, null, s(401, 404, 200, 200)],
@@ -551,7 +559,7 @@ function guard(covered) {
   check('every file under src/pages/admin and src/pages/api/admin is in the test matrix', missing.length === 0 && stale.length === 0, `missing: ${missing.join()} stale: ${stale.join()}`);
   // A new HTTP method in a listed file must be added here with its cases. ALL is only allowed as a fixed refusal.
   const METHODS = {
-    'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST',
+    'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST', 'api/admin/drafts/[id]/presence.ts': 'POST',
     'api/admin/photos/[id].ts': 'GET', 'admin/authors/[id]/photo.ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST',
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',

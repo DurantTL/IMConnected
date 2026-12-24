@@ -25,6 +25,8 @@ import { siteUrl } from '../../../lib/draft-http';
 import { listIssues } from '../../../lib/newsletter-issues';
 import { driveConfig } from '../../../lib/db/gdrive.mjs';
 import { lastChangeWasReviewStep } from '../../../lib/draft-review';
+import { lastChangeSentence } from '../../../lib/last-change';
+import { presenceTiming } from '../../../lib/presence';
 import { loadActor, loadDraftItem } from '../../../lib/draft-access';
 import { getStoryBySlug } from '../../../lib/story-store';
 import { FEATURED_NOT_APPLIED } from '../../../lib/bulk-actions';
@@ -72,6 +74,8 @@ const notice = movedAt || noticeText(q.get('n'));
 // With JavaScript a photo move or replace is announced through #photo-reorder-live after the page settles (photo-reorder.ts removes this status's role then); without it the status below is announced as usual.
 const photoNotice = ['photo_moved', 'photos', 'photos_markers', 'photo_replaced', 'photo_unchanged'].includes(q.get('n') ?? '') && /^\d{1,12}$/.test(q.get('photo') ?? '');
 const error = errorText(q.get('e'));
+// Issue #182: after a version conflict (a plain form post ends here), say who changed the draft last and when.
+const changedBy = draft && q.get('e') === 'conflict' ? lastChangeSentence(draft.id, Astro.locals.user!.id) : '';
 // Issue #183: after "Add this photo" the messages are inside the Photos card, where the page lands. A story has one photo
 // credit, so a library photo's credit is not forced onto one that already differs.
 const addedId = draft && q.get('n') === 'library_added' && /^\d{1,12}$/.test(q.get('photo') ?? '') ? Number(q.get('photo')) : null;
@@ -228,6 +232,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
       )}
       {notice && !published && !addedPhoto && <p class="admin-ok" role="status">{notice}</p>}
       {error && !missing && <p class="admin-error" role="alert" tabindex={q.get('n') === 'library_failed' ? '-1' : undefined} autofocus={q.get('n') === 'library_failed' ? true : undefined}>{error}</p>}
+      {changedBy && <p class="admin-note" id="changed-by">Latest change: {changedBy}</p>}
       <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
       {open && <DraftReview draft={draft} writer={writer} maySubmit={maySubmit} mayWithdraw={may('draft.withdraw')} scheduled={!!item?.scheduled} missing={missing} hasWriter={hasWriter} hints={writer && canSubmit ? { keyed: KEYED, problems } : null} />}
       {Astro.url.searchParams.get('revision_restored') === '1' && <p role="status" class="admin-ok" id="revision-restored">Saved revision restored to this draft. Review it before publishing.</p>}
@@ -236,11 +241,28 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
       {draft.studioOverwroteAt && (draft.status === 'new' || draft.status === 'in_review') && (
         <p class="admin-error" role="status">IMConnected Studio published over this story on <time datetime={new Date(draft.studioOverwroteAt).toISOString()} data-local>{fmtTime(draft.studioOverwroteAt)}</time>; your saved edits here are not live.</p>
       )}
-      <div id="conflict" class="admin-error ed-conflict" role="alert" hidden>
-        <p><span data-conflict-text>Someone else changed this draft, so your changes were not saved.</span> <strong>Copy what you just typed first.</strong></p>
-        <p class="ed-conflict-actions"><button type="button" class="cms-btn secondary" data-copy-unsaved>Copy my text</button> <a href={`/admin/drafts/${draft.id}`} data-conflict-reload>Reload to see their changes</a></p>
-        <p role="status" data-copy-status></p>
+      <div id="ed-dock" class="ed-dock" data-presence={open ? `/api/admin/drafts/${draft.id}/presence` : undefined} data-beat={presenceTiming(process.env).beat}>
+        <div id="conflict" class="admin-error ed-conflict" role="alert" hidden>
+          <div data-msg-full>
+            <button type="button" class="cms-btn secondary ed-msg-hide" data-msg-hide>Hide</button>
+            <p><span data-conflict-text>Someone else changed this draft, so your changes were not saved.</span> <strong>Copy what you just typed first.</strong></p>
+            <p class="ed-conflict-actions"><button type="button" class="cms-btn secondary" data-copy-unsaved>Copy my text</button> <a href={`/admin/drafts/${draft.id}`} target="_blank" rel="noopener" data-conflict-latest>Open the latest version in a new tab</a> <a href={`/admin/drafts/${draft.id}`} data-conflict-reload>Reload to see their changes</a></p>
+            <p role="status" data-copy-status></p>
+          </div>
+          <button type="button" class="cms-btn secondary" data-msg-show hidden>Not saved. Show</button>
+        </div>
+        <div id="signed-out" class="admin-error ed-conflict" role="alert" hidden>
+          <div data-msg-full>
+            <button type="button" class="cms-btn secondary ed-msg-hide" data-msg-hide>Hide</button>
+            <p><span data-signed-out-text>You’re signed out, so nothing can be saved right now.</span> <strong data-signed-out-still>Your text is still on this page.</strong> <span data-signed-out-next>Sign in with the same account, then come back to this tab: anything not yet saved is saved by itself.</span></p>
+            <p class="ed-conflict-actions"><a href="/admin/account" target="_blank" rel="noopener" data-sign-in-again>Sign in again in a new tab</a> <button type="button" class="cms-btn secondary" data-copy-signed-out>Copy my text</button></p>
+            <p role="status" data-signed-copy-status></p>
+          </div>
+          <button type="button" class="cms-btn secondary" data-msg-show hidden>Not saved. Show</button>
+        </div>
+        <p id="presence-note" class="ed-presence" aria-hidden="true" hidden></p>
       </div>
+      <p id="presence-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
 
       {draft.status === 'published' && (
         <section class="ed-card ed-closed">
