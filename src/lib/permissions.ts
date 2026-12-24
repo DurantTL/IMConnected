@@ -216,7 +216,7 @@ export function storyScope(actor: Actor | null | undefined): StoryScope {
 
 // The first layer (src/middleware.ts): a Contributor reaches only these admin addresses; a new route is refused until listed.
 const CONTRIBUTOR_PATHS: RegExp[] = [
-  /^\/admin(\/announcements|\/events|\/my-work|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/,
+  /^\/admin(\/announcements|\/events|\/my-work|\/calendar|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/,
   /^\/admin\/invite\/[^/]+$/,
   /^\/admin\/media(\/pick|\/[0-9a-f]{64})?$/,
   /^\/api\/admin\/media\/[0-9a-f]{64}$/,

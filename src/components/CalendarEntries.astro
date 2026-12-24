@@ -1,0 +1,19 @@
+---
+// One day's entries, used by the month grid, the phone list and the day view (issue #186). Every entry says its kind in
+// words; the colour of its edge is extra.
+import { ENTRY_LABEL, type CalendarEntry } from '../lib/calendar';
+
+interface Props { entries: CalendarEntry[] }
+const { entries } = Astro.props;
+---
+<ul class="cal-entries">
+  {entries.map((e) => (
+    <li class={`cal-entry cal-t-${e.type}`}>
+      <a href={e.href} title={e.title}>
+        <span class="cal-label">{ENTRY_LABEL[e.type]}</span>{' '}
+        <span class="cal-title">{e.title}</span>
+        {e.detail && <Fragment>{' '}<span class="cal-detail">{e.detail}</span></Fragment>}
+      </a>
+    </li>
+  ))}
+</ul>

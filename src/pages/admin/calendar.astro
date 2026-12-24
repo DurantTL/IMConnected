@@ -1,0 +1,161 @@
+---
+// The editorial calendar (issue #186): a month, or one day behind "n more". Read only: no form and no action; every
+// control is an ordinary link built from the checked address. It works without JavaScript and needs none.
+import Admin from '../../layouts/Admin.astro';
+import CalendarEntries from '../../components/CalendarEntries.astro';
+import '../../styles/admin-calendar.css';
+import { loadCalendar } from '../../lib/calendar';
+import {
+  CALENDAR_KINDS, FIRST_MONTH, KIND_NAME, addDays, addMonths, calendarHref, fullDay, lastMonth, monthName, monthWeeks,
+  readCalendarView, weekDay, type CalendarKind,
+} from '../../lib/calendar-dates';
+
+export const prerender = false;
+/** Entries shown per day in the month, and the most the day view lists. */
+const MONTH_PER_DAY = 3;
+const DAY_PER_DAY = 500;
+
+const now = Date.now();
+const view = readCalendarView(Astro.url.searchParams, now);
+const { month, day, today, hide } = view;
+const last = lastMonth(today);
+const data = loadCalendar(Astro.locals.user!, day
+  ? { from: day, to: addDays(day, 1), perDay: DAY_PER_DAY, hide, now }
+  : { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, perDay: MONTH_PER_DAY, hide, now });
+const total = [...data.days.values()].reduce((n, d) => n + d.total, 0);
+const allOff = hide.length === CALENDAR_KINDS.length;
+
+const to = (changes: Partial<typeof view>) => calendarHref({ ...view, ...changes });
+const toggled = (k: CalendarKind) => to({ hide: CALENDAR_KINDS.filter((x) => (x === k ? !hide.includes(x) : hide.includes(x))) });
+const inRange = (m: string) => m >= FIRST_MONTH && m <= last;
+const step = (n: number) => {
+  if (day) {
+    const d = addDays(day, n);
+    return inRange(d.slice(0, 7)) ? { href: to({ day: d, month: d.slice(0, 7) }), words: fullDay(d) } : null;
+  }
+  const m = addMonths(month, n);
+  return inRange(m) ? { href: to({ month: m }), words: monthName(m) } : null;
+};
+const previous = step(-1);
+const next = step(1);
+const unit = day ? 'day' : 'month';
+const todayHref = day ? to({ day: today, month: today.slice(0, 7) }) : to({ month: today.slice(0, 7) });
+const heading = day ? fullDay(day) : monthName(month);
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const slot = (d: string) => data.days.get(d)!;
+const listDays = day ? [] : [...data.days.keys()].filter((d) => slot(d).total > 0 || d === today);
+const moreHref = (d: string) => to({ day: d });
+---
+<Admin title={`Calendar: ${heading}`} trail="Calendar" current="calendar" wide>
+  <div class="cal">
+    <header class="admin-page-head">
+      <div>
+        <h1>Calendar</h1>
+        <p class="admin-note">Read only: open an entry to work on it. Days and times are Central Time.</p>
+      </div>
+    </header>
+
+    <div class="cal-bar">
+      <h2 id="cal-heading">{heading}{day === today && <Fragment>{' '}<span class="cal-today-word">Today</span></Fragment>}</h2>
+      <nav aria-label={`Choose a ${unit}`} class="cal-nav">
+        {previous ? <a href={previous.href} rel="prev"><span aria-hidden="true">←</span> Previous<span class="visually-hidden"> {unit}, {previous.words}</span></a> : <span class="cal-off">No earlier {unit}</span>}
+        <a href={todayHref}>Today</a>
+        {next ? <a href={next.href} rel="next">Next<span class="visually-hidden"> {unit}, {next.words}</span> <span aria-hidden="true">→</span></a> : <span class="cal-off">No later {unit}</span>}
+        {day && <a href={to({ day: '' })}>Back to {monthName(month)}</a>}
+      </nav>
+    </div>
+
+    <nav aria-label="Show or hide kinds of entry" class="cal-filters">
+      <p aria-hidden="true">Show:</p>
+      <ul>
+        {CALENDAR_KINDS.map((k) => (
+          <li>
+            <a href={toggled(k)} class:list={['cal-filter', `cal-f-${k}`, { off: hide.includes(k) }]}>
+              <span class="cal-tick" aria-hidden="true">{hide.includes(k) ? '' : '✓'}</span>
+              <span>{KIND_NAME[k]}</span>{' '}
+              <span class="cal-state">{hide.includes(k) ? 'off' : 'on'}</span>
+              <span class="visually-hidden">, select to turn {hide.includes(k) ? 'on' : 'off'}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {hide.length > 0 && <a class="cal-all" href={to({ hide: [] })}>Show everything</a>}
+    </nav>
+
+    {data.failed.length > 0 && <p class="admin-error" role="alert">Some entries could not be read ({data.failed.map((k) => KIND_NAME[k].toLowerCase()).join(', ')}). Please reload in a minute.</p>}
+
+    {allOff ? (
+      <p class="cal-empty">Every kind of entry is turned off. <a href={to({ hide: [] })}>Show everything</a></p>
+    ) : total === 0 && data.failed.length === 0 && (
+      <p class="cal-empty">
+        {day ? 'Nothing is on the calendar for this day.' : `Nothing is on the calendar for ${monthName(month)}.`}
+        {hide.length > 0 ? ' Some kinds of entry are turned off.' : ' Scheduled stories, due dates, events, newsletter issues and published stories show up here by themselves.'}
+      </p>
+    )}
+
+    {day ? (
+      slot(day).total > 0 && (
+        <section class="cal-day-view" aria-labelledby="cal-heading">
+          <p class="cal-count">{slot(day).total} {slot(day).total === 1 ? 'entry' : 'entries'}</p>
+          <CalendarEntries entries={slot(day).entries} />
+          {slot(day).total > slot(day).entries.length && <p>Only the first {slot(day).entries.length} are listed. The Published list and the drafts lists have them all.</p>}
+        </section>
+      )
+    ) : (
+      <Fragment>
+        {/* Wide screens: a real table. Narrow screens: the list below. CSS shows exactly one, so nothing is read twice. */}
+        <table class="cal-grid">
+          <caption class="visually-hidden">{monthName(month)}. Weeks start on Sunday.</caption>
+          <thead>
+            <tr>{WEEKDAYS.map((w) => <th scope="col" abbr={w}><span aria-hidden="true">{w.slice(0, 3)}</span><span class="visually-hidden">{w}</span></th>)}</tr>
+          </thead>
+          <tbody>
+            {monthWeeks(month).map((week) => (
+              <tr>
+                {week.map((d) => d === null ? <td class="cal-blank"></td> : (
+                  <td class:list={{ 'cal-is-today': d === today }} data-day={d}>
+                    <p class="cal-date">
+                      <time datetime={d}><span aria-hidden="true">{Number(d.slice(8))}</span><span class="visually-hidden">{fullDay(d)}</span></time>
+                      {d === today && <Fragment>{' '}<span class="cal-today-word">Today</span></Fragment>}
+                    </p>
+                    {slot(d).entries.length > 0 && <CalendarEntries entries={slot(d).entries} />}
+                    {slot(d).total > slot(d).entries.length && (
+                      <a class="cal-more" href={moreHref(d)}>{slot(d).total - slot(d).entries.length} more<span class="visually-hidden">, open all of {weekDay(d)}</span></a>
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {listDays.length > 0 && (
+          <ol class="cal-list" aria-label={`${monthName(month)}, day by day`}>
+            {listDays.map((d) => (
+              <li class:list={{ 'cal-is-today': d === today }} data-day={d}>
+                <h3><time datetime={d}>{weekDay(d)}</time>{d === today && <Fragment>{' '}<span class="cal-today-word">Today</span></Fragment>}</h3>
+                {slot(d).total === 0 ? <p class="cal-none">Nothing today.</p> : <CalendarEntries entries={slot(d).entries} />}
+                {slot(d).total > slot(d).entries.length && (
+                  <a class="cal-more" href={moreHref(d)}>{slot(d).total - slot(d).entries.length} more<span class="visually-hidden">, open all of {weekDay(d)}</span></a>
+                )}
+              </li>
+            ))}
+          </ol>
+        )}
+      </Fragment>
+    )}
+
+    <section class="cal-key" aria-labelledby="cal-key-heading">
+      <h2 id="cal-key-heading">What the words mean</h2>
+      <dl>
+        <div class="cal-t-scheduled"><dt>Scheduled</dt><dd>Will publish by itself at the time shown.</dd></div>
+        <div class="cal-t-stopped"><dt>Schedule stopped</dt><dd>Publishing failed. Someone needs to open it and schedule it again.</dd></div>
+        <div class="cal-t-due"><dt>Due</dt><dd>The day a draft should be finished.</dd></div>
+        <div class="cal-t-overdue"><dt>Overdue</dt><dd>That day has passed and the draft is still open.</dd></div>
+        <div class="cal-t-event"><dt>Event</dt><dd>The day a published event happens. Only today and later.</dd></div>
+        <div class="cal-t-draft-event"><dt>Event, not published</dt><dd>An event still in a draft. Readers can’t see it yet.</dd></div>
+        <div class="cal-t-issue"><dt>Issue</dt><dd>The day a newsletter issue was sent.</dd></div>
+        <div class="cal-t-published"><dt>Published</dt><dd>On the website, shown on the date printed on the story.</dd></div>
+      </dl>
+    </section>
+  </div>
+</Admin>
