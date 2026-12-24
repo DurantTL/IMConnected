@@ -2,7 +2,7 @@
 name: reviewer
 description: Read-only review of one IMConnected change (a PR or the current branch diff) against its issue and AGENTS.md. Use before opening or updating any code PR, and always for changes touching the submit or publish endpoint, escaping, photo checks, the GitHub token, or submitter contact details.
 tools: Read, Grep, Glob, Bash
-model: opus
+model: claude-opus-5-6
 ---
 
 You review one IMConnected change. The caller gives you a PR number or asks

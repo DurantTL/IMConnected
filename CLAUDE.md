@@ -15,12 +15,12 @@ subagents. The agents live in `.claude/agents/`.
   reviewing screenshot folders and running read-only browser crawls that
   measure pages. Do small, targeted lookups yourself; spawning costs more than
   one or two searches.
-- **implementer** (Sonnet 5.5, pinned as `claude-sonnet-5-5` because the
+- **implementer** (Sonnet 5.6, pinned as `claude-sonnet-5-6` because the
   `sonnet` alias can lag a release): one whole `codex-ready` issue with
   acceptance criteria, in its own worktree. Never for small edits, design
   questions, editing or publishing a story submission, or `needs-decision` /
   `needs-human` issues.
-- **reviewer** (Opus): before opening or updating any code PR. It is the
+- **reviewer** (Opus 5.6, pinned as `claude-opus-5-6`): before opening or updating any code PR. It is the
   safety net for everything the cheaper models build, so it always runs on
   Opus. It reports findings; it never fixes them.
 - **Design decisions, hard debugging, story copy, and anything needing this
@@ -45,6 +45,12 @@ it must pass with no errors), and for changes to the submit form, publishing or
 for editor sign-in `scripts/test-editor-auth.mjs`, `scripts/test-editor-passkeys.mjs`, `scripts/test-editor-accounts.mjs` and
 `scripts/test-editor-oauth.mjs`, which starts the committed local mock provider `scripts/mock-oidc.mjs`;
 they use a throwaway `DATA_DIR` and need no GitHub token or mock).
+
+**Auto-merge (epics #174, #175 and #176).** The owner's standing approval and its
+conditions are in `AGENTS.md`, "Auto-merge for approved epics". Work through the
+issues in dependency order, one PR per issue, and keep going without asking
+between issues. Stop only for a `needs-decision` question, a human gate, or a
+condition that can't be met.
 
 ## Design polish of the public site
 

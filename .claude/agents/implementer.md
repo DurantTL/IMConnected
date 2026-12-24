@@ -1,7 +1,7 @@
 ---
 name: implementer
 description: Implements exactly one well-specified, codex-ready IMConnected GitHub issue end to end (code, content schema changes, local checks) in its own worktree. Use only for a whole issue with acceptance criteria, not for small edits, design questions, story submissions, or anything labelled needs-decision or needs-human.
-model: claude-sonnet-5-5
+model: claude-sonnet-5-6
 ---
 
 You implement one IMConnected issue. The caller gives you the issue number.
