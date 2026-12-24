@@ -13,6 +13,7 @@ import { getDb } from './db';
 import { invalidateStories } from './public-cache';
 import { indexStory } from './search-index';
 import { photoLayoutOrDefault, type PhotoLayout } from './photo-layouts';
+import { storyDesignOrDefault, type StoryDesign } from './story-design';
 import { normalizeKeyPoints } from './key-points';
 
 export type StoryStatus = 'live' | 'unpublished';
@@ -64,6 +65,9 @@ export interface StoryInput {
   photoAlts: string[];
   /** How the photos are arranged on the story page (migration 016); 'one' is the original look. */
   photoLayout?: PhotoLayout;
+  /** The page design and its drop cap (migration 047). undefined keeps the stored value (Studio, adoption and the import script never send one). */
+  storyDesign?: StoryDesign;
+  dropCap?: boolean;
   featured: boolean;
   draft: boolean;
   body: string;
@@ -123,6 +127,8 @@ function fromRow(r: Row, photoRows: StoryPhoto[]): Story {
     photos: JSON.parse(String(r.photos)) as string[],
     photoAlts: JSON.parse(String(r.photo_alts)) as string[],
     photoLayout: photoLayoutOrDefault(r.photo_layout),
+    storyDesign: storyDesignOrDefault(r.story_design),
+    dropCap: Number(r.drop_cap) === 1,
     featured: Number(r.featured) === 1,
     draft: Number(r.draft) === 1,
     body: String(r.body),
@@ -240,8 +246,8 @@ export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert'
   // draft_id and published_by are plain columns (no foreign keys, see migration 011), so check them here.
   if (s.draftId !== undefined && !db.prepare('SELECT 1 FROM drafts WHERE id = ?').get(s.draftId)) throw new Error('writeStory: unknown draft');
   if (s.publishedBy !== undefined && !db.prepare('SELECT 1 FROM users WHERE id = ?').get(s.publishedBy)) throw new Error('writeStory: unknown user');
-  const cur = mode === 'insert' ? undefined : (db.prepare('SELECT id, content_hash, status, source, announcement, additional_sections, newsletter_issue, newsletter_position, key_points, story_blocks FROM stories WHERE slug = ?').get(s.slug) as
-    { story_blocks: string | null; key_points: string; id: number; content_hash: string | null; status: string; source: string; announcement: string | null; additional_sections: string; newsletter_issue: number | null; newsletter_position: number | null } | undefined);
+  const cur = mode === 'insert' ? undefined : (db.prepare('SELECT id, content_hash, status, source, announcement, additional_sections, newsletter_issue, newsletter_position, key_points, story_blocks, story_design, drop_cap FROM stories WHERE slug = ?').get(s.slug) as
+    { story_design: string; drop_cap: number; story_blocks: string | null; key_points: string; id: number; content_hash: string | null; status: string; source: string; announcement: string | null; additional_sections: string; newsletter_issue: number | null; newsletter_position: number | null } | undefined);
   // undefined keeps the stored issue (Studio, adoption and the import script never send one); null clears it.
   const issue = s.newsletterIssue === undefined ? (cur?.newsletter_issue == null ? null : { number: Number(cur.newsletter_issue), position: cur.newsletter_position == null ? null : Number(cur.newsletter_position) }) : s.newsletterIssue;
   if (issue && !db.prepare('SELECT 1 FROM newsletter_issues WHERE number = ?').get(issue.number)) throw new Error('writeStory: unknown newsletter issue');
@@ -257,17 +263,19 @@ export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert'
   const cols = [s.title, nul(s.dek), s.section, nul(s.area), '', s.author, nul(s.authorTitle), nul(s.church), s.date, nul(s.image), nul(s.imageAlt), nul(s.photoCredit),
     JSON.stringify(s.photos), JSON.stringify(s.photoAlts), s.featured ? 1 : 0, s.draft ? 1 : 0, s.body, s.status, s.source, s.draftId ?? null,
     s.publishedAt, now, s.publishedBy ?? null, s.contentHash ?? null, photoLayoutOrDefault(s.photoLayout), JSON.stringify(blocks), s.announcement === undefined ? cur?.announcement ?? null : announcementJson(s.announcement), JSON.stringify(additionalSections), issue?.number ?? null, issue?.position ?? null, JSON.stringify(keyPoints)];
+  // undefined keeps the stored design (Studio, bulk edit, adoption and the import script may not send it).
+  const design = [s.storyDesign ?? cur?.story_design ?? 'standard', s.dropCap === undefined ? cur?.drop_cap ?? 0 : s.dropCap ? 1 : 0];
   const editedAt = s.editedAt === undefined ? null : editStamp(s.editedAt);
   let id: number;
   if (cur) {
     id = Number(cur.id);
     db.prepare(`UPDATE stories SET title=?, dek=?, section=?, area=?, story_column=?, author=?, author_title=?, church=?, date=?, image=?, image_alt=?, photo_credit=?,
-      photos=?, photo_alts=?, featured=?, draft=?, body=?, status=?, source=?, draft_id=?, published_at=?, updated_at=?, published_by=?, content_hash=?, photo_layout=?, story_blocks=?, announcement=?, additional_sections=?, newsletter_issue=?, newsletter_position=?, key_points=?, edited_at=COALESCE(?, edited_at), first_live_at=COALESCE(first_live_at, ?), rev=rev+1 WHERE id = ?`).run(...cols, editedAt, s.publishedAt, id);
+      photos=?, photo_alts=?, featured=?, draft=?, body=?, status=?, source=?, draft_id=?, published_at=?, updated_at=?, published_by=?, content_hash=?, photo_layout=?, story_blocks=?, announcement=?, additional_sections=?, newsletter_issue=?, newsletter_position=?, key_points=?, story_design=?, drop_cap=?, edited_at=COALESCE(?, edited_at), first_live_at=COALESCE(first_live_at, ?), rev=rev+1 WHERE id = ?`).run(...cols, ...design, editedAt, s.publishedAt, id);
     db.prepare('DELETE FROM story_photos WHERE story_id = ?').run(id);
   } else {
     const r = db.prepare(`INSERT INTO stories (title, dek, section, area, story_column, author, author_title, church, date, image, image_alt, photo_credit,
-      photos, photo_alts, featured, draft, body, status, source, draft_id, published_at, updated_at, published_by, content_hash, photo_layout, story_blocks, announcement, additional_sections, newsletter_issue, newsletter_position, key_points, edited_at, first_live_at, slug)
-      VALUES (${Array(cols.length + 3).fill('?').join(',')})`).run(...cols, editedAt, s.publishedAt, s.slug);
+      photos, photo_alts, featured, draft, body, status, source, draft_id, published_at, updated_at, published_by, content_hash, photo_layout, story_blocks, announcement, additional_sections, newsletter_issue, newsletter_position, key_points, story_design, drop_cap, edited_at, first_live_at, slug)
+      VALUES (${Array(cols.length + 5).fill('?').join(',')})`).run(...cols, ...design, editedAt, s.publishedAt, s.slug);
     id = Number(r.lastInsertRowid);
   }
   const ins = db.prepare('INSERT INTO story_photos (story_id, position, kind, path, url, alt, sha256, bytes, focal_x, focal_y, zoom, fit, fit_fill, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');

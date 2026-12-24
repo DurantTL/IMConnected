@@ -978,15 +978,15 @@ try {
     check('scrolled to the bottom, switching to another tab keeps its heading in the window', await page.locator('[data-studio-panel=history] .ed-panel-title').evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
     await openTabRaw(page, 'settings'); await scrollSettled(page);
     check('...and so does switching back to a long tab', await page.locator('[data-studio-panel=settings] .ed-panel-title').evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
-    await page.setViewportSize({ width: 1440, height: 2000 });
+    await page.setViewportSize({ width: 1440, height: 2800 }); // every Settings section open, Story design (issue #193) included
     await page.waitForFunction(() => document.querySelector('.editor-studio').dataset.sidebarFits === 'true');
     check('the sidebar sticks a gap below the top again when the window is tall enough', await page.locator('.ed-sidebar').evaluate((el) => Math.abs(parseFloat(el.style.top) - 16) < 1));
 
     // 3. Settings groups: defaults, toggle, keyboard, persistence.
     await load();
     await openTabRaw(page, 'settings');
-    const settingsGroups = ['placement', 'byline', 'church', 'announcement', 'newsletter'];
-    check('the Settings tab has the five sections, the first open and the rest closed, each a 44px disclosure with aria-expanded', await page.evaluate(() => [...document.querySelectorAll('[data-studio-panel=settings] > fieldset > details[data-group]')].map((d) => d.dataset.group + ':' + d.querySelector(':scope > summary').getAttribute('aria-expanded') + ':' + (d.querySelector(':scope > summary').getBoundingClientRect().height >= 43.5 || d.hidden)).join()) === 'placement:true:true,byline:false:true,church:false:true,announcement:false:true,newsletter:false:true');
+    const settingsGroups = ['placement', 'design', 'byline', 'church', 'announcement', 'newsletter'];
+    check('the Settings tab has the six sections, the first open and the rest closed, each a 44px disclosure with aria-expanded', await page.evaluate(() => [...document.querySelectorAll('[data-studio-panel=settings] > fieldset > details[data-group]')].map((d) => d.dataset.group + ':' + d.querySelector(':scope > summary').getAttribute('aria-expanded') + ':' + (d.querySelector(':scope > summary').getBoundingClientRect().height >= 43.5 || d.hidden)).join()) === 'placement:true:true,design:false:true,byline:false:true,church:false:true,announcement:false:true,newsletter:false:true');
     check('the Announcement section is hidden for a plain story, and the notes section is absent without a submitter', await page.locator('[data-announcement-group]').isHidden() && await page.locator('#studio-panel-notes').count() === 0);
     check('a field in a closed section is not shown', await page.locator('#f-author').isHidden());
     await page.locator('[data-group=byline] > summary').click();

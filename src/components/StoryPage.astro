@@ -11,12 +11,17 @@ import { photoLayoutOrDefault, planPhotos } from '../lib/photo-layouts';
 import { storyBlockPhotos, photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 import { INLINE_MEDIA_CSS } from '../lib/story-media-render';
 import { readNavigation } from '../lib/navigation-store';
+import { effectiveDesign } from '../lib/story-design';
+import { mediaPhotoSize } from '../lib/story-design-photo';
+import '../styles/story-design.css';
 
 interface Props {
   story: PublicStory;
   related: PublicStory[];
   inlinePhotoUrls?: Set<string>;
   inlinePhotoIndices?: Set<number>;
+  /** The body starts with a plain letter, so a drop cap can be shown. */
+  dropCapFits?: boolean;
 }
 const { story, related } = Astro.props;
 const d = story.data;
@@ -38,16 +43,32 @@ const allPhotos = [...(d.image ? [{ src: d.image, alt: d.imageAlt ?? '' }] : [])
   .map((p, i) => ({ ...p, ...d.photoFocus?.[i], alt: p.alt || `Photo ${i + (d.image ? 1 : 2)} from “${d.title}”` }))
   .filter((p, i) => !inlinePhotos.has(p.src) && !inlineIndices.has(i));
 const plan = planPhotos(layout, allPhotos.length);
-const laid = !d.announcement && plan.mode === 'layout' && (!!d.image || inlineCount > 0);
-const galleryPhotos = laid ? plan.rest.map((i) => allPhotos[i]) : null;
 const leadPhoto = d.image && !inlinePhotos.has(d.image) && !inlineIndices.has(0) ? allPhotos[0] : undefined;
 const plainGallery = leadPhoto ? allPhotos.slice(1) : allPhotos;
 const leadFocus = d.announcement ? undefined : photoFocusStyle(leadPhoto);
+// Story design (issue #193). Feature and Photo essay open with the first photo, wide; without a suitable one the page is
+// exactly the Standard page. Only then is the file's size read.
+const opening = d.storyDesign && d.storyDesign !== 'standard' && !d.announcement && leadPhoto ? mediaPhotoSize(d.image) : undefined;
+const { design } = effectiveDesign(d.storyDesign, !!d.announcement, { present: !!d.image, inline: !leadPhoto, ...opening, zoom: leadPhoto?.zoom, fit: leadPhoto?.fit });
+const designed = design !== 'standard';
+// In Feature the chosen layout arranges the photos after the opening one; Photo essay shows them one after another.
+const others = designed ? allPhotos.slice(1) : allPhotos;
+const otherPlan = designed ? planPhotos(layout, others.length) : plan;
+const laid = !d.announcement && design !== 'photoEssay' && otherPlan.mode === 'layout' && (designed || !!d.image || inlineCount > 0);
+const galleryPhotos = laid ? otherPlan.rest.map((i) => others[i]) : null;
+const essayPhotos = design === 'photoEssay' ? others.map((p) => {
+  const size = mediaPhotoSize(p.src);
+  // A photo keeps its own shape. Only a zoom or "show the whole photo" needs a frame: a focal point alone says where to
+  // look when something is cropped, and nothing is cropped here.
+  const framed = p.fit === 'contain' || (p.zoom ?? 1) > 1;
+  return { ...p, size, framed };
+}) : [];
 const keyPoints = (d.keyPoints ?? []).slice(0, 3); // issue #117: plain text, escaped by Astro; the box is omitted when empty
 const issue = d.newsletterIssue ?? null; // issue #98: shown for any story with an issue set (links to /issues/<n>/, issue #99)
 // Issue #116: the optional newsletter signup link (set by an administrator at /admin/navigation); none when unset or unreadable.
 let newsletterSignup = '';
 if (!Astro.isPrerendered) { try { newsletterSignup = readNavigation().newsletterSignup; } catch { /* the story still renders without the ask */ } }
+const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits;
 const announcementDetails = await renderAnnouncementDetails(d.announcement);
 ---
 <Base title={d.title} description={d.dek} image={d.image} type="article" current={d.section}>
@@ -63,7 +84,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
     image: d.image ? new URL(d.image, Astro.site).href : undefined,
   }).replace(/</g, '\\u003c')} />
   <div class="wrap">
-    <article class="article" data-sec={d.section}>
+    <article class={designed ? `article design-${design === 'photoEssay' ? 'essay' : 'feature'}${dropCap ? ' has-drop-cap' : ''}` : 'article'} data-sec={d.section}>
       <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href={`/${d.section}/`}>{section.label}</a></nav>
       <header class="article-heading">
       <div class="article-categories">
@@ -71,7 +92,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
         {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}
         {(d.additionalSections ?? []).filter((key) => key !== d.section).map((key) => <><span class="kicker" aria-hidden="true"> · </span><a class="kicker" href={`/${key}/`}>{getSection(key)?.label}</a></>)}
       </div>
-      <h1>{d.title}</h1>
+      <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined}>{d.title}</h1>
       {d.dek && <p class="dek">{d.dek}</p>}
       <div class="byline">
         <span>By <strong>{d.author}</strong>{d.authorTitle && `, ${d.authorTitle}`}</span>
@@ -105,9 +126,20 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
         </section>
       )}
 
-      {laid && <StoryPhotos layout={layout} plan={plan} photos={allPhotos} credit={d.photoCredit} />}
+      {designed && leadPhoto && (
+        <figure class="design-opener">
+          <a class="design-opener-frame" href={leadPhoto.src} data-photo {...(photoFrameAttrs(leadPhoto, leadPhoto.src) ?? {})} aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge story photo'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" fetchpriority="high" style={photoFocusStyle(leadPhoto)} /></a>
+          {leadPhoto.caption ? (
+            <figcaption class="photo-caption">{leadPhoto.caption}{d.photoCredit && <span class="photo-credit-inline"> Photo: {d.photoCredit}</span>}</figcaption>
+          ) : (d.imageAlt || d.photoCredit) && (
+            <figcaption>{d.imageAlt}{d.photoCredit && ` Photo: ${d.photoCredit}`}</figcaption>
+          )}
+        </figure>
+      )}
 
-      {leadPhoto && !laid && (
+      {laid && <StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed ? undefined : d.photoCredit} />}
+
+      {!designed && leadPhoto && !laid && (
         <figure>
           {d.announcement ? <a class="story-flyer" href={leadPhoto.src} data-photo aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge flyer'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style="width:100%;height:auto;object-fit:contain;" /></a> : (leadPhoto.zoom ?? 1) > 1 || leadPhoto.fit === 'contain' ? <a class="story-lead-crop" href={leadPhoto.src} data-photo {...(photoFrameAttrs(leadPhoto, leadPhoto.src, '16/9') ?? {})} aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge story photo'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style={`${leadFocus}aspect-ratio:16/9;object-fit:cover;`} /></a> : <img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style={leadFocus ? `${leadFocus}aspect-ratio:16/9;object-fit:cover;` : undefined} />}
           {leadPhoto.caption ? (
@@ -123,6 +155,17 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
         <slot />
       </div>
 
+      {essayPhotos.length > 0 && (
+        <section class="essay-photos" aria-label="Photos">
+          {essayPhotos.map((p) => (
+            <figure class={p.framed ? `essay-photo is-framed${p.fit === 'contain' ? ' is-whole' : ''}` : 'essay-photo'} style={p.size ? `--w:${p.size.width}px;--shape:${(p.size.width / p.size.height).toFixed(4)}` : undefined}>
+              <a href={p.src} data-photo {...(photoFrameAttrs(p, p.src, '3/2') ?? {})}><img src={p.src} alt={p.alt} width={p.size?.width} height={p.size?.height} loading="lazy" decoding="async" style={p.framed ? photoFocusStyle(p) : undefined} /></a>
+              {p.caption && <figcaption class="photo-caption">{p.caption}</figcaption>}
+            </figure>
+          ))}
+        </section>
+      )}
+
       {galleryPhotos && galleryPhotos.length > 0 && (
         <section class="gallery" aria-label="More photos">
           {galleryPhotos.map((p) => p.caption
@@ -131,7 +174,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
         </section>
       )}
 
-      {!laid && plainGallery.length > 0 && (
+      {!laid && design !== 'photoEssay' && plainGallery.length > 0 && (
         <section class="gallery" aria-label="Photos">
           {plainGallery.map((p) => p.caption
             ? <figure class="gallery-item"><a href={p.src} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" style={photoFocusStyle(p)} /></a><figcaption class="photo-caption">{p.caption}</figcaption></figure>

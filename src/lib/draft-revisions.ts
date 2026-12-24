@@ -5,6 +5,7 @@ import { normalizeStoryBlocks, photoFit, photoFitFill, type PhotoFit, type Photo
 import { normalizeAnnouncement } from './announcement';
 import { normalizeRef } from './newsletter-issues';
 import { normalizeKeyPoints } from './key-points';
+import { storyDesignOrDefault } from './story-design';
 export interface RevisionPhoto { id: number; key: string; alt: string; caption: string; focalX: number; focalY: number; zoom: number; fit?: PhotoFit; fitFill?: PhotoFitFill }
 export interface EditorialSnapshot { fields: DraftFields; photos: RevisionPhoto[] }
 /** Explicit editorial whitelist. Never spread Draft: it contains private submission/account data.
@@ -15,7 +16,7 @@ export function editorialSnapshot(id: number, f: DraftFields): EditorialSnapshot
     title: f.title, dek: f.dek, section: f.section, additionalSections: normalizeAdditionalSections(f.additionalSections, f.section), area: f.area, column: '', author: f.author, authorTitle: f.authorTitle,
     newsletterIssue: normalizeRef(f.newsletterIssue), // number and position only; an older revision has none (null)
     keyPoints: normalizeKeyPoints(f.keyPoints),
-    church: f.church, date: f.date, photoCredit: f.photoCredit, photoLayout: f.photoLayout, featured: f.featured, body: f.body,
+    church: f.church, date: f.date, photoCredit: f.photoCredit, photoLayout: f.photoLayout, storyDesign: storyDesignOrDefault(f.storyDesign), dropCap: f.dropCap === true, featured: f.featured, body: f.body,
     storyBlocks: normalizeStoryBlocks(f.storyBlocks ?? []), announcement: normalizeAnnouncement(f.announcement),
   };
   const rows = getDb().prepare('SELECT id, media_key, alt, caption, focal_x, focal_y, zoom, fit, fit_fill FROM draft_photos WHERE draft_id=? ORDER BY position, id').all(id) as Record<string, unknown>[];
@@ -40,5 +41,7 @@ export function readDraftRevision(draftId: number, revisionId: number): Editoria
   snapshot.fields.additionalSections = normalizeAdditionalSections(snapshot.fields.additionalSections, snapshot.fields.section);
   snapshot.fields.newsletterIssue = normalizeRef(snapshot.fields.newsletterIssue);
   snapshot.fields.keyPoints = normalizeKeyPoints(snapshot.fields.keyPoints); // an older revision has none: it restores to []
+  snapshot.fields.storyDesign = storyDesignOrDefault(snapshot.fields.storyDesign); // a revision saved before designs was Standard
+  snapshot.fields.dropCap = snapshot.fields.dropCap === true;
   return snapshot;
 }

@@ -6,6 +6,7 @@ import { FIELD_MAX, type DraftFields } from './drafts';
 import { clean } from './storyfile';
 import { OWN_PHOTO_ERROR, checkStoryBlockLength, parseStoryBlocks, storyBlocksToMarkdown, photoZoom, photoFit, photoFitFill, type PhotoCrop } from './story-blocks';
 import { DEFAULT_PHOTO_LAYOUT } from './photo-layouts';
+import { isStoryDesign } from './story-design';
 import { validIssueNumber, validPosition } from './newsletter-issues';
 import { KEY_POINT_LIMITS, validateKeyPoints } from './key-points';
 
@@ -36,6 +37,15 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
     featured: form.get('featured') === '1',
     body: text(form, 'body', FIELD_MAX.body, 'The story text'),
   };
+  // Story design (issue #193). A form without the field (an older page) keeps the stored choice; an unknown value is refused.
+  const design = form.get('storyDesign');
+  if (design !== null) {
+    if (!isStoryDesign(design)) throw new Error('That story design is not one of the choices.');
+    fields.storyDesign = design;
+  }
+  // A hidden "0" comes before the checkbox (value "1"), so the last value wins and an unchecked box means off.
+  const dropCap = form.getAll('dropCap').at(-1);
+  if (dropCap !== undefined) fields.dropCap = dropCap === '1';
   if (form.has('additionalSectionsPresent')) fields.additionalSections = normalizeAdditionalSections(form.getAll('additionalSections'), fields.section);
   // The Settings tab's Newsletter issue picker. A form without the marker (an older page) keeps what the draft has.
   if (form.has('newsletterIssuePresent')) {
