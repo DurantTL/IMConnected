@@ -1,6 +1,7 @@
 import { storyBlockPhotos } from '../../../../../lib/story-blocks';
 import { renderAnnouncementDetails } from '../../../../../lib/announcement-render';
 import { renderInlinePhoto } from '../../../../../lib/story-media-render';
+import { photoFocusStyle, photoFrameHtml } from '../../../../../lib/story-blocks';
 import type { APIRoute } from 'astro';
 import {
   addUploadedPhotos, changePhoto, replacePhotoFile, getDraft, isEditable, listPhotos, photoCount, restoreDraft,
@@ -13,6 +14,8 @@ import { chicagoLocalToMs, isChicagoGap, scheduleDraft, unscheduleDraft } from '
 import { ERRORS, type ErrorCode } from '../../../../../lib/messages';
 import { LIMITS } from '../../../../../lib/limits';
 import { sniffImage } from '../../../../../lib/submission';
+import { designProblemText, startsWithPlainLetter } from '../../../../../lib/story-design';
+import { draftDesignState } from '../../../../../lib/story-design-state';
 import { renderStoryBlocksSafe } from '../../../../../lib/story-block-render';
 import { escapeHtml, restrictPreviewImages } from '../../../../../lib/markdown';
 import { renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../../../../lib/story-media-render';
@@ -27,6 +30,10 @@ export const prerender = false;
 // Every action is a POST: the middleware checks Origin and the session before this runs.
 
 // Each action and the permission it needs (src/lib/permissions.ts).
+// The private preview's look for a chosen story design (issue #193); a Standard preview is unchanged.
+const DESIGN_NOTE_CSS = '.design-note{font:600 .85rem/1.5 system-ui,sans-serif;background:#fff4df;border:1px solid #a54b10;color:#6b3009;padding:8px 10px;margin:0 0 12px}';
+const DESIGN_PREVIEW_CSS = 'figure{margin:16px 0}figcaption{font:.85rem/1.4 system-ui,sans-serif;color:#555;margin-top:6px}figure img{display:block}.framed div{aspect-ratio:3/2;overflow:hidden}.framed img{width:100%;height:100%;object-fit:cover}.opener .framed div{aspect-ratio:16/9}@media(min-width:600px){.design-feature .opener .framed div{aspect-ratio:2/1}}.design-feature h1{font-size:2.3rem;line-height:1.1}.design-feature .dek{font-size:1.3rem}.design-essay article{max-width:960px;margin:0 auto}.design-essay :is(h1,.dek,.by,.text){max-width:56ch;margin-inline:auto}.design-essay .essay figure:not(.framed) img{margin:0 auto;max-height:80vh}.has-drop-cap .text>p:first-child,.has-drop-cap .text>.story-module-text:first-child>p:first-child{display:flow-root}.has-drop-cap .text>p:first-child::first-letter,.has-drop-cap .text>.story-module-text:first-child>p:first-child::first-letter{float:left;font-size:3.4em;line-height:.9;font-weight:700;color:#08636d;padding:.04em .1em 0 0}';
+
 const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule', submit: 'draft.submit', withdraw: 'draft.withdraw', approve: 'draft.approve', changes: 'draft.request_changes' };
 // Issue #179: these may post the whole editor form (no JavaScript), which is saved first so no older version is sent.
 const SAVES_FIRST = new Set(['submit', 'approve', 'changes']);
@@ -92,6 +99,28 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       const rendered = await renderMediaMarkdown(fields.body, draftPhotos.map((photo) => ({ ...photo, src: photo.path ? `/api/admin/photos/${photo.id}` : photo.url ?? '', alt: previewAlts.get(photo.id) ?? photo.alt, caption: previewCaptions.get(photo.id) ?? photo.caption, ...focus.get(photo.id) })), true, bulletin ? 0 : undefined);
       html = rendered.html; usedPreviewPhotos = rendered.used;
     }
+    const chosen = fields.storyDesign ?? draft.storyDesign;
+    // The same rule, from the same function, as the editor's note and the story page, on the form as it stands.
+    const state = await draftDesignState({ chosen, announcement: !!bulletin, body: fields.body, storyBlocks: fields.storyBlocks, slug: draft.slug, photos: draftPhotos.map((p) => ({ ...p, ...focus.get(p.id) })) });
+    const design = chosen === 'standard' || state.problem ? 'standard' : chosen;
+    const problem = chosen === 'standard' ? null : state.problem;
+    const opener = draftPhotos[0];
+    const designNote = problem ? `<p class="design-note"><strong>Shown as Standard.</strong> ${escapeHtml(designProblemText(problem, state.photo))}</p>` : '';
+    let openerHtml = '', photosHtml = '', bodyClass = '';
+    if (design !== 'standard') {
+      const figure = (p: typeof draftPhotos[number], framed: boolean) => {
+        const point = { ...p, ...focus.get(p.id) };
+        const src = p.path ? `/api/admin/photos/${p.id}` : p.url ?? '';
+        const caption = previewCaptions.get(p.id) ?? p.caption;
+        const crop = photoFocusStyle(point);
+        return `<figure${framed || crop || point.fit === 'contain' ? ' class="framed"' : ''}><div${photoFrameHtml(point, src, framed ? '16/9' : '3/2')}><img src="${escapeHtml(src)}" alt="${escapeHtml(previewAlts.get(p.id) ?? p.alt)}" style="${crop ?? ''}"></div>${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure>`;
+      };
+      const used = (p: typeof draftPhotos[number], i: number) => (fields.storyBlocks?.length ? storyBlockPhotos(fields.storyBlocks).some((b) => b.photoId === p.id) : usedPreviewPhotos.has(i));
+      openerHtml = `<div class="opener">${figure(opener, true)}</div>`;
+      const rest = draftPhotos.map((p, i) => ({ p, i })).filter(({ p, i }) => i > 0 && !used(p, i)).map(({ p }) => figure(p, false)).join('');
+      if (rest) photosHtml = `<section class="${design === 'photoEssay' ? 'essay' : 'others'}" aria-label="Photos">${rest}</section>`;
+      bodyClass = design === 'photoEssay' ? 'design-essay' : `design-feature${(fields.dropCap ?? draft.dropCap) && startsWithPlainLetter(html) ? ' has-drop-cap' : ''}`;
+    }
     if (bulletin) {
       const first = draftPhotos[0];
       const hasFirst = fields.storyBlocks?.length ? storyBlockPhotos(fields.storyBlocks).some((p) => p.photoId === first?.id) : usedPreviewPhotos.has(0);
@@ -101,8 +130,10 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     const ownHosts = [new URL(request.url).hostname];
     try { ownHosts.push(new URL(siteUrl()).hostname); } catch { /* a malformed SITE_URL must not break the preview: the request host alone is used */ }
     html = restrictPreviewImages(html, ownHosts);
+    openerHtml = restrictPreviewImages(openerHtml, ownHosts);
+    photosHtml = restrictPreviewImages(photosHtml, ownHosts);
     const byline = [fields.author, fields.authorTitle, fields.church].filter(Boolean).map(escapeHtml).join(' · ');
-    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(fields.title || 'Untitled story')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}.by{font:600 .85rem system-ui,sans-serif;color:#555}img{max-width:100%;height:auto}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}</style></head><body><article><h1>${escapeHtml(fields.title || 'Untitled')}</h1>${fields.dek ? `<p class="dek">${escapeHtml(fields.dek)}</p>` : ''}${byline ? `<p class="by">${byline}</p>` : ''}${html || '<p><em>Nothing to preview yet.</em></p>'}</article></body></html>`;
+    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(fields.title || 'Untitled story')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}.by{font:600 .85rem system-ui,sans-serif;color:#555}img{max-width:100%;height:auto}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}${designNote ? DESIGN_NOTE_CSS : ''}${bodyClass ? DESIGN_PREVIEW_CSS : ''}</style></head><body${bodyClass ? ` class="${bodyClass}"` : ''}><article>${designNote}<h1>${escapeHtml(fields.title || 'Untitled')}</h1>${fields.dek ? `<p class="dek">${escapeHtml(fields.dek)}</p>` : ''}${byline ? `<p class="by">${byline}</p>` : ''}${openerHtml}${bodyClass ? `<div class="text">${html}</div>` : html || '<p><em>Nothing to preview yet.</em></p>'}${photosHtml}</article></body></html>`;
     return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}</style></head>`) });
   }
 
@@ -132,7 +163,13 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     const saved = saveFields();
     if (saved instanceof Response) return saved;
     if (nativeSave) return redirectTo(page, { n: 'saved' });
-    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt });
+    // Story design (issue #193): what the editor's note needs, for the draft as just saved. Never fails a save.
+    let design: Awaited<ReturnType<typeof draftDesignState>> | undefined;
+    try {
+      const now = getDraft(draft.id)!;
+      design = await draftDesignState({ chosen: now.storyDesign, announcement: !!now.announcement, body: now.body, storyBlocks: now.storyBlocks, photos: listPhotos(draft.id), slug: now.slug });
+    } catch { /* the note keeps what it last showed */ }
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, ...(design ? { design } : {}) });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.

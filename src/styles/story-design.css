@@ -1,0 +1,84 @@
+/* Story designs (issue #193). Every rule is scoped to .design-feature / .design-essay, so a Standard page is unaffected.
+   Restyle only: the site's type and colours, no gradients, shadows or cut text. Nothing that holds a link is transformed. */
+/* Feature headline and summary: clearly larger than Standard. A long title steps down so it does not push the photo away. */
+body:not(.admin) .article.design-feature h1 { font-size: clamp(2.5rem, 5.4vw, 4.5rem); line-height: 1.05; margin-block: 10px 12px; max-width: none; overflow-wrap: break-word; text-wrap: balance; }
+body:not(.admin) .article.design-feature h1.is-long { font-size: clamp(2.25rem, 4.4vw, 3.4rem); line-height: 1.1; }
+body:not(.admin) .article.design-feature .dek { font-size: clamp(1.3rem, 1rem + 1.1vw, 1.85rem); line-height: 1.4; max-width: 52ch; }
+/* A long web address in a summary wraps instead of scrolling a small phone sideways. */
+body:not(.admin) .article:is(.design-feature, .design-essay) .dek { overflow-wrap: break-word; }
+
+/* A tighter header than Standard, so the larger headline does not push the opening photo off the first screen. */
+body:not(.admin) .article.design-feature .article-breadcrumb { margin-bottom: 16px; }
+body:not(.admin) .article.design-feature .article-heading { margin-bottom: 22px; }
+body:not(.admin) .article.design-feature .byline { margin-top: 16px; padding-block: 12px; }
+.article.design-feature .article-reading { margin-top: 8px; }
+.article.design-feature .listen { margin-top: 4px; }
+.design-feature .listen-settings:not([open]) { flex: 0 1 auto; }
+
+/* The opening photo. The page's <main> is a size container, so 100cqw is the width inside any scrollbar (100vw is not). */
+main:has(.article:is(.design-feature, .design-essay)) { container-type: inline-size; }
+.design-opener-frame { display: block; overflow: hidden; border-radius: var(--radius); background: var(--surface-2); cursor: zoom-in; }
+.design-opener-frame[data-fit] { aspect-ratio: 16 / 9; }
+body:not(.admin) .article > figure.design-opener img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 0; }
+.design-opener figcaption { overflow-wrap: anywhere; }
+
+/* Feature: edge to edge of the window up to 1600px, then centred. The caption lines up with the header column. */
+body:not(.admin) .article.design-feature > figure.design-opener { width: min(100cqw, 1600px); margin: 0 0 36px calc(50% - min(50cqw, 800px)); }
+.design-feature .design-opener-frame { border-radius: 0; }
+.design-feature .design-opener figcaption { width: min(960px, 100cqw - 2 * var(--gutter)); margin-inline: auto; }
+@container (min-width: 1601px) { .design-feature .design-opener-frame { border-radius: var(--radius); } }
+/* A wider shape on larger screens, so the text is not pushed far down; the focal point and zoom still apply. */
+@media (min-width: 1024px) {
+  body:not(.admin) .article.design-feature > figure.design-opener img, .design-feature .design-opener-frame[data-fit] { aspect-ratio: 2 / 1; }
+}
+
+/* Photo essay: the opening photo up to 1200px. */
+body:not(.admin) .article.design-essay > figure.design-opener { width: min(1200px, 100cqw - 32px); margin: 0 0 36px calc(50% - min(600px, 50cqw - 16px)); }
+
+/* Photo essay: heading, key points, text and footer share one narrow column; the photos are wider than the text. */
+body:not(.admin) .article.design-essay .article-heading { max-width: 720px; }
+body:not(.admin) .article.design-essay h1 { font-size: clamp(2.35rem, 4.4vw, 3.6rem); overflow-wrap: anywhere; }
+body:not(.admin) .article.design-essay :is(.prose, .key-points, .share) { max-width: 56ch; margin-inline: auto; }
+/* Two columns of a Section module need more than the narrow column. */
+@media (min-width: 768px) {
+  body:not(.admin) .article.design-essay .prose .story-section[data-columns="2"] { width: min(720px, 100vw - 48px); margin-inline: calc(50% - min(360px, 50vw - 24px)); }
+}
+.essay-photos { display: grid; gap: 40px; margin: 40px 0; }
+.article .essay-photo { margin: 0; min-width: 0; justify-self: center; width: min(100%, 1000px); }
+.essay-photo a { display: block; overflow: hidden; border-radius: var(--radius); background: var(--surface-2); cursor: zoom-in; }
+/* A photo keeps its own shape, is never drawn wider than its own pixels, and a tall one stays on one screen. A zoomed one
+   is cropped inside its own shape; a whole-photo fit sits in a 3:2 frame with its fill. */
+.article .essay-photo[style] { width: min(100%, 1000px, var(--w), 85vh * var(--shape)); }
+.article .essay-photo.is-whole[style] { width: min(100%, 1000px, var(--w)); }
+.article .essay-photo img { display: block; width: 100%; height: auto; border-radius: 0; }
+.article .essay-photo.is-framed:not(.is-whole) img { object-fit: cover; }
+.essay-photo figcaption { overflow-wrap: anywhere; }
+
+/* Drop cap: CSS only, so the text a screen reader, Listen, copy, search and the feeds get is unchanged. The class is set
+   only when the body opens with a paragraph that starts with a plain letter. */
+body:not(.admin) .article.has-drop-cap .prose > p:first-child, body:not(.admin) .article.has-drop-cap .prose > .story-module-text:first-child > p:first-child { display: flow-root; }
+body:not(.admin) .article.has-drop-cap .prose > p:first-child::first-letter, body:not(.admin) .article.has-drop-cap .prose > .story-module-text:first-child > p:first-child::first-letter { float: left; font-size: 3.4em; line-height: 0.9; font-weight: 700; color: var(--brand-text); padding: 0.04em 0.1em 0 0; }
+
+@media (max-width: 620px) {
+  body:not(.admin) .article.design-feature > figure.design-opener { margin-bottom: 28px; }
+  body:not(.admin) .article.design-essay > figure.design-opener { width: 100cqw; margin: 0 0 28px calc(50% - 50cqw); }
+  .design-essay .design-opener-frame { border-radius: 0; }
+  .design-essay .design-opener figcaption { padding-inline: var(--gutter); }
+  body:not(.admin) .article.design-feature h1 { font-size: clamp(2rem, 10vw, 2.6rem); }
+  body:not(.admin) .article.design-feature h1.is-long { font-size: clamp(1.9rem, 8.4vw, 2.2rem); }
+  body:not(.admin) .article.design-feature .dek { font-size: 1.25rem; }
+  body:not(.admin) .article.design-essay h1 { font-size: 2.3rem; }
+  .essay-photos { gap: 28px; margin: 28px 0; }
+}
+
+@media print {
+  body:not(.admin) .article.design-feature > figure.design-opener, body:not(.admin) .article.design-essay > figure.design-opener { width: auto; margin: 0 0 16px; }
+  body:not(.admin) .article.design-feature > figure.design-opener img, .design-feature .design-opener-frame[data-fit] { aspect-ratio: 16 / 9; }
+  .design-feature .design-opener figcaption { width: auto; }
+  body:not(.admin) .article:is(.design-feature, .design-essay) h1, body:not(.admin) .article.design-feature h1.is-long { max-width: none; font-size: 24pt; }
+  body:not(.admin) .article:is(.design-feature, .design-essay) :is(.article-heading, .prose, .key-points) { max-width: none; }
+  .essay-photos { display: block; }
+  .article .essay-photo { margin: 0 0 16px; }
+  .design-opener figcaption { padding: 0; }
+  body:not(.admin) .article.has-drop-cap .prose > p:first-child::first-letter, body:not(.admin) .article.has-drop-cap .prose > .story-module-text:first-child > p:first-child::first-letter { color: #000; }
+}

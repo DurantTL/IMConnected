@@ -49,14 +49,15 @@ const PROBE = () => {
   addEventListener('pageswap', (e) => log({ type: 'swap', transition: !!e.viewTransition, sent: sessionStorage.getItem('imc.vt') }));
   addEventListener('pagereveal', () => { const img = document.querySelector('.article > figure img'); log({ type: 'state', sent: sessionStorage.getItem('imc.vt'), img: img && [img.complete, img.naturalWidth, img.getBoundingClientRect().top, img.getBoundingClientRect().width, img.getAttribute('src')], y: scrollY }); });
   addEventListener('pagereveal', (e) => {
-    if (!e.viewTransition) { log({ type: 'reveal', transition: false }); return; }
+    if (!e.viewTransition) { log({ type: 'reveal', transition: false }); window.__probed = true; return; }
     const vt = e.viewTransition;
     vt.ready.then(() => {
       const named = [...document.querySelectorAll('*')].map((el) => getComputedStyle(el).viewTransitionName).filter((n) => n && n !== 'none');
       const animations = document.documentElement.getAnimations({ subtree: true }).map((a) => a.effect.pseudoElement).filter(Boolean);
       const durations = document.documentElement.getAnimations({ subtree: true }).filter((a) => a.effect.pseudoElement).map((a) => a.effect.getTiming().duration);
       log({ type: 'reveal', transition: true, ready: true, named, animations, durations });
-    }, (error) => log({ type: 'reveal', transition: true, ready: false, error: String(error) }));
+      window.__probed = true;
+    }, (error) => { log({ type: 'reveal', transition: true, ready: false, error: String(error) }); window.__probed = true; });
   });
 };
 
@@ -131,7 +132,9 @@ try {
     return { context, page };
   };
   const probe = (page) => page.evaluate(() => JSON.parse(sessionStorage.getItem('probe') || '[]'));
-  const resetProbe = (page) => page.evaluate(() => sessionStorage.removeItem('probe'));
+  // `pagereveal` (the first rendering) can come after `load`, so wait until this page has logged its own before emptying the
+  // log; otherwise that late entry counts as part of what is tested next.
+  const resetProbe = async (page) => { await page.waitForFunction(() => window.__probed, null, { timeout: 8000 }); await page.evaluate(() => sessionStorage.removeItem('probe')); };
   const revealed = async (page, at) => { await page.waitForFunction((p) => JSON.parse(sessionStorage.getItem('probe') || '[]').some((e) => e.type === 'reveal' && e.path === p), at, { timeout: 8000 }); return (await probe(page)).filter((e) => e.type === 'reveal' && e.path === at).at(-1); };
   // Every element of the page, with what a reader could be missing.
   const unreadable = (page) => page.evaluate(() => [...document.querySelectorAll('main, main *')].filter((el) => Number(getComputedStyle(el).opacity) < 0.6 || (el.matches('[data-reveal], .block-head, .cta') && getComputedStyle(el).visibility === 'hidden')).map((el) => el.className));
@@ -319,7 +322,7 @@ try {
     const opened = context.waitForEvent('page');
     await page.locator('main a.card[href="/stories/synthetic-lead/"]').first().click({ button: 'middle' });
     const tab = await opened; await tab.waitForLoadState('load');
-    check('middle click: a new tab, no name left here and no transition there', page.url() === BASE + '/' && (await probe(page)).length === 0 && await page.evaluate(() => [...document.querySelectorAll('*')].every((el) => getComputedStyle(el).viewTransitionName !== 'story-photo')) && (await tab.evaluate(() => [...document.querySelectorAll('*')].every((el) => getComputedStyle(el).viewTransitionName !== 'story-photo'))));
+    check('middle click: a new tab, no name left here and no transition there', page.url() === BASE + '/' && (await probe(page)).length === 0 && await page.evaluate(() => [...document.querySelectorAll('*')].every((el) => getComputedStyle(el).viewTransitionName !== 'story-photo')) && (await tab.evaluate(() => [...document.querySelectorAll('*')].every((el) => getComputedStyle(el).viewTransitionName !== 'story-photo'))), JSON.stringify({ url: page.url(), log: await probe(page) }));
     await tab.close();
 
     // Between two pages seen from the top, the header is simply there: it never moves or fades.
@@ -611,27 +614,29 @@ try {
       const { context, page } = await open({ viewport: { width: 1280, height: 900 }, hasTouch: mode === 'touch' });
       // When each press really landed after the new page appeared: on a busy machine "early" can arrive late, and a late press may open the link.
       await context.addInitScript(() => { let at = null; addEventListener('pagereveal', (e) => { at = performance.now(); const over = () => { window.__over = true; }; if (e.viewTransition) e.viewTransition.finished.then(over, over); else over(); if (location.pathname === '/issues/') sessionStorage.setItem('test.presses', '[]'); }); addEventListener('pointerdown', () => { if (location.pathname !== '/issues/') return; const all = JSON.parse(sessionStorage.getItem('test.presses') || '[]'); all.push(at === null ? -1 : Math.round(performance.now() - at)); sessionStorage.setItem('test.presses', JSON.stringify(all)); }, true); });
-      await context.addInitScript(() => { addEventListener('pagereveal', (e) => { window.__during = !!e.viewTransition; window.__at = performance.now(); }); addEventListener('click', (e) => { if (location.pathname === '/issues/' && e.target.closest?.('a')) window.__opened = true; }, true); });
+      await context.addInitScript(() => { addEventListener('pagereveal', (e) => { window.__during = !!e.viewTransition; window.__at = performance.now(); if (location.pathname === '/issues/') sessionStorage.setItem('test.during', String(window.__during)); }); addEventListener('click', (e) => { if (location.pathname === '/issues/' && e.target.closest?.('a')) window.__opened = true; }, true); });
       await page.goto(BASE + '/news/', { waitUntil: 'load' });
       const link = page.locator('.section-nav-row .nav a[href="/features/"]'); const box = await link.boundingBox(); const x = box.x + box.width / 2, y = box.y + box.height / 2;
       // Raced: a press that itself navigates can leave the input call unanswered, which must fail, not hang.
-      const press = () => Promise.race([delay(3000), (async () => { if (mode === 'touch') await page.touchscreen.tap(x, y); else { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); } })().catch(() => {})]);
+      // The pointer is already over the spot before the change starts, so a press costs as few round trips as possible.
+      if (mode === 'mouse') await page.mouse.move(x, y);
+      const press = () => Promise.race([delay(3000), (async () => { if (mode === 'touch') await page.touchscreen.tap(x, y); else { await page.mouse.down(); await page.mouse.up(); } })().catch(() => {})]);
       await page.evaluate(() => { setTimeout(() => location.assign('/issues/')); });
       await page.waitForURL(BASE + '/issues/', { waitUntil: 'commit' }); await page.waitForFunction(() => window.__during !== undefined, null, { polling: 5 });
-      const during = await page.evaluate(() => window.__during);
       if (wait) await page.waitForFunction((ms) => performance.now() - window.__at >= ms, wait, { polling: 5 });
       // A mouse click made while the change is still running is dropped by the browser (a documented limit), and a busy machine draws it out: wait for its real end.
       if (wait && mode === 'mouse') await page.waitForFunction(() => window.__over, null, { polling: 5 });
       if (mode === 'key') { await link.focus(); await page.keyboard.press('Enter'); } else { await press(); if (double) await press(); }
       if (wait >= 250 || mode === 'key') await page.waitForURL(BASE + '/features/', { timeout: 3000 }).catch(() => {}); else await delay(600);
-      const result = { label: `${double ? 'double ' : ''}${mode} at ${wait}ms`, during, url: page.url().slice(BASE.length), opened: await page.evaluate(() => !!window.__opened), presses: await page.evaluate(() => JSON.parse(sessionStorage.getItem('test.presses') || '[]')) };
+      const result = { label: `${double ? 'double ' : ''}${mode} at ${wait}ms`, during: await page.evaluate(() => sessionStorage.getItem('test.during') === 'true'), url: page.url().slice(BASE.length), opened: await page.evaluate(() => !!window.__opened), presses: await page.evaluate(() => JSON.parse(sessionStorage.getItem('test.presses') || '[]')) };
       await context.close();
       return result;
     };
     for (const [mode, double] of [['mouse', false], ['touch', false], ['mouse', true], ['touch', true]]) {
-      // Only a run whose presses all landed within the 150ms window says anything about early presses.
+      // Only a run whose presses all landed within the 150ms window says anything about early presses. How long a press takes
+      // to arrive depends on how busy the machine is, so keep trying until one is early enough (up to 90 seconds each).
       let r = null;
-      for (let i = 0; i < 12 && !(r && r.presses.length === (double ? 2 : 1) && r.presses.every((ms) => ms < 150)); i++) r = await attempt(mode, 0, double);
+      for (const stop = Date.now() + 90_000; Date.now() < stop && !(r && r.presses.length === (double ? 2 : 1) && r.presses.every((ms) => ms < 150));) r = await attempt(mode, 0, double);
       if (r.presses.length !== (double ? 2 : 1) || r.presses.some((ms) => ms >= 150)) { early.push(`never early enough to judge: ${JSON.stringify(r)}`); continue; }
       if (!r.during || r.url !== '/issues/' || r.opened) early.push(JSON.stringify(r));
     }

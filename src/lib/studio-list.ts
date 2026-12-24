@@ -72,6 +72,7 @@ function draftAsFeedSource(slugOrId: string, d: Draft, photos: DraftPhoto[]): Fe
       photos: rest.map((p) => p.url as string),
       photoAlts: rest.map((p) => p.alt),
       photoLayout: d.photoLayout,
+      storyDesign: d.storyDesign,
       // Draft modules may reference private uploads, so only public story modules are exported.
       photoFocus: [lead, ...rest].filter((p): p is DraftPhoto => !!p).map((p) => ({ focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill, caption: p.caption })),
       featured: d.featured,

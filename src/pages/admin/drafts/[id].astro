@@ -1,5 +1,7 @@
 ---
 import { countStoryBlocks } from '../../../lib/story-blocks';
+import { STORY_DESIGNS } from '../../../lib/story-design';
+import { draftDesignState } from '../../../lib/story-design-state';
 import { isMediaMarkerLine, parsePhotoMarker, galleryMarker } from '../../../lib/story-media';
 import { paragraphLines } from '../../../lib/story-media-render';
 import Admin from '../../../layouts/Admin.astro';
@@ -121,6 +123,9 @@ const KEYED = [
   { key: 'body', text: 'Story text is missing', panel: 'content', href: '#story-builder' },
   { key: 'eventDate', text: 'Event date is missing', panel: 'settings', href: '#f-event-date' },
 ];
+// Story design (issue #193): whether Feature and Photo essay can be used with the saved draft, and why not. Every save
+// answers with the same state (draftDesignState), which the page script applies.
+const design = draft ? await draftDesignState({ chosen: draft.storyDesign, announcement: !!draft.announcement, body: draft.body, storyBlocks: draft.storyBlocks, photos, slug: draft.slug }) : null;
 const hasNotes = !!draft && maySeePrivate && (isAgent || !!draft.agentNote || hasSubmitter);
 // The compact line under the headline (kept in step by the page script as the Story settings change).
 const detailsLine = draft ? ([sectionKnown ? eyebrow : '', draft.author, draft.date, draft.church].filter(Boolean).join(' · ') || 'Section, author and date are set in Story settings.') : '';
@@ -171,6 +176,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
           <span class={`ed-chip ${chipClass}`} data-editor-chip>{chipText}</span>
           {reviewChip && <span class="ed-chip" data-review-chip>{reviewChip}</span>}
           {isAgent && <span class="ed-chip">From AI agent</span>}
+          <span class="sr-only" id="design-announce" role="status" aria-live="polite"></span>
           <span class="ed-live">{draft.live ? 'Live' : 'Not live · draft only'}</span><span class="ed-status" id="save-status" role="status" aria-live="polite">
             {reviewStepLast ? <>Last changed <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time></> : draft.updatedByName ? <>Last saved <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time> by {draft.updatedByName}</> : <>Last saved <time datetime={new Date(draft.updatedAt).toISOString()} data-local>{fmtTime(draft.updatedAt)}</time></>}
           </span></p>
@@ -555,6 +561,19 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
               </label>
               {mayFeature && <label class="ed-check"><input form="draft-form" type="checkbox" name="featured" value="1" checked={draft.featured} /> Feature on the home page</label>}
                 </div></div>
+              </details>
+              <details class="ed-group" data-group="design" data-group-default="closed" data-group-auto-open={design!.problem && draft.storyDesign !== 'standard' ? 'true' : undefined} data-design-group data-lead={design!.lead ?? undefined} data-width={design!.photo.width} data-height={design!.photo.height} data-zoom={design!.photo.zoom} data-fit={design!.photo.fit} data-inline={design!.photo.inline ? '1' : undefined} data-announcement={design!.announcement ? '1' : undefined} open>
+                <summary class="ed-group-summary"><span>Story design</span></summary>
+                <div class="ed-group-body">
+              <fieldset class="ed-designs"><legend>How the story page looks</legend>
+                {STORY_DESIGNS.map((d) => (
+                  <label class="ed-design"><input form="draft-form" type="radio" name="storyDesign" value={d.value} checked={d.value === draft.storyDesign} /><span><strong>{d.label}</strong><small>{d.hint}</small></span></label>
+                ))}
+              </fieldset>
+              <label class="ed-check"><input form="draft-form" type="hidden" name="dropCap" value="0" /><input form="draft-form" type="checkbox" name="dropCap" value="1" checked={draft.dropCap} /> Drop cap (Feature only)</label>
+              <p class="ed-hint">A large first letter. Shown only when the story starts with an ordinary paragraph of at least 150 characters whose first character is a letter.</p>
+              <p class="ed-design-note" id="design-note" data-design-note>{design!.note}</p>
+                </div>
               </details>
               <details class="ed-group" data-group="byline" data-group-default="closed" open>
                 <summary class="ed-group-summary"><span>Byline and date</span></summary>

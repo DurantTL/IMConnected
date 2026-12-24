@@ -272,7 +272,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     slug, title, dek: dek || undefined, section, additionalSections: draft.additionalSections, newsletterIssue: draft.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(draft.keyPoints), area, column: column || undefined, author, authorTitle: authorTitle || undefined, church: church || undefined,
     date: draft.date, photoCredit: stored.sources.length && photoCredit ? photoCredit : undefined,
     ...photoFields(stored, alts, title),
-    announcement: draft.announcement, photoLayout: draft.photoLayout, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
+    announcement: draft.announcement, photoLayout: draft.photoLayout, storyDesign: draft.storyDesign, dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
     status: 'live', source: draft.source, draftId: draft.id, publishedAt: now, publishedBy: userId, editedAt: now, photoRows: stored.rows,
   };
 
@@ -416,7 +416,7 @@ export function loadStory(slug: string): LoadedStory | null {
   return {
     fields: {
       title: s.title, dek: s.dek ?? '', section: s.section, additionalSections: s.additionalSections, newsletterIssue: s.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(s.keyPoints), area: s.area ?? '', column: s.column ?? '', author: s.author, authorTitle: s.authorTitle ?? '',
-      church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, photoLayout: photoLayoutOrDefault(s.photoLayout), featured: s.featured, body: s.body, storyBlocks,
+      church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
     },
     photos: sources.map((url, i) => {
       const inline = storyBlockPhotos(storyBlocks ?? []).find((b) => b.url === url);

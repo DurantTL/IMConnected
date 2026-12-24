@@ -340,3 +340,13 @@ a.studio-review-action { text-align: center; text-decoration: none; }
 .ed-conflict-actions a { display: inline-flex; align-items: center; min-height: 44px; }
 .ed-conflict textarea { width: 100%; box-sizing: border-box; }
 #review-hints { margin-bottom: 10px; }
+
+/* Story design choice (issue #193). */
+.ed-sidebar .ed-designs { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ed-sidebar label.ed-design { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--e-line); border-radius: var(--e-radius); cursor: pointer; }
+.ed-sidebar label.ed-design:has(input:checked) { border-color: var(--e-navy, #0B3954); box-shadow: inset 0 0 0 1px var(--e-navy, #0B3954); }
+.ed-sidebar label.ed-design input { flex: none; margin-top: 3px; width: auto; }
+.ed-design span { display: grid; gap: 2px; min-width: 0; }
+.ed-design small { font-size: .8125rem; font-weight: 400; line-height: 1.45; color: var(--e-muted); }
+.ed-design-note { margin: 8px 0 0; padding: 10px 12px; border: 1px solid #a54b10; border-radius: var(--e-radius); background: #fff4df; color: #6b3009; font-size: .875rem; line-height: 1.5; }
+.ed-design-note:empty { margin: 0; padding: 0; border: 0; }

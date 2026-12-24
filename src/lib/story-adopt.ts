@@ -254,6 +254,8 @@ export async function adoptBuiltStories(): Promise<AdoptResult> {
       };
       // The layout joins the hash only when it is not the default, so every already-adopted story keeps its hash.
       if (d.photoLayout && d.photoLayout !== 'one') (base as Record<string, unknown>).photoLayout = d.photoLayout;
+      if (d.storyDesign && d.storyDesign !== 'standard') (base as Record<string, unknown>).storyDesign = d.storyDesign;
+      if (d.dropCap) (base as Record<string, unknown>).dropCap = true;
       if (d.announcement) (base as Record<string, unknown>).announcement = d.announcement;
       if (d.storyBlocks?.length) (base as Record<string, unknown>).storyBlocks = d.storyBlocks;
 

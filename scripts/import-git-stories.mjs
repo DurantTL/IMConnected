@@ -126,6 +126,10 @@ function readStory(file) {
   const image = str(fm.image) || undefined;
   const photoLayout = fm.photoLayout === undefined || fm.photoLayout === null ? 'one' : String(fm.photoLayout);
   if (!['one', 'twoUp', 'heroGrid', 'mosaic', 'stack', 'carousel', 'threeUp'].includes(photoLayout)) throw new Error(`unknown photoLayout "${photoLayout.slice(0, 40)}"`);
+  // Story design (issue #193). Absent means "keep what the database has" (Standard for a new story).
+  const storyDesign = fm.storyDesign === undefined || fm.storyDesign === null ? undefined : String(fm.storyDesign);
+  if (storyDesign !== undefined && !['standard', 'feature', 'photoEssay'].includes(storyDesign)) throw new Error(`unknown storyDesign "${storyDesign.slice(0, 40)}"`);
+  const dropCap = fm.dropCap === undefined || fm.dropCap === null ? undefined : fm.dropCap === true;
   // Same as the dashboard: every "<" becomes &lt; so no tag, comment or autolink can be stored.
   const storyBlocks = blockMod.escapeStoryBlocks(blockMod.normalizeStoryBlocks(fm.storyBlocks));
   // An image module can only show one of this story's own photos (its lead image or gallery), never another address.
@@ -142,7 +146,7 @@ function readStory(file) {
   return {
     slug, title, dek: str(fm.dek) || undefined, section, additionalSections: fm.additionalSections === undefined ? undefined : site.normalizeAdditionalSections(fm.additionalSections, section), area, column: undefined, author, authorTitle: str(fm.authorTitle) || undefined,
     church: str(fm.church) || undefined, date, image, imageAlt: str(fm.imageAlt) || undefined, photoCredit: str(fm.photoCredit) || undefined,
-    announcement: announcementMod.normalizeAnnouncement(fm.announcement), photos, photoAlts, captions, photoLayout, storyBlocks, photoFocus, featured: fm.featured === true, draft: fm.draft === true, body,
+    announcement: announcementMod.normalizeAnnouncement(fm.announcement), photos, photoAlts, captions, photoLayout, storyDesign, dropCap, storyBlocks, photoFocus, featured: fm.featured === true, draft: fm.draft === true, body,
   };
 }
 
@@ -184,6 +188,7 @@ const same = (row, s) =>
   row.author === s.author && (row.author_title ?? undefined) === s.authorTitle && (row.church ?? undefined) === s.church && row.date === s.date &&
   (row.image ?? undefined) === s.image && (row.image_alt ?? undefined) === s.imageAlt && (row.photo_credit ?? undefined) === s.photoCredit &&
   row.photos === JSON.stringify(s.photos) && row.photo_alts === JSON.stringify(s.photoAlts) && row.photo_layout === s.photoLayout && (row.additional_sections ?? '[]') === JSON.stringify(s.additionalSections) && (row.announcement ?? null) === (s.announcement ? JSON.stringify(s.announcement) : null) && (row.story_blocks ?? '[]') === JSON.stringify(s.storyBlocks) && (row.featured === 1) === s.featured &&
+  (s.storyDesign === undefined || row.story_design === s.storyDesign) && (s.dropCap === undefined || (row.drop_cap === 1) === s.dropCap) &&
   (row.draft === 1) === s.draft && String(row.body).replace(/\r\n?/g, '\n').trim() === s.body &&
   db.prepare('SELECT focal_x, focal_y, zoom, fit, fit_fill, caption FROM story_photos WHERE story_id = ? ORDER BY position').all(row.id).every((p, i) => p.focal_x === (s.photoFocus[i]?.focalX ?? 50) && p.focal_y === (s.photoFocus[i]?.focalY ?? 50) && p.zoom === (s.photoFocus[i]?.zoom ?? 1) && p.fit === (s.photoFocus[i]?.fit ?? 'cover') && p.fit_fill === (s.photoFocus[i]?.fitFill ?? 'blur') && p.caption === (s.captions?.[i] ?? ''));
 
@@ -241,6 +246,9 @@ for (const f of files) {
         } else {
           id = Number(db.prepare(`INSERT INTO stories (title, dek, section, area, story_column, author, author_title, church, date, image, image_alt, photo_credit,
             photos, photo_alts, featured, draft, body, status, source, published_at, updated_at, content_hash, photo_layout, story_blocks, announcement, additional_sections, first_live_at, slug) VALUES (${Array(cols.length + 2).fill('?').join(',')})`).run(...cols, cols[19], slug).lastInsertRowid);
+        }
+        if (s.storyDesign !== undefined || s.dropCap !== undefined) {
+          db.prepare('UPDATE stories SET story_design = COALESCE(?, story_design), drop_cap = COALESCE(?, drop_cap), rev = rev + 1 WHERE id = ?').run(s.storyDesign ?? null, s.dropCap === undefined ? null : s.dropCap ? 1 : 0, id);
         }
         const ins = db.prepare('INSERT INTO story_photos (story_id, position, kind, path, url, alt, sha256, bytes, focal_x, focal_y, zoom, fit, fit_fill, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
         for (const r of rows) ins.run(id, r.position, r.kind, r.path, r.url, r.alt, r.sha256, r.bytes, s.photoFocus[r.position]?.focalX ?? 50, s.photoFocus[r.position]?.focalY ?? 50, s.photoFocus[r.position]?.zoom ?? 1, s.photoFocus[r.position]?.fit ?? 'cover', s.photoFocus[r.position]?.fitFill ?? 'blur', s.captions?.[r.position] ?? '');
