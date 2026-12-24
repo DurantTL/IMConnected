@@ -2,8 +2,12 @@
 import Base from '../../layouts/Base.astro';
 import StoryCard from '../../components/StoryCard.astro';
 import { asUnavailable, getPublicStories } from '../../lib/public-stories';
-import { groupByIssue, issueHref, neighbours, parseIssueNumber } from '../../lib/issue-pages';
+import { bySectionOfIssue, groupByIssue, issueHref, neighbours, noteParagraphs, parseIssueNumber } from '../../lib/issue-pages';
+import { getIssue, readIssuesForPublic } from '../../lib/newsletter-issues';
+import { coverUrl } from '../../lib/issue-covers';
+import { storyUrl } from '../../lib/stories';
 import { formatDate } from '../../lib/site';
+import '../../styles/issue-covers.css';
 
 // Issue #99: one newsletter issue's live stories in newsletter order. Unknown, empty (no live story) and malformed numbers are 404s.
 export const prerender = false;
@@ -23,14 +27,62 @@ const { older, newer } = neighbours(groups, n);
 const sent = formatDate(new Date(`${issue.date}T00:00:00.000Z`));
 const count = `${issue.stories.length} ${issue.stories.length === 1 ? 'story' : 'stories'}`;
 const label = (g: { number: number; title: string }) => `Issue #${g.number}${g.title ? ` · ${g.title}` : ''}`;
+// Issue #194: a cover, headline, editor's note or cover story turns the page head into an opening with a contents list. The
+// cover story counts only while it is one of this issue's live stories; an issue with none of these looks as it always has.
+// When only these extras can't be read, the page is the plain one, and it is not cached.
+const read = readIssuesForPublic(() => getIssue(n));
+if (read.failed) Astro.response.headers.set('Cache-Control', 'no-store');
+const extra = read.value;
+const cover = extra?.coverFile ? coverUrl(extra.coverFile) : '';
+const coverStory = issue.stories.find((s) => s.id === extra?.coverStory);
+const note = noteParagraphs(extra?.note ?? '');
+const headline = extra?.headline ?? '';
+const opening = !!(cover || headline || note.length || coverStory);
 ---
-<Base title={`IMConnected Issue #${n}${issue.title ? `: ${issue.title}` : ''}`} description={`${count} from IMConnected Issue #${n}, sent ${sent}${issue.title ? `: ${issue.title}` : ''}.`} current="issues">
+<Base title={`IMConnected Issue #${n}${issue.title ? `: ${issue.title}` : ''}`} description={`${count} from IMConnected Issue #${n}, sent ${sent}${issue.title ? `: ${issue.title}` : ''}.`} current="issues" image={cover || undefined}>
   <div class="wrap issues-page">
+    {opening ? (
+      <Fragment>
+        <header class:list={['issue-opening', { 'has-cover': cover }]}>
+          {cover && (
+            <figure class="issue-cover">
+              <div class="issue-frame"><img src={cover} alt={extra!.coverAlt} fetchpriority="high" /></div>
+              {extra!.coverCredit && <figcaption>Photo: {extra!.coverCredit}</figcaption>}
+            </figure>
+          )}
+          <div class="issue-masthead">
+            <span class="kicker">IMConnected · Issue No. {n} · Sent <time datetime={issue.date}>{sent}</time></span>
+            <h1>{headline || issue.title || `Issue No. ${n}`}</h1>
+            {headline && issue.title && <p class="issue-name">{issue.title}</p>}
+            {coverStory && <p class="issue-cover-story"><span>Cover story</span> <a href={storyUrl(coverStory)}>{coverStory.data.title}</a></p>}
+            {note.length > 0 && (
+              <div class="issue-note">
+                <h2>Editor’s note</h2>
+                {note.map((p) => <p>{p}</p>)}
+              </div>
+            )}
+            <p class="issue-count">{count} from this issue of the IMConnected newsletter. <a href="/issues/">All issues</a></p>
+          </div>
+        </header>
+        <nav class="issue-contents" aria-labelledby="issue-contents-title">
+          <h2 id="issue-contents-title">In this issue</h2>
+          <div class="issue-contents-groups">
+            {bySectionOfIssue(issue.stories).map((g) => (
+              <div>
+                <h3>{g.section.label}</h3>
+                <ul>{g.stories.map((s) => <li><a href={storyUrl(s)}>{s.data.title}</a></li>)}</ul>
+              </div>
+            ))}
+          </div>
+        </nav>
+      </Fragment>
+    ) : (
     <header class="page-head">
       <span class="kicker">IMConnected Issue #{n} · Sent <time datetime={issue.date}>{sent}</time></span>
       <h1>{issue.title || `Issue #${n}`}</h1>
       <p>{count} from this issue of the IMConnected newsletter, in the order we sent them. <a href="/issues/">All issues</a></p>
     </header>
+    )}
     <h2 class="sr-only">Stories in this issue</h2>
     <div class="grid cols-3">
       {issue.stories.map((s) => <StoryCard story={s} />)}

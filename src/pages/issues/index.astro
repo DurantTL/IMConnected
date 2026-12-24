@@ -4,6 +4,9 @@ import StoryCard from '../../components/StoryCard.astro';
 import { asUnavailable, getPublicStories } from '../../lib/public-stories';
 import { groupByIssue, issueHref, PREVIEW_COUNT } from '../../lib/issue-pages';
 import { formatDate } from '../../lib/site';
+import { listIssues, readIssuesForPublic } from '../../lib/newsletter-issues';
+import { coverUrl } from '../../lib/issue-covers';
+import '../../styles/issue-covers.css';
 
 // Issue #99: every newsletter issue with at least one live story, newest first. Rendered on the server from the stories
 // table; the middleware caches it (publicCacheKey) and every story or issue write clears it.
@@ -16,6 +19,11 @@ try {
   return asUnavailable(err);
 }
 const issues = groupByIssue(all);
+const read = readIssuesForPublic(listIssues);
+if (read.failed) Astro.response.headers.set('Cache-Control', 'no-store');
+const covers = new Map((read.value ?? []).filter((i) => i.coverFile).map((i) => [i.number, i]));
+// The first cover on the page loads at once, the rest as they come into view.
+const firstCover = issues.find((g) => covers.has(g.number))?.number;
 const sent = (date: string) => formatDate(new Date(`${date}T00:00:00.000Z`));
 ---
 <Base title="IMConnected Issues" description="Browse IMConnected stories by the newsletter issue they first appeared in, newest issue first." current="issues">
@@ -30,9 +38,16 @@ const sent = (date: string) => formatDate(new Date(`${date}T00:00:00.000Z`));
         {issues.map((g) => (
           <section class="issue-block" aria-labelledby={`issue-${g.number}`}>
             <div class="issue-block-head">
-              <div>
+              <div class="issue-id">
+                {covers.has(g.number) ? (
+                  <a class="issue-thumb issue-frame" href={issueHref(g.number)}><span class="sr-only">Open Issue #{g.number}: </span><img src={coverUrl(covers.get(g.number)!.coverFile)} alt={covers.get(g.number)!.coverAlt} loading={g.number === firstCover ? 'eager' : 'lazy'} /></a>
+                ) : (
+                  <div class="issue-thumb issue-tile" aria-hidden="true"><span>No.</span><strong>{g.number}</strong></div>
+                )}
+                <div>
                 <h2 id={`issue-${g.number}`}><a href={issueHref(g.number)}>Issue #{g.number}{g.title && <><span class="sr-only">: </span><span class="issue-title">{g.title}</span></>}</a></h2>
                 <p class="issue-meta">Sent <time datetime={g.date}>{sent(g.date)}</time> · {g.stories.length} {g.stories.length === 1 ? 'story' : 'stories'}</p>
+                </div>
               </div>
               <a class="issue-more" href={issueHref(g.number)}>{g.stories.length > PREVIEW_COUNT ? `See all ${g.stories.length} stories` : 'Open this issue'}<span class="sr-only"> in Issue #{g.number}</span> <span aria-hidden="true">→</span></a>
             </div>

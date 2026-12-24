@@ -1,5 +1,6 @@
 import { getDb } from './db';
 import { IDLE_MS } from './auth/session';
+import { sweepCovers } from './issue-covers';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const AUDIT_RETENTION_MS = 2 * 365 * DAY_MS;
@@ -21,6 +22,8 @@ function safeRun(): void {
   try {
     const n = runRetention();
     lastRun = Date.now();
+    const covers = sweepCovers(); // replaced newsletter covers past their grace period (issue #194)
+    if (covers) console.log(`[retention] removed ${covers} old issue covers`);
     if (n.audit || n.sessions || n.challenges || n.invites) console.log(`[retention] removed ${n.audit} audit entries, ${n.sessions} sessions, ${n.challenges} challenges, ${n.invites} invites`);
   } catch (err) {
     console.error('[retention] failed:', err instanceof Error ? err.message : err);

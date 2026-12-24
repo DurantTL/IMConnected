@@ -89,6 +89,8 @@ await until(async () => { try { await fetch(`${G}/__state`); return true; } catc
 const allServerLog = []; // every line any site process printed
 let server;
 let serverLog = [];
+// The server writes its row to the database before it prints the line, and the pipe delivers later still: wait for the line.
+const logged = (test) => until(() => serverLog.some(test), 10000, 25);
 async function startServer(dataDir, env = {}, probe = true) {
   serverLog = [];
   server = spawn('node', ['dist/server/entry.mjs'], {
@@ -102,9 +104,10 @@ async function startServer(dataDir, env = {}, probe = true) {
       ...env,
     },
   });
-  const sink = (d) => { const lines = String(d).split('\n').filter(Boolean); serverLog.push(...lines); allServerLog.push(...lines); };
-  server.stdout.on('data', sink);
-  server.stderr.on('data', sink);
+  // Whole lines only, per stream: a chunk may end in the middle of one.
+  const sink = () => { let rest = ''; return (d) => { const lines = (rest + d).split('\n'); rest = lines.pop(); const full = lines.filter(Boolean); serverLog.push(...full); allServerLog.push(...full); }; };
+  server.stdout.on('data', sink());
+  server.stderr.on('data', sink());
   const net = await import('node:net');
   for (let i = 0; i < 80; i++) {
     try {
@@ -550,6 +553,14 @@ const SEED = { slugs: ['zz-backup-story-one', 'zz-backup-story-two'], files: {} 
     const sid = Number(db.prepare("INSERT INTO stories (slug, title, section, author, date, body, source, published_at, updated_at) VALUES (?, ?, 'news', 'Synthetic Author', '2026-10-01', ?, 'editor', ?, ?)").run(slug, `Synthetic backup story ${i + 1}`, `Body of synthetic story ${i + 1}.`, now, now).lastInsertRowid);
     db.prepare("INSERT INTO story_photos (story_id, position, kind, path, alt, sha256, bytes) VALUES (?, 0, 'lead', ?, 'synthetic photo', ?, ?)").run(sid, rel, sha(bytes), bytes.length);
   });
+  { // an issue cover (issue #194): DATA_DIR/media/issues/<number>/<sha256>.<ext>
+    const bytes = randomBytes(1300);
+    SEED.cover = `issues/7/${sha(bytes)}.jpg`;
+    fs.mkdirSync(path.join(DATA, 'media/issues/7'), { recursive: true });
+    fs.writeFileSync(path.join(DATA, 'media', SEED.cover), bytes);
+    SEED.files[`media/${SEED.cover}`] = sha(bytes);
+    db.prepare("INSERT INTO newsletter_issues (number, date, title, cover_file, cover_alt, created_at, updated_at) VALUES (7, '2026-10-01', '', ?, 'synthetic cover', ?, ?)").run(SEED.cover, now, now);
+  }
   [3, 4, 5].forEach((id, i) => {
     db.prepare("INSERT INTO drafts (id, status, source, title, section, body, submitter_name, created_at, updated_at) VALUES (?, 'new', 'form', ?, 'news', 'A synthetic draft body.', 'Synthetic Person', ?, ?)").run(id, `Synthetic draft ${id}`, now, now);
     if (i < 2) {
@@ -600,7 +611,7 @@ try {
   await get('/admin/login');
   const perm = await until(() => runs().find((r) => r.finished_at && r.ok === 0));
   check('a permanent failure (403 storage quota) is recorded once, flagged permanent, after a single try', !!perm && perm.permanent === 1 && /storage quota/.test(perm.error) && perm.attempts === 1 && perm.db_bytes > 0, JSON.stringify(perm));
-  check('...logged as "will not retry today"', serverLog.some((l) => l.startsWith('[backup] failed (will not retry today):') && /storage quota/.test(l)));
+  check('...logged as "will not retry today"', await logged((l) => l.startsWith('[backup] failed (will not retry today):') && /storage quota/.test(l)));
   const pagePerm = await get('/admin/backups', cookieOf(ADMIN));
   check('...and the admin page shows the Shared Drive hint', /id="backup-hint"[^>]*>[^<]*use a folder in a Shared Drive/i.test(pagePerm.text) && /Not retried today/.test(pagePerm.text), pagePerm.text.slice(0, 200));
   const localDb = path.join(DATA, 'backups', core.backupFileName(today, 'db'));
@@ -628,7 +639,7 @@ try {
   run(DB, "UPDATE backup_runs SET day = '2000-01-02' WHERE day = ?", today);
   const failed = await until(() => runs().find((r) => r.day === today && r.finished_at && r.ok === 0));
   check('a backup whose uploads all fail with 503 is recorded as failed (not permanent), with the error and the partial sizes', !!failed && /after 3 tries/.test(failed.error) && /503/.test(failed.error) && failed.permanent === 0 && failed.attempts === 3 && failed.db_bytes > 0 && failed.media_bytes > 0 && failed.uploads === 0, JSON.stringify(failed));
-  check('...and reported in the server log', serverLog.some((l) => l.startsWith('[backup] failed:') && /503/.test(l)));
+  check('...and reported in the server log', await logged((l) => l.startsWith('[backup] failed:') && /503/.test(l)));
   const pageFail = await get('/admin/backups', cookieOf(ADMIN));
   check('...and on the admin page (last error shown, no success yet)', pageFail.status === 200 && /after 3 tries/.test(pageFail.text) && /None yet/.test(pageFail.text), pageFail.text.slice(0, 200));
   check('a failed attempt is not repeated until the retry delay has passed (at most one new row per 3 s)', runs().filter((r) => r.day === today).length <= 2);
@@ -639,6 +650,7 @@ try {
   check('the day is retried after the failure and then succeeds (the first try of the next run fails and is retried inside it)', !!okRun && okRun.day === today && okRun.uploads === 2 && okRun.attempts === 3 && !okRun.error, JSON.stringify(okRun));
   check('...recorded with sizes that match the local files',
     okRun && okRun.db_bytes === fs.statSync(path.join(DATA, 'backups', core.backupFileName(today, 'db'))).size && okRun.media_bytes === fs.statSync(path.join(DATA, 'backups', core.backupFileName(today, 'media'))).size);
+  await logged((l) => l.startsWith('[backup] ok:'));
   check('every retry reused the finished local files from the first attempt (only the upload was retried)', `${fs.statSync(localDb).mtimeMs}:${shaFile(localDb)}` === stampDb && serverLog.some((l) => l.startsWith('[backup] ok:') && /reused/.test(l)), serverLog.filter((l) => l.includes('[backup]')).join(' / '));
   const gs = await gstate();
   const upDb = gs.files.find((f) => f.name === core.backupFileName(today, 'db'));
@@ -800,6 +812,8 @@ try {
   const dbBefore = shaFile(rdb);
   const r2 = restore(R, dbFile, mediaFile);
   check('a second restore into the now non-empty folder is refused, and nothing changed', r2.status === 1 && /not empty/.test(r2.stderr) && shaFile(rdb) === dbBefore && !fs.readdirSync(R).some((f) => f.startsWith('restore-aside')), r2.stderr);
+
+  check('the newsletter issue cover is in the media archive and restored, with its row (issue #194)', restoredFiles[`media/${SEED.cover}`] === SEED.files[`media/${SEED.cover}`] && q(rdb, 'SELECT cover_file FROM newsletter_issues WHERE number = 7')[0]?.cover_file === SEED.cover, SEED.cover);
 
   // the server starts on the restored folder
   await startServer(R, { GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '' });

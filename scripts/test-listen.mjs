@@ -220,6 +220,8 @@ try {
     const voiceOpts = await page.locator('[data-listen-voice] option').allTextContents();
     check(`Voice lists English voices only, best first, with (recommended) on the first (${width}px)`, voiceOpts.length === 5 && voiceOpts[0] === ARIA + ' (recommended)' && !voiceOpts.join().includes('Thomas') && voiceOpts.filter((t) => t.includes('(recommended)')).length === 1 && voiceOpts[1] === 'Google US English');
     check(`Speed offers Slower, Normal, Faster and Fastest, Normal selected (${width}px)`, (await page.locator('[data-listen-rate] option').allTextContents()).join() === 'Slower,Normal,Faster,Fastest' && (await page.locator('[data-listen-rate]').inputValue()) === '0.95');
+    // The panel slides in (issue #197): measured mid-slide, a 44px box can read a hair under 44, so let the slide end first.
+    await page.locator('.listen-panel').evaluate((panel) => Promise.all(panel.getAnimations().map((animation) => animation.finished)));
     const vsel = await page.locator('[data-listen-voice]').boundingBox(), rsel = await page.locator('[data-listen-rate]').boundingBox(), tbtn = await page.locator('[data-listen-try]').boundingBox();
     check(`selects and Try voice are 44px tall and nothing overflows with the panel open (${width}px)`, vsel.height >= 44 && rsel.height >= 44 && tbtn.height >= 44 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     check(`each control has a label (${width}px)`, (await page.locator('label[for="listen-voice"]').textContent()) === 'Voice' && (await page.locator('label[for="listen-rate"]').textContent()) === 'Speed');

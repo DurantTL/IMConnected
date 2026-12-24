@@ -454,6 +454,27 @@ async function routeMatrix() {
       check(`${who} POST ${url} is 403 and unchanged`, r.status === 403 && snapshot() === before, `${r.status}`);
     }
   }
+  // The newsletter cover form (issue #194): administrators only, as a multipart post with a file or a removal.
+  run('INSERT INTO newsletter_issues(number, date, title, created_at, updated_at) VALUES (77, ?, ?, 1, 1)', '2026-09-01', 'Synthetic cover issue');
+  const coverForm = (remove) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries({ number: '77', version: String(one('SELECT updated_at u FROM newsletter_issues WHERE number = 77').u), action: 'save', date: '2026-09-01', title: 'Synthetic cover issue', headline: 'Synthetic headline', note: '', coverAlt: 'Synthetic cover', coverCredit: '', coverStory: '' })) f.set(k, v);
+    if (remove) f.set('removeCover', '1');
+    else f.set('cover', new Blob([PNG], { type: 'image/png' }), 'cover.png');
+    return f;
+  };
+  for (const [action, remove] of [['save', false], ['remove', true]]) {
+    for (const who of ['out', 'writer', 'editor']) {
+      const before = snapshot();
+      const r = await req(who === 'out' ? null : who, 'POST', '/admin/issues?issue=77', coverForm(remove));
+      check(`${who} POST cover form (${action}) is refused and unchanged`, r.status === (who === 'out' ? 302 : 403) && snapshot() === before, `${r.status}`);
+    }
+    const before = snapshot();
+    const r = await req('admin', 'POST', '/admin/issues?issue=77', coverForm(remove));
+    check(`admin POST cover form (${action}) works`, r.status === 200 && snapshot() !== before, `${r.status}`);
+  }
+  run('DELETE FROM newsletter_issues WHERE number = 77');
+  fs.rmSync(path.join(scratch, 'media', 'issues'), { recursive: true, force: true });
   // My account: the notification setting is not theirs to change.
   const before = snapshot();
   const n = await req('writer', 'POST', '/admin/account', { action: 'notify', notify: '1' });
