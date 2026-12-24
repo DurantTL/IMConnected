@@ -107,6 +107,14 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
       <h1>Draft not found</h1>
       <p class="admin-note"><a href="/admin">Back to the drafts</a></p>
     </>
+  ) : draft.modulesUnreadable ? (
+    <>
+      <h1>{draft.title || 'Untitled story'}</h1>
+      {error && <p class="admin-error" role="alert">{error}</p>}
+      <p class="admin-error" id="modules-newer">This story uses modules from a newer version of the site and can’t be edited here. Nothing in it has been changed. Update the site to edit it.</p>
+      {draft.live && liveUrl && <p><a class="cms-btn" href={liveUrl}>View it on the site</a></p>}
+      <p><a class="cms-btn" href="/admin">Back to the drafts</a></p>
+    </>
   ) : (
     <div class="ed editor-studio" data-draft={draft.id} data-side="right">
       <header class="ed-bar" id="ed-bar">

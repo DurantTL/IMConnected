@@ -13,8 +13,8 @@ import { checkStoryBlockLength, normalizeStoryBlocks, unescapeStoryBlockPlainTex
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { LIMITS } from './limits';
-import { PUBLISH_LIMITS, type PreparedStudioStory } from './publish';
-import { EditorError } from './messages';
+import { PUBLISH_LIMITS, PublishError, type PreparedStudioStory } from './publish';
+import { EditorError, ERRORS } from './messages';
 import { getSection, isValidArea } from './site';
 import { slugify, sniffImage } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
@@ -23,7 +23,7 @@ import { getDb } from './db';
 import { userMay } from './draft-access';
 import { invalidateStories } from './public-cache';
 import { mediaDir, resolveMediaFile } from './media';
-import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
+import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { normalizeKeyPoints } from './key-points';
 import { getStoryBySlug, storyExists, unpublishStory as hideStory, writeStory, type Story, type StoryInput, type StoryPhoto } from './story-store';
@@ -191,6 +191,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
   const title = oneLine(draft.title);
   const author = oneLine(draft.author);
   const dek = oneLine(draft.dek);
+  if (draft.modulesUnreadable) throw new EditorError('modules_newer');
   let draftBlocks: StoryBlock[];
   try { draftBlocks = normalizeStoryBlocks(draft.storyBlocks ?? []); } catch { throw new EditorError('blocks_bad'); }
   if (walkStoryBlocks(draftBlocks).some((b) => b.type === 'gallery' && (b.photos?.length ?? 0) < 2)) throw new EditorError('blocks_bad');
@@ -341,6 +342,7 @@ export function loadStory(slug: string): LoadedStory | null {
   if (!validSlug(slug)) throw new EditorError('slug_bad');
   const s = getStoryBySlug(slug);
   if (!s) return null;
+  if (s.modulesUnreadable) throw new EditorError('modules_newer'); // the editor would show no modules and publishing would drop them
   if (!getSection(s.section)) throw new EditorError('section_unknown');
   const sources = [...(s.image ? [s.image] : []), ...s.photos];
   // Image modules can only show the story's own photos (writes refuse anything else); drop one that does not, never add a source.
@@ -393,6 +395,11 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
     let oldUploads: string[] = [];
     tx(() => {
       assertFilesExist(planned.flatMap(({ stored }) => stored.files));
+      for (const { p } of planned) {
+        // Say which story, and change nothing, before writeStory or the dashboard record would refuse without a name.
+        const linked = getDraftBySlug(p.slug);
+        if (getStoryBySlug(p.slug, { includeUnpublished: true })?.modulesUnreadable || (linked && !isEditable(linked) && linked.modulesUnreadable)) throw new PublishError(ERRORS.modules_newer, p.ref);
+      }
       for (const { p, stored } of planned) {
         // Resolve inheritance now, after all asynchronous file preparation, so an
         // older client cannot overwrite a more recent crop with a stale snapshot.

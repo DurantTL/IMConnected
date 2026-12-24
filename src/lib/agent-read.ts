@@ -34,7 +34,7 @@ export function agentDraftView(draft: Draft, editorTouched: boolean) {
     date: draft.date,
     photoLayout: draft.photoLayout,
     announcement: draft.announcement ?? null,
-    hasModules: !!draft.storyBlocks?.length,
+    hasModules: !!draft.storyBlocks?.length || !!draft.modulesUnreadable,
     photos: listPhotos(draft.id).map((p) => ({
       position: p.position,
       alt: p.alt,

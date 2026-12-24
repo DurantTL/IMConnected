@@ -1,3 +1,4 @@
+import { EditorError } from './messages';
 import { SECTIONS, canonicalSectionKey, getSection, normalizeAdditionalSections, parseAdditionalSections, sectionMembershipSql } from './site';
 import { parseAnnouncement, announcementJson, type Announcement } from './announcement';
 import { refFromRow, type NewsletterRef } from './newsletter-issues';
@@ -6,7 +7,7 @@ import { refFromRow, type NewsletterRef } from './newsletter-issues';
 // adoption (src/lib/story-adopt.ts). Every function is synchronous like the rest of the db code and every query is
 // parameterized. Public pages read the rows through public-stories.ts; every write below clears the page cache
 // (invalidateStories) so the change shows on the next request.
-import { assertOwnStoryImages, escapeStoryBlocks, parseStoredStoryBlocks, normalizeStoryBlocks, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
+import { assertOwnStoryImages, escapeStoryBlocks, readStoredStoryBlocks, normalizeStoryBlocks, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
 import { getDb } from './db';
 import { invalidateStories } from './public-cache';
 import { indexStory } from './search-index';
@@ -66,6 +67,8 @@ export interface StoryInput {
   draft: boolean;
   body: string;
   storyBlocks?: StoryBlock[];
+  /** The stored modules can't be read by this version: pages use `body`, and writeStory refuses to replace the row. */
+  modulesUnreadable?: boolean;
   status: StoryStatus;
   source: StorySource;
   draftId?: number;
@@ -87,7 +90,17 @@ type Row = Record<string, unknown>;
 const opt = (v: unknown): string | undefined => (v === null || v === undefined ? undefined : String(v));
 const optNum = (v: unknown): number | undefined => (v === null || v === undefined ? undefined : Number(v));
 
+/** One log line per story and hour, the id only. */
+const reported = new Map<number, number>();
+function reportUnreadable(id: number, now = Date.now()): void {
+  if (now - (reported.get(id) ?? 0) < 3_600_000) return;
+  reported.set(id, now);
+  console.warn(`[stories] story ${id}: modules can't be read by this version; showing its Markdown text`);
+}
+
 function fromRow(r: Row, photoRows: StoryPhoto[]): Story {
+  const blocks = readStoredStoryBlocks(r.story_blocks);
+  if (blocks === null) reportUnreadable(Number(r.id));
   return {
     id: Number(r.id),
     slug: String(r.slug),
@@ -112,7 +125,8 @@ function fromRow(r: Row, photoRows: StoryPhoto[]): Story {
     featured: Number(r.featured) === 1,
     draft: Number(r.draft) === 1,
     body: String(r.body),
-    storyBlocks: escapeStoryBlocks(parseStoredStoryBlocks(r.story_blocks)),
+    storyBlocks: blocks === null ? undefined : escapeStoryBlocks(blocks),
+    ...(blocks === null ? { modulesUnreadable: true } : {}),
     announcement: parseAnnouncement(r.announcement),
     status: r.status as StoryStatus,
     source: r.source as StorySource,
@@ -225,8 +239,8 @@ export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert'
   // draft_id and published_by are plain columns (no foreign keys, see migration 011), so check them here.
   if (s.draftId !== undefined && !db.prepare('SELECT 1 FROM drafts WHERE id = ?').get(s.draftId)) throw new Error('writeStory: unknown draft');
   if (s.publishedBy !== undefined && !db.prepare('SELECT 1 FROM users WHERE id = ?').get(s.publishedBy)) throw new Error('writeStory: unknown user');
-  const cur = mode === 'insert' ? undefined : (db.prepare('SELECT id, content_hash, status, source, announcement, additional_sections, newsletter_issue, newsletter_position, key_points FROM stories WHERE slug = ?').get(s.slug) as
-    { key_points: string; id: number; content_hash: string | null; status: string; source: string; announcement: string | null; additional_sections: string; newsletter_issue: number | null; newsletter_position: number | null } | undefined);
+  const cur = mode === 'insert' ? undefined : (db.prepare('SELECT id, content_hash, status, source, announcement, additional_sections, newsletter_issue, newsletter_position, key_points, story_blocks FROM stories WHERE slug = ?').get(s.slug) as
+    { story_blocks: string | null; key_points: string; id: number; content_hash: string | null; status: string; source: string; announcement: string | null; additional_sections: string; newsletter_issue: number | null; newsletter_position: number | null } | undefined);
   // undefined keeps the stored issue (Studio, adoption and the import script never send one); null clears it.
   const issue = s.newsletterIssue === undefined ? (cur?.newsletter_issue == null ? null : { number: Number(cur.newsletter_issue), position: cur.newsletter_position == null ? null : Number(cur.newsletter_position) }) : s.newsletterIssue;
   if (issue && !db.prepare('SELECT 1 FROM newsletter_issues WHERE number = ?').get(issue.number)) throw new Error('writeStory: unknown newsletter issue');
@@ -234,6 +248,8 @@ export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert'
   const keyPoints = normalizeKeyPoints(s.keyPoints === undefined ? cur?.key_points : s.keyPoints);
   const additionalSections = normalizeAdditionalSections(s.additionalSections === undefined ? parseAdditionalSections(cur?.additional_sections) : s.additionalSections, s.section);
   if (cur && s.contentHash && cur.content_hash === s.contentHash && cur.status === s.status && cur.source === s.source && JSON.stringify(parseAdditionalSections(cur.additional_sections, s.section)) === JSON.stringify(additionalSections) && (cur.newsletter_issue ?? null) === (issue?.number ?? null) && (cur.newsletter_position ?? null) === (issue?.position ?? null) && JSON.stringify(normalizeKeyPoints(cur.key_points)) === JSON.stringify(keyPoints)) return { outcome: 'unchanged', id: Number(cur.id) };
+  // Every writer comes through here (publish, edit-live, bulk edit, Studio, adoption): modules this version can't read are never replaced.
+  if (cur && readStoredStoryBlocks(cur.story_blocks) === null) throw new EditorError('modules_newer');
   // Module text follows the body contract (every "<" is &lt;), and an image module may only show this story's own photos.
   const blocks = escapeStoryBlocks(normalizeStoryBlocks(s.storyBlocks ?? []));
   assertOwnStoryImages(blocks, [...(s.image ? [s.image] : []), ...s.photos]);

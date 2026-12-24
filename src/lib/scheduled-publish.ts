@@ -91,6 +91,7 @@ export function scheduleDraft(id: number, expected: number, userId: number, publ
     if (!cur) return fail('invalid', 'draft_gone');
     if (!userMayDraft(userId, 'draft.schedule', id)) return fail('forbidden', 'not_allowed');
     if (!isEditable(cur)) return fail('locked', 'closed');
+    if (cur.modulesUnreadable) return fail('invalid', 'modules_newer');
     if (cur.studioOverwroteAt !== null) return fail('invalid', 'schedule_studio_overwrote');
     const v = takeVersion(id, expected, userId);
     if (v === null) return fail('conflict', 'conflict');
