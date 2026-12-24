@@ -165,7 +165,7 @@ try {
   await page.locator('#module-library-search').fill('no-such-module');
   check('library no-results state has a visible recovery action', await page.locator('#module-library-empty').isVisible() && await page.locator('[data-add-module]:visible').count() === 0 && await page.locator('#module-library-reset').isVisible());
   await page.locator('#module-library-reset').click();
-  check('clearing library search restores the same eleven module controls without changing content', await page.locator('[data-add-module]:not([hidden])').count() === 11 && await page.locator('details[data-library-group]:not([hidden])').count() === 4 && await page.locator('#module-library-search').inputValue() === '' && JSON.stringify(await blocks()) === JSON.stringify(layoutBefore));
+  check('clearing library search restores the same fifteen module controls without changing content', await page.locator('[data-add-module]:not([hidden])').count() === 15 && await page.locator('details[data-library-group]:not([hidden])').count() === 4 && await page.locator('#module-library-search').inputValue() === '' && JSON.stringify(await blocks()) === JSON.stringify(layoutBefore));
   for (const layout of ['news', 'recap', 'announcement']) {
     await page.getByRole('button', { name: /^1\. Paragraph/ }).click();
     const before = await blocks();
@@ -1070,7 +1070,7 @@ try {
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
     check('undo and redo are 44px icon buttons with a name and a tooltip, and the headline carries its full title', await page.evaluate(() => ['blocks-undo', 'blocks-redo'].every((id) => { const b = document.getElementById(id), r = b.getBoundingClientRect(); return r.width >= 43.5 && r.height >= 43.5 && b.getAttribute('aria-label') === b.title && /module change$/.test(b.title); }) && document.querySelector('.ed-headline').title === document.querySelector('.ed-headline').textContent));
-    check('every module card and library item is easy to target (stable data attributes, one element each)', await page.locator('#module-outline > li[data-module-card][data-module-id][data-module-type]').count() === await page.locator('#module-outline > li[data-module-id]').count() && await page.locator('[data-library-item]').count() === 11 && await page.locator('[data-add-module]').count() === 11);
+    check('every module card and library item is easy to target (stable data attributes, one element each)', await page.locator('#module-outline > li[data-module-card][data-module-id][data-module-type]').count() === await page.locator('#module-outline > li[data-module-id]').count() && await page.locator('[data-library-item]').count() === 15 && await page.locator('[data-add-module]').count() === 15);
 
     // 5. Canvas cards.
     await load();

@@ -1,10 +1,12 @@
 // Server-only module rendering. Keep the shared schema usable in the editor without pulling Markdown into its bundle.
 import { escapeHtml, renderMarkdownSafe } from './markdown';
 import { captionHtml } from './story-media-render';
-import { parseStoryVideo, focalPoint, photoFocusStyle, photoFrameHtml, isStoryImageUrl, normalizeStoryBlocks, type StoryBlock } from './story-blocks';
+import { parseStoryVideo, focalPoint, photoFocusStyle, photoFrameHtml, isStoryImageUrl, normalizeStoryBlocks, nextHeadingLevel, stringItems, qaItems, type HeadingContext, type StoryBlock } from './story-blocks';
 
 export interface StoryBlockRenderOptions {
   preview?: boolean;
+  /** Internal: shared by the recursion into Section columns so headings follow reading order. */
+  headings?: HeadingContext;
   flyerPhotoId?: number;
   flyerUrl?: string;
   /** The authenticated editor can resolve an image's draft photo ID without exposing it publicly. */
@@ -22,6 +24,9 @@ const plain = (value: string) => escapeHtml(value.replace(/&lt;/g, '<'));
 export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryBlockRenderOptions = {}): Promise<string> {
   const blocks = normalizeStoryBlocks(input);
   const out: string[] = [];
+  const context = options.headings ?? { last: 1 };
+  options = { ...options, headings: context };
+  const heading = (value: string, attrs = '') => { const level = nextHeadingLevel(context); return `<h${level}${attrs}>${plain(value.trim())}</h${level}>`; };
   for (const b of blocks) {
     const attr = ` data-module-id="${escapeHtml(b.id)}"${b.align ? ` data-align="${b.align}"` : ''}${b.spacing ? ` data-spacing="${b.spacing}"` : ''}`;
     switch (b.type) {
@@ -30,8 +35,37 @@ export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryB
         out.push(`<div class="story-module story-section" data-columns="${columns.length}"${attr}>${columns.join('')}</div>`);
         break;
       }
-      case 'text': out.push(`<div class="story-module story-module-text"${attr}>${(await renderMarkdownSafe(b.text || '')).html}</div>`); break;
-      case 'heading': out.push(`<h${b.level || 2} class="story-module"${attr}>${plain(b.text || '')}</h${b.level || 2}>`); break;
+      case 'text': {
+        const html = (await renderMarkdownSafe(b.text || '')).html;
+        for (const m of html.matchAll(/<h([1-6])[\s>]/g)) context.last = Number(m[1]);
+        out.push(`<div class="story-module story-module-text"${attr}>${html}</div>`);
+        break;
+      }
+      case 'pullquote':
+        if (b.text?.trim()) out.push(`<figure class="story-module story-pullquote"${attr}><blockquote><p>${plain(b.text.trim())}</p></blockquote>${b.attribution?.trim() ? `<figcaption>${plain(b.attribution.trim())}</figcaption>` : ''}</figure>`);
+        break;
+      case 'factbox': {
+        const items = stringItems(b).filter((i) => i.trim());
+        const title = b.heading?.trim() ?? '';
+        if (!title && !items.length) break;
+        const titleId = `fact-${b.id}`;
+        out.push(`<aside class="story-module story-factbox"${title ? ` aria-labelledby="${escapeHtml(titleId)}"` : ' aria-label="Fact box"'}${attr}>${title ? heading(title, ` id="${escapeHtml(titleId)}"`) : ''}${items.length ? `<ul>${items.map((i) => `<li>${plain(i.trim())}</li>`).join('')}</ul>` : ''}</aside>`);
+        break;
+      }
+      case 'timeline': {
+        const entries = (b.entries ?? []).filter((e) => e.label.trim() || e.text.trim());
+        const title = b.heading?.trim() ?? '';
+        if (!title && !entries.length) break;
+        out.push(`<div class="story-module story-timeline"${attr}>${title ? heading(title) : ''}${entries.length ? `<ol role="list">${entries.map((e) => `<li>${e.label.trim() ? `<p class="story-timeline-label">${plain(e.label.trim())}</p>` : ''}${e.text.trim() ? `<p class="story-timeline-text">${plain(e.text.trim())}</p>` : ''}</li>`).join('')}</ol>` : ''}</div>`);
+        break;
+      }
+      case 'qa': {
+        const pairs = qaItems(b).filter((q) => q.question.trim() || q.answer.trim());
+        // Blank lines separate paragraphs; single line breaks are kept by CSS (pre-line).
+        if (pairs.length) out.push(`<div class="story-module story-qa"${attr}>${pairs.map((q) => `<div class="story-qa-pair">${q.question.trim() ? heading(q.question) : ''}${q.answer.trim() ? q.answer.trim().split(/\r?\n\s*\n/).map((p) => `<p>${plain(p.trim())}</p>`).join('') : ''}</div>`).join('')}</div>`);
+        break;
+      }
+      case 'heading': context.last = b.level || 2; out.push(`<h${b.level || 2} class="story-module"${attr}>${plain(b.text || '')}</h${b.level || 2}>`); break;
       case 'quote': out.push(`<blockquote class="story-module"${attr}>${(await renderMarkdownSafe(b.text || '')).html}</blockquote>`); break;
       case 'list': out.push(`<ul class="story-module"${attr}>${(b.items || []).map((item) => `<li>${plain(item)}</li>`).join('')}</ul>`); break;
       case 'divider': out.push(`<hr class="story-module"${attr}>`); break;

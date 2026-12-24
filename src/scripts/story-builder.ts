@@ -1,7 +1,7 @@
 import { editorBus } from './editor-bus';
 import { revealEditorTarget, setGroup } from './editor-groups';
 import { initBlockDrag } from './block-drag';
-import { isStoryButtonUrl, checkStoryBlockLength, walkStoryBlocks, mapStoryBlocks, countStoryBlocks, findStoryBlockLocation, STORY_BLOCK_LIMIT, splitMarkdownIntoModules, storyBlocksToMarkdown, type StoryBlock } from '../lib/story-blocks';
+import { isStoryButtonUrl, checkStoryBlockLength, walkStoryBlocks, mapStoryBlocks, countStoryBlocks, findStoryBlockLocation, STORY_BLOCK_LIMIT, MAGAZINE_LIMITS, stringItems, qaItems, splitMarkdownIntoModules, storyBlocksToMarkdown, type StoryBlock } from '../lib/story-blocks';
 
 const form = document.getElementById('draft-form') as HTMLFormElement | null;
 const blocksField = document.getElementById('story-blocks') as HTMLInputElement | null;
@@ -49,7 +49,7 @@ if (form && blocksField) {
   const future: string[] = [];
   let editKey = '';
   let editAt = 0;
-  const labels: Record<StoryBlock['type'], string> = { text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', image: 'Image', gallery: 'Gallery', flyer: 'Flyer', video: 'Video', section: 'Section / columns', button: 'Button / link', divider: 'Divider' };
+  const labels: Record<StoryBlock['type'], string> = { text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', image: 'Image', gallery: 'Gallery', flyer: 'Flyer', video: 'Video', section: 'Section / columns', button: 'Button / link', divider: 'Divider', pullquote: 'Pull quote', factbox: 'Fact box', timeline: 'Timeline', qa: 'Q&A' };
   const uid = () => `module-${crypto.randomUUID()}`;
   if (editable && builderData.emptyStory && !blocks.length) {
     // The starter module is not an edit: opening an empty draft must not mark it changed (that would autosave, move it to review and write an audit entry).
@@ -152,7 +152,7 @@ if (form && blocksField) {
       select.setAttribute('aria-pressed', String(selected === block.id));
       if (selected === block.id) select.setAttribute('aria-current', 'true');
       select.className = 'sb-select-module';
-      const summary = block.text || block.label || (block.type === 'image' ? photos.find((p) => p.id === block.photoId)?.alt : '') || '';
+      const summary = block.text || block.label || (block.type === 'image' ? photos.find((p) => p.id === block.photoId)?.alt : '') || magazineSummary(block);
       if (summary) select.append(node('small', summary.slice(0, 64)));
       item.append(select);
       const actions = node('div', undefined, 'sb-module-actions');
@@ -234,6 +234,113 @@ if (form && blocksField) {
     }
     return input;
   }
+  /** The card's one line for a magazine module: its heading or first words, and how many rows it has. */
+  function magazineSummary(block: StoryBlock): string {
+    const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    if (block.type === 'factbox') return `${count(block.items?.length ?? 0, 'point', 'points')} · ${block.heading || stringItems(block)[0] || ''}`.replace(/ · $/, '');
+    if (block.type === 'timeline') return `${count(block.entries?.length ?? 0, 'entry', 'entries')} · ${block.heading || block.entries?.[0]?.label || ''}`.replace(/ · $/, '');
+    if (block.type === 'qa') return `${count(block.items?.length ?? 0, 'question', 'questions')} · ${qaItems(block)[0]?.question || ''}`.replace(/ · $/, '');
+    return '';
+  }
+  /**
+   * A plain-text input for a magazine module. No maxlength: the browser would cut a paste without saying so. Too long is shown
+   * under the field and announced, and saving refuses it with the same limit.
+   */
+  function plainField(parent: HTMLElement, labelText: string, value: string, limit: number, set: (v: string) => void, multiline: boolean, key: string, placeholder: string) {
+    const label = node('label', labelText);
+    const input = multiline ? node('textarea') : node('input');
+    if (input instanceof HTMLInputElement) input.type = 'text'; else input.rows = 3;
+    input.value = value;
+    input.placeholder = placeholder;
+    input.dataset.moduleField = key;
+    input.disabled = !editable;
+    input.autocomplete = 'off';
+    const note = node('span', undefined, 'sb-field-error');
+    note.id = `${uid()}-limit`;
+    const check = () => {
+      const over = input.value.length > limit;
+      note.hidden = !over;
+      note.textContent = over ? `${labelText} is too long: ${input.value.length.toLocaleString('en-US')} of ${limit.toLocaleString('en-US')} characters. It cannot be saved until it is shorter.` : '';
+      input.setAttribute('aria-invalid', String(over));
+      if (over) input.setAttribute('aria-describedby', note.id); else input.removeAttribute('aria-describedby');
+    };
+    input.addEventListener('input', () => { set(input.value); check(); if (input.value.length > limit) announce(note.textContent || ''); });
+    label.append(input); parent.append(label, note); check();
+  }
+  type Rows = { noun: string; max: number; list: () => unknown[]; key: 'items' | 'entries'; blank: () => unknown; fill: (row: HTMLElement, index: number, value: any, set: (next: unknown) => void) => void };
+  /** Repeated rows (points, entries, question pairs): Add, Remove, Move up, Move down, each announced, with focus kept in place. */
+  function rowEditor(block: StoryBlock, spec: Rows) {
+    const rows = spec.list();
+    const Noun = spec.noun[0].toUpperCase() + spec.noun.slice(1);
+    const commit = (next: unknown[], message: string, focus: string) => {
+      remember(); Object.assign(block, { [spec.key]: next }); render(); changed(); announce(message);
+      const target = fields.querySelector<HTMLElement>(focus) ?? fields.querySelector<HTMLElement>('[data-row-add]');
+      target?.focus();
+    };
+    const first = (i: number) => `[data-row="${i}"] :is(input,textarea)`;
+    rows.forEach((value, i) => {
+      const row = node('fieldset', undefined, 'sb-row');
+      row.dataset.row = String(i);
+      row.append(node('legend', `${Noun} ${i + 1}`));
+      // One undo step per burst of typing in the same field, like the other module fields.
+      spec.fill(row, i, value, (next) => { const list = [...spec.list()]; list[i] = next; update(block, spec.key, list); });
+      const controls = node('div', undefined, 'sb-controls');
+      const moveRow = (to: number, way: 'up' | 'down') => {
+        const list = [...spec.list()];
+        list.splice(to, 0, list.splice(i, 1)[0]);
+        const edge = to === 0 ? 'down' : to === list.length - 1 ? 'up' : way;
+        commit(list, `${Noun} moved to position ${to + 1} of ${list.length}.`, `[data-row="${to}"] [data-row-${edge}]`);
+      };
+      const up = button('Move up', () => moveRow(i - 1, 'up'), `Move up ${spec.noun} ${i + 1}`);
+      up.dataset.rowUp = ''; up.disabled = !editable || i === 0;
+      const down = button('Move down', () => moveRow(i + 1, 'down'), `Move down ${spec.noun} ${i + 1}`);
+      down.dataset.rowDown = ''; down.disabled = !editable || i === rows.length - 1;
+      const remove = button('Remove', () => {
+        const list = spec.list().filter((_, at) => at !== i);
+        commit(list, `${Noun} ${i + 1} removed. Use Undo module change to restore it.`, first(Math.min(i, list.length - 1)));
+      }, `Remove ${spec.noun} ${i + 1}`);
+      remove.dataset.rowRemove = ''; remove.disabled = !editable || rows.length < 2;
+      controls.append(up, down, remove);
+      row.append(controls);
+      fields.append(row);
+    });
+    const add = button(`Add ${spec.noun}`, () => {
+      const list = [...spec.list(), spec.blank()];
+      commit(list, `${Noun} ${list.length} added.`, first(list.length - 1));
+    });
+    add.dataset.rowAdd = ''; add.disabled = !editable || rows.length >= spec.max;
+    fields.append(add, node('p', `${rows.length} of up to ${spec.max}.`, 'admin-note'));
+  }
+  function magazineFields(block: StoryBlock) {
+    const L = MAGAZINE_LIMITS;
+    if (block.type === 'pullquote') {
+      plainField(fields, 'Pull quote text', block.text || '', L.pullText, (v) => update(block, 'text', v), true, 'text', 'A short line from the story…');
+      plainField(fields, 'Name (optional)', block.attribution || '', L.attribution, (v) => update(block, 'attribution', v), false, 'attribution', 'Who said it…');
+      fields.append(node('p', 'A pull quote repeats words from the story, so Listen skips it. Use Quote for words that appear only here.', 'admin-note'));
+    }
+    if (block.type === 'factbox') {
+      plainField(fields, 'Fact box heading', block.heading || '', L.heading, (v) => update(block, 'heading', v), false, 'heading', 'Heading…');
+      rowEditor(block, { noun: 'point', max: L.factItems, key: 'items', list: () => block.items ?? [], blank: () => '',
+        fill: (row, i, value, set) => plainField(row, `Point ${i + 1}`, value, L.factItem, set, false, `point-${i}`, 'One short fact…') });
+    }
+    if (block.type === 'timeline') {
+      plainField(fields, 'Timeline heading (optional)', block.heading || '', L.heading, (v) => update(block, 'heading', v), false, 'heading', 'Heading…');
+      rowEditor(block, { noun: 'entry', max: L.entries, key: 'entries', list: () => block.entries ?? [], blank: () => ({ label: '', text: '' }),
+        fill: (row, i, value, set) => {
+          const entry = { ...value };
+          plainField(row, `Entry ${i + 1} label`, entry.label, L.entryLabel, (v) => { entry.label = v; set({ ...entry }); }, false, `label-${i}`, 'Year, date or time…');
+          plainField(row, `Entry ${i + 1} text`, entry.text, L.entryText, (v) => { entry.text = v; set({ ...entry }); }, true, `entry-${i}`, 'What happened…');
+        } });
+    }
+    if (block.type === 'qa') {
+      rowEditor(block, { noun: 'question', max: L.pairs, key: 'items', list: () => block.items ?? [], blank: () => ({ question: '', answer: '' }),
+        fill: (row, i, value, set) => {
+          const pair = { ...value };
+          plainField(row, `Question ${i + 1}`, pair.question, L.question, (v) => { pair.question = v; set({ ...pair }); }, false, `question-${i}`, 'Question…');
+          plainField(row, `Answer ${i + 1}`, pair.answer, L.answer, (v) => { pair.answer = v; set({ ...pair }); }, true, `answer-${i}`, 'Answer…');
+        } });
+    }
+  }
   function renderFields() {
     fields.replaceChildren();
     const location = findStoryBlockLocation(blocks, selected);
@@ -272,6 +379,7 @@ if (form && blocksField) {
       start.append(button('Start writing', () => fields.querySelector<HTMLTextAreaElement>('textarea')?.focus()));
       fields.append(start);
     }
+    magazineFields(block);
     if (['text', 'heading', 'quote'].includes(block.type)) field(block, block.type === 'heading' ? 'Heading text' : block.type === 'quote' ? 'Quote text' : 'Paragraph text (Markdown supported)', 'text', block.text || '', block.type !== 'heading');
     if (block.type === 'heading') {
       const label = node('label', 'Heading level');
@@ -511,6 +619,10 @@ if (form && blocksField) {
     if (['text', 'heading', 'quote'].includes(type)) block.text = '';
     if (type === 'heading') block.level = 2;
     if (type === 'list') block.items = [''];
+    if (type === 'pullquote') { block.text = ''; block.attribution = ''; }
+    if (type === 'factbox') { block.heading = ''; block.items = ['']; }
+    if (type === 'timeline') { block.heading = ''; block.entries = [{ label: '', text: '' }]; }
+    if (type === 'qa') block.items = [{ question: '', answer: '' }];
     if (type === 'button') { block.label = 'Read more'; block.url = ''; }
     if (type === 'gallery') { block.columns = 2; block.photos = photos.filter((p) => p.src).map((p) => ({ photoId: p.id })); }
     if (type === 'section') {
