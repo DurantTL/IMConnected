@@ -7,8 +7,9 @@ import type { HomepageDesign } from '../lib/homepage-layout';
 
 interface Props { design: HomepageDesign; lead: PublicStory; side: PublicStory[]; /** The lead photo is the first thing to load. */ priority?: boolean }
 const { design, lead, side, priority = false } = Astro.props;
-// An announcement's flyer is never cropped in the new designs.
+// An announcement's flyer is never cropped in the new designs, in any slot (classic keeps the saved crop).
 const flyer = !!lead.data.announcement;
+const isFlyer = (s: PublicStory) => !!s.data.announcement;
 ---
 {design === 'classic' ? (
   <section class="hero" aria-label="Top stories">
@@ -25,7 +26,7 @@ const flyer = !!lead.data.announcement;
     {side.length > 0 && (
       <aside class="top-side" aria-labelledby="latest-title">
         <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">From around our conference</h2></div>
-        <ol class="latest-stories">{side.map((s) => <li><StoryCard story={s} variant="compact" /></li>)}</ol>
+        <ol class="latest-stories">{side.map((s) => <li><StoryCard story={s} variant="compact" whole={isFlyer(s)} /></li>)}</ol>
         <a class="intro-link" href="/news/">All conference news <span aria-hidden="true">→</span></a>
       </aside>
     )}
@@ -36,7 +37,7 @@ const flyer = !!lead.data.announcement;
     {side.length > 0 && (
       <div class="top-more" role="group" aria-labelledby="latest-title">
         <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">From around our conference</h2></div>
-        <ol class="top-more-list" style={`--top-more-count:${side.length}`}>{side.map((s) => <li><StoryCard story={s} /></li>)}</ol>
+        <ol class="top-more-list" style={`--top-more-count:${side.length}`}>{side.map((s) => <li><StoryCard story={s} whole={isFlyer(s)} /></li>)}</ol>
         <a class="intro-link" href="/news/">All conference news <span aria-hidden="true">→</span></a>
       </div>
     )}

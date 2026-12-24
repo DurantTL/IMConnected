@@ -6,13 +6,15 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { DESIGNS, DEFAULT_DESIGN, DESIGN_INFO, defaultBlocks, normalizeHomepageDesign, readableHomepageDesign } from '../src/lib/homepage-layout.ts';
 
 const ROOT = process.cwd(), PORT = process.env.PORT || '4873', BASE = `http://localhost:${PORT}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-homepage-designs-'));
 let db, server, checks = 0; const logs = [];
-const check = (name, ok) => { assert.ok(ok, name); checks++; console.log('PASS ' + name); };
+const failed = [];
+const check = (name, ok) => { if (process.env.KEEP_GOING && !ok) { failed.push(name); console.log('FAIL ' + name); return; } assert.ok(ok, name); checks++; console.log('PASS ' + name); };
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
@@ -75,7 +77,7 @@ try {
   // The picker.
   let page = await get('/admin/homepage', 'admin');
   const radios = [...page.text.matchAll(/<input[^>]*type="radio"[^>]*name="design"[^>]*>/g)].map((m) => m[0]);
-  check('the picker is three radio cards in the form, classic checked, each with a wireframe and a note', page.status === 200 && radios.length === 3 && radios.filter((r) => r.includes('checked')).length === 1 && /value="classic"[^>]*checked|checked[^>]*value="classic"/.test(radios.join(' ')) && (page.text.match(/<svg viewBox="0 0 120 72"/g) || []).length === 3 && DESIGNS.every((d) => page.text.includes(DESIGN_INFO[d].label) && page.text.includes(DESIGN_INFO[d].note.replace('’', '&#39;')) || page.text.includes(DESIGN_INFO[d].label)));
+  check('the picker is three radio cards in the form, classic checked, each with a wireframe and its own note', page.status === 200 && radios.length === 3 && radios.filter((r) => r.includes('checked')).length === 1 && /value="classic"[^>]*checked|checked[^>]*value="classic"/.test(radios.join(' ')) && (page.text.match(/<svg viewBox="0 0 120 72"/g) || []).length === 3 && DESIGNS.every((d) => new RegExp(`<strong[^>]*>${DESIGN_INFO[d].label}</strong>`).test(page.text) && page.text.replaceAll('&#39;', '’').includes(DESIGN_INFO[d].note)));
   check('Preview is a submit button that posts to the preview in a new tab and saves nothing itself', /<button[^>]*name="action"[^>]*value="preview"[^>]*formaction="\/admin\/homepage\/preview"[^>]*formtarget="_blank"/.test(page.text) || /<button[^>]*formaction="\/admin\/homepage\/preview"[^>]*formtarget="_blank"/.test(page.text));
 
   // Save and switch each design.
@@ -137,7 +139,7 @@ try {
   const css = cssHref ? await (await fetch(BASE + cssHref)).text() : '';
   const topRules = css.split('}').filter((rule) => /\.top-(?:stories|newspaper|cover|more)/.test(rule.split('{')[0]));
   check('no top stories rule clamps, truncates or hides overflow of text', topRules.length > 10 && !topRules.some((rule) => /line-clamp|text-overflow|-webkit-box/.test(rule)));
-  check('the top stories rules add no gradients, shadows or animation', !topRules.some((rule) => /gradient|box-shadow|animation|transition|@keyframes/.test(rule)));
+  check('the top stories rules add no gradients, shadows or animation', !topRules.some((rule) => /gradient|box-shadow:\s*(?!none)|animation|transition|@keyframes/.test(rule)));
   edit('lead', 'title=?', 'Synthetic lead story');
 
   edit('lead', 'announcement=?', JSON.stringify({ kind: 'announcement', links: [] }));
@@ -159,6 +161,77 @@ try {
   check('cover with two stories under the lead sizes its row to two columns', top(html).includes('--top-more-count:2') && hrefs(html).length === 3);
   run("UPDATE stories SET status='live', rev=rev+1 WHERE id NOT IN (?,?,?,?)", ids.panel, ids.lead, ids.s1, ids.s2);
 
+
+  // Flyers in every slot, one priority photo from the real block order.
+  const sideItem = (h, key) => { const href = `/stories/${row('SELECT slug FROM stories WHERE id=?', ids[key]).slug}/`; return h.split('<li>').find((li) => li.includes(`href="${href}"`)) ?? ''; };
+  photo('s1'); edit('s1', 'announcement=?', JSON.stringify({ kind: 'announcement', links: [] }));
+  for (const d of ['newspaper', 'cover']) { await saveDesign(d); html = await home(); check(`${d}: an announcement flyer in another slot is shown whole too`, /<div class="media"[^>]*data-fit="contain"/.test(sideItem(top(html), 's1')) && /object-fit:contain/.test(sideItem(top(html), 's1')) && !/data-fit/.test(sideItem(top(html), 's2'))); }
+  await saveDesign('classic'); html = await home();
+  check('classic keeps the saved crop for a flyer in another slot', !top(html).includes('data-fit') && sideItem(top(html), 's1').includes('<img'));
+  edit('s1', 'announcement=?', null);
+
+  edit('event', 'announcement=?', JSON.stringify({ kind: 'event', eventDate: day(5), location: 'Synthetic Hall', links: [] })); // no spotlight
+  const reorder = (first, second, hide = []) => { const b = saved().blocks.filter((x) => x.key !== first && x.key !== second); const at = b.findIndex((x) => x.key === 'topics'); b.splice(at, 0, { key: first, visible: true }, { key: second, visible: !hide.includes(second) }); return b.map((x) => hide.includes(x.key) ? { ...x, visible: false } : x); };
+  const high = (h) => [...h.matchAll(/<img[^>]*fetchpriority="high"[^>]*>/g)].length;
+  await saveDesign('newspaper');
+  html = await home();
+  check('default order, no events: exactly one high-priority photo, the featured panel\'s', high(html) === 1 && high(top(html)) === 0 && /featured-panel[\s\S]*?fetchpriority="high"/.test(html));
+  let s = saved(); r = await post('/admin/homepage', form(reorder('hero', 'featured'), s.version, 'newspaper')); await r.text();
+  html = await home();
+  check('Top stories before the featured panel: exactly one high-priority photo, the lead\'s', high(html) === 1 && high(top(html)) === 1);
+  s = saved(); r = await post('/admin/homepage', form(reorder('featured', 'hero').map((x) => x.key === 'hero' ? x : x), s.version, 'newspaper')); await r.text();
+  html = await home();
+  check('Top stories after the panel: exactly one high-priority photo, the panel\'s', high(html) === 1 && high(top(html)) === 0);
+  s = saved(); const far = [...saved().blocks.filter((x) => x.key !== 'hero'), { key: 'hero', visible: true }].map((x) => x.key === 'featured' ? { ...x, visible: false } : x);
+  r = await post('/admin/homepage', form(far, s.version, 'newspaper')); await r.text(); html = await home();
+  check('Top stories far down the page asks for no priority at all', top(html).length > 0 && high(html) === 0);
+  s = saved(); r = await post('/admin/homepage', form(defaultBlocks(), s.version, 'classic')); await r.text();
+  edit('event', 'announcement=?', JSON.stringify({ kind: 'event', eventDate: day(-5), location: 'Synthetic Hall', links: [] }));
+  await saveDesign('classic');
+
+  // Migration 041 on a database that already holds a saved layout.
+  { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-homepage-designs-mig-')), mdb = openDatabase(dir), all = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations'));
+    runMigrations(mdb, all.filter((m) => m.name < '041'));
+    const kept = JSON.stringify([{ key: 'cta', visible: false }, { key: 'intro', visible: true }]);
+    mdb.prepare('INSERT INTO homepage_layout(id,version,blocks,updated_at) VALUES(1,7,?,?)').run(kept, now);
+    runMigrations(mdb, all);
+    const m = mdb.prepare('SELECT version,blocks,design FROM homepage_layout WHERE id=1').get();
+    check('migration 041 on a database with a saved layout keeps its blocks and version and gives classic', m.version === 7 && m.blocks === kept && m.design === 'classic');
+    mdb.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+
+  // In a browser: no split words, no overflow, no hover lift or shadow, flyers contained.
+  { const pwRequire = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
+    const { chromium } = pwRequire('playwright');
+    edit('s1', 'title=?', 'Congregation celebrates anniversary together'); edit('s2', 'title=?', 'Neighborhood volunteers refurbish playground');
+    edit('s1', 'announcement=?', JSON.stringify({ kind: 'announcement', links: [] })); photo('s1'); photo('s2'); photo('s3'); edit('lead', 'announcement=?', JSON.stringify({ kind: 'announcement', links: [] }));
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      await page.route('**/media/**', (route) => route.fulfill({ status: 200, contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="850" height="1100"><rect width="850" height="1100" fill="#ccc"/></svg>' }));
+      for (const d of ['newspaper', 'cover']) {
+        await saveDesign(d);
+        for (const w of [861, 900, 960, 1000, 1024, 1280]) {
+          await page.setViewportSize({ width: w, height: 900 }); await page.goto(BASE + '/', { waitUntil: 'load' });
+          const m = await page.evaluate(() => {
+            const sec = document.querySelector('.top-stories'), split = [];
+            for (const h of sec.querySelectorAll('h2, h3')) { const tn = [...h.childNodes].find((c) => c.nodeType === 3); if (!tn) continue; const re = /\S+/g; let m2; while ((m2 = re.exec(tn.data))) { const rg = document.createRange(); rg.setStart(tn, m2.index); rg.setEnd(tn, m2.index + m2[0].length); const tops = new Set([...rg.getClientRects()].map((q) => Math.round(q.top))); if (tops.size > 1) split.push(m2[0]); } }
+            return { split, over: document.documentElement.scrollWidth > innerWidth, secOver: sec.scrollWidth > sec.clientWidth + 1 };
+          });
+          check(`${d} at ${w}px: no split words in the top stories and no horizontal overflow`, m.split.length === 0 && !m.over && !m.secOver);
+        }
+        await page.setViewportSize({ width: 1280, height: 900 }); await page.goto(BASE + '/', { waitUntil: 'load' });
+        const fits = await page.evaluate(() => [...document.querySelectorAll('.top-stories .media img')].map((i) => getComputedStyle(i).objectFit));
+        check(`${d}: the flyers (lead and another slot) compute to object-fit contain and the rest to cover`, fits.length >= 3 && fits.filter((f) => f === 'contain').length === 2 && fits.filter((f) => f === 'cover').length === fits.length - 2);
+        if (d === 'cover') { const lead = await page.evaluate(() => { const m = document.querySelector('.top-cover .card.lead .media').getBoundingClientRect(); return { h: m.height, gap: document.querySelector('.top-cover .card.lead h2').getBoundingClientRect().top - m.top }; }); check('cover: a whole-photo (flyer) lead at 1280px keeps its frame at most 560px tall, so the headline starts within 620px of the frame top', lead.h <= 560 && lead.gap <= 620); }
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        const card = page.locator('.top-stories .card').nth(1); await card.hover(); await page.waitForTimeout(500);
+        const hov = await page.evaluate(() => [...document.querySelectorAll('.top-stories .card')].map((c) => c.matches(':hover') ? [getComputedStyle(c).translate, getComputedStyle(c).boxShadow] : null).filter(Boolean));
+        check(`${d}: hovering a card adds no lift and no shadow`, hov.length >= 1 && hov.every(([t, b]) => (t === 'none' || t === '0px') && b === 'none'));
+      }
+    } finally { await browser.close(); }
+    edit('lead', 'announcement=?', null); edit('s1', 'announcement=?', null); edit('s1', 'title=?', 'Synthetic second story'); edit('s2', 'title=?', 'Synthetic third story');
+  }
+
   // The preview.
   await saveDesign('classic');
   const savedPage = await home(), savedState = JSON.stringify(saved()), auditsBefore = auditCount(), stateAudits = rows("SELECT COUNT(*) c FROM audit_log")[0].c;
@@ -175,6 +248,7 @@ try {
   check('a preview made while the public cache is empty never fills it (the next visitor still gets the saved design)', top(p.text).includes('top-cover') && top(await home()).startsWith('<section class="hero"') && !(await home()).includes('Preview: not saved'));
   p = await prev(undefined);
   check('a preview form without a design shows the saved design', p.status === 200 && !top(p.text).includes('top-stories') && top(p.text).startsWith('<section class="hero"'));
+  check('the preview banner has no link that would leave the staged work behind (it says to close the tab)', p.text.includes('Close this tab to return to your unsaved changes.') && !/<div class="preview-bar"[\s\S]*?<a /.test(p.text.split('</div>')[0] + ''));
   for (const [name, f] of [['an unknown design', previewForm('masonry')], ['every block hidden', previewForm('cover', blocks.map((b) => ({ ...b, visible: false })))], ['an unknown block', previewForm('cover', [...blocks, { key: 'zzz', visible: true }])], ['an empty form', new URLSearchParams()]]) {
     const res = await post('/admin/homepage/preview', f), text = await res.text();
     check(`the preview refuses ${name} with a clear message and renders no page body`, res.status === 400 && text.includes('role="alert"') && text.includes('Preview: not saved.') && !text.includes('top-stories') && !text.includes('class="hero"'));
@@ -210,5 +284,5 @@ try {
   run('DELETE FROM homepage_layout');
   fresh = await freshHome();
   check('with no saved row the page is classic again', fresh.status === 200 && top(fresh.text).startsWith('<section class="hero"'));
-  console.log(`\n${checks} homepage design checks passed.`);
+  console.log(`\n${checks} homepage design checks passed${failed.length ? ', ' + failed.length + ' FAILED' : ''}.`);
 } catch (e) { console.log(logs.join('').slice(-2000)); throw e; } finally { if (server) { server.kill(); await Promise.race([new Promise((r) => server.once('exit', r)), delay(3000)]); } db?.close(); fs.rmSync(scratch, { recursive: true, force: true }); }

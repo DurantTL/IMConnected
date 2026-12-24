@@ -962,7 +962,10 @@ html body:not(.admin) .top-stories .card.lead { border: 0; border-radius: 0; bac
 html body:not(.admin) .top-stories .card.lead .media { border-radius: 0; }
 html body:not(.admin) .top-stories .card.lead .media[data-fit=contain] { aspect-ratio: 4 / 3; }
 html body:not(.admin) .top-stories .card.lead .card-copy { padding: 20px 0 0; background: none; gap: 12px; }
-html body:not(.admin) .top-stories .card.lead:hover .media img { transform: none; }
+html body:not(.admin) .top-stories .card:hover { translate: none; box-shadow: none; }
+html body:not(.admin) .top-stories .card:hover .media img { transform: none; }
+/* A whole photo (a flyer) sits on a tinted frame so its edges read as deliberate, at any size. */
+html body:not(.admin) .top-stories .media[data-fit=contain][data-fit-fill=paper] { background: var(--surface-2); }
 /* A lead with no photo is a plain, ruled headline block (not the navy panel of the classic page). */
 html body:not(.admin) .top-stories .card.lead.without-photo { min-height: 0; background: none; color: inherit; border-top: 4px solid var(--ink); justify-content: flex-start; }
 html body:not(.admin) .top-stories .card.lead.without-photo::before { content: none; }
@@ -972,6 +975,7 @@ html body:not(.admin) .top-stories .card.lead.without-photo .kicker { color: var
 html body:not(.admin) .top-stories .card.lead.without-photo .dek { color: var(--ink-2); font-family: var(--sans); font-size: 1.0625rem; max-width: 65ch; }
 html body:not(.admin) .top-stories .card.lead.without-photo .meta { color: var(--ink-3); font-size: .875rem; }
 html body:not(.admin) .top-stories .card.lead.without-photo .card-read { border-color: var(--line); }
+html body:not(.admin) .top-stories .card :is(h2, h3) { text-wrap: balance; }
 html body:not(.admin) .top-stories .latest-heading h2 { font-size: 1.25rem; }
 html body:not(.admin) .top-stories .intro-link { align-self: start; }
 
@@ -987,10 +991,11 @@ html body:not(.admin) .top-newspaper .latest-stories li { padding: 16px 0; borde
 html body:not(.admin) .top-newspaper .latest-stories li:first-child { padding-top: 4px; }
 html body:not(.admin) .top-newspaper .latest-stories .card.compact h3 { font-size: 1.1875rem; line-height: 1.25; }
 html body:not(.admin) .top-newspaper .latest-stories .card.compact .media { border-radius: 0; }
-@media (max-width: 920px) {
+@media (max-width: 1000px) {
   html body:not(.admin) .top-newspaper .latest-stories .card.compact .media { display: block; flex-basis: 80px; }
 }
-@media (max-width: 860px) {
+@media (max-width: 1000px) {
+  /* One column until the headline column is wide enough for whole words (about 1000px). */
   html body:not(.admin) .top-newspaper { grid-template-columns: minmax(0, 1fr); }
   html body:not(.admin) .top-newspaper .top-side { padding: 28px 0 0; margin: 28px 0 0; border-left: 0; border-top: 1px solid var(--line); }
 }
@@ -1023,10 +1028,10 @@ html body:not(.admin) .top-cover .card.default h3 { font-size: 1.3rem; }
   html body:not(.admin) .top-cover .top-more-list li + li { border-left: 1px solid var(--line); }
 }
 @media (min-width: 861px) {
-  html body:not(.admin) .top-cover .card.lead .media { aspect-ratio: 2 / 1; }
+  html body:not(.admin) .top-cover .card.lead .media, html body:not(.admin) .top-cover .card.lead .media[data-fit=contain] { aspect-ratio: 2 / 1; }
 }
 @media (min-width: 1100px) {
-  html body:not(.admin) .top-cover .card.lead .media { aspect-ratio: 21 / 9; }
+  html body:not(.admin) .top-cover .card.lead .media, html body:not(.admin) .top-cover .card.lead .media[data-fit=contain] { aspect-ratio: 21 / 9; }
 }
 @media (max-width: 650px) {
   html body:not(.admin) .top-stories .card.lead .card-copy { padding: 16px 0 0; }

@@ -33,7 +33,7 @@ if (!error) {
 ---
 <Base current="home" title="Home page preview" noindex>
   <div class="preview-bar" role="status">
-    <p><strong>Preview: not saved.</strong> {error ? 'This preview could not be built.' : <>This is the home page with the {DESIGN_INFO[design!].label} design and the layout you have on screen. Nothing here is on the live site.</>} <a href="/admin/homepage">Back to the home page layout</a></p>
+    <p><strong>Preview: not saved.</strong> {error ? 'This preview could not be built.' : <>This is the home page with the {DESIGN_INFO[design!].label} design and the layout you have on screen. Nothing here is on the live site.</>} Close this tab to return to your unsaved changes.</p>
   </div>
   {error ? (
     <div class="wrap"><p class="preview-error" role="alert">{error} Close this tab and check the layout form, then try Preview again.</p></div>
@@ -41,6 +41,5 @@ if (!error) {
 </Base>
 <style>
   .preview-bar{background:#0B3954;color:#fff;padding:10px var(--gutter,16px);font:600 .9375rem/1.5 var(--sans)}.preview-bar p{margin:0 auto;max-width:var(--wrap,1320px)}
-  .preview-bar a{color:#fff;text-underline-offset:4px;display:inline-flex;align-items:center;min-height:44px}
   .preview-error{margin:32px 0;padding:14px 18px;border-left:4px solid #b3412b;background:#fff;font:600 1rem/1.5 var(--sans)}
 </style>
