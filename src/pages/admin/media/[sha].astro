@@ -1,0 +1,180 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import '../../../styles/admin-media.css';
+import { DETAIL_MAX, deleteUpload, getLibraryItem, liveUses, photoUses, readDetails, saveDetails, setHidden, type Details } from '../../../lib/media-library';
+import { can } from '../../../lib/permissions';
+import { noticeText } from '../../../lib/admin-ui';
+import { ERRORS, errorText, type ErrorCode } from '../../../lib/messages';
+import { readFormLimited, redirectTo } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'media.use')) return new Response(ERRORS.not_allowed, { status: 403 });
+const sha = Astro.params.sha ?? '';
+const manage = can(user, 'media.manage');
+const self = `/admin/media/${sha}`;
+let error = errorText(Astro.url.searchParams.get('e'));
+let typed: Details | null = null;
+let typedVersion = 0;
+let conflict = false;
+if (Astro.request.method === 'POST') {
+  if (!manage) return new Response(ERRORS.not_allowed, { status: 403 });
+  const fail = (code: ErrorCode, status = 400) => { error = ERRORS[code]; Astro.response.status = status; };
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  if (!form || form === 'too_big') fail('form_unreadable');
+  else {
+    const action = String(form.get('action') ?? '');
+    const raw = String(form.get('version') ?? '');
+    const version = /^\d{1,15}$/.test(raw) ? Number(raw) : -1;
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    if (action === 'delete') {
+      const r = deleteUpload(user.id, sha, version, ip);
+      if (r.ok) return redirectTo('/admin/media', { n: 'library_deleted' });
+      fail(r.error, r.error === 'library_gone' ? 404 : 409);
+    } else if (action === 'hide' || action === 'offer') {
+      const r = setHidden(user.id, sha, version, action === 'hide', ip);
+      // A photo that was deleted while hidden has no page of its own to go back to.
+      if (r.ok && !getLibraryItem(sha, true)) return redirectTo('/admin/media', { n: 'library_unblocked' });
+      if (r.ok) return redirectTo(self, { n: action === 'hide' ? 'library_hidden' : 'library_offered' });
+      fail(r.error, r.error === 'library_gone' ? 404 : 409);
+    } else if (action === 'save') {
+      const details = readDetails((name) => form.get(name));
+      typed = 'error' in details ? details.typed : details;
+      typedVersion = version;
+      if ('error' in details) fail(details.error);
+      else {
+        const r = saveDetails(user.id, sha, version, details, ip);
+        if (r.ok) return redirectTo(self, { n: 'library_saved' });
+        conflict = r.error === 'library_conflict';
+        fail(r.error, conflict ? 409 : r.error === 'library_gone' ? 404 : 400);
+      }
+    } else fail('form_unreadable');
+  }
+}
+// Unknown, hidden and malformed ids answer alike; only a manager sees a hidden one.
+const item = getLibraryItem(sha, manage);
+if (!item) Astro.response.status = 404;
+const stories = item ? liveUses(sha) : [];
+// What else holds it, named and linked, for the people who may delete (they may open every draft). Nobody else is told.
+const uses = item && manage ? photoUses(sha) : null;
+const hidden = uses ? uses.offSite.length + uses.drafts.length : 0;
+const inUse = uses ? uses.live + hidden > 0 : true;
+const confirming = !!item && manage && item.uploaded && !inUse && Astro.url.searchParams.get('confirm') === 'delete';
+const hiding = !!item && manage && !item.hidden && !confirming && Astro.url.searchParams.get('confirm') === 'hide';
+const STATUS: Record<string, string> = { new: 'new', in_review: 'opened', published: 'published', rejected: 'rejected' };
+const values: Details = typed ?? { alt: item?.alt ?? '', credit: item?.credit ?? '', caption: item?.caption ?? '' };
+// After a conflict the old version stays, so saving again cannot overwrite what the other person wrote.
+const version = typed ? typedVersion : item?.version ?? 0;
+const notice = noticeText(Astro.url.searchParams.get('n'));
+---
+<Admin title="Photo details" current="media" wide>
+  <div class="admin-page-head">
+    <div>
+      <p class="admin-eyebrow">Photo library</p>
+      <h1>Photo details</h1>
+    </div>
+  </div>
+  <p><a class="lib-back" href="/admin/media">Back to the library</a></p>
+  {notice && <p class="admin-ok" role="status">{notice}</p>}
+  {error && <p class="admin-error" role="alert">{error}{conflict && <> <a href={self} target="_blank" rel="noopener">See the latest details (opens in a new tab)</a></>}</p>}
+  {!item ? (
+    <p class="admin-note">{ERRORS.library_gone}</p>
+  ) : (
+    <div class="lib-detail">
+      <div class="lib-picture">
+        {item.src ? <img src={item.src} alt={item.alt || 'This photo has no description yet'} /> : <p class="lib-missing">The picture file is missing from the server, so it cannot be added to a story.</p>}
+      </div>
+      <div>
+        {item.hidden && (
+          <section class="lib-box lib-warn" aria-labelledby="hidden-heading">
+            <h2 id="hidden-heading">This photo is not offered</h2>
+            <p>It is out of the library for everyone but Editors and administrators, and cannot be added again. Stories and drafts that already hold it are unchanged.</p>
+            <form method="post" action={self} class="lib-buttons">
+              <input type="hidden" name="action" value="offer" />
+              <input type="hidden" name="version" value={item.version} />
+              <button type="submit" class="cms-btn secondary">Offer again</button>
+            </form>
+          </section>
+        )}
+        {hiding && (
+          <section class="lib-box lib-warn" aria-labelledby="hide-heading">
+            <h2 id="hide-heading">Stop offering this photo?</h2>
+            <p>It leaves the library for everyone but Editors and administrators, and nobody can add it again until you offer it again.</p>
+            <p>This does not unpublish anything: published stories still show it, and drafts that already hold a copy keep it.</p>
+            <form method="post" action={self} class="lib-buttons">
+              <input type="hidden" name="action" value="hide" />
+              <input type="hidden" name="version" value={item.version} />
+              <button type="submit" class="cms-btn danger">Yes, stop offering it</button>
+              <a class="cms-btn secondary" href={self}>Keep offering it</a>
+            </form>
+          </section>
+        )}
+        {confirming && (
+          <section class="lib-box" aria-labelledby="confirm-heading">
+            <h2 id="confirm-heading">Delete this photo from the library?</h2>
+            <p>It cannot be undone. No story or draft uses it.</p>
+            <form method="post" action={self} class="lib-buttons">
+              <input type="hidden" name="action" value="delete" />
+              <input type="hidden" name="version" value={item.version} />
+              <button type="submit" class="cms-btn danger">Yes, delete it</button>
+              <a class="cms-btn secondary" href={self}>Keep it</a>
+            </form>
+          </section>
+        )}
+        <section class="lib-box" aria-labelledby="details-heading">
+          <h2 id="details-heading">Description and credit</h2>
+          {manage ? (
+            <form class="lib-form" method="post" action={self}>
+              <input type="hidden" name="action" value="save" />
+              <input type="hidden" name="version" value={version} />
+              <p class="admin-note">These are used the next time the photo is added to a story. Published stories and drafts do not change. What you save here stays after a story is taken down, so leave out a name that may have to come down.</p>
+              <label>Description (needed)<span class="lib-hint" id="alt-help">For readers who can't see the picture.</span><textarea name="alt" rows="3" maxlength={DETAIL_MAX.alt} required aria-describedby="alt-help">{values.alt}</textarea></label>
+              <label>Photo credit<input type="text" name="credit" value={values.credit} maxlength={DETAIL_MAX.credit} autocomplete="off" /></label>
+              <label>Caption<span class="lib-hint" id="cap-help">Readers see it under the photo.</span><textarea name="caption" rows="2" maxlength={DETAIL_MAX.caption} aria-describedby="cap-help">{values.caption}</textarea></label>
+              <div><button type="submit" class="cms-btn">Save details</button></div>
+            </form>
+          ) : (
+            <dl>
+              <dt>Description</dt><dd>{item.alt || 'None yet'}</dd>
+              <dt>Photo credit</dt><dd>{item.credit || 'None'}</dd>
+              <dt>Caption</dt><dd>{item.caption || 'None'}</dd>
+            </dl>
+          )}
+        </section>
+        <section class="lib-box" aria-labelledby="uses-heading">
+          <h2 id="uses-heading">Where it is used</h2>
+          {stories.length ? (
+            <ul>{stories.map((s) => <li><a href={`/stories/${s.slug}/`}>{s.title} ({s.date})</a></li>)}</ul>
+          ) : <p>No published story uses it.</p>}
+          {item.uploaded && <p>It was added to the library, so it stays here even when no story uses it.</p>}
+          {uses && hidden > 0 && (
+            <>
+              <p>Also used by:</p>
+              <ul>
+                {uses.offSite.map((o) => <li>{o.draftId ? <a href={`/admin/drafts/${o.draftId}`}>{o.title} (story not on the site)</a> : <span>{o.title} (story not on the site; it has no draft to open)</span>}</li>)}
+                {uses.drafts.map((d) => <li><a href={`/admin/drafts/${d.id}`}>{d.title || 'Untitled draft'} (draft, {STATUS[d.status] ?? d.status})</a></li>)}
+              </ul>
+            </>
+          )}
+        </section>
+        {manage && !item.hidden && !hiding && (
+          <section class="lib-box" aria-labelledby="stop-heading">
+            <h2 id="stop-heading">Stop offering this photo</h2>
+            <p>For example when someone withdraws consent. It can be undone.</p>
+            <div class="lib-buttons"><a class="cms-btn secondary" href={`${self}?confirm=hide`}>Stop offering this photo</a></div>
+          </section>
+        )}
+        {manage && !confirming && (
+          <section class="lib-box" aria-labelledby="delete-heading">
+            <h2 id="delete-heading">Delete</h2>
+            {!item.uploaded ? <p>This photo was not uploaded to the library, so there is nothing to delete here.</p>
+              : inUse ? <p>It cannot be deleted while a story or draft uses it; they are listed under Where it is used.</p>
+              : <div class="lib-buttons"><a class="cms-btn secondary" href={`${self}?confirm=delete`}>Delete from the library</a></div>}
+          </section>
+        )}
+      </div>
+    </div>
+  )}
+</Admin>

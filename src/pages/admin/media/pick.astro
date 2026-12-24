@@ -1,0 +1,46 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import LibraryGrid from '../../../components/LibraryGrid.astro';
+import '../../../styles/admin-lists.css';
+import '../../../styles/admin-media.css';
+import { listLibrary, parseLibraryFilter } from '../../../lib/media-library';
+import { getDraft, isEditable, listPhotos, lockedByReview } from '../../../lib/drafts';
+import { loadDraftItem } from '../../../lib/draft-access';
+import { can, decideDraft } from '../../../lib/permissions';
+import { ERRORS } from '../../../lib/messages';
+import { LIMITS } from '../../../lib/limits';
+
+export const prerender = false;
+
+// The editor's "Choose from library" (issue #183). A draft the person may not open answers like a missing one.
+const user = Astro.locals.user!;
+const id = Astro.url.searchParams.get('draft') ?? '';
+const draft = /^\d{1,12}$/.test(id) ? getDraft(Number(id)) : null;
+const item = draft ? loadDraftItem(draft.id) : null;
+const allowed = draft ? decideDraft(user, 'draft.edit', item) : 'hidden';
+const locked = allowed === 'forbidden' && lockedByReview(user, item);
+let problem = '';
+if (!draft || allowed === 'hidden') { Astro.response.status = 404; problem = ERRORS.draft_gone; }
+else if (allowed === 'forbidden' || !can(user, 'media.use')) { Astro.response.status = 403; problem = locked ? ERRORS.review_locked : ERRORS.not_allowed; }
+else if (!isEditable(draft)) problem = ERRORS.photos_closed;
+const asked = parseLibraryFilter(Astro.url.searchParams);
+// Nothing hidden is offered for a story, whoever is choosing: "Offer again" comes first.
+const filter = asked.source === 'hidden' ? { ...asked, source: 'all' as const } : asked;
+const list = problem ? null : listLibrary(filter);
+const count = problem || !draft ? 0 : listPhotos(draft.id).length;
+const full = count >= LIMITS.maxPhotos;
+const back = draft && allowed !== 'hidden' ? `/admin/drafts/${draft.id}#photos` : '/admin';
+---
+<Admin title="Choose from library" current="media" wide>
+  <div class="admin-page-head">
+    <div>
+      <p class="admin-eyebrow">Photo library</p>
+      <h1>Choose a photo</h1>
+      {!problem && draft && <p class="admin-note">For “{draft.title || 'Untitled story'}”, which has {count} of {LIMITS.maxPhotos} photos. The story gets its own copy, so changing its description or crop does not affect other stories.</p>}
+    </div>
+  </div>
+  <p><a class="lib-back" href={back}>Back to the story</a></p>
+  {problem && <p class="admin-error" role="alert">{problem}</p>}
+  {!problem && full && <p class="admin-error" role="status">{ERRORS.photo_limit} Delete one from the story to add another.</p>}
+  {list && draft && <LibraryGrid base="/admin/media/pick" extra={{ draft: String(draft.id) }} filter={filter} items={list.items} total={list.total} all={list.all} page={list.page} pages={list.pages} pick={{ draftId: draft.id, version: draft.updatedAt, full }} />}
+</Admin>

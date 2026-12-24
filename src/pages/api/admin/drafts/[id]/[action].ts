@@ -14,6 +14,7 @@ import { chicagoLocalToMs, isChicagoGap, scheduleDraft, unscheduleDraft } from '
 import { ERRORS, type ErrorCode } from '../../../../../lib/messages';
 import { LIMITS } from '../../../../../lib/limits';
 import { sniffImage } from '../../../../../lib/submission';
+import { copyToDraft } from '../../../../../lib/media-library';
 import { designProblemText, startsWithPlainLetter } from '../../../../../lib/story-design';
 import { draftDesignState } from '../../../../../lib/story-design-state';
 import { renderStoryBlocksSafe } from '../../../../../lib/story-block-render';
@@ -34,9 +35,10 @@ export const prerender = false;
 const DESIGN_NOTE_CSS = '.design-note{font:600 .85rem/1.5 system-ui,sans-serif;background:#fff4df;border:1px solid #a54b10;color:#6b3009;padding:8px 10px;margin:0 0 12px}';
 const DESIGN_PREVIEW_CSS = 'figure{margin:16px 0}figcaption{font:.85rem/1.4 system-ui,sans-serif;color:#555;margin-top:6px}figure img{display:block}.framed div{aspect-ratio:3/2;overflow:hidden}.framed img{width:100%;height:100%;object-fit:cover}.opener .framed div{aspect-ratio:16/9}@media(min-width:600px){.design-feature .opener .framed div{aspect-ratio:2/1}}.design-feature h1{font-size:2.3rem;line-height:1.1}.design-feature .dek{font-size:1.3rem}.design-essay article{max-width:960px;margin:0 auto}.design-essay :is(h1,.dek,.by,.text){max-width:56ch;margin-inline:auto}.design-essay .essay figure:not(.framed) img{margin:0 auto;max-height:80vh}.has-drop-cap .text>p:first-child,.has-drop-cap .text>.story-module-text:first-child>p:first-child{display:flow-root}.has-drop-cap .text>p:first-child::first-letter,.has-drop-cap .text>.story-module-text:first-child>p:first-child::first-letter{float:left;font-size:3.4em;line-height:.9;font-weight:700;color:#08636d;padding:.04em .1em 0 0}';
 
-const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule', submit: 'draft.submit', withdraw: 'draft.withdraw', approve: 'draft.approve', changes: 'draft.request_changes' };
+const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule', submit: 'draft.submit', withdraw: 'draft.withdraw', approve: 'draft.approve', changes: 'draft.request_changes', library: 'draft.edit' };
 // Issue #179: these may post the whole editor form (no JavaScript), which is saved first so no older version is sent.
 const SAVES_FIRST = new Set(['submit', 'approve', 'changes']);
+// Issue #183: "Choose from library" saves the editor form the same way, then opens the picker.
 
 export const POST: APIRoute = async ({ params, request, locals, clientAddress }) => {
   const user = locals.user!;
@@ -176,6 +178,17 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   if (version === null) return refuse('stale_page');
   const done = (r: OpResult, code: string) => (r.ok ? redirectTo(page, { n: code }) : redirectTo(page, { e: r.code }));
 
+  // ---- "Choose from library" (issue #183) ----
+  if (action === 'library') {
+    if (!isEditable(draft)) return refuse('photos_closed');
+    // `title` marks a post of the editor form itself (no JavaScript): save it first, so nothing typed is lost.
+    if (form.has('title')) {
+      const saved = saveFields();
+      if (saved instanceof Response) return saved;
+    }
+    return redirectTo(`/admin/media/pick?draft=${draft.id}`);
+  }
+
   // ---- review (issue #179) ----
   if (action === 'withdraw') return done(changeReview(draft.id, version, user.id, 'withdraw', ip), 'review_withdrawn');
   if (SAVES_FIRST.has(action)) {
@@ -242,6 +255,12 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
         return refuse(problem);
       }
       return done(addUploadedPhotos(draft.id, version, user.id, stored), 'uploaded');
+    }
+    if (op.startsWith('library:')) {
+      const r = copyToDraft(draft.id, version, user.id, op.slice('library:'.length), ip);
+      // A success lands on the message inside the Photos card. An error has no fragment: the page brings its alert into view
+      // (`library_failed` marks that it came from here).
+      return r.ok ? redirectTo(page, { n: 'library_added', photo: String(r.photoId), hash: 'library-added' }) : redirectTo(page, { n: 'library_failed', e: r.code });
     }
     const m = /^(up|down|lead|delete|move|replace):(\d{1,12})$/.exec(op);
     if (!m) return refuse('photo_op');

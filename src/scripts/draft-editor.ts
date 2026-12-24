@@ -244,6 +244,20 @@ if (form) {
       post.submit();
     });
   });
+  // After "Add this photo" (issue #183) the page lands on the message in the Photos card: open the card if it was closed.
+  const added = document.getElementById('library-added');
+  if (added) {
+    revealEditorTarget(added);
+    added.focus({ preventScroll: true });
+    added.scrollIntoView({ block: 'center' });
+  }
+
+  // "Choose from library" (issue #183). Without JavaScript it posts the editor form, which the server saves first. Here the
+  // pending edits are saved the usual way, then the picker opens.
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-library-open]')) button.addEventListener('click', (e) => {
+    e.preventDefault();
+    void flushSaves().then((ok) => { if (ok) window.location.assign(button.dataset.libraryOpen!); });
+  });
   // "Submit for review" in the top bar opens the confirmation and moves to it.
   for (const link of document.querySelectorAll('[data-open-review]')) link.addEventListener('click', (e) => {
     const box = document.querySelector<HTMLDetailsElement>('[data-review-confirm]');

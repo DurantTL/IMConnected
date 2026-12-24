@@ -129,3 +129,6 @@
 .sb-properties .sb-row .sb-controls button { flex:1 1 72px; min-height:44px; min-width:44px; }
 .sb-properties button:disabled { opacity:.5; cursor:default; }
 .sb-properties .sb-field-error { display:block; margin:-8px 0 16px; color:#8a1f12; font-size:.82rem; font-weight:600; }
+#library-added { scroll-margin:96px 0; }
+.sb-upload-buttons { display:flex; flex-wrap:wrap; gap:10px; }
+.sb-upload-buttons .cms-btn + .cms-btn { margin-left:0; }
