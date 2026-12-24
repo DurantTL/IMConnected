@@ -283,6 +283,8 @@ if (form) {
     if (!(await flushSaves())) return false;
     if (kept.length === before) return true;
     document.querySelector(`[data-${kept[kept.length - 1]}-note]`)?.scrollIntoView({ block: 'nearest' });
+    // Someone who pressed Schedule must not leave thinking it is scheduled.
+    say(`${(statusEl.textContent ?? '').replace(/\.?$/, '.')} Nothing else was done yet. Press the button again to go on.`, true);
     return false;
   }
 

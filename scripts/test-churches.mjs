@@ -873,6 +873,7 @@ try {
       await publishButton.click();
       await sp.waitForTimeout(2500);
       check('Publish stops and says the choice was not saved', draftRow(pubOne).status !== 'published' && (await state()).status.includes(ASK.church) && new URL(sp.url()).pathname === `/admin/drafts/${pubOne}` && !sp.url().includes('n='), `${draftRow(pubOne).status} ${(await state()).status} ${sp.url()}`);
+      check('...and that nothing else happened yet, so nobody leaves thinking it did', /Last saved .*\. Your choice .*Nothing else was done yet\. Press the button again to go on\.$/.test((await state()).status), (await state()).status);
       await publishButton.click();
       await sp.waitForURL(/n=published/, { timeout: 15000 }).catch(() => {});
       check('...and pressing again publishes, with the hidden link as it was', draftRow(pubOne).status === 'published' && storyRow(draftRow(pubOne).slug).church_id === shutC, `${draftRow(pubOne).status} ${sp.url()}`);
@@ -890,6 +891,7 @@ try {
       await submitButton.click();
       await wp2.waitForTimeout(2500);
       check('Submit for review stops the same way', draftRow(review).review_state !== 'submitted' && (await wp2.locator('#church-profile-note').textContent()) === ASK.church && !/dropped|n=review/.test(wp2.url()), `${draftRow(review).review_state} ${wp2.url()}`);
+      check('...with the same words', /Nothing else was done yet\. Press the button again to go on\.$/.test(await wp2.locator('#save-status').textContent()), await wp2.locator('#save-status').textContent());
       await openSubmit();
       await submitButton.click();
       await wp2.waitForURL(/n=review_submitted/, { timeout: 15000 }).catch(() => {});
