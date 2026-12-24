@@ -9,6 +9,7 @@ import { can, effectiveLevel, sectionsOf, mayMoveDraft, mergeAdditional, type Ac
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
+import { LIMITS } from './limits';
 import { issueExists, normalizeRef, refFromRow, resolveIssueInput, type NewsletterRef } from './newsletter-issues';
 // Story drafts: the rows in `drafts` / `draft_photos` and the uploaded photo files under DATA_DIR/uploads/.
 // Submitter contact fields live here for signed-in editors to read. They are never logged or committed.
@@ -889,6 +890,38 @@ export function addUploadedPhotos(draftId: number, expected: number, userId: num
   return res;
 }
 
+/**
+ * Add one photo copied from the library (issue #183, media-library.ts). Same checks, version lock and revision as an upload,
+ * plus the photo limit inside the transaction. `words` is asked inside it too: null = the library no longer shows it.
+ * The draft's photo credit is one per story, so the library's is used only when the draft has none.
+ */
+export function addLibraryPhoto(draftId: number, expected: number, userId: number, file: { rel: string; ext: string; sha: string }, words: () => { alt: string; caption: string; credit: string } | null, ip?: string): OpResult & { photoId?: number } {
+  return tx((): OpResult & { photoId?: number } => {
+    const no = refused(userId, 'draft.edit', draftId) ?? (userMay(userId, 'media.use') ? null : FORBIDDEN);
+    if (no) return no;
+    if (hasUnreadableModules(draftId)) return fail('invalid', 'modules_newer');
+    const w = words();
+    if (!w) return fail('invalid', 'library_gone');
+    if (photoCount(draftId) >= LIMITS.maxPhotos) return fail('invalid', 'photo_limit');
+    const v = takeVersion(draftId, expected, userId);
+    if (v === null) return lockFailure(draftId);
+    const before = getDraft(draftId)!;
+    recordDraftRevision(draftId, userId, editorialSnapshot(draftId, before));
+    const position = Number((getDb().prepare('SELECT COALESCE(MAX(position) + 1, 0) AS p FROM draft_photos WHERE draft_id = ?').get(draftId) as { p: number }).p);
+    const photoId = Number(getDb().prepare('INSERT INTO draft_photos (draft_id, path, ext, alt, caption, position, created_at, library_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(draftId, file.rel, file.ext, w.alt, w.caption, position, Date.now(), file.sha).lastInsertRowid);
+    if (w.credit && !before.photoCredit.trim()) getDb().prepare('UPDATE drafts SET photo_credit = ? WHERE id = ?').run(w.credit, draftId);
+    audit('draft.photo_library', { userId, target: `draft:${draftId}`, ip, detail: { photoId, sha256: file.sha } });
+    return { ok: true, updatedAt: v, photoId };
+  });
+}
+
+/** The library picture a draft photo was copied from, if any. */
+export function librarySource(draftId: number, photoId: number): string | null {
+  const r = getDb().prepare('SELECT library_sha FROM draft_photos WHERE id = ? AND draft_id = ?').get(photoId, draftId) as { library_sha: string | null } | undefined;
+  return r?.library_sha ?? null;
+}
+
 function lockFailure(draftId: number): OpResult {
   const cur = getDb().prepare('SELECT status FROM drafts WHERE id = ?').get(draftId) as { status: DraftStatus } | undefined;
   if (cur && !isEditable({ status: cur.status })) return fail('locked', 'closed');
@@ -985,7 +1018,7 @@ export function replacePhotoFile(draftId: number, expected: number, userId: numb
     recordDraftRevision(draftId, userId, editorialSnapshot(draftId, getDraft(draftId)!));
     old = row.path;
     const newKey = randomBytes(16).toString('hex');
-    getDb().prepare('UPDATE draft_photos SET path = ?, url = NULL, ext = ?, media_key = ?, created_at = ? WHERE id = ? AND draft_id = ?').run(file.rel, file.ext, newKey, Date.now(), photoId, draftId);
+    getDb().prepare('UPDATE draft_photos SET path = ?, url = NULL, ext = ?, media_key = ?, created_at = ?, library_sha = NULL WHERE id = ? AND draft_id = ?').run(file.rel, file.ext, newKey, Date.now(), photoId, draftId);
     getDb().prepare('UPDATE draft_photo_key_aliases SET new_key = ? WHERE new_key = ? AND draft_id = ?').run(newKey, row.media_key, draftId);
     getDb().prepare('INSERT INTO draft_photo_key_aliases (old_key, new_key, draft_id) VALUES (?, ?, ?)').run(row.media_key, newKey, draftId);
     audit('draft.photo_replace', { userId, target: `draft:${draftId}`, ip: ctx.ip });

@@ -16,7 +16,8 @@ import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
 import { SECTIONS } from '../../../lib/site';
 import { LIMITS } from '../../../lib/limits';
 import { PHOTO_LAYOUTS } from '../../../lib/photo-layouts';
-import { SOURCE_LABEL, STATUS_LABEL, getDraft, isEditable, listPhotos } from '../../../lib/drafts';
+import { SOURCE_LABEL, STATUS_LABEL, getDraft, isEditable, listPhotos, librarySource } from '../../../lib/drafts';
+import { getLibraryItem } from '../../../lib/media-library';
 import { noticeText, fmtTime, looksLikeEmail, sectionLabel } from '../../../lib/admin-ui';
 import { errorText, ERRORS } from '../../../lib/messages';
 import { siteUrl } from '../../../lib/draft-http';
@@ -70,6 +71,13 @@ const notice = movedAt || noticeText(q.get('n'));
 // With JavaScript a photo move or replace is announced through #photo-reorder-live after the page settles (photo-reorder.ts removes this status's role then); without it the status below is announced as usual.
 const photoNotice = ['photo_moved', 'photos', 'photos_markers', 'photo_replaced', 'photo_unchanged'].includes(q.get('n') ?? '') && /^\d{1,12}$/.test(q.get('photo') ?? '');
 const error = errorText(q.get('e'));
+// Issue #183: after "Add this photo" the messages are inside the Photos card, where the page lands. A story has one photo
+// credit, so a library photo's credit is not forced onto one that already differs.
+const addedId = draft && q.get('n') === 'library_added' && /^\d{1,12}$/.test(q.get('photo') ?? '') ? Number(q.get('photo')) : null;
+const addedPhoto = addedId === null ? undefined : photos.find((p) => p.id === addedId);
+const addedSha = addedPhoto ? librarySource(draft!.id, addedPhoto.id) : null;
+const addedCredit = addedSha ? getLibraryItem(addedSha)?.credit ?? '' : '';
+const creditKept = !!addedCredit && !!draft && !!draft.photoCredit.trim() && !draft.photoCredit.includes(addedCredit);
 // Issue #178: the story's Featured setting (live or not) can differ from the draft's; someone who may not set it
 // publishes the story's.
 const storyRow = draft?.slug ? getStoryBySlug(draft.slug, { includeUnpublished: true }) : undefined;
@@ -217,8 +225,8 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
           Published. It's live now at <a href={liveUrl}>{liveUrl}</a>.{featuredNotApplied ? ` ${FEATURED_NOT_APPLIED}` : ''}
         </p>
       )}
-      {notice && !published && <p class="admin-ok" role="status">{notice}</p>}
-      {error && !missing && <p class="admin-error" role="alert">{error}</p>}
+      {notice && !published && !addedPhoto && <p class="admin-ok" role="status">{notice}</p>}
+      {error && !missing && <p class="admin-error" role="alert" tabindex={q.get('n') === 'library_failed' ? '-1' : undefined} autofocus={q.get('n') === 'library_failed' ? true : undefined}>{error}</p>}
       <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
       {open && <DraftReview draft={draft} writer={writer} maySubmit={maySubmit} mayWithdraw={may('draft.withdraw')} scheduled={!!item?.scheduled} missing={missing} hasWriter={hasWriter} hints={writer && canSubmit ? { keyed: KEYED, problems } : null} />}
       {Astro.url.searchParams.get('revision_restored') === '1' && <p role="status" class="admin-ok" id="revision-restored">Saved revision restored to this draft. Review it before publishing.</p>}
@@ -303,6 +311,13 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                   <button type="button" class="ed-card-toggle" data-card-toggle data-js-only aria-expanded="true" aria-controls="ed-photos-body" data-label="Photos"><span class="sr-only">Collapse Photos</span></button>
                 </div>
                 <div class="ed-group-body" id="ed-photos-body" data-card-body>
+            {addedPhoto && (
+              <div id="library-added" tabindex="-1" role="status">
+                <p class="admin-ok">{notice}</p>
+                {!addedPhoto.alt.trim() && <p class="admin-note" id="library-no-alt">This photo has no description yet. Add one under Details.</p>}
+                {creditKept && <p class="admin-note" id="library-credit">This story already has the photo credit “{draft.photoCredit}”, so it was not changed. The library credit for the added photo is “{addedCredit}”; add it under Byline and date if it is needed.</p>}
+              </div>
+            )}
             <p class="admin-note">The first photo leads the story. JPG, PNG, WebP or AVIF, up to {LIMITS.maxPhotoMB} MB each, up to {LIMITS.maxPhotos} photos.</p>
             {photos.length > 0 && (
               <p class="admin-note" id="photo-reorder-help">Reorder: use Up and Down on any device or keyboard. With a mouse or touch, drag a photo by its Drag handle onto a new place. Inline photo markers follow their photos.</p>
@@ -380,7 +395,8 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
               <div class="ed-field sb-upload-zone">
                 <label for="f-upload">Add photos to this story</label><p>Upload once, then use a photo in any Image module or gallery layout.</p>
                 <input id="f-upload" type="file" name="photos" form="photo-form" accept="image/jpeg,image/png,image/webp,image/avif" multiple />
-                <div><button type="submit" form="photo-form" name="op" value="upload" class="cms-btn secondary">Upload</button></div>
+                <div class="sb-upload-buttons"><button type="submit" form="photo-form" name="op" value="upload" class="cms-btn secondary">Upload</button>
+                  <button type="submit" form="draft-form" formaction={`/api/admin/drafts/${draft.id}/library`} formnovalidate class="cms-btn secondary" id="choose-library" data-library-open={`/admin/media/pick?draft=${draft.id}`}>Choose from library</button></div>
               </div>
             )}
             <details class="ed-group" data-group="photo-layout" data-group-default="closed" open>

@@ -121,3 +121,6 @@
 .ed-photo .ph-replace { flex-basis:100%; min-width:0; }
 .ed-photo .ph-replace summary { display:inline-flex; align-items:center; cursor:pointer; }
 .ed-photo .ph-replace input[type=file] { max-width:100%; }
+#library-added { scroll-margin:96px 0; }
+.sb-upload-buttons { display:flex; flex-wrap:wrap; gap:10px; }
+.sb-upload-buttons .cms-btn + .cms-btn { margin-left:0; }
