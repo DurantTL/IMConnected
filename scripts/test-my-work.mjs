@@ -208,6 +208,13 @@ async function refusedThenSaved() {
   r = await save(id, { ...form, assignee: uid('editor') });
   back = formOf(r.text);
   check('stale: a changed assignee is offered again, with the current date', r.status === 409 && back.assignee === uid('editor') && back.due === '2027-08-09', `${back.assignee} ${back.due}`);
+  // ...even when two saves in a row are refused.
+  await assign('admin', id, 'admin', '2027-08-11');
+  r = await save(id, back);
+  back = formOf(r.text);
+  check('stale twice in a row: the choice is still offered, with the current date', r.status === 409 && back.assignee === uid('editor') && back.due === '2027-08-11', `${r.status} ${back.assignee} ${back.due}`);
+  r = await save(id, back);
+  check('...and the next save stores it', r.status === 303 && row(id).assignee_id === PEOPLE.editor.id && row(id).due_date === '2027-08-11', `${r.status} ${row(id).assignee_id} ${row(id).due_date}`);
   // 2. The chosen person stopped qualifying.
   id = draft({ section: 'youth', title: 'Synthetic refused person', assignee: 'editor' });
   form = formOf((await get('editor', notesUrl(id))).text);
@@ -237,7 +244,7 @@ async function refusedThenSaved() {
   r = await save(id, { op: 'assign', work_version: String(row(id).work_version), assignee: uid('editor'), due: '' });
   check('an empty "due" that was sent clears it', r.status === 303 && row(id).due_date === null);
   // Notes: who can read them, by where the draft came from.
-  for (const [source, says, not] of [['editor', 'and the person who wrote it, can all read them', 'can’t read them'], ['form', 'Whoever sent it in can’t read them', 'person who wrote it'], ['agent', 'The AI agent can’t read them', 'person who wrote it']]) {
+  for (const [source, says, not] of [['editor', 'and the person who wrote it, can all read them', 'can’t read them'], ['form', 'Whoever sent it in can’t read them', 'person who wrote it'], ['agent', 'The AI agent can’t read them', 'person who wrote it'], ['studio', 'shared with editors who can open this draft', 'can’t read them']]) {
     const text = unesc((await get('editor', notesUrl(draft({ source, by: source === 'editor' ? 'writer' : null })))).text);
     check(`notes warning for a ${source} draft`, text.includes(says) && !text.includes(not) && text.includes('If the draft moves to another section'));
   }

@@ -86,9 +86,10 @@ const thread = draft ? [
   ...(draft.reviewState === 'changes' && draft.reviewNote ? [{ id: 0, authorId: null, authorName: draft.reviewNoteByName, body: draft.reviewNote, createdAt: draft.reviewNoteAt ?? 0, review: true }] : []),
 ].sort((a, b) => a.createdAt - b.createdAt || a.id - b.id) : [];
 // Only a draft started in the dashboard has a writer who can sign in and read; a sender through the form or the agent can't.
+// Studio's sender may be an editor, so nothing is said about them.
 const whoReads = draft?.source === 'editor'
   ? 'These notes are shared. Editors who can open this draft, and the person who wrote it, can all read them.'
-  : `These notes are shared with editors who can open this draft. ${draft?.source === 'agent' ? 'The AI agent' : 'Whoever sent it in'} can’t read them.`;
+  : `These notes are shared with editors who can open this draft.${draft?.source === 'agent' ? ' The AI agent can’t read them.' : draft?.source === 'form' ? ' Whoever sent it in can’t read them.' : ''}`;
 const notice = Astro.request.method === 'GET' ? noticeText(Astro.url.searchParams.get('n')) : '';
 const unsaved = typed.trim() && (!draft || !mayNote) ? typed : '';
 ---
@@ -117,8 +118,8 @@ const unsaved = typed.trim() && (!draft || !mayNote) ? typed : '';
           <form method="post" action={`/admin/drafts/${draft.id}/notes`} class="wk-form" id="assign-form">
             <input type="hidden" name="op" value="assign" />
             <input type="hidden" name="work_version" value={work!.workVersion} />
-            <input type="hidden" name="shown_assignee" value={selected} />
-            <input type="hidden" name="shown_due" value={dueValue} />
+            <input type="hidden" name="shown_assignee" value={current} />
+            <input type="hidden" name="shown_due" value={work!.dueDate ?? ''} />
             <label class="wk-field">Assigned to
               <select name="assignee">
                 {keepName && <option value="keep" selected={selected === 'keep'}>Keep {keepName} for now</option>}
