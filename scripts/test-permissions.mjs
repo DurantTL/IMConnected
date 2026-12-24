@@ -416,6 +416,8 @@ async function routeMatrix() {
     'api/admin/media/[sha].ts': [
       ['GET', `/api/admin/media/${LIB}`, null, all(401, 200)],
       ['GET', `/api/admin/media/${'0'.repeat(64)}`, null, s(401, 404, 404, 404)],
+      ['HEAD', `/api/admin/media/${LIB}`, null, all(401, 200)],
+      ['HEAD', `/api/admin/media/${'0'.repeat(64)}`, null, s(401, 404, 404, 404)],
     ],
     'api/admin/layouts.ts': [
       ['GET', '/api/admin/layouts', null, all(401, 200)],
@@ -544,7 +546,7 @@ function guard(covered) {
   // A new HTTP method in a listed file must be added here with its cases. ALL is only allowed as a fixed refusal.
   const METHODS = {
     'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST',
-    'api/admin/photos/[id].ts': 'GET', 'api/admin/media/[sha].ts': 'GET', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST',
+    'api/admin/photos/[id].ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST',
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
   };

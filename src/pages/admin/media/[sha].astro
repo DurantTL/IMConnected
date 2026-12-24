@@ -35,6 +35,8 @@ if (Astro.request.method === 'POST') {
       fail(r.error, r.error === 'library_gone' ? 404 : 409);
     } else if (action === 'hide' || action === 'offer') {
       const r = setHidden(user.id, sha, version, action === 'hide', ip);
+      // A photo that was deleted while hidden has no page of its own to go back to.
+      if (r.ok && !getLibraryItem(sha, true)) return redirectTo('/admin/media', { n: 'library_unblocked' });
       if (r.ok) return redirectTo(self, { n: action === 'hide' ? 'library_hidden' : 'library_offered' });
       fail(r.error, r.error === 'library_gone' ? 404 : 409);
     } else if (action === 'save') {
@@ -127,7 +129,7 @@ const notice = noticeText(Astro.url.searchParams.get('n'));
             <form class="lib-form" method="post" action={self}>
               <input type="hidden" name="action" value="save" />
               <input type="hidden" name="version" value={version} />
-              <p class="admin-note">These are used the next time the photo is added to a story. Published stories and drafts do not change.</p>
+              <p class="admin-note">These are used the next time the photo is added to a story. Published stories and drafts do not change. What you save here stays after a story is taken down, so leave out a name that may have to come down.</p>
               <label>Description (needed)<span class="lib-hint" id="alt-help">For readers who can't see the picture.</span><textarea name="alt" rows="3" maxlength={DETAIL_MAX.alt} required aria-describedby="alt-help">{values.alt}</textarea></label>
               <label>Photo credit<input type="text" name="credit" value={values.credit} maxlength={DETAIL_MAX.credit} autocomplete="off" /></label>
               <label>Caption<span class="lib-hint" id="cap-help">Readers see it under the photo.</span><textarea name="caption" rows="2" maxlength={DETAIL_MAX.caption} aria-describedby="cap-help">{values.caption}</textarea></label>

@@ -17,9 +17,9 @@ const user = Astro.locals.user!;
 if (!can(user, 'media.use')) return new Response(ERRORS.not_allowed, { status: 403 });
 let error = errorText(Astro.url.searchParams.get('e'));
 let typed: Details = { alt: '', credit: '', caption: '' };
-let failed = false;
+let failed = false, again = true; // `again`: trying the same photo once more can work
 if (Astro.request.method === 'POST') {
-  const fail = (code: ErrorCode, status = 400) => { error = ERRORS[code]; failed = true; Astro.response.status = status; };
+  const fail = (code: ErrorCode, status = 400) => { error = ERRORS[code]; failed = true; again = code !== 'library_removed'; Astro.response.status = status; };
   const form = await readFormLimited(Astro.request, (LIMITS.maxPhotoMB + 1) * 1024 * 1024);
   if (form === 'too_big') fail('photo_big', 413);
   else if (!form) fail('form_unreadable');
@@ -51,7 +51,7 @@ const notice = noticeText(Astro.url.searchParams.get('n'));
     </div>
   </div>
   {notice && <p class="admin-ok" role="status">{notice}</p>}
-  {error && <p class="admin-error" role="alert">{error}{failed ? ' Choose the photo again before you retry.' : ''}</p>}
+  {error && <p class="admin-error" role="alert">{error}{failed && again ? ' Choose the photo again before you retry.' : ''}</p>}
   <details class="lib-panel" id="upload" open={failed || (list.all === 0 && filter.source !== 'hidden')}>
     <summary>Add a photo to the library</summary>
     <form class="lib-form" method="post" action="/admin/media" enctype="multipart/form-data">

@@ -595,9 +595,21 @@ try {
   r = await act2(W, 'delete');
   row = libRow(W);
   check('...the file and words go, the block stays', r.status === 303 && !fs.existsSync(libFile(W)) && row?.hidden === 1 && row.uploaded === 0 && row.alt === '' && row.credit === '', `${r.status} ${JSON.stringify(row)}`);
-  check('...so it cannot be uploaded again', (await upload('writer', pond)).text.includes('An editor removed this photo') && !fs.existsSync(libFile(W)));
-  await act2(W, 'offer');
+  r = await upload('writer', pond);
+  check('...so it cannot be uploaded again, and nobody is told to retry', r.text.includes('An editor removed this photo') && !r.text.includes('before you retry') && !fs.existsSync(libFile(W)));
+  r = await act2(W, 'offer');
+  check('...“Offer again” goes back to the library and says it can be added', r.status === 303 && r.loc === '/admin/media?n=library_unblocked' && (await get(r.loc)).text.includes('can be added to the library again'), `${r.status} ${r.loc}`);
   check('...until a manager offers it again', (await upload('writer', pond, { alt: 'Children beside a pond' })).status === 303);
+
+  // A HEAD answer has no body, so nothing would end the stream and close the file.
+  if (process.platform === 'linux') {
+    const large = Buffer.concat([png(704), Buffer.alloc(3_000_000, 7)]), La = sha(large);
+    await upload('editor', large);
+    const heads = await Promise.all(Array.from({ length: 40 }, () => fetch(`${BASE}/api/admin/media/${La}`, { method: 'HEAD', headers: cookie('editor') })));
+    const opened = () => fs.readdirSync(`/proc/${server.pid}/fd`).filter((fd) => { try { return fs.readlinkSync(`/proc/${server.pid}/fd/${fd}`).includes(La); } catch { return false; } }).length;
+    check('HEAD requests answer with the size and leave no file open', heads.every((h) => h.status === 200 && h.headers.get('content-length') === String(large.length)) && opened() === 0, `${heads[0].status} open: ${opened()}`);
+    await act2(La, 'delete');
+  }
 
   // Two server processes: something happens between the steps of one of them.
   section('two processes');

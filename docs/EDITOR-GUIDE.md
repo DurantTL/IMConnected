@@ -81,10 +81,12 @@ Editors and administrators can press **Stop offering this photo** under **Detail
 
 #### If someone withdraws consent for a photo
 
+**Do steps 1 and 2 before you unpublish the story.** Once no published story shows the photo, the library may no longer list it, and then it can't be blocked here.
+
 1. Open **Photo library**, find the photo (search the description, caption or story title) and open **Details**.
 2. Press **Stop offering this photo** and confirm.
 3. Under **Where it is used**, open each published story. Remove or replace the photo (**Edit this story**, then publish the changes), or unpublish the story.
-4. Open each story and draft listed there and delete or replace the photo, so it cannot be published again from them.
+4. Open each story and draft listed there and delete or replace the photo, so it cannot be published again from them. An unpublished story stays listed under **Where it is used** even after that. That is fine: the photo is blocked and no longer in its draft.
 5. Check for resized or re-saved versions of the same picture and do the same for each.
 6. If it was uploaded to the library and nothing is listed any more, **Delete from the library** removes the file; it stays blocked.
 7. **These steps do not erase the picture file a published story made.** Its web address (under `/media/`) can keep working for someone who already has it, even after the story is unpublished or the photo replaced, and it may also be in older nightly backups and in a newsletter already sent. If it must be erased, tell an administrator.
