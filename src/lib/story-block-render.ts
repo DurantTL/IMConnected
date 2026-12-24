@@ -31,7 +31,9 @@ export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryB
     const attr = ` data-module-id="${escapeHtml(b.id)}"${b.align ? ` data-align="${b.align}"` : ''}${b.spacing ? ` data-spacing="${b.spacing}"` : ''}`;
     switch (b.type) {
       case 'section': {
-        const columns = await Promise.all((b.content ?? []).map(async (column) => `<div class="story-section-column">${await renderStoryBlocksSafe(column, options)}</div>`));
+        // One column after another: heading levels follow reading order, so column 2 must see column 1's headings and never the reverse.
+        const columns: string[] = [];
+        for (const column of b.content ?? []) columns.push(`<div class="story-section-column">${await renderStoryBlocksSafe(column, options)}</div>`);
         out.push(`<div class="story-module story-section" data-columns="${columns.length}"${attr}>${columns.join('')}</div>`);
         break;
       }

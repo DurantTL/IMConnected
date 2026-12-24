@@ -44,6 +44,8 @@ Rolling back to the previous release is safe for stories that hold data this rel
 
 Update to the newer release to edit these stories again. This covers new module types, not new fields added inside an existing type.
 
+**Releases older than this behaviour** cannot read newer modules at all: one such live story makes the whole public site answer 503. Before rolling back that far, unpublish every story that uses them (for example the pull quote, fact box, timeline and Q&A modules). Drafts that use them should not be opened there.
+
 ## Writing stories directly
 
 Write stories in the dashboard (**New story** in `/admin`). The Markdown format below is the archive format in `src/content/stories/` (frozen: the site does not read it, except once when adopting) and the format `scripts/import-git-stories.mjs` reads for a story committed by hand:

@@ -13,9 +13,10 @@ import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import {
   MAGAZINE_LIMITS as L, STORY_BLOCK_LIMIT, normalizeStoryBlocks, checkStoryBlockLength, countStoryBlocks, escapeStoryBlocks,
-  unescapeStoryBlockPlainText, storyBlocksToMarkdown,
+  unescapeStoryBlockPlainText, storyBlocksToMarkdown, lastMarkdownHeading,
 } from '../src/lib/story-blocks.ts';
 import { planInsert } from '../src/lib/block-drop.ts';
+import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
@@ -103,6 +104,12 @@ check('new, unfilled modules are saveable and project nothing', storyBlocksToMar
 // ---- built server ----
 const logs = [];
 const AGENT = 'synthetic-magazine-agent-' + 'a'.repeat(40);
+{ // Already "adopted": the built archive stories and photos are never loaded, so screenshots show synthetic content only.
+  const seed = openDatabase(scratch);
+  runMigrations(seed, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
+  seed.prepare('INSERT INTO app_state(key,value,updated_at) VALUES(?,?,?)').run('git_adopted_at', new Date().toISOString(), Date.now());
+  seed.close();
+}
 const server = spawn(process.execPath, ['dist/server/entry.mjs'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
   HOST: '127.0.0.1', PORT: String(PORT), DATA_DIR: scratch, SITE_URL: BASE, AUTH_SECRET: 'synthetic-magazine-auth-' + 'x'.repeat(40),
   RESEND_API_KEY: '', EMAIL_API_URL: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '', PUBLISH_TOKEN: '', AGENT_API_TOKEN: AGENT, TURNSTILE_SECRET_KEY: '' } });
@@ -189,6 +196,44 @@ try {
   await post(`/api/admin/drafts/${evilId}/save`, fields(evilId, JSON.parse(row(evilId).story_blocks), 'Synthetic hostile modules'));
   await publish(evilId);
   check('no double escaping after reopen, edit and republish', db.prepare('SELECT story_blocks FROM stories WHERE slug=?').get(evilSlug).story_blocks === evilStored && !evilStored.includes('&amp;lt;'));
+  // Heading levels across two-column Sections: the columns are read in order, on the page as in the Markdown projection.
+  const h3 = { id: 'r', type: 'heading', level: 3, text: 'Right sub' };
+  const fact = { id: 'lf', type: 'factbox', heading: 'Left fact', items: ['a'] };
+  const columns = (left, right) => ({ id: 'sec', type: 'section', content: [left, right] });
+  const cases = {
+    'paragraph then fact box, H3 on the right': [columns([{ id: 'p1', type: 'text', text: 'Synthetic left paragraph, long enough for publishing this story.' }, fact], [h3])],
+    'an H2 above the Section': [{ id: 'h', type: 'heading', level: 2, text: 'Above' }, columns([{ id: 'p1', type: 'text', text: 'Synthetic left paragraph, long enough for publishing this story.' }, fact], [h3, { id: 'rq', type: 'qa', items: [{ question: 'After?', answer: 'Yes.' }] }])],
+    'a Markdown heading in the left paragraph': [columns([{ id: 'p1', type: 'text', text: '## Left markdown heading\n\nSynthetic left paragraph, long enough for publishing this story.' }, fact], [h3, { id: 'rq', type: 'qa', items: [{ question: 'After?', answer: 'Yes.' }] }])],
+    'setext and fenced headings': [{ id: 'p1', type: 'text', text: 'Setext title\n------------\n\n```\n# not a heading\n```\n\n> ~~~\n> ### nor this\n> ~~~\n\n    ##### nor indented code\n\nSynthetic paragraph, long enough for publishing this story.' }, { id: 'q', type: 'qa', items: [{ question: 'After?', answer: 'Yes.' }] }],
+  };
+  const levelsOf = (markup) => [...markup.matchAll(/<h([1-6])[\s>]/g)].map((m) => Number(m[1]));
+  const sandbox = await newDraft(); // never published: its preview renders whatever is posted
+  let n = 0;
+  for (const [name, blocks] of Object.entries(cases)) {
+    const hid = await newDraft();
+    let res = await post(`/api/admin/drafts/${hid}/save`, fields(hid, blocks, `Synthetic heading case ${++n}`));
+    assert.equal(res.status, 200, await res.text());
+    assert.equal((await publish(hid)).status, 303);
+    const html2 = await (await fetch(`${BASE}/stories/${row(hid).slug}/`)).text();
+    const body = article(html2);
+    const pageLevels = levelsOf(body);
+    // The projection is Markdown: render it on its own and compare the levels it produces with the page's.
+    const md2 = storyBlocksToMarkdown(normalizeStoryBlocks(blocks));
+    const shown = await (await post(`/api/admin/drafts/${sandbox}/preview`, fields(sandbox, [{ id: 't', type: 'text', text: md2 }], 'Synthetic sandbox'))).json();
+    const projected = levelsOf(shown.doc.split('<article>')[1]).slice(1);
+    check(`${name}: no level is skipped on the page`, [1, ...pageLevels].every((l, i, all) => i === 0 || l <= all[i - 1] + 1), pageLevels.join());
+    check(`${name}: page levels equal the projection's`, pageLevels.join() === projected.join(), `${pageLevels} vs ${projected}`);
+  }
+  for (const [markdown, level] of [['# A', 1], ['A\n===', 1], ['A\n---', 2], ['text\n\n---', undefined], ['- item\n---', undefined], ['> quoted\n---', undefined], ['- ### In a list', 3], ['```\n## code\n```', undefined], ['~~~~\n```\n## still code\n~~~~', undefined], ['#no space', undefined]]) {
+    assert.equal(lastMarkdownHeading(markdown), level, markdown);
+    const rendered = levelsOf((await (await post(`/api/admin/drafts/${sandbox}/preview`, fields(sandbox, [{ id: 't', type: 'text', text: markdown }], 'Synthetic sandbox'))).json()).doc.split('<article>')[1]).slice(1);
+    assert.equal(rendered.at(-1), level, `renderer: ${JSON.stringify(markdown)}`);
+  }
+  check('the heading scanner agrees with the renderer on setext, lists, quotes and fences', true);
+
+  const lineStart = storyBlocksToMarkdown(normalizeStoryBlocks([full.qa([{ question: '', answer: 'Sum\n= four\n~ about' }])]));
+  check('a leading = or ~ stays text in Markdown', lineStart === 'Sum\n\\= four\n\\~ about', JSON.stringify(lineStart));
+
   const search = await (await fetch(BASE + '/api/search?q=' + encodeURIComponent('made-up one'))).json();
   check('search finds answer text', search.ok !== false && JSON.stringify(search).includes(slug), JSON.stringify(search));
 
@@ -220,10 +265,7 @@ try {
     if (!process.env.AXE_JS) return;
     await page.addScriptTag({ path: process.env.AXE_JS });
     const found = await page.evaluate(async (inc) => (await window.axe.run(inc ? { include: [inc] } : document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })).violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target.join(' ')).slice(0, 4) })), include);
-    // aside inside <main> is what the design asks for (<aside> fact box); axe's best-practice rule prefers top level.
-    const bad = found.filter((v) => v.id !== 'landmark-complementary-is-top-level');
-    check(`axe: ${where}`, bad.length === 0, JSON.stringify(bad));
-    if (found.length !== bad.length) console.log(`NOTE ${where}: landmark-complementary-is-top-level (best practice) on the fact box aside`);
+    check(`axe: ${where}`, found.length === 0, JSON.stringify(found));
   };
   const context = await browser.newContext({ viewport: { width: 390, height: 900 } });
   const page = await context.newPage();
@@ -296,6 +338,11 @@ try {
   check('Redo removes it again', JSON.stringify((await last()).items) === '["Second"]');
   for (let i = 0; i < 7; i++) await press('Add point');
   check('eight points is the most', (await last()).items.length === 8 && await page.getByRole('button', { name: 'Add point', exact: true }).isDisabled());
+  // Quick edits in two rows, or two fields of one row, are separate undo steps.
+  await field('Point 1').fill('Second, edited'); await field('Point 2').fill('Typed quickly');
+  await page.locator('#blocks-undo').click();
+  check('undo after quick edits in two rows reverts only the last row', (await last()).items[0] === 'Second, edited' && (await last()).items[1] === '', JSON.stringify((await last()).items));
+  await page.locator('#module-outline [data-select-module]').filter({ hasText: 'Fact box' }).click();
   await add('timeline');
   await field('Entry 1 label').fill('Then'); await field('Entry 1 text').fill('Something synthetic');
   await press('Add entry'); await field('Entry 2 label').fill('Now');

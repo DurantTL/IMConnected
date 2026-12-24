@@ -193,9 +193,10 @@ if (form && blocksField) {
     } };
     renderList(blocks);
   }
-  function update(block: StoryBlock, key: string, value: unknown, discrete = false) {
+  /** `undoKey` names what is being typed in: one burst of typing there is one undo step. */
+  function update(block: StoryBlock, key: string, value: unknown, discrete = false, undoKey = key) {
     if (!editable) return;
-    remember(discrete ? '' : `${block.id}:${key}`);
+    remember(discrete ? '' : `${block.id}:${undoKey}`);
     Object.assign(block, { [key]: value });
     sync(); renderOutline(); changed();
   }
@@ -267,7 +268,7 @@ if (form && blocksField) {
     input.addEventListener('input', () => { set(input.value); check(); if (input.value.length > limit) announce(note.textContent || ''); });
     label.append(input); parent.append(label, note); check();
   }
-  type Rows = { noun: string; max: number; list: () => unknown[]; key: 'items' | 'entries'; blank: () => unknown; fill: (row: HTMLElement, index: number, value: any, set: (next: unknown) => void) => void };
+  type Rows = { noun: string; max: number; list: () => unknown[]; key: 'items' | 'entries'; blank: () => unknown; fill: (row: HTMLElement, index: number, value: any, set: (next: unknown, field?: string) => void) => void };
   /** Repeated rows (points, entries, question pairs): Add, Remove, Move up, Move down, each announced, with focus kept in place. */
   function rowEditor(block: StoryBlock, spec: Rows) {
     const rows = spec.list();
@@ -282,8 +283,8 @@ if (form && blocksField) {
       const row = node('fieldset', undefined, 'sb-row');
       row.dataset.row = String(i);
       row.append(node('legend', `${Noun} ${i + 1}`));
-      // One undo step per burst of typing in the same field, like the other module fields.
-      spec.fill(row, i, value, (next) => { const list = [...spec.list()]; list[i] = next; update(block, spec.key, list); });
+      // One undo step per burst of typing in the same field of the same row, like the other module fields.
+      spec.fill(row, i, value, (next, field = '') => { const list = [...spec.list()]; list[i] = next; update(block, spec.key, list, false, `${spec.key}:${i}:${field}`); });
       const controls = node('div', undefined, 'sb-controls');
       const moveRow = (to: number, way: 'up' | 'down') => {
         const list = [...spec.list()];
@@ -328,16 +329,16 @@ if (form && blocksField) {
       rowEditor(block, { noun: 'entry', max: L.entries, key: 'entries', list: () => block.entries ?? [], blank: () => ({ label: '', text: '' }),
         fill: (row, i, value, set) => {
           const entry = { ...value };
-          plainField(row, `Entry ${i + 1} label`, entry.label, L.entryLabel, (v) => { entry.label = v; set({ ...entry }); }, false, `label-${i}`, 'Year, date or time…');
-          plainField(row, `Entry ${i + 1} text`, entry.text, L.entryText, (v) => { entry.text = v; set({ ...entry }); }, true, `entry-${i}`, 'What happened…');
+          plainField(row, `Entry ${i + 1} label`, entry.label, L.entryLabel, (v) => { entry.label = v; set({ ...entry }, 'label'); }, false, `label-${i}`, 'Year, date or time…');
+          plainField(row, `Entry ${i + 1} text`, entry.text, L.entryText, (v) => { entry.text = v; set({ ...entry }, 'text'); }, true, `entry-${i}`, 'What happened…');
         } });
     }
     if (block.type === 'qa') {
       rowEditor(block, { noun: 'question', max: L.pairs, key: 'items', list: () => block.items ?? [], blank: () => ({ question: '', answer: '' }),
         fill: (row, i, value, set) => {
           const pair = { ...value };
-          plainField(row, `Question ${i + 1}`, pair.question, L.question, (v) => { pair.question = v; set({ ...pair }); }, false, `question-${i}`, 'Question…');
-          plainField(row, `Answer ${i + 1}`, pair.answer, L.answer, (v) => { pair.answer = v; set({ ...pair }); }, true, `answer-${i}`, 'Answer…');
+          plainField(row, `Question ${i + 1}`, pair.question, L.question, (v) => { pair.question = v; set({ ...pair }, 'question'); }, false, `question-${i}`, 'Question…');
+          plainField(row, `Answer ${i + 1}`, pair.answer, L.answer, (v) => { pair.answer = v; set({ ...pair }, 'answer'); }, true, `answer-${i}`, 'Answer…');
         } });
     }
   }

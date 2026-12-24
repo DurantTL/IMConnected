@@ -386,7 +386,7 @@ export function readStoredStoryBlocks(raw: unknown): StoryBlock[] | null {
 const plainMarkdown = (value: string) => value.replace(/[\\`*_[\]>#]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
 
 // A plain line that stays a plain line in Markdown: no list marker, code fence or {{photo N}} marker from the editor's own words.
-const plainLine = (value: string) => plainMarkdown(value.trim()).replace(/^([-+~])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2').replace(/\{\{/g, '\\{\\{');
+const plainLine = (value: string) => plainMarkdown(value.trim()).replace(/^([-+~=])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2').replace(/\{\{/g, '\\{\\{');
 const plainLines = (value: string, prefix = '') => value.split(/\r?\n/).map((line) => `${prefix}${plainLine(line)}`).join('\n');
 
 /**
@@ -395,6 +395,36 @@ const plainLines = (value: string, prefix = '') => value.split(/\r?\n/).map((lin
  */
 export interface HeadingContext { last: number }
 export const nextHeadingLevel = (context: HeadingContext): number => Math.min(6, Math.max(2, context.last + 1));
+
+/**
+ * The level of the last heading a paragraph module renders, so the projection agrees with the page (which reads the rendered
+ * HTML): ATX and setext headings, also inside quotes and list items; nothing inside code fences or indented code.
+ */
+export function lastMarkdownHeading(markdown: string): number | undefined {
+  let last: number | undefined, fence = '', paragraph = 0; // paragraph: 1 + quote depth of the open paragraph, 0 = none
+  for (const raw of markdown.split(/\r\n?|\n/)) {
+    const quote = /^(?: {0,3}>[ \t]?)*/.exec(raw)![0];
+    const line = raw.slice(quote.length);
+    const depth = 1 + quote.split('>').length - 1;
+    const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/.exec(line);
+    const inner = item ? line.slice(item[0].length) : line;
+    if (fence) {
+      const close = /^ *(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = '';
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(inner);
+    if (open) { fence = open[1]; paragraph = 0; continue; }
+    if (!inner.trim()) { paragraph = 0; continue; }
+    const atx = /^ {0,3}(#{1,6})(?:[ \t]|$)/.exec(inner);
+    if (atx) { last = atx[1].length; paragraph = 0; continue; }
+    if (paragraph === depth && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line)) { last = line.trim()[0] === '=' ? 1 : 2; paragraph = 0; continue; }
+    if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) { paragraph = 0; continue; }
+    if (item) paragraph = 0;
+    else if (!paragraph && !/^(?: {4}|\t)/.test(line)) paragraph = depth;
+  }
+  return last;
+}
 
 /** Search/legacy projection. Image modules contribute nothing (no alt-text paragraph, no inaccessible draft-photo URL). */
 export function storyBlocksToMarkdown(blocks: StoryBlock[]): string {
@@ -406,7 +436,7 @@ function projectBlocks(blocks: StoryBlock[], context: HeadingContext): string {
     switch (b.type) {
       case 'section': return (b.content ?? []).map((column) => projectBlocks(column, context)).filter(Boolean).join('\n\n');
       case 'text':
-        for (const m of (b.text || '').matchAll(/^ {0,3}(#{1,6})\s/gm)) context.last = m[1].length;
+        context.last = lastMarkdownHeading(b.text || '') ?? context.last;
         return b.text || '';
       case 'heading': context.last = b.level || 2; return `${'#'.repeat(b.level || 2)} ${plainMarkdown(b.text || '')}`;
       case 'pullquote': {
