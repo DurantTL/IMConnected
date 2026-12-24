@@ -38,7 +38,8 @@ Epic #25 moved published stories and their photos from git into the site's SQLit
 Rolling back to the previous release is safe for stories that hold data this release cannot read, such as a module type added later (`story_blocks` that does not parse counts the same way):
 
 - **Public site:** only that story is affected. Its page, the feeds and search use its stored Markdown `body` (module layout is lost until you update again). The server logs one line with the story's id, at most once an hour.
-- **Dashboard:** its editor page says it uses modules from a newer version and cannot be edited. Saving, photo changes, publishing, scheduling, bulk edit, reopening (person or AI agent), Studio publishing over it, revision restore, the adoption and the import script (even with `--force`) all refuse or leave it alone, so the stored modules are not changed. Unpublish, Reject and Restore still work (they change other columns).
+- **Dashboard:** its editor page says it uses modules from a newer version and cannot be edited. Saving, photo changes, publishing, scheduling, bulk edit, reopening (person or AI agent), Studio publishing over it, revision restore, the adoption and the import script (even with `--force`) all refuse or leave it alone, so the stored modules are not changed. Unpublish, Unschedule, Reject and Restore still work (they change other columns); the editor page offers the last three to people allowed to use them.
+- **Schedules:** a scheduled publish that comes due is refused but not counted toward the three tries. It stays scheduled, is tried again every five minutes (one audit entry, the first time) and publishes on its own once the site is updated; unschedule it if it should not.
 - **Saved layouts** that cannot be read are left out of the list and kept.
 
 Update to the newer release to edit these stories again. This covers new module types, not new fields added inside an existing type.

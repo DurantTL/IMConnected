@@ -504,13 +504,13 @@ export function getPhoto(id: number): DraftPhoto | null {
   return r ? toPhoto(r) : null;
 }
 
-/** A draft can be edited while it is new or in review. */
 /** True when the stored draft holds modules this version can't read: nothing may rewrite its content. */
 export function hasUnreadableModules(id: number): boolean {
   const row = getDb().prepare('SELECT story_blocks FROM drafts WHERE id = ?').get(id) as { story_blocks: string | null } | undefined;
   return !!row && readStoredStoryBlocks(row.story_blocks) === null;
 }
 
+/** A draft can be edited while it is new or in review. */
 export const isEditable = (d: Pick<Draft, 'status'>) => d.status === 'new' || d.status === 'in_review';
 
 /**

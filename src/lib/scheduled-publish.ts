@@ -124,10 +124,20 @@ const DUE_SQL = `publish_at IS NOT NULL AND publish_at <= ? AND status IN ('new'
 /** Failures that are no use retrying: the scheduler stops at once (the failure count jumps to the limit) until an editor reschedules. */
 export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote']);
 
-/** Three tries, then an editor must look: every failed attempt is counted, whatever the reason (except the stop-at-once codes, which end it immediately). */
+/**
+ * Three tries, then an editor must look: every failed attempt is counted, whatever the reason (except the stop-at-once codes,
+ * which end it immediately). `modules_newer` (a rollback: issue #195) is not counted, so the schedule survives until the site
+ * is updated: the claim is kept, which puts the next try CLAIM_STALE_MS later, and only the first refusal is audited.
+ */
 function recordFailure(id: number, userId: number | null, code: ErrorCode, now: number): void {
   try {
     tx(() => {
+      if (code === 'modules_newer') {
+        const first = (getDb().prepare('SELECT publish_error FROM drafts WHERE id = ?').get(id) as { publish_error: string | null } | undefined)?.publish_error !== code;
+        const r = getDb().prepare("UPDATE drafts SET publish_claimed_at = ?, publish_error = ?, publish_error_at = ? WHERE id = ? AND publish_at IS NOT NULL AND status IN ('new', 'in_review')").run(now, code, now, id);
+        if (first && Number(r.changes) === 1) audit('draft.schedule_failed', { userId, target: `draft:${id}`, detail: { code }, ip: 'scheduler' });
+        return;
+      }
       const r = getDb().prepare(`UPDATE drafts SET publish_claimed_at = NULL, publish_fail_count = ${STOP_AT_ONCE.has(code) ? MAX_FAILURES : 'publish_fail_count + 1'}, publish_error = ?, publish_error_at = ? WHERE id = ? AND publish_at IS NOT NULL AND status IN ('new', 'in_review')`).run(code, now, id);
       if (Number(r.changes) === 1) audit('draft.schedule_failed', { userId, target: `draft:${id}`, detail: { code }, ip: 'scheduler' });
     });

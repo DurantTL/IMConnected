@@ -41,6 +41,8 @@ has `scheduled: true`, the submitter email of issue #121, and cache invalidation
   `publish_error` holds the stable error code only (never a message or secret). Each failed attempt is audited
   (`draft.schedule_failed`, detail `{ code }`). After 3 failures the scheduler stops until an editor reschedules (which resets the
   count). A save landing mid-publish (a version conflict) is re-read and retried without counting as a failure.
+- **Modules from a newer version** (`modules_newer`, after a rollback): not counted toward the 3. The schedule is kept, tried again
+  every 5 minutes (the claim time is reused as the back-off), audited once, and publishes after the site is updated.
 - Migration 035 adds `drafts.publish_at`, `publish_at_by`, `publish_claimed_at`, `publish_fail_count`, `publish_error`,
   `publish_error_at` and `suggested_publish_at`.
 

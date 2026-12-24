@@ -47,7 +47,7 @@ try {
   const run = (sql, ...a) => db.prepare(sql).run(...a);
   const now = Date.now();
   const person = (email, role) => {
-    const id = Number(run('INSERT INTO users(email,name,role,access,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', email, 'Synthetic ' + role, role === 'admin' ? 'admin' : 'editor', role === 'admin' ? 'full' : 'contributor', 'active', now, now).lastInsertRowid);
+    const id = Number(run('INSERT INTO users(email,name,role,access,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?)', email, 'Synthetic ' + role, role === 'admin' ? 'admin' : 'editor', role === 'contributor' ? 'contributor' : 'full', 'active', now, now).lastInsertRowid);
     const token = randomBytes(32).toString('base64url');
     run('INSERT INTO sessions(id,user_id,created_at,last_seen_at,expires_at,mfa_passed) VALUES(?,?,?,?,?,1)', createHash('sha256').update(token).digest('hex'), id, now, now, now + 3600_000);
     return { id, cookie: `__Host-imc_session=${token}` };
@@ -70,9 +70,16 @@ try {
     assert.equal(r.status, 200, await r.text());
     return id;
   }
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5XcAAAAASUVORK5CYII=', 'base64');
+  async function addPhotos(id) {
+    const form = new FormData(); form.set('version', String(draftRow(id).updated_at)); form.set('op', 'upload');
+    for (const n of ['a', 'b']) form.append('photos', new Blob([Buffer.concat([PNG, Buffer.from(n)])], { type: 'image/png' }), `synthetic-${n}.png`);
+    assert.equal((await req(`/api/admin/drafts/${id}/photos`, { body: form })).status, 303);
+  }
   const publish = (id, extra = {}) => req(`/api/admin/drafts/${id}/publish`, { form: { version: draftRow(id).updated_at, ...extra } });
   async function live(title, words) {
     const id = await make(title, words);
+    await addPhotos(id);
     assert.equal((await publish(id)).status, 303);
     return { id, slug: draftRow(id).slug, title };
   }
@@ -85,7 +92,8 @@ try {
   const BODY = (name) => `Readable ${name} story text kept in the Markdown copy, with &lt;script>alert(1)&lt;/script> typed in it.\n\n{{photo 99}}\n\n## A projected heading\n\n- A projected point`;
   // The tables have CHECK(json_valid(story_blocks)); switching it off stands in for a damaged file.
   db.exec('PRAGMA ignore_check_constraints = ON');
-  const spoil = (table, id, name) => run(`UPDATE ${table} SET story_blocks = ?, body = ?${table === 'stories' ? ', rev = rev + 1' : ''} WHERE id = ?`, BAD[name], BODY(name), id);
+  // A newer version's write also stamps updated_at, so the search index is rebuilt from the body it stored.
+  const spoil = (table, id, name) => run(`UPDATE ${table} SET story_blocks = ?, body = ?${table === 'stories' ? ', rev = rev + 1, updated_at = updated_at + 1' : ''} WHERE id = ?`, BAD[name], BODY(name), id);
   const good = await live('Synthetic untouched story', 'An ordinary synthetic story that must stay exactly as it is, whatever happens to the others.');
   const stories = {};
   for (const name of Object.keys(BAD)) {
@@ -97,8 +105,13 @@ try {
   }
   const storyBytes = (s) => { const r = row('SELECT story_blocks, body FROM stories WHERE slug=?', s.slug); return `${r.story_blocks}\n${r.body}`; };
   const draftBytes = (id) => { const r = draftRow(id); return `${r.story_blocks}\n${r.body}`; };
-  const snapshot = new Map(Object.values(stories).flatMap((s) => [[`story ${s.slug}`, () => storyBytes(s)], [`draft ${s.id}`, () => draftBytes(s.id)]]).map(([k, f]) => [k, [f, f()]]));
-  const unchanged = (label) => { for (const [key, [read, before]] of snapshot) assert.equal(read(), before, `${label}: ${key} changed`); checks++; console.log(`PASS stored modules and text are byte for byte unchanged after ${label}`); };
+  const files = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }) : []).filter((e) => e.isFile())
+    .map((e) => path.join(e.parentPath, e.name)).sort().map((f) => `${path.relative(scratch, f)}:${createHash('sha256').update(fs.readFileSync(f)).digest('hex')}`);
+  const photoRows = (s) => JSON.stringify([db.prepare('SELECT * FROM story_photos WHERE story_id=? ORDER BY position').all(s.storyId), db.prepare('SELECT * FROM draft_photos WHERE draft_id=? ORDER BY position, id').all(s.id)]);
+  const photoFiles = (s) => JSON.stringify([files(path.join(scratch, 'media', 'stories', s.slug)), files(path.join(scratch, 'uploads', String(s.id)))]);
+  check('each story starts with two photos, in rows and on disk', Object.values(stories).every((s) => db.prepare('SELECT COUNT(*) n FROM story_photos WHERE story_id=?').get(s.storyId).n === 2 && files(path.join(scratch, 'media', 'stories', s.slug)).length === 2));
+  const snapshot = new Map(Object.values(stories).flatMap((s) => [[`story ${s.slug}`, () => storyBytes(s)], [`draft ${s.id}`, () => draftBytes(s.id)], [`photo rows of ${s.slug}`, () => photoRows(s)], [`photo files of ${s.slug}`, () => photoFiles(s)]]).map(([k, f]) => [k, [f, f()]]));
+  const unchanged = (label) => { for (const [key, [read, before]] of snapshot) assert.equal(read(), before, `${label}: ${key} changed`); checks++; console.log(`PASS stored modules, text, photo rows and files are unchanged after ${label}`); };
 
   // ---- public side ----
   const get = async (url, headers) => { const r = await fetch(BASE + url, headers ? { headers } : {}); return { status: r.status, text: await r.text() }; };
@@ -114,8 +127,15 @@ try {
   }
   const feed = JSON.parse((await get('/stories.json')).text);
   check('stories.json keeps every story, without modules it cannot read', feed.version === 1 && Object.values(stories).every((s) => { const f = feed.stories.find((x) => x.title === s.title); return f && !f.storyBlocks; }) && feed.stories.some((x) => x.title === good.title && x.storyBlocks));
-  const search = await get('/api/search?q=' + encodeURIComponent('Readable unknown'));
-  check('search works', search.status === 200 && JSON.parse(search.text).ok !== false, search.text.slice(0, 200));
+  for (const [name, s] of Object.entries(stories)) {
+    let search;
+    for (let i = 0; i < 50; i++) { // the first search repairs the stale index rows
+      search = JSON.parse((await get('/api/search?q=' + encodeURIComponent(`Readable ${name}`))).text);
+      if (search.ok !== false) break;
+      await delay(100);
+    }
+    check(`${name}: search finds the unreadable story by its Markdown text`, search.ok !== false && JSON.stringify(search).includes(`/stories/${s.slug}/`), JSON.stringify(search).slice(0, 300));
+  }
   const studioList = await get('/api/stories', { Authorization: `Bearer ${PUBLISH}` });
   check('the Studio list answers', studioList.status === 200, String(studioList.status));
   const reported = logs.join('').split('\n').filter((l) => l.includes("modules can't be read"));
@@ -191,11 +211,14 @@ try {
     await refused('save without modules', await req(`/api/admin/drafts/${d}/save`, { form: fields(d, 'Overwritten', null, 'Replacement words') }));
     await refused('publish', await publish(d));
     await refused('schedule', await req(`/api/admin/drafts/${d}/schedule`, { form: { version: version(), publish_at: `${new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10)}T10:00` } }));
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5XcAAAAASUVORK5CYII=', 'base64');
-    const upload = new FormData(); upload.set('version', String(version())); upload.set('op', 'upload'); upload.set('photos', new Blob([png], { type: 'image/png' }), 'synthetic.png');
+    const upload = new FormData(); upload.set('version', String(version())); upload.set('op', 'upload'); upload.set('photos', new Blob([PNG], { type: 'image/png' }), 'synthetic.png');
     await refused('a photo upload', await req(`/api/admin/drafts/${d}/photos`, { body: upload }));
-    const photo = Number(run('INSERT INTO draft_photos(draft_id,url,alt,position,created_at) VALUES(?,?,?,?,?)', d, '/images/stories/synthetic/a.png', 'Synthetic', 0, now).lastInsertRowid);
-    await refused('a photo delete', await req(`/api/admin/drafts/${d}/photos`, { form: { version: version(), op: `delete:${photo}` } }));
+    const [lead, second] = db.prepare('SELECT id FROM draft_photos WHERE draft_id=? ORDER BY position, id').all(d).map((p) => p.id);
+    for (const [label, op, extra] of [['a photo delete', `delete:${lead}`], ['a photo move', `move:${second}`, { to: 1 }], ['moving a photo up', `up:${second}`], ['moving a photo down', `down:${lead}`], ['making a photo the lead', `lead:${second}`]]) {
+      await refused(label, await req(`/api/admin/drafts/${d}/photos`, { form: { version: version(), op, ...extra } }));
+    }
+    const replacement = new FormData(); replacement.set('version', String(version())); replacement.set('op', `replace:${lead}`); replacement.set(`replacement_${lead}`, new Blob([Buffer.concat([PNG, Buffer.from('c')])], { type: 'image/png' }), 'synthetic-c.png');
+    await refused('replacing a photo', await req(`/api/admin/drafts/${d}/photos`, { body: replacement }));
     const revision = row('SELECT id FROM draft_revisions WHERE draft_id=? ORDER BY id DESC', d).id;
     await refused('restoring a revision', await req(`/api/admin/drafts/${d}/revisions`, { form: { version: version(), revisionId: revision } }));
     r = await req('/admin/bulk', { form: { action: 'publish', step: 'run', id: d, [`v_${d}`]: version() } });
@@ -205,6 +228,23 @@ try {
     run('UPDATE drafts SET publish_at = ?, publish_at_by = ? WHERE id = ?', Date.now() - 1000, admin.id, d);
     for (let i = 0; i < 50 && !draftRow(d).publish_error; i++) await delay(100);
     check('a scheduled publish records the refusal and publishes nothing', draftRow(d).publish_error === 'modules_newer' && row('SELECT status FROM stories WHERE slug=?', first.slug).status === 'unpublished', draftRow(d).publish_error);
+    const failures = () => row("SELECT COUNT(*) n FROM audit_log WHERE action='draft.schedule_failed' AND target=?", `draft:${d}`).n;
+    for (let n = 0; n < 4; n++) { // let the next try come at once, more often than the three-failure limit
+      run('UPDATE drafts SET publish_claimed_at = 1 WHERE id = ?', d);
+      for (let i = 0; i < 50 && draftRow(d).publish_claimed_at === 1; i++) await delay(100);
+      assert.ok(draftRow(d).publish_claimed_at > 1, 'retried');
+    }
+    check('retries are not counted toward the three tries, keep the schedule and are audited once', draftRow(d).publish_fail_count === 0 && draftRow(d).publish_at !== null && failures() === 1, `${draftRow(d).publish_fail_count} ${failures()}`);
+    const later = await make('Synthetic scheduled across a rollback', 'A synthetic scheduled story that waits out a rollback and then publishes.');
+    const readable = draftRow(later).story_blocks, words = draftRow(later).body;
+    spoil('drafts', later, 'unknown');
+    run('UPDATE drafts SET publish_at = ?, publish_at_by = ? WHERE id = ?', Date.now() - 1000, admin.id, later);
+    for (let i = 0; i < 50 && !draftRow(later).publish_error; i++) await delay(100);
+    await delay(700);
+    check('it waits while unreadable', draftRow(later).status === 'in_review' && draftRow(later).publish_claimed_at !== null && draftRow(later).publish_fail_count === 0);
+    run('UPDATE drafts SET story_blocks = ?, body = ?, publish_claimed_at = ? WHERE id = ?', readable, words, Date.now() - 6 * 60_000, later); // updated site, five minutes on
+    for (let i = 0; i < 50 && draftRow(later).status !== 'published'; i++) await delay(100);
+    check('and publishes by itself after the update', draftRow(later).status === 'published' && draftRow(later).publish_error === null, draftRow(later).publish_error);
     r = await req(`/api/admin/drafts/${d}/reject`, { form: { version: version(), note: 'Synthetic' } });
     check('rejecting it works', draftRow(d).status === 'rejected', r.headers.get('location'));
     r = await req(`/api/admin/drafts/${d}/restore`, { form: { version: version() } });
@@ -229,6 +269,66 @@ try {
     const before = draftBytes(hist);
     r = await req(`/api/admin/drafts/${hist}/revisions`, { form: { version: draftRow(hist).updated_at, revisionId: rev.id } });
     check('a saved version with newer modules cannot be restored', r.status >= 400 && /saved version uses modules from a newer/.test(await r.text()) && draftBytes(hist) === before && row('SELECT payload FROM draft_revisions WHERE id=?', rev.id).payload === JSON.stringify(payload));
+
+    // The live story is readable but its closed linked draft is not.
+    const linked = await live('Synthetic readable story, unreadable draft', 'A synthetic story whose linked draft was written by a newer version of the site.');
+    const original = { blocks: draftRow(linked.id).story_blocks, body: draftRow(linked.id).body };
+    spoil('drafts', linked.id, 'unknown');
+    const receipts = () => row('SELECT COUNT(*) n FROM agent_reopens').n;
+    const state = () => JSON.stringify([draftRow(linked.id), row('SELECT * FROM stories WHERE slug=?', linked.slug), db.prepare('SELECT * FROM draft_photos WHERE draft_id=?').all(linked.id), files(path.join(scratch, 'uploads', String(linked.id)))]);
+    const stateBefore = state(), receiptsBefore = receipts();
+    const again = { slug: linked.slug, requestId: 'unknown-reopen-linked', changes: { title: 'Synthetic renamed' }, photos: [{ data: `data:image/png;base64,${PNG.toString('base64')}`, alt: 'Synthetic' }] };
+    a = await agent('/api/agent/stories/reopen', again);
+    check('agent reopen with only the linked draft unreadable is 409 modules_newer, with nothing changed and no receipt', a.status === 409 && a.data.error === 'modules_newer' && a.data.reason === 'modules_newer' && state() === stateBefore && receipts() === receiptsBefore, `${a.status} ${JSON.stringify(a.data)}`);
+    r = await req('/api/admin/stories/edit', { form: { slug: linked.slug } });
+    check('a person editing that story is refused or sent to the notice page, with nothing changed', /modules_newer|\/admin\/drafts\//.test(r.headers.get('location')) && state() === stateBefore, r.headers.get('location'));
+    run('UPDATE drafts SET story_blocks = ?, body = ? WHERE id = ?', original.blocks, original.body, linked.id);
+    a = await agent('/api/agent/stories/reopen', again);
+    check('the identical request succeeds once the draft is readable', a.status === 201 && receipts() === receiptsBefore + 1, JSON.stringify(a.data));
+
+    // ---- the notice page: status and the actions that still work, per person ----
+    const editor = person('unknown-editor@example.invalid', 'editor');
+    const formsIn = (html) => Object.fromEntries([...html.matchAll(/<form([^>]*)>([\s\S]*?)<\/form>/g)].map((m) => {
+      const attr = (tag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
+      const values = {};
+      for (const input of m[2].matchAll(/<input([^>]*)>/g)) if (attr(input[1], 'name')) values[attr(input[1], 'name')] = attr(input[1], 'value') ?? '';
+      for (const area of m[2].matchAll(/<textarea([^>]*)>/g)) values[attr(area[1], 'name')] = 'Synthetic reason';
+      return [attr(m[1], 'id'), { action: attr(m[1], 'action'), method: attr(m[1], 'method'), values }];
+    }).filter(([id]) => ['restore-form', 'unschedule-form', 'reject-form'].includes(id)));
+    const owned = async (state_) => {
+      const id = Number((await req('/api/admin/drafts/new', { form: {}, as: contributor })).headers.get('location').split('/').pop());
+      spoil('drafts', id, 'unknown');
+      run("UPDATE drafts SET title = ?, submitter_email = 'private-submitter@example.invalid', submitter_name = 'Private Synthetic' WHERE id = ?", `Synthetic ${state_}`, id);
+      if (state_ === 'new') run("UPDATE drafts SET status = 'new' WHERE id = ?", id);
+      if (state_ === 'scheduled') run('UPDATE drafts SET publish_at = ?, publish_at_by = ? WHERE id = ?', Date.now() + 30 * 86400_000, admin.id, id);
+      if (state_ === 'stopped') run("UPDATE drafts SET publish_at = ?, publish_at_by = ?, publish_fail_count = 3, publish_error = 'publish_failed' WHERE id = ?", Date.now() - 1000, admin.id, id);
+      if (state_ === 'rejected') run("UPDATE drafts SET status = 'rejected', reject_note = 'Editor only synthetic note', rejected_at = ? WHERE id = ?", Date.now(), id);
+      return id;
+    };
+    const expected = { new: ['reject-form'], scheduled: ['reject-form', 'unschedule-form'], stopped: ['reject-form', 'unschedule-form'], rejected: ['restore-form'] };
+    const statusText = { new: 'New', scheduled: 'Scheduled for ', stopped: 'Schedule stopped', rejected: 'Rejected' };
+    const page = async (id, as) => { const res = await req(`/admin/drafts/${id}`, { as }); return { status: res.status, html: await res.text() }; };
+    for (const name of Object.keys(expected)) {
+      const id = await owned(name);
+      const kept = draftBytes(id);
+      let seen = await page(id, editor);
+      const status = /id="draft-status"[^>]*>Status: <strong[^>]*>([^<]*)</.exec(seen.html)?.[1] ?? '';
+      check(`${name}, as an Editor: status, and exactly the forms that apply`, seen.status === 200 && seen.html.includes('id="modules-newer"') && status.startsWith(statusText[name]) && Object.keys(formsIn(seen.html)).sort().join() === expected[name].join(), `${seen.status} ${status} ${Object.keys(formsIn(seen.html))}`);
+      if (name === 'scheduled' || name === 'stopped') check(`${name}: the schedule time${name === 'stopped' ? ' and why it stopped' : ''} are shown`, /id="scheduled-for"[\s\S]*?<time datetime=/.test(seen.html) && (name !== 'stopped' || seen.html.includes('has stopped')));
+      if (name === 'rejected') check('rejected: the note and the 30-day photo warning are shown', seen.html.includes('Editor only synthetic note') && seen.html.includes('Photos are kept for 30 days'));
+      const mine = await page(id, contributor);
+      check(`${name}, as the Contributor who owns it: no actions, no reject note, no submitter details`, mine.status === 200 && mine.html.includes('id="modules-newer"') && Object.keys(formsIn(mine.html)).length === 0 && !/Editor only synthetic note|private-submitter|Private Synthetic|has stopped/.test(mine.html), `${mine.status} ${Object.keys(formsIn(mine.html))}`);
+      for (const formId of expected[name]) {
+        seen = await page(id, editor);
+        const f = formsIn(seen.html)[formId];
+        if (!f) continue;
+        const res = await req(f.action, { form: f.values, as: editor });
+        const now_ = draftRow(id);
+        const done = { 'unschedule-form': now_.publish_at === null && now_.status === 'in_review', 'reject-form': now_.status === 'rejected' && now_.reject_note === 'Synthetic reason', 'restore-form': now_.status === 'in_review' }[formId];
+        check(`${name}: posting ${formId} as rendered works and leaves the modules`, f.method === 'post' && res.status === 303 && done && draftBytes(id) === kept, `${res.status} ${res.headers.get('location')}`);
+        if (formId === 'reject-form' && expected[name].includes('unschedule-form')) run("UPDATE drafts SET status = 'in_review', publish_at = ?, publish_at_by = ? WHERE id = ?", Date.now() + 30 * 86400_000, admin.id, id);
+      }
+    }
 
     // ---- import script, even with --force ----
     const dir = path.join(scratch, 'import');

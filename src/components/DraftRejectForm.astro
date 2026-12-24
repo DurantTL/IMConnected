@@ -1,0 +1,13 @@
+---
+// The Reject form, shared by the story editor and its "can't be edited here" page (issue #195).
+import type { Draft } from '../lib/drafts';
+interface Props { draft: Draft }
+const { draft } = Astro.props;
+---
+<form id="reject-form" method="post" action={`/api/admin/drafts/${draft.id}/reject`}>
+  <input type="hidden" name="version" value={draft.updatedAt} />
+  <label class="ed-field">Internal note (optional, never published)
+    <textarea name="note" maxlength="500"></textarea>
+  </label>
+  <p><button type="submit" class="cms-btn danger">Reject draft</button></p>
+</form>

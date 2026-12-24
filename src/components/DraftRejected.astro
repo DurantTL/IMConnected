@@ -1,0 +1,16 @@
+---
+// The rejected notice and its Restore form, shared by the story editor and its "can't be edited here" page (issue #195).
+// The caller passes what this person may read and do: the note only with `showNote`, the button only with `mayRestore`.
+import type { Draft } from '../lib/drafts';
+interface Props { draft: Draft; showNote: boolean; mayRestore: boolean }
+const { draft, showNote, mayRestore } = Astro.props;
+---
+<section class="ed-card ed-closed">
+  <h2>Rejected</h2>
+  {showNote && draft.rejectNote && <p><strong>Note:</strong> {draft.rejectNote}</p>}
+  <p class="admin-note">Photos are kept for 30 days after rejection, then deleted.</p>
+  {mayRestore && <form method="post" action={`/api/admin/drafts/${draft.id}/restore`} id="restore-form">
+    <input type="hidden" name="version" value={draft.updatedAt} />
+    <button class="cms-btn" type="submit">Restore to In review</button>
+  </form>}
+</section>

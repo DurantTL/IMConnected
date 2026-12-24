@@ -1,0 +1,19 @@
+---
+// A scheduled draft's time, last failure and Unschedule form, shared by the editor's Publish tab and its "can't be edited
+// here" page (issue #195). Only render it for someone who may publish; `mayUnschedule` controls the form.
+import type { Draft } from '../lib/drafts';
+import { fmtChicago, errorTextFor, MAX_FAILURES, STOP_AT_ONCE } from '../lib/scheduled-publish';
+interface Props { draft: Draft; at: number; mayUnschedule: boolean }
+const { draft, at, mayUnschedule } = Astro.props;
+const stopped = draft.publishFailCount >= MAX_FAILURES;
+const next = !draft.publishError ? '' : STOP_AT_ONCE.has(draft.publishError) ? 'It was not retried. Schedule it again, or publish it now.'
+  : stopped ? `It tried ${MAX_FAILURES} times and has stopped. Fix the problem and schedule it again, or publish it now.`
+  : draft.publishError === 'modules_newer' ? 'It stays scheduled and is tried again every few minutes, so it publishes once the site is updated.'
+  : `Attempt ${draft.publishFailCount} of ${MAX_FAILURES}; it will try again shortly.`;
+---
+<p class="admin-ok" role="status" id="scheduled-for"><strong>Scheduled for <time datetime={new Date(at).toISOString()}>{fmtChicago(at)}</time>.</strong>{draft.publishAtByName ? ` Scheduled by ${draft.publishAtByName}.` : ''} The server publishes it then, at the version saved at that moment.</p>
+{draft.publishError && <p class="admin-error" role="alert" id="scheduled-failed"><strong>Scheduled publish failed.</strong> {errorTextFor(draft.publishError)} {next}</p>}
+{mayUnschedule && <form id="unschedule-form" method="post" action={`/api/admin/drafts/${draft.id}/unschedule`}>
+  <input type="hidden" name="version" value={draft.updatedAt} />
+  <button type="submit" class="cms-btn secondary">Unschedule</button>
+</form>}
