@@ -15,7 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { LIMITS } from './limits';
 import { PUBLISH_LIMITS, PublishError, type PreparedStudioStory } from './publish';
 import { EditorError, ERRORS, type ErrorCode } from './messages';
-import { getSection, isValidArea } from './site';
+import { getSection, isValidArea, requiresArea } from './sections';
 import { slugify } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
@@ -516,6 +516,8 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
         // Resolve inheritance now, after all asynchronous file preparation, so an
         // older client cannot overwrite a more recent crop with a stale snapshot.
         const latest = getStoryBySlug(p.slug, { includeUnpublished: true });
+        // Issue #187: Studio sends no category for a section where one is optional, so an editor's is kept.
+        if (!p.area && !requiresArea(p.section) && latest?.section === p.section) p.area = latest.area;
         const used = new Set<number>();
         stored.rows.forEach((row, i) => {
           const identity = photoIdentity(row);

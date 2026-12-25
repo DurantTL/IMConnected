@@ -1,6 +1,6 @@
 ---
 // Issue #178: the sections of a Section editor. Always shown (it works without JavaScript); used only for that role.
-import { SECTIONS } from '../lib/site';
+import { sections } from '../lib/sections';
 
 interface Props { id: string; checked?: string[]; error?: string }
 const { id, checked = [], error } = Astro.props;
@@ -12,6 +12,6 @@ const invalid = error ? 'true' : undefined;
   <p class="admin-note" id={`${id}-help`}>For the Section editor role only: tick at least one. Other roles ignore these.</p>
   {error && <p class="admin-error" id={`${id}-error`}>{error}</p>}
   <div class="ec-checks">
-    {SECTIONS.map((s, i) => <label><input type="checkbox" name="sections" value={s.key} checked={checked.includes(s.key)} aria-invalid={invalid} aria-describedby={error ? `${id}-error` : undefined} autofocus={!!error && i === 0} /> {s.label}</label>)}
+    {sections().map((s, i) => <label><input type="checkbox" name="sections" value={s.key} checked={checked.includes(s.key)} aria-invalid={invalid} aria-describedby={error ? `${id}-error` : undefined} autofocus={!!error && i === 0} /> {s.label}</label>)}
   </div>
 </fieldset>

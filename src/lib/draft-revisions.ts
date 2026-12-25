@@ -1,4 +1,5 @@
-import { canonicalSectionKey, normalizeAdditionalSections } from './site';
+import { canonicalSectionKey } from './site';
+import { normalizeAdditionalSections } from './sections';
 import { getDb } from './db';
 import type { DraftFields } from './drafts';
 import { normalizeStoryBlocks, photoFit, photoFitFill, type PhotoFit, type PhotoFitFill } from './story-blocks';

@@ -3,7 +3,8 @@ import { EditorError, ERRORS } from './messages';
 import { getDb } from './db';
 import { mergeAgentAnnouncement, resolveAgentIssue, createDraft, getDraftBySlug, resetDraftFromStory, tx, writeUpload, removeUploadFiles } from './drafts';
 import { loadStory, validSlug } from './story-publish';
-import { canonicalSectionKey, getSection, isValidArea } from './site';
+import { canonicalSectionKey } from './site';
+import { defaultArea, getSection, isValidArea } from './sections';
 import { AgentError, checkSuggestionFuture, assertPhotoMarkers, AgentConflict, REQUEST_ID_RE, parseAgentStory, refusalDetails, refusalReason } from './agent';
 import { LIMITS } from './limits';
 import { audit } from './auth/audit';
@@ -62,7 +63,7 @@ export function reopenAgentStory(input: ReopenRequest, ip: string): { id: number
       if (typeof changes.section === 'string') changes.section = canonicalSectionKey(changes.section.trim());
       if (typeof changes.section === 'string' && changes.area === undefined) {
         const target = getSection(changes.section);
-        if (target && changes.section !== story.fields.section && !isValidArea(changes.section, story.fields.area)) changes.area = target.areas?.[0]?.key ?? '';
+        if (target && changes.section !== story.fields.section && !isValidArea(changes.section, story.fields.area)) changes.area = defaultArea(target.key);
       }
       const parsed = parseAgentStory({ title: 'Reopened story', body: 'Existing published body is preserved; this placeholder is never stored.', section: story.fields.section, area: story.fields.area,
         ...changes, ...(input.photos !== undefined ? { photos: input.photos } : {}), note: input.note });

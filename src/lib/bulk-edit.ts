@@ -4,7 +4,8 @@
 // Audit entries list field NAMES only, never values.
 import { getDraft, getDraftBySlug, isEditable, saveDraft, type DraftFields } from './drafts';
 import { editLiveStory, validSlug } from './story-publish';
-import { SECTIONS, SECTION_KEYS, canonicalSectionKey, getSection, isValidArea, normalizeAdditionalSections } from './site';
+import { canonicalSectionKey } from './site';
+import { sections, getSection, isValidArea, normalizeAdditionalSections } from './sections';
 import { validDate } from './storyfile';
 import { EditorError, ERRORS } from './messages';
 import { audit } from './auth/audit';
@@ -32,7 +33,7 @@ export type EditResult = { ok: true; title: string; slug?: string; changed: stri
 /** Every form field the edit step uses; the confirmation and retry forms carry them forward. */
 export const EDIT_FORM_KEYS = ['tick_section', 'e_section', 'tick_area', 'e_area', 'tick_add', 'e_add', 'tick_remove', 'e_remove', 'tick_featured', 'e_featured', 'tick_date', 'e_date', 'tick_type', 'e_type', 'e_event_date'];
 
-const AREAS = SECTIONS.flatMap((s) => (s.areas ?? []).map((a) => ({ section: s, key: a.key, label: a.label })));
+const allAreas = () => sections().flatMap((s) => (s.areas ?? []).map((a) => ({ section: s, key: a.key, label: a.label })));
 const sectionLabelOf = (key: string) => getSection(key)?.label ?? key;
 
 /** Read the ticked fields. Returns `error` (plain words) when nothing is ticked or a ticked value is not valid. */
@@ -50,15 +51,16 @@ export function parseEditChanges(form: FormData): { changes: EditChanges; error?
   }
   if (ticked('area')) {
     const area = text('e_area');
-    if (!AREAS.some((a) => a.key === area)) return fail('Choose a category from the list.');
+    if (!allAreas().some((a) => a.key === area)) return fail('Choose a category from the list.');
     if (changes.section) return fail('Change either the section and category together, or the category alone, not both.');
     changes.area = area;
   }
   for (const k of ['add', 'remove'] as const) {
     if (!ticked(k)) continue;
     const keys = list(`e_${k}`).map((v) => canonicalSectionKey(v));
-    if (!keys.length || keys.some((v) => !SECTION_KEYS.includes(v as never))) return fail(`Choose at least one section to ${k}.`);
-    changes[k] = SECTION_KEYS.filter((key) => keys.includes(key));
+    const known = sections().map((s) => s.key);
+    if (!keys.length || keys.some((v) => !known.includes(v as never))) return fail(`Choose at least one section to ${k}.`);
+    changes[k] = known.filter((key) => keys.includes(key));
   }
   if (changes.add?.some((key) => changes.remove?.includes(key))) return fail('A section cannot be both added and removed.');
   if (ticked('featured')) {
@@ -92,7 +94,7 @@ export function describeChanges(c: EditChanges): string[] {
     const area = getSection(c.section.section)?.areas?.find((a) => a.key === c.section!.area)?.label;
     out.push(`Section and category: ${sectionLabelOf(c.section.section)}${area ? ` / ${area}` : ''}`);
   }
-  if (c.area) out.push(`Category only: ${AREAS.find((a) => a.key === c.area)?.label} (an item whose section has no such category is skipped, with a reason)`);
+  if (c.area) out.push(`Category only: ${allAreas().find((a) => a.key === c.area)?.label} (an item whose section has no such category is skipped, with a reason)`);
   if (c.add) out.push(`Additional sections: add ${c.add.map(sectionLabelOf).join(', ')}`);
   if (c.remove) out.push(`Additional sections: remove ${c.remove.map(sectionLabelOf).join(', ')}`);
   if (c.featured !== undefined) out.push(`Featured: ${c.featured ? 'on' : 'off'}`);
@@ -133,7 +135,7 @@ export function applyEdit(cur: EditTarget, c: EditChanges, actor: Actor | null):
   let area = cur.area ?? '';
   if (c.section) { section = c.section.section; area = c.section.area; }
   if (c.area !== undefined) {
-    if (!isValidArea(section, c.area)) return { ok: false, reason: `The category "${AREAS.find((a) => a.key === c.area)?.label}" does not belong to this item's section (${sectionLabelOf(section)}). Nothing was changed.` };
+    if (!isValidArea(section, c.area)) return { ok: false, reason: `The category "${allAreas().find((a) => a.key === c.area)?.label}" does not belong to this item's section (${sectionLabelOf(section)}). Nothing was changed.` };
     area = c.area;
   }
   const extras = new Set<string>(cur.additionalSections ?? []);

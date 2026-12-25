@@ -1,7 +1,8 @@
 import type { APIRoute } from 'astro';
 import { takeSlot } from '../../lib/rate-window';
 import { clientIp } from '../../lib/request';
-import { canonicalSectionKey, getSection } from '../../lib/site';
+import { canonicalSectionKey } from '../../lib/site';
+import { getSection } from '../../lib/sections';
 import { parseQuery } from '../../lib/search';
 import { runSearch } from '../../lib/search-run';
 import { searchPages } from '../../lib/page-search';

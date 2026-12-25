@@ -1,7 +1,7 @@
 import type { APIRoute } from 'astro';
 import { prepareStudioPublish, PublishError, PUBLISH_LIMITS } from '../../lib/publish';
 import { publishStudioStories } from '../../lib/story-publish';
-import { SECTIONS } from '../../lib/site';
+import { sections, requiresArea, visibleAreas } from '../../lib/sections';
 import { clientIp } from '../../lib/request';
 import { audit } from '../../lib/auth/audit';
 import { readLimited } from '../../lib/bearer';
@@ -36,7 +36,7 @@ export const GET: APIRoute = ({ request, clientAddress }) => {
   return json(request, 200, {
     ok: true,
     site: siteUrl(),
-    sections: SECTIONS.map((s) => ({ key: s.key, label: s.label, areas: s.areas ? s.areas.map((a) => ({ key: a.key, label: a.label })) : null })),
+    sections: sections().map((s) => ({ key: s.key, label: s.label, areas: visibleAreas(s).length ? visibleAreas(s).map((a) => ({ key: a.key, label: a.label })) : null, ...(visibleAreas(s).length && !requiresArea(s.key) ? { areaRequired: false } : {}) })),
   });
 };
 

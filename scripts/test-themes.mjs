@@ -18,7 +18,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { THEME_KEYS, THEME_INFO, DEFAULT_THEME, normalizeTheme, readableTheme, appearanceAttrs, stampHtml } from '../src/lib/themes.ts';
-import { SECTION_KEYS, SECTIONS } from '../src/lib/site.ts';
+import { SECTION_KEYS, DEFAULT_SECTIONS as SECTIONS } from '../src/lib/site.ts';
 
 const ROOT = process.cwd(), PORT = Number(process.env.PORT || 5800), BASE = `http://localhost:${PORT}`, OLD = `http://localhost:${PORT + 1}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-themes-'));

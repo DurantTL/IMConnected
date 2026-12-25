@@ -1,13 +1,14 @@
 ---
 import BrandMark from './BrandMark.astro';
 import { SITE } from '../lib/site';
+import { sectionsFor } from '../lib/sections';
 import { defaultNavigation, currentNavigation } from '../lib/site-navigation';
 import { readNavigation } from '../lib/navigation-store';
 import { readPublicChrome } from '../lib/chrome-store';
 import { withoutDeadLinks, chromeWithoutDeadLinks } from '../lib/page-links';
 import { defaultPublicChrome, STRIP_DEFAULT } from '../lib/site-chrome';
 const { current } = Astro.props as { current?: string };
-let items = defaultNavigation();
+let items = defaultNavigation(sectionsFor(Astro.isPrerendered));
 // Prerendered submission/search/error pages never open the database during a build.
 if (!Astro.isPrerendered) { try { items = withoutDeadLinks(readNavigation().items); } catch { /* retain safe default links if settings are temporarily unavailable */ } }
 const active = currentNavigation(items, Astro.url, current);
@@ -52,7 +53,7 @@ const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadL
 </header>
 <script>
   import { normalizeNavigation, currentNavigation } from '../lib/site-navigation';
-  import { applyChrome } from '../scripts/site-chrome-refresh';
+  import { applyChrome, applySections } from '../scripts/site-chrome-refresh';
   const btn = document.querySelector<HTMLButtonElement>('.menu-toggle');
   const nav = document.getElementById('mobile-nav');
   const setOpen = (open: boolean) => {
@@ -80,6 +81,7 @@ const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadL
     if (!response.ok) return;
     const data = await response.json();
     try { applyChrome(data.chrome, document); } catch { /* keep the server-rendered header and footer */ }
+    try { applySections(data.sections, document); } catch { /* keep the section names as rendered */ }
     const items = normalizeNavigation(data.items), active = currentNavigation(items, new URL(location.href), document.querySelector<HTMLElement>('.site-header')?.dataset.navigationSection);
     for (const list of document.querySelectorAll('[data-navigation-items]')) {
       const links = items.filter((i) => i.visible).map((i) => { const a = document.createElement('a'); a.href = i.href; a.textContent = i.label; if (i.id === active) a.setAttribute('aria-current', 'page'); return a; });

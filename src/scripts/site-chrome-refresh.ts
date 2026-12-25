@@ -72,3 +72,27 @@ export function applyChrome(raw: unknown, doc: Document): void {
   if (holder) all(doc, '[data-chrome="copyright"]').forEach((e) => { e.textContent = `© ${new Date().getFullYear()} ${holder}. All rights reserved.`; });
   if (f.editor === false) gone('editor');
 }
+
+// Issue #187: the current section names on a prerendered page, from the `sections` list of `GET /api/navigation` (sent
+// only once an administrator has saved definitions). The footer list is updated here; the submit and search pages listen
+// for `imc:sections` and update their own menus.
+export interface RefreshSection { key: string; label: string; blurb: string; submittable: boolean; areaRequired: boolean; areas: { key: string; label: string }[] }
+const KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export function applySections(raw: unknown, doc: Document): void {
+  if (!Array.isArray(raw) || !raw.length) return;
+  const list: RefreshSection[] = [];
+  for (const item of raw) {
+    const r = (item ?? {}) as Record<string, unknown>, key = str(r.key, 40), label = str(r.label, 100), blurb = str(r.blurb, 400);
+    if (!key || !KEY.test(key) || !label || !blurb || !Array.isArray(r.areas)) return;
+    const areas = r.areas.map((a: Record<string, unknown>) => ({ key: str(a?.key, 40) ?? '', label: str(a?.label, 100) ?? '' }));
+    if (areas.some((a) => !KEY.test(a.key) || !a.label)) return;
+    list.push({ key, label, blurb, submittable: r.submittable === true, areaRequired: r.areaRequired === true, areas });
+  }
+  all(doc, '[data-chrome="sections"] ul').forEach((ul) => {
+    if (ul.contains(doc.activeElement)) return;
+    ul.replaceChildren(...list.map((s) => { const li = doc.createElement('li'), a = doc.createElement('a'); a.href = `/${s.key}/`; a.textContent = s.label; li.append(a); return li; }));
+  });
+  (window as unknown as { imcSections?: RefreshSection[] }).imcSections = list;
+  doc.dispatchEvent(new CustomEvent('imc:sections', { detail: list }));
+}

@@ -1,6 +1,7 @@
 import { EditorError } from './messages';
 import type { StoryScope } from './permissions';
-import { SECTIONS, canonicalSectionKey, getSection, normalizeAdditionalSections, parseAdditionalSections, sectionMembershipSql } from './site';
+import { canonicalSectionKey, sectionMembershipSql } from './site';
+import { sections, getSection, normalizeAdditionalSections, parseAdditionalSections } from './sections';
 import { parseAnnouncement, announcementJson, type Announcement } from './announcement';
 import { refFromRow, type NewsletterRef } from './newsletter-issues';
 // Stories and their photos in the database. Since epic #25 step 4 this is the source of truth: publishing, editing and
@@ -610,7 +611,7 @@ export function publishedSectionCounts(scope: StoryScope, kind: PublishedKind = 
       UNION
       SELECT s.id AS id, je.value AS k FROM stories s, json_each(s.additional_sections) je WHERE ${cond}
     ) m GROUP BY m.k`).all(...args) as { k: string; n: number }[];
-  const out: Record<string, number> = Object.fromEntries(SECTIONS.map((x) => [x.key, 0]));
+  const out: Record<string, number> = Object.fromEntries(sections().map((x) => [x.key, 0]));
   for (const r of rows) if (r.k in out) out[r.k] = Number(r.n);
   return out;
 }

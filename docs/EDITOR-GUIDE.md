@@ -28,6 +28,18 @@ An administrator picks **Section editor** and ticks at least one section, when i
 
 **Before rolling back** to an older version of the site, disable every Contributor and Section editor account (Editors, Manage, Disable). An older version may not know the role and would treat them as full Editors.
 
+## Sections and categories
+
+Administrators change these at **Site, Sections** (`/admin/sections`). Nothing changes on the website until you choose **Review changes**, read the list, and choose **Save these changes**.
+
+- **What you can change:** each section's name, short name (used in the home page's section list), description, the order, whether the public can submit to it, and its categories.
+- **What never changes:** web addresses. News stays at `/news/` whatever you call it. A new category gets its address from its name when first saved, and keeps it through later renames.
+- **Categories** are hidden, never removed. A hidden category is not offered for new stories; stories that already have it keep it, keep their page, and can still be edited. News and Youth stories always have a category, so each needs at least one that is not hidden. A category you add to Features or Kids is optional.
+- **At least one section** must stay open to the public. A closed section disappears from the submit form; editors can still use it.
+- **What does not follow:** a website menu you have saved keeps its own wording and order (change it at **Website menu**). Built-in headings such as "All news" switch to plain wording once a section is renamed.
+- If someone else saved while you were typing, you are told and nothing is saved; what you typed stays on the page.
+- The submit page is built ahead of time. With JavaScript it picks up your changes as it loads and keeps what the person has typed. Without JavaScript it shows the original names, and the server explains if a choice is no longer offered.
+
 ## Appearance: color themes
 
 Administrators only, under **Site → Appearance**.

@@ -1,4 +1,5 @@
-import { normalizeAdditionalSections, parseAdditionalSections, sectionMembershipSql } from './site';
+import { sectionMembershipSql } from './site';
+import { normalizeAdditionalSections, parseAdditionalSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
@@ -23,7 +24,8 @@ import { mustClean } from './photo-clean.mjs';
 import { AgentError, AgentConflict, assertPhotoMarkers, checkSuggestionFuture, refusalDetails, refusalReason, type RefusalReason } from './agent';
 import { getDb } from './db';
 import { dataDir } from './db/db-core.mjs';
-import { canonicalSectionKey, getSection, isValidArea } from './site';
+import { canonicalSectionKey } from './site';
+import { defaultArea, getSection, isValidArea } from './sections';
 import { validDate } from './storyfile';
 import { keyPointsJson, normalizeKeyPoints } from './key-points';
 import { ERRORS, EditorError, type ErrorCode } from './messages';
@@ -269,7 +271,7 @@ export function tx<T>(fn: () => T): T {
 export const todayUtc = () => new Date().toISOString().slice(0, 10);
 
 export function emptyFields(over: Partial<DraftFields> = {}): DraftFields {
-  return { title: '', dek: '', section: 'news', area: 'conference', column: '', author: '', authorTitle: '', church: '', date: todayUtc(), photoCredit: '', photoLayout: DEFAULT_PHOTO_LAYOUT, storyDesign: DEFAULT_STORY_DESIGN, dropCap: false, featured: false, body: '', announcement: null, ...over };
+  return { title: '', dek: '', section: 'news', area: defaultArea('news'), column: '', author: '', authorTitle: '', church: '', date: todayUtc(), photoCredit: '', photoLayout: DEFAULT_PHOTO_LAYOUT, storyDesign: DEFAULT_STORY_DESIGN, dropCap: false, featured: false, body: '', announcement: null, ...over };
 }
 
 export interface NewDraft {
@@ -770,10 +772,11 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
   if (bad) return fail('invalid', bad);
   // null = the form did not carry the picker: keep the draft's layout.
   if (layout !== null && !isPhotoLayout(layout)) return fail('invalid', 'bad_layout');
-  const area = isValidArea(f.section, f.area) ? f.area : '';
   {
     const cur = getDraft(id);
     if (!cur) return fail('invalid', 'draft_gone') as SaveResult;
+    // The stored pair is kept even if this version of the definitions no longer knows the category (issue #187).
+    const area = isValidArea(f.section, f.area) || (f.section === cur.section && f.area === cur.area) ? f.area : '';
     const actor = loadActor(userId), item = loadDraftItem(id);
     if (!can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone') as SaveResult;
     if (!isEditable({ status: cur.status })) return fail('locked', 'closed') as SaveResult;

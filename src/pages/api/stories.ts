@@ -3,7 +3,8 @@ import { takeSlot } from '../../lib/rate-window';
 import { clientIp } from '../../lib/request';
 import { studioAuth, studioCors, studioJson } from '../../lib/studio-api';
 import { STUDIO_LIST_MAX, listDraftsForStudio, listPublishedForStudio } from '../../lib/studio-list';
-import { canonicalSectionKey, getSection } from '../../lib/site';
+import { canonicalSectionKey } from '../../lib/site';
+import { getSection } from '../../lib/sections';
 import { siteUrl } from '../../lib/draft-http';
 import { StoriesUnavailable } from '../../lib/public-stories';
 

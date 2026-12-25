@@ -1,4 +1,5 @@
-import { canonicalSectionKey, normalizeAdditionalSections } from './site';
+import { canonicalSectionKey } from './site';
+import { normalizeAdditionalSections } from './sections';
 import { normalizeAnnouncement } from './announcement';
 import { storyBlockPhotos } from './story-blocks';
 // Reads the editor form (save and preview) into draft fields, refusing oversized values instead of cutting them.

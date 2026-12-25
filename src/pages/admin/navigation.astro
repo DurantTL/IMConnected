@@ -1,6 +1,7 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import { readNavigation, saveNavigation } from '../../lib/navigation-store';
+import { sections } from '../../lib/sections';
 import { defaultNavigation, newsletterSignupHref, NAVIGATION_LIMIT, type NavigationItem } from '../../lib/site-navigation';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
@@ -29,7 +30,7 @@ if (Astro.request.method === 'POST') {
       if (!Number.isSafeInteger(order) || order < 1 || order > NAVIGATION_LIMIT) throw new Error('Menu positions must be between 1 and 12.');
       ordered.push({ item: { id, label, href, visible: form.has(`visible.${i}`) }, order, row: i });
     }
-    const items = form.get('action') === 'reset' ? defaultNavigation() : ordered.sort((a, b) => a.order - b.order || a.row - b.row).map((r) => r.item);
+    const items = form.get('action') === 'reset' ? defaultNavigation(sections()) : ordered.sort((a, b) => a.order - b.order || a.row - b.row).map((r) => r.item);
     if (!saveNavigation(items, expected, user.id, clientIp(Astro.request, Astro.clientAddress), form.get('action') !== 'reset' && form.has('newsletter_signup') ? String(form.get('newsletter_signup')) : undefined)) { Astro.response.status = 409; error = 'Someone else changed this menu. Review the current version below and apply your changes again.'; }
     else success = 'Website menu saved. Public pages will use these links.';
     navigation = readNavigation();

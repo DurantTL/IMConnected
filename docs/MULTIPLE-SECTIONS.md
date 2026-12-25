@@ -26,7 +26,7 @@ Dashboard **bulk edit** (`/admin/bulk`, issue #89) changes only the ticked field
 
 - Omission preserves current extras when updating an existing draft/story through an older client. New stories default to no extras.
 - An explicit `[]` clears extras. `null`, strings, unknown keys and non-string entries are rejected.
-- Duplicates and the primary section are removed, and storage uses central section order. Section definitions still live only in `src/lib/site.ts`.
+- Duplicates and the primary section are removed, and the list is in the order the sections are shown. Section keys are fixed in `src/lib/site.ts`; names, order and categories are edited at `/admin/sections` and read through `src/lib/sections.ts` (issue #187). Reordering sections rewrites no story: the order is applied when a row is read.
 - The existing agent restrictions remain: submissions/reopened drafts require editorial review and the agent cannot publish or read private draft content.
 
 Studio's existing `POST /api/publish` accepts this same field on each story. An older Studio republish that omits it retains the current published memberships. Closed linked drafts receive the effective published assignments; an open draft still holding an editor's work remains protected. This change does not add a multi-section control to the standalone newsletter builders.

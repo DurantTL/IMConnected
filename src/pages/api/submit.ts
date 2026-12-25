@@ -9,7 +9,7 @@ import { getDb } from '../../lib/db';
 import { createSubmissionDraft } from '../../lib/drafts';
 import { notifyEditorsOfSubmission } from '../../lib/notify';
 import { audit } from '../../lib/auth/audit';
-import { getSection } from '../../lib/site';
+import { getSection } from '../../lib/sections';
 import { answerText, withDeadline } from '../../lib/db/deadline.mjs';
 
 export const prerender = false;
@@ -157,7 +157,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     void notifyEditorsOfSubmission({ id: draftId, title: sub.title, church: sub.church, kind: sub.kind })
       .then((n) => console.log(`[submit] draft #${draftId}: editor notifications sent ${n.sent}, failed ${n.failed}`))
       .catch(() => console.warn(`[submit] draft #${draftId}: editor notifications failed`));
-    void notifyDiscord(`📰 **New IMConnected ${sub.kind} submission**\n**${discordEsc(sub.title)}**\n${discordEsc(sub.church)} · ${section}\n${siteUrl()}/admin/drafts/${draftId}`).catch(() => {});
+    void notifyDiscord(`📰 **New IMConnected ${sub.kind} submission**\n**${discordEsc(sub.title)}**\n${discordEsc(sub.church)} · ${discordEsc(section ?? '')}\n${siteUrl()}/admin/drafts/${draftId}`).catch(() => {});
     return respond(request, 200, { ok: true }, sub.kind);
   } catch (err) {
     if (err instanceof ValidationError || err instanceof EmailCheckError) return respond(request, 400, { ok: false, error: err.message });

@@ -1,6 +1,6 @@
-import { canonicalSectionKey, normalizeAdditionalSections } from './site';
+import { canonicalSectionKey } from './site';
 // Validates a Studio publish request and turns it into stories ready to write to the database (story-publish.ts).
-import { getSection, isValidArea } from './site';
+import { getSection, isValidArea, normalizeAdditionalSections } from './sections';
 import { LIMITS } from './limits';
 import { slugify, textToMarkdown } from './submission';
 import { UNCLEAN_MESSAGE } from './photo-clean.mjs';

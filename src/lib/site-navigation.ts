@@ -1,12 +1,12 @@
-// Public navigation contract; safe to share with the browser. Section definitions remain in site.ts.
-import { SECTIONS } from './site';
+// Public navigation contract; safe to share with the browser. Section definitions come from sections.ts (the caller passes them).
+import { SECTION_KEYS, type Section } from './site';
 export interface NavigationItem { id: string; label: string; href: string; visible: boolean }
 export interface Navigation { version: number; items: NavigationItem[]; newsletterSignup: string; /** A saved menu still had the built-in Columns link (issue #136); it is dropped from `items`. */ columnsRemoved?: boolean }
 /** Issue #136: the retired built-in Columns menu link (id `columns` still pointing at `/columns/`); a saved menu that still has it keeps working but never shows it. A relabelled or repointed item stays. */
 export const isRetiredMenuItem = (i: NavigationItem) => i.id === 'columns' && /^\/columns\/?$/.test(i.href);
 export const NAVIGATION_LIMIT = 12;
-export function defaultNavigation(): NavigationItem[] {
-  return [{ id: 'home', label: 'Latest', href: '/', visible: true }, ...SECTIONS.map((s) => ({ id: s.key, label: s.label, href: `/${s.key}/`, visible: true })), { id: 'announcements', label: 'Announcements', href: '/announcements/', visible: true }, { id: 'issues', label: 'Issues', href: '/issues/', visible: true }];
+export function defaultNavigation(sections: readonly Section[]): NavigationItem[] {
+  return [{ id: 'home', label: 'Latest', href: '/', visible: true }, ...sections.map((s) => ({ id: s.key, label: s.label, href: `/${s.key}/`, visible: true })), { id: 'announcements', label: 'Announcements', href: '/announcements/', visible: true }, { id: 'issues', label: 'Issues', href: '/issues/', visible: true }];
 }
 export function navigationHref(value: unknown): string {
   if (typeof value !== 'string' || !value || value.length > 2048 || /[\u0000-\u0020\u007f\\<>"']/.test(value)) throw new Error('Use a public /page/ address or a full HTTPS link.');
@@ -42,7 +42,7 @@ export function normalizeNavigation(value: unknown): NavigationItem[] {
 }
 export function currentNavigation(items: NavigationItem[], current: URL, section?: string): string | undefined {
   const currentPath = current.pathname.replace(/\/$/, '') || '/';
-  const storySection = current.pathname.startsWith('/stories/') && SECTIONS.some((s) => s.key === section)
+  const storySection = current.pathname.startsWith('/stories/') && (SECTION_KEYS as readonly string[]).includes(section ?? '')
     ? `/${section}` : undefined;
   return items.filter((item) => {
     const url = new URL(item.href, current);

@@ -204,6 +204,9 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 .chip { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-size: 1rem; font-weight: 600; padding: 7px 16px; border-radius: 999px; background: var(--surface-2); color: var(--ink); }
 .chip:hover { background: #dedbd3; }
 .chip[aria-current] { background: var(--sec, var(--brand-text)); color: var(--brand-ink); }
+/* Section pages (SectionList.astro): names are edited at /admin/sections, so a long unbroken one wraps (issue #187). */
+[data-sec] > .page-head :is(h1, p, .chip) { overflow-wrap: anywhere; }
+[data-sec] > .page-head .chip { max-width: 100%; }
 .empty-state { padding: 48px 0; color: var(--ink-3); text-align: center; }
 
 /* Section and area pages (issue #162): one lead story, then compact rows on a phone and a calm grid from 768px.

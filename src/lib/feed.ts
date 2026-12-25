@@ -4,7 +4,7 @@ import type { Announcement } from './announcement';
 import { mapStoryPhotos, escapeStoryBlocks, type StoryBlock } from './story-blocks';
 import { storyUrl } from './stories';
 import { getPublicStories } from './public-stories';
-import { getSection, areaLabel, normalizeAdditionalSections } from './site';
+import { getSection, areaLabel, normalizeAdditionalSections } from './sections';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { storyDesignOrDefault } from './story-design';
 import { stripMediaMarkers } from './story-media';

@@ -1,5 +1,6 @@
 // Parses and validates a submit-form payload; the story becomes a dashboard draft (src/lib/drafts.ts).
-import { getSection, isValidArea, SECTIONS, type Section } from './site';
+import type { Section } from './site';
+import { getSection, isValidArea, sections, visibleAreas, requiresArea } from './sections';
 import { LIMITS } from './limits';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 import { conferenceDay } from './event-spotlight';
@@ -41,12 +42,16 @@ const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.
 
 /** Why the category does not fit the section. Without JavaScript one grouped list serves every section, so say which. */
 function categoryProblem(section: Section, area: string | undefined): string {
-  if (section.areas?.length) return `Please choose a category for ${section.label}: ${list(section.areas.map((a) => a.label))}.`;
-  const owner = SECTIONS.find((s) => s.submittable && s.areas?.some((a) => a.key === area));
+  const offered = visibleAreas(section);
+  const choose = `Please choose a category for ${section.label}: ${list(offered.map((a) => a.label))}.`;
+  // Issue #187: the form may have been loaded before a category was hidden.
+  const gone = section.areas?.find((a) => a.key === area && a.hidden);
+  if (gone) return requiresArea(section.key) ? `“${gone.label}” is no longer offered. ${choose}` : `“${gone.label}” is no longer offered for ${section.label}. Choose another category or leave it blank.`;
+  if (requiresArea(section.key)) return choose;
+  const owner = sections().find((s) => s.submittable && visibleAreas(s).some((a) => a.key === area));
   const label = owner?.areas?.find((a) => a.key === area)?.label;
-  return owner
-    ? `“${label}” is a category of ${owner.label}, but you chose ${section.label}, which has none. Choose ${owner.label} as the section, or leave the category blank.`
-    : `${section.label} has no categories. Please leave the category blank.`;
+  if (owner) return `“${label}” is a category of ${owner.label}, but you chose ${section.label}${offered.length ? '' : ', which has none'}. Choose ${owner.label} as the section, or ${offered.length ? 'choose one of its own categories or ' : ''}leave the category blank.`;
+  return offered.length ? `That category is not one of ${section.label}’s. Choose ${list(offered.map((a) => a.label))}, or leave it blank.` : `${section.label} has no categories. Please leave the category blank.`;
 }
 
 const str = (fd: FormData, k: string, max: number) => String(fd.get(k) ?? '').trim().slice(0, max);
@@ -78,8 +83,10 @@ export function parseSubmission(fd: FormData): Submission {
   if (!s.name || !s.email || !s.church || !s.title || !s.body) throw new ValidationError('Please fill in all required fields.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email)) throw new ValidationError('Please enter a valid email address.');
   const section = getSection(s.section);
-  if (!section || !section.submittable) throw new ValidationError('Please choose a section.');
-  if (!isValidArea(s.section, s.area)) throw new ValidationError(categoryProblem(section, s.area));
+  if (!section) throw new ValidationError('Please choose a section.');
+  if (!section.submittable) throw new ValidationError(`${section.label} isn’t taking submissions from the website right now. Please choose another section.`);
+  // The public form offers only categories that are not hidden.
+  if (!isValidArea(s.section, s.area) || section.areas?.some((x) => x.key === s.area && x.hidden)) throw new ValidationError(categoryProblem(section, s.area));
   const noun = s.kind === 'story' ? 'story' : s.kind === 'event' ? 'event details' : 'announcement';
   const min = s.kind === 'story' ? LIMITS.bodyMin : LIMITS.bodyMinNotice;
   if (s.body.length < min) throw new ValidationError(`Your ${noun} ${noun === 'event details' ? 'are' : 'is'} a little short — please write at least ${min} characters.`);

@@ -3,7 +3,8 @@
 // and each entry expires after TTL_MS as a safety net. invalidateStories() clears everything; the story store's
 // write functions call it, so an edited, published or unpublished story shows on the next request.
 // No Astro or database imports here: story-store.ts imports this file.
-import { SECTIONS } from './site';
+import { SECTION_KEYS } from './site';
+import { getSection, onSectionsChanged, sections } from './sections';
 import { parseIssueNumber } from './issue-pages';
 import { validProfileSlug } from './byline';
 import { validPageSlug } from './page-address';
@@ -45,6 +46,7 @@ export function cacheSet(key: string, page: CachedPage, now = Date.now()): void 
 }
 
 export const cacheSize = () => cache.size;
+onSectionsChanged(invalidateStories);
 
 const PAGE_NUMBER = /^[1-9]\d{0,5}$/;
 /** First path segment of the public profile, topic and series pages: /authors/<slug>/, /topics/<slug>/ and so on. */
@@ -57,6 +59,13 @@ const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/;
  * A trailing slash makes no difference; section and area must be real ones, so random URLs never fill the cache.
  */
 export function publicCacheKey(pathname: string): string | null {
+  const key = cacheKeyFor(pathname);
+  // Issue #187: every server-rendered public page shows section names, so notice here when another process changed them.
+  if (key) sections();
+  return key;
+}
+
+function cacheKeyFor(pathname: string): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (path === '/' || path === '/rss.xml' || path === '/stories.json' || path === '/announcements' || path === '/issues' || path === '/churches' || path === '/api/churches') return path;
   // /issues/<n> (issue #99): canonical numbers only, so random URLs never fill the cache.
@@ -68,14 +77,13 @@ export function publicCacheKey(pathname: string): string | null {
   if (PROFILE_PATHS.includes(parts[1])) return (parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && validProfileSlug(parts[2]) ? path : null;
   if (parts.length === 3 && parts[1] === 'stories') return SLUG.test(parts[2]) ? path : null;
   if (parts.length >= 2 && parts.length <= 5) {
-    const section = SECTIONS.find((s) => s.key === parts[1]);
-    if (!section) return null;
+    if (!(SECTION_KEYS as readonly string[]).includes(parts[1])) return null;
     // /<section>/, /<section>/page/<n>, /<section>/<area>, /<section>/<area>/page/<n> (issue #96); n is a canonical number.
     const pageAt = (i: number) => parts[i] === 'page' && parts.length === i + 2 && PAGE_NUMBER.test(parts[i + 1]);
     if (parts.length === 2) return path;
     if (parts.length === 4 && pageAt(2)) return path;
     if (parts.length === 3 || parts.length === 5) {
-      if (parts[2] === 'page' || !section.areas?.some((a) => a.key === parts[2])) return null;
+      if (parts[2] === 'page' || !getSection(parts[1])?.areas?.some((a) => a.key === parts[2])) return null;
       return parts.length === 3 || pageAt(3) ? path : null;
     }
     return null;
