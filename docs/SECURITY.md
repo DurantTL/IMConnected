@@ -57,6 +57,13 @@ The story editor's heartbeat (`POST /api/admin/drafts/<id>/presence`, issue #182
 - After a version conflict, the person whose save was refused is told the name of whoever changed the draft last and when.
 - The editor page sends the id of the person who opened it with its saves and heartbeat. If the request arrives under another person's session (someone else signed in on the same computer), it is refused before the draft is looked at. This only prevents mix-ups: it grants nothing, and a request without the id is handled as before.
 
+## Topics and story series
+
+- Only Editors and administrators (`topic.manage`) create, rename, hide, merge or delete; `/admin/topics*` is not open to Contributors or section editors. Anyone who may edit a draft may choose from the entries that are not hidden. Forged, unknown and hidden ids are left out with one fixed message, and a hidden topic or series already on a draft is neither shown, removed nor replaced for someone who may not manage it. It does count toward the five topics.
+- Names and descriptions are one line of plain text, escaped on output. Admin forms send the id of the person who opened them; a mix-up saves nothing and shows no typed text.
+- A merge needs the fingerprint of the preview the person saw and is refused if the entries, or the stories and drafts holding the topic, changed. Audit entries hold ids, field names and counts, never names.
+- Hidden, unknown, empty and malformed public addresses answer the same uncached 404; a merged address redirects only to a topic that has a public page.
+
 ## Church and school pages
 
 - Entries hold only what an editor types: name, type, city, state and website. Nothing is seeded or imported, and no contact person, email or phone is stored.

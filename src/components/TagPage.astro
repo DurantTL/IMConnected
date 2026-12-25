@@ -1,0 +1,46 @@
+---
+// A topic's stories, newest first, or a series in part order (issue #190), PAGE_SIZE a page. Flyers are shown whole.
+import Base from '../layouts/Base.astro';
+import StoryCard from './StoryCard.astro';
+import Pagination from './Pagination.astro';
+import { pageHref } from '../lib/pagination';
+import { TAG_BASE } from '../lib/topic-route';
+import type { Tag, TagKind } from '../lib/topics';
+import type { PublicStory } from '../lib/stories';
+import '../styles/topics.css';
+
+interface Props { kind: TagKind; tag: Tag; stories: PublicStory[]; total: number; page: number; pages: number }
+const { kind, tag, stories, total, page, pages } = Astro.props;
+const base = `${TAG_BASE[kind]}${tag.slug}/`;
+const count = kind === 'topic' ? `${total} ${total === 1 ? 'story' : 'stories'}` : `A series in ${total} ${total === 1 ? 'part' : 'parts'}`;
+const title = page > 1 ? `${tag.name} — page ${page}` : tag.name;
+const description = tag.description || (kind === 'topic' ? `Stories about ${tag.name}.` : `The story series ${tag.name}.`);
+const url = new URL(pageHref(base, page), Astro.site).href;
+---
+<Base title={title} description={description}>
+  <Fragment slot="head">
+    {page > 1 && <link rel="prev" href={new URL(pageHref(base, page - 1), Astro.site)} />}
+    {page < pages && <link rel="next" href={new URL(pageHref(base, page + 1), Astro.site)} />}
+    <script type="application/ld+json" set:html={JSON.stringify({
+      '@context': 'https://schema.org',
+      '@graph': [
+        { '@type': 'CollectionPage', url, name: tag.name, description },
+        { '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'Home', item: new URL('/', Astro.site).href }, { '@type': 'ListItem', position: 2, name: tag.name, item: new URL(base, Astro.site).href }] },
+      ],
+    }).replace(/</g, '\\u003c')} />
+  </Fragment>
+  <div class="wrap">
+    <header class="page-head tag-head">
+      <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page">{tag.name}</span></nav>
+      <h1>{tag.name}</h1>
+      {tag.description && <p>{tag.description}</p>}
+      <p class="tag-count">{count}</p>
+    </header>
+    <section class="tag-list" aria-label="Stories">
+      <div class="grid sec-grid">
+        {stories.map((s) => <StoryCard story={s} variant="row" heading="h2" whole={!!s.data.announcement} note={kind === 'series' ? `Part ${s.data.series!.part} of ${s.data.series!.total}` : undefined} />)}
+      </div>
+    </section>
+    <Pagination base={base} page={page} pages={pages} previous={kind === 'topic' ? 'Newer' : 'Earlier parts'} next={kind === 'topic' ? 'Older' : 'Later parts'} />
+  </div>
+</Base>

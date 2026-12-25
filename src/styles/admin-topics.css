@@ -1,0 +1,11 @@
+/* Topics and story series (issue #190) in the dashboard: the editor's group and the merge screen. */
+.ed-tags fieldset { display: grid; gap: 10px; min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
+.ed-tags legend { font-weight: 700; padding: 0; margin-bottom: 6px; }
+.ed-tags .hint { font-weight: 400; }
+.ed-topic-list { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.ed-tags .ed-topic-list label { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 44px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.ed-tags .ed-topic-list label input { width: 22px; min-width: 22px; height: 22px; min-height: 22px; flex: none; margin: 0; }
+.ed-series label { display: grid; gap: 4px; min-width: 0; font-weight: 600; }
+.ed-series select, .ed-series input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; font: inherit; }
+.ed-tags p a { display: inline-flex; align-items: center; min-height: 44px; }
+.tag-part { margin-top: 32px; }

@@ -5,10 +5,11 @@ import { photoFocusStyle, photoFrameHtml } from '../../../../../lib/story-blocks
 import type { APIRoute } from 'astro';
 import {
   addUploadedPhotos, changePhoto, replacePhotoFile, getDraft, isEditable, listPhotos, photoCount, restoreDraft,
-  saveAuditDue, saveDraft, authorPickerState, churchPickerState, writeUpload, removeUploadFiles, lockedByReview, type OpResult,
+  saveAuditDue, saveDraft, authorPickerState, churchPickerState, tagPickerState, writeUpload, removeUploadFiles, lockedByReview, type OpResult,
 } from '../../../../../lib/drafts';
 import { readDraftFields, intParam } from '../../../../../lib/draft-form';
-import { LINK_FIELD, LINK_KINDS, choiceDropped, choiceDroppedText, type LinkKindName } from '../../../../../lib/link-choice';
+import { LINK_FIELD, SEES_ALL, choiceDropped, choiceDroppedText, type LinkKindName } from '../../../../../lib/link-choice';
+import { droppedTags } from '../../../../../lib/topic-choice';
 import { publishDraftItem, rejectDraftItem } from '../../../../../lib/bulk-actions';
 import { readNoteKind } from '../../../../../lib/story-notes';
 import { changeReview, submitForReview } from '../../../../../lib/draft-review';
@@ -186,7 +187,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
     const states = linkStates();
-    dropped = LINK_KINDS.filter((kind) => choiceDropped(form.get(LINK_FIELD[kind]), states[kind].offered));
+    dropped = [...(['author', 'church'] as const).filter((kind) => choiceDropped(form.get(LINK_FIELD[kind]), states[kind].offered)), ...droppedTags(form, tagPickerState(user, getDraft(draft.id)!))];
     return { updatedAt: r.updatedAt };
   };
 
@@ -202,8 +203,15 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     } catch { /* the note keeps what it last showed */ }
     // Each link menu's value and note for the draft as saved. A choice that was kept out is said in the note's place.
     const states = linkStates();
-    const menu = (kind: LinkKindName) => (dropped.includes(kind) ? { offered: states[kind].offered, note: choiceDroppedText(kind, can(user, `${kind}.manage`)), refused: true } : states[kind]);
-    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), ...(design ? { design } : {}) });
+    const menu = (kind: 'author' | 'church') => (dropped.includes(kind) ? { offered: states[kind].offered, note: choiceDroppedText(kind, can(user, SEES_ALL[kind])), refused: true } : states[kind]);
+    // Topics and series (issue #190): what is now stored as this person sees it, and each note.
+    const tags = tagPickerState(user, getDraft(draft.id)!);
+    const tagMenu = (kind: 'topics' | 'series') => ({
+      ...(kind === 'topics' ? { offered: tags.topics.map(String) } : { offered: tags.series, part: tags.part }),
+      note: dropped.includes(kind) ? choiceDroppedText(kind, can(user, SEES_ALL[kind])) : kind === 'topics' ? tags.topicsNote : tags.seriesNote,
+      ...(dropped.includes(kind) ? { refused: true } : {}),
+    });
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(design ? { design } : {}) });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.

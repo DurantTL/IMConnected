@@ -1,0 +1,55 @@
+---
+// "Topics and series" in the story editor's Settings tab (issue #190). Plain checkboxes, a menu and a number box, so it
+// works without JavaScript; src/scripts/topic-choice.ts adds the five-topic guard and shows what each save stored. Only
+// entries this person may choose are listed, and nothing is shown while the lists are empty.
+import { draftSeries, tagPickerState, type Draft } from '../lib/drafts';
+import { choosableTags } from '../lib/topics';
+import { PART_MAX, TOPICS_MAX } from '../lib/topic-rules';
+import { can, type Actor } from '../lib/permissions';
+import '../styles/admin-topics.css';
+
+interface Props { draft: Draft; actor: Actor; refusedTopics?: string; refusedSeries?: string }
+const { draft, actor, refusedTopics, refusedSeries } = Astro.props;
+const topics = choosableTags(actor, 'topic'), series = choosableTags(actor, 'series');
+const state = tagPickerState(actor, draft);
+const manages = can(actor, 'topic.manage');
+const label = (t: { name: string; hidden: boolean }) => (t.hidden ? `${t.name} (hidden)` : t.name);
+// A link this person cannot see reads exactly like none.
+const current = state.series ? draftSeries(draft) : { id: 0 };
+---
+{(topics.length > 0 || series.length > 0) && (
+  <details class="ed-group ed-tags" data-group="topics" data-group-default="closed" data-group-auto-open={refusedTopics || refusedSeries || state.topicsNote || state.seriesNote ? 'true' : undefined} open>
+    <summary class="ed-group-summary"><span>Topics and series</span></summary>
+    <div class="ed-group-body">
+      {topics.length > 0 && (
+        <fieldset class="ed-topics" data-topics data-max={TOPICS_MAX} aria-describedby="topics-note">
+          <legend>Topics <span class="hint">up to {TOPICS_MAX}</span></legend>
+          <input form="draft-form" type="hidden" name="topicsWas" value={state.topics.join(',')} />
+          <div class="ed-topic-list">{topics.map((t) => <label><input form="draft-form" type="checkbox" name="topic" value={t.id} checked={state.topics.includes(t.id)} />{label(t)}</label>)}</div>
+          <p class="admin-note ed-profile-note" id="topics-note" role="status" aria-live="polite" data-topics-note>{refusedTopics ?? state.topicsNote}</p>
+        </fieldset>
+      )}
+      {series.length > 0 && (
+        <fieldset class="ed-series" data-series aria-describedby="series-note">
+          <legend>Story series <span class="hint">optional</span></legend>
+          <input form="draft-form" type="hidden" name="seriesWas" value={state.series} />
+          <input form="draft-form" type="hidden" name="seriesPartWas" value={state.part} />
+          <label>Series
+            <select form="draft-form" name="series">
+              <option value="">No series</option>
+              {series.map((t) => <option value={t.id} selected={current.id === t.id}>{label(t)}</option>)}
+            </select>
+          </label>
+          <label>Part number <span class="hint">1 to {PART_MAX}; left blank, the next number</span>
+            <input form="draft-form" type="number" name="seriesPart" min="1" max={PART_MAX} step="1" inputmode="numeric" value={state.part} />
+          </label>
+          <p class="admin-note ed-profile-note" id="series-note" role="status" aria-live="polite" data-series-note>{refusedSeries ?? state.seriesNote}</p>
+        </fieldset>
+      )}
+      <p class="admin-note">Readers see topics as links on the story, and a series as “Part 2 of 4” with links to the parts before and after.{manages && <> <a href="/admin/topics" target="_blank" rel="noopener">Manage topics and series (opens a new tab)</a></>}</p>
+    </div>
+  </details>
+)}
+<script>
+  import '../scripts/topic-choice';
+</script>

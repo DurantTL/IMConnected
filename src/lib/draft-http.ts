@@ -17,7 +17,7 @@ export function redirectTo(path: string, params: { n?: string; e?: ErrorCode; po
   if (params.photo && /^\d{1,12}$/.test(params.photo)) q.set('photo', params.photo);
   if (params.focus && /^(up|down|lead|move)$/.test(params.focus)) q.set('focus', params.focus);
   if (params.missing && /^[a-z_,]{1,400}$/.test(params.missing)) q.set('missing', params.missing);
-  if (params.dropped && /^(author|church)(,(author|church))?$/.test(params.dropped)) q.set('dropped', params.dropped);
+  if (params.dropped && /^(author|church|topics|series)(,(author|church|topics|series)){0,3}$/.test(params.dropped)) q.set('dropped', params.dropped);
   if (params.note === 'update' || params.note === 'correction') q.set('note', params.note);
   const qs = q.toString();
   // `path` may already carry a rebuilt list query (see admin-back.ts); the notice is appended to it.

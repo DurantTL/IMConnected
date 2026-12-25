@@ -42,6 +42,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
   check('editors may do everything but admin.manage, linking existing stories and removing a correction', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage' && a !== 'author.link' && a !== 'church.link' && a !== 'correction.remove')));
+  check('topics and series (issue #190) are managed by editors and administrators only', P.can(admin, 'topic.manage') && P.can(editor, 'topic.manage') && !P.can(writer, 'topic.manage') && !P.can({ id: 4, role: 'editor', access: 'section', sections: ['news'] }, 'topic.manage'));
   check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.note,draft.submit,draft.view,draft.withdraw,media.use', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
   for (const [name, over] of [['another person', { createdBy: 2 }], ['nobody', { createdBy: null }], ['a form submission', { source: 'form' }], ['an agent draft', { source: 'agent' }], ['a studio record', { source: 'studio' }], ['an unknown source', { source: 'x' }], ['ever live', { everLive: true }], ['ever-live unknown', { everLive: undefined }]]) {
     const item = { ...own, ...over };
@@ -52,7 +53,7 @@ function unit() {
   check('storedLevel: only the three roles', P.storedLevel('owner') === null && P.storedLevel('') === null && P.storedLevel('contributor').access === 'contributor' && P.storedLevel('editor').access === 'full');
   check('list scope', P.draftScope(admin) === 'all' && P.draftScope(editor) === 'all' && P.draftScope(writer).own === 3);
   unitSections(writer);
-  for (const p of ['/admin/editors', '/admin/authors', '/admin/authors/1', '/admin/authors/1/link', '/admin/authors/1/photo', '/admin/churches', '/admin/churches/1', '/admin/churches/1/link', '/admin/pages', '/admin/pages/1', '/admin/pages/1/publish', '/api/admin/pages/1/publish', '/api/admin/pages/1/photos', '/admin/published', '/admin/bulk', '/admin/audit', '/admin/new-page', '/api/admin/stories/edit', '/api/admin/new', '/api/admin', '/admin/drafts/1/x', '/admin/%65ditors']) check(`a contributor cannot reach ${p}`, !P.mayReachPath(writer, p));
+  for (const p of ['/admin/editors', '/admin/authors', '/admin/authors/1', '/admin/authors/1/link', '/admin/authors/1/photo', '/admin/churches', '/admin/churches/1', '/admin/churches/1/link', '/admin/pages', '/admin/pages/1', '/admin/pages/1/publish', '/api/admin/pages/1/publish', '/api/admin/pages/1/photos', '/admin/topics', '/admin/topics/1', '/admin/topics/1/merge', '/admin/topics/series/1', '/admin/published', '/admin/bulk', '/admin/audit', '/admin/new-page', '/api/admin/stories/edit', '/api/admin/new', '/api/admin', '/admin/drafts/1/x', '/admin/%65ditors']) check(`a contributor cannot reach ${p}`, !P.mayReachPath(writer, p));
 }
 
 // ---- section editors (issue #178), pure ----
@@ -75,7 +76,7 @@ function unitSections(writer) {
     check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.note,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
     check(`section ${name}: stories inside, not outside, never Featured`, P.can(actor, 'story.edit', { section: mine[0] }) && P.can(actor, 'story.unpublish', { section: mine[0] }) && !P.can(actor, 'story.feature', { section: mine[0] }) && !P.can(actor, 'story.edit', { section: other }) && !P.can(actor, 'story.unpublish', { section: other }));
     check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,draft.create,media.use,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
-    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/authors', '/admin/authors/1/link', '/admin/churches', '/admin/churches/1/link', '/admin/pages', '/admin/pages/1/delete', '/api/admin/pages/1/unpublish', '/admin/audit', '/admin/homepage', '/admin/appearance', '/admin/appearance/preview', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
+    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/authors', '/admin/authors/1/link', '/admin/churches', '/admin/churches/1/link', '/admin/pages', '/admin/pages/1/delete', '/api/admin/pages/1/unpublish', '/admin/topics', '/admin/topics/1', '/admin/topics/1/merge', '/admin/topics/series/1', '/admin/audit', '/admin/homepage', '/admin/appearance', '/admin/appearance/preview', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
     check(`section ${name}: scopes`, P.draftScope(actor).own === actor.id && P.draftScope(actor).sections.join() === mine.join() && P.storyScope(actor).sections.join() === mine.join());
   }
   check('section two: moving between their two is allowed, out and in are not', P.mayMoveDraft(two, at('youth'), 'features') && !P.mayMoveDraft(two, at('youth'), 'news') && !P.mayMoveDraft(two, at('news'), 'youth') && P.mayMoveStory(two, 'youth', 'features') && !P.mayMoveStory(two, 'youth', 'news') && !P.mayMoveStory(two, 'news', 'youth'));
@@ -345,12 +346,19 @@ async function routeMatrix() {
   const author = Number(run("INSERT INTO authors (slug, name, created_at, updated_at) VALUES ('synthetic-matrix-author', 'Synthetic Matrix Author', 1, 1)").lastInsertRowid);
   // Church and school entries (issue #185): one synthetic entry for the pages that need an id.
   const church = Number(run("INSERT INTO churches (slug, name, created_at, updated_at) VALUES ('synthetic-matrix-church', 'Synthetic Matrix Church', 1, 1)").lastInsertRowid);
+  // Topics and series (issue #190): one synthetic of each.
+  const topic = Number(run("INSERT INTO topics (slug, name, name_key, created_at, updated_at) VALUES ('synthetic-matrix-topic', 'Synthetic Matrix Topic', 'syntheticmatrixtopic', 1, 1)").lastInsertRowid);
+  const series = Number(run("INSERT INTO series (slug, name, name_key, created_at, updated_at) VALUES ('synthetic-matrix-series', 'Synthetic Matrix Series', 'syntheticmatrixseries', 1, 1)").lastInsertRowid);
   // Pages (issue #189): one synthetic page with a photo, for the screens that need an id.
   const pageSha = sha('synthetic-matrix-page-photo');
   const sitePage = Number(run('INSERT INTO pages (slug, content, created_at, updated_at) VALUES (?, ?, 1, 1)', 'synthetic-matrix-page', JSON.stringify({ title: 'Synthetic Matrix Page', description: '', body: 'A made-up line.', blocks: [], photos: [{ id: 1, sha: pageSha, ext: 'png', alt: 'Made-up', caption: '' }] })).lastInsertRowid);
   fs.mkdirSync(path.join(scratch, 'uploads', 'pages', String(sitePage)), { recursive: true });
   fs.writeFileSync(path.join(scratch, 'uploads', 'pages', String(sitePage), `${pageSha}.png`), 'synthetic');
   const PAGES = {
+    'admin/topics/index.astro': ['/admin/topics', s('login', 403, 200, 200)],
+    'admin/topics/[id]/index.astro': [`/admin/topics/${topic}`, s('login', 403, 200, 200)],
+    'admin/topics/[id]/merge.astro': [`/admin/topics/${topic}/merge`, s('login', 403, 200, 200)],
+    'admin/topics/series/[id].astro': [`/admin/topics/series/${series}`, s('login', 403, 200, 200)],
     'admin/pages/index.astro': ['/admin/pages', s('login', 403, 200, 200)],
     'admin/pages/[id]/index.astro': [`/admin/pages/${sitePage}`, s('login', 403, 200, 200)],
     'admin/pages/[id]/publish.astro': [`/admin/pages/${sitePage}/publish`, s('login', 403, 200, 200)],

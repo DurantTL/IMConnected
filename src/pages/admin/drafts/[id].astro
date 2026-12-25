@@ -12,7 +12,8 @@ import DraftReviewActions from '../../../components/DraftReviewActions.astro';
 import { REVIEW_LABEL } from '../../../lib/review-state';
 import DraftWork from '../../../components/DraftWork.astro';
 import DraftAuthorProfile from '../../../components/DraftAuthorProfile.astro';
-import { choiceDroppedText, droppedKinds } from '../../../lib/link-choice';
+import { choiceDroppedText, droppedKinds, SEES_ALL, type LinkKindName } from '../../../lib/link-choice';
+import DraftTopics from '../../../components/DraftTopics.astro';
 import DraftChurchProfile from '../../../components/DraftChurchProfile.astro';
 import DraftRejectForm from '../../../components/DraftRejectForm.astro';
 import PublishNoteChoice from '../../../components/PublishNoteChoice.astro';
@@ -82,7 +83,7 @@ const notice = movedAt || noticeText(q.get('n'));
 const photoNotice = ['photo_moved', 'photos', 'photos_markers', 'photo_replaced', 'photo_unchanged'].includes(q.get('n') ?? '') && /^\d{1,12}$/.test(q.get('photo') ?? '');
 const error = errorText(q.get('e'));
 // Issues #184 and #185: a choice the save before this redirect kept out.
-const dropped = Object.fromEntries(droppedKinds(q.get('dropped')).map((kind) => [kind, choiceDroppedText(kind, can(Astro.locals.user!, `${kind}.manage`))])) as Partial<Record<'author' | 'church', string>>;
+const dropped = Object.fromEntries(droppedKinds(q.get('dropped')).map((kind) => [kind, choiceDroppedText(kind, can(Astro.locals.user!, SEES_ALL[kind]))])) as Partial<Record<LinkKindName, string>>;
 // Issue #182: after a version conflict (a plain form post ends here), say who changed the draft last and when.
 const changedBy = draft && q.get('e') === 'conflict' ? lastChangeSentence(draft.id, Astro.locals.user!.id) : '';
 // Issue #183: after "Add this photo" the messages are inside the Photos card, where the page lands. A story has one photo
@@ -657,6 +658,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
               <DraftChurchProfile draft={draft} actor={Astro.locals.user!} refused={dropped.church} />
                 </div></div>
               </details>
+              <DraftTopics draft={draft} actor={Astro.locals.user!} refusedTopics={dropped.topics} refusedSeries={dropped.series} />
               <details class="ed-group" data-group="announcement" data-group-default="closed" data-announcement-group open>
                 <summary class="ed-group-summary"><span>Announcement</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">

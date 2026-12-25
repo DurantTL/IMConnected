@@ -9,6 +9,7 @@ import { DEFAULT_PHOTO_LAYOUT } from './photo-layouts';
 import { isStoryDesign } from './story-design';
 import { validIssueNumber, validPosition } from './newsletter-issues';
 import { KEY_POINT_LIMITS, validateKeyPoints } from './key-points';
+import { partNumber, tagIds } from './topic-rules';
 
 function text(form: FormData, name: string, max: number, label: string): string {
   const v = form.get(name);
@@ -49,6 +50,23 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   // Church or school page (issue #185): the same rule, with its own menu.
   const church = form.get('churchPage');
   if (church !== null && church !== form.get('churchPageWas')) fields.churchId = linkValue(church);
+  // Topics and series (issue #190): like the menus above, the page sends what it showed (…Was), and only a change counts.
+  // A form without these fields (an older page) keeps what the draft has.
+  const topicsWas = form.get('topicsWas');
+  if (topicsWas !== null) {
+    const posted = tagIds(form.getAll('topic').map(String));
+    if (JSON.stringify(posted) !== JSON.stringify(tagIds(String(topicsWas)))) fields.topics = posted;
+  }
+  const seriesWas = form.get('seriesWas');
+  if (seriesWas !== null) {
+    const series = form.get('series') ?? seriesWas, typed = String(form.get('seriesPart') ?? '');
+    if (series !== seriesWas || typed !== String(form.get('seriesPartWas') ?? '')) {
+      const part = partNumber(typed);
+      if (part === undefined) throw new Error('The part number must be a whole number from 1 to 99.');
+      fields.seriesId = series === '' ? 0 : linkValue(series);
+      fields.seriesPart = part;
+    }
+  }
   // Story design (issue #193). A form without the field (an older page) keeps the stored choice; an unknown value is refused.
   const design = form.get('storyDesign');
   if (design !== null) {

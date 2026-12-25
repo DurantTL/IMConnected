@@ -1,0 +1,74 @@
+---
+// Merge one topic into another (issue #190): choose, preview, confirm. The confirmation carries what its reader saw, so a
+// tab left open cannot merge over a change nobody looked at. Works without JavaScript.
+import '../../../../styles/admin-topics.css';
+import Admin from '../../../../layouts/Admin.astro';
+import { getTag, listTags, mergePreview, mergeTopics } from '../../../../lib/topics';
+import { can } from '../../../../lib/permissions';
+import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
+import { OTHER_USER, otherUser } from '../../../../lib/page-user';
+import { clientIp } from '../../../../lib/request';
+import '../../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'topic.manage')) return new Response('Not allowed.', { status: 403 });
+const num = (v: unknown) => (/^\d{1,12}$/.test(String(v ?? '')) ? Number(v) : 0);
+const id = num(Astro.params.id);
+
+let error = '', into = num(Astro.url.searchParams.get('into'));
+if (Astro.request.method === 'POST' && id) {
+  const form = await readFormLimited(Astro.request, 8 * 1024);
+  if (!form || form === 'too_big') { error = 'The form could not be read.'; Astro.response.status = 400; }
+  else if (otherUser(form.get('page_user'), user.id)) { error = OTHER_USER; Astro.response.status = 409; into = 0; }
+  else {
+    into = num(form.get('into'));
+    const r = mergeTopics(user.id, id, into, String(form.get('fingerprint') ?? ''), clientIp(Astro.request, Astro.clientAddress));
+    if (r.ok) return redirectTo(`/admin/topics/${r.id}`, { n: 'saved' });
+    error = r.message;
+    Astro.response.status = r.reason === 'gone' ? 404 : r.reason === 'forbidden' ? 403 : 409;
+  }
+}
+const from = id ? getTag('topic', id) : null;
+if (!from) Astro.response.status = 404;
+const preview = from && into ? mergePreview(id, into) : null;
+const others = from ? listTags('topic').filter((t) => t.id !== from.id) : [];
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+---
+<Admin title={from ? `Merge ${from.name}` : 'Entry not found'} current="topics">
+  <p><a class="au-link" href={from ? `/admin/topics/${from.id}` : '/admin/topics'}>← Back</a></p>
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {!from ? !error && <p class="admin-error" role="alert">That topic does not exist. It may already have been merged.</p> : (
+    <>
+      <div class="admin-page-head"><div><p class="admin-eyebrow">Topic</p><h1>Merge “{from.name}”</h1><p class="admin-note">Its stories move to the topic you choose, and “{from.name}” is removed. Its old web address leads to the other topic. This can’t be undone.</p></div></div>
+      {others.length === 0 ? <p class="admin-note">There is no other topic to merge into.</p> : (
+        <form method="get" action={`/admin/topics/${from.id}/merge`} class="au-form">
+          <label>Merge into<select name="into" required><option value="">Choose a topic</option>{others.map((t) => <option value={t.id} selected={into === t.id}>{t.hidden ? `${t.name} (hidden)` : t.name}</option>)}</select></label>
+          <div><button class="cms-btn secondary" type="submit">Preview merge</button></div>
+        </form>
+      )}
+      {preview && (
+        <section class="tag-part" aria-labelledby="merge-preview">
+          <h2 id="merge-preview">What will change</h2>
+          <div class="au-public">
+            <p>“{preview.from.name}” → <strong>“{preview.into.name}”</strong></p>
+            <ul>
+              <li>{count(preview.live, 'live story', 'live stories')}</li>
+              <li>{count(preview.offline, 'story that is not on the site', 'stories that are not on the site')}</li>
+              <li>{count(preview.drafts, 'draft with its own topic choice', 'drafts with their own topic choice')} ({count(preview.openDrafts, 'open', 'open')})</li>
+              <li>/topics/{preview.from.slug}/ will lead to /topics/{preview.into.slug}/</li>
+            </ul>
+            {preview.from.hidden && !preview.into.hidden && <p><strong>“{preview.from.name}” is hidden now.</strong> After the merge, readers will see its live stories under “{preview.into.name}”.</p>}
+            {preview.into.hidden && <p><strong>“{preview.into.name}” is hidden:</strong> readers will see neither topic until you show it.</p>}
+          </div>
+          <form method="post" action={`/admin/topics/${from.id}/merge`} class="au-form">
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="into" value={preview.into.id} />
+            <input type="hidden" name="fingerprint" value={preview.fingerprint} />
+            <label class="au-check"><input type="checkbox" required />Yes, merge “{preview.from.name}” into “{preview.into.name}”</label>
+            <div><button class="cms-btn danger" type="submit">Merge topics</button></div>
+          </form>
+        </section>
+      )}
+    </>
+  )}
+</Admin>

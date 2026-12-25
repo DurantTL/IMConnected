@@ -1,0 +1,33 @@
+/* Topics and story series (issue #190): the story's series line, part links and topic links, and the two list pages. */
+.article-series { margin: 12px 0; font: 600 1.0625rem/1.5 var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
+.article-series a { display: inline-flex; align-items: center; min-height: 44px; margin: -10px 0; color: var(--brand-text); text-underline-offset: 3px; }
+
+body:not(.admin) .article .series-nav, body:not(.admin) .article .story-topics { max-width: 66ch; margin-inline: auto; font: 1.07rem/1.5 var(--serif); } /* the column of the text above: 66ch needs the same font as .prose */
+.series-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 32px 0 0; }
+.series-nav a { display: block; min-height: 44px; padding: 12px 14px; border: 1px solid var(--field-line); border-radius: 4px; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.series-nav span { display: block; font: 700 .9rem/1.4 var(--sans); color: var(--brand-text); }
+.series-nav strong { display: block; font: 600 1.15rem/1.3 var(--serif); }
+.series-nav a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 640px) {
+  .series-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .series-nav .series-next { grid-column: 2; text-align: right; }
+}
+
+.story-topics { margin-top: 28px; }
+.story-topics h2 { margin: 0 0 8px; font: 700 1rem/1.4 var(--sans); }
+.story-topics ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
+.story-topics li { min-width: 0; }
+.story-topics a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 8px 14px; border: 1px solid var(--field-line); border-radius: 8px; font: 600 1rem/1.3 var(--sans); color: var(--brand-text); text-decoration: none; overflow-wrap: anywhere; }
+.story-topics a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+body:not(.admin) .page-head.tag-head { overflow-wrap: anywhere; padding-bottom: 12px; }
+body:not(.admin) .page-head.tag-head h1 { font-size: clamp(2rem, 4.4vw, 3rem); }
+.tag-list { margin-bottom: 40px; }
+.tag-list .card { overflow-wrap: anywhere; }
+.tag-list .card-note { font-size: 1rem; font-weight: 700; color: var(--brand-text); }
+
+@media print { .series-nav { display: none; } }
+/* The breadcrumb on these pages: full-size targets and readable text. */
+body:not(.admin) .tag-head .article-breadcrumb { font-size: .95rem; margin-bottom: 12px; }
+body:not(.admin) .tag-head .article-breadcrumb a { min-height: 44px; min-width: 44px; }
+.tag-head .tag-count { margin-top: 8px; font-size: 1rem; }

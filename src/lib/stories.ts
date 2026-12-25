@@ -52,6 +52,10 @@ export interface PublicStory {
     authorPage?: string;
     /** Set only when the typed church links to a visible church or school entry (issue #185): its address. Not part of any feed. */
     churchPage?: string;
+    /** Topics a reader can follow (issue #190), by name; present only when there is one that is not hidden. */
+    topics?: { slug: string; name: string }[];
+    /** The story's place among the live parts of its series (issue #190). */
+    series?: { slug: string; name: string; part: number; total: number; prev?: { slug: string; title: string }; next?: { slug: string; title: string } };
     dropCap?: boolean;
     storyBlocks?: StoryBlock[];
     announcement?: Announcement | null;

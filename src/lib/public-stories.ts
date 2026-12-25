@@ -10,6 +10,7 @@ import { getStoryBySlug, listStories, LIST_MAX, type Story } from './story-store
 import { allCorrections, listCorrections, type Correction } from './story-notes';
 import { bylineSlug, publicLinks, visibleAuthor, type Author } from './authors';
 import { publicChurchLinks, visibleChurch, type Church } from './churches';
+import { publicTagLinks, visibleTag, type Tag, type TagKind } from './topics';
 import { adoptionDone, adoptionInFlight } from './story-adopt';
 import { getDb } from './db';
 import { cacheGeneration, TTL_MS } from './public-cache';
@@ -24,10 +25,12 @@ function photoUrl(s: Story, index: number, original: string): string {
 }
 
 /** The visible authors and churches a story may link to. */
-const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks() });
+const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks() });
 
 export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets(), corrections: Correction[] = listCorrections(s.id)): PublicStory {
   const lead = s.image ? 1 : 0;
+  const topics = (s.topics ?? []).flatMap((id) => links.tags.topics.get(id) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'en'));
+  const series = links.tags.series.get(s.slug);
   return {
     id: s.slug,
     body: s.body,
@@ -45,6 +48,9 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       authorPage: bylineSlug(links.authors, s.authorId, s.author),
       church: s.church,
       churchPage: bylineSlug(links.churches, s.churchId, s.church ?? ''),
+      // Issue #190: present only for a story with a topic or series, so every other story reads exactly as before.
+      ...(topics.length ? { topics } : {}),
+      ...(series ? { series } : {}),
       date: new Date(`${s.date}T00:00:00.000Z`),
       image: s.image ? photoUrl(s, 0, s.image) : undefined,
       imageAlt: s.imageAlt,
@@ -175,6 +181,24 @@ export async function getPublicChurch(slug: string | undefined): Promise<{ churc
     if (!church) return null;
     const stories = all.filter((s) => s.data.churchPage === church.slug);
     return stories.length ? { church, stories } : null;
+  } catch (err) {
+    throw new StoriesUnavailable(err);
+  }
+}
+
+/**
+ * A topic or series that is not hidden with its live stories (a topic newest first, a series in part order), or null:
+ * hidden, unknown and empty ones are alike (issue #190). Throws StoriesUnavailable when the tables can't be read.
+ */
+export async function getPublicTag(kind: TagKind, slug: string | undefined): Promise<{ tag: Tag; stories: PublicStory[] } | null> {
+  const all = await getPublicStories();
+  try {
+    const tag = visibleTag(kind, slug);
+    if (!tag) return null;
+    const stories = kind === 'topic'
+      ? all.filter((s) => s.data.topics?.some((t) => t.slug === tag.slug))
+      : all.filter((s) => s.data.series?.slug === tag.slug).sort((a, b) => a.data.series!.part - b.data.series!.part);
+    return stories.length ? { tag, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
   }

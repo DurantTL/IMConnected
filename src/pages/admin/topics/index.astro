@@ -1,0 +1,56 @@
+---
+// Topics and story series (issue #190): Editors and administrators. Both lists start empty; nothing is filled in.
+import '../../../styles/admin-topics.css';
+import Admin from '../../../layouts/Admin.astro';
+import { listTags, liveCounts, type TagKind } from '../../../lib/topics';
+import { TAG_LIMITS } from '../../../lib/topic-rules';
+import { tagPost, type TagPost } from '../../../lib/topic-admin';
+import { can } from '../../../lib/permissions';
+import { redirectTo } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import '../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'topic.manage')) return new Response('Not allowed.', { status: 403 });
+
+let post: TagPost | null = null, postKind: TagKind = 'topic';
+if (Astro.request.method === 'POST') {
+  postKind = Astro.url.searchParams.get('add') === 'series' ? 'series' : 'topic';
+  post = await tagPost(Astro.request, user.id, postKind, null, clientIp(Astro.request, Astro.clientAddress));
+  if (post.saved) return redirectTo(postKind === 'topic' ? `/admin/topics/${post.saved}` : `/admin/topics/series/${post.saved}`, { n: 'saved' });
+  Astro.response.status = post.status;
+}
+const deleted = Astro.url.searchParams.get('n') === 'rejected';
+const groups = (['topic', 'series'] as TagKind[]).map((kind) => ({
+  kind, list: listTags(kind), counts: liveCounts(kind),
+  title: kind === 'topic' ? 'Topics' : 'Story series', word: kind === 'topic' ? 'topic' : 'series',
+  path: kind === 'topic' ? '/admin/topics' : '/admin/topics/series', page: kind === 'topic' ? '/topics' : '/series',
+  typed: postKind === kind ? post?.typed ?? null : null,
+}));
+---
+<Admin title="Topics and series" current="topics">
+  <div class="admin-page-head"><div><p class="admin-eyebrow">Stories</p><h1>Topics and series</h1><p class="admin-note">A topic connects stories across sections; a series links the parts of one longer story. Keep the lists short. Readers see an entry only when a live story uses it.</p></div></div>
+  {post?.error && <p class="admin-error" role="alert">{post.error}</p>}
+  {deleted && <p class="admin-ok" role="status">Entry deleted.</p>}
+  {groups.map((g) => (
+    <section class="tag-part">
+      <h2>{g.title} ({g.list.length})</h2>
+      {g.list.length === 0 && <p class="admin-note">None yet.</p>}
+      <ul class="au-list">{g.list.map((t) => {
+        const n = g.counts.get(t.id) ?? 0;
+        return (
+          <li>
+            <div><a class="au-link" href={`${g.path}/${t.id}`}>{t.name}</a><p class="hint">{[t.hidden ? 'Hidden' : n ? 'Public' : 'Waiting for a story', `${n} live ${n === 1 ? 'story' : 'stories'}`].join(' · ')}</p></div>
+            {!t.hidden && n > 0 && <a class="au-link" href={`${g.page}/${t.slug}/`}>View page<span class="sr-only"> of {t.name}</span></a>}
+          </li>
+        );
+      })}</ul>
+      <form method="post" action={`/admin/topics?add=${g.kind}`} class="au-form">
+        <input type="hidden" name="page_user" value={user.id} />
+        <label>Name of the new {g.word}<input type="text" name="name" value={g.typed?.name ?? ''} maxlength={TAG_LIMITS.name} required autocomplete="off" /></label>
+        <label>Description <span class="hint">optional</span><textarea name="description" rows="2" maxlength={TAG_LIMITS.description}>{g.typed?.description ?? ''}</textarea></label>
+        <div><button class="cms-btn" type="submit">Add {g.word}</button></div>
+      </form>
+    </section>
+  ))}
+</Admin>

@@ -159,11 +159,13 @@ if (form) {
           if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
           if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: { ...data.author, posted: sent.get('authorProfile') } }));
           if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
+          if (data.topics) form!.dispatchEvent(new CustomEvent('editor:topics', { detail: { ...data.topics, posted: sent.getAll('topic') } }));
+          if (data.series) form!.dispatchEvent(new CustomEvent('editor:series', { detail: { ...data.series, posted: sent.get('series'), postedPart: sent.get('seriesPart') } }));
           // The page editor shows Central Time, like its other times.
           const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(noun === 'page' ? { timeZone: 'America/Chicago' } : {}) }) + (noun === 'page' ? ' CT' : '');
           // Issues #184 and #185: a choice that was kept out is announced by its field's own note. When that note is out of
           // sight (another tab, a closed group) the save status says it instead.
-          const refused = ['author', 'church'].filter((kind) => data[kind]?.refused);
+          const refused = ['author', 'church', 'topics', 'series'].filter((kind) => data[kind]?.refused);
           if (refused.length) kept.push(...refused);
           const unseen = refused.filter((kind) => !document.querySelector(`[data-${kind}-note]`)?.getClientRects().length).map((kind) => String(data[kind].note));
           say([`Last saved ${t} by ${data.savedBy}${unseen.length ? '.' : ''}`, ...unseen].join(' '), unseen.length > 0);

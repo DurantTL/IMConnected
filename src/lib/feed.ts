@@ -54,6 +54,10 @@ export interface FeedItem {
   updated?: string;
   /** Additive (issue #191): public corrections, oldest first; omitted when there are none. Plain text: escape it. */
   corrections?: { date: string; text: string }[];
+  /** Additive (issue #190): omitted when the story has none. Names are plain text: escape them. */
+  topics?: { name: string; url: string }[];
+  /** Additive (issue #190): the story's place among the live parts of its series; omitted when it has none. */
+  series?: { name: string; url: string; part: number; of: number };
   featured: boolean;
 }
 
@@ -85,6 +89,8 @@ export interface FeedSource {
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
     updated?: string;
     corrections?: { date: string; text: string }[];
+    topics?: { slug: string; name: string }[];
+    series?: { slug: string; name: string; part: number; total: number };
     featured: boolean;
   };
 }
@@ -124,6 +130,8 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     ...(d.announcement ? { announcement: d.announcement } : {}),
     ...(d.updated ? { updated: d.updated } : {}),
     ...(d.corrections?.length ? { corrections: d.corrections } : {}),
+    ...(d.topics?.length ? { topics: d.topics.map((t) => ({ name: t.name, url: abs(`/topics/${t.slug}/`) })) } : {}),
+    ...(d.series ? { series: { name: d.series.name, url: abs(`/series/${d.series.slug}/`), part: d.series.part, of: d.series.total } } : {}),
     featured: d.featured,
   };
 }
