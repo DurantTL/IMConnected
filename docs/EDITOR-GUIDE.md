@@ -128,6 +128,20 @@ Editors and administrators can press **Stop offering this photo** under **Detail
 - An entry that any story or draft uses can be hidden but not deleted.
 - **The list of all churches** is at `/churches/`, grouped by state, with a search. It is not in the website menu. To add it, an administrator opens **Website menu** (`/admin/navigation`), adds a link to `/churches/` and saves. Do that once some entries are public.
 
+## Pages (About, Contact and similar)
+
+**Pages** in the menu (under Site, Editors and administrators only) makes simple pages at `/pages/<address>/`. The site starts with none. A page is not a story: it never appears in story lists, the home page, sections, feeds, the calendar, Studio or the AI agent's tools. Site search finds a live page and labels it **Page**.
+
+- **Start one:** type a title and press **New page**. The address is made from the title (accents are removed); change it under **Page details**. Some words are kept back (for example `new`, `preview`, `admin`), and an address another page uses, or used before, is refused.
+- **Write it** with the same modules and photo tools as a story. Upload photos or use **Choose from library**; up to 6, each at most 10 MB. A photo you don't place in the content is shown under the page. **Every photo needs a description** before the page can be published.
+- **Saving changes only your working copy.** Visitors keep seeing the published copy until you publish again, and the editor and the list say when the published copy is older.
+- **Publish…** saves, then shows what will happen and asks you to confirm. Each confirmation says who last changed the page; if someone changed it after the copy you were looking at (a tab left open), there is no confirm button, only a link to the latest version. **Unpublish…** takes the page off the site and keeps everything. **Delete page…** is offered only for a page that was never published; its saved versions and its own copies of its photos are removed (library photos stay).
+- **Change the address of a live page** and publish: the old address keeps working and sends people to the new one, however many times you move it.
+- **History** keeps the latest 20 previous versions. Restoring changes the working copy only; it never publishes, and the address is not changed.
+- **Contact pages:** use **Button / link** modules (or Markdown links) with `mailto:`, `tel:` or `https://` addresses. There is no contact form.
+- **Add a page to the menu or footer yourself** (nothing is added automatically). An administrator opens **Website menu** (`/admin/navigation`), types a label and `/pages/<address>/` in an empty row, ticks **Show link** and saves. For the footer or header, open **Header and footer** (`/admin/header-footer`) and use a **Get involved** link, the footer button or the top line link with the same address.
+- **A link to a page that is not on the site is not shown** to visitors (menu, header or footer). The setting stays, the link returns when the page is published, the Unpublish confirmation names where it is linked, and the Website menu and Header and footer screens warn.
+
 ## Assignments, due dates, notes and My work
 
 **My work** (`/admin/my-work`, top of the menu) shows what is waiting for you, soonest due first. Each draft appears once, in the first group that fits:

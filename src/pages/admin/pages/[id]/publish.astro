@@ -1,0 +1,58 @@
+---
+// The confirmation before a page is published (issue #189). Nothing happens until its button is pressed. `?version=` is the
+// version the editor's tab had; with another (or none) there is no button, and the publish itself is checked against the
+// same number, so changes the editor has not seen are never published.
+import Admin from '../../../../layouts/Admin.astro';
+import PageLastChange from '../../../../components/PageLastChange.astro';
+import { getPage, pageProblems } from '../../../../lib/pages';
+import { loadActor } from '../../../../lib/draft-access';
+import { can } from '../../../../lib/permissions';
+import { intParam } from '../../../../lib/draft-form';
+import { ERRORS, errorText } from '../../../../lib/messages';
+import '../../../../styles/admin-pages.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(loadActor(user.id), 'page.manage')) return new Response(ERRORS.not_allowed, { status: 403 });
+const id = intParam(Astro.params.id);
+const page = id === null ? null : getPage(id);
+if (!page) Astro.response.status = 404;
+const problems = page ? (await pageProblems(page)).map((code) => ERRORS[code]) : [];
+const asked = Astro.url.searchParams.get('version') ?? '';
+const stale = !!page && asked !== String(page.updatedAt);
+const moved = !!page?.liveSlug && page.liveSlug !== page.slug;
+const c = page?.content;
+---
+<Admin title="Publish page" current="pages">
+  {!page ? <><h1>Page not found</h1><p><a href="/admin/pages">Back to the pages</a></p></> : (
+    <div class="admin-card pg-confirm">
+      <h1>{page.live ? 'Publish these changes?' : 'Publish this page?'}</h1>
+      {errorText(Astro.url.searchParams.get('e')) && <p class="admin-error" role="alert">{errorText(Astro.url.searchParams.get('e'))}</p>}
+      <PageLastChange id={page.id} updatedByName={page.updatedByName} updatedAt={page.updatedAt} stale={stale} />
+      {!stale && (<>
+      <dl>
+        <dt>Title</dt><dd>{c!.title}</dd>
+        <dt>Address</dt><dd>/pages/{page.slug}/</dd>
+        {moved && <><dt>Old address</dt><dd>/pages/{page.liveSlug}/ will keep working and send people to the new one.</dd></>}
+        <dt>Description</dt><dd>{c!.description || 'None (the start of the text is used for search engines)'}</dd>
+        <dt>Photos</dt><dd>{c!.photos.length || 'None'}</dd>
+      </dl>
+      <p>{page.live ? 'This replaces what visitors see now.' : 'The page will be visible to everyone at once. It is not added to the menu or footer.'}</p>
+      {problems.length > 0 ? (
+        <>
+          <p class="admin-error" role="alert">Fix these first:</p>
+          <ul>{problems.map((p) => <li>{p}</li>)}</ul>
+          <p class="cms-actions"><a class="cms-btn secondary" href={`/admin/pages/${page.id}`}>Back to the page</a></p>
+        </>
+      ) : (
+        <form method="post" action={`/api/admin/pages/${page.id}/publish`}>
+          <input type="hidden" name="version" value={asked} />
+          <input type="hidden" name="confirm" value="yes" />
+          <input type="hidden" name="page_user" value={user.id} />
+          <p class="cms-actions"><button type="submit" class="cms-btn">{page.live ? 'Publish changes' : 'Publish page'}</button> <a class="cms-btn secondary" href={`/admin/pages/${page.id}`}>Cancel</a></p>
+        </form>
+      )}
+      </>)}
+    </div>
+  )}
+</Admin>

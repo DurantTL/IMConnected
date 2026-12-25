@@ -73,6 +73,7 @@ import '../styles/story-search.css';
   let requestSequence = 0;
   let activeQuery = '';
 
+  interface PageHit { slug: string; title: string; snippet: string }
   interface Hit { slug: string; url: string; title: string; section: string; date: string; author: string; church?: string; snippet: string }
 
   function snippetNode(snippet: string): HTMLElement {
@@ -103,6 +104,22 @@ import '../styles/story-search.css';
     const when = new Date(`${h.date}T00:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
     meta.textContent = [sectionLabels[h.section] ?? h.section, when, `By ${h.author}${h.church ? `, ${h.church}` : ''}`].join(' · ');
     li.append(a, meta, snippetNode(h.snippet));
+    return li;
+  }
+
+  // A page (issue #189): labelled so it is never taken for a story; no section, date or author.
+  function pageNode(p: PageHit): HTMLElement {
+    const li = document.createElement('li');
+    li.className = 'search-result search-result-page';
+    const a = document.createElement('a');
+    a.href = `/pages/${encodeURIComponent(p.slug)}/`;
+    const title = document.createElement('h2');
+    title.textContent = p.title;
+    a.append(title);
+    const meta = document.createElement('p');
+    meta.className = 'meta';
+    meta.textContent = 'Page';
+    li.append(a, meta, snippetNode(p.snippet));
     return li;
   }
 
@@ -158,6 +175,13 @@ import '../styles/story-search.css';
         return;
       }
       const hits = data.results as Hit[];
+      const pages = (data.pages ?? []) as PageHit[];
+      const pageCount = pages.length ? `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}` : '';
+      if (!hits.length && pages.length) {
+        statusEl.textContent = `${pageCount} found for ${scope}. No stories matched.`;
+        list.append(...pages.map(pageNode));
+        return;
+      }
       if (!hits.length) {
         statusEl.textContent = `No stories matched ${scope}. Try different or fewer words.`;
         clearSectionButton.hidden = !section;
@@ -168,7 +192,8 @@ import '../styles/story-search.css';
       statusEl.textContent = hits.length >= 20
         ? `Showing ${hits.length} stories for ${scope}. Refine your search to narrow the results.`
         : `${hits.length} ${hits.length === 1 ? 'story' : 'stories'} found for ${scope}.`;
-      list.append(...hits.map(resultNode));
+      if (pages.length) statusEl.textContent += ` Also ${pageCount}.`;
+      list.append(...pages.map(pageNode), ...hits.map(resultNode));
     } catch (err) {
       if (sequence !== requestSequence || (err as Error).name === 'AbortError') return;
       statusEl.textContent = 'Search is not available right now. Please try again in a moment.';

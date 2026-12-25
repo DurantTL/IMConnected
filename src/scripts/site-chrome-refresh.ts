@@ -22,9 +22,10 @@ export function applyChrome(raw: unknown, doc: Document): void {
   // Header
   if (h.topLine === null) gone('topline');
   else { const t = str(h.topLine?.text), l = link(h.topLine?.link);
-    if (t && l) {
+    if (t && h.topLine!.link === null) all(doc, '[data-chrome-link="topline"]').forEach((a) => a.remove());
+    if (t && (l || h.topLine!.link === null)) {
       all(doc, '[data-chrome-text="topline"]').forEach((e) => { e.textContent = t; });
-      all(doc, '[data-chrome-link="topline"]').forEach((a) => { (a as HTMLAnchorElement).href = l.url; const first = a.firstChild; if (first && first.nodeType === 3) first.textContent = l.label + ' '; });
+      if (l) all(doc, '[data-chrome-link="topline"]').forEach((a) => { (a as HTMLAnchorElement).href = l.url; const first = a.firstChild; if (first && first.nodeType === 3) first.textContent = l.label + ' '; });
     } }
   if (h.mastheadNote === null) gone('note');
   else if (Array.isArray(h.mastheadNote) && h.mastheadNote.length === 3) {

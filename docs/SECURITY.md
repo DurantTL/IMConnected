@@ -38,6 +38,15 @@
 - Bios are plain text, escaped on output. Photos are checked by file signature, size (10 MB) and pixel limits. They are **not re-encoded**: location data in a camera file is published with it (the editor says so).
 - Feeds, `/stories.json`, `/api/stories`, search, Studio and the AI agent carry and set nothing about profiles. Audit entries hold ids and counts, never names.
 
+## Pages
+
+- Only Editors and administrators (`page.manage`) can see or change pages in the dashboard. Contributors and section editors are refused on every page route and method by the middleware's allow-list and again by the route and inside each write.
+- Publishing and unpublishing are a person's confirmed, version-checked and audited action; nothing else (agent, Studio, scheduler, public form) can write a page. Audit entries hold ids and field names only.
+- Text is stored and rendered with the story rules: every `<` is escaped, links are limited to web, mail, phone and relative addresses, there is no raw HTML, script or embed module, and a video is an exact YouTube or Vimeo address loaded only on a click. Module photos are the page's own, by number, never an address.
+- Unknown, unpublished, hidden and malformed addresses answer the same 404, `no-store`, never stored in the page cache. Redirects point only to the page's current address, so there are no chains or loops, and an address a page has used is never given to another.
+- Page photos are outside `media/`, checked by file signature and size (10 MB, 6 per page), and served publicly only while a live page's public copy lists them (`max-age=60`; Cloudflare or a browser may keep one for a few minutes after unpublishing). They are not re-encoded, so location data in a camera file is published with it. Editors see them through `/api/admin/pages/<id>/photos/<sha>` (`no-store`).
+- A page is public text written by an editor: put nothing private in a working copy that you would not want published later.
+
 ## Editing presence
 
 The story editor's heartbeat (`POST /api/admin/drafts/<id>/presence`, issue #182) tells an editor who else has a draft open.

@@ -1,0 +1,52 @@
+---
+// The module library of the page editor (issue #189): the same controls and ids the story editor has, so story-builder.ts
+// drives both. The types come from src/lib/module-library.ts.
+import { libraryGroups, libraryModules } from '../lib/module-library';
+const { isModular } = Astro.props as { isModular: boolean };
+---
+          <section class="ed-tabpanel story-builder" role="tabpanel" id="studio-panel-modules" data-studio-panel="modules" aria-labelledby="studio-tab-modules" data-js-only>
+            <h2 class="ed-panel-title">Modules</h2>
+            <fieldset class="ed-flat">
+              <div id="markdown-split" class="ed-split-note" hidden={isModular}>
+                <p class="admin-note">This page is written as Markdown text. Split it into modules to edit it in parts, add images, columns, buttons and more. Your text is kept, and you can undo this change.</p>
+                <button class="ed-btn" type="button" id="use-modules" title="Split the Markdown text into one paragraph module per block of text. You can undo this.">Split into modules</button>
+              </div>
+              <div id="module-workspace" class="sb-modules" hidden={!isModular}>
+                <div class="sb-library-disclosure">
+                    <label class="sb-library-search" for="module-library-search">Find a module<input type="search" id="module-library-search" placeholder="Try heading or image" autocomplete="off" aria-describedby="module-library-results" /></label>
+                    <p class="sb-insert-help">Click to add after the selected module.</p>
+                    <div class="sb-library-feedback"><span id="module-library-results" role="status" aria-live="polite">{libraryModules.length} modules</span><button type="button" id="module-library-reset" hidden>Clear search</button></div>
+                    <p id="module-library-empty" class="admin-note" hidden>No modules match. Clear the search to see all modules.</p>
+                    <div class="sb-library-groups">
+                      {libraryGroups.map(([key, title], index) => (
+                        <details class="ed-group" data-group={key} data-library-group={key} data-group-default={index === 0 ? 'open' : 'closed'} open>
+                          <summary class="ed-group-summary"><span>{title}</span></summary>
+                          <div class="ed-group-body sb-library" role="group" aria-label={title}>
+                            {libraryModules.filter((m) => m[2] === key).map(([type,label,category]) => <button type="button" data-add-module={type} data-library-category={category} data-library-item={type}>{label}</button>)}
+                          </div>
+                        </details>
+                      ))}
+                      <details class="ed-group" data-group="saved" data-group-default="closed" open>
+                        <summary class="ed-group-summary"><span>My saved layouts</span></summary>
+                        <div class="ed-group-body">
+                          <p class="admin-note">Save the structure and settings. Text, links and photo choices are left out.</p>
+                          <label>Layout name<input id="saved-layout-name" data-editor-local maxlength="80" autocomplete="off" /></label>
+                          <button type="button" id="save-story-layout">Save this structure</button>
+                          <label>Saved layout<select id="saved-layout-choice" aria-label="Saved layout" data-editor-local><option value="">Loading layouts…</option></select></label>
+                          <div class="sb-controls"><button type="button" id="insert-story-layout">Insert saved layout</button><button type="button" id="delete-story-layout">Delete saved layout</button></div>
+                          <p id="saved-layout-status" role="status" class="admin-note"></p>
+                        </div>
+                      </details>
+                      <details class="ed-group" data-group="more" data-group-default="closed" open>
+                        <summary class="ed-group-summary"><span>More</span></summary>
+                        <div class="ed-group-body">
+                          <button class="ed-btn" type="button" id="use-markdown">Use Markdown</button>
+                          <label class="sb-library-category" for="module-library-category">Show only<select id="module-library-category"><option value="all">All modules</option><option value="favorites">My quick access</option><option value="writing">Writing</option><option value="media">Images &amp; video</option><option value="layout">Layout &amp; structure</option><option value="actions">Links &amp; buttons</option></select></label>
+                          <details class="sb-library-preferences"><summary>Customize quick access</summary><p>Choose your go-to modules. Saved in this browser.</p>{libraryModules.map(([type,label]) => <label><input type="checkbox" data-pin-module={type} />{label}</label>)}<p id="module-pin-status" role="status"></p></details>
+                        </div>
+                      </details>
+                    </div>
+                </div>
+              </div>
+            </fieldset>
+          </section>

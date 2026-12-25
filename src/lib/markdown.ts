@@ -57,7 +57,7 @@ export function checkMarkdownLinks(code: string): { html: string; unsafeLinks: b
 }
 
 /** Image addresses the private editor preview may load: the story's own photos only, never another same-origin path. */
-const PREVIEW_IMG = /^(?:\/api\/admin\/photos\/\d{1,12}|\/(?:media|images)\/stories\/[A-Za-z0-9._/-]+|https:\/\/[^\s"'<>]+)$/;
+const PREVIEW_IMG = /^(?:\/api\/admin\/photos\/\d{1,12}|\/api\/admin\/pages\/\d{1,12}\/photos\/[0-9a-f]{64}|\/(?:media|images)\/stories\/[A-Za-z0-9._/-]+|https:\/\/[^\s"'<>]+)$/;
 export function restrictPreviewImages(html: string, ownHosts: string[] = []): string {
   const host = (h: string) => h.toLowerCase().replace(/\.$/, ''); // hostnames only (no port); "example.test." is "example.test"
   const own = new Set(ownHosts.map(host));

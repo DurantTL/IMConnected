@@ -1,0 +1,89 @@
+---
+// The public page layout (issue #189): a title, the description, the content and any photos the content does not place.
+// No byline and no visible date: an About or Contact page is not news. The default slot is the rendered content.
+import Base from '../layouts/Base.astro';
+import { SITE } from '../lib/site';
+import { INLINE_MEDIA_CSS } from '../lib/story-media-render';
+import { photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
+import { plainText } from '../lib/search';
+import { pageDescription, photoLine } from '../lib/page-render';
+import type { PageContent, PagePhoto } from '../lib/pages';
+
+interface Props {
+  content: PageContent;
+  /** Photos the content does not place: shown together under it, so none is lost. */
+  rest: PagePhoto[];
+  publishedAt: number;
+  urlFor: (p: PagePhoto) => string;
+}
+const { content, rest, publishedAt, urlFor } = Astro.props;
+const description = pageDescription(content, plainText);
+const image = content.photos[0] ? urlFor(content.photos[0]) : undefined;
+const url = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`, Astro.site).href;
+---
+<Base title={content.title} description={description || undefined} image={image}>
+  <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
+  <script type="application/ld+json" slot="head" set:html={JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: content.title,
+    description: description || undefined,
+    url,
+    dateModified: new Date(publishedAt).toISOString(),
+    publisher: { '@type': 'Organization', name: SITE.publisher, url: SITE.publisherUrl },
+    primaryImageOfPage: image ? new URL(image, Astro.site).href : undefined,
+  }).replace(/</g, '\\u003c')} />
+  <div class="wrap">
+    <article class="article site-page">
+      <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><span aria-current="page">{content.title}</span></nav>
+      <header class="article-heading">
+        <h1>{content.title}</h1>
+        {content.description && <p class="dek">{content.description}</p>}
+        <div class="listen" data-listen data-listen-noun="page" role="group" aria-label="Listen" hidden>
+          <button type="button" data-listen-start>Listen to this page</button>
+          <button type="button" data-listen-pause hidden>Pause</button>
+          <button type="button" data-listen-stop hidden aria-label="Stop listening">Stop</button>
+          <span class="listen-status" data-listen-status role="status" aria-live="polite"></span>
+          <details class="listen-settings" data-listen-settings>
+            <summary>Voice and speed</summary>
+            <div class="listen-panel">
+              <label for="listen-voice">Voice</label>
+              <select id="listen-voice" data-listen-voice></select>
+              <label for="listen-rate">Speed</label>
+              <select id="listen-rate" data-listen-rate></select>
+              <button type="button" data-listen-try>Try voice</button>
+            </div>
+          </details>
+        </div>
+      </header>
+
+      <div class="prose" id="article-body" tabindex="-1">
+        <slot />
+      </div>
+
+      {rest.length > 0 && (
+        <section class="gallery" aria-label="Photos">
+          {rest.map((p) => {
+            const src = urlFor(p);
+            const line = photoLine(p);
+            const link = <a href={src} data-photo {...(photoFrameAttrs(p, src) ?? {})}><img src={src} alt={p.alt} loading="lazy" decoding="async" style={photoFocusStyle(p)} /></a>;
+            return line ? <figure class="gallery-item">{link}<figcaption class="photo-caption">{line}</figcaption></figure> : link;
+          })}
+        </section>
+      )}
+
+      <div class="share">
+        <button type="button" data-print hidden>Print this page</button>
+      </div>
+    </article>
+  </div>
+</Base>
+<script>
+  import '../scripts/photo-viewer';
+  import '../scripts/story-video';
+  import '../scripts/listen';
+
+  const eagerImages = () => document.querySelectorAll<HTMLImageElement>('.article img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; });
+  document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => { b.hidden = false; b.addEventListener('click', () => { eagerImages(); window.print(); }); });
+  window.addEventListener('beforeprint', eagerImages);
+</script>

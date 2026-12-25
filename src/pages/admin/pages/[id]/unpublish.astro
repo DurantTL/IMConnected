@@ -1,0 +1,54 @@
+---
+// The confirmation before a page is taken off the site (issue #189), naming the saved links that will stop showing.
+import Admin from '../../../../layouts/Admin.astro';
+import PageLastChange from '../../../../components/PageLastChange.astro';
+import { getPage, pageAddresses } from '../../../../lib/pages';
+import { readNavigation } from '../../../../lib/navigation-store';
+import { readPublicChrome } from '../../../../lib/chrome-store';
+import { linkPlaces } from '../../../../lib/page-links';
+import { loadActor } from '../../../../lib/draft-access';
+import { can } from '../../../../lib/permissions';
+import { intParam } from '../../../../lib/draft-form';
+import { ERRORS } from '../../../../lib/messages';
+import '../../../../styles/admin-pages.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(loadActor(user.id), 'page.manage')) return new Response(ERRORS.not_allowed, { status: 403 });
+const id = intParam(Astro.params.id);
+const page = id === null ? null : getPage(id);
+if (!page) Astro.response.status = 404;
+// The version the editor's tab had; with another (or none) there is no confirm button (see publish.astro).
+const asked = Astro.url.searchParams.get('version') ?? '';
+const stale = !!page && asked !== String(page.updatedAt);
+let places: string[] = [];
+if (page) {
+  let menu: Parameters<typeof linkPlaces>[1] = [];
+  try { menu = readNavigation().items; } catch { /* the header and footer are still checked */ }
+  places = linkPlaces(pageAddresses(page), menu, readPublicChrome());
+}
+---
+<Admin title="Unpublish page" current="pages">
+  {!page ? <><h1>Page not found</h1><p><a href="/admin/pages">Back to the pages</a></p></> : !page.live ? (
+    <><h1>This page is not on the site</h1><p><a href={`/admin/pages/${page.id}`}>Back to the page</a></p></>
+  ) : (
+    <div class="admin-card pg-confirm">
+      <h1>Unpublish this page?</h1>
+      <PageLastChange id={page.id} updatedByName={page.updatedByName} updatedAt={page.updatedAt} stale={stale} />
+      {!stale && (<>
+      <dl>
+        <dt>Title</dt><dd>{page.liveContent!.title}</dd>
+        <dt>Address</dt><dd>/pages/{page.liveSlug}/</dd>
+      </dl>
+      <p>Visitors will get “page not found” there, and at its earlier addresses. Its photos stop being served within a minute or so. Everything is kept here, and you can publish it again.</p>
+      {places.length > 0 && <p class="admin-error" role="status" id="linked-places">This page is linked from {places.join(', ')}. Visitors won’t see {places.length === 1 ? 'that link' : 'those links'} while the page is unpublished; the setting is kept, and the link comes back when you publish. An administrator can change it under Website menu or Header and footer.</p>}
+      <form method="post" action={`/api/admin/pages/${page.id}/unpublish`}>
+        <input type="hidden" name="version" value={asked} />
+        <input type="hidden" name="confirm" value="yes" />
+        <input type="hidden" name="page_user" value={user.id} />
+        <p class="cms-actions"><button type="submit" class="cms-btn danger">Unpublish</button> <a class="cms-btn secondary" href={`/admin/pages/${page.id}`}>Cancel</a></p>
+      </form>
+      </>)}
+    </div>
+  )}
+</Admin>

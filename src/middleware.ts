@@ -18,7 +18,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 // The editor's heartbeat (issue #182). It is sent by a page left open, not by a person doing something, so it must not
 // slide the idle timeout; it also leaves the session cookie alone (another tab may have just signed in again).
-const HEARTBEAT_PATH = /^\/api\/admin\/drafts\/\d{1,12}\/presence$/;
+const HEARTBEAT_PATH = /^\/api\/admin\/(drafts|pages)\/\d{1,12}\/presence$/;
 
 // Reachable with no session. Invite links are exactly /admin/invite/<token> (one segment), so a
 // future /admin/invite page (an admin inviting an editor) stays behind sign-in.

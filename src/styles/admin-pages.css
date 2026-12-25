@@ -1,0 +1,26 @@
+/* The page list, editor and confirmation pages (issue #189). Colours come from the admin shell's --adm-* properties. */
+.pg-address { display: flex; align-items: center; gap: 4px; min-width: 0; font-weight: 400; }
+.pg-address input { flex: 1; min-width: 0; }
+.pg-placed { margin: 0; font-size: .85rem; }
+.pg-older { margin: 0 0 var(--ed-gap, 16px); }
+.pg-new { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 0 0 18px; }
+.pg-new label { display: grid; gap: 4px; flex: 1 1 260px; font-weight: 600; font-size: .9rem; margin: 0; }
+.pg-new input { min-height: 44px; width: 100%; padding: 9px 12px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); }
+.pg-confirm dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0 0 20px; }
+.pg-confirm dt { font-weight: 700; }
+.pg-confirm dd { margin: 0; overflow-wrap: anywhere; }
+.pg-confirm .cms-actions { margin-top: 20px; align-items: center; }
+.pg-confirm .cms-actions .cms-btn { margin: 0; }
+.pg-confirm button.cms-btn.danger { background: var(--adm-coral); border-color: var(--adm-coral); }
+@media (max-width: 640px) { .pg-confirm dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } .pg-confirm dd { margin-bottom: 8px; } }
+.pg-list td:first-child { min-width: 0; }
+.pg-list .adm-open { display: inline-flex; align-items: center; min-height: 44px; }
+.pg-list a.adm-title { display: flex; align-items: center; min-height: 44px; }
+@media (max-width: 700px) {
+  .pg-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .pg-list, .pg-list tbody, .pg-list tr, .pg-list td { display: block; width: 100%; }
+  .pg-list tbody tr { padding: 8px 0; }
+  .pg-list td { padding: 3px 14px; border: 0; }
+}
+/* A page's photos are a single column, so the move buttons keep their own height. */
+.editor-studio[data-noun="page"] .ed-photo-move { align-self: start; }

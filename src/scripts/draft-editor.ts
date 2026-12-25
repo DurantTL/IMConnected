@@ -23,6 +23,8 @@ if (form) {
   const section = document.getElementById('f-section') as HTMLSelectElement;
   const area = document.getElementById('f-area') as HTMLSelectElement;
   const editable = !form.querySelector('fieldset')?.disabled;
+  // The page editor (issue #189) reuses this script; only the words differ.
+  const noun = document.querySelector<HTMLElement>('.editor-studio')?.dataset.noun ?? 'draft';
 
   let dirty = false;
   let saving: Promise<boolean> | null = null;
@@ -86,7 +88,7 @@ if (form) {
   revisionChoice?.addEventListener('change', () => { if (revisionRestore) revisionRestore.disabled = restoringRevision || !editable || !revisionChoice.value; });
   revisionRestore?.addEventListener('click', async () => {
     const revisionId = revisionChoice?.value;
-    if (restoringRevision || !editable || !revisionId || !window.confirm('Save your current edits and restore this previous revision? It will remain a draft.')) return;
+    if (restoringRevision || !editable || !revisionId || !window.confirm(noun === 'page' ? 'Save your current edits and restore this previous version? The page on the site does not change.' : 'Save your current edits and restore this previous revision? It will remain a draft.')) return;
     restoringRevision = true;
     revisionRestore.disabled = true;
     const workspace = form!.closest<HTMLElement>('.editor-studio');
@@ -127,7 +129,7 @@ if (form) {
     conflict = true;
     presence.stop();
     for (const link of conflictEl.querySelectorAll<HTMLElement>('[data-conflict-latest], [data-conflict-reload]')) link.hidden = true;
-    showNotSaved('You can’t change this draft any more, so your changes were not saved.');
+    showNotSaved(`You can’t change this ${noun} any more, so your changes were not saved.`);
   }
   // Short, so the text below does not move; the reason is almost always the connection.
   const couldNotSave = () => {
@@ -144,6 +146,7 @@ if (form) {
     saving = (async () => {
       say('Saving…');
       dirty = false;
+      stuck = false; // only the answer to this attempt counts
       try {
         const sent = new FormData(form!);
         const res = await fetch(form!.dataset.save!, { method: 'POST', body: sent, credentials: 'same-origin', headers: { Accept: 'application/json', ...asPage } });
@@ -152,10 +155,12 @@ if (form) {
           presence.ok();
           setVersion(data.updatedAt);
           void loadRevisions();
+          form!.dispatchEvent(new CustomEvent('editor:saved', { detail: data }));
           if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
           if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: { ...data.author, posted: sent.get('authorProfile') } }));
           if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
-          const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          // The page editor shows Central Time, like its other times.
+          const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(noun === 'page' ? { timeZone: 'America/Chicago' } : {}) }) + (noun === 'page' ? ' CT' : '');
           // Issues #184 and #185: a choice that was kept out is announced by its field's own note. When that note is out of
           // sight (another tab, a closed group) the save status says it instead.
           const refused = ['author', 'church'].filter((kind) => data[kind]?.refused);
@@ -171,7 +176,7 @@ if (form) {
         } else if (data.conflict || data.locked || data.closed) {
           conflict = true;
           // Who and when (issue #182). The banner floats, so neither a Save nor an autosave moves the page or the focus.
-          const who = data.lastChange || 'Someone else changed this draft.';
+          const who = data.lastChange || `Someone else changed this ${noun}.`;
           // Their own save says both possibilities itself (issue #182).
           let text = who.startsWith('You saved this in another tab') ? who : `${who} Your changes were not saved.`;
           if (data.locked) {
@@ -381,9 +386,22 @@ if (form) {
 
   // "Choose from library" (issue #183). Without JavaScript it posts the editor form, which the server saves first. Here the
   // pending edits are saved the usual way, then the picker opens.
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-library-open]')) button.addEventListener('click', (e) => {
+  // The page editor's Publish, Unpublish and Delete work the same way (issue #189): save, then open the confirmation.
+  // A confirmation is told which version this tab has, so a tab left open never acts on someone else's unseen changes.
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-library-open], [data-save-then]')) button.addEventListener('click', (e) => {
     e.preventDefault();
-    void mayPost().then((ok) => { if (ok) window.location.assign(button.dataset.libraryOpen!); });
+    const go = () => {
+      const version = (form!.elements.namedItem('version') as HTMLInputElement).value;
+      window.location.assign(button.dataset.libraryOpen ?? `${button.dataset.saveThen}?version=${encodeURIComponent(version)}`);
+    };
+    void mayPost().then((ok) => {
+      if (ok) go();
+      // Delete needs no save. If what is typed can't be saved (an emptied title), ask before leaving it behind.
+      else if (button.hasAttribute('data-save-optional') && dirty && stuck && !conflict && window.confirm('Your latest changes could not be saved and will be lost. Open the delete confirmation anyway?')) {
+        reloading = true;
+        go();
+      }
+    });
   });
   // "Submit for review" in the top bar opens the confirmation and moves to it.
   for (const link of document.querySelectorAll('[data-open-review]')) link.addEventListener('click', (e) => {
@@ -478,6 +496,7 @@ if (form) {
 
   // ---- section decides which categories and the column field are offered ----
   function syncSection() {
+    if (!section || !area) return; // a page has no section
     for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[name=additionalSections]')) { const primary = checkbox.value === section.value; checkbox.disabled = primary || checkbox.dataset.locked !== undefined; if (primary) checkbox.checked = true; }
     const hasAreas = Array.from(area.options).some((o) => o.value !== '' && o.dataset.section === section.value);
     for (const opt of Array.from(area.options)) opt.hidden = opt.value === '' ? hasAreas : opt.dataset.section !== section.value;
@@ -486,6 +505,6 @@ if (form) {
       if (first) area.value = first.value;
     }
   }
-  section.addEventListener('change', syncSection);
+  section?.addEventListener('change', syncSection);
   syncSection();
 }

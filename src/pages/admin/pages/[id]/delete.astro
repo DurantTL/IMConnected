@@ -1,0 +1,45 @@
+---
+// The confirmation before a never-published page is deleted (issue #189).
+import Admin from '../../../../layouts/Admin.astro';
+import PageLastChange from '../../../../components/PageLastChange.astro';
+import { getPage } from '../../../../lib/pages';
+import { loadActor } from '../../../../lib/draft-access';
+import { can } from '../../../../lib/permissions';
+import { intParam } from '../../../../lib/draft-form';
+import { ERRORS } from '../../../../lib/messages';
+import '../../../../styles/admin-pages.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(loadActor(user.id), 'page.manage')) return new Response(ERRORS.not_allowed, { status: 403 });
+const id = intParam(Astro.params.id);
+const page = id === null ? null : getPage(id);
+if (!page) Astro.response.status = 404;
+// The version the editor's tab had; with another (or none) there is no confirm button (see publish.astro).
+const asked = Astro.url.searchParams.get('version') ?? '';
+const stale = !!page && asked !== String(page.updatedAt);
+const count = page?.content.photos.length ?? 0;
+---
+<Admin title="Delete page" current="pages">
+  {!page ? <><h1>Page not found</h1><p><a href="/admin/pages">Back to the pages</a></p></> : page.firstPublishedAt !== null ? (
+    <><h1>This page can’t be deleted</h1><p>{ERRORS.page_was_live}</p><p><a href={`/admin/pages/${page.id}`}>Back to the page</a></p></>
+  ) : (
+    <div class="admin-card pg-confirm">
+      <h1>Delete this page?</h1>
+      <PageLastChange id={page.id} updatedByName={page.updatedByName} updatedAt={page.updatedAt} stale={stale} />
+      {!stale && (<>
+      <dl>
+        <dt>Title</dt><dd>{page.content.title}</dd>
+        <dt>Photos</dt><dd>{count || 'None'}</dd>
+      </dl>
+      <p>This can’t be undone. The page, its saved versions and its own copies of its photos are removed from the server. Photos in the photo library are not affected. Nightly backups keep earlier copies until they expire.</p>
+      <form method="post" action={`/api/admin/pages/${page.id}/delete`}>
+        <input type="hidden" name="version" value={asked} />
+        <input type="hidden" name="confirm" value="yes" />
+        <input type="hidden" name="page_user" value={user.id} />
+        <p class="cms-actions"><button type="submit" class="cms-btn danger">Delete page</button> <a class="cms-btn secondary" href={`/admin/pages/${page.id}`}>Cancel</a></p>
+      </form>
+      </>)}
+    </div>
+  )}
+</Admin>
