@@ -1,7 +1,7 @@
 // Who changed a draft last, and when, in words (issue #182): for the "not saved" answer after a version conflict. Ask only
 // for someone who may open the draft. It names people as the editor already does ("Last saved ... by <name>"), never an
 // email address. Nothing here is stored: it is read from the draft row and, for the steps that move the version without
-// being a save, from their audit entries.
+// being a save, from their audit entries or, for IMConnected Studio, from studio_overwrote_at.
 import { centralTime } from './central-time';
 import { getDb } from './db';
 
@@ -21,7 +21,7 @@ const STEPS: Record<string, string> = {
   'draft.unschedule': 'removed the publish time from this',
 };
 
-interface Row { status: string; source: string; slug: string | null; updated_at: number; updated_by: number | null; published_at: number | null; published_by: number | null; published_via_studio: number; rejected_at: number | null }
+interface Row { status: string; source: string; slug: string | null; updated_at: number; updated_by: number | null; published_at: number | null; published_by: number | null; published_via_studio: number; rejected_at: number | null; studio_overwrote_at: number | null }
 
 /** For a person's own save: it may be another tab, or a save whose answer never arrived. It says both. */
 export const OWN_SAVE = 'You saved this in another tab, or your last save did go through. Open the latest version to check.';
@@ -29,7 +29,7 @@ export const OWN_SAVE = 'You saved this in another tab, or your last save did go
 /** One sentence, or '' when the draft is gone. `viewerId` turns their own name into "You". */
 export function lastChangeSentence(draftId: number, viewerId: number): string {
   const db = getDb();
-  const d = db.prepare('SELECT status, source, slug, updated_at, updated_by, published_at, published_by, published_via_studio, rejected_at FROM drafts WHERE id = ?').get(draftId) as Row | undefined;
+  const d = db.prepare('SELECT status, source, slug, updated_at, updated_by, published_at, published_by, published_via_studio, rejected_at, studio_overwrote_at FROM drafts WHERE id = ?').get(draftId) as Row | undefined;
   if (!d) return '';
   const name = (id: number | null) => (id === null ? 'Someone' : id === viewerId ? 'You' : shownName((db.prepare('SELECT name FROM users WHERE id = ?').get(id) as { name: string } | undefined)?.name));
   const say = (who: string, did: string, at: number) => `${who} ${did} on ${centralTime(at)}.`;
@@ -46,6 +46,8 @@ export function lastChangeSentence(draftId: number, viewerId: number): string {
     return say(name(d.published_by), 'published this', at);
   }
   if (d.status === 'rejected') return say(name(d.updated_by), 'rejected this', d.rejected_at ?? d.updated_at);
+  // Studio publishing over an open draft moves its version and leaves updated_by alone (recordStudioPublish).
+  if (d.studio_overwrote_at === d.updated_at) return say('IMConnected Studio', 'published over this story', d.updated_at);
 
   // Unpublishing first: it also clears a pending schedule, which has its own audit entry.
   if (d.slug) {

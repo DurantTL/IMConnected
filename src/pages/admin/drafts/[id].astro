@@ -67,7 +67,8 @@ const maySubmit = may('draft.submit');
 const canSubmit = writer && editable && maySubmit;
 // Issue #179: is there someone who can send it back after "Changes requested"? (Not for form and agent drafts.)
 // A review step moves the draft's time without being anyone's edit of it, so no editor's name is put beside that time.
-const reviewStepLast = !!draft && lastChangeWasReviewStep(draft.id, draft.updatedAt);
+// Nor does an editor get the credit for the moment IMConnected Studio published over the story.
+const reviewStepLast = !!draft && (draft.studioOverwroteAt === draft.updatedAt || lastChangeWasReviewStep(draft.id, draft.updatedAt));
 const creator = item?.createdBy != null ? loadActor(item.createdBy) : null;
 const hasWriter = !!creator && !!item && can(creator, 'draft.submit', item);
 const q = Astro.url.searchParams;

@@ -1481,7 +1481,7 @@ export function listRecentPublished(limit: number, scope: StoryScope): { slug: s
  * Record Studio publishes as `published` drafts (source studio, published_by NULL). A slug that already has a
  * draft is updated in place only when that draft is a Studio one or is closed (published / rejected). A linked
  * draft that is still new / in review (it may hold an editor's unsaved-to-site work, or be mid-publish with the
- * slug reserved) is never touched except for the live markers, and gets a notice. Call it INSIDE the transaction that
+ * slug reserved) keeps its content: only the live markers and its version change, and it gets a notice. Call it INSIDE the transaction that
  * writes the stories (no transaction of its own); delete `oldUploads` (a rejected draft's own files) after the commit.
  */
 export function recordStudioPublish(stories: StudioStory[], commit: string = DB_PUBLISH_MARKER): { ids: number[]; overwrote: number[]; oldUploads: string[] } {
@@ -1502,7 +1502,11 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           getDb().prepare('UPDATE drafts SET publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL WHERE id = ?').run(id);
           audit('draft.unschedule', { userId: null, target: `draft:${id}`, detail: { reason: 'studio_publish', was: new Date(cur.publishAt).toISOString() } });
         }
-        getDb().prepare('UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, studio_overwrote_at = ? WHERE id = ?').run(now, commit, now, now, id); // the version is kept (an open editor is not interrupted); a scheduled publish in flight is stopped by its studio_overwrote_at IS NULL guard
+        getDb().prepare('UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, review_version = CASE WHEN review_version = updated_at THEN MAX(?, updated_at + 1) ELSE review_version END, studio_overwrote_at = MAX(?, updated_at + 1), updated_at = MAX(?, updated_at + 1) WHERE id = ?').run(now, commit, now, now, now, now, id);
+        // The version moves, so a tab opened before this cannot save over it without being told. updated_at and
+        // studio_overwrote_at get the same value: that is how last-change.ts knows Studio made this version. An approval
+        // still counts (the draft itself did not change), and updated_by stays. A scheduled publish in flight is stopped
+        // by the version and by its studio_overwrote_at IS NULL guard.
         overwrote.push(id);
       } else {
         // The draft mirrors the story row's key points ([] when there is no story); Studio never sends them.
