@@ -10,6 +10,7 @@ import type { PublicStory } from '../lib/stories';
 import { photoLayoutOrDefault, planPhotos } from '../lib/photo-layouts';
 import { storyBlockPhotos, photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 import { INLINE_MEDIA_CSS } from '../lib/story-media-render';
+import { usesPhotoSize, PHOTO_SIZE_CSS } from '../lib/photo-float';
 import { readNavigation } from '../lib/navigation-store';
 import { effectiveDesign } from '../lib/story-design';
 import { mediaPhotoSize } from '../lib/story-design-photo';
@@ -88,6 +89,7 @@ const corrections = d.corrections ?? [];
 ---
 <Base title={d.title} description={d.dek} image={d.image} type="article" current={d.section}>
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
+  {usesPhotoSize(d.storyBlocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   <script type="application/ld+json" slot="head" set:html={JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',

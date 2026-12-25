@@ -45,6 +45,10 @@ export interface StoryBlock extends StoryPhotoRef {
   spacing?: 'compact' | 'normal' | 'relaxed';
   /** Image modules only (issue #86): wider than the text column, page width, or floated beside the text; absent = column width. */
   placement?: 'wide' | 'full' | 'left' | 'right';
+  /** Image modules only (issue #220): the photo's width as a whole percent of the text column; absent = column width, or 45% floated. Not used when wide or full. */
+  width?: number;
+  /** Image modules only (issue #220): how many whole lines below the top of the next paragraph a left or right photo starts; absent = at the top. */
+  linesDown?: number;
 }
 
 export const PHOTO_FITS = ['cover', 'contain'] as const;
@@ -54,6 +58,8 @@ export type PhotoFitFill = (typeof PHOTO_FIT_FILLS)[number];
 export interface PhotoCrop { focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }
 
 
+export const PHOTO_SIZE = { widthMin: 20, widthMax: 100, linesMax: 60 } as const;
+const SECTION_SIZE_ERROR = 'Size and alignment is not available for photos inside a section. Place the photo outside the section.';
 export const STORY_BLOCK_LIMIT = 60;
 /** All module text together becomes the Markdown body, which publishing limits to LIMITS.bodyMax: saving refuses it first. */
 export const STORY_BLOCKS_TEXT_MAX = 20_000; // = LIMITS.bodyMax (limits.ts); no imports here: scripts/import-git-stories.mjs loads this file with Node's type stripping
@@ -303,8 +309,18 @@ export function normalizeStoryBlocks(input: unknown): StoryBlock[] {
     }
     if (r.placement !== undefined && r.placement !== null && r.placement !== '') {
       if (b.type !== 'image' || !['wide', 'full', 'left', 'right'].includes(r.placement as string)) return error('Choose column width, wide, full width, left or right for an image.');
-      if (depth > 0) return error('Size and alignment is not available for photos inside a section. Place the photo outside the section.');
+      if (depth > 0) return error(SECTION_SIZE_ERROR);
       b.placement = r.placement as StoryBlock['placement'];
+    }
+    for (const [key, min, max, message] of [
+      ['width', PHOTO_SIZE.widthMin, PHOTO_SIZE.widthMax, `An image's width must be a whole percent from ${PHOTO_SIZE.widthMin} to ${PHOTO_SIZE.widthMax}.`],
+      ['linesDown', 0, PHOTO_SIZE.linesMax, `An image's start line must be a whole number from 0 to ${PHOTO_SIZE.linesMax}.`],
+    ] as const) {
+      const value = r[key];
+      if (value === undefined || value === null || value === '') continue;
+      if (b.type !== 'image' || !Number.isInteger(value) || (value as number) < min || (value as number) > max) return error(message);
+      if (depth > 0 && value) return error(SECTION_SIZE_ERROR);
+      if (value) b[key] = value as number; // 0 lines is the top: nothing is stored
     }
     if (['image', 'flyer'].includes(b.type)) { Object.assign(b, normalizePhoto(r)); total += b.alt?.length ?? 0; }
     if (b.type === 'gallery') {

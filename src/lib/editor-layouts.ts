@@ -8,6 +8,7 @@ export function storyLayoutStructure(input: unknown): StoryBlock[] {
   return mapStoryBlocks(blocks, (b) => ({
     id: `layout-${++id}`, type: b.type,
     ...(b.align ? { align: b.align } : {}), ...(b.spacing ? { spacing: b.spacing } : {}), ...(b.type === 'image' && b.placement ? { placement: b.placement } : {}),
+    ...(b.type === 'image' && b.width ? { width: b.width } : {}), ...(b.type === 'image' && b.linesDown ? { linesDown: b.linesDown } : {}),
     ...(b.type === 'section' ? { content: b.content } : {}),
     ...(b.type === 'heading' ? { level: b.level ?? 2, text: '' } : {}),
     ...(['text', 'quote'].includes(b.type) ? { text: '' } : {}),

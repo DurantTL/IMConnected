@@ -23,6 +23,7 @@ import { designProblemText, startsWithPlainLetter } from '../../../../../lib/sto
 import { draftDesignState } from '../../../../../lib/story-design-state';
 import { renderStoryBlocksSafe } from '../../../../../lib/story-block-render';
 import { escapeHtml, restrictPreviewImages } from '../../../../../lib/markdown';
+import { usesPhotoSize, PHOTO_SIZE_CSS, PHOTO_SIZE_PREVIEW_CSS } from '../../../../../lib/photo-float';
 import { renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../../../../lib/story-media-render';
 import { audit } from '../../../../../lib/auth/audit';
 import { loadDraftItem } from '../../../../../lib/draft-access';
@@ -149,9 +150,12 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     html = restrictPreviewImages(html, ownHosts);
     openerHtml = restrictPreviewImages(openerHtml, ownHosts);
     photosHtml = restrictPreviewImages(photosHtml, ownHosts);
+    // Issue #220: sized photos need the reader's column to wrap the same way.
+    const photoSize = usesPhotoSize(fields.storyBlocks);
+    if (photoSize) html = `<div class="prose">${html}</div>`;
     const byline = [fields.author, fields.authorTitle, fields.church].filter(Boolean).map(escapeHtml).join(' · ');
     const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(fields.title || 'Untitled story')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}.by{font:600 .85rem system-ui,sans-serif;color:#555}img{max-width:100%;height:auto}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}${designNote ? DESIGN_NOTE_CSS : ''}${bodyClass ? DESIGN_PREVIEW_CSS : ''}</style></head><body${bodyClass ? ` class="${bodyClass}"` : ''}><article>${designNote}<h1>${escapeHtml(fields.title || 'Untitled')}</h1>${fields.dek ? `<p class="dek">${escapeHtml(fields.dek)}</p>` : ''}${byline ? `<p class="by">${byline}</p>` : ''}${openerHtml}${bodyClass ? `<div class="text">${html}</div>` : html || '<p><em>Nothing to preview yet.</em></p>'}${photosHtml}</article></body></html>`;
-    return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}</style></head>`) });
+    return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}${photoSize ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : ''}</style></head>`) });
   }
 
   // Issues #184 and #185: the author profile and church page menus as this person may now see them, and which of their
