@@ -1,4 +1,4 @@
-import { normalizeAdditionalSections, parseAdditionalSections } from './site';
+import { normalizeAdditionalSections, parseAdditionalSections } from './sections';
 // ONE-TIME ADOPTION of the built stories (epic #25, step 4). Server-side only.
 //
 // Until step 3 the stories table was a mirror of the built content collection and git was the source of truth.

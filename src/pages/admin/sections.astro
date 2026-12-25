@@ -1,0 +1,205 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import { planSections, readSectionSettings, saveSections } from '../../lib/section-store';
+import { SECTION_LIMITS, carriesDefaultName, noScriptDeadEnds, readSectionsForm, requiresArea, sectionInputs, type SectionChange, type SectionInput } from '../../lib/section-settings';
+import type { Section } from '../../lib/site';
+import { readNavigation } from '../../lib/navigation-store';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+
+// Issue #187. Every button re-renders the page with the unsaved values carried in the form; "Review changes" lists them,
+// and only "Save these changes" on that list saves. Works without JavaScript.
+let saved = readSectionSettings(), version = saved.version, input: SectionInput[] = sectionInputs(saved.sections);
+let error = '', status = '', focusId = '', staged = false, stale = false, changes: SectionChange[] | null = null, planned: Section[] = [];
+const nameOf = (key: string) => input.find((s) => s.key === key)?.label || key;
+if (Astro.request.method === 'POST') {
+  const fail = (code: number, message: string) => { Astro.response.status = code; error = message; };
+  try {
+    const form = await readFormLimited(Astro.request, 128 * 1024);
+    if (!form || form === 'too_big') throw new Error('The sections form is unreadable or too large.');
+    if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+    else {
+      const sent = String(form.get('version'));
+      if (!/^\d{1,12}$/.test(sent)) throw new Error('Reload the page before saving.');
+      version = Number(sent);
+      input = readSectionsForm(form);
+      if (!input.length) throw new Error('The sections form was empty. Reload the page.');
+      staged = true;
+      const [verb, a = '', b = ''] = String(form.get('action') ?? 'review').split(':');
+      if (verb === 'up' || verb === 'down') {
+        const i = input.findIndex((s) => s.key === a), j = verb === 'up' ? i - 1 : i + 1;
+        if (i < 0 || !input[j]) throw new Error('That section cannot move further.');
+        [input[i], input[j]] = [input[j], input[i]];
+        status = `Moved ${nameOf(a)} to position ${j + 1} of ${input.length}.`;
+        focusId = `act-${a}-${j === 0 ? 'down' : j === input.length - 1 ? 'up' : verb}`;
+      } else if (verb === 'aup' || verb === 'adown' || verb === 'drop') {
+        const areas = input.find((s) => s.key === a)?.areas, i = Number(b);
+        if (!areas?.[i]) throw new Error('That category is not there.');
+        if (verb === 'drop') {
+          if (areas[i].key) throw new Error('A saved category can be hidden, not removed.');
+          areas.splice(i, 1);
+          status = 'Removed the new category.';
+          focusId = `new-${a}`;
+        } else {
+          const j = verb === 'aup' ? i - 1 : i + 1;
+          if (!areas[j]) throw new Error('That category cannot move further.');
+          [areas[i], areas[j]] = [areas[j], areas[i]];
+          status = `Moved ${areas[j].label} to position ${j + 1} of ${areas.length}.`;
+          focusId = `area-${a}-${j}`;
+        }
+      } else if (verb === 'add') {
+        const areas = input.find((s) => s.key === a)?.areas;
+        const typed = String(form.get(`new.${a}`) ?? '').trim();
+        if (!areas || !typed) { focusId = `new-${a}`; throw new Error('Type the new category’s name, then choose Add category.'); }
+        status = `Added ${typed} to ${nameOf(a)}.`;
+        focusId = `area-${a}-${areas.length - 1}`;
+      } else if (verb === 'review' || verb === 'confirm') {
+        saved = readSectionSettings();
+        if (saved.version !== version) stale = true;
+        else if (verb === 'review') {
+          const plan = planSections(input);
+          changes = plan.changes; planned = plan.sections;
+          focusId = 'review-title';
+          if (changes.length) status = `${changes.length} ${changes.length === 1 ? 'change' : 'changes'} to check. Nothing is saved yet.`;
+          else { changes = null; staged = false; status = 'Nothing is different from what is saved.'; focusId = 'staged-status'; }
+        } else {
+          const result = saveSections(input, version, user.id, clientIp(Astro.request, Astro.clientAddress));
+          if (result === 'conflict') stale = true;
+          else {
+            saved = readSectionSettings(); version = saved.version; input = sectionInputs(saved.sections); staged = false;
+            status = result === 'saved' ? 'Sections saved. The website uses them from the next visit.' : 'Nothing was different, so nothing was saved.';
+            focusId = 'staged-status';
+          }
+        }
+        if (stale) fail(409, 'Someone else changed the sections, so nothing was saved. What you typed is still below. Open the current settings in a new tab, then make your changes there.');
+      } else if (verb !== 'edit') throw new Error('Choose an action.');
+    }
+  } catch (e) { fail(400, e instanceof Error ? e.message : 'The sections could not be saved.'); }
+}
+
+// Built-in wording that names a section, shown only while the section has its original name.
+const WORDING: Record<string, string> = { news: '“All news”', youth: '“More youth news”', features: '“All features”', kids: '“More for kids”' };
+// What the changes mean elsewhere. A saved website menu keeps its own wording and order: say what it will still show.
+const notes: string[] = [], warnings: string[] = [];
+if (changes) {
+  for (const s of planned) {
+    const before = saved.sections.find((o) => o.key === s.key)!;
+    if (carriesDefaultName(before) && !carriesDefaultName(s)) notes.push(`Built-in wording that names ${before.label}, such as ${WORDING[s.key]}, becomes plain wording, such as “${s.key === 'news' ? `All ${s.label}` : `More ${s.short}`}”.`);
+  }
+  for (const s of noScriptDeadEnds(planned)) warnings.push(`People without JavaScript will not be able to submit to ${s.label}: their form offers only its original categories, and all of those are hidden.`);
+  try {
+    const menu = readNavigation();
+    if (menu.version > 0) {
+      for (const s of input) {
+        const before = saved.sections.find((o) => o.key === s.key)!;
+        const item = menu.items.find((i) => i.href === `/${s.key}/`);
+        if (item && before.label !== s.label.trim() && item.label !== s.label.trim()) notes.push(`Your saved website menu keeps its own wording, so it still says “${item.label}”. Change it at Website menu.`);
+      }
+      if (changes.some((c) => c.field === 'order')) notes.push('Your saved website menu keeps its own order. Change it at Website menu.');
+    } else notes.push('The website menu has never been saved, so it follows these names and this order.');
+  } catch { /* the menu cannot be read just now; nothing to add */ }
+  notes.push('No story or draft is changed. Web addresses stay as they are.');
+}
+---
+<Admin title="Sections" current="sections" wide>
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Name your sections.</h1><p class="admin-note">Change what each section is called, how it is described, the order they appear in and their categories. Web addresses never change. A category can be hidden from new stories; it is never removed, and stories that have it keep it. Nothing changes on the website until you review your changes and save them.</p></div></div>
+  {error && <p class="admin-error" role="alert">{error} {stale && <a href="/admin/sections" target="_blank" rel="noopener">Open the current settings (new tab)</a>}</p>}
+  <div id="staged-status" tabindex="-1" role="status" class="sections-status">
+    {status && <p class={staged ? 'admin-note' : 'admin-ok'}>{status}</p>}
+    {staged && !changes && <p class="sections-unsaved"><strong>Unsaved changes.</strong> Review changes, then save them.</p>}
+  </div>
+  <form method="post" action="/admin/sections" class="sections-editor" data-focus={focusId || undefined} autocomplete="off">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    {changes ? (
+      <>
+        {input.map((s) => <>
+          <input type="hidden" name="section" value={s.key} />
+          <input type="hidden" name={`label.${s.key}`} value={s.label} />
+          <input type="hidden" name={`short.${s.key}`} value={s.short} />
+          <input type="hidden" name={`blurb.${s.key}`} value={s.blurb} />
+          {s.submittable && <input type="hidden" name={`submittable.${s.key}`} value="1" />}
+          {s.areas.map((a, i) => <><input type="hidden" name={`areaKey.${s.key}.${i}`} value={a.key} /><input type="hidden" name={`areaLabel.${s.key}.${i}`} value={a.label} />{a.hidden && <input type="hidden" name={`areaHidden.${s.key}.${i}`} value="1" />}</>)}
+        </>)}
+        <section class="sections-card" aria-labelledby="review-title">
+          <h2 id="review-title" tabindex="-1">Check these changes</h2>
+          {warnings.map((w) => <p class="sections-unsaved"><strong>Check this.</strong> {w}</p>)}
+          <ul class="sections-changes">{changes.map((c) => <li>{c.text}</li>)}</ul>
+          {notes.map((n) => <p class="admin-note">{n}</p>)}
+          <div class="sections-actions"><button class="cms-btn" type="submit" name="action" value="confirm">Save these changes</button><button class="cms-btn secondary" type="submit" name="action" value="edit">Keep editing</button></div>
+        </section>
+      </>
+    ) : (
+      <>
+        <div class="sections-actions"><button class="cms-btn" type="submit" name="action" value="review">Review changes</button></div>
+        <ol class="sections-list">{input.map((s, at) => {
+          const k = s.key, name = s.label || k;
+          return <li class="sections-card" id={`section-${k}`}>
+            <input type="hidden" name="section" value={k} />
+            <div class="sections-head">
+              <div><h2>{name}</h2><p class="admin-note">Web address /{k}/ (fixed)</p></div>
+              <div class="sections-order">
+                <button type="submit" id={`act-${k}-up`} name="action" value={`up:${k}`} class="cms-btn secondary" formnovalidate disabled={at === 0}>Move up<span class="sr-only"> {name}</span></button>
+                <button type="submit" id={`act-${k}-down`} name="action" value={`down:${k}`} class="cms-btn secondary" formnovalidate disabled={at === input.length - 1}>Move down<span class="sr-only"> {name}</span></button>
+              </div>
+            </div>
+            <div class="sections-fields">
+              <label>Name<input type="text" name={`label.${k}`} value={s.label} maxlength={SECTION_LIMITS.label} required aria-label={`Name of the ${name} section`} /></label>
+              <label>Short name<input type="text" name={`short.${k}`} value={s.short} maxlength={SECTION_LIMITS.short} required aria-label={`Short name of the ${name} section`} /></label>
+              <label class="wide">Description<textarea name={`blurb.${k}`} rows="2" maxlength={SECTION_LIMITS.blurb} required aria-label={`Description of the ${name} section`}>{s.blurb}</textarea></label>
+              <label class="sections-check"><input type="checkbox" name={`submittable.${k}`} value="1" checked={s.submittable} /> The public can submit to {name}</label>
+            </div>
+            <fieldset class="sections-areas">
+              <legend>Categories in {name}</legend>
+              <p class="admin-note">{requiresArea(k) ? 'Every story here has one category.' : s.areas.length ? 'A category is optional here.' : 'This section has no categories. Any you add are optional.'}</p>
+              {s.areas.length > 0 && <ol>{s.areas.map((a, i) => <li class="sections-area">
+                <input type="hidden" name={`areaKey.${k}.${i}`} value={a.key} />
+                <label>{a.key ? <span>Category at /{k}/{a.key}/</span> : <span>New category (its address is made from this name when saved)</span>}<input type="text" id={`area-${k}-${i}`} name={`areaLabel.${k}.${i}`} value={a.label} maxlength={SECTION_LIMITS.areaLabel} required /></label>
+                <label class="sections-check"><input type="checkbox" name={`areaHidden.${k}.${i}`} value="1" checked={a.hidden} /> Hide <span class="sr-only">{a.label} </span>from new stories</label>
+                <div class="sections-order">
+                  <button type="submit" name="action" value={`aup:${k}:${i}`} class="cms-btn secondary" formnovalidate disabled={i === 0}>Move up<span class="sr-only"> {a.label} in {name}</span></button>
+                  <button type="submit" name="action" value={`adown:${k}:${i}`} class="cms-btn secondary" formnovalidate disabled={i === s.areas.length - 1}>Move down<span class="sr-only"> {a.label} in {name}</span></button>
+                  {!a.key && <button type="submit" name="action" value={`drop:${k}:${i}`} class="cms-btn secondary" formnovalidate>Remove<span class="sr-only"> {a.label}</span></button>}
+                </div>
+              </li>)}</ol>}
+              <div class="sections-add">
+                <label>Add a category<input type="text" id={`new-${k}`} name={`new.${k}`} maxlength={SECTION_LIMITS.areaLabel} aria-label={`Add a category to ${name}`} /></label>
+                <button type="submit" name="action" value={`add:${k}`} class="cms-btn secondary" formnovalidate>Add category<span class="sr-only"> to {name}</span></button>
+              </div>
+            </fieldset>
+          </li>;
+        })}</ol>
+        <div class="sections-actions"><button class="cms-btn" type="submit" name="action" value="review">Review changes</button></div>
+      </>
+    )}
+  </form>
+</Admin>
+<script>
+  // After a button re-rendered the page, put keyboard focus where the person was working.
+  const id = document.querySelector<HTMLElement>('form.sections-editor')?.dataset.focus;
+  const target = id ? document.getElementById(id) : null;
+  if (target && !(target as HTMLButtonElement).disabled) target.focus({ preventScroll: false });
+</script>
+<style>
+  .sections-status{margin:8px 0}.sections-status:focus{outline:2px solid var(--navy,#143f48);outline-offset:4px}.sections-unsaved{margin:6px 0;padding:10px 14px;border-left:4px solid var(--accent,#e8bb72);background:var(--surface);border-radius:6px}
+  .sections-actions{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
+  .sections-list{list-style:none;padding:0;margin:0;display:grid;gap:16px}
+  .sections-card{padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);min-width:0;overflow-wrap:anywhere}.sections-card h2{margin:0;font-size:1.15rem}
+  .sections-head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start}.sections-head p{margin:4px 0 0}
+  .sections-fields{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-top:12px}.sections-fields .wide,.sections-fields .sections-check{grid-column:1/-1}
+  .sections-editor label{display:grid;gap:6px;font-size:.85rem;font-weight:600;min-width:0}
+  .sections-editor input[type=text],.sections-editor textarea{width:100%;box-sizing:border-box;min-height:44px;padding:9px;border:1px solid var(--line);border-radius:7px;font:inherit;font-weight:400;font-size:1rem;color:var(--ink);background:var(--bg)}
+  .sections-editor label.sections-check{display:flex;align-items:center;gap:8px;min-height:44px}.sections-check input{width:22px;height:22px;flex:none}
+  .sections-order{display:flex;flex-wrap:wrap;gap:8px}.sections-editor .cms-btn{min-height:44px;margin:0}
+  .sections-card h2:focus{outline:2px solid var(--navy,#143f48);outline-offset:4px}
+  .sections-areas{margin:14px 0 0;padding:12px;border:1px solid var(--line);border-radius:10px;min-width:0}.sections-areas legend{font-weight:700;padding:0 6px}
+  .sections-areas ol{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+  .sections-area{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:end;padding-bottom:12px;border-bottom:1px solid var(--line)}
+  .sections-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;margin-top:12px}
+  .sections-changes{padding-left:20px;display:grid;gap:8px}
+  @media(max-width:900px){.sections-area{grid-template-columns:minmax(0,1fr)}.sections-fields{grid-template-columns:minmax(0,1fr)}.sections-add{grid-template-columns:minmax(0,1fr)}}
+</style>

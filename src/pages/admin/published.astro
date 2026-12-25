@@ -2,7 +2,7 @@
 import Admin from '../../layouts/Admin.astro';
 import '../../styles/admin-published.css';
 import { listStoriesPage, parsePublishedFilter, publishedCounts, publishedFacets, publishedKindCounts, publishedSectionCounts, PUBLISHED_PER_PAGE, type PublishedFilter, type PublishedRow } from '../../lib/story-store';
-import { SECTIONS, getSection } from '../../lib/site';
+import { sections, getSection } from '../../lib/sections';
 import { noticeText, fmtTime, sectionLabel } from '../../lib/admin-ui';
 import { errorText } from '../../lib/messages';
 import { publishedHref } from '../../lib/admin-back';
@@ -21,7 +21,7 @@ const base = siteUrl();
 const f = parsePublishedFilter(q);
 // Issue #178: a section editor's list, cards, tabs, menus and counts cover only live stories whose primary section is theirs.
 const scope = storyScope(Astro.locals.user);
-const sectionMenu = scope === 'all' ? SECTIONS : SECTIONS.filter((s) => scope !== 'none' && scope.sections.includes(s.key));
+const sectionMenu = scope === 'all' ? sections() : sections().filter((s) => scope !== 'none' && scope.sections.includes(s.key));
 
 let items: PublishedRow[] = [];
 let total = 0, page = 1, pages = 1;

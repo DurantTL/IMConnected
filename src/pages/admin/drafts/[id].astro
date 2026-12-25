@@ -22,7 +22,7 @@ import '../../../styles/admin-notes.css';
 import { listCorrections } from '../../../lib/story-notes';
 import { formatDate } from '../../../lib/site';
 import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
-import { SECTIONS } from '../../../lib/site';
+import { sections, requiresArea } from '../../../lib/sections';
 import { LIMITS } from '../../../lib/limits';
 import { PHOTO_LAYOUTS } from '../../../lib/photo-layouts';
 import { SOURCE_LABEL, STATUS_LABEL, getDraft, isEditable, listPhotos, librarySource, churchPickerState } from '../../../lib/drafts';
@@ -57,6 +57,7 @@ const photos = draft ? listPhotos(draft.id) : [];
 // Issue #178: a section editor is offered only the primary sections they may move this draft to (the stored one stays
 // listed) and can tick only their own additional sections; the others are shown locked and kept when saved.
 const menu = draft && item ? sectionChoices(Astro.locals.user, item) : null;
+const SECTIONS = sections();
 const primaryOptions = SECTIONS.filter((s) => !menu || menu.includes(s.key) || s.key === draft?.section);
 const ownExtras = extraChoices(Astro.locals.user);
 const lockedExtra = (key: string) => !!ownExtras && !ownExtras.includes(key);
@@ -125,6 +126,11 @@ const studioBlocked = !!draft && draft.studioOverwroteAt !== null;
 const scheduleStopped = !!draft && draft.publishFailCount >= MAX_FAILURES;
 const safeImg = (u: string) => /^\/(images|media)\/[A-Za-z0-9._\-/]+$/.test(u) || /^https:\/\//.test(u);
 const sectionKnown = !!draft && SECTIONS.some((s) => s.key === draft.section);
+// Issue #187: a section added categories are optional for; "None" is hidden only where one is required.
+const optionalAreaSections = SECTIONS.filter((s) => !requiresArea(s.key) && s.areas?.some((a) => !a.hidden)).map((s) => s.key).join(' ');
+const areaNeeded = !!draft && requiresArea(draft.section);
+// A stored category the current definitions don't list stays selectable, so saving never drops it.
+const unknownArea = !!draft?.area && sectionKnown && !SECTIONS.find((s) => s.key === draft.section)?.areas?.some((a) => a.key === draft.area);
 const eyebrow = draft && sectionKnown ? sectionLabel(draft.section, draft.area) : '';
 const hasBody = !!draft && !!draft.body.trim();
 const isModular = !!draft?.storyBlocks?.length;
@@ -609,11 +615,12 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                 {ownExtras && <p class="hint" id="section-editor-hint">You can tick only your own sections here; other sections already ticked are kept.{mayPublish ? (menu ? ' You can move this draft only between your sections.' : '') : ' This draft is outside your sections, so an editor publishes it. To publish it yourself, move it to one of your sections, save and reload.'}{mayFeature ? '' : ' Only an Editor can set Featured.'}</p>}
               </fieldset>
               <label id="f-area-wrap">Category
-                <select form="draft-form" name="area" id="f-area">
-                  <option value="" data-section="" hidden={!!SECTIONS.find((s) => s.key === draft.section)?.areas}>None</option>
-                  {SECTIONS.flatMap((s) => (s.areas ?? []).map((a) => (
-                    <option value={a.key} data-section={s.key} selected={s.key === draft.section && a.key === draft.area} hidden={s.key !== draft.section}>{a.label}</option>
+                <select form="draft-form" name="area" id="f-area" data-optional={optionalAreaSections || undefined}>
+                  <option value="" data-section="" hidden={areaNeeded}>None</option>
+                  {SECTIONS.flatMap((s) => (s.areas ?? []).filter((a) => !a.hidden || (s.key === draft.section && a.key === draft.area)).map((a) => (
+                    <option value={a.key} data-section={s.key} selected={s.key === draft.section && a.key === draft.area} hidden={s.key !== draft.section}>{a.hidden ? `${a.label} (hidden from new stories)` : a.label}</option>
                   )))}
+                  {unknownArea && <option value={draft.area} data-section={draft.section} selected>{draft.area}</option>}
                 </select>
               </label>
               {mayFeature && <label class="ed-check"><input form="draft-form" type="checkbox" name="featured" value="1" checked={draft.featured} /> Feature on the home page</label>}

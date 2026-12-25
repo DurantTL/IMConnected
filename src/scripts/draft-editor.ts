@@ -501,7 +501,9 @@ if (form) {
     if (!section || !area) return; // a page has no section
     for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[name=additionalSections]')) { const primary = checkbox.value === section.value; checkbox.disabled = primary || checkbox.dataset.locked !== undefined; if (primary) checkbox.checked = true; }
     const hasAreas = Array.from(area.options).some((o) => o.value !== '' && o.dataset.section === section.value);
-    for (const opt of Array.from(area.options)) opt.hidden = opt.value === '' ? hasAreas : opt.dataset.section !== section.value;
+    // Issue #187: "None" also stays where a category is optional.
+    const optional = (area.dataset.optional ?? '').split(' ').includes(section.value);
+    for (const opt of Array.from(area.options)) opt.hidden = opt.value === '' ? hasAreas && !optional : opt.dataset.section !== section.value;
     if (area.selectedOptions[0]?.hidden) {
       const first = Array.from(area.options).find((o) => !o.hidden);
       if (first) area.value = first.value;

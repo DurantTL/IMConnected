@@ -1,6 +1,7 @@
 ---
 import BrandMark from './BrandMark.astro';
-import { SECTIONS, SITE } from '../lib/site';
+import { SITE } from '../lib/site';
+import { sectionsFor } from '../lib/sections';
 import { readPublicChrome } from '../lib/chrome-store';
 import { chromeWithoutDeadLinks } from '../lib/page-links';
 import { defaultPublicChrome, splitIntro } from '../lib/site-chrome';
@@ -22,7 +23,7 @@ const intro = chrome.intro ? splitIntro(chrome.intro) : null;
       {chrome.sections && <div data-chrome="sections">
         <h2 data-chrome-text="sections-heading">{chrome.sections.heading}</h2>
         <ul>
-          {SECTIONS.map((s) => <li><a href={`/${s.key}/`}>{s.label}</a></li>)}
+          {sectionsFor(Astro.isPrerendered).map((s) => <li><a href={`/${s.key}/`}>{s.label}</a></li>)}
         </ul>
       </div>}
       {chrome.involved && <div data-chrome="involved">

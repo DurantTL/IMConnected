@@ -45,6 +45,10 @@
 - Bios are plain text, escaped on output. Photos are checked by file signature, size (10 MB) and pixel limits. They are **not re-encoded**: location data in a camera file is published with it (the editor says so).
 - Feeds, `/stories.json`, `/api/stories`, search, Studio and the AI agent carry and set nothing about profiles. Audit entries hold ids and counts, never names.
 
+## Section settings
+
+`/admin/sections` is for administrators only (the middleware and the page both check), with the usual Origin check, a version check, and a refusal when someone else has signed in on the same computer. Names and descriptions are plain text (control and invisible direction characters refused, length limited), escaped on output and written with `textContent` when a prerendered page refreshes them; never HTML or Markdown. Only the key of a section or category goes into an address. `GET /api/navigation` carries visible categories only. The audit entry names the changed fields, not the text.
+
 ## Pages
 
 - Only Editors and administrators (`page.manage`) can see or change pages in the dashboard. Contributors and section editors are refused on every page route and method by the middleware's allow-list and again by the route and inside each write.

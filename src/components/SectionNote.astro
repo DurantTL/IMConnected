@@ -1,12 +1,12 @@
 ---
 // Issue #178: says which sections a section editor holds, in words, wherever the dashboard is narrowed to them.
 import { effectiveLevel, sectionsOf } from '../lib/permissions';
-import { getSection } from '../lib/site';
+import { getSection, inSectionOrder } from '../lib/sections';
 
 interface Props { list: 'drafts' | 'published' | 'account' }
 const user = Astro.locals.user;
 const isSection = effectiveLevel(user) === 'section';
-const names = sectionsOf(user).map((k) => getSection(k)!.label);
+const names = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label);
 const held = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
 const what = {
   drafts: 'This list holds drafts whose primary section is yours, and drafts you started elsewhere (an editor publishes those).',

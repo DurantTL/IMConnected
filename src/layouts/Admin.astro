@@ -5,11 +5,11 @@ import { countOpenDrafts } from '../lib/drafts';
 import { countMyWork } from '../lib/my-work';
 import { waitingCount } from '../lib/my-profile';
 import { can, draftScope, levelLabel, sectionsOf } from '../lib/permissions';
-import { getSection } from '../lib/site';
+import { getSection, inSectionOrder } from '../lib/sections';
 
 interface Props {
   title: string;
-  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'account' | 'profile' | 'backups' | 'audit';
+  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'account' | 'profile' | 'backups' | 'audit';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -48,6 +48,7 @@ const ICONS: Record<string, string> = {
   issues: 'M4 6h16v12H4zM4 7l8 6 8-6',
   pages: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4',
   navigation: 'M4 6h16M4 12h16M4 18h10',
+  sections: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   homepage: 'M4 5h16v5H4zM4 14h7v5H4zM14 14h6v5h-6z',
   'header-footer': 'M4 5h16v4H4zM4 15h16v4H4z',
   appearance: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.5-2.5h2c2.2 0 4-1.5 4-4 0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01',
@@ -73,7 +74,7 @@ const groups: { label: string; items: Item[] }[] = [
   ...(isAdmin ? [{ label: 'Newsletter', items: [{ key: 'issues', href: '/admin/issues', label: 'Newsletter issues' }] }] : []),
   { label: 'Site', items: [
     ...(can(user, 'page.manage') ? [{ key: 'pages', href: '/admin/pages', label: 'Pages' }] : []),
-    ...(isAdmin ? [{ key: 'navigation', href: '/admin/navigation', label: 'Website menu' }, { key: 'homepage', href: '/admin/homepage', label: 'Home page layout' }, { key: 'backups', href: '/admin/backups', label: 'Backups' }] : []),
+    ...(isAdmin ? [{ key: 'navigation', href: '/admin/navigation', label: 'Website menu' }, { key: 'sections', href: '/admin/sections', label: 'Sections' }, { key: 'homepage', href: '/admin/homepage', label: 'Home page layout' }, { key: 'backups', href: '/admin/backups', label: 'Backups' }] : []),
     ...(isAdmin ? [{ key: 'header-footer', href: '/admin/header-footer', label: 'Header and footer' }, { key: 'appearance', href: '/admin/appearance', label: 'Appearance' },] : []),
     ...(can(user, 'editors.view') ? [{ key: 'editors', href: '/admin/editors', label: 'Editors' }] : []),
     ...(isAdmin ? [{ key: 'audit', href: '/admin/audit', label: 'Audit log' }] : []),
@@ -83,7 +84,7 @@ const groups: { label: string; items: Item[] }[] = [
 const initials = (user?.name || user?.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 const crumb = trail || title;
 // Issue #178: a section editor's sections, as the tooltip of their name (the lists say it in words too).
-const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
+const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).join(', ');
 ---
 <!doctype html>
 <html lang="en">

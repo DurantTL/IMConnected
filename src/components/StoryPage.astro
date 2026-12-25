@@ -4,7 +4,8 @@
 import { renderAnnouncementDetails } from '../lib/announcement-render';
 import Base from '../layouts/Base.astro';
 import StoryCard from './StoryCard.astro';
-import { getSection, areaLabel, formatDate, SITE } from '../lib/site';
+import { formatDate, SITE } from '../lib/site';
+import { getSection, areaLabel, inSectionOrder } from '../lib/sections';
 import StoryPhotos from './StoryPhotos.astro';
 import type { PublicStory } from '../lib/stories';
 import { photoLayoutOrDefault, planPhotos } from '../lib/photo-layouts';
@@ -109,7 +110,7 @@ const corrections = d.corrections ?? [];
       <div class="article-categories">
         <a class="kicker" href={`/${d.section}/`}>{section.label}</a>
         {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}
-        {(d.additionalSections ?? []).filter((key) => key !== d.section).map((key) => <><span class="kicker" aria-hidden="true"> · </span><a class="kicker" href={`/${key}/`} data-sec={sectionAccents ? key : undefined}>{getSection(key)?.label}</a></>)}
+        {inSectionOrder(d.additionalSections ?? []).filter((key) => key !== d.section).map((key) => <><span class="kicker" aria-hidden="true"> · </span><a class="kicker" href={`/${key}/`} data-sec={sectionAccents ? key : undefined}>{getSection(key)?.label}</a></>)}
       </div>
       <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined}>{d.title}</h1>
       {d.dek && <p class="dek">{d.dek}</p>}

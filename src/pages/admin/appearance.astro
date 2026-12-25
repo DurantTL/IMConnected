@@ -5,7 +5,7 @@ import Admin from '../../layouts/Admin.astro';
 import { readAppearance, saveAppearance } from '../../lib/appearance-store';
 import { THEME_KEYS, THEME_INFO, DEFAULT_THEME, readableTheme } from '../../lib/themes';
 import { getPublicStories } from '../../lib/public-stories';
-import { SECTIONS } from '../../lib/site';
+import { sections } from '../../lib/sections';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
@@ -55,7 +55,7 @@ try { stories = (await getPublicStories()).slice(0, 50).map((s) => ({ id: s.id, 
       <legend>Section accents</legend>
       <label class="appearance-check"><input type="checkbox" name="section_accents" checked={accents} aria-describedby="accents-note" />Give each section its own accent color</label>
       <p class="admin-note" id="accents-note">Off by default. The color shows on the section’s labels and section page. The section’s name is always written beside it. These colors are the same under every theme.</p>
-      <p class="accent-samples" data-section-accents="on" aria-hidden="true">{SECTIONS.map((s) => <span data-sec={s.key}>{s.label}</span>)}</p>
+      <p class="accent-samples" data-section-accents="on" aria-hidden="true">{sections().map((s) => <span data-sec={s.key}>{s.label}</span>)}</p>
     </fieldset>
     <div class="appearance-actions"><button class="cms-btn" type="submit">Save appearance</button></div>
     <fieldset class="appearance-preview-box">

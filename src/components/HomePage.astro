@@ -3,7 +3,8 @@ import StoryCard from '../components/StoryCard.astro';
 import FeaturedPanel from '../components/FeaturedPanel.astro';
 import EventSpotlight from '../components/EventSpotlight.astro';
 import { upcomingEvents, conferenceDay } from '../lib/event-spotlight';
-import { SECTIONS, SITE, getSection, formatDate } from '../lib/site';
+import { SITE, formatDate } from '../lib/site';
+import { sections, getSection, hasDefaultName, visibleAreas } from '../lib/sections';
 import { homepageStories, HOMEPAGE_RECENT_DAYS, type getPublicStories } from '../lib/public-stories';
 import { archiveRail, ARCHIVE_LINK, ARCHIVE_LINK_LABEL } from '../lib/archive-rail';
 import { bySection } from '../lib/stories';
@@ -40,13 +41,15 @@ const used = new Set([panel, lead, ...side].filter(Boolean).map((s) => s.id));
 const fresh = (list: typeof stories) => list.filter((s) => !used.has(s.id));
 
 const news = getSection('news')!;
+// Issue #187: built-in headings that name News are used only while it keeps its name.
+const newsNamed = hasDefaultName('news');
 const rails = layout.blocks.filter((b) => isRailKey(b.key) && b.visible).map((b) => {
   const section = getSection(b.section!)!;
   const pool = bySection(stories, section.key);
   return { key: b.key, section, items: (railSkipsShown(section.key) ? fresh(pool) : pool).slice(0, 3) };
 });
 const railByKey = new Map(rails.map((r) => [r.key, r]));
-const newsAreas = news.areas!.map((a) => ({ area: a, items: bySection(stories, 'news', a.key).slice(0, 3) }));
+const newsAreas = visibleAreas(news).map((a) => ({ area: a, items: bySection(stories, 'news', a.key).slice(0, 3) }));
 // "Latest issue" (issue #115): from the same live stories as /issues/, no extra query.
 const latest = latestIssue(allStories);
 const sentOn = latest ? formatDate(new Date(`${latest.date}T00:00:00.000Z`)) : '';
@@ -115,7 +118,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
 
   {key === 'hero' && (
     <>
-  {(lead || !panel) && <div class="home-news-heading"><p class="eyebrow">Faith in action. Close to home.</p><h2>Stories worth sharing.</h2><a href="/news/">The latest news <span aria-hidden="true">↗</span></a></div>}
+  {(lead || !panel) && <div class="home-news-heading"><p class="eyebrow">Faith in action. Close to home.</p><h2>Stories worth sharing.</h2><a href="/news/">{newsNamed ? 'The latest news' : `The latest in ${news.label}`} <span aria-hidden="true">↗</span></a></div>}
   {lead ? (
     <TopStories design={design} lead={lead} side={side} priority={leadPriority} />
   ) : !panel && (
@@ -141,7 +144,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
   {key === 'topics' && (
   <nav class="topic-directory" aria-label="Explore story sections">
     <span class="topic-directory-label">Find your next story</span>
-    {SECTIONS.map((s) => <a href={`/${s.key}/`} data-sec={s.key}><span>{s.short}</span><span class="topic-count">{bySection(allStories, s.key).length} {bySection(allStories, s.key).length === 1 ? 'story' : 'stories'} <span aria-hidden="true">↗</span></span></a>)}
+    {sections().map((s) => <a href={`/${s.key}/`} data-sec={s.key}><span>{s.short}</span><span class="topic-count">{bySection(allStories, s.key).length} {bySection(allStories, s.key).length === 1 ? 'story' : 'stories'} <span aria-hidden="true">↗</span></span></a>)}
   </nav>
   )}
 
@@ -149,7 +152,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
     <section class="block" data-sec={railByKey.get(key)!.section.key}>
       <div class="block-head">
         <div><h2>{railByKey.get(key)!.section.label}</h2><p>{railByKey.get(key)!.section.blurb}</p></div>
-        <a class="more" href={`/${railByKey.get(key)!.section.key}/`}>{railMoreLabel(railByKey.get(key)!.section.key)} →</a>
+        <a class="more" href={`/${railByKey.get(key)!.section.key}/`}>{railMoreLabel(railByKey.get(key)!.section.key, railByKey.get(key)!.section.short, hasDefaultName(railByKey.get(key)!.section.key))} →</a>
       </div>
       <div class="grid cols-3 home-rail">{railByKey.get(key)!.items.map((s) => <StoryCard story={s} />)}</div>
     </section>
@@ -159,7 +162,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
   <section class="block community-section" data-sec="news">
     <div class="block-head">
         <div><p class="eyebrow">Local stories. Shared purpose.</p><h2>Across the Conference</h2><p>{news.blurb}</p></div>
-      <a class="more" href="/news/">All news →</a>
+      <a class="more" href="/news/">{newsNamed ? 'All news' : `All ${news.label}`} →</a>
     </div>
     <div class="grid cols-4">
       {newsAreas.map(({ area: a, items }) => {

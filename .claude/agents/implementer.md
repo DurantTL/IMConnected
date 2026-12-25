@@ -16,7 +16,7 @@ You implement one IMConnected issue. The caller gives you the issue number.
    - the work would cross a human-only gate in `AGENTS.md` (merging,
      publishing or rejecting a story, deployment, token or secret changes,
      sending a newsletter).
-3. Follow the rules in `AGENTS.md`: sections live only in `src/lib/site.ts`;
+3. Follow the rules in `AGENTS.md`: section keys and defaults live in `src/lib/site.ts`, the current definitions come only from `src/lib/sections.ts`;
    keep `src/content.config.ts`, `.pages.yml`, `src/lib/submission.ts` and the
    story format example in `docs/STORAGE.md` in sync; never render submitted text as raw HTML; no
    database.

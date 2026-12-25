@@ -177,7 +177,8 @@ Each secret is a separate random value of at least 32 characters (`openssl rand 
 | Website menu and newsletter signup link | `/admin/navigation` (administrators) |
 | Header and footer text and links | `/admin/header-footer` (administrators) |
 | Newsletter issue dates and titles | `/admin/issues` (administrators) |
-| Site name, tagline, sections and categories | `src/lib/site.ts` (the only place sections are defined) |
+| Section names, descriptions, order and categories | `/admin/sections` (administrators); the four section keys and the default wording are in `src/lib/site.ts` |
+| Site name and tagline | `src/lib/site.ts` |
 | Colors, fonts and spacing | `:root` tokens in `src/styles/global.css` |
 | Submit form fields and limits | `src/pages/submit/index.astro`, `src/lib/limits.ts`, `src/lib/submission.ts` |
 | Story fields | `src/content.config.ts`, plus the files listed in `AGENTS.md` that must stay in sync |

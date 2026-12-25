@@ -4,7 +4,7 @@ import { audit } from '../../../../lib/auth/audit';
 import { clientIp } from '../../../../lib/request';
 import { redirectTo, readFormLimited, jsonResponse } from '../../../../lib/draft-http';
 import { can, sectionsOf } from '../../../../lib/permissions';
-import { getSection } from '../../../../lib/site';
+import { getSection, defaultArea, inSectionOrder } from '../../../../lib/sections';
 
 export const prerender = false;
 
@@ -17,8 +17,8 @@ export const POST: APIRoute = async ({ locals, request, clientAddress }) => {
   const kind = form.get('kind') ?? 'story';
   if (!['story', 'announcement', 'event'].includes(String(kind))) return jsonResponse(400, { error: 'Choose a story, announcement or event.' });
   // Issue #178: a section editor's new draft starts in their first section (they can change it, as a Contributor can).
-  const mine = getSection(sectionsOf(user)[0] ?? '');
-  const id = createDraft({ source: 'editor', userId: user.id, fields: { ...(mine ? { section: mine.key, area: mine.areas?.[0].key ?? '' } : {}), ...(kind === 'announcement' || kind === 'event' ? { announcement: { kind, links: [] } } : {}) } });
+  const mine = getSection(inSectionOrder(sectionsOf(user))[0] ?? '');
+  const id = createDraft({ source: 'editor', userId: user.id, fields: { ...(mine ? { section: mine.key, area: defaultArea(mine.key) } : {}), ...(kind === 'announcement' || kind === 'event' ? { announcement: { kind, links: [] } } : {}) } });
   audit('draft.create', { userId: user.id, target: `draft:${id}`, detail: { source: 'editor', kind }, ip: clientIp(request, clientAddress) });
   return redirectTo(`/admin/drafts/${id}`);
 };

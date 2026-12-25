@@ -12,6 +12,13 @@ export const SITE = {
 
 export type SectionKey = 'news' | 'features' | 'youth' | 'kids';
 
+export interface Area {
+  key: string;
+  label: string;
+  /** Not offered for new stories (issue #187). Stories that have it keep it and its pages. */
+  hidden?: boolean;
+}
+
 export interface Section {
   key: SectionKey;
   label: string;
@@ -19,12 +26,17 @@ export interface Section {
   short: string;
   blurb: string;
   /** Sub-areas (shown as filter chips and their own pages) */
-  areas?: { key: string; label: string }[];
+  areas?: Area[];
   /** Can the public submit to this section? */
   submittable: boolean;
 }
 
-export const SECTIONS: Section[] = [
+/**
+ * The DEFAULT definitions (issue #187). An administrator can change the wording, order and categories at /admin/sections,
+ * so nothing may read these directly: ask `src/lib/sections.ts` for the current ones (scripts/test-sections.mjs fails on
+ * a new file that reads them). Section keys never change.
+ */
+export const DEFAULT_SECTIONS: readonly Section[] = [
   {
     key: 'news',
     label: 'News',
@@ -78,22 +90,8 @@ export function legacySectionPath(pathname: string): string | null {
   return m && Object.prototype.hasOwnProperty.call(LEGACY_SECTION_KEYS, m[1]) ? `/${LEGACY_SECTION_KEYS[m[1]]}${m[2] ?? '/'}` : null;
 }
 
-export const SECTION_KEYS = SECTIONS.map((s) => s.key) as [SectionKey, ...SectionKey[]];
-
-/** One primary section retains its area; additional sections only add discovery memberships. */
-export function normalizeAdditionalSections(value: unknown, primary = ''): SectionKey[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 20 || value.some((key) => typeof key !== 'string' || !SECTION_KEYS.includes(canonicalSectionKey(key) as SectionKey))) {
-    throw new Error('Additional sections must be a list of valid section keys.');
-  }
-  const selected = new Set(value.map((key) => canonicalSectionKey(key)));
-  const main = canonicalSectionKey(primary);
-  return SECTION_KEYS.filter((key) => key !== main && selected.has(key));
-}
-
-export function parseAdditionalSections(value: unknown, primary = ''): SectionKey[] {
-  return normalizeAdditionalSections(typeof value === 'string' ? JSON.parse(value) : value, primary);
-}
+/** The section keys, fixed in code. This is the default order; the order shown comes from `sections()`. */
+export const SECTION_KEYS = DEFAULT_SECTIONS.map((s) => s.key) as [SectionKey, ...SectionKey[]];
 
 export const belongsToSection = (story: { section: string; additionalSections?: string[] }, section: string) =>
   story.section === section || !!story.additionalSections?.includes(section);
@@ -101,23 +99,6 @@ export const belongsToSection = (story: { section: string; additionalSections?: 
 /** Aliases come only from fixed SQL in this repository; values are always bound parameters. */
 export const sectionMembershipSql = (prefix = '') =>
   `(${prefix}section = ? OR EXISTS (SELECT 1 FROM json_each(${prefix}additional_sections) memberships WHERE memberships.value = ?))`;
-
-export function getSection(key: string): Section | undefined {
-  return SECTIONS.find((s) => s.key === key);
-}
-
-export function areaLabel(sectionKey: string, areaKey?: string): string | undefined {
-  if (!areaKey) return undefined;
-  return getSection(sectionKey)?.areas?.find((a) => a.key === areaKey)?.label;
-}
-
-/** All valid section/area pairs, used to validate submissions. */
-export function isValidArea(sectionKey: string, areaKey?: string): boolean {
-  const s = getSection(sectionKey);
-  if (!s) return false;
-  if (!s.areas) return !areaKey;
-  return !!areaKey && s.areas.some((a) => a.key === areaKey);
-}
 
 export function formatDate(d: Date): string {
   return d.toLocaleDateString('en-US', {
@@ -129,4 +110,4 @@ export function formatDate(d: Date): string {
 }
 
 // Issue #96: /<section>/page/<n>/ is a list page, so no area may be called "page" (it could never be reached).
-if (SECTIONS.some((s) => s.areas?.some((a) => a.key === 'page'))) throw new Error('An area may not be called "page": it is reserved for paging.');
+if (DEFAULT_SECTIONS.some((s) => s.areas?.some((a) => a.key === 'page'))) throw new Error('An area may not be called "page": it is reserved for paging.');

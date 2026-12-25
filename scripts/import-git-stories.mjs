@@ -57,7 +57,8 @@ const PUBLIC = path.resolve(opt('--public', path.join(here, '../public')));
 // default the script re-runs itself once with the flag, so it works on any 22.6+ image.
 let site, limitsMod, blockMod, announcementMod;
 try {
-  site = await import(path.join(here, '../src/lib/site.ts'));
+  // The current definitions (issue #187), read from the database this run writes to; the defaults when nothing is saved.
+  site = { ...(await import(path.join(here, '../src/lib/site.ts'))), ...(await import(path.join(here, '../src/lib/sections.ts'))) };
   limitsMod = await import(path.join(here, '../src/lib/limits.ts'));
   blockMod = await import(path.join(here, '../src/lib/story-blocks.ts'));
   announcementMod = await import(path.join(here, '../src/lib/announcement.ts'));
@@ -191,7 +192,7 @@ const same = (row, s) =>
   row.title === s.title && (row.dek ?? undefined) === s.dek && row.section === s.section && (row.area ?? undefined) === s.area && (row.story_column || undefined) === s.column &&
   row.author === s.author && (row.author_title ?? undefined) === s.authorTitle && (row.church ?? undefined) === s.church && row.date === s.date &&
   (row.image ?? undefined) === s.image && (row.image_alt ?? undefined) === s.imageAlt && (row.photo_credit ?? undefined) === s.photoCredit &&
-  row.photos === JSON.stringify(s.photos) && row.photo_alts === JSON.stringify(s.photoAlts) && row.photo_layout === s.photoLayout && (row.additional_sections ?? '[]') === JSON.stringify(s.additionalSections) && (row.announcement ?? null) === (s.announcement ? JSON.stringify(s.announcement) : null) && (row.story_blocks ?? '[]') === JSON.stringify(s.storyBlocks) && (row.featured === 1) === s.featured &&
+  row.photos === JSON.stringify(s.photos) && row.photo_alts === JSON.stringify(s.photoAlts) && row.photo_layout === s.photoLayout && JSON.stringify(site.normalizeAdditionalSections(JSON.parse(row.additional_sections ?? '[]'), s.section)) === JSON.stringify(s.additionalSections) && (row.announcement ?? null) === (s.announcement ? JSON.stringify(s.announcement) : null) && (row.story_blocks ?? '[]') === JSON.stringify(s.storyBlocks) && (row.featured === 1) === s.featured &&
   (s.storyDesign === undefined || row.story_design === s.storyDesign) && (s.dropCap === undefined || (row.drop_cap === 1) === s.dropCap) &&
   (row.draft === 1) === s.draft && String(row.body).replace(/\r\n?/g, '\n').trim() === s.body &&
   db.prepare('SELECT focal_x, focal_y, zoom, fit, fit_fill, caption FROM story_photos WHERE story_id = ? ORDER BY position').all(row.id).every((p, i) => p.focal_x === (s.photoFocus[i]?.focalX ?? 50) && p.focal_y === (s.photoFocus[i]?.focalY ?? 50) && p.zoom === (s.photoFocus[i]?.zoom ?? 1) && p.fit === (s.photoFocus[i]?.fit ?? 'cover') && p.fit_fill === (s.photoFocus[i]?.fitFill ?? 'blur') && p.caption === (s.captions?.[i] ?? ''));
@@ -205,6 +206,8 @@ for (const f of files) {
     if (row && blockMod.readStoredStoryBlocks(row.story_blocks) === null) { tally.skipped++; console.log(`  skip     ${slug}  (its modules are from a newer version of the site: left exactly as it is, even with --force)`); continue; }
     const requestedAdditionalSections = s.additionalSections;
     s.additionalSections = site.normalizeAdditionalSections(s.additionalSections === undefined ? JSON.parse(row?.additional_sections ?? '[]') : s.additionalSections, s.section);
+    // Issue #187: a file without a category does not clear the one the story has where a category is optional.
+    if (row && s.area === undefined && row.section === s.section && !site.requiresArea(s.section)) s.area = row.area ?? undefined;
     const edited = row && (row.source !== 'git' || row.edited_at !== null);
     if (row && edited && !FORCE) { tally.skipped++; console.log(`  skip     ${slug}  (changed in the dashboard or Studio since its last import, or unpublished or republished there: the database copy is newer than this file, so it is left alone. --force overwrites it with this file)`); continue; }
     if (!row && s.draft) { tally.skipped++; console.log(`  skip     ${slug}  (draft: true, not published)`); continue; }

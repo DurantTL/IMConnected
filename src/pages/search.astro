@@ -1,7 +1,8 @@
 ---
 import Base from '../layouts/Base.astro';
-import { SECTIONS } from '../lib/site';
+import { sectionsFor } from '../lib/sections';
 import '../styles/story-search.css';
+const shown = sectionsFor(Astro.isPrerendered);
 ---
 <Base title="Search" description="Search IMConnected stories" current="search">
   <div class="wrap story-search">
@@ -20,7 +21,7 @@ import '../styles/story-search.css';
           <label for="search-section">In section</label>
           <select id="search-section" name="section">
             <option value="">All sections</option>
-            {SECTIONS.map((s) => <option value={s.key}>{s.label}</option>)}
+            {shown.map((s) => <option value={s.key}>{s.label}</option>)}
           </select>
         </div>
         <button class="btn" type="submit">Search stories <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 18 18 6M6 6h12v12" /></svg></button>
@@ -41,7 +42,7 @@ import '../styles/story-search.css';
         <h2 id="search-explore-heading">Explore the sections</h2>
       </div>
       <ul class="search-section-links">
-        {SECTIONS.map((s, i) => (
+        {shown.map((s, i) => (
           <li data-sec={s.key}>
             <a href={`/${s.key}/`}>
               <span class="search-section-number" aria-hidden="true">0{i + 1}</span>
@@ -69,6 +70,29 @@ import '../styles/story-search.css';
   const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
   const unescape = (s: string) => s.replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]);
   const sectionLabels: Record<string, string> = Object.fromEntries([...select.options].filter((o) => o.value).map((o) => [o.value, o.text]));
+
+  // Issue #187: this page is built ahead of time. Put the current names, descriptions and order in once they arrive.
+  interface Named { key: string; label: string; blurb: string }
+  function nameSections(named: Named[]) {
+    const chosen = select.value;
+    const all = select.options[0];
+    select.replaceChildren(all, ...named.map((s) => new Option(s.label, s.key)));
+    select.value = chosen;
+    for (const s of named) sectionLabels[s.key] = s.label;
+    const links = explore.querySelector('.search-section-links')!;
+    if (links.contains(document.activeElement)) return;
+    named.forEach((s, i) => {
+      const li = links.querySelector(`li[data-sec="${s.key}"]`);
+      if (!li) return;
+      li.querySelector('strong')!.textContent = s.label;
+      li.querySelector('.search-section-blurb')!.textContent = s.blurb;
+      li.querySelector('.search-section-number')!.textContent = `0${i + 1}`;
+      links.append(li);
+    });
+  }
+  const early = (window as unknown as { imcSections?: Named[] }).imcSections;
+  if (early) nameSections(early);
+  document.addEventListener('imc:sections', (event) => nameSections((event as CustomEvent<Named[]>).detail));
   let controller: AbortController | undefined;
   let requestSequence = 0;
   let activeQuery = '';

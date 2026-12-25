@@ -13,7 +13,7 @@ import { intParam } from '../../lib/draft-form';
 import { BULK_MAX, FEATURED_NOT_APPLIED, bulkReason, publishDraftItem, rejectDraftItem, unpublishStoryItem } from '../../lib/bulk-actions';
 import { CANNOT_OPEN, EDIT_FORM_KEYS, describeChanges, editDraftItem, editStoryItem, parseEditChanges, type EditChanges } from '../../lib/bulk-edit';
 import { isLiveSectionPage, safeDraftBack, safeLiveBack } from '../../lib/admin-back';
-import { SECTIONS } from '../../lib/site';
+import { sections, requiresArea, visibleAreas } from '../../lib/sections';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 import { driveConfig } from '../../lib/db/gdrive.mjs';
@@ -142,9 +142,12 @@ const title = problem ? 'Bulk action' : done ? `${verb} result` : step === 'fiel
 const carried = (keys: string[]) => (form && form !== 'too_big' ? keys.flatMap((k) => form.getAll(k).map((v) => ({ k, v: String(v) }))) : []);
 // A section editor is offered only their own sections, and no Featured (refused per item anyway).
 const mine = extraChoices(user);
-const offered = mine ? SECTIONS.filter((s) => mine.includes(s.key)) : SECTIONS;
-const areaOptions = offered.flatMap((s) => (s.areas ?? []).map((a) => ({ key: a.key, label: `${s.label} / ${a.label}` })));
-const pairOptions = offered.flatMap((s) => (s.areas ? s.areas.map((a) => ({ value: `${s.key}|${a.key}`, label: `${s.label} / ${a.label}` })) : [{ value: `${s.key}|`, label: s.label }]));
+const offered = mine ? sections().filter((s) => mine.includes(s.key)) : sections();
+const areaOptions = offered.flatMap((s) => visibleAreas(s).map((a) => ({ key: a.key, label: `${s.label} / ${a.label}` })));
+const pairOptions = offered.flatMap((s) => [
+  ...(requiresArea(s.key) ? [] : [{ value: `${s.key}|`, label: s.label }]),
+  ...visibleAreas(s).map((a) => ({ value: `${s.key}|${a.key}`, label: `${s.label} / ${a.label}` })),
+]);
 ---
 <Admin title={title} current={draftBased(action) ? 'drafts' : 'published'} wide>
   {problem ? (

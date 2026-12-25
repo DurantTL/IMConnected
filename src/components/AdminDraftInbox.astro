@@ -1,7 +1,7 @@
 ---
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
-import { SECTIONS } from '../lib/site';
+import { sections } from '../lib/sections';
 import { WORK_LABEL, assignSections, DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
 import { publishedKindCounts } from '../lib/story-store';
 import { listIssues } from '../lib/newsletter-issues';
@@ -77,7 +77,7 @@ const first = result.total === 0 ? 0 : (result.page - 1) * result.perPage + 1;
 const last = Math.min(result.total, result.page * result.perPage);
 const chips: { label: string; remove: string }[] = [];
 if (f.q) chips.push({ label: `Search: ${f.q}`, remove: href({ q: '' }) });
-if (f.section) chips.push({ label: `Section: ${SECTIONS.find((s) => s.key === f.section)?.label ?? f.section}`, remove: href({ section: '' }) });
+if (f.section) chips.push({ label: `Section: ${sections().find((s) => s.key === f.section)?.label ?? f.section}`, remove: href({ section: '' }) });
 if (f.source) chips.push({ label: `Source: ${SOURCE_LABEL[f.source]}`, remove: href({ source: '' }) });
 if (f.review) chips.push({ label: `Review: ${REVIEW_LABEL[f.review]}`, remove: href({ review: '' }) });
 if (f.work) chips.push({ label: `My work: ${WORK_LABEL[f.work]}`, remove: href({ work: '' }) });
@@ -196,7 +196,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
       <label>Section
         <select name="section">
           <option value="">All sections</option>
-          {SECTIONS.map((s) => <option value={s.key} selected={s.key === f.section}>{s.label}</option>)}
+          {sections().map((s) => <option value={s.key} selected={s.key === f.section}>{s.label}</option>)}
         </select>
       </label>
       <label>Type

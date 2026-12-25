@@ -3,7 +3,7 @@ import Admin from '../../layouts/Admin.astro';
 import { readHomepageLayout, saveHomepageLayout } from '../../lib/homepage-layout-store';
 import { defaultBlocks, newRailKey, isRailKey, BLOCK_INFO, DESIGNS, DESIGN_INFO, DEFAULT_DESIGN, RAIL_LIMIT, normalizeHomepageDesign, type HomepageBlock, type HomepageDesign, type FixedBlockKey } from '../../lib/homepage-layout';
 import { readHomepageBlocks, readHomepageDesignField } from '../../lib/homepage-form';
-import { SECTIONS, getSection } from '../../lib/site';
+import { sections, getSection } from '../../lib/sections';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
@@ -47,7 +47,7 @@ if (Astro.request.method === 'POST') {
       } else if (verb === 'add') {
         const rails = blocks.filter((b) => isRailKey(b.key));
         if (rails.length >= RAIL_LIMIT) throw new Error(`Use at most ${RAIL_LIMIT} section rails.`);
-        const unused = SECTIONS.find((s) => !rails.some((r) => r.section === s.key));
+        const unused = sections().find((s) => !rails.some((r) => r.section === s.key));
         if (!unused) throw new Error('Every section already has a rail.');
         let last = -1; blocks.forEach((b, n) => { if (isRailKey(b.key)) last = n; });
         const added = { key: newRailKey(new Set(blocks.map((b) => b.key))), visible: true, section: unused.key };
@@ -65,7 +65,8 @@ if (Astro.request.method === 'POST') {
   } catch (e) { fail(400, e instanceof Error ? e.message : 'The layout could not be saved.'); staged = submitted && blocks.length > 0; }
 }
 const railCount = blocks.filter((b) => isRailKey(b.key)).length;
-const spare = SECTIONS.some((s) => !blocks.some((b) => isRailKey(b.key) && b.section === s.key));
+const offeredSections = sections();
+const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) && b.section === s.key));
 ---
 <Admin title="Home page layout" current="homepage" wide>
   <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Shape the home page.</h1><p class="admin-note">Show or hide each block and move it up or down. A section rail shows the latest stories of one section (never more than three, and only when that section has recent stories). Each section can have one rail. Blocks that have nothing to show are skipped automatically. Choose a front page design for the Top stories block, then use Preview to see the page with it before saving. Nothing reaches the home page until you choose Save layout.</p></div></div>
@@ -96,8 +97,8 @@ const spare = SECTIONS.some((s) => !blocks.some((b) => isRailKey(b.key) && b.sec
       const rail = isRailKey(b.key), name = nameOf(b);
       return <li class="homepage-row" id={`block-${b.key}`}>
         <input type="hidden" name={`key.${i}`} value={b.key} />
-        <div class="homepage-name"><strong>{name}</strong>{!rail && <span class="admin-note">{BLOCK_INFO[b.key as FixedBlockKey]?.note}</span>}</div>
-        <div class="homepage-section">{rail && <label>Section for the {name}<select id={`section-${b.key}`} name={`section.${i}`}>{SECTIONS.map((s) => <option value={s.key} selected={s.key === b.section} disabled={s.key !== b.section && blocks.some((o) => o !== b && isRailKey(o.key) && o.section === s.key)}>{s.label}</option>)}</select></label>}</div>
+        <div class="homepage-name"><strong>{name}</strong>{!rail && <span class="admin-note">{b.key === 'community' ? `The ${getSection('news')!.label} areas side by side.` : BLOCK_INFO[b.key as FixedBlockKey]?.note}</span>}</div>
+        <div class="homepage-section">{rail && <label>Section for the {name}<select id={`section-${b.key}`} name={`section.${i}`}>{offeredSections.map((s) => <option value={s.key} selected={s.key === b.section} disabled={s.key !== b.section && blocks.some((o) => o !== b && isRailKey(o.key) && o.section === s.key)}>{s.label}</option>)}</select></label>}</div>
         <label class="homepage-visible"><input type="checkbox" name={`visible.${i}`} checked={b.visible} />Show {name.toLowerCase()}</label>
         <div class="homepage-order">
           <button type="submit" id={`act-${b.key}-up`} name="action" value={`up:${i}`} class="cms-btn secondary" formnovalidate formaction={`/admin/homepage#block-${b.key}`} disabled={i === 0}>Move up<span class="sr-only"> {name}</span></button>

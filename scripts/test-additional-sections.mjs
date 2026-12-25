@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
-import { normalizeAdditionalSections } from '../src/lib/site.ts';
+import { normalizeAdditionalSections } from '../src/lib/sections.ts';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-sections-'));
 const base = 'http://localhost:4881', agent = 'synthetic-sections-agent-' + 'a'.repeat(40), studio = 'synthetic-sections-studio-' + 's'.repeat(40);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -1,4 +1,5 @@
 ---
+import { getSection, hasDefaultName } from '../lib/sections';
 // The home page's Top stories block (issue #192) in one of three front page designs. All three get the same lead and
 // the same (up to three) other stories from HomePage.astro; only the layout differs. Classic is the original markup, unchanged.
 import StoryCard from './StoryCard.astro';
@@ -10,6 +11,8 @@ const { design, lead, side, priority = false } = Astro.props;
 // An announcement's flyer is never cropped in the new designs, in any slot (classic keeps the saved crop).
 const flyer = !!lead.data.announcement;
 const isFlyer = (s: PublicStory) => !!s.data.announcement;
+// Issue #187: the built-in link wording names News, so it is used only while the section keeps its name.
+const allNews = hasDefaultName('news') ? 'All conference news' : `All ${getSection('news')!.label}`;
 ---
 {design === 'classic' ? (
   <section class="hero" aria-label="Top stories">
@@ -17,7 +20,7 @@ const isFlyer = (s: PublicStory) => !!s.data.announcement;
     <aside class="hero-side" aria-labelledby="latest-title">
       <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">From around our conference</h2></div>
       <ol class="latest-stories">{side.map((s) => <li><StoryCard story={s} variant="compact" /></li>)}</ol>
-      <a class="intro-link" href="/news/">All conference news <span aria-hidden="true">→</span></a>
+      <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
     </aside>
   </section>
 ) : design === 'newspaper' ? (
@@ -27,7 +30,7 @@ const isFlyer = (s: PublicStory) => !!s.data.announcement;
       <aside class="top-side" aria-labelledby="latest-title">
         <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">From around our conference</h2></div>
         <ol class="latest-stories">{side.map((s) => <li><StoryCard story={s} variant="compact" whole={isFlyer(s)} /></li>)}</ol>
-        <a class="intro-link" href="/news/">All conference news <span aria-hidden="true">→</span></a>
+        <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
       </aside>
     )}
   </section>
@@ -38,7 +41,7 @@ const isFlyer = (s: PublicStory) => !!s.data.announcement;
       <div class="top-more" role="group" aria-labelledby="latest-title">
         <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">From around our conference</h2></div>
         <ol class="top-more-list" style={`--top-more-count:${side.length}`}>{side.map((s) => <li><StoryCard story={s} whole={isFlyer(s)} /></li>)}</ol>
-        <a class="intro-link" href="/news/">All conference news <span aria-hidden="true">→</span></a>
+        <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
       </div>
     )}
   </section>

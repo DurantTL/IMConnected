@@ -8,7 +8,7 @@ import { field, readForm } from '../../lib/auth/form';
 import { fmtTime } from '../../lib/admin-ui';
 import { LEVEL_LABEL, can, storedLevel } from '../../lib/permissions';
 import SectionChecks from '../../components/SectionChecks.astro';
-import { getSection } from '../../lib/site';
+import { getSection, inSectionOrder } from '../../lib/sections';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
 
@@ -186,7 +186,7 @@ const twoFa = (p: (typeof people)[number]) => {
             </div>
             <div class="cms-meta">
               <span>{p.email}</span>
-              {p.role === 'section' && <span data-sections>Sections: {p.sections.length ? p.sections.map((k) => getSection(k)!.label).join(', ') : 'none (Contributor rights only)'}</span>}
+              {p.role === 'section' && <span data-sections>Sections: {p.sections.length ? inSectionOrder(p.sections).map((k) => getSection(k)!.label).join(', ') : 'none (Contributor rights only)'}</span>}
               <span>Two-step: {twoFa(p)}</span>
               {p.links.length > 0 && <span>Linked sign-in: {p.links.map((l) => `${l.provider === 'google' ? 'Google' : 'Microsoft 365'} (since ${new Date(l.createdAt).toISOString().slice(0, 10)})`).join(', ')}</span>}
               <span>{p.lastSignIn ? <>Last sign-in <time datetime={new Date(p.lastSignIn).toISOString()} data-local>{fmtTime(p.lastSignIn)}</time></> : 'Never signed in'}</span>

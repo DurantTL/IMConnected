@@ -1,11 +1,13 @@
 ---
 import Base from '../../layouts/Base.astro';
-import { SECTIONS, SITE } from '../../lib/site';
+import { SITE } from '../../lib/site';
+import { sectionsFor, requiresArea, visibleAreas } from '../../lib/sections';
 import { LIMITS } from '../../lib/limits';
 
-const submittable = SECTIONS.filter((s) => s.submittable);
+// Built with the default sections; the script below refreshes the menus, and /api/submit checks the current ones.
+const submittable = sectionsFor(Astro.isPrerendered).filter((s) => s.submittable);
 const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
-const areaMap = Object.fromEntries(submittable.map((s) => [s.key, s.areas ?? []]));
+const areaMap = Object.fromEntries(submittable.map((s) => [s.key, { required: requiresArea(s.key), areas: visibleAreas(s).map((a) => ({ key: a.key, label: a.label })) }]));
 // Without JavaScript one category list has to serve every section, so it is grouped by section.
 const grouped = submittable.filter((s) => s.areas?.length);
 const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
@@ -178,14 +180,64 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
   const btn = document.getElementById('submit-btn');
   document.getElementById('t').value = String(Date.now());
 
+  const areaLabel = document.querySelector('label[for="area"]');
+  let sectionMap = areaMap;
   function syncAreas() {
-    const areas = areaMap[sectionSel.value] || [];
-    areaSel.innerHTML = '<option value="">Choose…</option>' + areas.map((a) => `<option value="${a.key}">${a.label}</option>`).join('');
+    const entry = sectionMap[sectionSel.value];
+    const areas = entry ? entry.areas : [];
+    areaSel.replaceChildren(new Option('Choose…', ''), ...areas.map((a) => new Option(a.label, a.key)));
     areaField.hidden = areas.length === 0;
-    areaSel.required = areas.length > 0;
+    areaSel.required = areas.length > 0 && entry.required;
+    areaLabel.textContent = areas.length > 0 && !entry.required ? 'Category (optional)' : 'Category *';
   }
   sectionSel.addEventListener('change', syncAreas);
   syncAreas();
+
+  // The page is built ahead of time, so it may name sections and categories as they used to be. The current list arrives
+  // with the header's menu request. The choices already made are kept; one that is no longer offered is said.
+  document.addEventListener('imc:sections', (event) => {
+    const open = event.detail.filter((s) => s.submittable);
+    if (!open.length) return;
+    const section = sectionSel.value, area = areaSel.value;
+    // What someone is typing in stays where it is on the screen, whatever this adds or removes above it.
+    const typing = document.activeElement?.matches('input, select, textarea') ? document.activeElement : null;
+    const before = typing?.getBoundingClientRect().top;
+    const sectionName = section ? sectionSel.selectedOptions[0].text : '';
+    const areaName = area ? areaSel.selectedOptions[0].text : '';
+    sectionMap = Object.fromEntries(open.map((s) => [s.key, { required: s.areaRequired, areas: s.areas }]));
+    sectionSel.replaceChildren(new Option('Choose a section…', ''), ...open.map((s) => new Option(s.label, s.key)));
+    sectionSel.value = sectionMap[section] ? section : '';
+    syncAreas();
+    const kept = area && [...areaSel.options].some((o) => o.value === area);
+    if (kept) areaSel.value = area;
+    const gone = section && !sectionSel.value
+      ? { message: `“${sectionName}” is no longer open to submissions. Please choose another section. Everything else you typed is still here.`, at: sectionSel }
+      : area && !kept ? { message: `The category “${areaName}” is no longer offered. Please look at the category again. Everything else you typed is still here.`, at: areaSel } : null;
+    if (!gone) return;
+    show(gone.message, 'error', !typing);
+    // And say it beside the menus too (under the section menu when there is no category menu left).
+    const at = areaField.hidden ? sectionSel : areaSel;
+    const note = document.createElement('p');
+    note.className = 'notice error';
+    note.id = 'choice-gone';
+    note.textContent = gone.message;
+    at.closest('.field').append(note);
+    at.setAttribute('aria-describedby', note.id);
+    const clear = () => {
+      note.remove(); at.removeAttribute('aria-describedby');
+      const status = document.getElementById('form-status');
+      if (status.textContent.includes(gone.message)) status.replaceChildren();
+    };
+    at.addEventListener('change', clear, { once: true });
+    sectionSel.addEventListener('change', clear, { once: true });
+    if (typing) {
+      // The browser's own scroll anchoring, where there is one, would correct the same distance a second time.
+      const root = document.documentElement;
+      root.style.overflowAnchor = 'none';
+      window.scrollBy({ top: typing.getBoundingClientRect().top - before, behavior: 'instant' });
+      requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ''; }));
+    }
+  });
 
   // "What are you sending?": every field is in the page without JavaScript (the server ignores what does not apply);
   // here the type-specific ones are shown or hidden and the wording follows the choice.
@@ -223,13 +275,13 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
   for (const r of form.querySelectorAll('input[name="kind"]')) r.addEventListener('change', syncType);
   syncType();
 
-  function show(msg, kind) {
+  function show(msg, kind, scroll = true) {
     status.innerHTML = '';
     const p = document.createElement('p');
     p.className = 'notice ' + kind;
     p.textContent = msg;
     status.appendChild(p);
-    status.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (scroll) status.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   const captionField = document.getElementById('caption-field');

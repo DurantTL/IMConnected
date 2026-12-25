@@ -1,6 +1,6 @@
 // Home page layout (issue #155, migration 037): an ordered list of blocks, each shown or hidden; section rails also name a
 // section from site.ts (section definitions stay there). Pure rules only; homepage-layout-store.ts reads and saves.
-import { SECTIONS, canonicalSectionKey, getSection } from './site.ts';
+import { SECTION_KEYS, canonicalSectionKey } from './site.ts';
 
 /** The fixed blocks, in today's page order. Rails (`rail-<id>`) are the only repeatable blocks. */
 export const FIXED_BLOCKS = ['intro', 'spotlight', 'featured', 'hero', 'latest_issue', 'topics', 'community', 'archive', 'cta'] as const;
@@ -43,7 +43,8 @@ export const BLOCK_INFO: Record<FixedBlockKey, { label: string; note: string }> 
 
 /** Home page copy for a rail's “more” link; any other section gets a generic one. */
 const RAIL_MORE: Record<string, string> = { features: 'All features', youth: 'More youth news', kids: 'More for kids' };
-export const railMoreLabel = (section: string) => RAIL_MORE[section] ?? `More ${getSection(section)?.short ?? 'stories'}`;
+/** The built-in wording names the section, so it is used only while the section has its default name (issue #187). */
+export const railMoreLabel = (section: string, short: string, defaultName: boolean) => (defaultName ? RAIL_MORE[section] : undefined) ?? `More ${short}`;
 /** Rails that skip the stories already shown in the hero (today's behaviour: Kids never did). */
 export const railSkipsShown = (section: string) => section !== 'kids';
 
@@ -89,7 +90,7 @@ export function normalizeHomepageBlocks(value: unknown): HomepageBlock[] {
     if (isRailKey(r.key)) {
       if (++rails > RAIL_LIMIT) throw new Error(`Use at most ${RAIL_LIMIT} section rails.`);
       const section = canonicalSectionKey(r.section);
-      if (typeof section !== 'string' || !SECTIONS.some((s) => s.key === section)) throw new Error('Choose a valid section for each rail.');
+      if (typeof section !== 'string' || !(SECTION_KEYS as readonly string[]).includes(section)) throw new Error('Choose a valid section for each rail.');
       if (railSections.has(section)) throw new Error('Each section can have only one rail.');
       railSections.add(section);
       return { key: r.key, visible: r.visible, section };
@@ -112,7 +113,7 @@ export function readableHomepageBlocks(value: unknown): HomepageBlock[] {
     if (typeof r.key !== 'string' || seen.has(r.key) || typeof r.visible !== 'boolean') continue;
     if (isRailKey(r.key)) {
       const section = canonicalSectionKey(r.section);
-      if (typeof section !== 'string' || !SECTIONS.some((s) => s.key === section) || rails >= RAIL_LIMIT || railSections.has(section)) continue; // one rail per section: a later repeat is dropped
+      if (typeof section !== 'string' || !(SECTION_KEYS as readonly string[]).includes(section) || rails >= RAIL_LIMIT || railSections.has(section)) continue; // one rail per section: a later repeat is dropped
       railSections.add(section); rails++; seen.add(r.key); kept.push({ key: r.key, visible: r.visible, section });
     } else if ((FIXED_BLOCKS as readonly string[]).includes(r.key)) { seen.add(r.key); kept.push({ key: r.key, visible: r.visible }); }
   }

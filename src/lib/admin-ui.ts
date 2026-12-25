@@ -1,5 +1,5 @@
 // Small display helpers for the drafts pages.
-import { getSection, areaLabel } from './site';
+import { getSection, areaLabel } from './sections';
 
 /** "Oct 19, 2026, 14:05 UTC". The page script swaps in the viewer's own time zone. */
 export function fmtTime(ms: number): string {

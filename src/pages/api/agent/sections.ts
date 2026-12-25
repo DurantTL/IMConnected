@@ -3,7 +3,7 @@ import { agentAuth, agentJson } from '../../../lib/agent-api';
 import { AGENT_JSON_ALLOWANCE_BYTES, AGENT_LIMITS, agentRateLimited, batchStoriesPerHour, maxImageBytesPerRequest } from '../../../lib/agent';
 import { PHOTO_LAYOUT_VALUES } from '../../../lib/photo-layouts';
 import { LIMITS } from '../../../lib/limits';
-import { SECTIONS } from '../../../lib/site';
+import { sections, requiresArea, visibleAreas } from '../../../lib/sections';
 import { KEY_POINT_LIMITS } from '../../../lib/key-points';
 import { IMAGE_TYPES } from '../../../lib/image-formats.mjs';
 
@@ -16,8 +16,10 @@ export const GET: APIRoute = ({ request }) => {
   if (agentRateLimited()) return agentJson(429, { ok: false, error: 'rate_limited', message: 'Too many requests. The limit is 60 per hour.' }, { 'Retry-After': '3600' });
   return agentJson(200, {
     ok: true,
-    sections: SECTIONS.map((s) => ({ key: s.key, label: s.label, areas: s.areas ? s.areas.map((a) => ({ key: a.key, label: a.label })) : null })),
-    additionalSections: { field: 'additionalSections', values: SECTIONS.map((s) => s.key), semantics: 'Extra discovery memberships. Omission preserves existing assignments; [] clears extras. Area belongs to the primary section.' },
+    // Hidden categories are not listed (they are not offered for new stories) but are still accepted on a story that has one.
+    // `areaRequired: false` marks a section whose categories are optional; it appears only once such a section has some.
+    sections: sections().map((s) => ({ key: s.key, label: s.label, areas: visibleAreas(s).length ? visibleAreas(s).map((a) => ({ key: a.key, label: a.label })) : null, ...(visibleAreas(s).length && !requiresArea(s.key) ? { areaRequired: false } : {}) })),
+    additionalSections: { field: 'additionalSections', values: sections().map((s) => s.key), semantics: 'Extra discovery memberships. Omission preserves existing assignments; [] clears extras. Area belongs to the primary section.' },
     newsletterIssue: { field: 'newsletterIssue', shape: { number: '1-9999', date: 'YYYY-MM-DD, the day the issue was sent; a real day, not in the future', title: 'optional text, up to 200 characters', position: 'optional, 1-999: where the story sat in the issue' }, appliesTo: ['create', 'update of a new untouched draft', 'reopen changes.newsletterIssue', 'each batch item'],
       semantics: 'An unknown number creates the issue with the draft. A known number with the same date is reused. A different date, or a different non-empty title, is 400 newsletter_issue_conflict naming the stored date: the agent never changes an existing issue (an administrator corrects it). The object sets issue and position together (a missing position clears it). Omitted keeps the stored value; null clears the draft\'s issue and position. Malformed is 400 bad_newsletter_issue. Read-back returns newsletterIssue {number, date, title, position} or null.' },
     keyPoints: { field: 'keyPoints', type: 'array of strings', maxItems: KEY_POINT_LIMITS.count, maxLength: KEY_POINT_LIMITS.length, appliesTo: ['create', 'update of a new untouched draft', 'reopen changes.keyPoints', 'each batch item'],
