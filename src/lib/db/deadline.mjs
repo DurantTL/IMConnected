@@ -29,3 +29,39 @@ export async function withDeadline(ms, work) {
     clearTimeout(timer);
   }
 }
+
+/**
+ * Reads an answer's body inside withDeadline(). Once the headers are in, the abort may no longer reach the request
+ * (see above): the caller is still let go on time, but the connection would stay open for as long as the other side
+ * keeps sending. Cancelling the body ourselves closes it. Resolves null when the body is over `max` bytes (counted
+ * after any decompression).
+ * @param {Response} res
+ * @param {AbortSignal} signal the one withDeadline() handed to the work
+ * @param {number} [max]
+ * @returns {Promise<string | null>}
+ */
+export async function answerText(res, signal, max = Infinity) {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const stop = () => { reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    if (signal.aborted) stop();
+    const decoder = new TextDecoder();
+    let text = '';
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted(); // a cancelled read ends like a finished one: never take half an answer for a whole one
+      if (done) return text + decoder.decode();
+      total += value.byteLength;
+      if (total > max) {
+        stop();
+        return null;
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}

@@ -15,6 +15,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { createHash, createSign } from 'node:crypto';
 import { redact } from './backup-core.mjs';
+import { answerText, withDeadline } from './deadline.mjs';
 
 export const SCOPE_FILE = 'https://www.googleapis.com/auth/drive.file';
 export const SCOPE_FULL = 'https://www.googleapis.com/auth/drive';
@@ -91,15 +92,40 @@ export function signJwt({ client_email, private_key }, scope, audience, nowSec) 
   return `${head}.${claims}.${signer.sign(private_key).toString('base64url')}`;
 }
 
+/**
+ * One request with a time limit that covers the whole answer (see deadline.mjs). Resolves
+ * { status, ok, location, text }. When the status came but the rest of the body did not, in time or at all, `text` is
+ * null: the status still says what happened.
+ */
+async function request(url, init, ms) {
+  let answer = null;
+  try {
+    return await withDeadline(ms, async (signal) => {
+      const res = await fetch(url, { ...init, signal });
+      answer = { status: res.status, ok: res.ok, location: res.headers.get('location'), text: null };
+      answer.text = await answerText(res, signal);
+      return answer;
+    });
+  } catch (err) {
+    if (answer) return answer;
+    throw err;
+  }
+}
+
+/** The body as JSON, or null when it is missing or not JSON. */
+const json = (answer) => {
+  try { return JSON.parse(answer.text); } catch { return null; }
+};
+
 /** Google's short error text from a failed response body, never the whole body. */
-async function failure(what, res, stage = 'api') {
+function failure(what, res, stage = 'api') {
   let detail = '';
   let reason = '';
-  try {
-    const j = JSON.parse(await res.text());
-    detail = j?.error?.message || j?.error_description || (typeof j?.error === 'string' ? j.error : '') || '';
-    reason = String(j?.error?.errors?.[0]?.reason || (typeof j?.error === 'string' ? j.error : '') || '').slice(0, 60);
-  } catch { /* not JSON */ }
+  const j = json(res);
+  if (j) {
+    detail = j.error?.message || j.error_description || (typeof j.error === 'string' ? j.error : '') || '';
+    reason = String(j.error?.errors?.[0]?.reason || (typeof j.error === 'string' ? j.error : '') || '').slice(0, 60);
+  }
   const err = new Error(redact(`${what} failed (HTTP ${res.status}${detail ? `: ${detail}` : ''})`));
   err.status = res.status;
   err.stage = stage;
@@ -112,8 +138,12 @@ const netError = (what, err) => {
   return new Error(redact(err?.name === 'TimeoutError' ? `${what} timed out` : `${what} could not reach the server${cause ? ` (${cause})` : ''}`));
 };
 
-/** A client bound to one configuration. The access token is cached until shortly before it expires. */
-export function createDriveClient(cfg, { now = () => Date.now() } = {}) {
+// Milliseconds for a whole request and its answer. `upload` null = worked out from the file's size.
+const LIMITS = { token: 20_000, api: 30_000, start: 30_000, upload: null };
+
+/** A client bound to one configuration. The access token is cached until shortly before it expires. `limits` is for tests. */
+export function createDriveClient(cfg, { now = () => Date.now(), limits = {} } = {}) {
+  const limit = { ...LIMITS, ...limits };
   if (!cfg.configured || !cfg.key) throw new Error('Google Drive backups are not configured');
   let token = null; // { value, expiresAt }
 
@@ -122,38 +152,36 @@ export function createDriveClient(cfg, { now = () => Date.now() } = {}) {
     const jwt = signJwt(cfg.key, cfg.scope, cfg.tokenUrl, Math.floor(now() / 1000));
     let res;
     try {
-      res = await fetch(cfg.tokenUrl, {
+      res = await request(cfg.tokenUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: jwt }),
-        signal: AbortSignal.timeout(20_000),
-      });
+      }, limit.token);
     } catch (err) {
       throw netError('Google sign-in', err);
     }
-    if (!res.ok) throw await failure('Google sign-in', res, 'token');
-    const j = await res.json().catch(() => null);
+    if (!res.ok) throw failure('Google sign-in', res, 'token');
+    const j = json(res);
     if (!j || typeof j.access_token !== 'string') throw new Error('Google sign-in failed (no access token in the answer)');
     token = { value: j.access_token, expiresAt: now() + Math.max(60, Number(j.expires_in) || 3600) * 1000 };
     return token.value;
   }
 
   /** An authorized JSON call; one retry with a fresh token on 401. */
-  async function api(what, method, url, { json, timeout = 30_000 } = {}) {
+  async function api(what, method, url, { body, timeout = limit.api } = {}) {
     for (let attempt = 0; ; attempt++) {
       const bearer = await accessToken(attempt > 0);
       let res;
       try {
-        res = await fetch(url, {
+        res = await request(url, {
           method,
-          headers: { Authorization: `Bearer ${bearer}`, ...(json ? { 'Content-Type': 'application/json; charset=UTF-8' } : {}) },
-          body: json ? JSON.stringify(json) : undefined,
-          signal: AbortSignal.timeout(timeout),
-        });
+          headers: { Authorization: `Bearer ${bearer}`, ...(body ? { 'Content-Type': 'application/json; charset=UTF-8' } : {}) },
+          body: body ? JSON.stringify(body) : undefined,
+        }, timeout);
       } catch (err) {
         throw netError(what, err);
       }
-      if (res.status === 401 && attempt === 0) { token = null; await res.arrayBuffer().catch(() => {}); continue; }
+      if (res.status === 401 && attempt === 0) { token = null; continue; }
       return res;
     }
   }
@@ -173,8 +201,8 @@ export function createDriveClient(cfg, { now = () => Date.now() } = {}) {
         ...(pageToken ? { pageToken } : {}),
       });
       const res = await api('Listing the Drive folder', 'GET', `${cfg.apiUrl}/drive/v3/files?${params}`);
-      if (!res.ok) throw await failure('Listing the Drive folder', res);
-      const j = await res.json().catch(() => null);
+      if (!res.ok) throw failure('Listing the Drive folder', res);
+      const j = json(res);
       if (!j || !Array.isArray(j.files)) throw new Error('Listing the Drive folder failed (unexpected answer)');
       for (const f of j.files) {
         if (typeof f?.id !== 'string' || typeof f?.name !== 'string') continue;
@@ -189,25 +217,40 @@ export function createDriveClient(cfg, { now = () => Date.now() } = {}) {
   async function deleteFile(id) {
     if (!/^[A-Za-z0-9_-]{6,200}$/.test(id)) throw new Error('refusing to delete an odd file id');
     const res = await api('Deleting a Drive file', 'DELETE', `${cfg.apiUrl}/drive/v3/files/${id}?supportsAllDrives=true`);
-    await res.arrayBuffer().catch(() => {});
-    if (!res.ok && res.status !== 404) throw await failure('Deleting a Drive file', res);
+    if (!res.ok && res.status !== 404) throw failure('Deleting a Drive file', res);
   }
 
-  /** PUT the file's bytes to the resumable session URL, streamed from disk (never held in memory). */
+  /**
+   * PUT the file's bytes to the resumable session URL, streamed from disk (never held in memory). `timeout` is the
+   * longest silence allowed while sending, and also the longest the whole answer may take once it is due (the bytes
+   * are sent, or it has begun): an answer that only drips is not silence.
+   */
   function putStream(location, file, size, contentType, timeout) {
     return new Promise((resolve, reject) => {
       const url = new URL(location);
       const lib = url.protocol === 'https:' ? https : http;
+      const late = () => Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+      let clock = null;
+      const done = (settle, value) => { clearTimeout(clock); settle(value); };
+      const input = fs.createReadStream(file);
+      const due = () => {
+        clock ??= setTimeout(() => {
+          reject(late());
+          req.destroy();
+          input.destroy();
+        }, timeout);
+      };
       const req = lib.request(url, { method: 'PUT', headers: { 'Content-Length': String(size), 'Content-Type': contentType }, timeout }, (res) => {
+        due();
         let body = '';
         res.setEncoding('utf8');
         res.on('data', (d) => { if (body.length < 4000) body += d; });
-        res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
-        res.on('error', reject);
+        res.on('end', () => done(resolve, { status: res.statusCode ?? 0, body }));
+        res.on('error', (e) => done(reject, e));
       });
-      req.on('timeout', () => req.destroy(Object.assign(new Error('timeout'), { name: 'TimeoutError' })));
-      req.on('error', reject);
-      const input = fs.createReadStream(file);
+      req.on('finish', due);
+      req.on('timeout', () => req.destroy(late()));
+      req.on('error', (e) => done(reject, e));
       input.on('error', (e) => req.destroy(e));
       input.pipe(req);
     });
@@ -223,7 +266,7 @@ export function createDriveClient(cfg, { now = () => Date.now() } = {}) {
     let init;
     for (let attempt = 0; ; attempt++) {
       try {
-        init = await fetch(`${cfg.apiUrl}/upload/drive/v3/files?${params}`, {
+        init = await request(`${cfg.apiUrl}/upload/drive/v3/files?${params}`, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${await accessToken(attempt > 0)}`,
@@ -232,24 +275,22 @@ export function createDriveClient(cfg, { now = () => Date.now() } = {}) {
             'X-Upload-Content-Length': String(size),
           },
           body: JSON.stringify({ name, parents: [cfg.folderId] }),
-          signal: AbortSignal.timeout(30_000),
-        });
+        }, limit.start);
       } catch (err) {
         throw netError('Starting the Drive upload', err);
       }
       // An expired access token: sign in again and retry once, as api() does.
-      if (init.status === 401 && attempt === 0) { token = null; await init.arrayBuffer().catch(() => {}); continue; }
+      if (init.status === 401 && attempt === 0) { token = null; continue; }
       break;
     }
-    if (!init.ok) throw await failure('Starting the Drive upload', init);
-    await init.arrayBuffer().catch(() => {});
-    const location = init.headers.get('location');
+    if (!init.ok) throw failure('Starting the Drive upload', init);
+    const location = init.location;
     if (!location) throw new Error('Starting the Drive upload failed (no upload address in the answer)');
     let parsed;
     try { parsed = new URL(location); } catch { throw new Error('Starting the Drive upload failed (bad upload address)'); }
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('Starting the Drive upload failed (bad upload address)');
     // Allow 20 minutes plus a generous floor of 1 MB/s-equivalent time for big archives.
-    const timeout = 20 * 60_000 + Math.ceil(size / 1_000_000) * 1000;
+    const timeout = limit.upload ?? 20 * 60_000 + Math.ceil(size / 1_000_000) * 1000;
     let put;
     try {
       put = await putStream(location, file, size, contentType, timeout);

@@ -153,7 +153,8 @@ const baseEnv = {
 };
 const testFlag = { OAUTH_TEST_ENDPOINTS: '1' };
 start(['scripts/mock-oidc.mjs'], { MOCK_OIDC_PORT: String(OIDC_PORT) }, () => {});
-start(['dist/server/entry.mjs'], { ...baseEnv, ...testFlag, PORT: String(PORT), SITE_URL: BASE, MICROSOFT_TENANT_ID: TENANT }, (l) => { logs[1] += l + '\n'; });
+// Garbage is collected all the time, so a time limit that only holds by luck fails here every time.
+start(['--expose-gc', '--import', './scripts/gc-often.mjs', 'dist/server/entry.mjs'], { ...baseEnv, ...testFlag, PORT: String(PORT), SITE_URL: BASE, MICROSOFT_TENANT_ID: TENANT }, (l) => { logs[1] += l + '\n'; });
 // Server 2: the real endpoints (no test flag) and a non-GUID tenant, so Microsoft is off.
 start(['dist/server/entry.mjs'], { ...baseEnv, PORT: String(PORT2), SITE_URL: BASE2, MICROSOFT_TENANT_ID: 'organizations' }, (l) => { logs[2] += l + '\n'; });
 // Server 3: the test flag, but a token endpoint that is plain http on a public host: Google is unconfigured.

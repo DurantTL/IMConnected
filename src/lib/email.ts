@@ -1,6 +1,6 @@
 // Confirmation email (Resend HTTP API, no SDK) and the signed confirm token.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { withDeadline } from './db/deadline.mjs';
+import { answerText, withDeadline } from './db/deadline.mjs';
 import { SITE } from './site';
 
 const RESEND_URL = 'https://api.resend.com/emails';
@@ -83,7 +83,7 @@ async function post(url: string, key: string, body: string, ms: number): Promise
         body,
         signal,
       });
-      await res.arrayBuffer();
+      await answerText(res, signal);
     });
   } catch (err) {
     if (!res) throw err;

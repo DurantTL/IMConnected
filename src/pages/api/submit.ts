@@ -9,6 +9,7 @@ import { createSubmissionDraft } from '../../lib/drafts';
 import { notifyEditorsOfSubmission } from '../../lib/notify';
 import { audit } from '../../lib/auth/audit';
 import { getSection } from '../../lib/site';
+import { answerText, withDeadline } from '../../lib/db/deadline.mjs';
 
 export const prerender = false;
 
@@ -56,17 +57,16 @@ const discordEsc = (v: string) => v.replace(/[\\*_~`|<>\[\]()#-]/g, (m) => '\\' 
 async function notifyDiscord(text: string) {
   const url = process.env.DISCORD_WEBHOOK_URL;
   if (!url) return;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 5000);
-  await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: text.slice(0, 1900), allowed_mentions: { parse: [] } }),
-    signal: ctl.signal,
-  })
-    .then((res) => res.arrayBuffer().catch(() => {}))
-    .catch((e) => console.error('[submit] discord notify failed', e instanceof Error ? e.name : 'error'))
-    .finally(() => clearTimeout(timer));
+  // The 5 seconds cover the whole answer (see db/deadline.mjs): a timer of our own is not enough either.
+  await withDeadline(5000, async (signal) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content: text.slice(0, 1900), allowed_mentions: { parse: [] } }),
+      signal,
+    });
+    await answerText(res, signal, 10_000);
+  }).catch((e) => console.error('[submit] discord notify failed', e instanceof Error ? e.name : 'error'));
 }
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
