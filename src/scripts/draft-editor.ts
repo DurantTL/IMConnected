@@ -341,6 +341,8 @@ if (form) {
     // Another person's notes (the tab was shared) are dropped, and so is the note of a draft that is now closed.
     for (const key of Object.keys(sessionStorage)) if (key.startsWith(notePrefix) && !key.startsWith(mine)) sessionStorage.removeItem(key);
     if (studio?.dataset.open === 'false') sessionStorage.removeItem(noteKey);
+    // Issue #191: an unsent correction is kept by the publish screen until the draft is closed (published or rejected).
+    if (studio?.dataset.open === 'false') sessionStorage.removeItem(`imc.correction.${studio.dataset.user}.${studio.dataset.draft}`);
     const result = new URLSearchParams(location.search).get('n') ?? '';
     if (sessionStorage.getItem(`${noteKey}.sent`) && /^review_(changes|changes_unscheduled|approved)$/.test(result)) sessionStorage.removeItem(noteKey);
     sessionStorage.removeItem(`${noteKey}.sent`);
@@ -400,6 +402,12 @@ if (form) {
       if (resubmitting) return;
       const submitter = (e as SubmitEvent).submitter as HTMLButtonElement | null;
       if (other.id === 'photo-form' && submitter?.value.startsWith('delete:') && !window.confirm('Delete this photo? Any image module using it will also be removed.')) {
+        e.preventDefault();
+        return;
+      }
+      // Issue #191: a schedule carries no public note; say so to someone who had chosen one.
+      const chosen = document.querySelector<HTMLInputElement>('#publish-form input[name="publishNote"]:checked')?.value ?? 'none';
+      if ((other.id === 'schedule-form' || other.id === 'suggest-form') && chosen !== 'none' && !window.confirm('A scheduled publish does not add your “Updated” or “Correction” note. Schedule it without a note?')) {
         e.preventDefault();
         return;
       }

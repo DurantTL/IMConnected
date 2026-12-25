@@ -105,6 +105,7 @@ const adminOnly = (path: string, method: string) =>
   path === '/admin/header-footer' ||
   path === '/admin/issues' ||
   path === '/admin/audit' ||
+  path.startsWith('/admin/corrections/') ||
   path === '/api/admin/audit' ||
   path === '/admin/backups' ||
   path === '/api/admin/backups' || path.startsWith('/api/admin/backups/') ||

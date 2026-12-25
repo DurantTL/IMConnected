@@ -37,7 +37,7 @@ export const ERRORS = {
   library_site_full: 'The photo library has reached its size limit (10 GB), so nothing more can be added. Ask an administrator to delete photos that are no longer needed.',
   library_daily: 'You have added 50 photos in the last day, which is the most allowed. Try again tomorrow.',
   library_full: 'Your library uploads have reached the size limit. Ask an editor to delete photos that are no longer needed.',
-  not_publishable: 'Only a new or opened draft can be published.',
+  not_publishable: 'Only a new or opened draft can be published. This one is closed: it may already be published.',
   already_publishing: 'This draft is already being published.',
   publish_retry: 'A photo file changed while publishing, so nothing was published. Please try again.',
   publish_failed: 'We could not publish right now. Please try again in a few minutes.',
@@ -91,6 +91,11 @@ export const ERRORS = {
   note_gone: 'That note has already been deleted.',
   section_unknown: 'That story uses a section this editor does not know.',
   modules_newer: 'This story uses modules from a newer version of the site and can’t be edited here. Nothing was changed. Update the site, then try again.',
+  note_choice_bad: 'Choose No public note, Updated or Correction. Nothing was published.',
+  note_confirm: 'An Updated or Correction note is checked on its own screen first: use the Publish button on the Publish tab. Nothing was published.',
+  note_not_live: 'This story isn’t live, so there is no note to add: readers have not been shown an earlier version on the site. Choose No public note, or publish from the editor. Nothing was published.',
+  correction_empty: 'Write the correction first: say what was wrong and what is right. Nothing was published.',
+  correction_long: 'The correction is longer than 500 characters. Shorten it. Nothing was published.',
   modules_newer_revision: 'That saved version uses modules from a newer version of the site, so it can’t be restored here. Nothing was changed.',
 } as const;
 
