@@ -52,10 +52,12 @@ export function revealEditorTarget(target: Element | null): boolean {
   }
   return opened;
 }
-/** After a toggle or a tab change, a header that ended up outside the window (under the sticky tab row) is scrolled to. */
-export function keepInView(el: Element | null | undefined) {
+/** After a toggle or a tab change, a header that ended up outside the window (under the sticky tab row) is scrolled to.
+    `unless` is asked a frame later: true when the person has been taken somewhere else in the meantime. */
+export function keepInView(el: Element | null | undefined, unless?: () => boolean) {
   if (!el) return;
   requestAnimationFrame(() => {
+    if (unless?.()) return;
     const r = el.getBoundingClientRect();
     const tabs = parseFloat(getComputedStyle(root!).getPropertyValue('--ed-tabs-h')) || 44;
     if (r.top < tabs + 12 || r.bottom > window.innerHeight) (el as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior });

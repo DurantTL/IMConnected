@@ -178,6 +178,8 @@ export function initPhotos(model: Model, drag: Drag) {
     tray.querySelector<HTMLElement>('[data-tray-empty]')!.hidden = bridge.photos.length > 0;
     input.disabled = !editable;
   }
+  /** The tray is offered only while a photo can be put on the page; asked again after every change. */
+  function offer() { if (tray.closest('[data-studio-panel]')) tray.hidden = !model.canEdit(); }
   /** The bar's Photos button: the panel's Photos tab, where the tray is. */
   function show() {
     fill();
@@ -238,6 +240,6 @@ export function initPhotos(model: Model, drag: Drag) {
     else model.announce('Drop photos onto the story page to add them.');
   });
 
-  return { show, add, fill };
+  return { show, add, fill, offer };
 }
 export type Photos = ReturnType<typeof initPhotos>;

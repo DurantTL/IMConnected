@@ -288,6 +288,154 @@ try {
       await page.context().close();
     },
 
+    // The review of the first version (each check here failed without its fix).
+    async review() {
+      /** Where the focused field really is: in the window, in its panel, and nothing lying over it. */
+      const inSight = (page) => page.evaluate(() => {
+        const el = document.activeElement, r = el.getBoundingClientRect(), p = el.closest('[data-studio-panel]')?.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return { id: el.id, top: Math.round(r.top), bottom: Math.round(r.bottom), window: innerHeight, ok: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && !!p && r.top >= p.top - 1 && r.bottom <= p.bottom + 1 && (hit === el || el.contains(hit)) };
+      });
+      const bare = { author: '', date: '' };
+      const stories = { story: await story({ fields: bare }), event: await story({ fields: { ...bare, announcementKind: 'event', eventDate: '2027-01-15' } }) };
+      for (const [kind, { id }] of Object.entries(stories)) {
+        for (const [width, height] of [[1280, 900], [768, 1000], [390, 844]]) {
+          for (const view of ['new', 'classic']) {
+            const page = await open(editor, { viewport: { width, height } });
+            if (view === 'new') await canvas(page, id); else await page.goto(`${BASE}/admin/drafts/${id}`);
+            const got = {};
+            for (const [field, words] of [['f-author', 'Author is missing'], ['f-date', 'Date is missing']]) {
+              await (view === 'new' && width < 1024 ? page.locator('[data-sheet-open="review"]') : tab(page, 'review')).click();
+              await page.locator('#studio-panel-review .ed-problems a:visible', { hasText: new RegExp('^' + words + '$') }).click();
+              await sleep(400);
+              got[field] = await inSight(page);
+            }
+            check(`${kind}, ${view} editor at ${width}px: the Author and Date links leave their field in sight`, Object.entries(got).every(([field, at]) => at.id === field && at.ok), got);
+            await page.context().close();
+          }
+        }
+      }
+
+      // The classic editor's page holds none of the new editor's parts, before it is used and after: a hidden one still
+      // counts as a neighbour to its styles (the Save button on a phone moved).
+      const clean = await open(editor, { viewport: { width: 390, height: 844 } });
+      await clean.goto(`${BASE}/admin/drafts/${stories.story.id}`);
+      const extras = () => clean.evaluate(() => [...document.querySelectorAll('.ed-sheet-open, .ed-sheet-close, .ed-view-back, .ed-bar-more, #studio-panel-pictures, #studio-tab-pictures')].map((el) => el.className || el.id));
+      const save = () => clean.locator('#mobile-save-btn').evaluate((el) => Math.round(el.getBoundingClientRect().left));
+      const at = [await extras(), await save()];
+      await clean.locator('[data-canvas-toggle]').click();
+      await ready(clean);
+      const shown = (await extras()).length;
+      await classic(clean);
+      const after = [await extras(), await save()];
+      check("the classic editor's page holds none of the new editor's parts", !at[0].length && !after[0].length && shown > 5 && at[1] === 12 && after[1] === 12, { at, shown, after });
+      await clean.context().close();
+
+      // The photo layout's name, with the layout choices moved to the panel.
+      const two = await story({ photos: 2 });
+      const page = await open();
+      await canvas(page, two.id);
+      await tab(page, 'settings').click();
+      await page.locator('#f-author').fill('Another Writer');
+      const layoutName = () => page.locator('[data-layout-name]').evaluate((el) => el.textContent.trim());
+      const inNew = await layoutName();
+      await classic(page);
+      check('the photo layout keeps its name after a change, in both editors', !!inNew && !!await layoutName(), [inNew, await layoutName()]);
+      await page.context().close();
+
+      // A story the page can't change offers no tray to drag from.
+      const md = await draft({ body: 'Words.\n\n{{photo 1}}\n\nMore words.' });
+      await addPhotos(md, 1);
+      const p = await open();
+      await canvas(p, md);
+      await tab(p, 'pictures').click();
+      await sleep(200);
+      check('read only on the page: no tray to drag or add from', !await visible(p, '[data-canvas-tray]'));
+      await classic(p);
+      await p.locator('#f-body').fill('Words.\n\nMore words.');
+      await p.locator('[data-canvas-toggle]').click();
+      await ready(p);
+      await tab(p, 'pictures').click();
+      check('and the tray is back once the page can be typed on', await until(() => visible(p, '[data-canvas-tray]'), 3000));
+      await p.context().close();
+
+      // Groups opened for the new editor are closed again; a person's own choice stays.
+      const groups = (page) => page.evaluate(() => Object.fromEntries(['byline', 'church', 'announcement'].map((n) => [n, document.querySelector(`#studio-panel-settings details[data-group="${n}"]`)?.open ?? null])));
+      for (const [label, id] of [['a story', two.id], ['an event', stories.event.id]]) {
+        const g = await open();
+        await g.goto(`${BASE}/admin/drafts/${id}`);
+        const before = await groups(g);
+        await canvas(g, id);
+        const during = await groups(g);
+        await classic(g);
+        check(`${label}: groups the new editor opened are as they were afterwards`, JSON.stringify(await groups(g)) === JSON.stringify(before), { before, during, after: await groups(g) });
+        await g.context().close();
+      }
+      const own = await open();
+      await canvas(own, two.id);
+      await tab(own, 'settings').click();
+      const church = own.locator('#studio-panel-settings details[data-group="church"] > summary');
+      await church.click();
+      await church.click();
+      await classic(own);
+      check('a group the person closed and opened again stays open', (await groups(own)).church === true, await groups(own));
+      await own.context().close();
+
+      // Escape that ends a composition is left to the input method.
+      const phone = await open(editor, { viewport: { width: 390, height: 844 } });
+      await canvas(phone, two.id);
+      await phone.locator('[data-sheet-open="settings"]').click();
+      await phone.locator('#f-author').focus();
+      const sheetState = () => phone.locator('#ed-sidebar').getAttribute('data-sheet');
+      await phone.locator('#f-author').dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+      const composing = await sheetState();
+      await phone.keyboard.press('Escape');
+      check('Escape while composing leaves the sheet; Escape on its own closes it', composing === 'open' && await sheetState() === 'closed', [composing, await sheetState()]);
+      await phone.context().close();
+
+      // The new editor calls the tab Details; the classic editor keeps its words.
+      const unnamed = await story({ fields: { author: '', announcementKind: 'announcement' } });
+      const w = await open();
+      let asked = '';
+      w.on('dialog', (d) => { asked = d.message(); return d.dismiss(); });
+      await canvas(w, unnamed.id);
+      const said = () => w.evaluate(() => [document.querySelector('[data-review-author]').textContent, document.querySelector('[data-announcement-group] fieldset > .admin-note').textContent]);
+      const first = await said();
+      await tab(w, 'settings').click();
+      await w.locator('#f-author').fill('X');
+      await w.locator('#f-author').fill('');
+      const again = await said();
+      await w.locator('[data-type-control] .ed-seg-opt', { hasText: 'Story' }).click();
+      await classic(w);
+      const old = await said();
+      check('the new editor names the Details tab', [first, again].every(([author, note]) => author === 'Add an author in Details' && /at the top of Details/.test(note)) && /History\.$/.test(asked), { first, again, asked });
+      check('the classic editor keeps its own words', old[0] === 'Add an author in Story settings' && /in Story details/.test(old[1]), old);
+      await w.context().close();
+
+      // The buttons under a photo stay inside its card at every panel width, and in the sheet.
+      for (const [width, height, side] of [[1280, 900, 280], [1280, 900, 340], [1280, 900, 560], [768, 1000, 0], [390, 844, 0]]) {
+        const page = await open(editor, { viewport: { width, height } });
+        if (side) await page.addInitScript((w) => localStorage.setItem('imc.storyEditor.layout.v1', JSON.stringify({ sidebarVisible: true, side: 'right', width: w })), side);
+        await canvas(page, two.id);
+        if (side) await tab(page, 'pictures').click(); else await page.locator('[data-sheet-open="pictures"]').click();
+        await sleep(300);
+        const got = await page.evaluate(() => {
+          const out = [];
+          for (const card of document.querySelectorAll('#photos .ed-photo')) {
+            const c = card.getBoundingClientRect();
+            for (const b of card.querySelectorAll('.ed-photo-move > *')) {
+              const r = b.getBoundingClientRect();
+              if (!r.width) continue;
+              if (r.left < c.left - .5 || r.right > c.right + .5 || r.width < 44 || r.height < 44) out.push([b.textContent.trim(), Math.round(r.left), Math.round(r.right), Math.round(r.width), Math.round(r.height), Math.round(c.left), Math.round(c.right)]);
+            }
+          }
+          return { out, handles: document.querySelectorAll('#photos .ph-handle:not([hidden])').length, panel: Math.round(document.getElementById('ed-sidebar').getBoundingClientRect().width) };
+        });
+        check(`the buttons under each photo fit their card (${side ? `panel ${side}px` : `sheet at ${width}px`})`, !got.out.length && got.handles === 2 && (!side || got.panel === side), got);
+        await page.context().close();
+      }
+    },
+
     async problems() {
       const { id, photos: [photo] } = await story({ fields: { author: '', date: '' }, blocks: (ids) => [
         { id: 'a', type: 'text', text: `One ${long(30)}` },

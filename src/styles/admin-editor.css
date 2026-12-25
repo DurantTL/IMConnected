@@ -433,6 +433,9 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
 [data-editor="canvas"] .ed-tabpanel .ed-card-head h2 { font-size: 1.1rem; }
 [data-editor="canvas"] .ed-tabpanel .ed-card-head + .ed-group-body { padding-top: 8px; }
 [data-editor="canvas"] .ed-tabpanel ol.ed-photos { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+/* A card here can be narrower than Drag, Up and Down side by side: Drag has its own row. */
+.editor-studio[data-editor="canvas"] .ed-tabpanel .ed-photo .ed-photo-move { flex-wrap: wrap; }
+.editor-studio[data-editor="canvas"] .ed-tabpanel .ed-photo .ed-photo-move .ph-handle { flex-basis: 100%; }
 [data-editor="canvas"] .ed-tabpanel .ed-photo:has(> details.ed-photo-more[open]) { grid-template-columns: minmax(0, 1fr); }
 [data-editor="canvas"] .ed-tabpanel .ed-photo:has(> details.ed-photo-more[open]) > .ed-photo-more { grid-column: 1; grid-row: auto; }
 [data-editor="canvas"] .ed-tabpanel .sb-upload-zone { padding: 12px; margin: 12px 0; }

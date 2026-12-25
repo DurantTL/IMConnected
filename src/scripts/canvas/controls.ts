@@ -346,6 +346,7 @@ export function initControls(model: Model, drag: Drag, photos: Photos) {
     if (s) kept = s;
     const editableNow = model.canEdit();
     bar.hidden = !editableNow;
+    photos.offer();
     const caret = current();
     arrange();
     for (const button of bar.querySelectorAll<HTMLButtonElement>('button[data-command]')) {

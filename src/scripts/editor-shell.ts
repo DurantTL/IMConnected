@@ -155,7 +155,12 @@ if (root && form && body && sidebar) {
       // A sheet is over the page already: nothing behind it moves.
       if (editorBus.panel?.sheet()) { /* nothing to scroll to */ }
       else if (!wide.matches) sidebar!.scrollIntoView({ block: 'start' });
-      else keepInView(panels().find((p) => p.dataset.studioPanel === name)?.querySelector('.ed-panel-title'));
+      else {
+        const shown = panels().find((p) => p.dataset.studioPanel === name);
+        const title = shown?.querySelector('.ed-panel-title');
+        // Not when the caller went on to a field in the panel (a problem link): scrolling to the title would leave it.
+        keepInView(title, () => document.activeElement !== title && !!shown?.contains(document.activeElement));
+      }
       if (window.location.hash !== `#${name}`) window.history.replaceState(null, '', `#${name}`);
     }
   }
@@ -262,6 +267,8 @@ if (root && form && body && sidebar) {
   }
   const bodyField = document.getElementById('f-body') as HTMLTextAreaElement;
   const blocksField = document.getElementById('story-blocks') as HTMLInputElement;
+  // What the tab with the story's details is called here (the new editor: Details).
+  const detailsName = () => (editorBus.panel?.active() ? 'Details' : 'Story settings');
   // The one-line summaries of the collapsed step cards, the key points count and the photo layout name.
   // (Looked for on the whole editor: the new editor moves these into its header and panel.)
   const cardSummary = (name: string) => root!.querySelector<HTMLElement>(`[data-card-summary="${name}"]`);
@@ -273,7 +280,7 @@ if (root && form && body && sidebar) {
     const counter = root!.querySelector('[data-kp-count]'); if (counter) counter.textContent = String(points);
     const details = cardSummary('details');
     if (details) details.textContent = [value('title') || 'No headline yet', points ? `${points} key ${points === 1 ? 'point' : 'points'}` : ''].filter(Boolean).join(' · ');
-    const layoutInput = form!.querySelector<HTMLInputElement>('input[name="photoLayout"]:checked');
+    const layoutInput = root!.querySelector<HTMLInputElement>('input[name="photoLayout"]:checked');
     const layoutName = layoutInput?.closest('label')?.querySelector('.lay-name')?.textContent ?? '';
     const layoutLabel = root!.querySelector('[data-layout-name]'); if (layoutLabel) layoutLabel.textContent = layoutName;
     const photos = cardSummary('photos');
@@ -305,7 +312,7 @@ if (root && form && body && sidebar) {
     const radio = event.target as HTMLInputElement | null;
     if (!radio || radio.name !== 'announcementKind' || radio.type !== 'radio') return;
     if (radio.value === 'story' && lastKind !== 'story') {
-      if (!window.confirm('Change this to a story? The event date, location, links and video will be cleared. You can bring them back from History in Settings.')) {
+      if (!window.confirm('Change this to a story? The event date, location, links and video will be cleared. You can bring them back from History' + (editorBus.panel?.active() ? '.' : ' in Settings.'))) {
         kindRadios.forEach((r) => { r.checked = r.value === lastKind; });
         kindRadios.find((r) => r.checked)?.focus();
         event.stopImmediatePropagation();
@@ -371,7 +378,7 @@ if (root && form && body && sidebar) {
     refreshCardSummaries();
     const value = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '').trim();
     const storyTitle = value('title') || (root.dataset.untitled ?? 'Untitled story');
-    const author = value('author') || 'Add an author in Story settings';
+    const author = value('author') || `Add an author in ${detailsName()}`;
     for (const el of document.querySelectorAll<HTMLElement>('.ed-headline')) { el.textContent = storyTitle; el.title = storyTitle; }
     const reviewTitle = document.querySelector('[data-review-title]'); if (reviewTitle) reviewTitle.textContent = storyTitle;
     const reviewAuthor = document.querySelector('[data-review-author]'); if (reviewAuthor) reviewAuthor.textContent = author;

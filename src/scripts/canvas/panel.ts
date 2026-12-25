@@ -3,7 +3,7 @@
 // put back where they were when it is not. So there is still one field of each name, one form and one undo history.
 import { walkStoryBlocks } from '../../lib/story-blocks';
 import { editorBus } from '../editor-bus';
-import { isGroupOpen, revealEditorTarget, setGroup } from '../editor-groups';
+import { groupScope, isGroupOpen, revealEditorTarget, setGroup } from '../editor-groups';
 import { readGroupState } from '../../lib/editor-groups';
 
 /** The three tabs. History, a part's settings and the layouts are views inside the panel, opened from elsewhere. */
@@ -40,7 +40,10 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
   };
   const button = (text: string, className: string, attrs: Record<string, string> = {}) => element('button', { type: 'button', textContent: text, className }, attrs);
 
-  // ---- what only the new editor has: made once, hidden in the classic editor ----
+  // ---- what only the new editor has: made once, and in the page only while it is shown ----
+  // The classic editor's page stays as it was: even a hidden neighbour changes what its styles match.
+  const own: { el: Element; put: () => void }[] = [];
+  const add = (el: Element, put: () => void) => own.push({ el, put });
   const tab = (key: string, label: string) => button(label, 'ed-tab', { role: 'tab', id: `studio-tab-${key}`, 'data-studio-tab': key, 'aria-controls': `studio-panel-${key}`, 'aria-selected': 'false', tabindex: '-1' });
   const panel = (key: string, className = 'ed-tabpanel') => element('section', { className, id: `studio-panel-${key}`, hidden: true }, { role: 'tabpanel', 'data-studio-panel': key, 'aria-labelledby': `studio-tab-${key}` });
 
@@ -60,18 +63,20 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
     ownReview = { tab: tab('review', 'Publish'), panel: panel('review', 'ed-tabpanel studio-review') };
     ownReview.panel.append(element('h2', { className: 'ed-panel-title', textContent: 'Publishing', tabIndex: -1 }));
   }
-  /** The new editor's own tabs are in the page only while it is shown: the classic editor's sidebar stays as it was. */
-  function tabsIn(shown: boolean) {
-    if (!shown) { picturesTab.remove(); pictures.remove(); ownReview?.tab.remove(); ownReview?.panel.remove(); return; }
-    tablist!.prepend(picturesTab);
-    tablist!.after(pictures);
-    if (!ownReview) return;
-    settingsTab.after(ownReview.tab);
-    byId('studio-panel-settings')!.after(ownReview.panel);
+  add(picturesTab, () => tablist.prepend(picturesTab));
+  add(pictures, () => tablist.after(pictures));
+  if (ownReview) {
+    const { tab: reviewTab, panel: reviewPanel } = ownReview;
+    add(reviewTab, () => settingsTab.after(reviewTab));
+    add(reviewPanel, () => byId('studio-panel-settings')!.after(reviewPanel));
+  }
+  /** Puts the new editor's own parts in the page, or takes them all out again. */
+  function ownParts(shown: boolean) {
+    for (const { el, put } of own) if (shown) put(); else el.remove();
   }
 
   const close = button('Close', 'ed-btn ed-sheet-close');
-  tablist.before(close);
+  add(close, () => tablist.before(close));
   const backs: HTMLButtonElement[] = [];
   let lastTab = 'pictures';
   for (const key of ['history', 'modules', 'module']) {
@@ -79,13 +84,13 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
     if (!view) continue;
     const back = button('‹ Back', 'ed-btn ed-view-back');
     back.addEventListener('click', () => { editorBus.showTab(lastTab); byId(`studio-tab-${lastTab}`)?.focus(); });
-    view.prepend(back);
+    add(back, () => view.prepend(back));
     backs.push(back);
   }
 
   // The header's second line: who is working on it, the other views, and the way back.
   const more = element('div', { className: 'ed-bar-more' });
-  bar.append(more);
+  add(more, () => bar.append(more));
   const moreButton = (text: string, view: string) => {
     const b = button(text, 'ed-btn', { 'data-more': view, 'aria-controls': 'ed-sidebar' });
     b.addEventListener('click', () => { show(view, b); byId(`studio-panel-${view}`)?.querySelector<HTMLElement>('.ed-panel-title, h2')?.focus(); });
@@ -117,7 +122,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       show(view, b);
       byId(`studio-tab-${view}`)?.focus({ preventScroll: true });
     });
-    saveButton.before(b);
+    add(b, () => saveButton.before(b));
     openers.push(b);
   };
   addOpener('Photos', 'pictures');
@@ -175,7 +180,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
   window.addEventListener('resize', fit);
   small.addEventListener('change', () => { if (!small.matches) { open = false; } mirror(); fit(); });
   // Escape puts it away, unless something inside used the key.
-  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && open && !event.defaultPrevented) { event.preventDefault(); closeSheet(true); } });
+  document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && open && !event.defaultPrevented && !event.isComposing) { event.preventDefault(); closeSheet(true); } });
   // Anything else being used means the sheet would be in the way of it: it must never lie over words being typed.
   const away = (event: Event) => {
     const target = event.target as Element | null;
@@ -233,6 +238,15 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
   const groups = () => byId('studio-panel-settings')?.querySelector<HTMLElement>('.ed-groups') ?? null;
   const kind = () => new FormData(form).get('announcementKind') ?? 'story';
 
+  /** Words that name a part of the classic editor, said with the new editor's names while it is shown. */
+  function rename(within: Element | null | undefined, from: string, to: string) {
+    // Found again each time: the page script may have written the line afresh since.
+    const swap = (a: string, b: string) => {
+      for (const node of within?.childNodes ?? []) if (node.nodeType === 3 && node.textContent!.includes(a)) node.textContent = node.textContent!.replace(a, b);
+    };
+    swap(from, to);
+    restores.push(() => swap(to, from));
+  }
   function arrangeParts() {
     const settings = groups();
     const review = byId('studio-panel-review');
@@ -272,9 +286,11 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       const state = readGroupState();
       for (const name of ['byline', 'church']) {
         const group = settings.querySelector<HTMLElement>(`:scope > details[data-group="${name}"]`);
-        if (group && state.settings?.[name] === undefined) setGroup(group, true);
+        if (group && state.settings?.[name] === undefined) restores.push(openGroup(group));
       }
     }
+    rename(root.querySelector('[data-review-author]'), 'in Story settings', 'in Details');
+    rename(root.querySelector('[data-announcement-group] fieldset > .admin-note'), 'in Story details', 'at the top of Details');
     set(settingsTab, 'textContent', 'Details');
     set(settingsTab, 'ariaLabel', 'Details');
     set(byId('studio-panel-settings')?.querySelector<HTMLElement>('.ed-panel-title'), 'textContent', 'Details');
@@ -286,6 +302,14 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       move(root.querySelector('[data-review-back]'), review, first);
       move(byId('corrections-link'), review, first);
     }
+  }
+  /** Opens a group for the new editor. Returns how to leave it as it was, unless the person has opened or closed it since. */
+  function openGroup(group: HTMLElement): () => void {
+    const was = isGroupOpen(group);
+    const chosen = () => readGroupState()[groupScope(group)]?.[group.dataset.group!];
+    const before = chosen();
+    setGroup(group, true);
+    return () => { if (chosen() === before) setGroup(group, was); };
   }
   let announcementMoved: (() => void) | null = null;
   function placeAnnouncement() {
@@ -301,8 +325,8 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       const mark = document.createComment('');
       group.before(mark);
       settings.querySelector(':scope > [data-type-control]')!.after(group);
-      setGroup(group, true);
-      announcementMoved = () => { mark.replaceWith(group); announcementMoved = null; };
+      const closeAgain = openGroup(group);
+      announcementMoved = () => { closeAgain(); mark.replaceWith(group); announcementMoved = null; };
       hold();
     } else if (!wanted) { announcementMoved?.(); hold(); }
   }
@@ -384,7 +408,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
     },
     arrange(next, asked) {
       if (next === on) return;
-      if (next) tabsIn(true);
+      if (next) ownParts(true);
       const view = next ? first(asked) : currentView();
       const focused = document.activeElement as HTMLElement | null;
       on = next;
@@ -398,7 +422,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
         restores = [];
         delete page.dataset.phone;
         phone.setAttribute('aria-pressed', 'false');
-        tabsIn(false);
+        ownParts(false);
       }
       liveProblems();
       mirror();
