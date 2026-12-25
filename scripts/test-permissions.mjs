@@ -411,6 +411,8 @@ async function routeMatrix() {
     'admin/homepage/preview.astro': ['/admin/homepage/preview', s('login', 403, 403, 303)], // a GET goes back to the editor
     'admin/navigation.astro': ['/admin/navigation', adminOnly],
     'admin/sections.astro': ['/admin/sections', adminOnly],
+    'admin/sections/new.astro': ['/admin/sections/new', adminOnly],
+    'admin/sections/retire.astro': ['/admin/sections/retire', adminOnly],
     'admin/header-footer.astro': ['/admin/header-footer', adminOnly],
     'admin/appearance.astro': ['/admin/appearance', adminOnly],
     'admin/appearance/preview.astro': ['/admin/appearance/preview', s('login', 403, 403, 303)], // a GET goes back to the settings
@@ -901,7 +903,7 @@ async function sectionEditors(covered) {
   for (const [file, [url]] of Object.entries(covered.PAGES)) {
     const own = await fixture('own', { owner: 'youth', section: 'youth' });
     const target = file === 'admin/drafts/[id].astro' ? `/admin/drafts/${own.id}` : url;
-    const status = { ...Object.fromEntries(Object.keys(covered.PAGES).filter((f) => f.startsWith('admin/pages/')).map((f) => [f, 403])), 'admin/churches/index.astro': 403, 'admin/churches/[id]/index.astro': 403, 'admin/churches/[id]/link.astro': 403, 'admin/authors/index.astro': 403, 'admin/authors/[id]/index.astro': 403, 'admin/authors/[id]/link.astro': 403, 'admin/authors/[id]/photo.ts': 403, 'admin/profile/index.astro': 200, 'admin/profile/photo.ts': 404, 'admin/authors/changes/[user]/index.astro': 403, 'admin/authors/changes/[user]/photo.ts': 403, 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/header-footer.astro': 403, 'admin/appearance.astro': 403, 'admin/appearance/preview.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200, 'admin/calendar.astro': 200 }[file];
+    const status = { ...Object.fromEntries(Object.keys(covered.PAGES).filter((f) => f.startsWith('admin/pages/')).map((f) => [f, 403])), 'admin/churches/index.astro': 403, 'admin/churches/[id]/index.astro': 403, 'admin/churches/[id]/link.astro': 403, 'admin/authors/index.astro': 403, 'admin/authors/[id]/index.astro': 403, 'admin/authors/[id]/link.astro': 403, 'admin/authors/[id]/photo.ts': 403, 'admin/profile/index.astro': 200, 'admin/profile/photo.ts': 404, 'admin/authors/changes/[user]/index.astro': 403, 'admin/authors/changes/[user]/photo.ts': 403, 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/sections/new.astro': 403, 'admin/sections/retire.astro': 403, 'admin/header-footer.astro': 403, 'admin/appearance.astro': 403, 'admin/appearance/preview.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200, 'admin/calendar.astro': 200 }[file];
     const r = await req('youth', 'GET', target);
     if (status) check(`section editor GET ${file} -> ${status}`, r.status === status, `${r.status}`);
   }

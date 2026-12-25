@@ -112,9 +112,10 @@ function readStory(file) {
   const author = str(fm.author)?.trim();
   if (!title) throw new Error('missing title');
   if (!author) throw new Error('missing author');
-  const section = site.canonicalSectionKey(str(fm.section));
+  // A retired section in a file means what replaced it (issue #188).
+  const { section, area: placed } = site.currentPlace(str(fm.section) ?? '', str(fm.area) ?? '');
   if (!site.getSection(section)) throw new Error(`unknown section "${section}"`);
-  const area = str(fm.area) || undefined;
+  const area = placed || undefined;
   if (!site.isValidArea(section, area)) throw new Error(`area "${area}" does not belong to section "${section}"`);
   const d = fm.date instanceof Date ? fm.date : new Date(String(fm.date));
   if (Number.isNaN(d.getTime())) throw new Error('missing or unreadable date');
@@ -192,15 +193,16 @@ console.log(`${APPLY ? 'APPLY' : 'DRY RUN (nothing will be changed; add --apply)
  * The extra sections to store. What the file asks for is checked strictly; a file that does not say keeps the stored list;
  * either way, sections the row holds that this version does not know stay (issue #188).
  */
-const additionalFor = (requested, stored, section) => site.keepUnknownSections(
-  requested === undefined ? site.parseAdditionalSections(stored, section) : site.normalizeAdditionalSections(requested, section),
-  site.parseAdditionalSections(stored), section);
+const heldBy = (row, section) => site.readAdditionalSections(row?.additional_sections, row?.extra_sections, section);
+const additionalFor = (requested, row, section) => site.keepUnknownSections(
+  requested === undefined ? heldBy(row, section) : site.normalizeAdditionalSections(requested, section),
+  heldBy(row), section);
 
 const same = (row, s) =>
   row.title === s.title && (row.dek ?? undefined) === s.dek && row.section === s.section && (row.area ?? undefined) === s.area && (row.story_column || undefined) === s.column &&
   row.author === s.author && (row.author_title ?? undefined) === s.authorTitle && (row.church ?? undefined) === s.church && row.date === s.date &&
   (row.image ?? undefined) === s.image && (row.image_alt ?? undefined) === s.imageAlt && (row.photo_credit ?? undefined) === s.photoCredit &&
-  row.photos === JSON.stringify(s.photos) && row.photo_alts === JSON.stringify(s.photoAlts) && row.photo_layout === s.photoLayout && JSON.stringify(site.parseAdditionalSections(row.additional_sections ?? '[]', s.section)) === JSON.stringify(s.additionalSections) && (row.announcement ?? null) === (s.announcement ? JSON.stringify(s.announcement) : null) && (row.story_blocks ?? '[]') === JSON.stringify(s.storyBlocks) && (row.featured === 1) === s.featured &&
+  row.photos === JSON.stringify(s.photos) && row.photo_alts === JSON.stringify(s.photoAlts) && row.photo_layout === s.photoLayout && JSON.stringify(heldBy(row, s.section)) === JSON.stringify(s.additionalSections) && (row.announcement ?? null) === (s.announcement ? JSON.stringify(s.announcement) : null) && (row.story_blocks ?? '[]') === JSON.stringify(s.storyBlocks) && (row.featured === 1) === s.featured &&
   (s.storyDesign === undefined || row.story_design === s.storyDesign) && (s.dropCap === undefined || (row.drop_cap === 1) === s.dropCap) &&
   (row.draft === 1) === s.draft && String(row.body).replace(/\r\n?/g, '\n').trim() === s.body &&
   db.prepare('SELECT focal_x, focal_y, zoom, fit, fit_fill, caption FROM story_photos WHERE story_id = ? ORDER BY position').all(row.id).every((p, i) => p.focal_x === (s.photoFocus[i]?.focalX ?? 50) && p.focal_y === (s.photoFocus[i]?.focalY ?? 50) && p.zoom === (s.photoFocus[i]?.zoom ?? 1) && p.fit === (s.photoFocus[i]?.fit ?? 'cover') && p.fit_fill === (s.photoFocus[i]?.fitFill ?? 'blur') && p.caption === (s.captions?.[i] ?? ''));
@@ -215,7 +217,7 @@ for (const f of files) {
     // A newer version filed it in a section this one does not know: the file would move it, so it is left alone.
     if (row && !site.getSection(row.section)) { tally.skipped++; console.log(`  skip     ${slug}  (it is filed under a section this version of the site does not know, “${row.section}”: left exactly as it is, even with --force)`); continue; }
     const requestedAdditionalSections = s.additionalSections;
-    s.additionalSections = additionalFor(requestedAdditionalSections, row?.additional_sections, s.section);
+    s.additionalSections = additionalFor(requestedAdditionalSections, row, s.section);
     // Issue #187: a file without a category does not clear the one the story has where a category is optional.
     if (row && s.area === undefined && row.section === s.section && !site.requiresArea(s.section)) s.area = row.area ?? undefined;
     const edited = row && (row.source !== 'git' || row.edited_at !== null);
@@ -253,20 +255,20 @@ for (const f of files) {
       const status = s.draft ? 'unpublished' : 'live';
       db.exec('BEGIN IMMEDIATE');
       try {
-        const current = db.prepare('SELECT additional_sections, story_blocks FROM stories WHERE slug=?').get(slug);
+        const current = db.prepare('SELECT additional_sections, extra_sections, story_blocks FROM stories WHERE slug=?').get(slug);
         if (current && blockMod.readStoredStoryBlocks(current.story_blocks) === null) throw new Error('its modules are from a newer version of the site: left as it is');
-        s.additionalSections = additionalFor(requestedAdditionalSections, current?.additional_sections, s.section);
+        s.additionalSections = additionalFor(requestedAdditionalSections, current, s.section);
         const cols = [s.title, s.dek ?? null, s.section, s.area ?? null, '', s.author, s.authorTitle ?? null, s.church ?? null, s.date, s.image ?? null, s.imageAlt ?? null, s.photoCredit ?? null,
-          JSON.stringify(s.photos), JSON.stringify(s.photoAlts), s.featured ? 1 : 0, s.draft ? 1 : 0, s.body, status, 'git', Date.parse(s.date), now, sha256(JSON.stringify([s, rows])), s.photoLayout, JSON.stringify(s.storyBlocks), s.announcement ? JSON.stringify(s.announcement) : null, JSON.stringify(s.additionalSections)];
+          JSON.stringify(s.photos), JSON.stringify(s.photoAlts), s.featured ? 1 : 0, s.draft ? 1 : 0, s.body, status, 'git', Date.parse(s.date), now, sha256(JSON.stringify([s, rows])), s.photoLayout, JSON.stringify(s.storyBlocks), s.announcement ? JSON.stringify(s.announcement) : null, ...site.splitAdditionalSections(s.additionalSections)];
         let id;
         if (row) {
           id = Number(row.id);
           db.prepare(`UPDATE stories SET title=?, dek=?, section=?, area=?, story_column=?, author=?, author_title=?, church=?, date=?, image=?, image_alt=?, photo_credit=?,
-            photos=?, photo_alts=?, featured=?, draft=?, body=?, status=?, source=?, published_at=?, updated_at=?, content_hash=?, photo_layout=?, story_blocks=?, announcement=?, additional_sections=?, edited_at=NULL, first_live_at=COALESCE(first_live_at, ?), rev=rev+1 WHERE id = ?`).run(...cols, cols[19], id);
+            photos=?, photo_alts=?, featured=?, draft=?, body=?, status=?, source=?, published_at=?, updated_at=?, content_hash=?, photo_layout=?, story_blocks=?, announcement=?, additional_sections=?, extra_sections=?, edited_at=NULL, first_live_at=COALESCE(first_live_at, ?), rev=rev+1 WHERE id = ?`).run(...cols, cols[19], id);
           db.prepare('DELETE FROM story_photos WHERE story_id = ?').run(id);
         } else {
           id = Number(db.prepare(`INSERT INTO stories (title, dek, section, area, story_column, author, author_title, church, date, image, image_alt, photo_credit,
-            photos, photo_alts, featured, draft, body, status, source, published_at, updated_at, content_hash, photo_layout, story_blocks, announcement, additional_sections, first_live_at, slug) VALUES (${Array(cols.length + 2).fill('?').join(',')})`).run(...cols, cols[19], slug).lastInsertRowid);
+            photos, photo_alts, featured, draft, body, status, source, published_at, updated_at, content_hash, photo_layout, story_blocks, announcement, additional_sections, extra_sections, first_live_at, slug) VALUES (${Array(cols.length + 2).fill('?').join(',')})`).run(...cols, cols[19], slug).lastInsertRowid);
         }
         if (s.storyDesign !== undefined || s.dropCap !== undefined) {
           db.prepare('UPDATE stories SET story_design = COALESCE(?, story_design), drop_cap = COALESCE(?, drop_cap), rev = rev + 1 WHERE id = ?').run(s.storyDesign ?? null, s.dropCap === undefined ? null : s.dropCap ? 1 : 0, id);

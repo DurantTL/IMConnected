@@ -22,11 +22,11 @@ Dashboard **bulk edit** (`/admin/bulk`, issue #89) changes only the ticked field
 
 ## Agent and Studio contracts
 
-`POST /api/agent/stories` accepts `additionalSections` beside the existing `section`/`area`. Explicit `POST /api/agent/stories/reopen` accepts it inside `changes`. The field is a list of the existing central section keys: `news`, `features`, `youth`, `kids`.
+`POST /api/agent/stories` accepts `additionalSections` beside the existing `section`/`area`. Explicit `POST /api/agent/stories/reopen` accepts it inside `changes`. The field is a list of the keys of sections in use: the four original ones and any an administrator has added (issue #188; `GET /api/agent/sections` lists them). The key of a retired section is accepted and read as its replacement.
 
 - Omission preserves current extras when updating an existing draft/story through an older client. New stories default to no extras.
 - An explicit `[]` clears extras. `null`, strings, unknown keys and non-string entries are rejected.
-- Duplicates and the primary section are removed, and the list is in the order the sections are shown. Section keys are fixed in `src/lib/site.ts`; names, order and categories are edited at `/admin/sections` and read through `src/lib/sections.ts` (issue #187). Reordering sections rewrites no story: the order is applied when a row is read.
+- Duplicates and the primary section are removed, and the list is in the order the sections are shown. The four original keys are fixed in `src/lib/site.ts`, others are made at `/admin/sections`; names, order and categories are edited at `/admin/sections` and read through `src/lib/sections.ts` (issue #187). Reordering sections rewrites no story: the order is applied when a row is read.
 - The existing agent restrictions remain: submissions/reopened drafts require editorial review and the agent cannot publish or read private draft content.
 
 Studio's existing `POST /api/publish` accepts this same field on each story. An older Studio republish that omits it retains the current published memberships. Closed linked drafts receive the effective published assignments; an open draft still holding an editor's work remains protected. This change does not add a multi-section control to the standalone newsletter builders.
@@ -42,6 +42,10 @@ The standalone importer supports optional front matter `additionalSections: [you
 ## Verification
 
 After building, `node scripts/test-additional-sections.mjs` starts an isolated built server on localhost:4881 and uses synthetic data only. With the Playwright environment from `DESIGN_REVIEW.md`, it also exercises the actual editor checkboxes, saving, accessibility and phone layout. It checks migration defaults, invalid and duplicate inputs, omitted/empty assignments, human publication, public/area/search discovery, feeds, agent reopening, Studio compatibility, revision restore and archive import. `node scripts/test-section-adoption.mjs` separately exercises the real adoption/store code with only its database and built-content inputs redirected to synthetic fixtures, checking omitted/empty/replaced metadata and stable effective hashes without editing or rebuilding the archive. Production credentials, data, publications and external services are never used.
+
+## Added sections (issue #188)
+
+In the database, `additional_sections` holds only the four original keys and `extra_sections` the added ones; code reads them as one list (`readAdditionalSections()`) and writes them with `splitAdditionalSections()`. Feeds and APIs show one `additionalSections` array as before. See `STORAGE.md`, "Sections".
 
 ## Columns merged into Features (issue #136)
 

@@ -1,5 +1,4 @@
-import { canonicalSectionKey } from './site';
-import { parseAdditionalSections } from './sections';
+import { parseAdditionalSections, currentPlace } from './sections';
 import { getDb } from './db';
 import type { DraftFields } from './drafts';
 import { normalizeStoryBlocks, photoFit, photoFitFill, type PhotoFit, type PhotoFitFill } from './story-blocks';
@@ -49,7 +48,7 @@ export function readDraftRevision(draftId: number, revisionId: number): Editoria
   const row = getDb().prepare('SELECT payload FROM draft_revisions WHERE draft_id=? AND id=?').get(draftId, revisionId) as { payload: string } | undefined;
   if (!row) return null;
   const snapshot = JSON.parse(row.payload) as EditorialSnapshot;
-  snapshot.fields.section = canonicalSectionKey(snapshot.fields.section) as string; // issue #136: a revision saved while Columns existed restores as Features, and a column name restores as empty (column names are retired)
+  Object.assign(snapshot.fields, currentPlace(snapshot.fields.section, snapshot.fields.area)); // issue #188: a retired section restores as its replacement And (issue #136): a revision saved while Columns existed restores as Features, and a column name restores as empty (column names are retired)
   snapshot.fields.column = '';
   snapshot.fields.additionalSections = parseAdditionalSections(snapshot.fields.additionalSections, snapshot.fields.section);
   snapshot.fields.newsletterIssue = normalizeRef(snapshot.fields.newsletterIssue);

@@ -2,19 +2,19 @@ import { getDb } from './db';
 import { tx } from './drafts';
 import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
-import { defaultNavigation, newsletterSignupHref, normalizeNavigation, isRetiredMenuItem, type Navigation } from './site-navigation';
+import { defaultNavigation, newsletterSignupHref, normalizeNavigation, isRetiredMenuItem, fittedDefaultNavigation, NAVIGATION_MAX, type Navigation } from './site-navigation';
 import { sections } from './sections';
 export function readNavigation(): Navigation {
   const r = getDb().prepare('SELECT version,items,newsletter_signup AS signup FROM site_navigation WHERE id=1').get() as { version: number; items: string; signup: string } | undefined;
   if (!r) return { version: 0, items: defaultNavigation(sections()), newsletterSignup: '' };
-  const all = normalizeNavigation(JSON.parse(r.items)); // an old saved menu with the Columns link still validates
+  const all = normalizeNavigation(JSON.parse(r.items), NAVIGATION_MAX); // an old saved menu with the Columns link still validates; a longer one can be read so that it can be repaired
   let items = all.filter((i) => !isRetiredMenuItem(i));
   const columnsRemoved = items.length !== all.length;
-  if (columnsRemoved && !items.some((i) => i.visible)) items = defaultNavigation(sections()).filter((i) => i.visible); // never leave the site without a menu
+  if (columnsRemoved && !items.some((i) => i.visible)) items = fittedDefaultNavigation(sections()).items; // never leave the site without a menu
   return { version: r.version, items, newsletterSignup: r.signup || '', ...(columnsRemoved ? { columnsRemoved: true } : {}) };
 }
 export function saveNavigation(items: unknown, expected: number, userId: number, ip: string, signup?: unknown): boolean {
-  const normalized = normalizeNavigation(items);
+  const normalized = normalizeNavigation(items); // never more than twelve: an earlier release could not read it
   const nextSignup = signup === undefined ? undefined : newsletterSignupHref(signup); // undefined keeps the stored link
   if (!Number.isSafeInteger(expected) || expected < 0) throw new Error('Reload the menu before saving.');
   const saved = tx(() => {

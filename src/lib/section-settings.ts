@@ -26,6 +26,28 @@ export const defaultSection = (sectionKey: string): Section | undefined => DEFAU
 export const visibleAreas = (section: Section | undefined): Area[] => (section?.areas ?? []).filter((a) => !a.hidden);
 
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+/** What a stored row of added_sections means. Lenient, like readableSections: a usable category is never dropped. */
+export function readableAdded(key: string, raw: string): Section {
+  let r: Record<string, unknown> = {};
+  try { r = record(JSON.parse(raw)); } catch { /* the key names it */ }
+  const areas: Area[] = [];
+  for (const item of Array.isArray(r.areas) ? r.areas : []) {
+    const a = record(item);
+    if (!isAreaKey(a.key) || areas.some((x) => x.key === a.key)) continue;
+    areas.push({ key: a.key, label: cleanSectionText(a.label, SECTION_LIMITS.areaLabel) ?? titleFromKey(a.key), ...(a.hidden === true ? { hidden: true } : {}) });
+  }
+  const areaRequired = r.areaRequired === true && areas.length > 0;
+  if (areaRequired && !areas.some((a) => !a.hidden)) areas.forEach((a) => { delete a.hidden; });
+  const label = cleanSectionText(r.label, SECTION_LIMITS.label) ?? titleFromKey(key);
+  return {
+    key, label,
+    short: cleanSectionText(r.short, SECTION_LIMITS.short) ?? label.slice(0, SECTION_LIMITS.short).trim(),
+    blurb: cleanSectionText(r.blurb, SECTION_LIMITS.blurb) ?? label,
+    ...(areas.length ? { areas } : {}),
+    submittable: r.submittable === true,
+    added: true, areaRequired,
+  };
+}
 const titleFromKey = (key: string) => key.split('-').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ').slice(0, SECTION_LIMITS.areaLabel);
 
 /**
@@ -72,10 +94,11 @@ export function readableSections(raw: string): readonly Section[] {
 
 /** Sections nobody can submit to without JavaScript: that form is built ahead of time and offers only the built-in categories. */
 export const noScriptDeadEnds = (list: readonly Section[]): Section[] =>
-  list.filter((s) => s.submittable && requiresArea(s.key) && !visibleAreas(s).some((a) => defaultSection(s.key)!.areas!.some((d) => d.key === a.key)));
+  list.filter((s) => !s.added && s.submittable && requiresArea(s.key) && !visibleAreas(s).some((a) => defaultSection(s.key)!.areas!.some((d) => d.key === a.key)));
 
 /** True when this section still carries the built-in name, so built-in wording that names it is in use. */
 export const carriesDefaultName = (section: Section): boolean => {
+  if (section.added) return false;
   const was = defaultSection(section.key);
   return !!was && section.label === was.label && section.short === was.short;
 };
@@ -83,7 +106,7 @@ export const carriesDefaultName = (section: Section): boolean => {
 /** A section as posted: a new category has no key yet. */
 export interface SectionInput { key: string; label: string; short: string; blurb: string; submittable: boolean; areas: { key: string; label: string; hidden: boolean }[] }
 
-const keyFromName = (name: string) => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, SECTION_LIMITS.areaKey - 4).replace(/-+$/g, '') || 'category';
+export const keyFromName = (name: string) => name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, SECTION_LIMITS.areaKey - 4).replace(/-+$/g, '') || 'category';
 
 /**
  * The strict check before saving. Throws a sentence a person can act on. `current` is what is saved now: every category in
@@ -91,8 +114,9 @@ const keyFromName = (name: string) => name.normalize('NFKD').replace(/[\u0300-\u
  * name, once; `isTaken` says whether some other address already uses a word.
  */
 export function normalizeSections(input: readonly SectionInput[], current: readonly Section[], isTaken: (key: string) => boolean = () => false): Section[] {
-  if (input.length !== SECTION_KEYS.length || !SECTION_KEYS.every((k) => input.filter((s) => s.key === k).length === 1)) throw new Error('The form does not hold every section. Reload the page.');
-  const used = new Set<string>([...RESERVED_AREA_KEYS, ...SECTION_KEYS, ...current.flatMap((s) => (s.areas ?? []).map((a) => a.key))]);
+  const have = current.map((s) => s.key);
+  if (input.length !== have.length || !have.every((k) => input.filter((s) => s.key === k).length === 1)) throw new Error('The form does not hold every section. Reload the page.');
+  const used = new Set<string>([...RESERVED_AREA_KEYS, ...SECTION_KEYS, ...have, ...current.flatMap((s) => (s.areas ?? []).map((a) => a.key))]);
   const labels = new Map<string, string>(), shorts = new Map<string, string>();
   const text = (value: string, max: number, what: string) => {
     const v = cleanSectionText(value, max);
@@ -105,7 +129,8 @@ export function normalizeSections(input: readonly SectionInput[], current: reado
     seen.set(id, value);
   };
   const out = input.map((raw): Section => {
-    const key = raw.key as SectionKey, now = current.find((s) => s.key === key)!, name = now.label;
+    const key = raw.key, now = current.find((s) => s.key === key)!, name = now.label;
+    const required = now.areaRequired ?? requiresArea(key);
     const label = text(raw.label, SECTION_LIMITS.label, `The name of ${name}`);
     const short = text(raw.short, SECTION_LIMITS.short, `The short name of ${name}`);
     const blurb = text(raw.blurb, SECTION_LIMITS.blurb, `The description of ${name}`);
@@ -132,8 +157,8 @@ export function normalizeSections(input: readonly SectionInput[], current: reado
       areas.push({ key: areaKey, label: areaLabel, ...(a.hidden ? { hidden: true } : {}) });
     }
     if (areas.length > SECTION_LIMITS.areas) throw new Error(`${label} can have at most ${SECTION_LIMITS.areas} categories.`);
-    if (requiresArea(key) && !areas.some((a) => !a.hidden)) throw new Error(`${label} needs at least one category that is not hidden.`);
-    return { key, label, short, blurb, ...(areas.length ? { areas } : {}), submittable: !!raw.submittable };
+    if (required && !areas.some((a) => !a.hidden)) throw new Error(`${label} needs at least one category that is not hidden.`);
+    return { key, label, short, blurb, ...(areas.length ? { areas } : {}), submittable: !!raw.submittable, ...(now.added ? { added: true, areaRequired: required } : {}) };
   });
   if (!out.some((s) => s.submittable)) throw new Error('Keep at least one section open to submissions from the public.');
   return out;
@@ -199,9 +224,9 @@ export function sectionChanges(from: readonly Section[], to: readonly Section[])
 }
 
 /** The /admin/sections form. Sections come in the order of the repeated `section` field. A typed "new category" box is added as a row. */
-export function readSectionsForm(form: FormData): SectionInput[] {
+export function readSectionsForm(form: FormData, known: readonly string[] = SECTION_KEYS): SectionInput[] {
   const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
-  const keys = form.getAll('section').filter((k): k is string => typeof k === 'string' && (SECTION_KEYS as readonly string[]).includes(k));
+  const keys = form.getAll('section').filter((k): k is string => typeof k === 'string' && known.includes(k));
   return [...new Set(keys)].map((key) => {
     const areas: SectionInput['areas'] = [];
     for (let i = 0; i < SECTION_LIMITS.areas * 2 && form.has(`areaLabel.${key}.${i}`); i++) {

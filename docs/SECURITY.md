@@ -49,6 +49,8 @@
 
 `/admin/sections` is for administrators only (the middleware and the page both check), with the usual Origin check, a version check, and a refusal when someone else has signed in on the same computer. Names and descriptions are plain text (control and invisible direction characters refused, length limited), escaped on output and written with `textContent` when a prerendered page refreshes them; never HTML or Markdown. Only the key of a section or category goes into an address. `GET /api/navigation` carries visible categories only. The audit entry names the changed fields, not the text.
 
+Adding and retiring sections (issue #188) is for administrators only, on the same terms. A section's address is chosen from lower-case letters, numbers and hyphens, never a route, reserved word, story or page address, category, or any key used before, so a redirect from a retired section is built from known keys only and cannot lead off the site. Retiring is one transaction, confirmed with a fingerprint of the list that was shown. It removes section-editor assignments to the retired section and gives nobody the replacement; permissions never read a retired key as its replacement. The audit entry holds keys and counts.
+
 ## Pages
 
 - Only Editors and administrators (`page.manage`) can see or change pages in the dashboard. Contributors and section editors are refused on every page route and method by the middleware's allow-list and again by the route and inside each write.

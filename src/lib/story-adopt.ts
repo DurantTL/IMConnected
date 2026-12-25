@@ -1,4 +1,4 @@
-import { parseAdditionalSections } from './sections';
+import { parseAdditionalSections, readAdditionalSections } from './sections';
 // ONE-TIME ADOPTION of the built stories (epic #25, step 4). Server-side only.
 //
 // Until step 3 the stories table was a mirror of the built content collection and git was the source of truth.
@@ -274,13 +274,13 @@ export async function adoptBuiltStories(): Promise<AdoptResult> {
       db.exec('BEGIN IMMEDIATE');
       let outcome: 'inserted' | 'updated' | 'unchanged' | 'protected';
       try {
-        const now = db.prepare('SELECT source, updated_at, edited_at, status, content_hash, additional_sections FROM stories WHERE slug = ?').get(slug) as { source: string; updated_at: number; edited_at: number | null; status: string; content_hash: string | null; additional_sections: string } | undefined;
+        const now = db.prepare('SELECT source, updated_at, edited_at, status, content_hash, additional_sections, extra_sections FROM stories WHERE slug = ?').get(slug) as { source: string; updated_at: number; edited_at: number | null; status: string; content_hash: string | null; additional_sections: string; extra_sections: string } | undefined;
         if (now && (now.source !== 'git' || (now.edited_at !== null && Number(now.edited_at) > appliedAt) || !prev || Number(now.updated_at) !== prev.updatedAt)) outcome = 'protected';
         else if (!now && prev) outcome = 'protected'; // vanished meanwhile: not ours to recreate
         else {
           // The old archive may omit the new field. Resolve inheritance only after
           // rechecking the current row under the write lock, and hash the actual saved memberships.
-          const additionalSections = parseAdditionalSections(d.additionalSections === undefined ? now?.additional_sections : d.additionalSections, d.section);
+          const additionalSections = d.additionalSections === undefined ? readAdditionalSections(now?.additional_sections, now?.extra_sections, d.section) : parseAdditionalSections(d.additionalSections, d.section);
           const hashBase = additionalSections.length ? { ...base, additionalSections } : base;
           const contentHash = sha256Of(JSON.stringify([hashBase, photoRows]));
           const unpublishedNow = !!db.prepare('SELECT 1 FROM drafts WHERE slug = ? AND unpublished_at IS NOT NULL').get(slug);

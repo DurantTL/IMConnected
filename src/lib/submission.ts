@@ -1,6 +1,6 @@
 // Parses and validates a submit-form payload; the story becomes a dashboard draft (src/lib/drafts.ts).
 import type { Section } from './site';
-import { getSection, isValidArea, sections, visibleAreas, requiresArea } from './sections';
+import { getSection, isValidArea, sections, visibleAreas, requiresArea, currentPlace, retirements } from './sections';
 import { LIMITS } from './limits';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 import { conferenceDay } from './event-spotlight';
@@ -82,6 +82,14 @@ export function parseSubmission(fd: FormData): Submission {
 
   if (!s.name || !s.email || !s.church || !s.title || !s.body) throw new ValidationError('Please fill in all required fields.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email)) throw new ValidationError('Please enter a valid email address.');
+  // A form left open while its section was retired: the story goes to the replacement. If it cannot (closed to the
+  // public, or needing a category this form did not send), say so in the words of what the person chose.
+  const retired = retirements().get(s.section);
+  if (retired) {
+    Object.assign(s, currentPlace(s.section, s.area ?? ''));
+    const to = getSection(s.section);
+    if (!to?.submittable || !isValidArea(s.section, s.area) || to.areas?.some((x) => x.key === s.area && x.hidden)) throw new ValidationError(`“${retired.label}” is no longer a section. Please choose another section and send again. What you typed is still here.`);
+  }
   const section = getSection(s.section);
   if (!section) throw new ValidationError('Please choose a section.');
   if (!section.submittable) throw new ValidationError(`${section.label} isn’t taking submissions from the website right now. Please choose another section.`);

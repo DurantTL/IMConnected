@@ -1,11 +1,10 @@
-import { canonicalSectionKey } from './site';
 import { validIssueDate, validIssueNumber, validPosition } from './newsletter-issues';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 import { photoMarkerIndex } from './story-media';
 // Validates a request from the AI agent (POST /api/agent/stories) into a story draft.
 // The agent's text gets the same treatment as a dashboard draft: control characters removed, every "<" in the
 // body written as &lt; (escapeHtmlInMarkdown), and nothing is ever fetched: photos must be data: images.
-import { getSection, isValidArea, normalizeAdditionalSections } from './sections';
+import { getSection, isValidArea, normalizeAdditionalSections, currentPlace } from './sections';
 import { LIMITS } from './limits';
 import { intakeImage } from './photo-identity';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
@@ -281,8 +280,9 @@ export function parseAgentStory(input: unknown): AgentStory {
   const church = oneLine(optional(o, 'church'));
   const authorTitle = oneLine(optional(o, 'authorTitle'));
   const photoCredit = oneLine(optional(o, 'photoCredit'));
-  const section = canonicalSectionKey(optional(o, 'section').trim());
-  const area = optional(o, 'area').trim();
+  const sentSection = optional(o, 'section').trim(), sentArea = optional(o, 'area').trim();
+  // A retired section means what replaced it, and its categories move with it (issue #188).
+  const { section, area } = sentSection ? currentPlace(sentSection, sentArea) : { section: '', area: sentArea };
   const date = optional(o, 'date').trim();
   const note = optional(o, 'note').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 

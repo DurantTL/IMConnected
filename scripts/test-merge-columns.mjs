@@ -42,7 +42,8 @@ try {
   dr.run('in_review', 'editor', 'Synthetic extras draft', 'news', 'churches', '', 'Synthetic Author', today, 'b', '["columns","kids"]', now, now);
   dr.run('in_review', 'editor', 'Synthetic untouched draft', 'kids', '', '', 'Synthetic Author', today, 'b', '["youth"]', now, now);
   const draftBefore = db.prepare('SELECT id, updated_at, title FROM drafts ORDER BY id').all();
-  const applied = runMigrations(db, all);
+  // Only up to 036 here, so that what it did is checked without the backfills of later migrations on top.
+  const applied = runMigrations(db, all.filter((m) => m.name < '037'));
   check('migration 036 applies on a database that has columns rows', applied.length === 1 && applied[0].startsWith('036_'), JSON.stringify(applied));
   const row = (slug) => db.prepare('SELECT slug, section, story_column, additional_sections, rev, updated_at, title, body, area FROM stories WHERE slug = ?').get(slug);
   check('a columns story becomes features, loses its column name, keeps its other fields, and bumps rev', row('col-plain').section === 'features' && row('col-plain').story_column === '' && row('col-plain').rev === before['col-plain'].rev + 1 && row('col-plain').updated_at === before['col-plain'].updated_at && row('col-plain').body === before['col-plain'].body);
@@ -58,6 +59,7 @@ try {
   // A saved website menu from before the merge still has the built-in Columns link.
   db.prepare("INSERT INTO site_navigation(id,version,items,updated_at) VALUES(1,3,?,?)").run(JSON.stringify([
     { id: 'home', label: 'Latest', href: '/', visible: true }, { id: 'features', label: 'Features', href: '/features/', visible: true }, { id: 'columns', label: 'Columns', href: '/columns/', visible: true }, { id: 'kids', label: 'Kids', href: '/kids/', visible: true }]), now);
+  runMigrations(db, all); // the server runs on the current schema
   db.close(); db = null;
 
   server = spawn(process.execPath, ['dist/server/entry.mjs'], { env: { ...process.env, HOST: '127.0.0.1', PORT: port, DATA_DIR: scratch, SITE_URL: base, AUTH_SECRET: 'synthetic-merge-columns-' + 'x'.repeat(24), RESEND_API_KEY: '' }, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -1,5 +1,5 @@
-import { sectionMembershipSql } from './site';
-import { keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections } from './sections';
+import { draftExtraSql, sectionMembershipSql } from './site';
+import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, settleSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
@@ -24,7 +24,6 @@ import { mustClean } from './photo-clean.mjs';
 import { AgentError, AgentConflict, assertPhotoMarkers, checkSuggestionFuture, refusalDetails, refusalReason, type RefusalReason } from './agent';
 import { getDb } from './db';
 import { dataDir } from './db/db-core.mjs';
-import { canonicalSectionKey } from './site';
 import { defaultArea, getSection, isValidArea } from './sections';
 import { validDate } from './storyfile';
 import { keyPointsJson, normalizeKeyPoints } from './key-points';
@@ -185,6 +184,13 @@ export const STUDIO_NAME = 'IMConnected Studio';
 const DRAFT_SELECT = `SELECT d.*, u.name AS updated_by_name, p.name AS published_by_name, ni.date AS issue_date, ni.title AS issue_title, sb.name AS publish_at_by_name, rn.name AS review_note_by_name
   FROM drafts d LEFT JOIN users u ON u.id = d.updated_by LEFT JOIN users p ON p.id = d.published_by LEFT JOIN users sb ON sb.id = d.publish_at_by LEFT JOIN users rn ON rn.id = d.review_note_by LEFT JOIN newsletter_issues ni ON ni.number = d.newsletter_issue`;
 
+/** The added sections of a draft row: NULL means an older release made it, and the linked story's own list stands. */
+function extraOf(r: Row): unknown {
+  if (r.extra_sections !== null && r.extra_sections !== undefined) return r.extra_sections;
+  if (!r.slug) return '[]';
+  return (getDb().prepare('SELECT extra_sections FROM stories WHERE slug = ?').get(String(r.slug)) as { extra_sections: string } | undefined)?.extra_sections ?? '[]';
+}
+
 function toDraft(r: Row): Draft {
   const blocks = readStoredStoryBlocks(r.story_blocks);
   return {
@@ -194,7 +200,7 @@ function toDraft(r: Row): Draft {
     title: s(r.title),
     dek: s(r.dek),
     section: s(r.section),
-    additionalSections: parseAdditionalSections(r.additional_sections, s(r.section)),
+    additionalSections: readAdditionalSections(r.additional_sections, extraOf(r), s(r.section)),
     newsletterIssue: refFromRow(r),
     keyPoints: normalizeKeyPoints(r.key_points),
     area: s(r.area),
@@ -289,7 +295,9 @@ export interface NewDraft {
 
 /** Create a draft (also the entry point for the submit form and Studio in the next issue). */
 export function createDraft(opts: NewDraft): number {
-  const f = emptyFields(opts.fields);
+  const made = emptyFields(opts.fields);
+  const f = { ...made, ...settleSections(getDb(), { section: made.section, area: made.area, additionalSections: made.additionalSections }) };
+  f.area ??= '';
   const bulletin = announcementJson(f.announcement);
   const blocks = f.storyBlocks === undefined ? undefined : normalizeStoryBlocks(f.storyBlocks);
   const now = Date.now();
@@ -310,7 +318,7 @@ export function createDraft(opts: NewDraft): number {
       opts.source === 'editor' || status === 'published' ? 'draft' : 'submitted',
     );
   const id = Number(r.lastInsertRowid);
-  getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(bulletin, JSON.stringify(parseAdditionalSections(f.additionalSections, f.section)), id);
+  getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ?, extra_sections = ? WHERE id = ?').run(bulletin, ...splitAdditionalSections(parseAdditionalSections(f.additionalSections, f.section)), id);
   writeDraftDesign(id, f.storyDesign, f.dropCap);
   if (f.authorId !== undefined) writeDraftAuthor(id, f.authorId);
   if (f.churchId !== undefined) writeDraftChurch(id, f.churchId);
@@ -436,7 +444,7 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   const status = STATUS_FILTERS.some((f) => f.value === raw.status) ? (raw.status as StatusFilter) : 'open';
   const kind = raw.kind === 'story' || raw.kind === 'announcement' || raw.kind === 'event' || raw.kind === 'all' ? raw.kind : defaultKind;
   const sectionRaw = str(raw.section);
-  const sectionKey = sectionRaw ? (canonicalSectionKey(sectionRaw) as string) : '';
+  const sectionKey = sectionRaw ? (currentSectionKey(sectionRaw) as string) : '';
   const section = sectionKey && getSection(sectionKey) ? sectionKey : '';
   const source = DRAFT_SOURCES.includes(raw.source as DraftSource) ? (raw.source as DraftSource) : '';
   const review = REVIEW_STATES.includes(raw.review as ReviewState) ? (raw.review as ReviewState) : '';
@@ -534,7 +542,7 @@ function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null 
     args.push(f.status);
   }
   if (f.section) {
-    where.push(sectionMembershipSql('d.'));
+    where.push(sectionMembershipSql('d.', draftExtraSql('d')));
     args.push(f.section, f.section);
   }
   if (f.source) {
@@ -614,7 +622,7 @@ export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }
   const page = Math.min(filter.page, pages);
   const rows = getDb()
     .prepare(
-      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, d.slug, d.church, d.author, d.submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
+      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, ${draftExtraSql('d')} AS extra_sections, d.slug, d.church, d.author, d.submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
          (SELECT name FROM users au WHERE au.id = d.assignee_id) AS assignee_name,
          ${NEEDS_OWNER_SQL} AS needs_owner,
          ${KIND_SQL} AS kind,
@@ -629,7 +637,7 @@ export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }
     kind: (r.kind === 'announcement' || r.kind === 'event' ? r.kind : 'story') as ContentKind,
     title: s(r.title),
     section: s(r.section),
-    additionalSections: parseAdditionalSections(r.additional_sections, s(r.section)),
+    additionalSections: readAdditionalSections(r.additional_sections, r.extra_sections, s(r.section)),
     slug: sn(r.slug),
     church: s(r.submitter_church) || s(r.church),
     author: s(r.author),
@@ -839,7 +847,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (church !== null) writeDraftChurch(id, church);
     if (topics !== null) writeDraftTopics(id, topics);
     if (series !== null) writeDraftSeries(id, series.id, series.part);
-    getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(parseAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
+    getDb().prepare('UPDATE drafts SET additional_sections = ?, extra_sections = ? WHERE id = ?').run(...splitAdditionalSections(parseAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
     // Issue #178: a save by someone who may set Featured also puts the draft's value onto a linked story that is off the site
@@ -1417,8 +1425,8 @@ export function syncPublishedDraftFields(slug: string, draftId: number | undefin
   const now = Date.now();
   // `announcement` undefined keeps the closed draft's value; null or an object (a bulk content-type change, issue #154) replaces it.
   getDb()
-    .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, featured = COALESCE(?, featured), date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
-    .run(f.section, f.area, '', JSON.stringify(f.additionalSections), f.featured === undefined ? null : f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), now, slug, draftId ?? -1);
+    .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, extra_sections = ?, featured = COALESCE(?, featured), date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
+    .run(f.section, f.area, '', ...splitAdditionalSections(f.additionalSections), f.featured === undefined ? null : f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), now, slug, draftId ?? -1);
 }
 
 let lastCleanup = 0;
@@ -1474,7 +1482,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     writeDraftChurch(id, f.churchId ?? null);
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
     writeDraftSeries(id, null, null);
-    getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(announcementJson(f.announcement), JSON.stringify(parseAdditionalSections(f.additionalSections, f.section)), id);
+    getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ?, extra_sections = ? WHERE id = ?').run(announcementJson(f.announcement), ...splitAdditionalSections(parseAdditionalSections(f.additionalSections, f.section)), id);
     writeDraftIssue(id, f.newsletterIssue ?? null);
     getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints ?? []), id);
     const old = replacePhotos(id, photos);
@@ -1629,7 +1637,9 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
   let oldUploads: string[] = [];
   {
     const now = Date.now();
-    for (const st of stories) {
+    for (const raw of stories) {
+      // Settled inside the publish transaction: the section may have been retired while the photos were being prepared.
+      const st = settleSections(getDb(), raw);
       const fields = emptyFields({ title: st.title, dek: st.dek, section: st.section, additionalSections: st.additionalSections, area: st.area ?? '', author: st.author, date: st.date, photoCredit: st.photoCredit, photoLayout: st.photoLayout, body: st.body, announcement: st.announcement });
       const cur = getDraftBySlug(st.slug);
       if (cur && !isEditable(cur) && cur.modulesUnreadable) throw new EditorError('modules_newer');
@@ -1666,7 +1676,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
         // Photos: only a Studio draft's own are replaced (it holds no uploads); another draft's uploaded files are never deleted.
         // A rejected draft may still hold its uploads: they are replaced and the files deleted once the commit below succeeds.
         const keepsUploads = cur && cur.source !== 'studio' && cur.status !== 'rejected' && listPhotos(id).some((p) => p.path);
-        if (st.additionalSections !== undefined) getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(parseAdditionalSections(st.additionalSections, st.section)), id);
+        if (st.additionalSections !== undefined) getDb().prepare('UPDATE drafts SET additional_sections = ?, extra_sections = ? WHERE id = ?').run(...splitAdditionalSections(parseAdditionalSections(st.additionalSections, st.section)), id);
         if (st.announcement !== undefined) getDb().prepare('UPDATE drafts SET announcement = ? WHERE id = ?').run(announcementJson(st.announcement), id);
         if (st.newsletterIssue !== undefined) writeDraftIssue(id, st.newsletterIssue);
         if (!keepsUploads) oldUploads = oldUploads.concat(replacePhotos(id, st.photos));
@@ -1805,7 +1815,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
           .prepare(`UPDATE drafts SET ${sets.length ? sets.join(', ') + ', ' : ''}updated_at = MAX(?, updated_at + 1) WHERE id = ? AND status = 'new' AND updated_by IS NULL`)
           .run(...args, now, id);
         if (Number(r.changes) !== 1) return refuse(db.prepare('SELECT id, status, updated_by, slug, published_commit, unpublished_at FROM drafts WHERE id = ?').get(id) as ExistingAgentRow);
-        db.prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(keepUnknownSections(parseAdditionalSections(input.additionalSections === undefined ? current.additionalSections : input.additionalSections, section), current.additionalSections, section)), id);
+        db.prepare('UPDATE drafts SET additional_sections = ?, extra_sections = ? WHERE id = ?').run(...splitAdditionalSections(keepUnknownSections(parseAdditionalSections(input.additionalSections === undefined ? current.additionalSections : input.additionalSections, section), current.additionalSections, section)), id);
         if (input.newsletterIssue !== undefined) writeDraftIssue(id, resolveAgentIssue(input.newsletterIssue));
         if (input.keyPoints !== undefined) db.prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(input.keyPoints), id);
         if (input.photos) {
@@ -1852,7 +1862,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
 /** The newest drafts still waiting for an editor (new or in review), for the Studio story list. */
 export function listOpenDraftsNewestFirst(limit: number, section?: string): { draft: Draft; photos: DraftPhoto[] }[] {
   const rows = getDb()
-    .prepare(`SELECT id FROM drafts WHERE status IN ('new', 'in_review')${section ? ' AND ' + sectionMembershipSql() : ''} ORDER BY created_at DESC, id DESC LIMIT ?`)
+    .prepare(`SELECT id FROM drafts WHERE status IN ('new', 'in_review')${section ? ' AND ' + sectionMembershipSql('drafts.', draftExtraSql('drafts')) : ''} ORDER BY created_at DESC, id DESC LIMIT ?`)
     .all(...(section ? [section, section, limit] : [limit])) as { id: number }[];
   const out: { draft: Draft; photos: DraftPhoto[] }[] = [];
   for (const r of rows) {

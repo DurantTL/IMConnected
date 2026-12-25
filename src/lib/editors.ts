@@ -8,7 +8,8 @@ import { allocateUserId, resetTwoFactor } from './db/db-core.mjs';
 import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
 import { effectiveLevel, sectionKeys, storedLevel, type Level } from './permissions';
-import { LEGACY_SECTION_KEYS, SECTION_KEYS, canonicalSectionKey } from './site';
+import { LEGACY_SECTION_KEYS, canonicalSectionKey } from './site';
+import { retirements, sections } from './sections';
 import { SECTIONS_SQL } from './draft-access';
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -88,9 +89,9 @@ async function deliver(actorName: string, to: string, token: string): Promise<{ 
  */
 export function checkSections(role: string, posted: readonly string[] = []): { ok: true; sections: string[] } | { ok: false; error: string } {
   if (role !== 'section') return { ok: true, sections: [] };
-  if (posted.some((k) => !(SECTION_KEYS as readonly string[]).includes(canonicalSectionKey(k)))) return { ok: false, error: 'Choose sections from the list.' };
-  const sections = sectionKeys(posted);
-  return sections.length ? { ok: true, sections } : { ok: false, error: 'Tick at least one section for a Section editor.' };
+  if (posted.some((k) => !sections().some((s) => s.key === canonicalSectionKey(k)))) return { ok: false, error: 'Choose sections from the list.' };
+  const picked = sectionKeys(posted);
+  return picked.length ? { ok: true, sections: picked } : { ok: false, error: 'Tick at least one section for a Section editor.' };
 }
 
 /**
@@ -100,7 +101,7 @@ export function checkSections(role: string, posted: readonly string[] = []): { o
  */
 function writeSections(userId: number, sections: readonly string[], stays: boolean): void {
   const db = getDb();
-  const mine = [...SECTION_KEYS, ...Object.keys(LEGACY_SECTION_KEYS)];
+  const mine = knownKeys();
   if (stays) db.prepare(`DELETE FROM user_sections WHERE user_id = ? AND section IN (${mine.map(() => '?').join(', ')})`).run(userId, ...mine);
   else db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(userId);
   const ins = db.prepare('INSERT INTO user_sections (user_id, section) VALUES (?, ?)');
@@ -109,7 +110,8 @@ function writeSections(userId: number, sections: readonly string[], stays: boole
 
 const storedSections = (userId: number): string[] => sectionKeys((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
 /** Of stored or joined assignment keys, those this version has no section for. */
-const unknownOf = (keys: readonly string[]) => keys.filter((k) => !(SECTION_KEYS as readonly string[]).includes(canonicalSectionKey(k))).sort();
+const knownKeys = (): string[] => [...sections().map((s) => s.key), ...retirements().keys(), ...Object.keys(LEGACY_SECTION_KEYS)];
+const unknownOf = (keys: readonly string[]) => { const known = knownKeys(); return keys.filter((k) => !known.includes(k)).sort(); };
 const storedUnknown = (userId: number): string[] => unknownOf((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
 
 /** Check invite fields without touching anything (the page calls this before asking for a fresh factor). */

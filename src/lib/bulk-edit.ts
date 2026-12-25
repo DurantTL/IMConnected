@@ -4,8 +4,7 @@
 // Audit entries list field NAMES only, never values.
 import { getDraft, getDraftBySlug, isEditable, saveDraft, type DraftFields } from './drafts';
 import { editLiveStory, validSlug } from './story-publish';
-import { canonicalSectionKey } from './site';
-import { sections, getSection, isValidArea, normalizeAdditionalSections, parseAdditionalSections } from './sections';
+import { sections, getSection, isValidArea, normalizeAdditionalSections, parseAdditionalSections, currentPlace, currentSectionKey, retirements } from './sections';
 import { validDate } from './storyfile';
 import { EditorError, ERRORS } from './messages';
 import { audit } from './auth/audit';
@@ -44,8 +43,8 @@ export function parseEditChanges(form: FormData): { changes: EditChanges; error?
   const list = (k: string) => form.getAll(k).filter((v): v is string => typeof v === 'string');
   const fail = (error: string) => ({ changes: {} as EditChanges, error });
   if (ticked('section')) {
-    const [rawSection, area = ''] = text('e_section').split('|');
-    const section = canonicalSectionKey(rawSection);
+    const [rawSection, rawArea = ''] = text('e_section').split('|');
+    const { section, area } = currentPlace(rawSection, rawArea);
     if (!getSection(section) || !isValidArea(section, area || undefined)) return fail('Choose a section and category from the list.');
     changes.section = { section, area };
   }
@@ -57,7 +56,9 @@ export function parseEditChanges(form: FormData): { changes: EditChanges; error?
   }
   for (const k of ['add', 'remove'] as const) {
     if (!ticked(k)) continue;
-    const keys = list(`e_${k}`).map((v) => canonicalSectionKey(v));
+    // Taking away a retired section must not take away the one that replaced it.
+    if (k === 'remove' && list('e_remove').some((v) => retirements().has(v))) return fail('A section you chose to remove has since been retired. Reload the page and choose again.');
+    const keys = list(`e_${k}`).map((v) => currentSectionKey(v));
     const known = sections().map((s) => s.key);
     if (!keys.length || keys.some((v) => !known.includes(v as never))) return fail(`Choose at least one section to ${k}.`);
     changes[k] = known.filter((key) => keys.includes(key));

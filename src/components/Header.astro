@@ -52,7 +52,7 @@ const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadL
   </div>
 </header>
 <script>
-  import { normalizeNavigation, currentNavigation } from '../lib/site-navigation';
+  import { normalizeNavigation, currentNavigation, NAVIGATION_MAX } from '../lib/site-navigation';
   import { applyChrome, applySections } from '../scripts/site-chrome-refresh';
   const btn = document.querySelector<HTMLButtonElement>('.menu-toggle');
   const nav = document.getElementById('mobile-nav');
@@ -82,7 +82,7 @@ const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadL
     const data = await response.json();
     try { applyChrome(data.chrome, document); } catch { /* keep the server-rendered header and footer */ }
     try { applySections(data.sections, document); } catch { /* keep the section names as rendered */ }
-    const items = normalizeNavigation(data.items), active = currentNavigation(items, new URL(location.href), document.querySelector<HTMLElement>('.site-header')?.dataset.navigationSection);
+    const items = normalizeNavigation(data.items, NAVIGATION_MAX), active = currentNavigation(items, new URL(location.href), document.querySelector<HTMLElement>('.site-header')?.dataset.navigationSection);
     for (const list of document.querySelectorAll('[data-navigation-items]')) {
       const links = items.filter((i) => i.visible).map((i) => { const a = document.createElement('a'); a.href = i.href; a.textContent = i.label; if (i.id === active) a.setAttribute('aria-current', 'page'); return a; });
       // Do not replace a keyboard user's focused menu link while the request finishes.

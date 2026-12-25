@@ -130,8 +130,10 @@ const post = async (url, fields, role = 'admin', extra = {}) => { const res = aw
 const page = (url, fields, role = 'admin') => post(url, fields, role, { Accept: 'text/html' });
 const api = async (url, body, token) => { const res = await fetch(BASE + url, { method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: J(body) } : {}) }); return { status: res.status, data: await res.json().catch(() => ({})) }; };
 const one = (sql, ...v) => db.prepare(sql).get(...v);
-const draftRow = (id) => one('SELECT section,area,additional_sections AS extra,updated_at AS version,status,title,slug FROM drafts WHERE id=?', id);
-const storyRow = (slug) => one('SELECT section,area,additional_sections AS extra,status,title,featured,date FROM stories WHERE slug=?', slug);
+/** A row with its extra sections as one list: a later release keeps the keys beyond the original four in a second column. */
+const listed = (r) => (r ? { ...r, extra: J([...JSON.parse(r.additional_sections), ...JSON.parse(r.extra_sections ?? '[]')]) } : r);
+const draftRow = (id) => { const r = listed(one('SELECT * FROM drafts WHERE id=?', id)); return r && { ...r, version: r.updated_at }; };
+const storyRow = (slug) => listed(one('SELECT * FROM stories WHERE slug=?', slug));
 /** What the editor form posts for a draft row, changed by `change`. */
 const form = (id, change = {}) => {
   const r = draftRow(id);
@@ -235,7 +237,7 @@ try {
   r = await post(`/api/admin/drafts/${ids.mission}/publish`, [['version', String(draftRow(ids.mission).version)], ['confirm', 'yes']], 'admin', { Accept: 'text/html' });
   check('it cannot be published while the section is unknown, and says why', r.location?.includes('e=section_unknown') && draftRow(ids.mission).status === 'in_review', `${r.status} ${r.location}`);
   r = await post(`/api/admin/drafts/${ids.shared}/publish`, [['version', String(draftRow(ids.shared).version)], ['confirm', 'yes']], 'admin', { Accept: 'text/html' });
-  const published = one("SELECT section,additional_sections AS extra FROM stories WHERE slug=(SELECT slug FROM drafts WHERE id=?)", ids.shared);
+  const published = listed(one("SELECT * FROM stories WHERE slug=(SELECT slug FROM drafts WHERE id=?)", ids.shared));
   check('a draft with an unknown additional section publishes, and the story keeps it', r.location?.includes('n=published') && published?.extra === J(['kids', 'mission']), `${r.location} ${J(published)}`);
 
   /* revisions: the restore draft was in mission with youth; move it away, then restore */
@@ -255,7 +257,7 @@ try {
 
   /* a live story: open, then unpublish another */
   r = await post('/api/admin/stories/edit', [['slug', 'sample-mission']], 'admin', { Accept: 'text/html' });
-  const opened = one("SELECT id,section,area,additional_sections AS extra FROM drafts WHERE slug='sample-mission'");
+  const opened = listed(one("SELECT * FROM drafts WHERE slug='sample-mission'"));
   check('a live story in an unknown section can be opened for editing, section kept', /\/admin\/drafts\/\d+/.test(r.location ?? '') && opened?.section === 'mission' && opened?.area === 'abroad', `${r.status} ${r.location} ${J(opened)}`);
   r = await post('/api/admin/stories/unpublish', [['slug', 'sample-event']], 'admin', { Accept: 'text/html' });
   check('a live story in an unknown section can be unpublished', storyRow('sample-event').status === 'unpublished' && storyRow('sample-event').section === 'mission', `${r.status} ${r.location}`);
@@ -299,7 +301,7 @@ try {
   r = await api('/api/agent/stories/reopen', { slug: 'sample-mission', requestId: 'unknown-reopen-0001', changes: { area: 'camp' } }, AGENT);
   check('the agent cannot file a category under an unknown section', r.status === 400 && r.data.error === 'bad_area', J(r));
   r = await api('/api/agent/stories/reopen', { slug: 'sample-mission', requestId: 'unknown-reopen-0002', changes: { title: 'Reopened by the agent', additionalSections: ['youth'] } }, AGENT);
-  const reopened = one("SELECT section,area,additional_sections AS extra,title FROM drafts WHERE slug='sample-mission'");
+  const reopened = listed(one("SELECT * FROM drafts WHERE slug='sample-mission'"));
   check('the agent can reopen it; section and category stay', r.status === 201 && reopened?.section === 'mission' && reopened?.area === 'abroad' && reopened?.extra === J(['youth']), `${J(r)} ${J(reopened)}`);
   r = await api('/api/agent/sections', null, AGENT);
   check('the agent’s section list holds only known sections', r.status === 200 && !J(r.data).includes('"mission"'), J(r).slice(0, 300));
@@ -380,7 +382,8 @@ try {
     const compare = (name, a, b) => { const x = normal(a.text), y = normal(b.text); if (a.status === b.status && x === y) return; let i = 0; while (i < x.length && x[i] === y[i]) i++; differ.push(`${name} (${a.status}/${b.status}): ${J(x.slice(i - 80, i + 60))} | ${J(y.slice(i - 80, i + 60))}`); };
     const SAME = [...PUBLIC, '/youth/', '/rss.xml', '/stories.json', '/api/navigation', '/api/search?q=sample'];
     for (const u of SAME) compare(u, await get(u, null, OLD), await get(u));
-    for (const u of [...ADMIN.filter((x) => !x.startsWith('/admin/drafts/')), ...['mission', 'shared', 'restore'].flatMap((k) => [`/admin/drafts/${known[k]}`, `/admin/drafts/${known[k]}/publish`])]) compare(u, await get(u, 'admin', OLD), await get(u, 'admin'));
+    // The Sections page gained "Add a section" in part 2; test-sections.mjs and test-section-lifecycle.mjs cover it.
+    for (const u of [...ADMIN.filter((x) => !x.startsWith('/admin/drafts/') && x !== '/admin/sections'), ...['mission', 'shared', 'restore'].flatMap((k) => [`/admin/drafts/${known[k]}`, `/admin/drafts/${known[k]}/publish`])]) compare(u, await get(u, 'admin', OLD), await get(u, 'admin'));
     for (const u of ['/admin', '/admin/published', `/admin/drafts/${known.shared}`]) compare(`${u} (section editor)`, await get(u, 'section', OLD), await get(u, 'section'));
     for (const [name, url, token] of [['agent sections', '/api/agent/sections', AGENT], ['studio sections', '/api/publish', STUDIO], ['studio stories', '/api/stories?limit=100', STUDIO]]) {
       const h = { Authorization: `Bearer ${token}` };
