@@ -207,6 +207,8 @@ const EXPECT = {
   db.prepare("UPDATE stories SET photo_layout = 'mosaic', rev = rev + 1 WHERE slug = '2026-10-01-old-story'").run();
   db.prepare("UPDATE drafts SET photo_layout = 'heroGrid'").run();
   const before = { s: shape('stories'), d: shape('drafts') };
+  // Later migrations add indexes of their own: every one that was there has to be left, as it was.
+  const keeps = (t, was) => { const now = JSON.parse(shape(t)), then = JSON.parse(was); return JSON.stringify(now.cols) === JSON.stringify(then.cols) && then.idx.length > 0 && then.idx.every((i) => now.idx.some((j) => JSON.stringify(i) === JSON.stringify(j))); };
   const mig030 = runMigrations(db, all);
   check('migration 027 adds fit (cover) and fit_fill (blur) to draft and published photos without touching existing crops', fitMigration.some((n) => n.startsWith('027_')) && ['draft_photos', 'story_photos'].every((table) => {
     const photo = db.prepare(`SELECT focal_x, focal_y, zoom, fit, fit_fill FROM ${table}`).get();
@@ -220,7 +222,7 @@ const EXPECT = {
   check('migration 030 applied on top, and non-default layouts (mosaic on a story, heroGrid on a draft) survive it', mig030.some((n) => n.startsWith('030_')) && db.prepare("SELECT photo_layout p FROM stories WHERE slug = '2026-10-01-old-story'").get().p === 'mosaic' && db.prepare('SELECT photo_layout p FROM drafts').get().p === 'heroGrid');
   let guardLeft = false;
   try { db.prepare("UPDATE stories SET title = title").run(); } catch { guardLeft = true; }
-  check('migration 030 keeps the rev guard (a non-bumping UPDATE of stories is still refused), NOT NULL, default one and the index list', guardLeft && db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'stories_guard_old_writers'").get() !== undefined && shape('stories') === before.s && shape('drafts') === before.d && JSON.parse(before.s).cols[0][0] === 1 && JSON.parse(before.s).cols[0][1] === "'one'", `${before.s} / ${shape('stories')}`);
+  check('migration 030 keeps the rev guard (a non-bumping UPDATE of stories is still refused), NOT NULL, default one and every index', guardLeft && db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'trigger' AND name = 'stories_guard_old_writers'").get() !== undefined && keeps('stories', before.s) && keeps('drafts', before.d) && JSON.parse(before.s).cols[0][0] === 1 && JSON.parse(before.s).cols[0][1] === "'one'", `${before.s} / ${shape('stories')}`);
   let widened = 0;
   for (const table of ['stories', 'drafts']) {
     for (const v of ['carousel', 'threeUp']) { try { db.prepare(`UPDATE ${table} SET photo_layout = ?${table === 'stories' ? ', rev = rev + 1' : ''}`).run(v); widened += db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE photo_layout = ?`).get(v).n; } catch { /* counted below */ } }
@@ -749,7 +751,8 @@ try {
       // the same One hero story looks the same before and after the script wraps its lead photo in a link
       {
         const shot = async (js) => {
-          const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, javaScriptEnabled: js, reducedMotion: 'reduce' });
+          // Tall enough for the whole figure: with JavaScript, Listen and Print sit above it and push it down.
+          const ctx = await browser.newContext({ viewport: { width: 1280, height: 1700 }, javaScriptEnabled: js, reducedMotion: 'reduce' });
           const page = await ctx.newPage();
           await page.goto(`${BASE}/stories/${published.get('one/4')}/`, { waitUntil: 'load' });
           await page.evaluate(() => Promise.all(Array.from(document.images).map((i) => i.decode().catch(() => {})))).catch(() => {});

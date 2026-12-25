@@ -85,6 +85,8 @@ if (!Astro.isPrerendered) { try { newsletterSignup = readNavigation().newsletter
 // Section accents (issue #196): an additional section's label takes its own color, not the article's. No attribute otherwise.
 const sectionAccents = !Astro.isPrerendered && (Astro.locals.appearance ??= readAppearance()).sectionAccents;
 const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits;
+// Issue #198: the Feature opening photo settles once; never in an administrator's preview.
+const settles = design === 'feature' && !/^\/admin(\/|$)/.test(Astro.url.pathname);
 const announcementDetails = await renderAnnouncementDetails(d.announcement);
 // Issue #191: "Updated" shows the latest public change; corrections are all listed, oldest first. Plain text.
 const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
@@ -150,7 +152,7 @@ const corrections = d.corrections ?? [];
       )}
 
       {designed && leadPhoto && (
-        <figure class="design-opener">
+        <figure class="design-opener" data-settle={settles || undefined}>
           <a class="design-opener-frame" href={leadPhoto.src} data-photo {...(photoFrameAttrs(leadPhoto, leadPhoto.src) ?? {})} aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge story photo'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" fetchpriority="high" style={photoFocusStyle(leadPhoto)} /></a>
           {leadPhoto.caption ? (
             <figcaption class="photo-caption">{leadPhoto.caption}{d.photoCredit && <span class="photo-credit-inline"> Photo: {d.photoCredit}</span>}</figcaption>
@@ -279,6 +281,7 @@ const corrections = d.corrections ?? [];
   import '../scripts/photo-carousel';
   import '../scripts/story-video';
   import '../scripts/listen';
+  import '../scripts/reading-progress';
 
   document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => { b.hidden = false; b.addEventListener('click', () => { eagerImages(); window.print(); }); });
   const eagerImages = () => document.querySelectorAll<HTMLImageElement>('.article img[loading="lazy"]').forEach((i) => { i.loading = 'eager'; });

@@ -4,6 +4,8 @@
 // Reduced motion (checked live), printing and hidden tabs end all of it.
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const TARGETS = '[data-reveal], .block-head, .home-news-heading, .topic-directory, section[aria-labelledby=featured-title], .area-col, .cta, .board-card, .issue-block-head';
+// A story's pull quotes, fact boxes and timeline entries (issue #198); never ordinary text or questions and answers.
+const MODULES = '#article-body .story-pullquote, #article-body .story-factbox, #article-body .story-timeline li';
 const RISE = 'translateY(16px)';
 const STAGGER_MS = 60;
 const STAGGERED = 5; // at most this many items of one batch are staggered; the rest just appear in place
@@ -17,7 +19,8 @@ function start(): void {
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
   if (navigation && navigation.type !== 'navigate') return;
 
-  const all = Array.from(document.querySelectorAll<HTMLElement>(`main :is(${TARGETS})`));
+  const targets = /^\/admin(\/|$)/.test(location.pathname) ? TARGETS : `${TARGETS}, ${MODULES}`;
+  const all = Array.from(document.querySelectorAll<HTMLElement>(`main :is(${targets})`));
   const below = all.filter((el) => !all.some((other) => other !== el && other.contains(el)))
     .filter((el) => { const box = el.getBoundingClientRect(); return box.height > 0 && box.top >= innerHeight; });
   if (!below.length) return;

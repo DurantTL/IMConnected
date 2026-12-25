@@ -56,6 +56,21 @@ Labels stay at 4.5:1 and icons at 3:1 in every state. Colour states show for eve
 (sweep, arrow, zoom) only without reduced motion. In forced colours there are no fills and the card bar
 is `CanvasText`.
 
+Story reading and photos (issue #198), all off with reduced motion, none under `/admin`:
+
+- A 3px reading progress bar at the top of the window for stories of two minutes or more whose text is at least two
+  windows tall. It follows the article text only, is decorative (`aria-hidden`), stays under the header, steps aside for
+  a focused control under it, and is not printed.
+- A photo grows from its place into the viewer and goes back on close (`--dur-medium`, `--ease-out`). The viewer is
+  live underneath from the first frame and the moving copy never takes the pointer; any input ends the movement. When a
+  clean movement is not possible (not loaded, out of view, cut off in a carousel, pinch-zoomed), there is only a fade. The
+  viewer itself is dark at once on opening, so its controls are never light on light.
+- Carousel: one mark on a line shows the place (beside the words "2 of 6"), and a photo leaving or arriving during a
+  swipe fades between 40% and 100%. It never moves by itself.
+- Pull quotes, fact boxes and timeline entries rise once, like other blocks below the first screen. Never questions and
+  answers or ordinary text.
+- The Feature design's opening photo settles once from 4% larger (1.8s), inside its frame. Never a whole-photo fit.
+
 Timing and easing come from the tokens in `src/styles/global.css` `:root`: `--dur-press` 120ms,
 `--dur-quick` 200ms, `--dur-medium` 320ms (feedback and transitions never exceed 400ms), `--dur-enter`
 600ms (entrances only), `--ease-out`, `--ease-in-out`.

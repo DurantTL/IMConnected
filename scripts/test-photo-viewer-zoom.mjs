@@ -320,6 +320,7 @@ try {
       await page.click('.viewer-zoom-reset', { force: true }); await sleep(100);
       await touch('touchStart', [{ x: cx - 30, y: cy }, { x: cx + 30, y: cy }]);
       for (let i = 1; i <= 6; i++) await touch('touchMove', [{ x: cx - 30 - i * 8, y: cy }, { x: cx + 30 + i * 8, y: cy }]);
+      await sleep(150); // the last moves are applied in the next frame
       const afterPinch = await tf(page);
       const raw = (type, x, y, id) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y, id }] });
       await raw('touchEnd', cx - 78, cy, 0); // lifts the left finger (id 0); the right finger (id 1) stays down

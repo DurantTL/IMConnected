@@ -71,6 +71,13 @@ body:not(.admin) .article.has-drop-cap .prose > p:first-child::first-letter, bod
   .essay-photos { gap: 28px; margin: 28px 0; }
 }
 
+/* Issue #198: the Feature opening photo settles once, from very slightly larger, inside its clipped frame (never an
+   empty edge; a photo shown whole doesn't move). Only the picture moves, not the link, and nothing stays on it afterwards. It is painted at once, and adds to a saved crop's own zoom. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  html:not(.imc-return) body:not(.admin) .design-feature .design-opener[data-settle]:not(:has([data-fit='contain'])) img { animation: opener-settle calc(var(--dur-enter) * 3) var(--ease-out) backwards; }
+}
+@keyframes opener-settle { from { transform: scale(1.04); } }
+
 @media print {
   body:not(.admin) .article.design-feature > figure.design-opener, body:not(.admin) .article.design-essay > figure.design-opener { width: auto; margin: 0 0 16px; }
   body:not(.admin) .article.design-feature > figure.design-opener img, .design-feature .design-opener-frame[data-fit] { aspect-ratio: 16 / 9; }

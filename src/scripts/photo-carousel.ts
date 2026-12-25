@@ -10,6 +10,7 @@ function init(): void {
     if (!track || slides.length < 2) return;
     const total = slides.length;
     root.classList.add('is-enhanced');
+    if (!/^\/admin(\/|$)/.test(location.pathname)) root.classList.add('has-motion');
 
     const bar = document.createElement('div');
     bar.className = 'photos-carousel-bar';
@@ -29,13 +30,25 @@ function init(): void {
     count.className = 'photos-carousel-count';
     count.setAttribute('aria-live', 'polite');
     count.setAttribute('aria-atomic', 'true');
-    bar.append(prev, count, next);
+    // Where the reader is, by place and shape as well as in words (issue #198). Decorative: the words say it.
+    const where = document.createElement('div');
+    where.className = 'photos-carousel-where';
+    const mark = document.createElement('span');
+    mark.className = 'photos-carousel-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    const thumb = document.createElement('span');
+    thumb.style.width = `${100 / total}%`;
+    mark.append(thumb);
+    where.append(count, mark);
+    bar.append(prev, where, next);
 
     let index = 0;
     let lockUntil = 0; // while a button- or key-driven scroll is animating, scroll events must not move the counter back
     // aria-disabled (not disabled) keeps a focused button focusable when the reader reaches either end.
     const render = () => {
-      count.textContent = `${index + 1} of ${total}`;
+      const words = `${index + 1} of ${total}`;
+      if (count.textContent !== words) count.textContent = words; // never announced twice for one move
+      thumb.style.transform = `translateX(${index * 100}%)`;
       prev.setAttribute('aria-disabled', String(index === 0));
       next.setAttribute('aria-disabled', String(index === total - 1));
     };
@@ -50,6 +63,7 @@ function init(): void {
       return best;
     };
     let settle: ReturnType<typeof setTimeout> | undefined;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
     const go = (i: number, focusSlide = false) => {
       index = Math.max(0, Math.min(total - 1, i));
       lockUntil = Date.now() + 700;
@@ -57,6 +71,10 @@ function init(): void {
       settle = setTimeout(() => { const n = nearest(); if (n !== index) { index = n; render(); } }, 720); // never leave the counter stale after the lock ends
       const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
       track.scrollTo({ left: offset(slides[index]), behavior: reduce ? 'auto' : 'smooth' });
+      // When focus moves onto the slide, its own name ("Photo 2 of 6") is read; the counter stays quiet then.
+      clearTimeout(quiet);
+      count.setAttribute('aria-live', focusSlide ? 'off' : 'polite');
+      if (focusSlide) quiet = setTimeout(() => count.setAttribute('aria-live', 'polite'), 1000);
       render();
       if (focusSlide) slides[index].querySelector<HTMLElement>('a')?.focus({ preventScroll: true }); // focus follows the photo that scrolled into view
     };
