@@ -251,8 +251,9 @@ if (root && form && body && sidebar) {
   const blocksField = document.getElementById('story-blocks') as HTMLInputElement;
   // The one-line summaries of the collapsed step cards, the key points count and the photo layout name.
   const cardSummary = (name: string) => canvas.querySelector<HTMLElement>(`[data-card-summary="${name}"]`);
-  const photoCount = canvas.querySelectorAll('ol.ed-photos > li').length;
   function refreshCardSummaries() {
+    // Counted each time: the new editor adds photos without a reload (issue #222).
+    const photoCount = canvas.querySelectorAll('ol.ed-photos > li').length;
     const value = (name: string) => ((form!.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '').trim();
     const points = [0, 1, 2].filter((i) => value(`keyPoint${i}`)).length;
     const counter = canvas.querySelector('[data-kp-count]'); if (counter) counter.textContent = String(points);

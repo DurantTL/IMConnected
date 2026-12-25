@@ -181,6 +181,11 @@ const chipText = !draft ? '' : draft.status === 'published' ? 'Published' : draf
 const chipClass = !draft ? '' : draft.status === 'published' ? 'ok' : draft.status === 'rejected' ? 'bad' : scheduledAt !== null ? (scheduleStopped ? 'warn' : 'ok') : draft.status === 'in_review' && draft.reviewState === 'approved' ? 'ok' : 'warn';
 // The review chip is shown beside the status chip unless the status chip already says it.
 const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== null) ? REVIEW_LABEL[draft.reviewState] : '';
+// The new editor's bar buttons whose words alone don't say enough (issues #221, #222).
+const BAR_NAMES: Record<string, string> = {
+  text: 'Plain text', settings: 'Settings for this part', remove: 'Remove this part', left: 'Left: photo on the left', middle: 'Middle: photo across the column', right: 'Right: photo on the right',
+  smaller: 'Smaller photo', larger: 'Larger photo', drag: 'Drag this part', columns: 'Drag columns, both together',
+};
 ---
 <Admin title={draft ? draft.title || 'Untitled story' : 'Draft not found'} current={draft?.announcement?.kind === 'event' ? 'events' : draft?.announcement ? 'announcements' : 'drafts'} wide compact>
   {!draft ? (
@@ -323,10 +328,18 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
           <div class="cv-switch"><button type="button" class="ed-btn outline" data-canvas-toggle hidden>Try the new editor</button></div>
           <div class="cv" id="canvas-editor" role="region" aria-label="Story page editor" hidden>
             <div class="cv-bar" data-canvas-bar role="toolbar" aria-label="Story tools">
-              {([['add', '+ Add'], ['undo', 'Undo'], ['redo', 'Redo'], ['up', 'Move up'], ['down', 'Move down'], ['settings', 'Settings'], ['remove', 'Remove'], ['bold', 'Bold'], ['italic', 'Italic'], ['link', 'Link'], ['heading', 'Heading'], ['quote', 'Quote'], ['text', 'Text']] as const).map(([command, label]) => (
-                <button type="button" class="ed-btn" data-command={command} aria-haspopup={command === 'add' ? 'menu' : undefined} aria-expanded={command === 'add' ? 'false' : undefined} aria-label={command === 'text' ? 'Plain text' : command === 'settings' ? 'Settings for this part' : command === 'remove' ? 'Remove this part' : undefined}>{label}</button>
+              {([['add', '+ Add'], ['photos', 'Photos'], ['undo', 'Undo'], ['redo', 'Redo'], ['drag', '⠿ Drag'], ['up', 'Move up'], ['down', 'Move down'], ['settings', 'Settings'], ['remove', 'Remove'], ['left', 'Left'], ['middle', 'Middle'], ['right', 'Right'], ['smaller', '−'], ['larger', '+'], ['columns', '▦ Drag columns'], ['bold', 'Bold'], ['italic', 'Italic'], ['link', 'Link'], ['heading', 'Heading'], ['quote', 'Quote'], ['text', 'Text']] as const).map(([command, label]) => (
+                <button type="button" class="ed-btn" data-command={command} aria-haspopup={command === 'add' ? 'menu' : undefined} aria-expanded={command === 'add' ? 'false' : undefined} aria-label={BAR_NAMES[command]} aria-controls={command === 'photos' ? 'cv-tray' : undefined}>{label}</button>
               ))}
             </div>
+            <div class="cv-tray" id="cv-tray" data-canvas-tray role="group" aria-label="Photos to add" hidden>
+              <p class="cv-tray-help">Drag a photo onto the page, or press it to add it where you are writing.</p>
+              <div class="cv-thumbs" data-tray-photos></div>
+              <p class="cv-tray-help" data-tray-empty hidden>This story has no photos yet.</p>
+              <button type="button" class="ed-btn outline" data-tray-choose>Add photos from this computer</button>
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden aria-label="Add photos from this computer" />
+            </div>
+            <p class="cv-note" data-canvas-narrow hidden></p>
             <p class="cv-note" data-canvas-saving hidden></p>
             <p class="cv-note" data-canvas-note hidden></p>
             <p class="sr-only" data-canvas-live role="status" aria-live="polite"></p>

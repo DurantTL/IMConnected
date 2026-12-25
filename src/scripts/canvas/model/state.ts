@@ -33,6 +33,10 @@ export function createState(bridge: BuilderBridge, host: HTMLElement) {
     blocks: () => read().blocks,
     canEdit: () => bridge.editable && typeable(read()),
     forget() { virtual = null; },
+    say(message: string) {
+      liveEl.textContent = '';
+      liveEl.textContent = plainWords(message);
+    },
     /** Said to screen readers and shown under the tool bar. */
     announce(message: string) {
       const text = plainWords(message);

@@ -8,6 +8,8 @@
 //   words.ts       the headline and summary
 import { editorBus } from '../editor-bus';
 import { initControls } from './controls';
+import { initDrag } from './drag';
+import { initPhotos } from './photos';
 import { createFrame } from './frame';
 import { initInput } from './input';
 import { createModel } from './model';
@@ -21,9 +23,13 @@ export async function startCanvas({ root, host, form, shown }: { root: HTMLEleme
   const frame = await createFrame(host.querySelector<HTMLElement>('[data-canvas-page]')!);
   const model = createModel({ root, host, form, bridge, frame });
   model.words = initWords(model);
-  const controls = initControls(model);
-  initInput(model, controls);
-  bridge.onChange(() => { if (shown()) model.changed(); });
+  const drag = initDrag(model);
+  const photos = initPhotos(model, drag);
+  model.isDragging = drag.active;
+  const controls = initControls(model, drag, photos);
+  initInput(model, controls, drag);
+  // The list changed under a drag (an undo, the sidebar): the drag ends and the page shows the story.
+  bridge.onChange(() => { if (shown()) { drag.cancel('Move cancelled: the story changed.'); model.changed(); } });
   // Settings, photos and the rest of the form: the page is drawn again when something it shows has changed.
   form.addEventListener('input', () => { if (!shown()) return; model.words!.sync(); model.scheduleRender(); });
   editorBus.canvas = {

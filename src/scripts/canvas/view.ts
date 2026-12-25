@@ -227,7 +227,7 @@ function runs(nodes: Iterable<Node>): Node[][] {
  * A browser tool may put paragraphs inside a line, or loose text beside the lines. Both are made into lines of their own,
  * so that all of it is read and saved. True when something was moved.
  */
-export function regroup(doc: Document, module: HTMLElement): boolean {
+export function regroup(doc: Document, module: HTMLElement, again: (words: string) => boolean = () => false): boolean {
   const unitOf = (run: Node[], tag: string) => { const unit = doc.createElement(tag); unit.dataset.unit = ''; unit.append(...run); return unit; };
   if (module.matches(UNIT)) {
     // A heading is one line.
@@ -240,7 +240,11 @@ export function regroup(doc: Document, module: HTMLElement): boolean {
   let loose: Node[] = [];
   const settle = (before: Node | null) => {
     const had = new Set(loose.filter(hasWords));
-    for (const run of runs(loose)) { module.insertBefore(unitOf(run, tag), before); moved = true; }
+    for (const run of runs(loose)) {
+      if (again(run.map((n) => n.textContent).join(''))) continue;
+      module.insertBefore(unitOf(run, tag), before);
+      moved = true;
+    }
     for (const node of loose) if (node.parentNode === module && spent(node, had)) module.removeChild(node);
     loose = [];
   };

@@ -152,8 +152,18 @@ export function paragraphsOf(markdown: string): { texts: string[]; whole: boolea
   return { texts, whole: flush() };
 }
 
+// The editor asks about the same paragraphs on every step of a drag: a count is worked out once (the oldest is forgotten).
+const counted = new Map<string, number>();
 /** The fewest lines one paragraph's text can take in the column: words wrapped in each face, the smallest count. */
 export function fewestLines(text: string): number {
+  const known = counted.get(text);
+  if (known !== undefined) return known;
+  if (counted.size >= 500) counted.delete(counted.keys().next().value!);
+  const made = wrap(text);
+  counted.set(text, made);
+  return made;
+}
+function wrap(text: string): number {
   const all = pieces(text);
   let fewest = Infinity;
   for (let f = 0; f < N; f++) {

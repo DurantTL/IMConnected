@@ -746,7 +746,14 @@ if (form && blocksField) {
     rememberField: (name, key = '') => { remember(key, () => fieldSnapshot(name)); sync(); },
     apply(next, chosen) {
       if (!editable) return;
-      modular = true; blocks = next; if (chosen !== undefined) selected = chosen;
+      // A module that says what it said stays the same object: a settings field being typed in goes on writing to it.
+      const had = new Map(walkStoryBlocks(blocks).map((b) => [b.id, b]));
+      const same = (list: StoryBlock[]): StoryBlock[] => list.map((b) => {
+        const was = had.get(b.id);
+        if (was && JSON.stringify(was) === JSON.stringify(b)) return was;
+        return b.content ? { ...b, content: b.content.map(same) } : b;
+      });
+      modular = true; blocks = same(next); if (chosen !== undefined) selected = chosen;
       sync(); renderOutline();
       if (fieldsPanel?.hidden) staleFields = true;
       else if (!fields.contains(document.activeElement)) renderFields();
@@ -759,6 +766,13 @@ if (form && blocksField) {
     undo: stepBack,
     redo: stepOn,
     onChange: (listener) => { listeners.push(listener); },
+    addPhotos(added, items) {
+      photos.push(...added as Photo[]);
+      for (const item of items) bindPhotoControls(item);
+      sync();
+      // Never under someone's cursor.
+      if (!fields.contains(document.activeElement)) renderFields();
+    },
   };
   for (const control of document.querySelectorAll<HTMLButtonElement>('[data-preview-width]')) control.addEventListener('click', () => {
     const preview = document.getElementById('preview')!;
@@ -838,7 +852,9 @@ if (form && blocksField) {
     if (photo) { photo.focalX = x; photo.focalY = y; }
     if (notify) changed();
   }
-  for (const surface of document.querySelectorAll<HTMLElement>('[data-focal]')) {
+  /** The photo card's own controls, for the photos on the page at load and for any added without a reload. */
+  function bindPhotoControls(scope: ParentNode) {
+  for (const surface of scope.querySelectorAll<HTMLElement>('[data-focal]')) {
     const id = Number(surface.dataset.focal);
     const fromPoint = (event: PointerEvent) => { const rect = surface.getBoundingClientRect(); updateFocus(id, (event.clientX - rect.left) / rect.width * 100, (event.clientY - rect.top) / rect.height * 100); };
     let dragging = false;
@@ -852,13 +868,13 @@ if (form && blocksField) {
       event.preventDefault(); const photo = photos.find((p) => p.id === id)!; const amount = event.shiftKey ? 10 : 1;
       updateFocus(id, photo.focalX + step[0] * amount, photo.focalY + step[1] * amount);
     });
-    for (const axis of ['X', 'Y']) (form.elements.namedItem(`photo_${id}_focal${axis}`) as HTMLInputElement)?.addEventListener('input', () => {
-      const x = Number((form.elements.namedItem(`photo_${id}_focalX`) as HTMLInputElement).value);
-      const y = Number((form.elements.namedItem(`photo_${id}_focalY`) as HTMLInputElement).value);
+    for (const axis of ['X', 'Y']) (form!.elements.namedItem(`photo_${id}_focal${axis}`) as HTMLInputElement)?.addEventListener('input', () => {
+      const x = Number((form!.elements.namedItem(`photo_${id}_focalX`) as HTMLInputElement).value);
+      const y = Number((form!.elements.namedItem(`photo_${id}_focalY`) as HTMLInputElement).value);
       updateFocus(id, x, y, false);
     });
   }
-  for (const center of document.querySelectorAll<HTMLButtonElement>('[data-center-focus]')) center.addEventListener('click', () => updateFocus(Number(center.dataset.centerFocus), 50, 50));
+  for (const center of scope.querySelectorAll<HTMLButtonElement>('[data-center-focus]')) center.addEventListener('click', () => updateFocus(Number(center.dataset.centerFocus), 50, 50));
   function updateZoom(id: number, value: number, notify = true) {
     if (!editable) return;
     const photo = photos.find((p) => p.id === id);
@@ -872,13 +888,13 @@ if (form && blocksField) {
     updateFocus(id, photo.focalX, photo.focalY, notify);
   }
   for (const photo of photos) {
-    (form.elements.namedItem(`photo_${photo.id}_zoom`) as HTMLInputElement)?.addEventListener('input', (event) => updateZoom(photo.id, Number((event.target as HTMLInputElement).value), false));
+    scope.querySelector<HTMLInputElement>(`[name="photo_${photo.id}_zoom"]`)?.addEventListener('input', (event) => updateZoom(photo.id, Number((event.target as HTMLInputElement).value), false));
   }
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-zoom-photo]')) button.addEventListener('click', () => {
+  for (const button of scope.querySelectorAll<HTMLButtonElement>('[data-zoom-photo]')) button.addEventListener('click', () => {
     const photo = photos.find((p) => p.id === Number(button.dataset.zoomPhoto));
     if (photo) updateZoom(photo.id, photo.zoom + Number(button.dataset.zoomStep));
   });
-  for (const reset of document.querySelectorAll<HTMLButtonElement>('[data-reset-crop]')) reset.addEventListener('click', () => {
+  for (const reset of scope.querySelectorAll<HTMLButtonElement>('[data-reset-crop]')) reset.addEventListener('click', () => {
     const id = Number(reset.dataset.resetCrop);
     updateZoom(id, 1, false); updateFocus(id, 50, 50);
   });
@@ -917,12 +933,12 @@ if (form && blocksField) {
     else if (live) live.textContent = `${photo.focalX}% horizontal, ${photo.focalY}% vertical`;
     if (notify) changed();
   }
-  for (const toggle of document.querySelectorAll<HTMLInputElement>('[data-fit-toggle]')) {
+  for (const toggle of scope.querySelectorAll<HTMLInputElement>('[data-fit-toggle]')) {
     const id = Number(toggle.dataset.fitToggle);
     toggle.addEventListener('change', () => applyFit(id));
     for (const radio of document.querySelectorAll<HTMLInputElement>(`[data-fit-fill-group="${id}"] input`)) radio.addEventListener('change', () => applyFit(id));
   }
-  for (const surface of document.querySelectorAll<HTMLElement>('[data-pan-photo]')) {
+  for (const surface of scope.querySelectorAll<HTMLElement>('[data-pan-photo]')) {
     const photo = photos.find((p) => p.id === Number(surface.dataset.panPhoto));
     const image = surface.querySelector('img')!;
     if (!photo) continue;
@@ -950,6 +966,8 @@ if (form && blocksField) {
       updateFocus(photo.id, photo.focalX + step[0] * amount, photo.focalY + step[1] * amount);
     });
   }
+  }
+  bindPhotoControls(document);
   // Scrolls the private preview to the selected module when it can (the preview is a same-origin, script-disabled frame).
   function revealInPreview() {
     const doc = previewFrame.contentDocument, win = previewFrame.contentWindow;

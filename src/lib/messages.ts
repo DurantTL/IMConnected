@@ -40,6 +40,7 @@ export const ERRORS = {
   stale_page: 'The page was out of date. Please try again.',
   photos_closed: 'This draft is closed. Restore it to change photos.',
   upload_none: 'Choose at least one photo to upload.',
+  upload_given_up: 'This upload was given up, because the page had been told it did not arrive. Add the photo again if you still want it.',
   photo_limit: 'A story can have up to 6 photos.',
   photo_big: 'A photo is larger than 10 MB.',
   photo_type: 'Photos must be JPG, PNG, WebP or AVIF images.',

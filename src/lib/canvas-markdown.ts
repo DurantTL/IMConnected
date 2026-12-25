@@ -78,6 +78,21 @@ function addressLength(text: readonly string[], at: number, end = text.length): 
   return stop - at;
 }
 /**
+ * Would a "<" be read as part of a bare address? The site stores it as "&lt;" before rendering, and inside an address
+ * that shows letter for letter: "https://x.org/a<b" reads "a&lt;b". (One at the very end is left out of the address.)
+ */
+function takesAngle(text: readonly string[]): boolean {
+  if (!text.includes('<')) return false;
+  const sent = Array.from(text.join('').replace(/</g, '&lt;'));
+  for (let i = 0; i < sent.length; i++) {
+    const length = addressLength(sent, i);
+    if (!length) continue;
+    if (sent.slice(i, i + length).join('').includes('&lt;')) return true;
+    i += length - 1;
+  }
+  return false;
+}
+/**
  * For each character: 1 inside a bare address, 2 the punctuation (or "]") that directly follows one, where a backslash
  * would become part of the address. 0 elsewhere. One pass.
  */
@@ -144,6 +159,8 @@ function parseInline(source: string): Cell[] | null {
     if (!last) { if (br) hard.set(src.length, br); src.push('\n'); }
   }
 
+  // What the page would show is not what was written: shown as readers see it, never typed into.
+  if (takesAngle(src)) return null;
   const cells: Cell[] = [];
   const bare = new Set<Cell>(); // characters of bare addresses and what ends them: not brackets that could make a link
   const marks: Open[] = [];
@@ -564,7 +581,8 @@ function writeOne(para: Para): Written {
   // A bare address with a format starting or ending inside it, or a backtick in it, is read by the renderer in its own
   // way: only the form that escapes every mark (which also stops it being read as a bare address) is safe there.
   const chars = cells.map((x) => x.c);
-  let odd = false;
+  // A "<" that the address before it would swallow: every mark escaped, so there is no address and "<" reads as "<".
+  let odd = takesAngle(chars);
   for (let i = 0; i < chars.length && !odd; i++) {
     const length = addressLength(chars, i);
     if (!length) continue;

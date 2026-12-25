@@ -31,6 +31,7 @@ export function readHtml(html: string): Pasted {
   let cells: Cell[] = [];
   let kind: 'para' | 'heading' | 'quote' | 'item' = 'para';
   let level: 2 | 3 = 2;
+  let quotation = 0; // which outermost blockquote the words are in
   let items: string[] | null = null;
 
   const flush = () => {
@@ -56,7 +57,7 @@ export function readHtml(html: string): Pasted {
     // Two breaks in a row are a new paragraph.
     for (const part of paragraphs(out)) {
       while (part.length && /^[ \n]$/.test(part[part.length - 1].c)) part.pop();
-      if (part.length) pieces.push({ type: kind === 'heading' ? 'para' : kind, cells: part });
+      if (part.length) pieces.push(kind === 'quote' ? { type: 'quote', cells: part, group: quotation } : { type: 'para', cells: part });
     }
   };
   const endList = () => { if (items) { pieces.push({ type: 'list', items }); items = null; } };
@@ -105,7 +106,7 @@ export function readHtml(html: string): Pasted {
     const before = kind, beforeLevel = level;
     if (heading) { kind = 'heading'; level = Number(heading[1]) <= 2 ? 2 : 3; next.b = false; }
     else if (listItem) kind = 'item';
-    else if (tag === 'BLOCKQUOTE') kind = 'quote';
+    else if (tag === 'BLOCKQUOTE') { if (kind !== 'quote') quotation++; kind = 'quote'; }
     const start = cells.length;
     for (const child of el.childNodes) walk(child, next, pre || tag === 'PRE', depth + 1);
     // Word's typed bullet, where it was not marked to be ignored.

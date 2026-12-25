@@ -2,10 +2,17 @@
 // The shell replaces these no-ops when the page starts, so the builder can switch the sidebar tab or close the preview.
 import type { StoryBlock } from '../lib/story-blocks';
 
+export interface BuilderPhoto { id: number; src: string; alt: string }
+/** The editor's own saving and uploading, for photos dropped on the page (issue #222). */
+export interface DraftHooks {
+  /** Saves first, then sends the files by the ordinary upload route. The new photos, or the reason in plain words. */
+  upload(files: File[]): Promise<{ added: BuilderPhoto[] } | { error: string }>;
+}
+
 /** What the module builder gives the new editor's canvas (issue #221): one list of modules, one history, one set of limits. */
 export interface BuilderBridge {
   editable: boolean;
-  photos: { id: number; src: string; alt: string }[];
+  photos: BuilderPhoto[];
   state(): { blocks: StoryBlock[]; modular: boolean; body: string; selected: string };
   make(type: StoryBlock['type']): StoryBlock | null;
   uid(): string;
@@ -21,6 +28,8 @@ export interface BuilderBridge {
   undo(): boolean;
   redo(): boolean;
   onChange(listener: () => void): void;
+  /** Photos uploaded without a reload: the list, and their cards in the Photos step. */
+  addPhotos(added: BuilderPhoto[], items: HTMLElement[]): void;
 }
 /** The canvas as the builder and the shell see it. */
 export interface CanvasHooks {
@@ -36,6 +45,7 @@ export interface CanvasHooks {
 export const editorBus = {
   builder: null as BuilderBridge | null,
   canvas: null as CanvasHooks | null,
+  draft: null as DraftHooks | null,
   /** Opens a sidebar tab ('modules', 'module', 'settings', 'review' or 'history'); showing a hidden sidebar first. */
   showTab: (_name: string, _focus = false): void => {},
   /** Closes the preview dialog; `restoreFocus` false leaves focus where the caller put it. */
