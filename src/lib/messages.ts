@@ -34,6 +34,7 @@ export const ERRORS = {
   bad_section: 'That section does not exist.',
   block_image_url: "Image modules can only use this story's own photos.",
   photo_gone: 'That photo is no longer on this draft.',
+  topics_many: 'Choose up to five topics.',
   too_big: 'That is too much to send at once.',
   form_unreadable: 'The form could not be read.',
   stale_page: 'The page was out of date. Please try again.',

@@ -43,7 +43,7 @@ export interface StoryItem {
 }
 
 /** Actions that need no item. */
-export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage'] as const;
+export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage'] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
 export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private', 'draft.submit', 'draft.withdraw', 'draft.request_changes', 'draft.approve', 'draft.assign', 'draft.note'] as const;
@@ -130,12 +130,13 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     // Pages (issue #189): Editors and administrators only, like the profiles below.
     // Author profiles (issue #184) and church and school entries (issue #185): Editors and administrators manage them; only
     // administrators link existing stories. Only an administrator takes a published correction down (issue #191).
+    // Topics and series (issue #190) are managed by Editors and administrators too.
     if (action === 'admin.manage' || action === 'author.link' || action === 'church.link' || action === 'correction.remove') return false;
     if (level === 'editor') return true;
     // The photo library (issue #183): everyone may look, choose and upload; only Editors and administrators change details or delete.
     if (action === 'account.manage' || action === 'draft.create' || action === 'media.use') return true;
     // A section editor gets the lists, bulk actions and submission notices (each still checked per item), not the accounts list.
-    return level === 'section' && action !== 'editors.view' && action !== 'media.manage' && action !== 'author.manage' && action !== 'church.manage' && action !== 'page.manage';
+    return level === 'section' && action !== 'editors.view' && action !== 'media.manage' && action !== 'author.manage' && action !== 'church.manage' && action !== 'page.manage' && action !== 'topic.manage';
   }
   if (!item) return false;
   if ((DRAFT_ACTIONS as readonly string[]).includes(action)) return canDraft(actor, level, action as (typeof DRAFT_ACTIONS)[number], item as DraftItem);

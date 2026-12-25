@@ -19,10 +19,13 @@ import { readAppearance } from '../lib/appearance-store';
 import type { Author } from '../lib/authors';
 import '../styles/authors.css';
 import '../styles/churches.css';
+import '../styles/topics.css';
 
 interface Props {
   story: PublicStory;
   related: PublicStory[];
+  /** Some of `related` came from the story's series or topics, so the heading does not name the section (issue #190). */
+  tagged?: boolean;
   inlinePhotoUrls?: Set<string>;
   inlinePhotoIndices?: Set<number>;
   /** The body starts with a plain letter, so a drop cap can be shown. */
@@ -114,6 +117,7 @@ const corrections = d.corrections ?? [];
         <time datetime={d.date.toISOString()}>{formatDate(d.date)}</time>{d.updated && <span class="byline-updated">Updated <time datetime={d.updated}>{day(d.updated)}</time></span>}
       </div>
       {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>IMConnected Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}
+      {d.series && <p class="article-series">Part {d.series.part} of {d.series.total} in <a href={`/series/${d.series.slug}/`}>{d.series.name}</a></p>}
       <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>
       <div class="listen" data-listen role="group" aria-label="Listen" hidden>
         <button type="button" data-listen-start>Listen to this story</button>
@@ -205,6 +209,20 @@ const corrections = d.corrections ?? [];
         </section>
       )}
 
+      {d.series && (d.series.prev || d.series.next) && (
+        <nav class="series-nav" aria-label={`Other parts of ${d.series.name}`}>
+          {d.series.prev && <a class="series-prev" href={`/stories/${d.series.prev.slug}/`}><span>Previous: part {d.series.part - 1}</span><strong>{d.series.prev.title}</strong></a>}
+          {d.series.next && <a class="series-next" href={`/stories/${d.series.next.slug}/`}><span>Next: part {d.series.part + 1}</span><strong>{d.series.next.title}</strong></a>}
+        </nav>
+      )}
+
+      {d.topics && (
+        <div class="story-topics">
+          <h2 id="topics-title">Topics</h2>
+          <ul aria-labelledby="topics-title">{d.topics.map((t) => <li><a href={`/topics/${t.slug}/`}>{t.name}</a></li>)}</ul>
+        </div>
+      )}
+
       {d.authorPage && Astro.props.author?.bio && <AboutAuthor author={Astro.props.author} />}
 
       <div class="share">
@@ -219,8 +237,8 @@ const corrections = d.corrections ?? [];
     {related.length > 0 && (
       <section class="block" data-sec={d.section}>
         <div class="block-head">
-          <h2>More in {section.label}</h2>
-          <a class="more" href={`/${d.section}/`}>See all →</a>
+          <h2>{Astro.props.tagged ? 'Related stories' : `More in ${section.label}`}</h2>
+          <a class="more" href={`/${d.section}/`}>{Astro.props.tagged ? `More in ${section.label}` : 'See all'} →</a>
         </div>
         <div class="grid cols-3">{related.map((s) => <StoryCard story={s} />)}</div>
       </section>

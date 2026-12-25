@@ -26,7 +26,7 @@ import { invalidateStories } from './public-cache';
 import { recordNote, type PublicNote } from './story-notes';
 import { conferenceDay } from './event-spotlight';
 import { mediaDir, resolveMediaFile } from './media';
-import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, writeDraftAuthor, writeDraftChurch, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
+import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, writeDraftAuthor, writeDraftChurch, writeDraftTopics, writeDraftSeries, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { normalizeKeyPoints } from './key-points';
 import { getStoryBySlug, setStoryFeatured, storyExists, unpublishStory as hideStory, writeStory, type Story, type StoryInput, type StoryPhoto } from './story-store';
@@ -277,6 +277,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     date: draft.date, photoCredit: stored.sources.length && photoCredit ? photoCredit : undefined,
     authorId: draft.authorId, // issue #184: no choice on the draft keeps the story's link
     churchId: draft.churchId, // issue #185: the same
+    topics: draft.topics, seriesId: draft.seriesId, seriesPart: draft.seriesPart, // issue #190: the same
     ...photoFields(stored, alts, title),
     announcement: draft.announcement, photoLayout: draft.photoLayout, storyDesign: draft.storyDesign, dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
     status: 'live', source: draft.source, draftId: draft.id, publishedAt: now, publishedBy: userId, editedAt: now, photoRows: stored.rows,
@@ -319,6 +320,8 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       if (note) correctionId = recordNote(slug, note, conferenceDay(new Date(now)), now, userId); // the same transaction: both or neither
       writeDraftAuthor(draft.id, null); // the story now holds the choice; the draft follows it
       writeDraftChurch(draft.id, null);
+      writeDraftTopics(draft.id, null);
+      writeDraftSeries(draft.id, null, null);
       assertFilesExist(stored.files);
       db.exec('COMMIT');
     } catch (err) {

@@ -47,8 +47,8 @@ export function cacheSet(key: string, page: CachedPage, now = Date.now()): void 
 export const cacheSize = () => cache.size;
 
 const PAGE_NUMBER = /^[1-9]\d{0,5}$/;
-/** First path segment of the public profile pages: /authors/<slug>/ and /churches/<slug>/. */
-const PROFILE_PATHS: readonly string[] = ['authors', 'churches'];
+/** First path segment of the public profile, topic and series pages: /authors/<slug>/, /topics/<slug>/ and so on. */
+const PROFILE_PATHS: readonly string[] = ['authors', 'churches', 'topics', 'series'];
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/;
 
 /**
@@ -64,7 +64,7 @@ export function publicCacheKey(pathname: string): string | null {
   const parts = path.split('/');
   // /pages/<slug> (issue #189). Only 200 pages are kept, so unknown, unpublished and moved addresses never are.
   if (parts[1] === 'pages') return parts.length === 3 && validPageSlug(parts[2]) ? path : null;
-  // /authors/<slug> (issue #184), /churches/<slug> (issue #185) and their /page/<n>/. Only 200 pages are kept, so hidden or unknown ones never are.
+  // /authors/<slug> (issue #184), /churches/<slug> (issue #185), /topics/<slug> and /series/<slug> (issue #190) and their /page/<n>/. Only 200 pages are kept, so hidden or unknown ones never are.
   if (PROFILE_PATHS.includes(parts[1])) return (parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && validProfileSlug(parts[2]) ? path : null;
   if (parts.length === 3 && parts[1] === 'stories') return SLUG.test(parts[2]) ? path : null;
   if (parts.length >= 2 && parts.length <= 5) {

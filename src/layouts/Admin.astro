@@ -8,7 +8,7 @@ import { getSection } from '../lib/site';
 
 interface Props {
   title: string;
-  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'media' | 'editors' | 'account' | 'backups' | 'audit';
+  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'account' | 'backups' | 'audit';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -39,6 +39,7 @@ const ICONS: Record<string, string> = {
   events: 'M5 5h14v15H5zM5 9h14M9 3v4M15 3v4',
   authors: 'M12 11a4 4 0 100-8 4 4 0 000 8zM5 21v-2a5 5 0 015-5h4a5 5 0 015 5v2',
   churches: 'M12 2v6M9.5 4.5h5M5 21V11l7-4 7 4v10M3 21h18M10 21v-5h4v5',
+  topics: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
   media: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
   published: 'M4 12l5 5L20 6',
   issues: 'M4 6h16v12H4zM4 7l8 6 8-6',
@@ -63,6 +64,7 @@ const groups: { label: string; items: Item[] }[] = [
     ...(can(user, 'story.list') ? [{ key: 'published', href: '/admin/published', label: 'Published' }] : []),
     ...(can(user, 'author.manage') ? [{ key: 'authors', href: '/admin/authors', label: 'Authors' }] : []),
     ...(can(user, 'church.manage') ? [{ key: 'churches', href: '/admin/churches', label: 'Churches & schools' }] : []),
+    ...(can(user, 'topic.manage') ? [{ key: 'topics', href: '/admin/topics', label: 'Topics & series' }] : []),
     { key: 'media', href: '/admin/media', label: 'Photo library' },
   ] },
   ...(isAdmin ? [{ label: 'Newsletter', items: [{ key: 'issues', href: '/admin/issues', label: 'Newsletter issues' }] }] : []),

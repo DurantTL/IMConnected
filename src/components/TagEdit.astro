@@ -1,0 +1,58 @@
+---
+// The edit form of one topic or series (issue #190). Works without JavaScript.
+import { liveCounts, seriesParts, tagInUse, type Tag, type TagKind } from '../lib/topics';
+import { TAG_LIMITS } from '../lib/topic-rules';
+import type { TagPost } from '../lib/topic-admin';
+import { formatDate } from '../lib/site';
+
+interface Props { kind: TagKind; tag: Tag; userId: number; post: TagPost | null }
+const { kind, tag, userId, post } = Astro.props;
+const word = kind === 'topic' ? 'topic' : 'series';
+const action = kind === 'topic' ? `/admin/topics/${tag.id}` : `/admin/topics/series/${tag.id}`;
+const address = `/${kind === 'topic' ? 'topics' : 'series'}/${tag.slug}/`;
+const live = liveCounts(kind).get(tag.id) ?? 0;
+const inUse = tagInUse(kind, tag.id);
+// A refused save keeps the typed text AND the version it was typed over, never a newer one.
+const typed = post?.typed ?? null;
+const field = (name: string, stored: string) => (typed && typed.action !== 'delete' ? typed[name] ?? stored : stored);
+const version = typed?.version ?? tag.updatedAt;
+const hidden = typed && typed.action !== 'delete' ? typed.hidden === '1' : tag.hidden;
+const parts = kind === 'series' ? seriesParts(tag.id) : [];
+const shared = new Set(parts.filter((p, i) => parts.some((o, j) => i !== j && o.part === p.part)).map((p) => p.part));
+---
+<div class="au-public">
+  <p><strong>{tag.hidden ? `Hidden. Readers see nothing about this ${word}.` : live ? 'Public.' : `Not public yet: no live story uses this ${word}.`}</strong></p>
+  <p>The web address is <strong>{address}</strong> and never changes.</p>
+  {!tag.hidden && live > 0 && <p><a class="au-link" href={address}>View the page</a></p>}
+  <p>{live} live {live === 1 ? 'story uses' : 'stories use'} it.</p>
+  {kind === 'topic' && <p><a class="au-link" href={`${action}/merge`}>Merge into another topic</a></p>}
+</div>
+<form method="post" action={action} class="au-form">
+  <input type="hidden" name="page_user" value={userId} />
+  <input type="hidden" name="version" value={version} />
+  <label>Name<input type="text" name="name" value={field('name', tag.name)} maxlength={TAG_LIMITS.name} required autocomplete="off" /></label>
+  <label>Description <span class="hint">optional, a sentence or two shown on its page</span><textarea name="description" rows="3" maxlength={TAG_LIMITS.description}>{field('description', tag.description)}</textarea></label>
+  <label class="au-check"><input type="checkbox" name="hidden" value="1" checked={hidden} />Hide from readers</label>
+  <div><button class="cms-btn" type="submit" name="action" value="save">Save {word}</button></div>
+</form>
+{kind === 'series' && (
+  <section>
+    <h2>Live parts, in the order readers see them</h2>
+    {shared.size > 0 && <p class="admin-error" role="status">Two or more stories share part {[...shared].join(' and ')}. They are ordered by date, earlier first. Change a part number in the story if that is wrong.</p>}
+    {parts.length === 0 ? <p class="admin-note">No live story is part of this series yet. Choose the series and a part number in a story’s Settings.</p> : (
+      <ol class="au-list">{parts.map((p, i) => <li><div><a class="au-link" href={`/stories/${p.slug}/`}>{p.title}</a><p class="hint">{`Shown as part ${i + 1} of ${parts.length} · number typed: ${p.part} · ${formatDate(new Date(`${p.date}T00:00:00Z`))}`}{shared.has(p.part) && ' · number shared'}</p></div></li>)}</ol>
+    )}
+  </section>
+)}
+<div class="au-delete">
+  <h2>Delete</h2>
+  {inUse ? <p class="admin-note">This {word} is in use, so it can’t be deleted. {kind === 'topic' ? 'Hide it, or merge it into another topic.' : 'Tick “Hide from readers” to hide it.'}</p> : (
+    <form method="post" action={action}>
+      <input type="hidden" name="page_user" value={userId} />
+      <input type="hidden" name="version" value={version} />
+      <p class="admin-note">Nothing uses this {word}. Its web address is not given out again.</p>
+      <label class="au-check"><input type="checkbox" required />Yes, delete {tag.name}</label>
+      <button class="cms-btn danger" type="submit" name="action" value="delete">Delete {word}</button>
+    </form>
+  )}
+</div>

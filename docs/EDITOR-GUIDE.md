@@ -128,6 +128,18 @@ Editors and administrators can press **Stop offering this photo** under **Detail
 - An entry that any story or draft uses can be hidden but not deleted.
 - **The list of all churches** is at `/churches/`, grouped by state, with a search. It is not in the website menu. To add it, an administrator opens **Website menu** (`/admin/navigation`), adds a link to `/churches/` and saves. Do that once some entries are public.
 
+## Topics and story series
+
+A **topic** connects stories across sections. A **story series** links the parts of one longer story. Both lists start empty and are kept short: **Topics & series** in the menu (`/admin/topics`, Editors and administrators).
+
+- **Add** a name and, if you like, a sentence or two of description. A name that differs from another only by capital letters or spaces is refused. The web address is made from the first name and never changes, even when you rename.
+- **In the story editor** (Settings, **Topics and series**, shown once the lists have entries), tick up to five topics, or choose a series and a part number from 1 to 99. Leave the number blank and the next one is used. Anyone who may edit a story can choose from the list; only Editors and administrators can change the list. The change reaches readers when the story is published.
+- **Readers** see the topics as links on the story and, for a series, **Part 2 of 4** with links to the parts before and after. Only parts that are on the site are counted, in part-number order, so an unpublished part never leaves a gap. If two parts share a number the earlier date comes first, and the editor warns you.
+- **Pages** at `/topics/<address>/` (newest first) and `/series/<address>/` (in part order) exist while a live story uses the entry. Nothing links to them except the stories themselves; add one to the website menu if you want.
+- **Related stories** under a story show the same series first, then stories sharing topics, then the section.
+- **Merge** two topics (on the topic's page): choose the one to keep, read how many stories and drafts will change, then confirm. The old address leads to the new one. It can't be undone. If anything changed since you looked, nothing is merged and you are shown the new numbers. Someone with a draft open is not interrupted.
+- **Hide** an entry to take its page and links away from readers. An entry that a story or draft uses can be hidden (or, for a topic, merged) but not deleted.
+
 ## Pages (About, Contact and similar)
 
 **Pages** in the menu (under Site, Editors and administrators only) makes simple pages at `/pages/<address>/`. The site starts with none. A page is not a story: it never appears in story lists, the home page, sections, feeds, the calendar, Studio or the AI agent's tools. Site search finds a live page and labels it **Page**.

@@ -3,8 +3,8 @@ import { getDb } from './db';
 import { profileSlugBase } from './byline';
 import { hasVisibleText, plainLine } from './email';
 
-/** The kinds of public profile: the `kind` in profile_slugs and profile_link_batches. */
-export type ProfileKind = 'author' | 'church';
+/** The kinds of public profile (and, issue #190, topics and series, which only share the addresses): the `kind` in profile_slugs and profile_link_batches. */
+export type ProfileKind = 'author' | 'church' | 'topic' | 'series';
 
 /** A name or title as stored: no invisible characters, and nothing at all when nothing in it can be seen. */
 export const oneLine = (v: string): string => { const t = plainLine(v).normalize('NFC'); return hasVisibleText(t) ? t : ''; };

@@ -29,6 +29,8 @@ import { ERRORS, EditorError, type ErrorCode } from './messages';
 import { checkStoryBlockLength, readStoredStoryBlocks, normalizeStoryBlocks, storyBlocksToMarkdown, OWN_PHOTO_ERROR, type PhotoCrop, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
 import { DEFAULT_STORY_DESIGN, isStoryDesign, storyDesignOrDefault, type StoryDesign } from './story-design';
 import { DEFAULT_PHOTO_LAYOUT, isPhotoLayout, photoLayoutOrDefault, type PhotoLayout } from './photo-layouts';
+import { getTag, mayChooseTag, resolveTopics, nextPart, partTaken, type TagKind } from './topics';
+import { TOPICS_MAX, tagIds } from './topic-rules';
 
 export type DraftStatus = 'new' | 'in_review' | 'published' | 'rejected';
 export type DraftSource = 'form' | 'studio' | 'editor' | 'agent';
@@ -60,6 +62,11 @@ export interface DraftFields {
   church: string;
   /** The linked church or school entry (issue #185), with the same meaning as authorId. */
   churchId?: number;
+  /** Topic ids (issue #190). undefined = no choice (kept on a save; a publish keeps the story's); [] = none. */
+  topics?: number[];
+  /** Story series (0 = none) and part number, with the same meaning. In a save, a null part means "not typed". */
+  seriesId?: number;
+  seriesPart?: number | null;
   date: string;
   photoCredit: string;
   /** How the story page arranges the photos (src/lib/photo-layouts.ts). */
@@ -194,6 +201,9 @@ function toDraft(r: Row): Draft {
     authorId: r.author_id == null ? undefined : n(r.author_id),
     churchId: r.church_id == null ? undefined : n(r.church_id),
     church: s(r.church),
+    topics: r.topics == null ? undefined : tagIds(r.topics),
+    seriesId: r.series_id == null ? undefined : n(r.series_id),
+    seriesPart: r.series_id == null ? undefined : r.series_part == null ? null : n(r.series_part),
     date: s(r.date),
     photoCredit: s(r.photo_credit),
     photoLayout: photoLayoutOrDefault(r.photo_layout),
@@ -320,6 +330,16 @@ export function writeDraftAuthor(id: number, authorId: number | null): void {
 /** The same for its church or school page. */
 export function writeDraftChurch(id: number, churchId: number | null): void {
   getDb().prepare('UPDATE drafts SET church_id = ? WHERE id = ?').run(churchId, id);
+}
+
+/** Sets a draft's topic choice: null = no choice. */
+export function writeDraftTopics(id: number, topics: number[] | null): void {
+  getDb().prepare('UPDATE drafts SET topics = ? WHERE id = ?').run(topics === null ? null : JSON.stringify(tagIds(topics)), id);
+}
+
+/** The same for its series: null = no choice, 0 = none. */
+export function writeDraftSeries(id: number, seriesId: number | null, part: number | null): void {
+  getDb().prepare('UPDATE drafts SET series_id = ?, series_part = ? WHERE id = ?').run(seriesId, seriesId ? part : null, id);
 }
 
 /** Sets (or, with null, clears) a draft's newsletter issue and position. The issue row must already exist. */
@@ -774,6 +794,9 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (f.newsletterIssue && !issueExists(f.newsletterIssue.number)) return fail('invalid', 'bad_issue');
     const link = linkChoice('author', cur, f.authorId, actor);
     const church = linkChoice('church', cur, f.churchId, actor);
+    const topics = topicsChoice(cur, f.topics, actor);
+    if (topics === 'many') return fail('invalid', 'topics_many');
+    const series = seriesChoice(cur, f.seriesId, f.seriesPart, actor);
     if (church && !f.church.trim()) f = { ...f, church: getChurch(church)!.name };
     // Choosing a profile with nothing typed fills the byline in; typed text is never replaced.
     if (link) {
@@ -796,6 +819,8 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     writeDraftDesign(id, f.storyDesign, f.dropCap);
     if (link !== null) writeDraftAuthor(id, link);
     if (church !== null) writeDraftChurch(id, church);
+    if (topics !== null) writeDraftTopics(id, topics);
+    if (series !== null) writeDraftSeries(id, series.id, series.part);
     getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
@@ -894,6 +919,73 @@ export function churchPickerState(actor: Actor | null | undefined, draft: Pick<D
   return { offered: '', note: matches.length === 1 ? `The church typed matches “${matches[0].name}”. To link the story to its page, choose it under Church page.` : 'The church typed matches more than one entry. To link the story, choose the right one under Church page.' };
 }
 
+// ---- topics and series (issue #190) ----
+
+type TaggedDraft = Pick<Draft, 'topics' | 'seriesId' | 'seriesPart' | 'slug'>;
+const storyTags = (slug: string | null) => (slug ? (getDb().prepare('SELECT topics, series_id, series_part FROM stories WHERE slug = ?').get(slug) as { topics: string; series_id: number | null; series_part: number | null } | undefined) : undefined);
+
+/** The topics a draft has as its editor sees it: its own choice, else the story's. */
+export const draftTopicIds = (draft: TaggedDraft): number[] => resolveTopics(draft.topics ?? storyTags(draft.slug)?.topics);
+/** The same for its series; id 0 = none. */
+export function draftSeries(draft: TaggedDraft): { id: number; part: number | null } {
+  const own = draft.seriesId !== undefined;
+  const story = own ? undefined : storyTags(draft.slug);
+  const id = Number((own ? draft.seriesId : story?.series_id) ?? 0);
+  if (!id || !getTag('series', id)) return { id: 0, part: null };
+  return { id, part: (own ? draft.seriesPart : story?.series_part) ?? null };
+}
+
+const mayPickTag = (actor: Actor | null | undefined, kind: TagKind, id: number): boolean => { const t = id > 0 ? getTag(kind, id) : null; return !!t && mayChooseTag(actor, t); };
+
+/**
+ * What a posted topic choice stores, or null to keep what is there. A topic the person cannot see is never added or removed
+ * (they were not shown it). Where those leave no room for all that was ticked, the extra ones are left out (and the editor
+ * is told, as for any choice not saved).
+ */
+function topicsChoice(cur: Draft, posted: number[] | undefined, actor: Actor | null): number[] | null | 'many' {
+  if (posted === undefined) return null;
+  const stored = draftTopicIds(cur);
+  const hidden = stored.filter((id) => !mayPickTag(actor, 'topic', id));
+  const chosen = resolveTopics(posted).filter((id) => mayPickTag(actor, 'topic', id));
+  if (chosen.length > TOPICS_MAX) return 'many';
+  const held = chosen.filter((id) => stored.includes(id));
+  const next = tagIds([...hidden, ...held, ...chosen.filter((id) => !stored.includes(id)).slice(0, Math.max(0, TOPICS_MAX - hidden.length - held.length))]);
+  return JSON.stringify(next) === JSON.stringify(stored) ? null : next;
+}
+
+/** The same for the series and part: a series the person cannot see is never replaced or removed. */
+function seriesChoice(cur: Draft, posted: number | undefined, part: number | null | undefined, actor: Actor | null): { id: number; part: number | null } | null {
+  if (posted === undefined) return null;
+  const stored = draftSeries(cur);
+  if (stored.id && !mayPickTag(actor, 'series', stored.id)) return null;
+  if (posted === 0) return stored.id ? { id: 0, part: null } : null;
+  if (posted !== stored.id && !mayPickTag(actor, 'series', posted)) return null;
+  const number = part ?? (posted === stored.id ? stored.part : null) ?? nextPart(posted);
+  return posted === stored.id && number === stored.part ? null : { id: posted, part: number };
+}
+
+export interface TagPickerState {
+  /** The topic ids and series shown to this person as chosen; series '' = none or one they may not see. */
+  topics: number[];
+  series: string;
+  part: string;
+  topicsNote: string;
+  seriesNote: string;
+}
+
+export function tagPickerState(actor: Actor | null | undefined, draft: TaggedDraft): TagPickerState {
+  const topics = draftTopicIds(draft).filter((id) => mayPickTag(actor, 'topic', id));
+  const hidden = topics.filter((id) => getTag('topic', id)!.hidden).map((id) => `“${getTag('topic', id)!.name}”`);
+  const topicsNote = hidden.length ? `${hidden.join(' and ')} ${hidden.length === 1 ? 'is a hidden topic' : 'are hidden topics'}, so readers don’t see ${hidden.length === 1 ? 'it' : 'them'} until shown.` : '';
+  const series = draftSeries(draft);
+  if (!series.id || !mayPickTag(actor, 'series', series.id)) return { topics, series: '', part: '', topicsNote, seriesNote: '' };
+  const seriesNote = [
+    getTag('series', series.id)!.hidden ? 'This series is hidden, so readers don’t see it until it is shown.' : '',
+    series.part && partTaken(series.id, series.part, draft.slug) ? `Another live story is also part ${series.part} of this series. The two are ordered by date, earlier first.` : '',
+  ].filter(Boolean).join(' ');
+  return { topics, series: String(series.id), part: series.part ? String(series.part) : '', topicsNote, seriesNote };
+}
+
 export type RevisionRestoreResult = { ok: true; updatedAt: number; warnings: string[]; replacedKept: boolean } | Failure;
 export function restoreDraftRevision(id: number, expected: number, revisionId: number, userId: number): RevisionRestoreResult {
   return tx((): RevisionRestoreResult => {
@@ -940,7 +1032,7 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     for (const p of snapshot.photos) { const match = byKey.get(p.key); if (match) { alts.set(match.id, p.alt); captions.set(match.id, p.caption ?? ''); focus.set(match.id, { focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit ?? 'cover', fitFill: p.fitFill ?? 'blur' }); } } // a pre-027 revision restores the default fit
     // Author profile (issue #184) and church page (issue #185): restoring is not choosing, so it bypasses the picker's rule. A
     // revision from before them keeps the current link; an entry deleted since is dropped.
-    const { authorId: was, churchId: wasChurch, ...rest } = fields as typeof fields & { authorId?: number | null; churchId?: number | null };
+    const { authorId: was, churchId: wasChurch, topics: wasTopics, seriesId: wasSeries, seriesPart: wasPart, ...rest } = fields as typeof fields & { authorId?: number | null; churchId?: number | null };
     const saved = saveDraftInTransaction(id, expected, rest, alts, userId, fields.photoLayout, focus, true, captions);
     if (!saved.ok) return saved;
     // The snapshot holds the effective choice. Writing it only when it differs leaves a draft that follows its story alone.
@@ -953,6 +1045,19 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
       const want = wasChurch && getChurch(wasChurch) ? wasChurch : 0;
       const now = draftChurchId(getDraft(id)!);
       if (want !== now && !hiddenLink('church', loadActor(userId), now)) writeDraftChurch(id, want);
+    }
+    // Topics and series (issue #190), the same way: merged topics read as their target, deleted entries are dropped, and
+    // ones this person cannot see stay as they are.
+    if (wasTopics !== undefined) {
+      const actor = loadActor(userId), now = draftTopicIds(getDraft(id)!);
+      const hidden = now.filter((t) => !mayPickTag(actor, 'topic', t));
+      const next = tagIds([...hidden, ...resolveTopics(wasTopics).filter((t) => mayPickTag(actor, 'topic', t)).slice(0, TOPICS_MAX - hidden.length)]);
+      if (JSON.stringify(next) !== JSON.stringify(now)) writeDraftTopics(id, next);
+    }
+    if (wasSeries !== undefined) {
+      const actor = loadActor(userId), now = draftSeries(getDraft(id)!);
+      const want = wasSeries && getTag('series', wasSeries) ? { id: wasSeries, part: wasPart ?? null } : { id: 0, part: null };
+      if ((want.id !== now.id || want.part !== now.part) && (!now.id || mayPickTag(actor, 'series', now.id)) && (!want.id || want.id === now.id || mayPickTag(actor, 'series', want.id))) writeDraftSeries(id, want.id, want.part);
     }
     const position = getDb().prepare('UPDATE draft_photos SET position=? WHERE draft_id=? AND id=?');
     ordered.forEach((p, index) => position.run(index, id, p.id));
@@ -1335,6 +1440,8 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     writeDraftDesign(id, f.storyDesign, f.dropCap);
     writeDraftAuthor(id, f.authorId ?? null); // a reopened draft mirrors the story
     writeDraftChurch(id, f.churchId ?? null);
+    writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
+    writeDraftSeries(id, null, null);
     getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(announcementJson(f.announcement), JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
     writeDraftIssue(id, f.newsletterIssue ?? null);
     getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints ?? []), id);
@@ -1515,7 +1622,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           id = cur.id;
           getDb()
             .prepare(
-              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
+              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, topics = NULL, series_id = NULL, series_part = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
             )
             .run(now, fields.title, fields.dek, fields.section, fields.area, fields.author, fields.date, fields.photoCredit, fields.photoLayout, fields.body, liveKeyPoints, commit, now, now, id);
         } else {

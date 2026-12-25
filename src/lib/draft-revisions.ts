@@ -6,6 +6,7 @@ import { normalizeAnnouncement } from './announcement';
 import { normalizeRef } from './newsletter-issues';
 import { normalizeKeyPoints } from './key-points';
 import { storyDesignOrDefault } from './story-design';
+import { tagIds } from './topic-rules';
 export interface RevisionPhoto { id: number; key: string; alt: string; caption: string; focalX: number; focalY: number; zoom: number; fit?: PhotoFit; fitFill?: PhotoFitFill }
 export interface EditorialSnapshot { fields: DraftFields; photos: RevisionPhoto[] }
 /** Explicit editorial whitelist. Never spread Draft: it contains private submission/account data.
@@ -25,6 +26,11 @@ export function editorialSnapshot(id: number, f: DraftFields): EditorialSnapshot
   const links = getDb().prepare('SELECT COALESCE(d.author_id, s.author_id, 0) AS a, COALESCE(d.church_id, s.church_id, 0) AS c FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { a: number; c: number } | undefined;
   fields.authorId = Number(links?.a ?? 0);
   fields.churchId = Number(links?.c ?? 0);
+  // Topics and series (issue #190), the same way: what is in effect, so a revision saved before them (no key) keeps them.
+  const tags = getDb().prepare('SELECT d.topics AS t, d.series_id AS i, d.series_part AS p, s.topics AS st, s.series_id AS si, s.series_part AS sp FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { t: string | null; i: number | null; p: number | null; st: string | null; si: number | null; sp: number | null } | undefined;
+  fields.topics = tagIds(tags?.t ?? tags?.st);
+  fields.seriesId = Number((tags?.i ?? tags?.si) ?? 0);
+  fields.seriesPart = fields.seriesId ? (tags?.i == null ? tags?.sp : tags.p) ?? null : null;
   const rows = getDb().prepare('SELECT id, media_key, alt, caption, focal_x, focal_y, zoom, fit, fit_fill FROM draft_photos WHERE draft_id=? ORDER BY position, id').all(id) as Record<string, unknown>[];
   const photos = rows.map((p) => ({ id: Number(p.id), key: String(p.media_key), alt: String(p.alt), caption: String(p.caption), focalX: Number(p.focal_x), focalY: Number(p.focal_y), zoom: Number(p.zoom), fit: photoFit(p.fit), fitFill: photoFitFill(p.fit_fill) }));
   return { fields, photos };
