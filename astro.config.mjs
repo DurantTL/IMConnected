@@ -14,7 +14,9 @@ const oauthStart = fileURLToPath(new URL('./src/lib/auth/oauth-start.ts', import
 // there), so the saved theme is added at those two places. The build fails if the adapter no longer looks as expected.
 const themeStatic = fileURLToPath(new URL('./src/lib/theme-static.ts', import.meta.url));
 const patch = (/** @type {string} */ code, /** @type {string} */ find, /** @type {string} */ put) => {
-  if (!code.includes(find)) throw new Error(`theme-static: the Node adapter no longer contains "${find}"`);
+  // Exactly once: patching the first of two would leave the real call alone without a word.
+  const found = code.split(find).length - 1;
+  if (found !== 1) throw new Error(`theme-static: the Node adapter contains "${find}" ${found} times instead of once`);
   return code.replace(find, put);
 };
 // Which of the two files were found and patched, per build environment. A renamed file would otherwise build silently.
