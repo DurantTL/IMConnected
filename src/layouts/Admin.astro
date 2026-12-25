@@ -3,12 +3,13 @@ import '../styles/global.css';
 import { SITE } from '../lib/site';
 import { countOpenDrafts } from '../lib/drafts';
 import { countMyWork } from '../lib/my-work';
+import { waitingCount } from '../lib/my-profile';
 import { can, draftScope, levelLabel, sectionsOf } from '../lib/permissions';
 import { getSection } from '../lib/site';
 
 interface Props {
   title: string;
-  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'account' | 'backups' | 'audit';
+  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'account' | 'profile' | 'backups' | 'audit';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -26,6 +27,8 @@ if (signedIn) {
     waiting.drafts = countOpenDrafts('story', scope); waiting.announcements = countOpenDrafts('announcement', scope); waiting.events = countOpenDrafts('event', scope);
     // Issue #180: changes requested from me and assigned to me.
     waiting['my-work'] = countMyWork(user!);
+    // Issue #219: profile changes waiting for approval, for those who can answer them.
+    if (can(user, 'author.manage')) waiting.authors = waitingCount();
   } catch {
     /* the badge is a convenience */
   }
@@ -109,7 +112,7 @@ const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
                         {g.items.map((n) => (
                           <li><a href={n.href} title={n.label} aria-current={current === n.key ? 'page' : undefined}>
                             <svg class="adm-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={ICONS[n.key]} /></svg>
-                            <span class="adm-label">{n.label}</span>{waiting[n.key] > 0 && <span class="nav-count"><span aria-hidden="true">{waiting[n.key]}</span><span class="visually-hidden"> {waiting[n.key] === 1 ? 'draft' : 'drafts'} waiting</span></span>}</a></li>
+                            <span class="adm-label">{n.label}</span>{waiting[n.key] > 0 && <span class="nav-count"><span aria-hidden="true">{waiting[n.key]}</span><span class="visually-hidden"> {n.key === 'authors' ? `profile ${waiting[n.key] === 1 ? 'change' : 'changes'}` : waiting[n.key] === 1 ? 'draft' : 'drafts'} waiting</span></span>}</a></li>
                         ))}
                       </ul>
                     </div>
@@ -119,6 +122,7 @@ const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
               <div class="adm-user">
                 <a class="adm-site-link" href="/">View website <span aria-hidden="true">→</span></a>
                 <p class="adm-who" title={held ? `Section editor: ${held}` : undefined}><span class="adm-avatar" aria-hidden="true">{initials}</span><span class="adm-who-text">{user.name || user.email}</span></p>
+                <a class="adm-profile-link" href="/admin/profile" aria-current={current === 'profile' ? 'page' : undefined}>My profile</a>
                 <form method="post" action="/api/admin/logout"><button type="submit" title="Sign out"><span class="adm-label">Sign out</span></button></form>
               </div>
             </div>
@@ -127,10 +131,11 @@ const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
       // Signing out forgets anything kept in this tab (issue #179: a reviewer's unsent note; issue #191: the unsent
       // corrections of the person signing out, so someone else's stay for them).
       (function () {
-        var mine = 'imc.correction.' + document.currentScript.getAttribute('data-user') + '.';
+        var user = document.currentScript.getAttribute('data-user');
+        var mine = 'imc.correction.' + user + '.', profile = 'imc.profile.' + user + '.';
         document.addEventListener('submit', function (e) {
           if (!e.target || !/\/api\/admin\/logout$/.test(e.target.getAttribute('action') || '')) return;
-          try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf('imc.reviewNote.') === 0 || k.indexOf(mine) === 0) sessionStorage.removeItem(k); }); } catch (err) { /* storage off */ }
+          try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf('imc.reviewNote.') === 0 || k.indexOf(mine) === 0 || k.indexOf(profile) === 0) sessionStorage.removeItem(k); }); } catch (err) { /* storage off */ }
         });
       })();
     </script>
@@ -198,6 +203,8 @@ const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
   .adm-plain-actions form { margin: 0; }
   .adm-plain-actions button { min-height: 44px; padding: 8px 16px; border: 1px solid rgb(255 255 255 / .35); border-radius: 10px; background: none; color: #fff; font: 700 .9rem var(--adm-sans); cursor: pointer; }
   .adm-plain .adm-site-link { display: flex; }
+  .adm-profile-link { display: flex; align-items: center; min-height: 44px; padding: 8px 12px; color: #eef5f8; font-weight: 600; }
+  .adm-profile-link[aria-current] { text-decoration-thickness: 3px; text-underline-offset: 4px; }
   .admin-brand { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px var(--gutter); color: #fff; text-decoration: none; }
   .adm-tile { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--adm-gold); color: var(--adm-navy-deep); font: 800 1.2rem/1 var(--adm-sans); }
   .adm-brand-text { display: grid; line-height: 1.2; min-width: 0; }
@@ -266,6 +273,7 @@ const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
     .adm-compact .nav-count { position: absolute; top: 2px; right: 2px; min-width: 1.4em; padding: 0 5px; font-size: .68rem; margin: 0; }
     .adm-compact .adm-who { justify-content: center; padding: 0; }
     .adm-compact .adm-user button { padding: 8px 0; font-size: .7rem; }
+    .adm-compact .adm-profile-link { justify-content: center; padding: 8px 0; font-size: .7rem; text-align: center; }
   }
 
   .notify-check { display: flex !important; gap: 10px; align-items: center; min-height: 44px; }

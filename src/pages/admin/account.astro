@@ -274,6 +274,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
 <Admin title="My account" current="account">
   <p class="admin-eyebrow">Site</p>
   <h1>My account</h1>
+  <p>Your sign-in and security settings. What readers see about you is separate: <a class="account-profile-link" style="display:inline-flex;align-items:center;min-height:44px;font-weight:700" href="/admin/profile">My profile</a>.</p>
   <p class="admin-note">{user.name} · {user.email} · {levelLabel(user)}</p>
   <SectionNote list="account" />
   {message && <p class="admin-ok" role="status">{message}</p>}

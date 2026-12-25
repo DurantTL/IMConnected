@@ -13,7 +13,7 @@ const NEXT_MS = 30 * 60 * 1000;
 const MAX = 1000;
 
 const LISTS = ['/admin', '/admin/announcements', '/admin/events'];
-const PLAIN = ['/admin/my-work', '/admin/account', '/admin/editors', '/admin/pages'];
+const PLAIN = ['/admin/my-work', '/admin/account', '/admin/editors', '/admin/pages', '/admin/profile'];
 const ADMIN_ONLY = ['/admin/audit', '/admin/backups', '/admin/navigation', '/admin/homepage', '/admin/header-footer', '/admin/issues'];
 
 /** The canonical dashboard address for a path and query, or null for anything that is not one of the listed pages. */

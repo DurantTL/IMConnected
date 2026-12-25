@@ -119,6 +119,25 @@ Editors and administrators can press **Stop offering this photo** under **Detail
 - **Link existing stories** (administrators): shows which live stories are signed with exactly that name, and which are skipped and why. Nothing changes until you press **Link the ticked stories**, at most 50 at a time. It never changes a story's text, name, date or order. **Undo** takes back one step, but leaves (and counts) any story changed since that step or with an open draft. If two profiles share a name, nothing is ticked: tick only that person's stories.
 - A profile that any story or draft uses can be hidden but not deleted.
 
+### My profile (everyone)
+
+**My profile** (under your name in the menu, and on **My account**) is the public profile about you: your name as it appears on stories, a title, a short bio, a photo and its description. It is separate from your sign-in name and password.
+
+- **If you are a Contributor or Section editor**, **Send for approval** puts your change in a queue. Readers keep seeing the approved version until an Editor or administrator approves it. The page shows what readers see now and how your change will look. You can change what you sent or **Withdraw** it.
+- **If it is sent back**, you see the editor's note. What you sent is kept, the photo too: change what needs changing and send it again, or discard it. A new photo is kept for 30 days from the day it was sent back, and the editor may remove an unsuitable one; the page tells you if either happened.
+- **If your sign-in has ended** when you press Send, the page stays with what you typed and a link to sign in again in a new tab. Text you have not sent is kept in that browser tab until you send it, withdraw, or sign out.
+- **If you have no profile yet**, filling in the form asks for one. It stays hidden until approved.
+- **Changing your name:** a story links to your profile only when it is signed with exactly your profile's name. Stories signed the old way stop linking until an editor keeps the old name.
+- **Editors and administrators** save their own profile at once. A new one is hidden unless you tick **Show this profile to readers**.
+
+### Connecting logins and approving changes (Editors and administrators)
+
+- On a profile under **Authors**, **Connect a login** lets that person see it (even while hidden) and propose changes. One login has one profile and one profile one login. Readers never see the connection. **Disconnect** keeps the profile as it is (answer a waiting change first).
+- **Waiting for approval** at the top of **Authors** (the menu shows how many) lists changes to review. Compare **Public now** with **After approval**, then **Approve**, or write a short note and **Send back** (tick **Also remove the photo they sent** only for a picture that should not be kept). **Check this name** appears when a name looks like another profile's, mixes alphabets or holds characters you can't see; the person is not told. Only what the person changed is applied, so an edit you made meanwhile is not undone. The page says how many stories would stop or start linking if the name changes, and lets you keep the old name.
+- A request whose name another profile already uses is not given a profile automatically: connect it to the existing one, or approve it as a separate person.
+- If something changed since you opened the page, nothing is done; open the latest version.
+- Disabling an account leaves the profile and its waiting change. No emails are sent about any of this.
+
 ## Churches and schools
 
 **Churches & schools** in the menu (Editors and administrators) gives a church, school or club a page with its stories and upcoming events. The list starts empty: add only what you know is right.

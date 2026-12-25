@@ -825,11 +825,20 @@ async function typedTextChecks(context, shot) {
   await open('correction');
   check('coming back to the screen puts the text back and says so', await box.inputValue() === TEXT && /is back/.test(await page.locator('#note-restored').innerText()));
 
+  // Nothing answers: "Checking…", then words and no sign-in link.
+  await page.route('**/presence', () => { /* never answered */ });
+  await page.locator('button[value="preview"]').click();
+  check('"Checking…" shows while the question is out', await page.locator('[data-checking]').innerText() === 'Checking…');
+  await page.locator('#note-lost').waitFor({ state: 'visible', timeout: 14_000 }).catch(() => {});
+  check('no answer within about ten seconds: nothing posted, and no sign-in link', /could not be reached/.test(await page.locator('#note-lost').innerText()) && !(await page.locator('#note-lost a').isVisible()) && /\/publish$/.test(page.url()) && await box.inputValue() === TEXT);
+  await page.unroute('**/presence');
+
   // The sign-in ends.
   run('DELETE FROM sessions WHERE user_id = ?', people.admin.id);
   await page.locator('button[value="preview"]').click();
   await page.locator('#note-lost').waitFor({ state: 'visible' });
   check('when the sign-in has ended nothing is posted, the text stays, and the page says what to do', /signed out/.test(await page.locator('#note-lost').innerText()) && await box.inputValue() === TEXT && /\/publish$/.test(page.url()));
+  check('... with a link to sign in again', await page.locator('#note-lost a').isVisible());
   await shot(page, 'publish-signed-out-390');
   // Someone else signs in on this computer.
   await ctx.addCookies([{ name: '__Host-imc_session', value: (session(people.admin2), people.admin2.token), domain: 'localhost', path: '/', secure: true, httpOnly: true }]);
