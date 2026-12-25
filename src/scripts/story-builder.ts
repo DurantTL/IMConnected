@@ -1,6 +1,7 @@
 import { editorBus } from './editor-bus';
 import { revealEditorTarget, setGroup } from './editor-groups';
 import { initBlockDrag } from './block-drag';
+import { pageWords } from '../lib/page-words';
 import { isStoryButtonUrl, checkStoryBlockLength, walkStoryBlocks, mapStoryBlocks, countStoryBlocks, findStoryBlockLocation, STORY_BLOCK_LIMIT, MAGAZINE_LIMITS, stringItems, qaItems, splitMarkdownIntoModules, storyBlocksToMarkdown, type StoryBlock } from '../lib/story-blocks';
 
 const form = document.getElementById('draft-form') as HTMLFormElement | null;
@@ -13,9 +14,12 @@ if (form && blocksField) {
   const fields = document.getElementById('module-fields')!;
   const title = document.getElementById('module-title')!;
   const status = document.getElementById('module-status')!;
+  // The page editor (issue #189) reuses this builder: its fixed messages then say "page". Never applied to typed text.
+  const isPage = document.querySelector<HTMLElement>('.editor-studio')?.dataset.noun === 'page';
+  const say = (message: string) => (isPage ? pageWords(message) : message);
   document.getElementById('insert-inline-photo')?.addEventListener('click', () => {
     const choice = document.getElementById('inline-photo-choice') as HTMLSelectElement;
-    if (body.readOnly || !choice.value) { status.textContent = 'Choose a story photo first.'; choice.focus(); return; }
+    if (body.readOnly || !choice.value) { status.textContent = say('Choose a story photo first.'); choice.focus(); return; }
     const placement = (document.getElementById('inline-photo-placement') as HTMLSelectElement | null)?.value;
     const marker = `\n\n{{photo ${choice.value}${placement ? ` ${placement}` : ''}}}\n\n`;
     body.setRangeText(marker, body.selectionStart, body.selectionEnd, 'end');
@@ -56,7 +60,7 @@ if (form && blocksField) {
     blocks = [{ id: uid(), type: 'text', text: '' }]; modular = true; selected = blocks[0].id;
   }
   const clone = (value: StoryBlock[]) => JSON.parse(JSON.stringify(value)) as StoryBlock[];
-  const announce = (message: string) => { status.textContent = message; };
+  const announce = (message: string) => { status.textContent = say(message); };
   const changed = () => form.dispatchEvent(new Event('input', { bubbles: true }));
   const snapshot = () => JSON.stringify({ blocks, modular, body: body.value, selected });
   function focusSelected() {
@@ -104,12 +108,12 @@ if (form && blocksField) {
     if (count) count.textContent = modular ? String(countStoryBlocks(blocks)) : '';
     for (const rail of document.querySelectorAll<HTMLElement>('[data-rail-add]')) rail.hidden = !modular;
     const summary = document.querySelector('[data-review-content]');
-    if (summary) summary.textContent = modular ? `${countStoryBlocks(blocks)} modules` : 'Markdown story';
+    if (summary) summary.textContent = modular ? `${countStoryBlocks(blocks)} modules` : say('Markdown story');
     const start = document.getElementById('module-start-writing');
     if (start) start.hidden = !(blocks.length === 1 && blocks[0].type === 'text' && !blocks[0].text);
     for (const button of document.querySelectorAll<HTMLButtonElement>('[data-add-module="image"], [data-add-module="gallery"], [data-add-module="flyer"]')) {
       button.disabled = !editable || !photos.some((p) => p.src);
-      button.title = photos.some((p) => p.src) ? 'Place a story photo in the text' : 'Upload a photo in Photos first';
+      button.title = photos.some((p) => p.src) ? say('Place a story photo in the text') : 'Upload a photo in Photos first';
     }
   }
   function node<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
@@ -205,7 +209,7 @@ if (form && blocksField) {
     const input = multiline ? node('textarea') : node('input');
     if (input instanceof HTMLInputElement) input.type = 'text'; // the server validates addresses; a hidden type=url field must never block Save silently
     input.value = value;
-    if (key === 'text' && block.type === 'text') input.placeholder = 'Start writing your story here…';
+    if (key === 'text' && block.type === 'text') input.placeholder = say('Start writing your story here…');
     input.dataset.moduleField = key;
     input.maxLength = key === 'alt' || block.type === 'heading' ? 300 : key === 'label' ? 120 : multiline ? 20000 : 2048;
     if (input instanceof HTMLTextAreaElement) input.rows = key === 'items' ? 6 : 9;
@@ -346,7 +350,7 @@ if (form && blocksField) {
     fields.replaceChildren();
     const location = findStoryBlockLocation(blocks, selected);
     const block = location?.siblings[location.index];
-    if (!block) { title.textContent = 'Module settings'; fields.append(node('p', 'Choose a module, or add one to start your story.', 'admin-note')); return; }
+    if (!block) { title.textContent = 'Module settings'; fields.append(node('p', say('Choose a module, or add one to start your story.'), 'admin-note')); return; }
     title.textContent = `${labels[block.type]} settings`;
     if (block.type === 'section') {
       const label = node('label', 'Section columns'), select = node('select'); select.setAttribute('aria-label', 'Section columns');
@@ -376,7 +380,7 @@ if (form && blocksField) {
       const start = node('div', undefined, 'sb-start-writing');
       start.id = 'module-start-writing';
       start.hidden = !(countStoryBlocks(blocks) === 1 && !block.text);
-      start.append(node('p', 'Start writing your story. Your first paragraph is ready.'));
+      start.append(node('p', say('Start writing your story. Your first paragraph is ready.')));
       start.append(button('Start writing', () => fields.querySelector<HTMLTextAreaElement>('textarea')?.focus()));
       fields.append(start);
     }
@@ -395,11 +399,11 @@ if (form && blocksField) {
       field(block, 'Link address (https://, mailto: or tel:)', 'url', block.url || '');
     }
     if (block.type === 'gallery') {
-      fields.append(node('p', 'Choose at least two story photos. Their saved focal points and zoom are kept.', 'admin-note'));
+      fields.append(node('p', say('Choose at least two story photos. Their saved focal points and zoom are kept.'), 'admin-note'));
       const choices = node('fieldset'); choices.append(node('legend', 'Gallery photos'));
       for (const [i, photo] of photos.entries()) {
         if (!photo.src) continue;
-        const label = node('label', `${i + 1}. ${photo.alt || 'Story photo'}`);
+        const label = node('label', `${i + 1}. ${photo.alt || say('Story photo')}`);
         const input = node('input'); input.type = 'checkbox'; input.dataset.galleryPhoto = String(photo.id); input.checked = !!block.photos?.some((p) => p.photoId === photo.id);
         input.addEventListener('change', () => {
           const next = (block.photos ?? []).filter((p) => p.photoId !== photo.id);
@@ -432,10 +436,10 @@ if (form && blocksField) {
       fields.append(node('p', 'Paste the video link. Readers press Play to open an embedded video popup. Private preview shows a safe provider link.', 'admin-note'));
     }
     if (['image', 'flyer'].includes(block.type)) {
-      const label = node('label', 'Story photo');
+      const label = node('label', say('Story photo'));
       const select = node('select'); select.dataset.moduleField = 'photoId';
       const placeholder = node('option', 'Choose a photo'); placeholder.value = ''; select.append(placeholder);
-      for (const [i, photo] of photos.entries()) { if (!photo.src) continue; const option = node('option', `${i + 1}. ${photo.alt || 'Story photo'}`); option.value = String(photo.id); option.selected = photo.id === block.photoId; select.append(option); }
+      for (const [i, photo] of photos.entries()) { if (!photo.src) continue; const option = node('option', `${i + 1}. ${photo.alt || say('Story photo')}`); option.value = String(photo.id); option.selected = photo.id === block.photoId; select.append(option); }
       select.addEventListener('change', () => {
         update(block, 'photoId', select.value ? Number(select.value) : undefined);
         renderFields();
@@ -455,10 +459,10 @@ if (form && blocksField) {
       } else if (block.type === 'image') fields.append(node('p', 'Size and alignment is available for photos outside sections.', 'admin-note'));
       field(block, 'Image description (alt text)', 'alt', block.alt || '');
       if (block.type === 'flyer') fields.append(node('p', 'Leave the description empty to follow the current photo description in Photo studio.', 'admin-note'));
-      fields.append(node('p', block.type === 'flyer' ? 'Flyers show the whole image so its text stays visible. Add a text summary to the story for accessibility.' : 'This photo appears here in the story text. Adjust its focal point in the Photo studio.', 'admin-note'));
+      fields.append(node('p', say(block.type === 'flyer' ? 'Flyers show the whole image so its text stays visible. Add a text summary to the story for accessibility.' : 'This photo appears here in the story text. Adjust its focal point in the Photo studio.'), 'admin-note'));
       fields.append(button('Open Photo studio', () => { const heading = document.getElementById('ed-photos-heading'); revealEditorTarget(heading); heading?.scrollIntoView({ block: 'start' }); heading?.focus(); }));
     }
-    if (block.type === 'divider') fields.append(node('p', 'A simple divider gives the next part of your story room to breathe.', 'admin-note'));
+    if (block.type === 'divider') fields.append(node('p', say('A simple divider gives the next part of your story room to breathe.'), 'admin-note'));
     const settings = node('div', undefined, 'sb-controls');
     for (const [key, name, values] of [
       ...(['text', 'heading', 'quote', 'list', 'button'].includes(block.type) ? [['align', 'Text alignment', [['', 'Default (left)'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']]]] : []),
@@ -653,7 +657,7 @@ if (form && blocksField) {
     editKey = ''; render(); focusSelected(); changed();
   }
   initBlockDrag({
-    editable, isModular: () => modular, blocks: () => blocks, outline, canvas: moduleCanvas, make: makeBlock, label: (b) => labels[b.type], announce,
+    editable, words: say, isModular: () => modular, blocks: () => blocks, outline, canvas: moduleCanvas, make: makeBlock, label: (b) => labels[b.type], announce,
     commit(plan, added, message) {
       remember(); blocks = plan.blocks; selected = plan.id;
       render(); changed(); announce(message);

@@ -13,7 +13,7 @@ const NEXT_MS = 30 * 60 * 1000;
 const MAX = 1000;
 
 const LISTS = ['/admin', '/admin/announcements', '/admin/events'];
-const PLAIN = ['/admin/my-work', '/admin/account', '/admin/editors'];
+const PLAIN = ['/admin/my-work', '/admin/account', '/admin/editors', '/admin/pages'];
 const ADMIN_ONLY = ['/admin/audit', '/admin/backups', '/admin/navigation', '/admin/homepage', '/admin/header-footer', '/admin/issues'];
 
 /** The canonical dashboard address for a path and query, or null for anything that is not one of the listed pages. */
@@ -35,6 +35,8 @@ export function safeDestination(raw: unknown): string | null {
     return /^[1-9]\d{0,3}$/.test(issue) ? `${path}?issue=${issue}` : path;
   }
   if (PLAIN.includes(path) || ADMIN_ONLY.includes(path)) return path;
+  const one = /^\/admin\/pages\/(\d{1,12})$/.exec(path);
+  if (one) return `/admin/pages/${Number(one[1])}`;
   const draft = /^\/admin\/drafts\/(\d{1,12})(\/notes)?$/.exec(path);
   return draft ? `/admin/drafts/${Number(draft[1])}${draft[2] ? '/notes' : ''}` : null;
 }

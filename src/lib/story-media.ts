@@ -1,5 +1,5 @@
 // Shared, import-free marker contract. A marker never carries a URL or HTML.
-export interface InlineStoryPhoto { src: string; alt: string; caption?: string; focalX?: number; focalY?: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy' }
+export interface InlineStoryPhoto { src: string; alt: string; caption?: string; focalX?: number; focalY?: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; /** Set only by server code for its own photo route (pages, issue #189). */ trusted?: boolean }
 /** Size/alignment options of an inline photo (issue #86). No option = the text column width. Lower case only. */
 export const PHOTO_PLACEMENTS = ['wide', 'full', 'left', 'right'] as const;
 export type PhotoPlacement = (typeof PHOTO_PLACEMENTS)[number];

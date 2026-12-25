@@ -6,6 +6,7 @@
 import { SECTIONS } from './site';
 import { parseIssueNumber } from './issue-pages';
 import { validProfileSlug } from './byline';
+import { validPageSlug } from './page-address';
 
 export const MAX_ENTRIES = 300;
 export const TTL_MS = 10 * 60 * 1000;
@@ -61,6 +62,8 @@ export function publicCacheKey(pathname: string): string | null {
   // /issues/<n> (issue #99): canonical numbers only, so random URLs never fill the cache.
   if (path.startsWith('/issues/')) return path.split('/').length === 3 && parseIssueNumber(path.slice(8)) !== null ? path : null;
   const parts = path.split('/');
+  // /pages/<slug> (issue #189). Only 200 pages are kept, so unknown, unpublished and moved addresses never are.
+  if (parts[1] === 'pages') return parts.length === 3 && validPageSlug(parts[2]) ? path : null;
   // /authors/<slug> (issue #184), /churches/<slug> (issue #185) and their /page/<n>/. Only 200 pages are kept, so hidden or unknown ones never are.
   if (PROFILE_PATHS.includes(parts[1])) return (parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && validProfileSlug(parts[2]) ? path : null;
   if (parts.length === 3 && parts[1] === 'stories') return SLUG.test(parts[2]) ? path : null;

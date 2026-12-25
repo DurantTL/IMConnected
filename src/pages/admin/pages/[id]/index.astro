@@ -1,0 +1,410 @@
+---
+// The page editor (issue #189): the story editor's canvas, sidebar and scripts over a page's working copy. A save never
+// changes the page on the site. This page answers its own save: JSON for the editor's fetch, and for a plain form post a
+// redirect, or (when nothing was saved) the page again with what was typed still in the boxes.
+import Admin from '../../../../layouts/Admin.astro';
+import PageModuleLibrary from '../../../../components/PageModuleLibrary.astro';
+import { getPage, liveIsOlder, listPageVersions, pageLastChange, pageProblems, savePage, PAGE_LIMITS, type PagePhoto } from '../../../../lib/pages';
+import { readPageFields } from '../../../../lib/page-form';
+import { countStoryBlocks, photoFocusStyle, photoFrameAttrs, storyBlockPhotos } from '../../../../lib/story-blocks';
+import { paragraphLines } from '../../../../lib/story-media-render';
+import { parsePhotoMarker, galleryMarker } from '../../../../lib/story-media';
+import { loadActor } from '../../../../lib/draft-access';
+import { can } from '../../../../lib/permissions';
+import { intParam } from '../../../../lib/draft-form';
+import { jsonResponse, readFormLimited, redirectTo } from '../../../../lib/draft-http';
+import { OTHER_USER, otherUser } from '../../../../lib/page-user';
+import { noticeText } from '../../../../lib/admin-ui';
+import { centralTime } from '../../../../lib/central-time';
+import { errorText, ERRORS } from '../../../../lib/messages';
+import { LIMITS } from '../../../../lib/limits';
+import { presenceTiming } from '../../../../lib/presence';
+import '../../../../styles/story-builder.css';
+import '../../../../styles/admin-editor.css';
+import '../../../../styles/admin-pages.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const allowed = can(loadActor(user.id), 'page.manage');
+const id = allowed ? intParam(Astro.params.id) : null;
+let page = id === null ? null : getPage(id);
+const q = Astro.url.searchParams;
+let error = errorText(q.get('e'));
+let typed: FormData | null = null, typedVersion = '', conflicted = false, deleteUnsaved = false;
+
+if (Astro.request.method === 'POST') {
+  const accept = Astro.request.headers.get('accept') ?? '';
+  const isJson = /application\/json/i.test(accept) || !/text\/html/i.test(accept);
+  if (!allowed) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
+  if (!page) return isJson ? jsonResponse(404, { ok: false, error: 'Not found.' }) : redirectTo('/admin/pages', { e: 'page_gone' });
+  const here = `/admin/pages/${page.id}`;
+  const mixed = () => (isJson ? jsonResponse(409, { ok: false, reason: 'other_user', error: OTHER_USER }) : redirectTo(here, { e: 'other_user' }));
+  if (otherUser(Astro.request.headers.get('x-page-user'), user.id)) return mixed();
+  const form = await readFormLimited(Astro.request, 400 * 1024);
+  if (form === 'too_big') return isJson ? jsonResponse(413, { ok: false, error: ERRORS.too_big }) : redirectTo(here, { e: 'too_big' });
+  if (!form) return isJson ? jsonResponse(400, { ok: false, error: ERRORS.form_unreadable, retry: true }) : redirectTo(here, { e: 'form_unreadable' });
+  if (otherUser(form.get('page_user'), user.id)) return mixed();
+  const version = intParam(form.get('version'));
+  let status = 400, message = '';
+  if (version === null) message = ERRORS.stale_page;
+  else {
+    try {
+      const result = savePage(page.id, version, user.id, readPageFields(form));
+      if (result.ok) {
+        const now = getPage(page.id)!;
+        if (isJson) return jsonResponse(200, { ok: true, updatedAt: result.updatedAt, savedBy: user.name, address: now.slug, older: liveIsOlder(now), problems: (await pageProblems(now)).map((code) => ERRORS[code]) });
+        const then = q.get('then');
+        // The confirmations are told the version just saved; the library only adds.
+        if (then === 'publish' || then === 'unpublish' || then === 'delete') return redirectTo(`${here}/${then}?version=${result.updatedAt}`);
+        return then === 'library' ? redirectTo(`${here}/library`) : redirectTo(here, { n: 'page_saved' });
+      }
+      status = result.reason === 'conflict' ? 409 : result.reason === 'gone' ? 404 : result.reason === 'forbidden' ? 403 : 400;
+      message = ERRORS[result.code];
+    } catch (e) {
+      message = (e as Error).message;
+    }
+  }
+  page = getPage(page.id);
+  if (isJson) return jsonResponse(status, { ok: false, conflict: status === 409, error: message, ...(status === 409 && page ? { lastChange: pageLastChange(page, user.id) } : {}) });
+  // Nothing was saved: show what was typed, still with the version it was typed on, so sending it again is refused again.
+  if (page) {
+    Astro.response.status = status;
+    typed = form;
+    typedVersion = String(form.get('version') ?? '');
+    conflicted = status === 409;
+    // Delete needs no save: offered as its own link when what was typed can't be saved, so nothing is dropped unasked.
+    deleteUnsaved = q.get('then') === 'delete' && status === 400 && page.firstPublishedAt === null && typedVersion === String(page.updatedAt);
+    error = status === 409 ? `${pageLastChange(page, user.id)} Nothing was saved; your text is still below.` : message;
+  }
+}
+if (!allowed || !page) Astro.response.status = allowed ? 404 : 403;
+
+const content = page?.content;
+const sent = (name: string, stored: string) => (typed && typeof typed.get(name) === 'string' ? String(typed.get(name)) : stored);
+const title = content ? sent('title', content.title) : '';
+const description = content ? sent('description', content.description) : '';
+const address = page ? sent('address', page.slug) : '';
+// The working copy is stored as typed (escaped only when published), so it goes into the editor as it is.
+const blocksJson = sent('storyBlocks', JSON.stringify(content?.blocks ?? []));
+const body = content ? sent('body', content.body) : '';
+const isModular = !!content?.blocks.length;
+const photos: PagePhoto[] = content?.photos ?? [];
+const photoValue = (p: PagePhoto, name: 'alt' | 'caption' | 'credit') => sent(`photo_${p.id}_${name}`, p[name]);
+const src = (p: PagePhoto) => `/api/admin/pages/${page!.id}/photos/${p.sha}`;
+// Which photos the content places itself; the others are shown together under the page.
+const placed = new Set<number>();
+if (content?.blocks.length) for (const p of storyBlockPhotos(content.blocks)) { const i = photos.findIndex((x) => x.id === p.photoId); if (i >= 0) placed.add(i); }
+else if (content) for (const line of paragraphLines(content.body).values()) {
+  const one = parsePhotoMarker(line.trim(), photos.length), many = galleryMarker(line.trim(), photos.length);
+  if (one) placed.add(one.index);
+  for (const i of many?.indices ?? []) placed.add(i);
+}
+const problems = page ? (await pageProblems(page)).map((code) => ERRORS[code]) : [];
+const older = page ? liveIsOlder(page) : false;
+const versions = page ? listPageVersions(page.id) : [];
+const chip = !page ? '' : page.live ? 'Live' : page.firstPublishedAt ? 'Unpublished' : 'Draft';
+const here = page ? `/admin/pages/${page.id}` : '';
+const liveUrl = page?.live ? `/pages/${page.liveSlug}/` : '';
+const moduleCount = isModular ? countStoryBlocks(content!.blocks) : 0;
+const q_n = q.get('n');
+---
+<Admin title={page ? page.content.title || 'Untitled page' : allowed ? 'Page not found' : 'Not allowed'} current="pages" wide compact>
+  {!page ? (
+    <>
+      <h1>{allowed ? 'Page not found' : 'Not allowed'}</h1>
+      <p class="admin-note"><a href={allowed ? '/admin/pages' : '/admin'}>{allowed ? 'Back to the pages' : 'Back to the drafts'}</a></p>
+    </>
+  ) : content!.unreadable ? (
+    <div class="ed ed-unreadable">
+      <h1>{content!.title || 'Untitled page'}</h1>
+      {error && <p class="admin-error" role="alert">{error}</p>}
+      <p class="admin-error" id="modules-newer">This page uses modules from a newer version of the site and can’t be edited here. Nothing in it has been changed. Update the site to edit it.</p>
+      {liveUrl && <p><a class="cms-btn" href={liveUrl}>View it on the site</a> <a class="cms-btn secondary" href={`${here}/unpublish?version=${page.updatedAt}`}>Unpublish…</a></p>}
+      <p><a class="cms-btn secondary" href="/admin/pages">Back to the pages</a></p>
+    </div>
+  ) : (
+    <div class="ed editor-studio" data-user={user.id} data-noun="page" data-untitled="Untitled page" data-open="true" data-side="right">
+      <header class="ed-bar" id="ed-bar">
+        <a class="studio-back ed-back" href="/admin/pages">← Pages</a>
+        <div class="ed-title">
+          <h1 class="ed-headline" title={title || 'Untitled page'}>{title || 'Untitled page'}</h1>
+          <p class="ed-subline">
+            <span class={`ed-chip ${page.live ? 'ok' : 'warn'}`} data-editor-chip>{chip}</span>
+            <span class="ed-chip warn" data-live-older hidden={!older}>Unpublished changes</span>
+            <span class="ed-live">Page</span><span class="ed-status" id="save-status" role="status" aria-live="polite">Last saved <time datetime={new Date(page.updatedAt).toISOString()}>{centralTime(page.updatedAt)}</time>{page.updatedByName ? ` by ${page.updatedByName}` : ''}</span>
+          </p>
+        </div>
+        <nav class="ed-nav" aria-label="Editor sections">
+          <a href="#ed-canvas" aria-current="true" data-editor-nav="editor">Editor</a>
+          <a href="#studio-panel-review" data-open-panel="review" data-editor-nav="review">Publishing</a>
+        </nav>
+        <span class="ed-bar-actions">
+          <span class="ed-undo" role="group" aria-label="Module history" hidden={!isModular}>
+            <button class="ed-icon-btn" type="button" id="blocks-undo" aria-label="Undo module change" title="Undo module change" disabled><span aria-hidden="true">↶</span></button>
+            <button class="ed-icon-btn" type="button" id="blocks-redo" aria-label="Redo module change" title="Redo module change" disabled><span aria-hidden="true">↷</span></button>
+          </span>
+          <button type="button" class="ed-btn" data-studio-preview data-js-only>Preview</button>
+          <button type="submit" form="draft-form" class="ed-btn outline" id="save-btn">Save changes</button>
+          <a class="ed-btn primary ed-publish" href="#studio-panel-review" data-open-panel="review">Publish</a>
+          <button type="button" class="ed-icon-btn" id="ed-layout-button" aria-label="Layout options" aria-expanded="false" aria-controls="ed-layout-menu" data-js-only><span aria-hidden="true">⋮</span></button>
+        </span>
+      </header>
+      <div class="ed-layout-menu" id="ed-layout-menu" role="group" aria-label="Layout options" hidden>
+        <button type="button" class="ed-btn" data-layout-action="toggle">Hide sidebar</button>
+        <button type="button" class="ed-btn" data-layout-action="side">Move sidebar to the left</button>
+        <button type="button" class="ed-btn" data-layout-action="narrower">Sidebar narrower</button>
+        <button type="button" class="ed-btn" data-layout-action="wider">Sidebar wider</button>
+        <button type="button" class="ed-btn" data-layout-action="reset">Reset layout</button>
+        <p class="ed-hint">You can also drag the sidebar's edge, or focus it and use the arrow keys. Your layout is remembered in this browser.</p>
+      </div>
+      <div class="studio-mobile-actions" role="group" aria-label="Page actions">
+        <button type="submit" form="draft-form" class="cms-btn" id="mobile-save-btn" aria-describedby="save-status">Save changes</button>
+        <button type="button" class="cms-btn studio-review-action" data-open-panel="review">Review &amp; publish</button>
+        <span data-mobile-save-status aria-hidden="true"></span>
+      </div>
+
+      {noticeText(q_n) && !typed && <p class="admin-ok" role="status">{noticeText(q_n)}</p>}
+      {error && <p class="admin-error" role="alert">{error}{conflicted && <> <a href={here} target="_blank" rel="noopener" id="open-latest">Open the latest version in a new tab</a></>}</p>}
+      {deleteUnsaved && <p><a class="cms-btn secondary" id="delete-unsaved" href={`${here}/delete?version=${typedVersion}`}>Go to delete without saving these changes</a></p>}
+      {q.get('revision_restored') === '1' && <p role="status" class="admin-ok" id="revision-restored">{noticeText('page_restored')}</p>}
+      <p class="admin-note pg-older" data-live-older hidden={!older} role="status">The page on the site is older than this working copy. Publish to show these changes.</p>
+
+      <div id="ed-dock" class="ed-dock" data-presence={`/api/admin/pages/${page.id}/presence`} data-beat={presenceTiming(process.env).beat}>
+        <div id="conflict" class="admin-error ed-conflict" role="alert" hidden>
+          <div data-msg-full>
+            <button type="button" class="cms-btn secondary ed-msg-hide" data-msg-hide>Hide</button>
+            <p><span data-conflict-text>Someone else changed this page, so your changes were not saved.</span> <strong>Copy what you just typed first.</strong></p>
+            <p class="ed-conflict-actions"><button type="button" class="cms-btn secondary" data-copy-unsaved>Copy my text</button> <a href={here} target="_blank" rel="noopener" data-conflict-latest>Open the latest version in a new tab</a> <a href={here} data-conflict-reload>Reload to see their changes</a></p>
+            <p role="status" data-copy-status></p>
+          </div>
+          <button type="button" class="cms-btn secondary" data-msg-show hidden>Not saved. Show</button>
+        </div>
+        <div id="signed-out" class="admin-error ed-conflict" role="alert" hidden>
+          <div data-msg-full>
+            <button type="button" class="cms-btn secondary ed-msg-hide" data-msg-hide>Hide</button>
+            <p><span data-signed-out-text>You’re signed out, so nothing can be saved right now.</span> <strong data-signed-out-still>Your text is still on this page.</strong> <span data-signed-out-next>Sign in with the same account, then come back to this tab: anything not yet saved is saved by itself.</span></p>
+            <p class="ed-conflict-actions"><a href="/admin/account" target="_blank" rel="noopener" data-sign-in-again>Sign in again in a new tab</a> <button type="button" class="cms-btn secondary" data-copy-signed-out>Copy my text</button></p>
+            <p role="status" data-signed-copy-status></p>
+          </div>
+          <button type="button" class="cms-btn secondary" data-msg-show hidden>Not saved. Show</button>
+        </div>
+        <p id="presence-note" class="ed-presence" aria-hidden="true" hidden></p>
+      </div>
+      <p id="presence-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+
+      <div class="ed-body" id="ed-body">
+        <div class="ed-canvas" id="ed-canvas" tabindex="-1">
+          <form id="draft-form" method="post" action={here} data-save={here} data-preview={`/api/admin/pages/${page.id}/preview`} data-revisions={`/api/admin/pages/${page.id}/revisions`}>
+            <input type="hidden" name="version" value={typed ? typedVersion : page.updatedAt} />
+            <fieldset class="ed ed-canvas-fields">
+              <section class="ed-card ed-step" id="ed-details" aria-labelledby="ed-details-heading" data-card-group data-group="details">
+                <div class="ed-card-head">
+                  <h2 id="ed-details-heading"><span class="ed-badge" aria-hidden="true">1</span> Page details</h2>
+                  <span class="ed-card-summary" data-card-summary="details">{title}</span>
+                  <button type="button" class="ed-card-toggle" data-card-toggle data-js-only aria-expanded="true" aria-controls="ed-details-body" data-label="Page details"><span class="sr-only">Collapse Page details</span></button>
+                </div>
+                <div class="ed-group-body" id="ed-details-body" data-card-body>
+                  <div class="ed-grid">
+                    <label class="full ed-big">Title <span class="hint">up to {PAGE_LIMITS.title} characters</span>
+                      <input type="text" id="f-title" name="title" value={title} maxlength={PAGE_LIMITS.title} autocomplete="off" required />
+                    </label>
+                    <label class="full ed-big">Description <span class="hint">optional; shown under the title and to search engines, up to {PAGE_LIMITS.description} characters</span>
+                      <input type="text" name="description" value={description} maxlength={PAGE_LIMITS.description} autocomplete="off" />
+                    </label>
+                    <label class="full">Address <span class="hint">/pages/…/ (letters, numbers and hyphens)</span>
+                      <span class="pg-address"><span aria-hidden="true">/pages/</span><input type="text" id="f-address" name="address" value={address} maxlength="200" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="address-help" /></span>
+                    </label>
+                  </div>
+                  <p class="admin-note" id="address-help">{page.live ? `The page is at /pages/${page.liveSlug}/ now. If you change the address and publish, the old one keeps working and sends people to the new one.` : 'The address takes effect when the page is published.'}</p>
+                </div>
+              </section>
+
+              <section class="ed-card ed-step" id="photos" aria-labelledby="ed-photos-heading" data-card-group data-group="photos">
+                <div class="ed-card-head">
+                  <h2 id="ed-photos-heading"><span class="ed-badge" aria-hidden="true">2</span> Photos</h2>
+                  <span class="ed-card-summary" data-card-summary="photos">{photos.length ? `${photos.length} ${photos.length === 1 ? 'photo' : 'photos'}` : 'No photos yet'}</span>
+                  <button type="button" class="ed-card-toggle" data-card-toggle data-js-only aria-expanded="true" aria-controls="ed-photos-body" data-label="Photos"><span class="sr-only">Collapse Photos</span></button>
+                </div>
+                <div class="ed-group-body" id="ed-photos-body" data-card-body>
+                  <p class="admin-note">JPG, PNG, WebP or AVIF, up to {LIMITS.maxPhotoMB} MB each, up to {PAGE_LIMITS.photos} photos. Every photo needs a description before the page can be published. A photo you don’t place in the content is shown under it.</p>
+                  {photos.length > 0 && (
+                    <ol class="ed-photos">
+                      {photos.map((p, i) => (
+                        <li class="ed-photo" data-photo-item={p.id} data-photo-id={p.id}>
+                          <div class="ed-photo-thumb">
+                            <img src={src(p)} alt="" draggable="false" loading="lazy" data-photo-thumb={p.id} style={`object-position:${p.focalX}% ${p.focalY}%`} />
+                            <span class="ed-photo-noalt" data-photo-noalt={p.id} hidden={!!photoValue(p, 'alt').trim()}>No description</span>
+                            <strong class="ed-photo-label">Photo {i + 1}</strong>
+                          </div>
+                          <div class="ops ed-photo-move">
+                            <button type="submit" form="photo-form" name="op" value={`up:${p.id}`} disabled={i === 0} aria-label={`Move photo ${i + 1} up`}>Up</button>
+                            <button type="submit" form="photo-form" name="op" value={`down:${p.id}`} disabled={i === photos.length - 1} aria-label={`Move photo ${i + 1} down`}>Down</button>
+                          </div>
+                          <details class="ed-group ed-photo-more" data-group={`photo-${p.id}`} data-group-persist="false" data-group-default="closed" open>
+                            <summary class="ed-group-summary"><span>Details<span class="sr-only"> for photo {i + 1}: description, caption, credit and crop</span></span></summary>
+                            <div class="ed-group-body ed-photo-body">
+                              <p class="admin-note pg-placed">{placed.has(i) ? 'Placed in the content.' : 'Not placed in the content, so it is shown under the page.'}</p>
+                              <div class="fields">
+                                <label>Description for readers who can’t see the photo
+                                  <input type="text" name={`photo_${p.id}_alt`} value={photoValue(p, 'alt')} maxlength={PAGE_LIMITS.alt} autocomplete="off" />
+                                </label>
+                                <label>Caption (shown under the photo, optional)
+                                  <input type="text" name={`photo_${p.id}_caption`} value={photoValue(p, 'caption')} maxlength={PAGE_LIMITS.caption} autocomplete="off" data-photo-caption={p.id} />
+                                </label>
+                                <label>Photo credit (optional)
+                                  <input type="text" name={`photo_${p.id}_credit`} value={photoValue(p, 'credit')} maxlength={PAGE_LIMITS.credit} autocomplete="off" />
+                                </label>
+                                <details class="sb-focus-settings"><summary>Adjust image focus</summary>
+                                  <div class="sb-photo-preview"><span class="sb-crop-label">Reader crop preview</span><div class="sb-pan-crop" data-pan-photo={p.id} tabindex={p.fit !== 'contain' ? 0 : -1} aria-disabled={p.fit === 'contain' ? 'true' : undefined} {...(photoFrameAttrs(p, src(p)) ?? {})} role="group" aria-label={`Pan crop for photo ${i + 1}. Drag the image or use arrow keys. Shift moves ten percent.`}><img data-focus-preview={p.id} src={src(p)} alt="" draggable="false" style={photoFocusStyle({ ...p, fit: 'cover' })} /></div><p class="admin-note" data-pan-note={p.id}>{p.fit === 'contain' ? 'The whole photo is shown, so there is nothing to pan.' : 'Drag the crop to move the image. Arrow keys pan; Shift moves faster.'}</p></div>
+                                  <div class="sb-fit" data-fit-group={p.id}>
+                                    <input type="hidden" name={`photo_${p.id}_fit`} value="cover" />
+                                    <label class="sb-fit-toggle"><input type="checkbox" name={`photo_${p.id}_fit`} value="contain" checked={p.fit === 'contain'} data-fit-toggle={p.id} /> <span>Fit whole photo</span></label>
+                                    <fieldset class="sb-fit-fill" data-fit-fill-group={p.id} disabled={p.fit !== 'contain'}>
+                                      <legend>Fill behind the photo</legend>
+                                      <label><input type="radio" name={`photo_${p.id}_fitFill`} value="blur" checked={p.fitFill === 'blur'} /> <span>Blurred photo</span></label>
+                                      <label><input type="radio" name={`photo_${p.id}_fitFill`} value="paper" checked={p.fitFill === 'paper'} /> <span>Page color</span></label>
+                                      <label><input type="radio" name={`photo_${p.id}_fitFill`} value="navy" checked={p.fitFill === 'navy'} /> <span>Navy</span></label>
+                                    </fieldset>
+                                  </div>
+                                  <div class="sb-focal" tabindex={p.fit !== 'contain' ? 0 : -1} aria-disabled={p.fit === 'contain' ? 'true' : undefined} role="group" aria-label={`Focal point for photo ${i + 1}. Use arrow keys to adjust.`} data-focal={p.id}>
+                                    <img src={src(p)} alt="" draggable="false" />
+                                    <span class="sb-focal-marker" aria-hidden="true" style={`left:${p.focalX}%;top:${p.focalY}%`}></span>
+                                  </div>
+                                  <div class="sb-focal-values">
+                                    <label>Horizontal focus<input type="range" min="0" max="100" step="any" name={`photo_${p.id}_focalX`} value={p.focalX} disabled={p.fit === 'contain'} aria-label={`Photo ${i + 1} horizontal focus`} /></label>
+                                    <label>Vertical focus<input type="range" min="0" max="100" step="any" name={`photo_${p.id}_focalY`} value={p.focalY} disabled={p.fit === 'contain'} aria-label={`Photo ${i + 1} vertical focus`} /></label>
+                                    <button type="button" data-center-focus={p.id} disabled={p.fit === 'contain'}>Center focus</button>
+                                  </div>
+                                  <div class="sb-zoom-controls">
+                                    <label>Zoom <output data-zoom-output={p.id}>{Math.round(p.zoom * 100)}%</output><input type="range" min="1" max="3" step="0.01" name={`photo_${p.id}_zoom`} value={p.zoom} disabled={p.fit === 'contain'} aria-valuetext={`${Math.round(p.zoom * 100)} percent`} aria-label={`Photo ${i + 1} zoom`} /></label>
+                                    <div><button type="button" data-zoom-photo={p.id} data-zoom-step="-0.1" disabled={p.fit === 'contain'} aria-label={`Zoom photo ${i + 1} out`}>−</button><button type="button" data-zoom-photo={p.id} data-zoom-step="0.1" disabled={p.fit === 'contain'} aria-label={`Zoom photo ${i + 1} in`}>+</button><button type="button" data-reset-crop={p.id} disabled={p.fit === 'contain'}>Reset crop</button></div>
+                                  </div>
+                                  <output data-focus-output={p.id} aria-live="polite">{p.focalX}% horizontal, {p.focalY}% vertical</output>
+                                </details>
+                              </div>
+                              <div class="ops"><button type="submit" form="photo-form" name="op" value={`delete:${p.id}`} class="del" aria-label={`Delete photo ${i + 1}`}>Delete</button></div>
+                            </div>
+                          </details>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {photos.length < PAGE_LIMITS.photos && (
+                    <div class="ed-field sb-upload-zone">
+                      <label for="f-upload">Add photos to this page</label><p>Upload once, then use a photo in any Image module or gallery.</p>
+                      <input id="f-upload" type="file" name="photos" form="photo-form" accept="image/jpeg,image/png,image/webp,image/avif" multiple />
+                      <div class="sb-upload-buttons"><button type="submit" form="photo-form" name="op" value="upload" class="cms-btn secondary">Upload</button>
+                        <button type="submit" form="draft-form" formaction={`${here}?then=library`} formnovalidate class="cms-btn secondary" id="choose-library" data-library-open={`${here}/library`}>Choose from library</button></div>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section class="ed-card ed-step story-builder" id="story-builder" aria-labelledby="ed-story-heading" data-card-group data-group="story">
+                <div class="ed-card-head">
+                  <h2 id="ed-story-heading"><span class="ed-badge" aria-hidden="true">3</span> Content</h2>
+                  <span class="ed-card-summary" data-card-summary="story">{isModular ? `${moduleCount} ${moduleCount === 1 ? 'module' : 'modules'}` : body.trim() ? 'Markdown' : 'No text yet'}</span>
+                  <button type="button" class="ed-card-toggle" data-card-toggle data-js-only aria-expanded="true" aria-controls="ed-story-body" data-label="Content"><span class="sr-only">Collapse Content</span></button>
+                </div>
+                <div class="ed-group-body" id="ed-story-body" data-card-body>
+                  <input type="hidden" name="storyBlocks" id="story-blocks" value={blocksJson} />
+                  <div class="ed-split" id="split" data-mode={isModular ? 'modules' : 'markdown'}>
+                    <div id="module-canvas" class="ed-module-canvas" hidden={!isModular}>
+                      <p class="sb-drag-help" data-js-only>Select a module to edit it in the sidebar. Drag a module from the Modules tab onto the page, or drag a card by its handle to reorder; the Move buttons and the Add buttons also work with a keyboard. <span class="sb-count"><span id="module-count"></span> modules</span></p>
+                      <ol id="module-outline" aria-label="Page modules"></ol>
+                    </div>
+                    <div id="markdown-workspace">
+                      <div class="ed-markdown-head"><span class="ed-eyebrow">Page text</span><button type="button" class="ed-btn" data-split-modules data-js-only>Split into modules</button></div>
+                      <div class="ed-toolbar" role="toolbar" aria-label="Formatting">
+                        <button type="button" data-md="bold" aria-label="Bold"><strong>B</strong></button>
+                        <button type="button" data-md="italic" aria-label="Italic"><em>I</em></button>
+                        <button type="button" data-md="heading" aria-label="Heading">H</button>
+                        <button type="button" data-md="quote" aria-label="Quote">“ ”</button>
+                        <button type="button" data-md="link" aria-label="Link">Link</button>
+                        <button type="button" data-md="list" aria-label="List">• List</button>
+                        <label>Page photo<select id="inline-photo-choice" data-editor-local aria-label="Page photo to insert"><option value="">Choose a photo</option>{photos.map((p, i) => <option value={i + 1}>Photo {i + 1}{p.alt ? ` — ${p.alt}` : ''}</option>)}</select></label>
+                        <button type="button" id="insert-inline-photo" disabled={!photos.length}>Insert photo</button>
+                      </div>
+                      {isModular && <noscript><p class="admin-error">This page is built from modules, which need JavaScript to edit. Without it the text below is read-only.</p></noscript>}
+                      <textarea class="body" name="body" id="f-body" aria-label="Page text" maxlength={PAGE_LIMITS.body} readonly={isModular}>{body}</textarea>
+                    </div>
+                    <p id="module-status" class="admin-note" role="status" aria-live="polite"></p>
+                  </div>
+                </div>
+              </section>
+            </fieldset>
+          </form>
+          <form id="photo-form" method="post" action={`/api/admin/pages/${page.id}/photos`} enctype="multipart/form-data">
+            <input type="hidden" name="version" value={page.updatedAt} />
+          </form>
+        </div>
+
+        <aside class="ed-sidebar" id="ed-sidebar" aria-label="Page sidebar">
+          <div class="ed-resize" id="ed-resize" role="separator" aria-controls="ed-sidebar" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0" hidden></div>
+          <div class="ed-tablist" role="tablist" aria-label="Sidebar" hidden>
+            <button type="button" role="tab" class="ed-tab" id="studio-tab-modules" data-studio-tab="modules" aria-controls="studio-panel-modules" aria-selected="true">Modules</button>
+            <button type="button" role="tab" class="ed-tab" id="studio-tab-module" data-studio-tab="module" aria-controls="studio-panel-module" aria-selected="false" tabindex="-1" hidden={!isModular} aria-label="Module settings">Module</button>
+            <button type="button" role="tab" class="ed-tab" id="studio-tab-review" data-studio-tab="review" aria-controls="studio-panel-review" aria-selected="false" tabindex="-1">Publish</button>
+            <button type="button" role="tab" class="ed-tab" id="studio-tab-history" data-studio-tab="history" aria-controls="studio-panel-history" aria-selected="false" tabindex="-1">History</button>
+          </div>
+
+          <PageModuleLibrary isModular={isModular} />
+
+          <section class="ed-tabpanel" role="tabpanel" id="studio-panel-module" data-studio-panel="module" aria-labelledby="studio-tab-module" data-js-only hidden={!isModular}>
+            <div class="sb-properties" id="module-inspector" aria-label="Selected module settings"><div class="sb-pane-heading"><div><h2 id="module-title" class="ed-panel-title">Module settings</h2><p>Make it your own</p></div></div><div id="module-fields"></div></div>
+          </section>
+
+          <section class="ed-tabpanel studio-review" role="tabpanel" id="studio-panel-review" data-studio-panel="review" aria-labelledby="studio-tab-review">
+            <h2 class="ed-panel-title">Publishing</h2>
+            <p>{page.live ? <>On the site at <a href={liveUrl}>{liveUrl}</a>.</> : page.firstPublishedAt ? 'Unpublished: visitors can’t see it.' : 'Not on the site yet.'}</p>
+            <p class="admin-note" data-live-older hidden={!older}>The page on the site is older than this working copy.</p>
+            <h3 class="ed-subtitle">Before publishing</h3>
+            <ul class="ed-problems" data-page-problems aria-label="Things to fix before publishing" hidden={!problems.length}>{problems.map((p) => <li>{p}</li>)}</ul>
+            <p class="ed-ok" data-page-ready hidden={!!problems.length}>No problems found.</p>
+            <p class="admin-note">Publishing saves your changes and asks you to confirm.</p>
+            <p><button type="submit" form="draft-form" formaction={`${here}?then=publish`} class="cms-btn" id="to-publish" data-save-then={`${here}/publish`}>{page.live ? 'Publish changes…' : 'Publish…'}</button></p>
+            {page.live && <p><button type="submit" form="draft-form" formaction={`${here}?then=unpublish`} class="cms-btn secondary" id="to-unpublish" data-save-then={`${here}/unpublish`}>Unpublish…</button></p>}
+            {page.firstPublishedAt === null && <p><button type="submit" form="draft-form" formaction={`${here}?then=delete`} formnovalidate class="cms-btn secondary" id="to-delete" data-save-then={`${here}/delete`} data-save-optional>Delete page…</button></p>}
+          </section>
+
+          <section class="ed-tabpanel" role="tabpanel" id="studio-panel-history" data-studio-panel="history" aria-labelledby="studio-tab-history">
+            <h2 class="ed-panel-title">History</h2>
+            <p class="admin-note" data-meta="history">Saved versions</p>
+            <div class="ed-history">
+              <p class="admin-note">The latest {PAGE_LIMITS.versions} previous versions are kept. Restoring saves your current edits first and changes only the working copy; it never publishes. The address is not changed.</p>
+              <div data-js-only>
+                <label>Saved version<select id="draft-revision-choice" data-editor-local aria-label="Saved version"><option value="">Loading history…</option></select></label>
+                <button type="button" class="cms-btn secondary" id="restore-draft-revision" disabled>Restore selected version</button>
+              </div>
+              <noscript>
+                <form method="post" action={`/api/admin/pages/${page.id}/revisions`}>
+                  <input type="hidden" name="version" value={page.updatedAt} />
+                  <label>Saved version<select name="revisionId">{versions.map((v) => <option value={v.id}>Before the save of {centralTime(v.createdAt)} by {v.editor}</option>)}</select></label>
+                  <button type="submit" class="cms-btn secondary" disabled={!versions.length}>Restore selected version</button>
+                </form>
+              </noscript>
+              <p id="draft-revision-status" role="status" class="admin-note"></p>
+            </div>
+          </section>
+        </aside>
+        <div class="ed-rail" id="ed-rail" hidden>
+          <button type="button" class="ed-btn" data-layout-action="toggle">Show sidebar</button>
+          {isModular && <button type="button" class="ed-btn" data-rail-add>Add module</button>}
+        </div>
+      </div>
+
+      <dialog class="ed-dialog" id="ed-preview-dialog" aria-labelledby="ed-preview-title">
+        <div class="ed-dialog-head">
+          <h2 id="ed-preview-title">Page preview</h2>
+          <span class="ed-chip">{chip}</span>
+          <div class="sb-preview-tools" role="group" aria-label="Preview width"><button type="button" data-preview-width="desktop" aria-pressed="true">Desktop</button><button type="button" data-preview-width="phone" aria-pressed="false">Phone</button></div>
+          <button type="button" class="ed-btn" data-preview-close>Close preview</button>
+        </div>
+        <iframe id="preview" title="Page preview" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
+      </dialog>
+    </div>
+  )}
+</Admin>
+
+<script type="application/json" id="story-builder-data" set:html={JSON.stringify({ emptyStory: !!page && !body.trim() && !isModular, photos: photos.map((p) => ({ id: p.id, src: src(p), alt: p.alt, focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill })) }).replace(/</g, '\\u003c')}></script>
+<script>import '../../../../scripts/page-editor';</script>

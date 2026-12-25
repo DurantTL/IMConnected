@@ -16,7 +16,7 @@ interface Props {
   /** May manage the library: offered the list of hidden photos. */
   manage?: boolean;
   /** Picker: each card gets "Add this photo". `full` = the story has no room. */
-  pick?: { draftId: number; version: number; full: boolean };
+  pick?: { draftId?: number; /** Where "Add this photo" posts instead of the draft (a page, issue #189). */ action?: string; version: number; full: boolean };
 }
 const { base, extra = {}, filter: f, items, total, all, page, pages, pick, manage = false } = Astro.props;
 const href = (over: Partial<LibraryFilter>) => libraryHref(base, f, over, extra);
@@ -69,7 +69,7 @@ const used = (i: LibraryItem) => (i.uses ? `Used in ${i.uses} published ${i.uses
           <p class="lib-sub">{used(i)}{i.storyTitle ? `: ${i.storyTitle}${i.uses > 1 ? ' and more' : ''}` : ''}</p>
         </div>
         {pick ? (
-          <form method="post" action={`/api/admin/drafts/${pick.draftId}/photos`} class="lib-actions">
+          <form method="post" action={pick.action ?? `/api/admin/drafts/${pick.draftId}/photos`} class="lib-actions">
             <input type="hidden" name="version" value={pick.version} />
             <button type="submit" class="cms-btn" name="op" value={`library:${i.sha}`} disabled={pick.full || !i.src} aria-label={`Add this photo: ${i.alt || 'no description'}`}>Add this photo</button>
           </form>

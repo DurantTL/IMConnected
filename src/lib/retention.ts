@@ -3,6 +3,7 @@ import { IDLE_MS } from './auth/session';
 import { sweepCovers } from './issue-covers';
 import { sweepLibrary } from './library-sweep';
 import { sweepAuthorPhotos } from './authors';
+import { sweepPagePhotos } from './pages';
 import { scrubPending, scrubWithRetry } from './story-notes';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,6 +31,8 @@ function safeRun(): void {
     if (covers) console.log(`[retention] removed ${covers} old issue covers`);
     const portraits = sweepAuthorPhotos(); // replaced profile photos past their grace period (issue #184)
     if (portraits) console.log(`[retention] removed ${portraits} old profile photos`);
+    const pagePhotos = sweepPagePhotos(); // page photos no copy or version uses (issue #189)
+    if (pagePhotos) console.log(`[retention] removed ${pagePhotos} unused page photos`);
     const orphans = sweepLibrary(); // library files a crash left behind (issue #183)
     if (orphans) console.log(`[retention] removed ${orphans} unused library files`);
     if (n.audit || n.sessions || n.challenges || n.invites) console.log(`[retention] removed ${n.audit} audit entries, ${n.sessions} sessions, ${n.challenges} challenges, ${n.invites} invites`);

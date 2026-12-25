@@ -98,6 +98,9 @@ function init(): void {
   const stopBtn = box.querySelector<HTMLButtonElement>('[data-listen-stop]')!;
   const status = box.querySelector<HTMLElement>('[data-listen-status]')!;
   const lang = (document.documentElement.lang || 'en').trim() || 'en';
+  // A page (issue #189) says "page" where a story page says "story".
+  const noun = box.dataset.listenNoun || 'story';
+  const sample = noun === 'page' ? 'This is how pages will sound.' : SAMPLE_TEXT;
   let run = 0; // a new number for every start/stop, so a late "end" event from a cancelled chunk is ignored
   let paused = false;
   let held = false; // a chunk ended while paused: speak the next one on Resume
@@ -208,7 +211,7 @@ function init(): void {
     cancelSpeech();
     run++; paused = false; held = false; index = 0;
     lockedVoice = pickVoice(); locked = true;
-    show('playing', 'Reading the story aloud.');
+    show('playing', `Reading the ${noun} aloud.`);
     next();
     pause.focus();
   });
@@ -245,14 +248,14 @@ function init(): void {
     const active = start.hidden; // Listen is hidden while a story is playing or paused
     const resumeAt = held ? index : Math.max(index - 1, 0);
     if (active) { run++; current = undefined; clearWatchdog(); paused = true; held = true; index = resumeAt; cancelSpeech(); } else stop('', false);
-    const u = new SpeechSynthesisUtterance(SAMPLE_TEXT);
+    const u = new SpeechSynthesisUtterance(sample);
     const v = pickVoice();
     u.lang = v?.lang || lang;
     if (v) u.voice = v;
     u.rate = settings.rate;
     u.pitch = 1;
     synth.speak(u);
-    if (active) show('paused', 'Playing a voice sample. Press Resume to continue the story.');
+    if (active) show('paused', `Playing a voice sample. Press Resume to continue the ${noun}.`);
   });
   window.addEventListener('pagehide', () => stop(''));
   window.addEventListener('pageshow', (e) => { if (e.persisted) show('idle', ''); });

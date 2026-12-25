@@ -4,6 +4,7 @@ import { clientIp } from '../../lib/request';
 import { canonicalSectionKey, getSection } from '../../lib/site';
 import { parseQuery } from '../../lib/search';
 import { runSearch } from '../../lib/search-run';
+import { searchPages } from '../../lib/page-search';
 
 // GET /api/search?q=&section= : up to 20 live stories, as JSON (epic #25, step 3). Public, no login, no CORS.
 // The query is reduced to quoted words (src/lib/search.ts), so no FTS5 syntax from the visitor ever runs. Everything in
@@ -42,7 +43,9 @@ export const GET: APIRoute = async ({ request, url, clientAddress }) => {
     const parsed = parseQuery(url.searchParams.get('q') ?? '');
     if (!parsed.ok) return json(400, { ok: false, error: parsed.error });
     const out = await runSearch(parsed.terms, section || undefined);
-    return json(200, { ok: true, total: out.hits.length, results: out.hits }, { 'X-Search-Source': out.source });
+    // Pages (issue #189) come in their own list, only when no section is chosen: they have none. `total` counts stories.
+    const pages = section ? [] : searchPages(parsed.terms);
+    return json(200, { ok: true, total: out.hits.length, results: out.hits, ...(pages.length ? { pages } : {}) }, { 'X-Search-Source': out.source });
   } catch (err) {
     console.error('[search] failed:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
     return json(200, { ok: false, error: 'Search is not available right now. Please try again in a moment.', results: [], total: 0 });
