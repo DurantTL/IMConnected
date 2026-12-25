@@ -34,8 +34,11 @@ interface Props {
   dropCapFits?: boolean;
   /** The linked author's profile (issue #184), when the byline links to one. */
   author?: Author;
+  /** How a photo's pixel size is found (story designs). The new editor's canvas passes one for a draft's uploads. */
+  sizeOf?: typeof mediaPhotoSize;
 }
 const { story, related } = Astro.props;
+const sizeOf = Astro.props.sizeOf ?? mediaPhotoSize;
 const d = story.data;
 // Undefined when the story is filed under a section this version does not know (a newer version added it): the page then
 // names no section and links to none.
@@ -62,7 +65,7 @@ const plainGallery = leadPhoto ? allPhotos.slice(1) : allPhotos;
 const leadFocus = d.announcement ? undefined : photoFocusStyle(leadPhoto);
 // Story design (issue #193). Feature and Photo essay open with the first photo, wide; without a suitable one the page is
 // exactly the Standard page. Only then is the file's size read.
-const opening = d.storyDesign && d.storyDesign !== 'standard' && !d.announcement && leadPhoto ? mediaPhotoSize(d.image) : undefined;
+const opening = d.storyDesign && d.storyDesign !== 'standard' && !d.announcement && leadPhoto ? sizeOf(d.image) : undefined;
 const { design } = effectiveDesign(d.storyDesign, !!d.announcement, { present: !!d.image, inline: !leadPhoto, ...opening, zoom: leadPhoto?.zoom, fit: leadPhoto?.fit });
 const designed = design !== 'standard';
 // In Feature the chosen layout arranges the photos after the opening one; Photo essay shows them one after another.
@@ -71,7 +74,7 @@ const otherPlan = designed ? planPhotos(layout, others.length) : plan;
 const laid = !d.announcement && design !== 'photoEssay' && otherPlan.mode === 'layout' && (designed || !!d.image || inlineCount > 0);
 const galleryPhotos = laid ? otherPlan.rest.map((i) => others[i]) : null;
 const essayPhotos = design === 'photoEssay' ? others.map((p) => {
-  const size = mediaPhotoSize(p.src);
+  const size = sizeOf(p.src);
   // A photo keeps its own shape. Only a zoom or "show the whole photo" needs a frame: a focal point alone says where to
   // look when something is cropped, and nothing is cropped here.
   const framed = p.fit === 'contain' || (p.zoom ?? 1) > 1;

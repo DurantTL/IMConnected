@@ -174,7 +174,10 @@ const current = () => structuredClone(sectionInputs(readableSections(stored()?.d
 const saveWith = async (change) => { const list = current(); const next = change(list) ?? list; const r = await post('/admin/sections', sectionFields(next, stored()?.version ?? 0, 'confirm')); assert.equal(r.status, 200, `save: ${r.status} ${/admin-error[^>]*>([^<]+)/.exec(r.text)?.[1]}`); return r; };
 
 // What may differ from before without anyone seeing it: script bodies and built file names, and the one new sidebar link.
-const normalize = (s) => s.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '')
+/** The new editor (issue #221) is later than the older build: leave out its own markup, and nothing else, before comparing. */
+const withoutCanvas = (s) => s.replace(/<div class="cv-page" data-canvas-readonly=[^>]*><\/div>/g, '').replace(/<div class="cv-switch"[^>]*><button[^>]*>Try the new editor<\/button>\s*<\/div>/g, '')
+  .replace(/<div class="cv" id="canvas-editor"[\s\S]*?<div class="cv-menu"[^>]*><\/div>\s*<\/div>/g, '').replace(/ data-classic-words(="[^"]*")?/g, '');
+const normalize = (s) => withoutCanvas(s).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '')
   .replace(/<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>/g, '').replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js')
   .replace(/data-astro-cid-\w+(="true")?/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/<li>\s*<\/li>/g, '').replace(/\s+/g, ' ');
 
@@ -222,8 +225,8 @@ try {
           const ctx = await look.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
           await ctx.route((url) => url.hostname !== 'localhost', (route) => route.abort());
           await ctx.setExtraHTTPHeaders({ Cookie: `__Host-imc_session=${sessions.admin.token}` });
-          // The one new sidebar link is taken out of the page before it is laid out.
-          if (base === BASE) await ctx.route((url) => url.hostname === 'localhost' && url.pathname.startsWith('/admin'), async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: (await res.text()).replace(/<li[^>]*>\s*<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>\s*<\/li>/g, '') }); });
+          // The one new sidebar link is taken out of the page before it is laid out, and the later "Try the new editor" button hidden.
+          if (base === BASE) await ctx.route((url) => url.hostname === 'localhost' && url.pathname.startsWith('/admin'), async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: (await res.text()).replace(/<li[^>]*>\s*<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>\s*<\/li>/g, '').replace('<div class="cv-switch"', '<div style="display:none" class="cv-switch"') }); });
           const p = await ctx.newPage(), all = [];
           for (const url of urls) {
             await p.goto(base + url, { waitUntil: 'networkidle' });

@@ -390,6 +390,8 @@ async function routeMatrix() {
     'admin/my-work.astro': ['/admin/my-work', all('login', 200)],
     'admin/calendar.astro': ['/admin/calendar', all('login', 200)],
     'admin/drafts/[id]/notes.astro': [`/admin/drafts/${own.id}/notes`, all('login', 200)],
+    // The new editor's canvas (issue #221): a GET goes back to the editor; what it renders is tested in test-canvas-editor.mjs.
+    'admin/drafts/[id]/canvas.astro': [`/admin/drafts/${own.id}/canvas`, s('login', 303, 303, 303)],
     'admin/2fa/index.astro': ['/admin/2fa', all('login', 302)],
     // Existing behaviour, not a role: someone with no second factor may enroll, someone who has one may not.
     'admin/2fa/setup.astro': ['/admin/2fa/setup', s('login', 200, 403, 403)],

@@ -376,3 +376,27 @@ a.studio-review-action { text-align: center; text-decoration: none; }
 .ed-suggest button:hover { background: var(--adm-navy-soft); }
 .ed-suggest button strong { display: block; }
 .ed-suggest button strong + span { display: block; font-weight: 400; color: var(--adm-muted); }
+
+/* ---- the new editor (issue #221) ---- */
+.cv-switch:has(> [hidden]) { display: none; }
+.cv-switch { display: flex; justify-content: flex-end; }
+.cv { position: relative; min-width: 0; }
+.cv[hidden] { display: none; }
+.editor-studio[data-editor="canvas"] :is(#story-builder, [data-classic-words]) { display: none; }
+.cv-bar { position: sticky; top: 0; z-index: 12; display: flex; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; gap: 4px; padding: 6px; background: var(--e-card); border: 1px solid var(--e-line); border-radius: var(--e-radius); }
+.cv-bar[hidden] { display: none; }
+.cv-bar .ed-btn { flex: none; min-width: 44px; padding: 0 10px; }
+.cv-bar .ed-btn[aria-disabled="true"] { opacity: .55; }
+.cv-bar .ed-btn[aria-pressed="true"] { background: var(--e-navy); border-color: var(--e-navy); color: #fff; }
+.cv-note { margin: 8px 0 0; padding: 10px 12px; background: var(--e-gold-soft); border-radius: var(--e-field-radius); color: var(--e-ink); font-size: .9rem; line-height: 1.5; }
+.cv-note[hidden] { display: none; }
+.cv-page { margin-top: 8px; background: #F8F7F5; border: 1px solid var(--e-line); border-radius: var(--e-radius); overflow: hidden; }
+.cv-page[hidden] { display: none; }
+.cv-frame { display: block; width: 100%; min-height: 320px; border: 0; }
+.cv-menu { position: absolute; z-index: 45; display: grid; grid-template-columns: repeat(2, minmax(150px, 1fr)); gap: 4px; max-height: min(420px, 70vh); overflow-y: auto; padding: 8px; background: var(--e-card); border: 1px solid var(--e-field); border-radius: var(--e-radius); box-shadow: 0 16px 40px #00253a40; }
+.cv-menu[hidden] { display: none; }
+.cv-menu button { min-height: 44px; padding: 6px 10px; border: 0; border-radius: var(--e-field-radius); background: transparent; color: var(--e-ink); font: 600 .875rem var(--sans); text-align: left; cursor: pointer; }
+.cv-menu button:hover:not(:disabled), .cv-menu button:focus-visible { background: var(--e-navy-soft); }
+.cv-menu button:disabled { color: var(--e-muted); cursor: not-allowed; }
+.cv-menu.cv-menu-sheet { position: fixed; left: 8px; right: 8px; bottom: 8px; top: auto; max-height: 60vh; }
+/* Narrow screens: one row of tools that scrolls sideways, so it takes little of the screen. */

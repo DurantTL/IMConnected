@@ -16,6 +16,7 @@ import {
   unescapeStoryBlockPlainText, storyBlocksToMarkdown, lastMarkdownHeading,
 } from '../src/lib/story-blocks.ts';
 import { planInsert } from '../src/lib/block-drop.ts';
+import { moduleWords } from '../src/lib/module-words.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -403,6 +404,14 @@ try {
     await axe(page, `editor module panel at ${width}px`, '#module-inspector');
     await axe(page, `editor outline at ${width}px`, '#module-outline');
   }
+  const typed = ['Pulled words', 'Named person', 'Box heading', 'Box item', 'Line heading', 'A date', 'What happened', 'A question', 'An answer'];
+  const kept = moduleWords([
+    { type: 'pullquote', text: typed[0], attribution: typed[1] },
+    { type: 'factbox', heading: typed[2], items: [typed[3]] },
+    { type: 'timeline', heading: typed[4], entries: [{ label: typed[5], text: typed[6] }] },
+    { type: 'section', content: [[{ type: 'qa', items: [{ question: typed[7], answer: typed[8] }] }]] },
+  ]);
+  check('“Copy my text” takes every word of the magazine modules', JSON.stringify(kept) === JSON.stringify(typed), JSON.stringify(kept));
   check('no page errors', errors.length === 0, errors.join(' | '));
   console.log(`\n${checks} checks passed`);
 } catch (error) {

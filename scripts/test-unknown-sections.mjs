@@ -371,7 +371,11 @@ try {
     const known = seed(A, false); db.close(); fs.cpSync(A, B, { recursive: true }); db = openDatabase(A);
     server = start(SERVE, 0, A, 'new'); const old = start(base.root, 1, B, 'base');
     check('both builds start on the same data', await server.ready && await old.ready);
-    const normal = (s) => s.replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.(js|css)/g, '/_astro/$1.$2').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/name="page_user" value="\d+"/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id');
+    /** The new editor (issue #221) is later than the older build: leave out its own markup, and nothing else, before comparing. */
+    const withoutCanvas = (s) => s.replace(/<div class="cv-page" data-canvas-readonly=[^>]*><\/div>/g, '').replace(/<div class="cv-switch"[^>]*><button[^>]*>Try the new editor<\/button>\s*<\/div>/g, '')
+      .replace(/<div class="cv" id="canvas-editor"[\s\S]*?<div class="cv-menu"[^>]*><\/div>\s*<\/div>/g, '').replace(/ data-classic-words(="[^"]*")?/g, '');
+    // The build names the story page's stylesheet after what shares it, so #221 renamed the file; its rules are the same.
+    const normal = (s) => withoutCanvas(s).replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.(js|css)/g, '/_astro/$1.$2').replaceAll('/_astro/StoryPage.css', '/_astro/story-view.css').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/name="page_user" value="\d+"/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id');
     const differ = [];
     const compare = (name, a, b) => { const x = normal(a.text), y = normal(b.text); if (a.status === b.status && x === y) return; let i = 0; while (i < x.length && x[i] === y[i]) i++; differ.push(`${name} (${a.status}/${b.status}): ${J(x.slice(i - 80, i + 60))} | ${J(y.slice(i - 80, i + 60))}`); };
     const SAME = [...PUBLIC, '/youth/', '/rss.xml', '/stories.json', '/api/navigation', '/api/search?q=sample'];

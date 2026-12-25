@@ -1,6 +1,41 @@
 // The module builder (story-builder.ts) and the editor shell (editor-shell.ts) never import each other; they meet here.
 // The shell replaces these no-ops when the page starts, so the builder can switch the sidebar tab or close the preview.
+import type { StoryBlock } from '../lib/story-blocks';
+
+/** What the module builder gives the new editor's canvas (issue #221): one list of modules, one history, one set of limits. */
+export interface BuilderBridge {
+  editable: boolean;
+  photos: { id: number; src: string; alt: string }[];
+  state(): { blocks: StoryBlock[]; modular: boolean; body: string; selected: string };
+  make(type: StoryBlock['type']): StoryBlock | null;
+  uid(): string;
+  label(type: StoryBlock['type']): string;
+  /** Records the state before a change. A burst of typing under one key is one undo step. */
+  remember(key?: string): void;
+  /** The same for the headline or summary, which are fields of the form, not modules. */
+  rememberField(name: 'title' | 'dek', key?: string): void;
+  /** Takes a new module list (a Markdown story becomes modules here), without recording history. */
+  apply(blocks: StoryBlock[], selected?: string): void;
+  /** Marks a module as the chosen one, for the sidebar's settings; `open` shows the Module tab. */
+  select(id: string, open?: boolean): void;
+  undo(): boolean;
+  redo(): boolean;
+  onChange(listener: () => void): void;
+}
+/** The canvas as the builder and the shell see it. */
+export interface CanvasHooks {
+  active(): boolean;
+  caret(): unknown;
+  /** After an undo or redo: puts the caret back. */
+  restored(caret: unknown): void;
+  announce(message: string): void;
+  /** Takes in changes on the page that came without a typing event, before the form is read. */
+  flush(): void;
+}
+
 export const editorBus = {
+  builder: null as BuilderBridge | null,
+  canvas: null as CanvasHooks | null,
   /** Opens a sidebar tab ('modules', 'module', 'settings', 'review' or 'history'); showing a hidden sidebar first. */
   showTab: (_name: string, _focus = false): void => {},
   /** Closes the preview dialog; `restoreFocus` false leaves focus where the caller put it. */

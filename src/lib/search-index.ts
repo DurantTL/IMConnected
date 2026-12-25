@@ -31,6 +31,31 @@ const failed = new Set<string>();
 export const REPAIR_BATCH = 50;
 const testFailSlug = process.env.STORY_SYNC_TEST === '1' ? process.env.SEARCH_TEST_FAIL_SLUG : undefined; // test hook, like story-sync's
 
+/** Raised when plainText() changes what a row holds: rows made before are thrown away once and indexed again. */
+export const INDEX_TEXT_VERSION = '2';
+
+/**
+ * Stories indexed by an earlier version keep its text (their stamp still matches). Once per database, without a
+ * migration: empty the index and note the version, together; the ordinary first build then fills it again, and search
+ * is unavailable until it has. Runs when the database is first opened, before anything can write the index; a search
+ * checks again without waiting (`wait` false) and throws when it is busy, so old rows are never taken for a finished one.
+ */
+export function forgetOldText(db: DatabaseSync, wait = false): void {
+  const row = db.prepare("SELECT value FROM app_state WHERE key = 'search_text_version'").get() as { value: string } | undefined;
+  if (row?.value === INDEX_TEXT_VERSION) return;
+  if (!wait) db.exec('PRAGMA busy_timeout = 0');
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec('DELETE FROM stories_fts');
+      db.prepare("INSERT OR REPLACE INTO app_state (key, value, updated_at) VALUES ('search_text_version', ?, ?)").run(INDEX_TEXT_VERSION, Date.now());
+      db.exec('COMMIT');
+    } catch (err) { try { db.exec('ROLLBACK'); } catch { /* already rolled back */ } throw err; }
+  } finally {
+    db.exec('PRAGMA busy_timeout = 5000');
+  }
+}
+
 /** Every searchable story must have its current index row before the first successful search in this process. */
 export function indexIsComplete(db: DatabaseSync): boolean {
   return !db.prepare(

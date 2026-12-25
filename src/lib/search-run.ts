@@ -7,7 +7,7 @@
 import { getDb } from './db';
 import type { DatabaseSync } from 'node:sqlite';
 import { ready } from './public-stories';
-import { indexIsComplete, reindexStale, searchIndex } from './search-index';
+import { forgetOldText, indexIsComplete, reindexStale, searchIndex } from './search-index';
 import type { SearchHit } from './search';
 
 export interface SearchOutcome { hits: SearchHit[]; source: 'index' }
@@ -54,6 +54,7 @@ function buildInitialIndex(db: DatabaseSync): void {
   initialBuild = (async () => {
     await yieldToLoop(); // return unavailable promptly; never fill the table in a request
     try {
+      forgetOldText(db); // a busy database throws: tried again with the rest
       for (let batch = 0; batch < 1000; batch++) {
         const repaired = repairWithoutWaiting(db);
         if (indexIsComplete(db)) { initialIndexReady = true; break; }
@@ -77,7 +78,9 @@ function buildInitialIndex(db: DatabaseSync): void {
 
 function requireInitialIndex(db: DatabaseSync): void {
   if (initialIndexReady) return;
-  if (indexIsComplete(db)) {
+  let current = true;
+  try { forgetOldText(db); } catch (err) { current = false; logErr('could not renew the index', err); }
+  if (current && indexIsComplete(db)) {
     initialIndexReady = true;
     if (initialRetry) clearTimeout(initialRetry);
     initialRetry = undefined;

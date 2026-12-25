@@ -203,6 +203,8 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
         : <p class="admin-note" id="draft-read-only">This draft is scheduled to be published on {fmtChicago(scheduledAt)}.</p>)}
       {open && may('draft.reject') && <section class="ed-card"><h2>Reject this draft</h2><DraftRejectForm draft={draft} /></section>}
       {draft.live && liveUrl && <p><a class="cms-btn" href={liveUrl}>View it on the site</a></p>}
+      {/* The new editor's read-only view (issue #221), for someone who chose it. */}
+      <div class="cv-page" data-canvas-readonly={`/admin/drafts/${draft.id}/canvas`} data-user={Astro.locals.user!.id} hidden></div>
       <p><a class="cms-btn" href="/admin">Back to the drafts</a></p>
     </div>
   ) : (
@@ -317,6 +319,20 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
       )}
       <div class="ed-body" id="ed-body">
         <div class="ed-canvas" id="ed-canvas" tabindex="-1">
+          {/* The new editor (issue #221): another view of this draft. It needs JavaScript; without it nothing here shows. */}
+          <div class="cv-switch"><button type="button" class="ed-btn outline" data-canvas-toggle hidden>Try the new editor</button></div>
+          <div class="cv" id="canvas-editor" role="region" aria-label="Story page editor" hidden>
+            <div class="cv-bar" data-canvas-bar role="toolbar" aria-label="Story tools">
+              {([['add', '+ Add'], ['undo', 'Undo'], ['redo', 'Redo'], ['up', 'Move up'], ['down', 'Move down'], ['settings', 'Settings'], ['remove', 'Remove'], ['bold', 'Bold'], ['italic', 'Italic'], ['link', 'Link'], ['heading', 'Heading'], ['quote', 'Quote'], ['text', 'Text']] as const).map(([command, label]) => (
+                <button type="button" class="ed-btn" data-command={command} aria-haspopup={command === 'add' ? 'menu' : undefined} aria-expanded={command === 'add' ? 'false' : undefined} aria-label={command === 'text' ? 'Plain text' : command === 'settings' ? 'Settings for this part' : command === 'remove' ? 'Remove this part' : undefined}>{label}</button>
+              ))}
+            </div>
+            <p class="cv-note" data-canvas-saving hidden></p>
+            <p class="cv-note" data-canvas-note hidden></p>
+            <p class="sr-only" data-canvas-live role="status" aria-live="polite"></p>
+            <div class="cv-page" data-canvas-page></div>
+            <div class="cv-menu" data-canvas-menu role="menu" aria-label="Add to the story" hidden></div>
+          </div>
           <form id="draft-form" method="post" action={`/api/admin/drafts/${draft.id}/save`} data-save={`/api/admin/drafts/${draft.id}/save`} data-preview={`/api/admin/drafts/${draft.id}/preview`} data-revisions={`/api/admin/drafts/${draft.id}/revisions`}>
             <input type="hidden" name="version" value={draft.updatedAt} />
             <fieldset disabled={!editable} class="ed ed-canvas-fields">
@@ -335,7 +351,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                     ))}
                   </div>
                 </fieldset>
-                <div class="ed-grid">
+                <div class="ed-grid" data-classic-words>
               <label class="full ed-big">Title <span class="hint">up to {LIMITS.title} characters</span>
                 <input type="text" id="f-title" name="title" value={draft.title} maxlength={LIMITS.title} autocomplete="off" />
               </label>
@@ -837,5 +853,6 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
 
 <script type="application/json" id="story-builder-data" set:html={JSON.stringify({ emptyStory: !draft?.body.trim() && !(draft?.storyBlocks?.length), photos: photos.map((p) => ({ id: p.id, src: p.path || p.url && safeImg(p.url) ? adminPhotoSrc(p) : '', alt: p.alt, focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill })) }).replace(/</g, '\\u003c')}></script>
 <script>import '../../../scripts/draft-editor';
+import '../../../scripts/canvas/index';
 import '../../../scripts/photo-reorder';
 import '../../../scripts/profile-suggest';</script>

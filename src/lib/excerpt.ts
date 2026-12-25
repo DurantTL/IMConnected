@@ -1,5 +1,6 @@
 // A plain-text excerpt of a story body, for Studio's list (GET /api/stories).
 import { stripMediaMarkers } from './story-media';
+import { putBackEscapes, setAsideEscapes } from './markdown-escapes';
 
 const ENTITIES: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
 
@@ -26,7 +27,7 @@ function decodeEntities(s: string): string {
 /** First non-empty paragraph of a Markdown body as plain text, at most `max` characters, cut at a word boundary with an ellipsis. */
 export function storyExcerpt(body: string | undefined | null, max = 400): string {
   if (!body) return '';
-  const paragraphs = stripMediaMarkers(body).replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---\n/, '').split(/\n\s*\n/);
+  const paragraphs = stripMediaMarkers(setAsideEscapes(body.replace(/\r\n?/g, '\n'))).replace(/^---\n[\s\S]*?\n---\n/, '').split(/\n\s*\n/);
   for (const raw of paragraphs) {
     // A heading on its own is a title, not the story's first paragraph.
     if (raw.split('\n').every((l) => !l.trim() || /^\s{0,3}#{1,6}(\s|$)/.test(l))) continue;
@@ -40,7 +41,7 @@ export function storyExcerpt(body: string | undefined | null, max = 400): string
       .replace(/`([^`]*)`/g, '$1')
       .replace(/(\*\*|__|\*|_|~~)/g, '');
     // Strip tags, decode entities, then remove every < and > (a decoded &lt;img ...&gt; must never become a tag), and any control characters.
-    t = decodeEntities(t.replace(/<[^>]*>/g, '')).replace(/\\([\\`*_{}\[\]()#+\-.!<>&~=])/g, '$1').replace(/[<>]/g, '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+    t = putBackEscapes(decodeEntities(t.replace(/<[^>]*>/g, ''))).replace(/[<>]/g, '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
     if (!t || /^[-*_=\s]{3,}$/.test(t)) continue;
     if ([...t].length <= max) return t;
     const cut = [...t].slice(0, max - 1).join('');

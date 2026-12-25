@@ -1,4 +1,5 @@
 import { stripMediaMarkers } from './story-media';
+import { putBackEscapes, setAsideEscapes } from './markdown-escapes';
 // Story search, the pure part (epic #25, step 3): turning a visitor's text into a safe query, plain text out of
 // Markdown, and escaped, highlighted snippets. No imports from the database or Astro, so both the SQLite FTS5 path
 // (search-index.ts) and the in-memory fallback over the built collection (search-run.ts) share it.
@@ -77,8 +78,7 @@ const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&quot;': '
  * escaped again on the way out. Control and private-use characters are replaced by spaces.
  */
 export function plainText(markdown: string): string {
-  return stripMediaMarkers(markdown)
-    .replace(/\r\n?/g, '\n')
+  const text = stripMediaMarkers(setAsideEscapes(markdown.replace(/\r\n?/g, '\n')))
     .replace(/^\s{0,3}(```|~~~).*$/gm, ' ')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -86,8 +86,9 @@ export function plainText(markdown: string): string {
     .replace(/^\s{0,3}([-*_]\s*){3,}$/gm, ' ')
     .replace(/^\s{0,3}(#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, '')
     .replace(/(\*\*|__|~~|`)/g, '')
-    .replace(/\\([\\`*_{}[\]()#+\-.!<>&|~=])/g, '$1')
-    .replace(/&(?:lt|gt|quot|#39|#x27|amp);/g, (e) => ENTITIES[e] ?? e)
+    // Entities before the escaped marks come back: an escaped "&" is just that mark and starts no entity.
+    .replace(/&(?:lt|gt|quot|#39|#x27|amp);/g, (e) => ENTITIES[e] ?? e);
+  return putBackEscapes(text)
     .replace(/[\u0000-\u001f\u007f\ue000-\uf8ff]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

@@ -1,0 +1,112 @@
+---
+// The new editor's page (issue #221): the draft, with whatever is typed and not yet saved, drawn by the same component and
+// the same renderers as the public story page, so the canvas can't drift from it. It only reads: nothing is saved here.
+// The editor's script takes the article and its styles from the answer and leaves the rest (header, footer, scripts).
+import StoryPage from '../../../../components/StoryPage.astro';
+import { getDraft, isEditable, listPhotos, type Draft } from '../../../../lib/drafts';
+import { loadDraftItem } from '../../../../lib/draft-access';
+import { adminPhotoSrc } from '../../../../lib/admin-photo';
+import { can, decideDraft } from '../../../../lib/permissions';
+import { readDraftFields } from '../../../../lib/draft-form';
+import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
+import { otherUser, OTHER_USER } from '../../../../lib/page-user';
+import { renderStoryBlocksSafe } from '../../../../lib/story-block-render';
+import { renderMediaMarkdown } from '../../../../lib/story-media-render';
+import { storyBlockPhotos } from '../../../../lib/story-blocks';
+import { draftPhotoSize } from '../../../../lib/story-design-photo';
+import { startsWithPlainLetter } from '../../../../lib/story-design';
+import { getIssue } from '../../../../lib/newsletter-issues';
+import { conferenceDay } from '../../../../lib/event-spotlight';
+import { isStoredSectionKey, sections } from '../../../../lib/sections';
+import type { PublicStory } from '../../../../lib/stories';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : null;
+const draft = id === null ? null : getDraft(id);
+const item = draft ? loadDraftItem(draft.id) : null;
+const plain = (status: number, message: string) => new Response(message, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+if (!draft || decideDraft(user, 'draft.view', item!) !== 'ok') return plain(404, 'Not found.');
+// Opening this address by itself changes nothing and shows nothing.
+if (Astro.request.method !== 'POST') return redirectTo(`/admin/drafts/${draft.id}`);
+// Issue #182: a page opened by someone else on this computer is told nothing about the draft.
+if (otherUser(Astro.request.headers.get('x-page-user'), user.id)) return plain(409, OTHER_USER);
+const form = await readFormLimited(Astro.request, 400 * 1024);
+if (form === 'too_big') return plain(413, 'Too big.');
+if (!form) return plain(400, 'Could not read the form.');
+if (otherUser(form.get('page_user'), user.id)) return plain(409, OTHER_USER);
+
+// As the private preview does: a closed or read-only draft is drawn as saved, an open one from the form on the screen.
+let fields: ReturnType<typeof readDraftFields>['fields'] | Draft = draft;
+let focus: ReturnType<typeof readDraftFields>['photoFocus'] = new Map();
+let alts = new Map<number, string>();
+let captions = new Map<number, string>();
+if (isEditable(draft) && can(user, 'draft.edit', item) && form.has('title')) {
+  try {
+    const parsed = readDraftFields(form);
+    fields = parsed.fields; focus = parsed.photoFocus; alts = parsed.photoAlts; captions = parsed.photoCaptions;
+  } catch (err) {
+    return plain(400, (err as Error).message);
+  }
+}
+// Modules from a newer version of the site are shown as readers see them: the Markdown body.
+const blocks = draft.modulesUnreadable ? undefined : fields.storyBlocks?.length ? fields.storyBlocks : undefined;
+const announcement = fields.announcement === undefined ? draft.announcement : fields.announcement;
+const photos = listPhotos(draft.id).map((p) => ({
+  ...p, ...focus.get(p.id),
+  src: adminPhotoSrc(p), // the addresses the classic editor uses: a published address closes when a story is unpublished
+  alt: alts.get(p.id) ?? p.alt,
+  caption: captions.get(p.id) ?? p.caption,
+}));
+const used = new Set<number>();
+let html = '';
+if (blocks) {
+  for (const ref of storyBlockPhotos(blocks)) { const at = photos.findIndex((p) => p.id === ref.photoId); if (at >= 0) used.add(at); }
+  html = await renderStoryBlocksSafe(blocks, {
+    preview: true, // videos are shown as links only
+    flyerPhotoId: announcement ? photos[0]?.id : undefined,
+    resolvePhoto: (photoId) => { const p = photos.find((x) => x.id === photoId); return p && { url: p.src, alt: p.alt, caption: p.caption, focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill }; },
+  });
+} else {
+  const rendered = await renderMediaMarkdown(fields.body, photos, true, announcement ? 0 : undefined);
+  html = rendered.html;
+  for (const i of rendered.used) used.add(i);
+}
+
+// A section a newer version added is kept and, as on the story page, named nowhere.
+const section = isStoredSectionKey(fields.section) ? fields.section : sections()[0].key;
+const day = /^\d{4}-\d{2}-\d{2}$/.test(fields.date) ? fields.date : conferenceDay();
+const issueRef = fields.newsletterIssue === undefined ? draft.newsletterIssue : fields.newsletterIssue;
+const issue = issueRef ? getIssue(issueRef.number) : null;
+const story: PublicStory = {
+  id: draft.slug ?? `draft-${draft.id}`,
+  body: blocks ? fields.body : draft.modulesUnreadable ? draft.body : fields.body,
+  data: {
+    title: fields.title,
+    dek: fields.dek,
+    section,
+    additionalSections: fields.additionalSections ?? draft.additionalSections,
+    area: section === fields.section ? fields.area : '',
+    author: fields.author,
+    authorTitle: fields.authorTitle,
+    church: fields.church,
+    date: new Date(`${day}T00:00:00.000Z`),
+    newsletterIssue: issue ? { number: issue.number, date: issue.date, title: issue.title ?? '', position: issueRef!.position ?? null } : undefined,
+    keyPoints: fields.keyPoints ?? draft.keyPoints ?? [],
+    image: photos[0]?.src || undefined,
+    imageAlt: photos[0]?.alt,
+    photoCredit: fields.photoCredit,
+    photos: photos.slice(1).map((p) => p.src),
+    photoAlts: photos.slice(1).map((p) => p.alt),
+    photoFocus: photos.map((p) => ({ focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom ?? 1, fit: p.fit ?? 'cover', fitFill: p.fitFill ?? 'blur', caption: p.caption })),
+    photoLayout: (form.has('photoLayout') && isEditable(draft) ? String(form.get('photoLayout')) : draft.photoLayout),
+    storyDesign: fields.storyDesign ?? draft.storyDesign,
+    dropCap: fields.dropCap ?? draft.dropCap,
+    storyBlocks: blocks,
+    announcement,
+    featured: false,
+  },
+};
+const sizeOf = (src: string | undefined) => { const p = photos.find((x) => x.src === src); return p ? draftPhotoSize(p, draft.slug) : undefined; };
+---
+<StoryPage story={story} related={[]} inlinePhotoUrls={new Set()} inlinePhotoIndices={used} dropCapFits={startsWithPlainLetter(html)} sizeOf={sizeOf}><Fragment set:html={html} /></StoryPage>

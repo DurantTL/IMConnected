@@ -1,0 +1,91 @@
+// What the canvas holds and how it is changed, put together from its parts:
+//   model/state.ts    what there is to show, and messages
+//   model/draw.ts     the server's render and the parts with words
+//   model/caret.ts    the caret and selection as places in the module list
+//   model/changes.ts  planned changes and typing
+import { order, editable as canType } from '../../lib/canvas-ops';
+import type { BuilderBridge } from '../editor-bus';
+import type { Frame } from './frame';
+import { createCaret, type Selection } from './model/caret';
+import { createChanges } from './model/changes';
+import { createDrawing } from './model/draw';
+import { createState } from './model/state';
+
+export type { Selection };
+export interface Setup { root: HTMLElement; host: HTMLElement; form: HTMLFormElement; bridge: BuilderBridge; frame: Frame }
+export interface Words { sync(): void; hold(): () => void; mount(article: HTMLElement): void; focus(which: 'title' | 'dek', end?: boolean): void }
+
+export function createModel({ root, host, form, bridge, frame }: Setup) {
+  const { doc, win } = frame;
+  const state = createState(bridge, host);
+  /** True once the person has used the page since it was opened: nothing may then move their caret by itself. */
+  let used = false;
+  const drawing = createDrawing({
+    form, bridge, frame, state, user: root.dataset.user ?? '',
+    words: () => model.words,
+    drawn: () => { caret.rescue(); caret.mark(); model.controlsUpdate?.(); },
+  });
+  const caret = createCaret({ host, frame, bridge, state, drawing });
+  const changes = createChanges({ host, bridge, state, drawing, caret, composing: () => model.composing });
+  for (const type of ['pointerdown', 'keydown']) {
+    doc.addEventListener(type, () => { used = true; }, true);
+    host.addEventListener(type, () => { used = true; }, true);
+  }
+
+  const model = {
+    doc, win, frame, host, root, form, bridge,
+    prose: drawing.prose,
+    article: drawing.article,
+    composing: false,
+    words: null as Words | null,
+    controlsUpdate: null as null | (() => void),
+    blocks: state.blocks,
+    canEdit: state.canEdit,
+    read: state.read,
+    announce: state.announce,
+    moduleEl: drawing.moduleEl,
+    reconcile: drawing.reconcile,
+    commit: changes.commit,
+    typed: changes.typed,
+    typingKey: changes.typingKey,
+    flush: changes.flush,
+    selection: caret.selection,
+    setCaret: caret.set,
+    caretAt: caret.caretAt,
+    caretRect: caret.rect,
+    reveal: caret.reveal,
+    length: caret.length,
+    markCurrent: caret.mark,
+    lastCaret: caret.last,
+    rescueCaret: caret.rescue,
+    setLast: caret.setLast,
+    /** The builder's list changed (here or in the sidebar), or an undo ran. */
+    changed() { drawing.reconcile(); model.words?.sync(); drawing.schedule(); caret.mark(); model.controlsUpdate?.(); },
+    scheduleRender: drawing.schedule,
+    restore(value: unknown) {
+      const c = value as (import('../../lib/canvas-ops').Caret & { field?: 'title' | 'dek' }) | null | undefined;
+      drawing.reconcile();
+      model.words?.sync();
+      if (c && typeof c.id === 'string' && drawing.moduleEl(c.id)) caret.set(c);
+      else if (c?.field) model.words?.focus(c.field, true);
+    },
+    open(focus: boolean) {
+      used = false;
+      state.forget();
+      drawing.forget();
+      drawing.reconcile();
+      model.words?.sync();
+      // The first drawing arrives later: by then the person may be writing already, and stays where they are.
+      void drawing.render().then(() => { if (focus && !used) model.goTo('body'); });
+      model.controlsUpdate?.();
+    },
+    goTo(where: 'title' | 'body') {
+      if (where === 'title') { model.words?.focus('title', true); frame.element.scrollIntoView({ block: 'nearest' }); return; }
+      if (!state.canEdit()) { frame.element.focus({ preventScroll: true }); return; }
+      const first = order(state.blocks())[0]?.block;
+      if (first) caret.set(canType(first) ? { id: first.id, index: 0, offset: 0 } : { id: first.id, index: -1, offset: 0 });
+    },
+  };
+  return model;
+}
+export type Model = ReturnType<typeof createModel>;

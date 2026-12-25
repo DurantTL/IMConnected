@@ -1,0 +1,30 @@
+/* The new editor's additions inside the story page (issue #221). The page itself is styled by the public stylesheets; only
+   editing marks and controls are added here, none of which changes where the words sit. */
+html { overflow: hidden; scroll-padding-top: 0; }
+body { margin: 0; }
+[contenteditable] { caret-color: #002c45; }
+.prose[data-host]:focus, .prose[data-host] :focus:not(:focus-visible) { outline: none; }
+[data-unit], [data-title], [data-dek] { white-space: pre-wrap; }
+[data-title]:focus-visible, [data-dek]:focus-visible { outline: 3px solid #582c83; outline-offset: 4px; }
+[data-editing] [data-unit] { min-height: 1lh; }
+[data-editing] [data-unit][data-empty]::before, [data-editing] :is([data-title], [data-dek]):empty::before { content: attr(data-placeholder); position: absolute; color: #5d6b75; font-weight: 400; pointer-events: none; }
+[data-editing] a { cursor: text; }
+/* The part being worked on: a bar in the margin, which moves nothing. */
+[data-editing] [data-current] { box-shadow: -10px 0 0 -7px #582c83; }
+[data-editing] .cv-island { cursor: pointer; }
+.cv-island:focus { outline: none; }
+.cv-island:focus-visible > *, [data-editing] .cv-island[data-current] > * { outline: 3px solid #582c83; outline-offset: 3px; }
+.cv-island:has([data-photo-width], [data-photo-lines]) ~ .cv-island > .story-module-image[data-placement] { clear: both; }
+.cv-empty { margin: 0 0 1.15em; padding: 12px 14px; border: 1px dashed #6f8591; border-radius: 8px; color: #44555f; font: 600 .9rem/1.5 var(--sans); }
+.cv-action { display: inline-flex; align-items: center; min-height: 44px; margin: 0 0 1em; padding: 0 14px; border: 1px solid #003b5c; border-radius: 9px; background: #fff; color: #003b5c; font: 600 .875rem/1.3 var(--sans); cursor: pointer; }
+.cv-action:focus-visible, .cv-pop button:focus-visible, .cv-gutter button:focus-visible { outline: 3px solid #582c83; outline-offset: 2px; }
+/* The small dark tool bar beside selected words. */
+.cv-pop { position: absolute; z-index: 20; display: flex; gap: 2px; padding: 4px; border-radius: 10px; background: #102d35; box-shadow: 0 8px 22px #00253a55; }
+.cv-pop[hidden], .cv-gutter[hidden] { display: none; }
+.cv-pop button { min-width: 44px; min-height: 44px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: #fff; font: 600 .875rem/1 var(--sans); cursor: pointer; }
+.cv-pop button:hover { background: #23434c; }
+.cv-pop button[aria-pressed='true'] { background: #fff; color: #102d35; }
+/* The + button and the handle beside the part pointed at, where the margin has room. */
+.cv-gutter { position: absolute; z-index: 15; display: flex; gap: 2px; }
+.cv-gutter button { width: 44px; height: 44px; border: 1px solid #cad5d5; border-radius: 9px; background: #fff; color: #003b5c; font: 600 1.25rem/1 var(--sans); cursor: pointer; }
+.cv-gutter button:hover { background: #eef3f5; }
