@@ -146,6 +146,7 @@ if (form) {
     saving = (async () => {
       say('Saving…');
       dirty = false;
+      stuck = false; // only the answer to this attempt counts
       try {
         const sent = new FormData(form!);
         const res = await fetch(form!.dataset.save!, { method: 'POST', body: sent, credentials: 'same-origin', headers: { Accept: 'application/json', ...asPage } });

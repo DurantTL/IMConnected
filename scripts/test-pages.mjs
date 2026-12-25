@@ -840,6 +840,14 @@ async function browserChecks(chromium) {
   await second.click('#to-delete');
   await second.waitForTimeout(800);
   check('an emptied title: Delete asks before leaving, and Cancel keeps the page and what was typed', /will be lost/.test(asked[0] ?? '') && new URL(second.url()).pathname === `/admin/pages/${untitled}` && await second.inputValue('#f-title') === '', `${asked.join()} ${second.url()}`);
+  // The next try fails for another reason (the server can't be reached): the earlier refusal no longer counts.
+  const saves = await second.locator('#draft-form').evaluate((f) => new URL(f.dataset.save, location.href).href);
+  let cut = 0;
+  await second.route(saves, (route) => route.request().method() === 'POST' ? (cut++, route.fulfill({ status: 503, contentType: 'text/html', body: 'made-up proxy page' })) : route.continue());
+  await second.click('#to-delete');
+  await second.waitForTimeout(800);
+  check('...a later save that fails for another reason stays on the page and offers nothing', cut === 1 && asked.length === 1 && new URL(second.url()).pathname === `/admin/pages/${untitled}`, `${cut} ${asked.length} ${second.url()}`);
+  await second.unroute(saves);
   await Promise.all([second.waitForURL(/\/delete\?version=/, { timeout: 8000 }).catch(() => {}), second.click('#to-delete')]);
   check('...and OK reaches the delete confirmation', await second.locator(`form[action$="/${untitled}/delete"]`).count() === 1, second.url());
   await second.close();
