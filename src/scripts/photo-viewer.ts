@@ -11,6 +11,8 @@
 // resets the zoom. Only a CSS transform on the already-loaded same-origin image is used. The level is announced politely and
 // debounced ("200%"); with reduced motion every change is instant.
 
+import { flyBack, flyIn, flying, stopFlight, thumbOf } from './photo-flight';
+
 function init(): void {
   if (typeof HTMLDialogElement === 'undefined' || typeof HTMLDialogElement.prototype.showModal !== 'function') return;
 
@@ -44,6 +46,7 @@ function init(): void {
   let zoomStatus: HTMLElement;
   let index = 0;
   let opener: HTMLElement | null = null;
+  let showing = false;
 
   const MIN_ZOOM = 1;
   const MAX_ZOOM = 4;
@@ -91,6 +94,7 @@ function init(): void {
 
   // Zoom to `to`, keeping the photo point under (cx, cy) (screen coordinates) where it is.
   function zoomTo(to: number, cx?: number, cy?: number, smooth = false): void {
+    stopFlight();
     to = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, to));
     if (Math.abs(to - scale) < 0.001) return;
     const c = baseCentre();
@@ -128,6 +132,7 @@ function init(): void {
   };
 
   function show(i: number): void {
+    stopFlight();
     index = (i + total) % total;
     const a = links[index];
     const alt = altOf(a, index);
@@ -177,7 +182,9 @@ function init(): void {
     zoomStatus = d.querySelector('.viewer-zoom-status')!;
     prev = d.querySelector('.viewer-prev')!;
     next = d.querySelector('.viewer-next')!;
-    close.addEventListener('click', () => d.close());
+    close.addEventListener('click', () => leave());
+    // Escape: take the same way out, so the photo can return to its place.
+    d.addEventListener('cancel', (e) => { e.preventDefault(); leave(); });
     prev?.addEventListener('click', () => show(index - 1));
     next?.addEventListener('click', () => show(index + 1));
     // aria-disabled (not disabled) keeps a pressed button focused when it reaches its limit.
@@ -201,7 +208,7 @@ function init(): void {
     let swiped = false; // a swipe or pan that ends on the dark area must not also count as a click that closes it
     d.addEventListener('click', (e) => {
       if (swiped) { swiped = false; return; }
-      if (e.target === d || (e.target as HTMLElement).classList.contains('viewer-stage')) d.close();
+      if (e.target === d || (e.target as HTMLElement).classList.contains('viewer-stage')) leave();
     });
     d.addEventListener('keydown', (e) => {
       if (e.key === 'Tab') {
@@ -252,6 +259,7 @@ function init(): void {
     d.addEventListener('pointerdown', (e) => {
       if ((e.target as HTMLElement).closest('button')) return;
       swiped = false; // a new gesture: never let an earlier drag swallow this one's click
+      stopFlight(); // and nothing is still arriving while a finger or the mouse is on the photo
       if (e.pointerType === 'mouse' && (scale === 1 || e.button !== 0)) return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size === 1) { tracking = true; moved = false; pinched = false; wasPinch = false; startX = lastX = e.clientX; startY = lastY = e.clientY; }
@@ -311,8 +319,13 @@ function init(): void {
     d.addEventListener('pointercancel', (e) => end(e, true));
     // Safari's own pinch gesture on the photo would zoom the page instead of the photo.
     for (const type of ['gesturestart', 'gesturechange']) stageImg.addEventListener(type, (e) => e.preventDefault());
-    window.addEventListener('resize', () => { if (d.open) render(false); });
-    d.addEventListener('close', () => {
+    window.addEventListener('resize', () => { if (d.open) { stopFlight(); render(false); } });
+    // A browser may close the dialog itself (a second Escape): tidy up then too.
+    d.addEventListener('close', () => { if (!d.open) tidy(); });
+    tidy = () => {
+      if (!showing) return;
+      showing = false;
+      stopFlight();
       document.documentElement.classList.remove('viewer-open');
       stageImg.removeAttribute('src');
       resetZoom();
@@ -322,17 +335,34 @@ function init(): void {
       tracking = false;
       (opener && opener.isConnected ? opener : null)?.focus();
       opener = null;
-    });
+    };
     return d;
+  }
+
+  let tidy: () => void = () => {};
+  // Close at once (focus and the page are back straight away), then let the photo travel back over the page.
+  function leave(): void {
+    if (!dialog?.open) return;
+    // Closed while still arriving, or before the large photo came: nothing clean to send back, so only fade.
+    const full = !flying() && stageImg.complete && stageImg.naturalWidth ? stageImg.getBoundingClientRect() : null;
+    const src = stageImg.src;
+    const link = links[index];
+    dialog.close();
+    tidy();
+    flyBack(src, full, link);
   }
 
   function open(i: number, from: HTMLElement): void {
     dialog ??= build();
+    stopFlight();
+    const thumb = thumbOf(links[i], true); // measured while the page is still as the reader sees it
     opener = from;
+    showing = true;
     show(i);
     document.documentElement.classList.add('viewer-open');
     if (!dialog.open) dialog.showModal();
     close.focus();
+    flyIn(dialog, stageImg, thumb);
   }
 
   links.forEach((a, i) => {

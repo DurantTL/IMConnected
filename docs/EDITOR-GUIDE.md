@@ -55,6 +55,8 @@ Printed pages stay black on white. Emails to editors and submitters keep their o
 
 Pages cross-fade, a story card's photo can grow into the story, sections rise gently as you scroll, and buttons and cards respond to touch. There is nothing for editors to set. Readers who turn on "reduce motion" on their device see none of it, and printed pages are not affected. A flyer or a very differently shaped photo simply cross-fades.
 
+On a story page: a thin line at the top of the window shows how far through the text the reader is (longer stories only); a photo grows from its place when opened and goes back when closed; the carousel shows the reader's place with a mark beside "2 of 6" and never moves by itself; pull quotes, fact boxes and timeline entries rise into place the first time they are scrolled to; and the Feature design's opening photo settles once. There is nothing to set for any of these, and none of them shows in the dashboard's previews, with "reduce motion", or on paper.
+
 ## How review works
 
 Each open draft has a review step, shown at the top of the editor and in the lists:

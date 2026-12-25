@@ -361,6 +361,23 @@ body:not(.admin) .card.row :is(h2, h3) { font-size: 1.1875rem; line-height: 1.25
 .photos-carousel-bar button:hover:not([aria-disabled="true"]) { border-color: var(--ink-2); }
 .photos-carousel-bar button[aria-disabled="true"] { opacity: .4; cursor: default; }
 .photos-carousel-count { margin: 0; font-size: 0.9rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* Issue #198: one photo per swipe, and where the reader is shown by the place of a thick mark on a thin line. */
+.photos-slide { scroll-snap-stop: always; }
+/* Without scripts there is no counter, so each photo shows its own name ("Photo 2 of 6"), already read from the slide. */
+@media (scripting: none) { .photos-strip .photos-slide::after { content: attr(aria-label); content: attr(aria-label) / ""; display: block; margin-top: 6px; font-size: 0.85rem; color: var(--ink-2); text-align: center; } }
+.photos-carousel-where { display: grid; justify-items: center; gap: 6px; flex: 1; min-width: 0; }
+.photos-carousel-mark { position: relative; display: block; width: min(100%, 160px); height: 6px; }
+.photos-carousel-mark::before { content: ""; position: absolute; left: 0; right: 0; top: 2px; height: 2px; background: var(--ink-3); }
+.photos-carousel-mark > span { position: absolute; left: 0; top: 0; height: 6px; background: var(--ink); border-radius: 3px; }
+@media screen and (prefers-reduced-motion: no-preference) { .photos-strip.has-motion .photos-carousel-mark > span { transition: transform var(--dur-quick) var(--ease-out); } }
+@media (forced-colors: active) { .photos-carousel-mark::before, .photos-carousel-mark > span { background: CanvasText; } }
+/* While swiping, the photo leaving fades back and the one arriving comes forward. At rest the photo is fully opaque. */
+@supports (animation-timeline: view()) {
+  @media screen and (prefers-reduced-motion: no-preference) {
+    .photos-strip.has-motion .photos-slide { animation-name: slide-through; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: view(inline); }
+  }
+}
+@keyframes slide-through { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
 /* Fit whole photo (issue #82): the frame shows the entire image over a fill. Pan and zoom are ignored. Same rules as INLINE_MEDIA_CSS. */
 [data-fit=contain]{position:relative;isolation:isolate;overflow:hidden}[data-fit=contain][data-fit-fill=paper]{background:var(--bg,#F8F7F5)}
 [data-fit=contain][data-fit-fill=navy]{background:#0B3954}
@@ -382,6 +399,29 @@ body:not(.admin) .card.row :is(h2, h3) { font-size: 1.1875rem; line-height: 1.25
 .article > figure > a { display: block; } /* a block link around the inline image keeps the figure's height, and gives the focus ring a box to draw around */
 
 html.viewer-open { overflow: hidden; }
+/* Issue #198, photo-flight.ts: the copy of a photo that grows into the viewer and goes back. It never takes the pointer. */
+.photo-flight { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.photo-flight.is-return { z-index: 1000; }
+.photo-flight-box { position: fixed; overflow: hidden; transform-origin: 0 0; }
+.photo-flight-box > img { position: absolute; left: 0; top: 0; max-width: none; max-height: none; transform-origin: 0 0; }
+.photo-flight-shade { position: fixed; inset: 0; background: rgba(8, 10, 14, 0.94); }
+.viewer-img.is-flying, img.is-away { opacity: 0; }
+@media print { .photo-flight { display: none; } img.is-away { opacity: 1; } }
+/* Issue #198, reading-progress.ts: how far through the article text the reader is. Decorative, under the header. */
+.reading-progress { position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 40; pointer-events: none; }
+.reading-progress > span { display: block; height: 100%; background: var(--brand-text); transform: scaleX(0); transform-origin: left; }
+.reading-progress[hidden], .reading-progress.is-covering { display: none; }
+@supports (animation-timeline: view()) and (timeline-scope: --a) {
+  /* Always there on story pages, so showing the bar restyles nothing else. */
+  body:not(.admin) { timeline-scope: --article-text; }
+  /* Inset 0: not the room the page keeps for jumps to anchors (scroll-padding). */
+  body:not(.admin) .article #article-body { view-timeline-name: --article-text; view-timeline-axis: block; view-timeline-inset: 0px; }
+  .reading-progress.is-native > span { animation-name: reading-progress; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: --article-text; animation-range: contain 0% contain 100%; }
+}
+@keyframes reading-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (forced-colors: active) { .reading-progress > span { background: CanvasText; } }
+@media (prefers-reduced-motion: reduce) { .reading-progress { display: none; } }
+@media print { .reading-progress { display: none; } }
 html.video-open { overflow: hidden; }
 .story-video-dialog { width:min(960px,calc(100vw - 32px)); max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px); margin:auto; padding:20px; border:0; border-radius:16px; background:#102d35; color:#fff; box-sizing:border-box; overflow:auto; }
 .story-video-dialog::backdrop { background:rgba(8,10,14,.86); }

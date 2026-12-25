@@ -3,6 +3,11 @@
 // `pagereveal` fires before deferred scripts. It only names one frame per page for the length of one
 // transition; without it, or without browser support, the plain cross-fade (or a plain load) remains.
 (() => {
+  // Back, forward and reload restore the reader's place: the Feature photo does not settle again (story-design.css).
+  try {
+    const navigation = performance.getEntriesByType('navigation')[0];
+    if (navigation && navigation.type !== 'navigate') document.documentElement.classList.add('imc-return');
+  } catch { /* it settles again, nothing else */ }
   const NAME = 'story-photo';
   const KEY = 'imc.vt';
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
