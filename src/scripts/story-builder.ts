@@ -61,10 +61,12 @@ if (form && blocksField) {
     blocks = [{ id: uid(), type: 'text', text: '' }]; modular = true; selected = blocks[0].id;
   }
   const clone = (value: StoryBlock[]) => JSON.parse(JSON.stringify(value)) as StoryBlock[];
-  const announce = (message: string) => { status.textContent = say(message); };
+  const announce = (message: string) => { status.textContent = say(message); editorBus.canvas?.announce(say(message)); };
+  const listeners: (() => void)[] = []; // the new editor's canvas follows the module list (issue #221)
   const changed = () => form.dispatchEvent(new Event('input', { bubbles: true }));
-  const snapshot = () => JSON.stringify({ blocks, modular, body: body.value, selected });
+  const snapshot = () => JSON.stringify({ blocks, modular, body: body.value, selected, caret: editorBus.canvas?.caret() });
   function focusSelected() {
+    if (editorBus.canvas?.active()) return; // the canvas puts its own caret back
     const target = modular
       ? outline.querySelector<HTMLButtonElement>(`[data-select-module="${CSS.escape(selected)}"]`) || document.querySelector<HTMLButtonElement>('[data-add-module="text"]')
       : useModules;
@@ -72,10 +74,10 @@ if (form && blocksField) {
     revealEditorTarget(target ?? null); // the Story card or the library group may be collapsed
     target?.focus();
   }
-  function remember(key = '') {
+  function remember(key = '', take: () => string = snapshot) {
     const now = Date.now();
     if (!key || key !== editKey || now - editAt > 800) {
-      history.push(snapshot());
+      history.push(take());
       if (history.length > 50) history.shift();
     }
     editKey = key;
@@ -116,6 +118,7 @@ if (form && blocksField) {
       button.disabled = !editable || !photos.some((p) => p.src);
       button.title = photos.some((p) => p.src) ? say('Place a story photo in the text') : 'Upload a photo in Photos first';
     }
+    for (const listener of listeners) listener();
   }
   function node<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
     const el = document.createElement(tag);
@@ -380,7 +383,12 @@ if (form && blocksField) {
         } });
     }
   }
+  // While the Module tab is out of sight, typing on the canvas doesn't rebuild it; it is rebuilt when shown.
+  let staleFields = false;
+  const fieldsPanel = fields.closest<HTMLElement>('[data-studio-panel]');
+  if (fieldsPanel) new MutationObserver(() => { if (!fieldsPanel.hidden && staleFields) renderFields(); }).observe(fieldsPanel, { attributes: true, attributeFilter: ['hidden'] });
   function renderFields() {
+    staleFields = false;
     fields.replaceChildren();
     const location = findStoryBlockLocation(blocks, selected);
     const block = location?.siblings[location.index];
@@ -687,9 +695,23 @@ if (form && blocksField) {
     editorBus.showTab('module');
     fields.querySelector<HTMLElement>('input,textarea,select,button')?.focus();
   });
+  /** A headline or summary edit made on the canvas: only that field goes back and forth. */
+  const fieldInput = (name: string) => form!.elements.namedItem(name) as HTMLInputElement;
+  const fieldSnapshot = (name: string) => JSON.stringify({ field: name, value: fieldInput(name).value, caret: editorBus.canvas?.caret() });
+  /** The state now, in the same form as the step about to be applied, so it can be stepped back to. */
+  const opposite = (raw: string) => { const state = JSON.parse(raw); return state.field ? fieldSnapshot(state.field) : snapshot(); };
   function restore(raw: string) {
-    const state = JSON.parse(raw); blocks = state.blocks; modular = state.modular; body.value = state.body; selected = state.selected || blocks[0]?.id || '';
-    editKey = ''; render(); focusSelected(); changed();
+    const state = JSON.parse(raw);
+    editKey = '';
+    if (state.field) {
+      fieldInput(state.field).value = state.value;
+      fieldInput(state.field).dispatchEvent(new Event('input', { bubbles: true }));
+      sync();
+    } else {
+      blocks = state.blocks; modular = state.modular; body.value = state.body; selected = state.selected || blocks[0]?.id || '';
+      render(); focusSelected(); changed();
+    }
+    editorBus.canvas?.restored(state.caret);
   }
   initBlockDrag({
     editable, words: say, isModular: () => modular, blocks: () => blocks, outline, canvas: moduleCanvas, make: makeBlock, label: (b) => labels[b.type], announce,
@@ -703,8 +725,41 @@ if (form && blocksField) {
       } else outline.querySelector<HTMLElement>(`[data-drag-handle="${CSS.escape(plan.id)}"]`)?.focus({ preventScroll: true }); // keyboard users keep their place after a pointer move
     },
   });
-  undo.addEventListener('click', () => { if (!editable || !history.length) return; future.push(snapshot()); restore(history.pop()!); announce('Module change undone.'); });
-  redo.addEventListener('click', () => { if (!editable || !future.length) return; history.push(snapshot()); restore(future.pop()!); announce('Module change restored.'); });
+  const stepBack = () => { if (!editable || !history.length) return false; const step = history.pop()!; future.push(opposite(step)); restore(step); announce('Module change undone.'); return true; };
+  const stepOn = () => { if (!editable || !future.length) return false; const step = future.pop()!; history.push(opposite(step)); restore(step); announce('Module change restored.'); return true; };
+  undo.addEventListener('click', stepBack);
+  redo.addEventListener('click', stepOn);
+  // A headline or summary then typed in its classic field is no longer the canvas's to take back.
+  for (const name of ['title', 'dek']) fieldInput(name)?.addEventListener('input', (event) => {
+    if (!event.isTrusted) return;
+    for (const steps of [history, future]) for (let i = steps.length - 1; i >= 0; i--) if (JSON.parse(steps[i]).field === name) steps.splice(i, 1);
+    sync();
+  });
+  editorBus.builder = {
+    editable,
+    photos,
+    state: () => ({ blocks, modular, body: body.value, selected }),
+    make: makeBlock,
+    uid,
+    label: (type) => labels[type],
+    remember,
+    rememberField: (name, key = '') => { remember(key, () => fieldSnapshot(name)); sync(); },
+    apply(next, chosen) {
+      if (!editable) return;
+      modular = true; blocks = next; if (chosen !== undefined) selected = chosen;
+      sync(); renderOutline();
+      if (fieldsPanel?.hidden) staleFields = true;
+      else if (!fields.contains(document.activeElement)) renderFields();
+      changed();
+    },
+    select(id, open = false) {
+      if (selected !== id) { selected = id; renderOutline(); renderFields(); highlightCanvas(); }
+      if (open) editorBus.showTab('module');
+    },
+    undo: stepBack,
+    redo: stepOn,
+    onChange: (listener) => { listeners.push(listener); },
+  };
   for (const control of document.querySelectorAll<HTMLButtonElement>('[data-preview-width]')) control.addEventListener('click', () => {
     const preview = document.getElementById('preview')!;
     preview.classList.toggle('sb-phone-preview', control.dataset.previewWidth === 'phone');

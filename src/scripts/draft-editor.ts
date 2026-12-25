@@ -5,6 +5,8 @@ import './editor-shell';
 import { revealEditorTarget } from './editor-groups';
 import { appRefused, startPresence, type Lost } from './editor-presence';
 import { startDock } from './editor-dock';
+import { editorBus } from './editor-bus';
+import { moduleWords } from '../lib/module-words';
 
 const form = document.getElementById('draft-form') as HTMLFormElement | null;
 
@@ -140,6 +142,7 @@ if (form) {
 
   // ---- save ----
   async function save(): Promise<boolean> {
+    editorBus.canvas?.flush();
     if (!editable || conflict) return !conflict;
     if (saving) return saving;
     if (!dirty) return true;
@@ -221,14 +224,7 @@ if (form) {
     try {
       const blocks = JSON.parse(value('storyBlocks') || '[]') as unknown[];
       if (blocks.length) {
-        const words: string[] = [];
-        const walk = (node: unknown, key = '') => {
-          if (typeof node === 'string') { if (/^(text|items|alt|by|cite|label|title|caption)$/.test(key) && node.trim()) words.push(node); }
-          else if (Array.isArray(node)) node.forEach((child) => walk(child, key));
-          else if (node && typeof node === 'object') for (const [k, child] of Object.entries(node)) walk(child, k);
-        };
-        walk(blocks);
-        text = words.join('\n\n');
+        text = moduleWords(blocks).join('\n\n');
       }
     } catch { /* keep the body box */ }
     // Then every other text box that was changed on this page, under its own label.

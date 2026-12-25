@@ -36,9 +36,11 @@ export function startDock(): Dock {
     const el = document.activeElement;
     const box = covered();
     if (!box || !(el instanceof HTMLElement) || el === document.body || dock!.contains(el) || bar?.contains(el)) return;
-    const r = el.getBoundingClientRect();
+    // The new editor's page is one tall frame (issue #221): what matters in it is where the caret is.
+    const rect = () => (el as HTMLElement & { focusRect?: () => DOMRect | null }).focusRect?.() ?? el.getBoundingClientRect();
+    const r = rect();
     if (!r.height || r.right <= box.left || r.left >= box.right || r.bottom <= box.top) return;
-    const hidden = () => { const now = el.getBoundingClientRect(); return now.top >= box.top - 1 && now.left >= box.left - 4 && now.right <= box.right + 4; };
+    const hidden = () => { const now = rect(); return now.top >= box.top - 1 && now.left >= box.left - 4 && now.right <= box.right + 4; };
     if (onlyIfHidden && !hidden()) return;
     const by = Math.min(r.bottom - box.top + 8, r.top - 8);
     if (by > 0) window.scrollBy({ top: by, behavior: 'instant' });

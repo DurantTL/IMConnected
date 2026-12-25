@@ -237,6 +237,17 @@ try {
     run("UPDATE stories SET rev = rev + 1, status = 'unpublished' WHERE slug = 'zz-just-published'");
     check('...and unpublished it is gone', slugsOf(await search({ q: 'zyxwquasar' })).length === 0);
 
+    // hard breaks and escaped punctuation, as the new editor and submissions write them: no backslash reaches a snippet
+    insert('zz-backslashes', 'Backslashes', 'A zzslashword line with a hard\\\nbreak, https\\:\\/\\/example\\.invalid \\?q\\=\\"x\\"\\; y\\, a \\\\ sign, \\&lt; kept, and \\{\\{photo 1}} as text.');
+    const slashed = (await search({ q: 'zzslashword' })).body.results[0]?.snippet ?? '';
+    check('a hard break is a space and escaped punctuation loses its backslash', slashed.replace(/<\/?mark>/g, '') === 'A zzslashword line with a hard break, https://example.invalid ?q=&quot;x&quot;; y, a \\ sign, &amp;lt; kept, and {{photo 1}} as text.', slashed);
+    // The same words as an excerpt (the announcements page and Studio's list).
+    run("UPDATE stories SET rev = rev + 1, announcement = '{\"kind\":\"announcement\"}' WHERE slug = 'zz-backslashes'");
+    const board = await (await fetch(BASE + '/announcements/')).text();
+    const excerpt = /A zzslashword line[^<]*/.exec(board)?.[0] ?? '';
+    check('an excerpt has no stray backslash either', excerpt.includes('hard break, https://example.invalid ?q=') && !excerpt.includes('\\:') && !/break,?\\|\\ https/.test(excerpt), excerpt);
+    run("UPDATE stories SET rev = rev + 1, status = 'unpublished' WHERE slug = 'zz-backslashes'");
+
     // fields: dek, author, church; accents; Markdown
     insert('zz-fields', 'Plain headline', 'Body words only: ![alt text](/x.jpg) with a [link label](https://example.test/zzsecret) and **bold** text and a ```fence``` and \\[escaped\\] &lt;tag&gt; &amp; more.',
       { dek: 'The zzdekword appears only in the dek', author: 'Zzauthorname Fictional', church: 'Zzchurchtown Fellowship' });
@@ -522,6 +533,15 @@ try {
     await waitFor(BASE + '/admin/login');
     const hidden = await search({ q: 'zzinitialtail' });
     check('#38: unindexed unpublished stories and drafts do not block a complete public index', hidden.body?.ok === true && slugsOf(hidden).includes('zz-initial-bad'));
+    await stopServer(srv);
+    // Rows indexed by an earlier version keep its text under a matching stamp: renewed once, without a migration.
+    db3((d) => d.exec("UPDATE stories_fts SET body = 'kept\\: the old backslashed zzoldtextrow'; DELETE FROM app_state WHERE key = 'search_text_version'"));
+    srv = startServer({ DATA_DIR: DATA3, SEARCH_REPAIR_TEST_MS: '0' });
+    await waitFor(BASE + '/admin/login');
+    await until(() => db3((d) => d.prepare('SELECT COUNT(*) AS n FROM stories s JOIN stories_fts f ON f.rowid=s.id WHERE f.stamp=s.updated_at').get().n) >= 121 && db3((d) => d.prepare("SELECT COUNT(*) AS n FROM stories_fts WHERE body LIKE '%zzoldtextrow%'").get().n) === 0);
+    await search({ q: 'zzinitialtail' });
+    const renewed = await search({ q: 'zzinitialtail' });
+    check('an index made by the earlier text rules is renewed by the ordinary bounded build', renewed.body?.ok === true && slugsOf(renewed).includes('zz-initial-bad') && db3((d) => d.prepare("SELECT COUNT(*) AS n FROM stories_fts WHERE body LIKE '%zzoldtextrow%'").get().n) === 0, renewed.text.slice(0, 200));
     await stopServer(srv);
   }
 

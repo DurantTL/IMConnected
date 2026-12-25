@@ -234,6 +234,7 @@ const CONTRIBUTOR_PATHS: RegExp[] = [
   /^\/api\/admin\/(logout|layouts|drafts\/new)$/,
   /^\/api\/admin\/passkeys\/(options|login\/options|register\/options)$/,
   /^\/api\/admin\/drafts\/\d{1,12}\/[a-z]+$/,
+  /^\/admin\/drafts\/\d{1,12}\/canvas$/,
   /^\/api\/admin\/photos\/\d{1,12}$/,
 ];
 /** What a section editor reaches as well (each route still checks every item). */
