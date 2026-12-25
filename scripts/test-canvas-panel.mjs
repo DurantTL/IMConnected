@@ -314,6 +314,9 @@ try {
       check('Date: its group is opened and the field focused', at.view === 'settings' && at.id === 'f-date' && at.shown, at);
       at = await press('photo has no description');
       check('a photo: Photos, its description', at.view === 'pictures' && at.name === `photo_${photo}_alt` && at.shown, at);
+      // With another part chosen, so the link has to choose the right one itself.
+      await caretIn(page, 0);
+      await until(async () => (await F(page).locator('[data-current]').innerText()).startsWith('One'));
       at = await press('A button has no link');
       check('a part: its settings, the empty field', at.view === 'module' && at.field === 'url' && at.shown, at);
       await page.locator('[data-module-field=url]').fill('https://example.org/y');
