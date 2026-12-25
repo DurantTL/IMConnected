@@ -16,10 +16,10 @@ const hasFiles = (data: DataTransfer | null | undefined) => !!data && [...data.t
 export function initPhotos(model: Model, drag: Drag) {
   const { doc, host, bridge } = model;
   const uid = () => bridge.uid();
-  const tray = host.querySelector<HTMLElement>('[data-canvas-tray]')!;
+  // In the side panel's Photos tab while the new editor is shown (panel.ts moves it there).
+  const tray = document.querySelector<HTMLElement>('[data-canvas-tray]')!;
   const list = tray.querySelector<HTMLElement>('[data-tray-photos]')!;
   const input = tray.querySelector<HTMLInputElement>('input[type="file"]')!;
-  const opener = () => host.querySelector<HTMLButtonElement>('[data-command="photos"]');
 
   /** The photo's picture part, as "+ Add" makes it, for this photo. */
   function blockFor(photo: BuilderPhoto): StoryBlock | null {
@@ -178,11 +178,14 @@ export function initPhotos(model: Model, drag: Drag) {
     tray.querySelector<HTMLElement>('[data-tray-empty]')!.hidden = bridge.photos.length > 0;
     input.disabled = !editable;
   }
-  function toggle(open = tray.hidden) {
-    if (open) fill();
-    tray.hidden = !open;
-    opener()?.setAttribute('aria-expanded', String(open));
+  /** The bar's Photos button: the panel's Photos tab, where the tray is. */
+  function show() {
+    fill();
+    tray.hidden = !model.canEdit();
+    editorBus.showTab('pictures');
   }
+  fill();
+  bridge.onChange(() => fill());
   model.form.addEventListener('editor:upload', (event) => model.announce(String((event as CustomEvent).detail)));
   input.addEventListener('change', () => {
     const files = [...(input.files ?? [])];
@@ -235,6 +238,6 @@ export function initPhotos(model: Model, drag: Drag) {
     else model.announce('Drop photos onto the story page to add them.');
   });
 
-  return { toggle, add, fill };
+  return { show, add, fill };
 }
 export type Photos = ReturnType<typeof initPhotos>;

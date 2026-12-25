@@ -136,7 +136,9 @@ export function createCaret({ host, frame, bridge, state, drawing }: Deps) {
     const box = rect();
     if (!box) return;
     const bar = host.querySelector('[data-canvas-bar]')?.getBoundingClientRect();
-    let bottom = window.innerHeight;
+    // The part of the window that can be seen: less of it while the on-screen keyboard is up.
+    const view = window.visualViewport;
+    let bottom = view ? Math.min(window.innerHeight, view.offsetTop + view.height) : window.innerHeight;
     for (const el of document.querySelectorAll('#ed-dock > :not([hidden]), .studio-mobile-actions')) {
       const over = el.getBoundingClientRect();
       if (over.height && over.top > window.innerHeight / 3 && over.right > box.left && over.left < box.right + 1) bottom = Math.min(bottom, over.top);

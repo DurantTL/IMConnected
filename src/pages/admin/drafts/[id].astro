@@ -139,7 +139,7 @@ const eyebrow = draft && sectionKnown ? sectionLabel(draft.section, draft.area) 
 const hasBody = !!draft && !!draft.body.trim();
 const isModular = !!draft?.storyBlocks?.length;
 // Problems the editor already knows about (the rules publishing enforces, plus photo descriptions and inline photo markers), shown as links to the part that fixes them.
-const problems: { text: string; panel: string; href: string; key?: string }[] = [];
+const problems: { text: string; panel: string; href: string; key?: string; kind?: string }[] = [];
 if (draft && editable) {
   if (!draft.title.trim()) problems.push({ text: 'Headline is missing', panel: 'details', href: '#f-title', key: 'title' });
   if (!draft.author.trim()) problems.push({ text: 'Author is missing', panel: 'settings', href: '#f-author', key: 'author' });
@@ -148,7 +148,7 @@ if (draft && editable) {
   if (!hasBody) problems.push({ text: 'Story text is missing', panel: 'content', href: '#story-builder', key: 'body' });
   if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'Event date is missing', panel: 'settings', href: '#f-event-date', key: 'eventDate' });
   const noAlt = photos.filter((p) => !p.alt.trim()).length;
-  if (noAlt) problems.push({ text: `${noAlt} ${noAlt === 1 ? 'photo has' : 'photos have'} no description`, panel: 'photos', href: '#photos' });
+  if (noAlt) problems.push({ text: `${noAlt} ${noAlt === 1 ? 'photo has' : 'photos have'} no description`, panel: 'photos', href: '#photos', kind: 'alt' });
   // Only a live marker counts: lines in code blocks, escaped examples and the like are left out, exactly as the renderer treats them.
   const badMarkers = isModular ? 0 : [...paragraphLines(draft.body).values()].filter((line) => isMediaMarkerLine(line) && !parsePhotoMarker(line.trim(), photos.length) && !galleryMarker(line.trim(), photos.length)).length;
   if (badMarkers) problems.push({ text: `${badMarkers} photo ${badMarkers === 1 ? 'marker does' : 'markers do'} not match a photo`, panel: 'content', href: '#story-builder' });
@@ -366,10 +366,10 @@ const BAR_NAMES: Record<string, string> = {
                 </fieldset>
                 <div class="ed-grid" data-classic-words>
               <label class="full ed-big">Title <span class="hint">up to {LIMITS.title} characters</span>
-                <input type="text" id="f-title" name="title" value={draft.title} maxlength={LIMITS.title} autocomplete="off" />
+                <input form="draft-form" type="text" id="f-title" name="title" value={draft.title} maxlength={LIMITS.title} autocomplete="off" />
               </label>
               <label class="full ed-big">Summary (dek) <span class="hint">one or two sentences, up to {LIMITS.dek} characters</span>
-                <input type="text" name="dek" value={draft.dek} maxlength={LIMITS.dek} autocomplete="off" />
+                <input form="draft-form" type="text" name="dek" value={draft.dek} maxlength={LIMITS.dek} autocomplete="off" />
               </label>
                 </div>
                 <p class="ed-summary-line" data-details-line><span data-details-text>{detailsLine}</span> <a href="#studio-panel-settings" data-open-panel="settings">Edit details</a></p>
@@ -377,8 +377,8 @@ const BAR_NAMES: Record<string, string> = {
               <summary class="ed-group-summary"><span>Key points (<span data-kp-count>{keyPointCount}</span>)</span></summary>
               <div class="ed-group-body">
               <fieldset class="ed-key-points"><legend>Key points <span class="hint">optional, up to 3 short lines of plain text (160 characters each); shown in a box above the story</span></legend>
-                <input type="hidden" name="keyPointsPresent" value="1" />
-                {[0, 1, 2].map((i) => <label>Key point {i + 1}<input type="text" name={`keyPoint${i}`} value={draft.keyPoints?.[i] ?? ''} maxlength="160" autocomplete="off" /></label>)}
+                <input form="draft-form" type="hidden" name="keyPointsPresent" value="1" />
+                {[0, 1, 2].map((i) => <label>Key point {i + 1}<input form="draft-form" type="text" name={`keyPoint${i}`} value={draft.keyPoints?.[i] ?? ''} maxlength="160" autocomplete="off" /></label>)}
               </fieldset>
               </div>
               </details>
@@ -422,22 +422,22 @@ const BAR_NAMES: Record<string, string> = {
                     <div class="sb-photo-preview"><span class="sb-crop-label">Reader crop preview</span>{(p.path || p.url && safeImg(p.url)) ? <div class="sb-pan-crop" data-pan-photo={p.id} tabindex={editable && p.fit !== 'contain' ? 0 : -1} aria-disabled={p.fit === 'contain' ? 'true' : undefined} {...(photoFrameAttrs(p, adminPhotoSrc(p)) ?? {})} role="group" aria-label={`Pan crop for photo ${i + 1}. Drag the image or use arrow keys. Shift moves ten percent.`}><img data-focus-preview={p.id} src={adminPhotoSrc(p)} alt="" draggable="false" style={photoFocusStyle({ ...p, fit: 'cover' })} referrerpolicy="no-referrer" /></div> : <div></div>}<p class="admin-note" data-pan-note={p.id}>{p.fit === 'contain' ? 'The whole photo is shown, so there is nothing to pan.' : 'Drag the crop to move the image. Arrow keys pan; Shift moves faster.'}</p></div>
                     <div class="fields">
                       <label>Alt text (describe the photo for readers who can't see it)
-                        <input type="text" name={`photo_${p.id}_alt`} value={p.alt} maxlength="300" autocomplete="off" />
+                        <input form="draft-form" type="text" name={`photo_${p.id}_alt`} value={p.alt} maxlength="300" autocomplete="off" />
                       </label>
                       <label>Caption (shown under the photo, optional)
-                        <input type="text" name={`photo_${p.id}_caption`} value={p.caption} maxlength="300" autocomplete="off" aria-describedby={`caption-help-${p.id}`} data-photo-caption={p.id} />
+                        <input form="draft-form" type="text" name={`photo_${p.id}_caption`} value={p.caption} maxlength="300" autocomplete="off" aria-describedby={`caption-help-${p.id}`} data-photo-caption={p.id} />
                       </label>
                       <p class="admin-note" id={`caption-help-${p.id}`}>Alt text describes the picture for readers who can't see it. The caption is visible to everyone, as plain text up to 300 characters. Don't repeat the alt text here.</p>
                       {(p.path || p.url && safeImg(p.url)) && <details class="sb-focus-settings" open={i === 0}><summary>Adjust image focus</summary>
                         <div class="sb-fit" data-fit-group={p.id}>
-                          <input type="hidden" name={`photo_${p.id}_fit`} value="cover" />
-                          <label class="sb-fit-toggle"><input type="checkbox" name={`photo_${p.id}_fit`} value="contain" checked={p.fit === 'contain'} data-fit-toggle={p.id} aria-describedby={`fit-help-${p.id}`} /> <span>Fit whole photo</span></label>
+                          <input form="draft-form" type="hidden" name={`photo_${p.id}_fit`} value="cover" />
+                          <label class="sb-fit-toggle"><input form="draft-form" type="checkbox" name={`photo_${p.id}_fit`} value="contain" checked={p.fit === 'contain'} data-fit-toggle={p.id} aria-describedby={`fit-help-${p.id}`} /> <span>Fit whole photo</span></label>
                           <p class="admin-note" id={`fit-help-${p.id}`}>Show the entire photo instead of cropping it. Zoom and pan are turned off while this is on.</p>
                           <fieldset class="sb-fit-fill" data-fit-fill-group={p.id} disabled={p.fit !== 'contain'}>
                             <legend>Fill behind the photo</legend>
-                            <label><input type="radio" name={`photo_${p.id}_fitFill`} value="blur" checked={p.fitFill === 'blur'} /> <span>Blurred photo</span></label>
-                            <label><input type="radio" name={`photo_${p.id}_fitFill`} value="paper" checked={p.fitFill === 'paper'} /> <span>Page color</span></label>
-                            <label><input type="radio" name={`photo_${p.id}_fitFill`} value="navy" checked={p.fitFill === 'navy'} /> <span>Navy</span></label>
+                            <label><input form="draft-form" type="radio" name={`photo_${p.id}_fitFill`} value="blur" checked={p.fitFill === 'blur'} /> <span>Blurred photo</span></label>
+                            <label><input form="draft-form" type="radio" name={`photo_${p.id}_fitFill`} value="paper" checked={p.fitFill === 'paper'} /> <span>Page color</span></label>
+                            <label><input form="draft-form" type="radio" name={`photo_${p.id}_fitFill`} value="navy" checked={p.fitFill === 'navy'} /> <span>Navy</span></label>
                           </fieldset>
                         </div>
                         <p class="admin-note">Drag the marker to the subject. Arrow keys move it; Shift + arrow moves 10%. The original image stays unchanged.</p>
@@ -446,12 +446,12 @@ const BAR_NAMES: Record<string, string> = {
                           <span class="sb-focal-marker" aria-hidden="true" style={`left:${p.focalX ?? 50}%;top:${p.focalY ?? 50}%`}></span>
                         </div>
                         <div class="sb-focal-values">
-                          <label>Horizontal focus<input type="range" min="0" max="100" step="any" name={`photo_${p.id}_focalX`} value={p.focalX ?? 50} disabled={p.fit === 'contain'} aria-label={`Photo ${i + 1} horizontal focus`} /></label>
-                          <label>Vertical focus<input type="range" min="0" max="100" step="any" name={`photo_${p.id}_focalY`} value={p.focalY ?? 50} disabled={p.fit === 'contain'} aria-label={`Photo ${i + 1} vertical focus`} /></label>
+                          <label>Horizontal focus<input form="draft-form" type="range" min="0" max="100" step="any" name={`photo_${p.id}_focalX`} value={p.focalX ?? 50} disabled={p.fit === 'contain'} aria-label={`Photo ${i + 1} horizontal focus`} /></label>
+                          <label>Vertical focus<input form="draft-form" type="range" min="0" max="100" step="any" name={`photo_${p.id}_focalY`} value={p.focalY ?? 50} disabled={p.fit === 'contain'} aria-label={`Photo ${i + 1} vertical focus`} /></label>
                           <button type="button" data-center-focus={p.id} disabled={p.fit === 'contain'}>Center focus</button>
                         </div>
                         <div class="sb-zoom-controls">
-                          <label>Zoom <output data-zoom-output={p.id}>{Math.round(p.zoom * 100)}%</output><input type="range" min="1" max="3" step="0.01" name={`photo_${p.id}_zoom`} value={p.zoom} disabled={p.fit === 'contain'} aria-valuetext={`${Math.round(p.zoom * 100)} percent`} aria-label={`Photo ${i + 1} zoom`} /></label>
+                          <label>Zoom <output data-zoom-output={p.id}>{Math.round(p.zoom * 100)}%</output><input form="draft-form" type="range" min="1" max="3" step="0.01" name={`photo_${p.id}_zoom`} value={p.zoom} disabled={p.fit === 'contain'} aria-valuetext={`${Math.round(p.zoom * 100)} percent`} aria-label={`Photo ${i + 1} zoom`} /></label>
                           <div><button type="button" data-zoom-photo={p.id} data-zoom-step="-0.1" disabled={p.fit === 'contain'} aria-label={`Zoom photo ${i + 1} out`}>−</button><button type="button" data-zoom-photo={p.id} data-zoom-step="0.1" disabled={p.fit === 'contain'} aria-label={`Zoom photo ${i + 1} in`}>+</button><button type="button" data-reset-crop={p.id} disabled={p.fit === 'contain'}>Reset crop</button></div>
                         </div>
                         <output data-focus-output={p.id} aria-live="polite">{p.focalX ?? 50}% horizontal, {p.focalY ?? 50}% vertical</output>
@@ -489,7 +489,7 @@ const BAR_NAMES: Record<string, string> = {
               <div class="ed-layout-cards">
                 {PHOTO_LAYOUTS.map((l) => (
                   <label class="ed-layout">
-                    <input type="radio" name="photoLayout" value={l.value} checked={l.value === draft.photoLayout} />
+                    <input form="draft-form" type="radio" name="photoLayout" value={l.value} checked={l.value === draft.photoLayout} />
                     <span class={`lay-mini lay-${l.value}`} aria-hidden="true">
                       {Array.from({ length: { one: 1, twoUp: 2, heroGrid: 3, mosaic: 4, stack: 3, carousel: 3, threeUp: 3 }[l.value] }, () => <i></i>)}
                     </span>
@@ -512,7 +512,7 @@ const BAR_NAMES: Record<string, string> = {
                 </div>
                 <div class="ed-group-body" id="ed-story-body" data-card-body>
             {draft.body.includes('<') && (
-              <p class="admin-error" role="alert">This text contains “&lt;”, so it may hold raw HTML. Raw HTML is not kept: after you publish, it is shown to readers as plain text. Rewrite it in Markdown if you need the formatting.</p>
+              <p class="admin-error" role="alert" id="raw-html-warning">This text contains “&lt;”, so it may hold raw HTML. Raw HTML is not kept: after you publish, it is shown to readers as plain text. Rewrite it in Markdown if you need the formatting.</p>
             )}
                 <input type="hidden" name="storyBlocks" id="story-blocks" value={JSON.stringify(draft.storyBlocks ?? [])} />
                 <div class="ed-split" id="split" data-mode={isModular ? 'modules' : 'markdown'}>
@@ -777,7 +777,7 @@ const BAR_NAMES: Record<string, string> = {
             <section class="ed-tabpanel studio-review" role="tabpanel" id="studio-panel-review" data-studio-panel="review" aria-labelledby="studio-tab-review">
               <h2 class="ed-panel-title">Publishing</h2>
               <h3 class="ed-subtitle">Check before publishing</h3>
-              <ul class="ed-problems" aria-label="Things to fix before publishing" hidden={problems.length === 0}>{KEYED.map((p) => <li data-problem={p.key} hidden={!problems.some((x) => x.key === p.key)}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}{problems.filter((p) => !p.key).map((p) => <li><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}</ul>
+              <ul class="ed-problems" aria-label="Things to fix before publishing" hidden={problems.length === 0}>{KEYED.map((p) => <li data-problem={p.key} hidden={!problems.some((x) => x.key === p.key)}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}{problems.filter((p) => !p.key).map((p) => <li data-problem-kind={p.kind}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}</ul>
               <p class="ed-ok" hidden={problems.length > 0}>No problems found.</p>
           <div class="studio-review-summary"><div><span>Story</span><strong data-review-title>{draft.title || 'Untitled story'}</strong></div><div><span>Author</span><strong data-review-author>{draft.author || 'Add an author in Story settings'}</strong></div><div><span>Content</span><strong data-review-content>{draft.storyBlocks?.length ? `${countStoryBlocks(draft.storyBlocks)} modules` : 'Markdown story'}</strong></div><div><span>Photos</span><strong>{photos.length} {photos.length === 1 ? 'photo' : 'photos'}</strong></div></div>
           <ul class="studio-review-checklist"><li>Check the headline, names and facts.</li><li>Confirm permission to use the story and photos.</li><li>Read the phone preview and describe your images with alt text.</li></ul>

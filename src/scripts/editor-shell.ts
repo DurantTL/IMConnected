@@ -17,8 +17,9 @@ if (root && form && body && sidebar) {
   const bar = document.getElementById('ed-bar')!;
   const canvas = document.getElementById('ed-canvas')!;
   const tablist = sidebar.querySelector<HTMLElement>('[role=tablist]')!;
-  const tabs = Array.from(sidebar.querySelectorAll<HTMLButtonElement>('[data-studio-tab]'));
-  const panels = Array.from(sidebar.querySelectorAll<HTMLElement>('[data-studio-panel]'));
+  // Asked each time: the new editor adds its own tab and panel (issue #223).
+  const tabs = () => Array.from(sidebar!.querySelectorAll<HTMLButtonElement>('[data-studio-tab]'));
+  const panels = () => Array.from(sidebar!.querySelectorAll<HTMLElement>('[data-studio-panel]'));
   const handle = document.getElementById('ed-resize')!;
   const rail = document.getElementById('ed-rail')!;
   const menuButton = document.getElementById('ed-layout-button') as HTMLButtonElement;
@@ -67,7 +68,7 @@ if (root && form && body && sidebar) {
       const hadFocus = sidebar!.contains(document.activeElement);
       setLayout({ ...layout, sidebarVisible: !layout.sidebarVisible });
       if (hiding && hadFocus) rail.querySelector<HTMLElement>('button')?.focus();
-      if (!hiding && rail.contains(document.activeElement)) tabs.find((t) => t.getAttribute('aria-selected') === 'true')?.focus();
+      if (!hiding && rail.contains(document.activeElement)) tabs().find((t) => t.getAttribute('aria-selected') === 'true')?.focus();
     }
     else if (name === 'side') setLayout({ ...layout, side: layout.side === 'right' ? 'left' : 'right' });
     else if (name === 'narrower') setWidth(shownWidth() - SIDEBAR_WIDTH_STEP);
@@ -135,49 +136,60 @@ if (root && form && body && sidebar) {
       if (link.dataset.editorNav === navCurrent && (navCurrent === 'editor' || sidebarShown())) link.setAttribute('aria-current', 'true'); else link.removeAttribute('aria-current');
     }
   }
-  const visibleTabs = () => tabs.filter((t) => !t.hidden);
+  // In the new editor the other views are opened from the header, so the arrow keys stay on the three tabs on show.
+  const visibleTabs = () => tabs().filter((t) => !t.hidden && (!editorBus.panel?.active() || t.getClientRects().length > 0));
   function showTab(name: string, focus = false) {
-    const tab = tabs.find((t) => t.dataset.studioTab === name && !t.hidden);
+    const tab = tabs().find((t) => t.dataset.studioTab === name && !t.hidden);
     if (!tab) return; // not a sidebar tab (the canvas parts) or one this draft does not have
     if (ready && !layout.sidebarVisible && wide.matches) { layout = { ...layout, sidebarVisible: true }; persist(); applyLayout(); }
     currentTab = name;
-    for (const t of tabs) { const on = t === tab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; }
-    for (const panel of panels) { const on = panel.dataset.studioPanel === name; panel.hidden = !on; panel.inert = !on; }
+    for (const t of tabs()) { const on = t === tab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; }
+    for (const panel of panels()) { const on = panel.dataset.studioPanel === name; panel.hidden = !on; panel.inert = !on; }
     navCurrent = name === 'settings' || name === 'review' ? name : 'editor';
     updateNav();
     root!.setAttribute('data-active-tab', name);
-    if (focus) panels.find((p) => p.dataset.studioPanel === name)?.querySelector<HTMLElement>('.ed-panel-title')?.focus();
+    editorBus.panel?.shown(name);
+    if (focus) panels().find((p) => p.dataset.studioPanel === name)?.querySelector<HTMLElement>('.ed-panel-title')?.focus();
     if (ready) {
-      if (!wide.matches) sidebar!.scrollIntoView({ block: 'start' });
-      else keepInView(panels.find((p) => p.dataset.studioPanel === name)?.querySelector('.ed-panel-title'));
+      // A sheet is over the page already: nothing behind it moves.
+      if (editorBus.panel?.sheet()) { /* nothing to scroll to */ }
+      else if (!wide.matches) sidebar!.scrollIntoView({ block: 'start' });
+      else keepInView(panels().find((p) => p.dataset.studioPanel === name)?.querySelector('.ed-panel-title'));
       if (window.location.hash !== `#${name}`) window.history.replaceState(null, '', `#${name}`);
     }
   }
   editorBus.showTab = showTab;
-  for (const tab of tabs) {
-    tab.addEventListener('click', () => showTab(tab.dataset.studioTab!, false));
-    tab.addEventListener('keydown', (event) => {
-      const list = visibleTabs();
-      let index = list.indexOf(tab);
-      if (event.key === 'ArrowRight') index = (index + 1) % list.length;
-      else if (event.key === 'ArrowLeft') index = (index + list.length - 1) % list.length;
-      else if (event.key === 'Home') index = 0;
-      else if (event.key === 'End') index = list.length - 1;
-      else return;
-      event.preventDefault();
-      list[index].focus(); showTab(list[index].dataset.studioTab!);
-    });
-  }
+  const tabFrom = (event: Event) => (event.target as Element).closest<HTMLButtonElement>('[data-studio-tab]');
+  tablist.addEventListener('click', (event) => { const tab = tabFrom(event); if (tab) showTab(tab.dataset.studioTab!, false); });
+  tablist.addEventListener('keydown', (event) => {
+    const tab = tabFrom(event);
+    if (!tab) return;
+    const list = visibleTabs();
+    let index = list.indexOf(tab);
+    if (event.key === 'ArrowRight') index = (index + 1) % list.length;
+    else if (event.key === 'ArrowLeft') index = (index + list.length - 1) % list.length;
+    else if (event.key === 'Home') index = 0;
+    else if (event.key === 'End') index = list.length - 1;
+    else return;
+    event.preventDefault();
+    list[index].focus(); showTab(list[index].dataset.studioTab!);
+  });
   tablist.hidden = false;
 
   // Links and buttons that open a tab (or a part of the canvas) and move focus to a real control there.
-  for (const control of root.querySelectorAll<HTMLElement>('[data-open-panel]')) control.addEventListener('click', (event) => {
+  // Heard at the top, so links added later (a fresh list of problems) work too.
+  root.addEventListener('click', (event) => {
+    const control = (event.target as Element).closest<HTMLElement>('[data-open-panel]');
+    if (!control) return;
     const hash = control instanceof HTMLAnchorElement ? control.getAttribute('href') : null;
     if (hash?.startsWith('#')) event.preventDefault();
     const name = control.dataset.openPanel!;
     showTab(name, !hash);
     const target = hash && hash.length > 1 ? document.querySelector<HTMLElement>(hash) : null;
     if (!target) return;
+    // The panel that holds it now, whichever that is (the new editor moves fields between them).
+    const holder = target.closest<HTMLElement>('[data-studio-panel]')?.dataset.studioPanel;
+    if (holder && holder !== name) showTab(holder);
     let focusTarget: HTMLElement = target;
     // "N photos have no description" opens the first photo that lacks one.
     if (target.id === 'photos') focusTarget = Array.from(target.querySelectorAll<HTMLInputElement>('input[name^="photo_"][name$="_alt"]')).find((input) => !input.value.trim()) ?? target;
@@ -227,7 +239,7 @@ if (root && form && body && sidebar) {
     const target = event.target as HTMLElement | null;
     if (target?.closest('input,textarea,select,[contenteditable]')) return;
     const search = document.getElementById('module-library-search') as HTMLInputElement | null;
-    if (!editable || !search || document.getElementById('module-workspace')?.hidden) return;
+    if (!editable || !search || !search.getClientRects().length && editorBus.panel?.active() || document.getElementById('module-workspace')?.hidden) return;
     event.preventDefault(); showTab('modules'); search.focus();
   });
   for (const add of root.querySelectorAll('[data-rail-add]')) add.addEventListener('click', () => { showTab('modules'); (document.getElementById('module-library-search') as HTMLElement | null)?.focus(); });
@@ -250,18 +262,19 @@ if (root && form && body && sidebar) {
   const bodyField = document.getElementById('f-body') as HTMLTextAreaElement;
   const blocksField = document.getElementById('story-blocks') as HTMLInputElement;
   // The one-line summaries of the collapsed step cards, the key points count and the photo layout name.
-  const cardSummary = (name: string) => canvas.querySelector<HTMLElement>(`[data-card-summary="${name}"]`);
+  // (Looked for on the whole editor: the new editor moves these into its header and panel.)
+  const cardSummary = (name: string) => root!.querySelector<HTMLElement>(`[data-card-summary="${name}"]`);
   function refreshCardSummaries() {
     // Counted each time: the new editor adds photos without a reload (issue #222).
-    const photoCount = canvas.querySelectorAll('ol.ed-photos > li').length;
+    const photoCount = root!.querySelectorAll('ol.ed-photos > li').length;
     const value = (name: string) => ((form!.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '').trim();
     const points = [0, 1, 2].filter((i) => value(`keyPoint${i}`)).length;
-    const counter = canvas.querySelector('[data-kp-count]'); if (counter) counter.textContent = String(points);
+    const counter = root!.querySelector('[data-kp-count]'); if (counter) counter.textContent = String(points);
     const details = cardSummary('details');
     if (details) details.textContent = [value('title') || 'No headline yet', points ? `${points} key ${points === 1 ? 'point' : 'points'}` : ''].filter(Boolean).join(' · ');
     const layoutInput = form!.querySelector<HTMLInputElement>('input[name="photoLayout"]:checked');
     const layoutName = layoutInput?.closest('label')?.querySelector('.lay-name')?.textContent ?? '';
-    const layoutLabel = canvas.querySelector('[data-layout-name]'); if (layoutLabel) layoutLabel.textContent = layoutName;
+    const layoutLabel = root!.querySelector('[data-layout-name]'); if (layoutLabel) layoutLabel.textContent = layoutName;
     const photos = cardSummary('photos');
     if (photos) photos.textContent = photoCount ? [`${photoCount} ${photoCount === 1 ? 'photo' : 'photos'}`, layoutName].filter(Boolean).join(' · ') : 'No photos yet';
     const story = cardSummary('story');
@@ -287,7 +300,7 @@ if (root && form && body && sidebar) {
   };
   let lastKind = currentKind();
   // Choosing Story clears the event details, so ask first. Runs in the capture phase so a "Cancel" stops autosave from ever seeing the change.
-  form.addEventListener('input', (event) => {
+  root.addEventListener('input', (event) => {
     const radio = event.target as HTMLInputElement | null;
     if (!radio || radio.name !== 'announcementKind' || radio.type !== 'radio') return;
     if (radio.value === 'story' && lastKind !== 'story') {
@@ -331,7 +344,7 @@ if (root && form && body && sidebar) {
     if (designAnnounce) designAnnounce.textContent = chosen === 'standard' ? '' : text || 'Feature and Photo essay can be used now.';
   };
   form.addEventListener('input', syncDesignNote);
-  form.addEventListener('change', syncDesignNote);
+  root.addEventListener('change', syncDesignNote);
   form.addEventListener('editor:design', (event) => {
     if (!designGroup) return;
     const { lead, photo, announcement } = (event as CustomEvent<{ lead: number | null; announcement: boolean; photo: { inline?: boolean; width?: number; height?: number; zoom?: number; fit?: string } }>).detail;
@@ -341,10 +354,10 @@ if (root && form && body && sidebar) {
     syncDesignNote();
   });
   // A thumbnail without a description says so, and stops saying so as soon as one is typed.
-  form.addEventListener('input', (event) => {
+  root.addEventListener('input', (event) => {
     const field = event.target as HTMLInputElement | null;
     const match = field?.name?.match(/^photo_(\d+)_alt$/);
-    if (match) { const badge = canvas.querySelector<HTMLElement>(`[data-photo-noalt="${match[1]}"]`); if (badge) badge.hidden = !!field!.value.trim(); }
+    if (match) { const badge = root.querySelector<HTMLElement>(`[data-photo-noalt="${match[1]}"]`); if (badge) badge.hidden = !!field!.value.trim(); }
   });
   // A field that blocks the browser's own validation must never sit in a collapsed group where nothing says why.
   document.addEventListener('invalid', (event) => {
@@ -380,7 +393,7 @@ if (root && form && body && sidebar) {
   const wanted = location.hash.slice(1);
   let emptyStory = false;
   try { emptyStory = !!JSON.parse(document.getElementById('story-builder-data')?.textContent || '{}').emptyStory; } catch { /* the page still works */ }
-  const initial = tabs.some((t) => t.dataset.studioTab === wanted && !t.hidden) ? wanted : notice === 'published' && editable ? 'review' : editable ? (emptyStory ? 'module' : 'modules') : 'settings';
+  const initial = tabs().some((t) => t.dataset.studioTab === wanted && !t.hidden) ? wanted : notice === 'published' && editable ? 'review' : editable ? (emptyStory ? 'module' : 'modules') : 'settings';
   showTab(initial);
   ready = true;
   // After a photo action the page comes back to the photos.

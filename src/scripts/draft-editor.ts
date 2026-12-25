@@ -632,6 +632,7 @@ if (form) {
     const box = document.querySelector<HTMLDetailsElement>('[data-review-confirm]');
     if (!box) return;
     e.preventDefault();
+    revealEditorTarget(box);
     box.open = true;
     box.querySelector('summary')!.focus();
     box.scrollIntoView({ block: 'center' });

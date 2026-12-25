@@ -40,12 +40,23 @@ export interface CanvasHooks {
   announce(message: string): void;
   /** Takes in changes on the page that came without a typing event, before the form is read. */
   flush(): void;
+  /** Brings the caret back into view, after the page inside has taken another width. */
+  reveal(): void;
+}
+/** The new editor's one panel (issue #223), as the shell sees it: a column beside the story, or a sheet on a small screen. */
+export interface PanelHooks {
+  active(): boolean;
+  /** Is it a sheet over the page just now? */
+  sheet(): boolean;
+  /** A view of the panel was opened. */
+  shown(view: string): void;
 }
 
 export const editorBus = {
   builder: null as BuilderBridge | null,
   canvas: null as CanvasHooks | null,
   draft: null as DraftHooks | null,
+  panel: null as PanelHooks | null,
   /** Opens a sidebar tab ('modules', 'module', 'settings', 'review' or 'history'); showing a hidden sidebar first. */
   showTab: (_name: string, _focus = false): void => {},
   /** Closes the preview dialog; `restoreFocus` false leaves focus where the caller put it. */

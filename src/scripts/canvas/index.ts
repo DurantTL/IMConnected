@@ -3,6 +3,7 @@
 // This file is all that loads with the editor page: the canvas's own code (app.ts and what it uses) is fetched the first
 // time the new editor is shown.
 import { readView, writeView } from './preference';
+import { initPanel } from './panel';
 
 const root = document.querySelector<HTMLElement>('.editor-studio');
 const host = document.getElementById('canvas-editor');
@@ -17,31 +18,22 @@ if (root && host && toggle && form) {
   let failed = false;
   const note = host.querySelector<HTMLElement>('[data-canvas-note]')!;
   const bar = host.querySelector<HTMLElement>('[data-canvas-bar]')!;
-  const cards = ['ed-details', 'photos'].map((id) => document.getElementById(id)).filter((el): el is HTMLElement => !!el);
+  const panel = initPanel(root, host, form, toggle);
 
   async function show(next: boolean, remember: boolean, focus: boolean) {
     if (remember) writeView(user, next ? 'canvas' : 'classic');
     root!.dataset.editor = next ? 'canvas' : 'classic';
     host!.hidden = !next;
     toggle!.textContent = next ? 'Back to the classic editor' : 'Try the new editor';
-    // The details and photo cards stay below the page, closed until wanted (not remembered as the person's own choice).
-    // Back from a photo action, the photos stay open.
-    const photoAction = /^(photos|uploaded|photo_moved|photos_markers|photo_replaced|photo_unchanged|library_added|library_failed)$/.test(new URLSearchParams(location.search).get('n') ?? '');
-    if (next !== shown) for (const card of cards.filter((c) => !(photoAction && c.id === 'photos'))) {
-      const button = card.querySelector<HTMLElement>('[data-card-toggle]');
-      const body = card.querySelector<HTMLElement>('[data-card-body]');
-      if (!button || !body) continue;
-      const open = next ? false : card.dataset.classicOpen !== 'false';
-      if (next) card.dataset.classicOpen = String(button.getAttribute('aria-expanded') === 'true');
-      if (open) body.removeAttribute('hidden'); else body.setAttribute('hidden', 'until-found');
-      button.setAttribute('aria-expanded', String(open));
-      const text = button.querySelector('.sr-only');
-      if (text) text.textContent = `${open ? 'Collapse' : 'Expand'} ${button.dataset.label ?? ''}`;
-    }
+    // One panel: the photo, detail and publishing parts move into it, and back again (issue #223).
+    panel?.arrange(next, remember);
     shown = next;
     if (next) {
       try {
-        canvas = await (started ??= import('./app').then((app) => app.startCanvas({ root: root!, host: host!, form: form!, shown: () => shown })));
+        canvas = await (started ??= import('./app').then((app) => app.startCanvas({ root: root!, host: host!, form: form!, shown: () => shown })).then((made) => {
+          panel?.watch(host.querySelector<HTMLIFrameElement>('iframe.cv-frame')!);
+          return made;
+        }));
         if (!shown) return;
         // An earlier failure is over.
         if (failed) { failed = false; note.textContent = ''; note.hidden = true; }
@@ -65,8 +57,19 @@ if (root && host && toggle && form) {
     const link = (event.target as Element).closest?.<HTMLAnchorElement>('a[data-open-panel]');
     const target = link?.getAttribute('href');
     if (target !== '#f-title' && target !== '#story-builder') return;
+    // A story the page can't type into (Markdown with photo lines) is put right in the classic editor's text box.
+    if (target === '#story-builder' && canvas?.readOnly()) {
+      event.preventDefault();
+      event.stopPropagation();
+      void show(false, false, false);
+      const body = document.getElementById('f-body');
+      body?.focus();
+      body?.scrollIntoView({ block: 'center' });
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
+    panel?.close();
     canvas?.goTo(target === '#f-title' ? 'title' : 'body');
   }, true);
   if (readView(user) === 'canvas') void show(true, false, false);
