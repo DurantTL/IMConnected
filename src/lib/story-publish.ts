@@ -237,7 +237,7 @@ export async function draftProblems(draft: Draft, photoCount: number): Promise<E
   let long = body.replace(/&lt;/g, '<').length > LIMITS.bodyMax || body.length > 4 * LIMITS.bodyMax;
   try { checkStoryBlockLength(blocks); } catch { long = true; } // same rule as saving
   if (long) out.push('body_long');
-  if (!getSection(draft.section)) out.push('section_required');
+  if (!getSection(draft.section)) out.push(draft.section ? 'section_unknown' : 'section_required');
   else if (!isValidArea(draft.section, draft.area || undefined)) out.push('area_bad');
   if (!validDate(draft.date)) out.push('date_required');
   if (photoCount > LIMITS.maxPhotos) out.push('photos_many');
@@ -455,7 +455,7 @@ export function loadStory(slug: string): LoadedStory | null {
   const s = getStoryBySlug(slug);
   if (!s) return null;
   if (s.modulesUnreadable) throw new EditorError('modules_newer'); // the editor would show no modules and publishing would drop them
-  if (!getSection(s.section)) throw new EditorError('section_unknown');
+  // A section this version does not know is loaded as it is stored, so a person can move it; publishing still refuses it.
   const sources = [...(s.image ? [s.image] : []), ...s.photos];
   // Image modules can only show the story's own photos (writes refuse anything else); drop one that does not, never add a source.
   const storyBlocks = s.storyBlocks && mapStoryPhotos(unescapeStoryBlockPlainText(s.storyBlocks), (p) => p.url && sources.includes(p.url) ? p : null);

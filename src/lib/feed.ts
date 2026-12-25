@@ -4,7 +4,7 @@ import type { Announcement } from './announcement';
 import { mapStoryPhotos, escapeStoryBlocks, type StoryBlock } from './story-blocks';
 import { storyUrl } from './stories';
 import { getPublicStories } from './public-stories';
-import { getSection, areaLabel, normalizeAdditionalSections } from './sections';
+import { getSection, areaLabel, inSectionOrder } from './sections';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { storyDesignOrDefault } from './story-design';
 import { stripMediaMarkers } from './story-media';
@@ -105,10 +105,11 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     title: d.title,
     dek: d.dek ? stripMediaMarkers(d.dek) : undefined,
     section: d.section,
-    additionalSections: normalizeAdditionalSections(d.additionalSections, d.section),
+    // Only sections this version knows: a reader of the feed could make nothing of another key.
+    additionalSections: inSectionOrder(d.additionalSections ?? []).filter((k) => k !== d.section),
     ...(d.newsletterIssue ? { newsletterIssue: d.newsletterIssue } : {}),
     keyPoints: normalizeKeyPoints(d.keyPoints),
-    sectionLabel: getSection(d.section)?.label ?? d.section,
+    sectionLabel: getSection(d.section)?.label ?? (d.section ? 'Stories' : ''), // a draft may have no section yet
     area: d.area,
     areaLabel: areaLabel(d.section, d.area),
     column: d.column,

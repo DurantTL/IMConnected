@@ -206,7 +206,7 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
     const areaName = area ? areaSel.selectedOptions[0].text : '';
     sectionMap = Object.fromEntries(open.map((s) => [s.key, { required: s.areaRequired, areas: s.areas }]));
     sectionSel.replaceChildren(new Option('Choose a section…', ''), ...open.map((s) => new Option(s.label, s.key)));
-    sectionSel.value = sectionMap[section] ? section : '';
+    sectionSel.value = Object.hasOwn(sectionMap, section) ? section : '';
     syncAreas();
     const kept = area && [...areaSel.options].some((o) => o.value === area);
     if (kept) areaSel.value = area;

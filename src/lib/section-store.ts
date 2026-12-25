@@ -7,7 +7,7 @@ import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
 import type { Section } from './site';
 import { forgetSections, sectionsFor } from './sections';
-import { normalizeSections, readableSections, sectionChanges, sectionsJson, type SectionChange, type SectionInput } from './section-settings';
+import { normalizeSections, readableSections, sectionChanges, sectionsJsonKeeping, unknownSectionKeys, type SectionChange, type SectionInput } from './section-settings';
 
 const row = () => getDb().prepare('SELECT version,data FROM section_settings WHERE id=1').get() as { version: number; data: string } | undefined;
 
@@ -23,7 +23,9 @@ const addressTaken = (key: string) => !!getDb().prepare('SELECT 1 FROM stories W
 /** What a form would save, without saving it. Throws a sentence for anything that cannot be saved. */
 export function planSections(input: readonly SectionInput[]): { sections: Section[]; changes: SectionChange[] } {
   const current = readSectionSettings().sections;
-  const next = normalizeSections(input, current, addressTaken);
+  // A new category never takes the address of a section a newer version added.
+  const newer = unknownSectionKeys(row()?.data);
+  const next = normalizeSections(input, current, (key) => newer.includes(key) || addressTaken(key));
   return { sections: next, changes: sectionChanges(current, next) };
 }
 
@@ -41,7 +43,7 @@ export function saveSections(input: readonly SectionInput[], expected: number, u
     if ((row()?.version ?? 0) !== expected) return 'conflict';
     const { sections, changes } = planSections(input);
     if (!changes.length) return 'unchanged';
-    getDb().prepare('INSERT INTO section_settings(id,version,data,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,data=excluded.data,updated_at=excluded.updated_at').run(expected + 1, sectionsJson(sections), Date.now());
+    getDb().prepare('INSERT INTO section_settings(id,version,data,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,data=excluded.data,updated_at=excluded.updated_at').run(expected + 1, sectionsJsonKeeping(row()?.data, sections), Date.now());
     audit('sections.update', { userId, target: 'site:sections', detail: { version: expected + 1, changed: [...new Set(changes.map((c) => c.field))] }, ip });
     return 'saved';
   });

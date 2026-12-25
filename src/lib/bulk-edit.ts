@@ -5,7 +5,7 @@
 import { getDraft, getDraftBySlug, isEditable, saveDraft, type DraftFields } from './drafts';
 import { editLiveStory, validSlug } from './story-publish';
 import { canonicalSectionKey } from './site';
-import { sections, getSection, isValidArea, normalizeAdditionalSections } from './sections';
+import { sections, getSection, isValidArea, normalizeAdditionalSections, parseAdditionalSections } from './sections';
 import { validDate } from './storyfile';
 import { EditorError, ERRORS } from './messages';
 import { audit } from './auth/audit';
@@ -142,14 +142,14 @@ export function applyEdit(cur: EditTarget, c: EditChanges, actor: Actor | null):
   for (const k of c.add ?? []) extras.add(k);
   for (const k of c.remove ?? []) extras.delete(k);
   // Issue #178: a section editor adds and removes only their own sections; the others stored stay.
-  const additionalSections = normalizeAdditionalSections(mergeAdditional(actor, cur.additionalSections ?? [], [...extras]), section);
+  const additionalSections = parseAdditionalSections(mergeAdditional(actor, cur.additionalSections ?? [], [...extras]), section);
   const patch: Patch = { section, area, column: '', additionalSections, featured: c.featured ?? cur.featured, date: c.date ?? cur.date };
   if (c.contentType) {
     const next = nextAnnouncement(cur.announcement ?? null, c);
     if (!next.ok) return next;
     patch.announcement = next.value;
   }
-  const before = normalizeAdditionalSections(cur.additionalSections ?? [], cur.section);
+  const before = parseAdditionalSections(cur.additionalSections ?? [], cur.section);
   const changed: string[] = [];
   if (patch.section !== cur.section) changed.push('section');
   if (patch.area !== (cur.area ?? '')) changed.push('area');

@@ -162,6 +162,30 @@ try {
   write('zz-crop-good', cropStory(2.2));
   r = imp('--apply');
   check('changing only zoom updates imported metadata', /update\s+zz-crop-good/.test(r.out) && q("SELECT p.zoom FROM story_photos p JOIN stories s ON s.id = p.story_id WHERE s.slug = 'zz-crop-good'")[0]?.zoom === 2.2, r.out);
+
+  // issue #188: sections a newer version added ("mission" here) are never dropped by an import
+  const extra = (slug) => q('SELECT section, additional_sections a, title FROM stories WHERE slug = ?', slug)[0];
+  const setExtra = (slug, list) => run('UPDATE stories SET rev = rev + 1, additional_sections = ? WHERE slug = ?', JSON.stringify(list), slug);
+  write('zz-extra-omitted', md('Extra Omitted'));
+  write('zz-extra-listed', md('Extra Listed', 'additionalSections: [kids]\n'));
+  write('zz-extra-primary', md('Extra Primary'));
+  imp('--apply');
+  setExtra('zz-extra-omitted', ['kids', 'mission']);
+  setExtra('zz-extra-listed', ['kids', 'mission']);
+  r = imp('--apply');
+  check('a story whose extra sections include an unknown one still reads as unchanged', /same\s+zz-extra-omitted/.test(r.out) && /same\s+zz-extra-listed/.test(r.out) && !/ERROR\s+zz-extra/.test(r.out), r.out);
+  write('zz-extra-omitted', md('Extra Omitted, Again'));
+  write('zz-extra-listed', md('Extra Listed, Again', 'additionalSections: [youth]\n'));
+  r = imp('--apply');
+  check('a file that lists no extra sections keeps them all, the unknown one included', extra('zz-extra-omitted').title === 'Extra Omitted, Again' && extra('zz-extra-omitted').a === '["kids","mission"]', r.out + JSON.stringify(extra('zz-extra-omitted')));
+  check('a file that lists its own keeps the unknown one beside them', extra('zz-extra-listed').title === 'Extra Listed, Again' && extra('zz-extra-listed').a === '["youth","mission"]', r.out + JSON.stringify(extra('zz-extra-listed')));
+  run("UPDATE stories SET rev = rev + 1, section = 'mission', area = NULL WHERE slug = 'zz-extra-primary'");
+  write('zz-extra-primary', md('Extra Primary, Again'));
+  r = imp('--apply', '--force');
+  check('a story filed under an unknown section is left alone, even with --force', /skip\s+zz-extra-primary.*does not know/.test(r.out) && extra('zz-extra-primary').section === 'mission' && extra('zz-extra-primary').title === 'Extra Primary', r.out);
+  write('zz-extra-listed', md('Extra Listed, Third', 'additionalSections: [mission]\n'));
+  r = imp('--apply');
+  check('a file that asks for an unknown section is refused', /ERROR\s+zz-extra-listed/.test(r.out) && extra('zz-extra-listed').title === 'Extra Listed, Again', r.out);
 } catch (err) {
   console.error('ERROR', err);
   fails++;

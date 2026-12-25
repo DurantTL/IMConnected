@@ -188,11 +188,19 @@ try {
 }
 console.log(`${APPLY ? 'APPLY' : 'DRY RUN (nothing will be changed; add --apply)'}${FORCE ? ' with --force' : ''}\nStories folder: ${DIR}\nData folder:    ${dataDir()}\n`);
 
+/**
+ * The extra sections to store. What the file asks for is checked strictly; a file that does not say keeps the stored list;
+ * either way, sections the row holds that this version does not know stay (issue #188).
+ */
+const additionalFor = (requested, stored, section) => site.keepUnknownSections(
+  requested === undefined ? site.parseAdditionalSections(stored, section) : site.normalizeAdditionalSections(requested, section),
+  site.parseAdditionalSections(stored), section);
+
 const same = (row, s) =>
   row.title === s.title && (row.dek ?? undefined) === s.dek && row.section === s.section && (row.area ?? undefined) === s.area && (row.story_column || undefined) === s.column &&
   row.author === s.author && (row.author_title ?? undefined) === s.authorTitle && (row.church ?? undefined) === s.church && row.date === s.date &&
   (row.image ?? undefined) === s.image && (row.image_alt ?? undefined) === s.imageAlt && (row.photo_credit ?? undefined) === s.photoCredit &&
-  row.photos === JSON.stringify(s.photos) && row.photo_alts === JSON.stringify(s.photoAlts) && row.photo_layout === s.photoLayout && JSON.stringify(site.normalizeAdditionalSections(JSON.parse(row.additional_sections ?? '[]'), s.section)) === JSON.stringify(s.additionalSections) && (row.announcement ?? null) === (s.announcement ? JSON.stringify(s.announcement) : null) && (row.story_blocks ?? '[]') === JSON.stringify(s.storyBlocks) && (row.featured === 1) === s.featured &&
+  row.photos === JSON.stringify(s.photos) && row.photo_alts === JSON.stringify(s.photoAlts) && row.photo_layout === s.photoLayout && JSON.stringify(site.parseAdditionalSections(row.additional_sections ?? '[]', s.section)) === JSON.stringify(s.additionalSections) && (row.announcement ?? null) === (s.announcement ? JSON.stringify(s.announcement) : null) && (row.story_blocks ?? '[]') === JSON.stringify(s.storyBlocks) && (row.featured === 1) === s.featured &&
   (s.storyDesign === undefined || row.story_design === s.storyDesign) && (s.dropCap === undefined || (row.drop_cap === 1) === s.dropCap) &&
   (row.draft === 1) === s.draft && String(row.body).replace(/\r\n?/g, '\n').trim() === s.body &&
   db.prepare('SELECT focal_x, focal_y, zoom, fit, fit_fill, caption FROM story_photos WHERE story_id = ? ORDER BY position').all(row.id).every((p, i) => p.focal_x === (s.photoFocus[i]?.focalX ?? 50) && p.focal_y === (s.photoFocus[i]?.focalY ?? 50) && p.zoom === (s.photoFocus[i]?.zoom ?? 1) && p.fit === (s.photoFocus[i]?.fit ?? 'cover') && p.fit_fill === (s.photoFocus[i]?.fitFill ?? 'blur') && p.caption === (s.captions?.[i] ?? ''));
@@ -204,8 +212,10 @@ for (const f of files) {
     const s = readStory(path.join(DIR, f));
     const row = db.prepare('SELECT * FROM stories WHERE slug = ?').get(slug);
     if (row && blockMod.readStoredStoryBlocks(row.story_blocks) === null) { tally.skipped++; console.log(`  skip     ${slug}  (its modules are from a newer version of the site: left exactly as it is, even with --force)`); continue; }
+    // A newer version filed it in a section this one does not know: the file would move it, so it is left alone.
+    if (row && !site.getSection(row.section)) { tally.skipped++; console.log(`  skip     ${slug}  (it is filed under a section this version of the site does not know, “${row.section}”: left exactly as it is, even with --force)`); continue; }
     const requestedAdditionalSections = s.additionalSections;
-    s.additionalSections = site.normalizeAdditionalSections(s.additionalSections === undefined ? JSON.parse(row?.additional_sections ?? '[]') : s.additionalSections, s.section);
+    s.additionalSections = additionalFor(requestedAdditionalSections, row?.additional_sections, s.section);
     // Issue #187: a file without a category does not clear the one the story has where a category is optional.
     if (row && s.area === undefined && row.section === s.section && !site.requiresArea(s.section)) s.area = row.area ?? undefined;
     const edited = row && (row.source !== 'git' || row.edited_at !== null);
@@ -245,7 +255,7 @@ for (const f of files) {
       try {
         const current = db.prepare('SELECT additional_sections, story_blocks FROM stories WHERE slug=?').get(slug);
         if (current && blockMod.readStoredStoryBlocks(current.story_blocks) === null) throw new Error('its modules are from a newer version of the site: left as it is');
-        s.additionalSections = site.normalizeAdditionalSections(requestedAdditionalSections === undefined ? JSON.parse(current?.additional_sections ?? '[]') : requestedAdditionalSections, s.section);
+        s.additionalSections = additionalFor(requestedAdditionalSections, current?.additional_sections, s.section);
         const cols = [s.title, s.dek ?? null, s.section, s.area ?? null, '', s.author, s.authorTitle ?? null, s.church ?? null, s.date, s.image ?? null, s.imageAlt ?? null, s.photoCredit ?? null,
           JSON.stringify(s.photos), JSON.stringify(s.photoAlts), s.featured ? 1 : 0, s.draft ? 1 : 0, s.body, status, 'git', Date.parse(s.date), now, sha256(JSON.stringify([s, rows])), s.photoLayout, JSON.stringify(s.storyBlocks), s.announcement ? JSON.stringify(s.announcement) : null, JSON.stringify(s.additionalSections)];
         let id;

@@ -94,7 +94,14 @@ export const hasDefaultName = (sectionKey: string): boolean => {
   return !!now && carriesDefaultName(now);
 };
 
-/** One primary section retains its area; additional sections only add discovery memberships. In the order shown. */
+/** What a section key looks like. Stored data may hold keys this version has no definition for (a newer version added them). */
+const STORED_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const isStoredSectionKey = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && STORED_KEY.test(v);
+
+/**
+ * One primary section retains its area; additional sections only add discovery memberships. In the order shown.
+ * STRICT: for what a client sends. Stored lists are read with parseAdditionalSections.
+ */
 export function normalizeAdditionalSections(value: unknown, primary = ''): SectionKey[] {
   if (value === undefined) return [];
   const keys = sections().map((s) => s.key);
@@ -106,8 +113,24 @@ export function normalizeAdditionalSections(value: unknown, primary = ''): Secti
   return keys.filter((key) => key !== main && selected.has(key));
 }
 
+/**
+ * A STORED list (a row, a revision, or a value copied from one). Never throws. Known keys come in the order shown;
+ * keys this version does not know are kept after them, so that writing the list back never drops them.
+ */
 export function parseAdditionalSections(value: unknown, primary = ''): SectionKey[] {
-  return normalizeAdditionalSections(typeof value === 'string' ? JSON.parse(value) : value, primary);
+  let list = value;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { return []; } }
+  if (!Array.isArray(list)) return [];
+  const held = [...new Set(list.map((k) => canonicalSectionKey(k)).filter(isStoredSectionKey))];
+  const keys = sections().map((s) => s.key as string);
+  const main = canonicalSectionKey(primary);
+  return [...keys.filter((k) => held.includes(k)), ...held.filter((k) => !keys.includes(k))].filter((k) => k !== main) as SectionKey[];
+}
+
+/** `next` with the keys from `stored` that this version does not know: no client can name them, so none can remove them. */
+export function keepUnknownSections(next: readonly string[], stored: readonly string[] | undefined, primary = ''): SectionKey[] {
+  const extra = (stored ?? []).filter((k) => !getSection(k) && k !== primary && !next.includes(k));
+  return [...next, ...extra] as SectionKey[];
 }
 
 /** Section keys (already valid) put in the order shown. */

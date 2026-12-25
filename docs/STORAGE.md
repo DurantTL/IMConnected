@@ -90,6 +90,17 @@ Update to the newer release to edit these stories again. This covers new module 
 
 **Editable sections** (issue #187). The release before this one ignores the settings row and shows the default names and order; the saved definitions come back after updating again. **Check one thing first: categories added at `/admin/sections`.** The older release does not know them: their pages are not found, such a story shows no category, it refuses to publish a draft in one until another category is chosen, and **saving such a draft there clears its category**. Do not edit those drafts or stories there, or move them to a built-in category before rolling back. Built-in categories that were only renamed or hidden are not affected. A story filed in Features or Kids with an added category is in the same position. If a draft did lose its category there, update again and restore the earlier version from the draft's History: revision history gives the category back.
 
+**Sections added by a later release** (issue #188, part 1). From this release on, a stored section key that the running release has no definition for is tolerated, so rolling back to this release from one that adds sections is safe:
+
+- **Readers.** A story whose primary section is unknown has a normal story page that names no section and links to none; it stays on the home page, in issues (under "More stories"), in search, `/rss.xml`, `/stories.json` (`section` holds the stored key, `sectionLabel` is `Stories`) and the Studio list. There is no section page for it: `/<key>/` answers 404, and a saved menu link to it does the same. Unknown additional sections are left out of pages and feeds.
+- **Editing.** A draft says which key it holds and keeps it, with its category, until a person chooses another section; it cannot be published before that. A live story can be opened and moved, edited in bulk, or unpublished. Unknown additional sections are kept by every save, including publishing over the story.
+- **Settings.** Saving Sections, the home page, a section editor's sections or the menu keeps what this release does not know. Changing someone's role removes all their sections.
+- **Clients and rights.** The agent, Studio, the editor form and bulk edit still refuse an unknown key, and it gives nobody any rights beyond those of Editors and administrators.
+
+**Releases from before that cannot do this.** With one live story that lists an unknown key as an **additional** section, their whole public site answers 503. With an unknown **primary** section, that story's page is blank (404), its draft cannot be saved, and saving Sections there deletes the added definition. Do not roll back past this release while any story uses an added section.
+
+**Scheduled drafts.** A rollback does not move schedules: a draft in an unknown section fails to publish and stops after three tries. Before rolling back, look at the scheduled drafts (`/admin?status=scheduled`) for added sections; after updating again, schedule those that stopped once more. Test: `scripts/test-unknown-sections.mjs`.
+
 **Topics and series** (issue #190). Rolling back to the release before them is safe: it ignores the tables and columns, so stories show no topics, part links or topic and series pages, and its own editing, publishing and bulk edits leave the stored values alone. A choice saved in a draft that the older release publishes reaches the story at its next publish with this release. A saved menu link to `/topics/` or `/series/` shows "page not found" there.
 
 ## Writing stories directly

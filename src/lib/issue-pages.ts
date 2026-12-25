@@ -40,8 +40,12 @@ export function groupByIssue(stories: PublicStory[]): IssueGroup[] {
 }
 
 /** The contents list (issue #194): primary sections in the site's order, stories within each in the issue's order. */
-export function bySectionOfIssue(stories: PublicStory[]): { section: Section; stories: PublicStory[] }[] {
-  return sections().map((section) => ({ section, stories: stories.filter((s) => s.data.section === section.key) })).filter((g) => g.stories.length);
+export function bySectionOfIssue(stories: PublicStory[]): { section: Pick<Section, 'label'>; stories: PublicStory[] }[] {
+  const known = sections();
+  const groups: { section: Pick<Section, 'label'>; stories: PublicStory[] }[] = known.map((section) => ({ section, stories: stories.filter((s) => s.data.section === section.key) }));
+  // A story in a section this version does not know is still listed, without a section name.
+  groups.push({ section: { label: 'More stories' }, stories: stories.filter((s) => !known.some((k) => k.key === s.data.section)) });
+  return groups.filter((g) => g.stories.length);
 }
 
 /** The editor's note as paragraphs: every line break starts a new one. */

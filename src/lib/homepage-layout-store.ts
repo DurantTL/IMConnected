@@ -3,7 +3,7 @@ import { getDb } from './db';
 import { tx } from './drafts';
 import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
-import { defaultLayout, isRailKey, normalizeHomepageBlocks, normalizeHomepageDesign, readableHomepageBlocks, readableHomepageDesign, type HomepageLayout } from './homepage-layout.ts';
+import { defaultLayout, isRailKey, keepUnknownBlocks, normalizeHomepageBlocks, normalizeHomepageDesign, readableHomepageBlocks, readableHomepageDesign, type HomepageLayout } from './homepage-layout.ts';
 
 /** The saved layout, or the default when none is saved or the database cannot be read (the page never errors for this). */
 export function readHomepageLayout(): HomepageLayout {
@@ -24,9 +24,11 @@ export function saveHomepageLayout(blocks: unknown, design: unknown, expected: n
   const normalized = normalizeHomepageBlocks(blocks), chosen = normalizeHomepageDesign(design);
   if (!Number.isSafeInteger(expected) || expected < 0) throw new Error('Reload the layout before saving.');
   const saved = tx(() => {
-    const row = getDb().prepare('SELECT version FROM homepage_layout WHERE id=1').get() as { version: number } | undefined;
+    const row = getDb().prepare('SELECT version,blocks FROM homepage_layout WHERE id=1').get() as { version: number; blocks: string } | undefined;
     if ((row?.version ?? 0) !== expected) return false;
-    getDb().prepare('INSERT INTO homepage_layout(id,version,blocks,design,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,blocks=excluded.blocks,design=excluded.design,updated_at=excluded.updated_at').run(expected + 1, JSON.stringify(normalized), chosen, Date.now());
+    let before: unknown;
+    try { before = JSON.parse(row?.blocks ?? '[]'); } catch { /* an unreadable row has nothing to keep */ }
+    getDb().prepare('INSERT INTO homepage_layout(id,version,blocks,design,updated_at) VALUES(1,?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,blocks=excluded.blocks,design=excluded.design,updated_at=excluded.updated_at').run(expected + 1, JSON.stringify(keepUnknownBlocks(before, normalized)), chosen, Date.now());
     audit('homepage.update', { userId, target: 'site:homepage', detail: { version: expected + 1, design: chosen, blocks: normalized.length, visible: normalized.filter((b) => b.visible).length, rails: normalized.filter((b) => isRailKey(b.key)).length }, ip });
     return true;
   });
