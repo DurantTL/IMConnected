@@ -92,6 +92,8 @@ export interface StoryInput {
 export interface Story extends StoryInput {
   id: number;
   updatedAt: number;
+  /** The America/Chicago day of the latest publish with a public note (issue #191). Read only: writeStory never changes it. */
+  publicUpdatedOn?: string;
 }
 
 type Row = Record<string, unknown>;
@@ -149,6 +151,7 @@ function fromRow(r: Row, photoRows: StoryPhoto[]): Story {
     publishedBy: optNum(r.published_by),
     contentHash: opt(r.content_hash),
     editedAt: optNum(r.edited_at),
+    ...(r.public_updated_on ? { publicUpdatedOn: String(r.public_updated_on) } : {}),
     photoRows,
   };
 }

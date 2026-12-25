@@ -3,6 +3,7 @@ import { IDLE_MS } from './auth/session';
 import { sweepCovers } from './issue-covers';
 import { sweepLibrary } from './library-sweep';
 import { sweepAuthorPhotos } from './authors';
+import { scrubPending, scrubWithRetry } from './story-notes';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const AUDIT_RETENTION_MS = 2 * 365 * DAY_MS;
@@ -24,6 +25,7 @@ function safeRun(): void {
   try {
     const n = runRetention();
     lastRun = Date.now();
+    if (scrubPending()) scrubWithRetry(); // a removed correction not yet cleared before a restart (issue #191)
     const covers = sweepCovers(); // replaced newsletter covers past their grace period (issue #194)
     if (covers) console.log(`[retention] removed ${covers} old issue covers`);
     const portraits = sweepAuthorPhotos(); // replaced profile photos past their grace period (issue #184)

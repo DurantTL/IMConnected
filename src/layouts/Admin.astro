@@ -119,12 +119,16 @@ const held = sectionsOf(user).map((k) => getSection(k)!.label).join(', ');
               </div>
             </div>
           </details>
-    <script is:inline>
-      // Signing out forgets anything kept in this tab (issue #179: a reviewer's unsent note).
-      document.addEventListener('submit', function (e) {
-        if (!e.target || !/\/api\/admin\/logout$/.test(e.target.getAttribute('action') || '')) return;
-        try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf('imc.reviewNote.') === 0) sessionStorage.removeItem(k); }); } catch (err) { /* storage off */ }
-      });
+    <script is:inline data-user={user ? user.id : ''}>
+      // Signing out forgets anything kept in this tab (issue #179: a reviewer's unsent note; issue #191: the unsent
+      // corrections of the person signing out, so someone else's stay for them).
+      (function () {
+        var mine = 'imc.correction.' + document.currentScript.getAttribute('data-user') + '.';
+        document.addEventListener('submit', function (e) {
+          if (!e.target || !/\/api\/admin\/logout$/.test(e.target.getAttribute('action') || '')) return;
+          try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf('imc.reviewNote.') === 0 || k.indexOf(mine) === 0) sessionStorage.removeItem(k); }); } catch (err) { /* storage off */ }
+        });
+      })();
     </script>
     <script is:inline>
       (function () {

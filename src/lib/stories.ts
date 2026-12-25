@@ -38,6 +38,10 @@ export interface PublicStory {
     image?: string;
     imageAlt?: string;
     photoCredit?: string;
+    /** The day (YYYY-MM-DD, America/Chicago) of the latest public "Updated" note (issue #191). */
+    updated?: string;
+    /** Public corrections, oldest first; plain text, escaped on output. */
+    corrections?: { date: string; text: string }[];
     photos: string[];
     photoAlts: string[];
     /** How the photos are arranged on the page (src/lib/photo-layouts.ts). Missing means 'one', the original look. */

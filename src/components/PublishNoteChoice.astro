@@ -1,0 +1,22 @@
+---
+// The public note choice for publishing a change to a live story (issue #191), on the editor's Publish tab and on the
+// confirmation screen. The default is always "No public note"; the choice belongs to this one publish and is never saved.
+// Its styles are admin-notes.css, imported by both pages.
+import type { NoteKind } from '../lib/story-notes';
+interface Props { selected: NoteKind; form?: string }
+const { selected, form } = Astro.props;
+const CHOICES: { value: NoteKind; label: string; about: string }[] = [
+  { value: 'none', label: 'No public note', about: 'The change goes live quietly. The usual choice for typos and small edits.' },
+  { value: 'update', label: 'Updated', about: 'Readers see “Updated” and the date near the top. For new information.' },
+  { value: 'correction', label: 'Correction', about: 'Readers see your explanation at the end of the story. For something that was wrong.' },
+];
+---
+<fieldset class="note-choice" id="publish-note">
+  <legend>Tell readers this story changed?</legend>
+  {CHOICES.map((c) => (
+    <label>
+      <input type="radio" name="publishNote" value={c.value} checked={selected === c.value} autocomplete="off" form={form} aria-describedby={`note-about-${c.value}`} />
+      <span><strong>{c.label}</strong><span class="note-about" id={`note-about-${c.value}`} aria-hidden="true">{c.about}</span></span>
+    </label>
+  ))}
+</fieldset>

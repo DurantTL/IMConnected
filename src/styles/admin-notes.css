@@ -1,0 +1,31 @@
+/* Public notes on a published change (issue #191): the choice, the confirmation screen and the corrections screen. */
+body.admin .note-choice { border: 1px solid var(--adm-line); border-radius: 10px; margin: 0 0 12px; padding: 4px 12px 8px; min-width: 0; }
+body.admin .note-choice legend { font-weight: 700; padding: 0 4px; }
+body.admin .note-choice label { display: flex; gap: 10px; align-items: flex-start; min-height: 44px; padding: 8px 0; cursor: pointer; font-weight: 400; margin: 0; }
+body.admin .note-choice input { width: 20px; height: 20px; flex: none; margin: 1px 0 0; min-height: 0; }
+body.admin .note-choice label > span { display: grid; gap: 2px; min-width: 0; }
+.note-about { font-size: .85rem; color: var(--adm-muted); }
+.note-page { max-width: 760px; }
+.note-page .admin-card { max-width: none; margin-bottom: 16px; }
+.note-page h2 { margin-top: 0; font-size: 1.15rem; }
+.note-back { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+body.admin .note-field { display: grid; gap: 6px; font-weight: 600; margin: 0 0 12px; }
+body.admin .note-field textarea { width: 100%; max-width: 100%; min-height: 8rem; padding: 10px 12px; font: 400 1rem/1.5 var(--adm-sans); border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); box-sizing: border-box; }
+.note-hint { font-weight: 400; font-size: .9rem; color: var(--adm-muted); }
+.note-preview { border: 1px dashed var(--adm-field); border-radius: 10px; padding: 12px 14px; margin: 0 0 16px; min-width: 0; overflow-wrap: anywhere; }
+.note-preview h3 { margin: 0 0 4px; font-size: .9rem; color: var(--adm-muted); }
+.note-preview p { margin: 0 0 12px; }
+.note-preview p:last-child { margin-bottom: 0; }
+.note-text { white-space: pre-line; overflow-wrap: anywhere; }
+.note-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.note-actions .cms-btn, .note-page .cms-btn { min-height: 44px; }
+body.admin .note-actions .cms-btn { margin: 0; }
+.note-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.note-list li { border: 1px solid var(--adm-line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.note-list p { margin: 0 0 8px; }
+/* The confirmation screen follows the choice without JavaScript: the box for "Correction", and only the preview and button of
+   what was shown. A browser without :has() shows everything, and the server still publishes only what it showed. */
+body.admin .note-form:not(:has(input[name="publishNote"][value="correction"]:checked)) .note-field:not([data-show]) { display: none; }
+body.admin .note-form:has(input[name="publishNote"][value="none"]:checked) [data-shown-for]:not([data-shown-for="none"]),
+body.admin .note-form:has(input[name="publishNote"][value="update"]:checked) [data-shown-for]:not([data-shown-for="update"]),
+body.admin .note-form:has(input[name="publishNote"][value="correction"]:checked) [data-shown-for]:not([data-shown-for="correction"]) { display: none; }

@@ -50,6 +50,10 @@ export interface FeedItem {
   storyBlocks?: StoryBlock[];
   announcement?: Announcement | null;
   photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy' }[];
+  /** Additive (issue #191): YYYY-MM-DD of the latest public update; omitted when there is none. `date` never changes. */
+  updated?: string;
+  /** Additive (issue #191): public corrections, oldest first; omitted when there are none. Plain text: escape it. */
+  corrections?: { date: string; text: string }[];
   featured: boolean;
 }
 
@@ -79,6 +83,8 @@ export interface FeedSource {
     storyBlocks?: StoryBlock[];
     announcement?: Announcement | null;
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
+    updated?: string;
+    corrections?: { date: string; text: string }[];
     featured: boolean;
   };
 }
@@ -116,6 +122,8 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     ...(d.storyBlocks?.length ? { storyBlocks: mapStoryPhotos(escapeStoryBlocks(d.storyBlocks), (b) => b.url ? { ...b, url: abs(b.url) } : b) } : {}),
     ...(d.photoFocus?.some((p) => p.focalX !== 50 || p.focalY !== 50 || (p.zoom ?? 1) !== 1 || (p.fit ?? 'cover') !== 'cover') ? { photoFocus: d.photoFocus.map(({ caption: _caption, ...crop }) => crop) } : {}),
     ...(d.announcement ? { announcement: d.announcement } : {}),
+    ...(d.updated ? { updated: d.updated } : {}),
+    ...(d.corrections?.length ? { corrections: d.corrections } : {}),
     featured: d.featured,
   };
 }

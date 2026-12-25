@@ -15,6 +15,10 @@ import DraftAuthorProfile from '../../../components/DraftAuthorProfile.astro';
 import { choiceDroppedText, droppedKinds } from '../../../lib/link-choice';
 import DraftChurchProfile from '../../../components/DraftChurchProfile.astro';
 import DraftRejectForm from '../../../components/DraftRejectForm.astro';
+import PublishNoteChoice from '../../../components/PublishNoteChoice.astro';
+import '../../../styles/admin-notes.css';
+import { listCorrections } from '../../../lib/story-notes';
+import { formatDate } from '../../../lib/site';
 import { photoFocusStyle, photoFrameAttrs } from '../../../lib/story-blocks';
 import { SECTIONS } from '../../../lib/site';
 import { LIMITS } from '../../../lib/limits';
@@ -92,6 +96,11 @@ const creditKept = !!addedCredit && !!draft && !!draft.photoCredit.trim() && !dr
 const storyRow = draft?.slug ? getStoryBySlug(draft.slug, { includeUnpublished: true }) : undefined;
 const featuredDiffers = !!draft && !!storyRow && storyRow.featured !== draft.featured;
 const onOff = (v: boolean) => (v ? 'on' : 'off');
+// Issue #191: publishing a change to a story readers can see now offers a public note. A first publish, and publishing
+// again after an unpublish, never do.
+const liveNow = !!storyRow && storyRow.status === 'live' && !storyRow.draft;
+const correctionCount = storyRow ? listCorrections(storyRow.id).length : 0;
+const noteShown = published && storyRow?.publicUpdatedOn && ['update', 'correction'].includes(q.get('note') ?? '') ? formatDate(new Date(`${storyRow.publicUpdatedOn}T00:00:00.000Z`)) : '';
 const liveUrl = draft?.slug ? `${siteUrl()}/stories/${draft.slug}/` : '';
 const isAgent = draft?.source === 'agent';
 const libraryModules = [
@@ -231,7 +240,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
 
       {published && (
         <p class="admin-ok" role="status">
-          Published. It's live now at <a href={liveUrl}>{liveUrl}</a>.{featuredNotApplied ? ` ${FEATURED_NOT_APPLIED}` : ''}
+          Published. It's live now at <a href={liveUrl}>{liveUrl}</a>.{featuredNotApplied ? ` ${FEATURED_NOT_APPLIED}` : ''}{noteShown ? ` Readers now see “Updated ${noteShown}” near the top of the story${q.get('note') === 'correction' ? ', and your correction at the end' : ''}.` : ''}
         </p>
       )}
       {notice && !published && !addedPhoto && <p class="admin-ok" role="status">{notice}</p>}
@@ -239,6 +248,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
       {error && !missing && <p class="admin-error" role="alert" tabindex={q.get('n') === 'library_failed' ? '-1' : undefined} autofocus={q.get('n') === 'library_failed' ? true : undefined}>{error}</p>}
       {changedBy && <p class="admin-note" id="changed-by">Latest change: {changedBy}</p>}
       <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
+      {correctionCount > 0 && can(Astro.locals.user!, 'correction.remove') && <p class="admin-note" id="corrections-link">This story has {correctionCount} public {correctionCount === 1 ? 'correction' : 'corrections'}. <a href={`/admin/corrections/${storyRow!.id}`}>Manage corrections</a></p>}
       {open && <DraftReview draft={draft} writer={writer} maySubmit={maySubmit} mayWithdraw={may('draft.withdraw')} scheduled={!!item?.scheduled} missing={missing} hasWriter={hasWriter} hints={writer && canSubmit ? { keyed: KEYED, problems } : null} />}
       {Astro.url.searchParams.get('revision_restored') === '1' && <p role="status" class="admin-ok" id="revision-restored">Saved revision restored to this draft. Review it before publishing.</p>}
       {Astro.url.searchParams.get('missing_media') === '1' && <p role="alert" class="admin-error" id="revision-missing-media">Some older photos are no longer available. Missing module references were removed; review inline markers and the first photo or flyer before publishing.</p>}
@@ -733,13 +743,16 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
           </p>
           {featuredDiffers && mayFeature && <p class="admin-note ed-featured-check" role="status" id="featured-will-change">This draft has Featured <strong>{onOff(draft.featured)}</strong>, but the {draft.live ? 'live story' : 'story'} has it <strong>{onOff(!draft.featured)}</strong>. Publishing makes it {onOff(draft.featured)}. To keep it {onOff(!draft.featured)}, change “Feature on the home page” in Settings first.</p>}
           {featuredDiffers && !mayFeature && <p class="admin-error" role="status" id="featured-not-applied">This draft has Featured {onOff(draft.featured)}, but the story has it {onOff(!draft.featured)}. If you publish or schedule, the story keeps Featured {onOff(!draft.featured)}: an Editor or administrator must publish the Featured change.</p>}
-          <form id="publish-form" method="post" action={`/api/admin/drafts/${draft.id}/publish`}>
+          <form id="publish-form" method="post" action={liveNow ? `/admin/drafts/${draft.id}/publish` : `/api/admin/drafts/${draft.id}/publish`} autocomplete="off">
             <input type="hidden" name="version" value={draft.updatedAt} />
+            {liveNow && <PublishNoteChoice selected="none" />}
+            {liveNow && <p class="admin-note">“Updated” and “Correction” are shown to you on the next screen before anything is published.</p>}
             <button type="submit" class="cms-btn">{scheduledAt !== null ? 'Publish now' : draft.slug ? 'Publish changes' : 'Publish'}</button>
           </form>
           <details class="ed-group studio-schedule" id="studio-schedule" data-group="schedule" data-group-default="closed" data-group-auto-open={scheduledAt !== null || !!draft.publishError ? 'true' : undefined} open>
             <summary class="ed-group-summary"><span id="schedule-heading">Publish at a set time</span>{scheduledAt !== null && <span class="ed-group-note">Scheduled</span>}</summary>
             <div class="ed-group-body">
+            {liveNow && <p class="admin-note" id="schedule-no-note">A scheduled publish never adds an “Updated” or “Correction” note, because the story can still change before then. To tell readers, publish the changes yourself.</p>}
             {scheduledAt !== null ? (
               <DraftScheduled draft={draft} at={scheduledAt} mayUnschedule />
             ) : <p class="admin-note">Choose a day and time and the server publishes this draft then. Times are Central Time (America/Chicago). You can unschedule it, or publish it now, until then.</p>}
