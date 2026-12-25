@@ -1,0 +1,166 @@
+---
+// Publishing a change to a live story with a public note (issue #191). The editor's Publish tab posts here when the story
+// is live. "No public note" publishes at once, as before. "Updated" and "Correction" first show exactly what readers will
+// see; only what was shown is published. Works without JavaScript; the typed text is never put in an address or a log.
+import Admin from '../../../../layouts/Admin.astro';
+import PublishNoteChoice from '../../../../components/PublishNoteChoice.astro';
+import '../../../../styles/admin-notes.css';
+import { getDraft, isEditable } from '../../../../lib/drafts';
+import { loadDraftItem } from '../../../../lib/draft-access';
+import { decideDraft } from '../../../../lib/permissions';
+import { getStoryBySlug } from '../../../../lib/story-store';
+import { publishDraftItem } from '../../../../lib/bulk-actions';
+import { readNoteKind, cleanCorrection, correctionProblem, listCorrections, CORRECTION_MAX, type NoteKind, type PublicNote } from '../../../../lib/story-notes';
+import { conferenceDay } from '../../../../lib/event-spotlight';
+import { formatDate } from '../../../../lib/site';
+import { errorText, ERRORS, type ErrorCode } from '../../../../lib/messages';
+import { readFormLimited, redirectTo, siteUrl } from '../../../../lib/draft-http';
+import { otherUser } from '../../../../lib/page-user';
+import { clientIp } from '../../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : null;
+const draft = id === null ? null : getDraft(id);
+const allowed = draft ? decideDraft(user, 'draft.publish', loadDraftItem(draft.id)) : 'hidden';
+if (!draft || allowed === 'hidden') return new Response('Not found.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+if (allowed === 'forbidden') return new Response(ERRORS.not_allowed, { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+const editor = `/admin/drafts/${draft.id}`;
+// Opening this address by itself changes nothing: the choice starts on the editor's Publish tab.
+if (Astro.request.method !== 'POST') return redirectTo(editor);
+
+const form = await readFormLimited(Astro.request, 64 * 1024);
+if (!form || form === 'too_big') return redirectTo(editor, { e: form ? 'too_big' : 'form_unreadable' });
+// Issue #182: someone else signed in on this computer since the screen was opened. Refused on this same screen, and what
+// was typed is not shown to them (the page script keeps it for the person who typed it).
+const mixedUp = otherUser(form.get('page_user'), user.id);
+const str = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+const number = (v: string) => (/^\d{1,16}$/.test(v) ? Number(v) : null);
+const posted = readNoteKind(form.get('publishNote'));
+const kind: NoteKind = posted ?? 'none';
+const typed = mixedUp ? '' : str('correction');
+const text = cleanCorrection(typed);
+const step = str('step');
+// The choice the screen was showing: changing it is never greeted with an error.
+const was = str('was');
+const changedChoice = !!step && was !== '' && was !== kind;
+// "I have checked the latest version" moves to the current version, and only shows the preview again.
+const latest = number(str('latest'));
+const version = latest ?? number(str('version'));
+
+const story = draft.slug ? getStoryBySlug(draft.slug, { includeUnpublished: true }) : undefined;
+const live = !!story && story.status === 'live' && !story.draft;
+
+let error: ErrorCode | null = null;
+if (mixedUp) error = 'other_user';
+else if (posted === null) error = 'note_choice_bad';
+else if (version === null) error = 'stale_page';
+else if (!isEditable(draft)) error = 'not_publishable';
+else if (kind !== 'none' && !live) error = 'note_not_live';
+else if (version !== draft.updatedAt) error = 'conflict';
+
+// A quiet publish straight from the editor that is refused goes back there, as it always did.
+const quiet = !step && latest === null && posted === 'none';
+if (quiet && error) return redirectTo(editor, { e: error });
+
+// A correction typed and then not chosen is never dropped silently.
+const textUnused = !mixedUp && !!step && kind !== 'correction' && !!text;
+const problem = kind === 'correction' ? correctionProblem(text) : null;
+if (!error && step && problem && !(changedChoice && problem === 'correction_empty')) error = problem;
+
+// Publish only what was shown: from the editor, "No public note" at once; from this screen, exactly the previewed choice.
+const shownAsIs = str('shownKind') === kind && (kind !== 'correction' || cleanCorrection(str('shownText')) === text);
+const publishNow = !error && latest === null && !textUnused && !problem && (step === 'publish' ? shownAsIs : quiet);
+let changedSincePreview = false;
+if (publishNow) {
+  const note: PublicNote | undefined = kind === 'update' ? { kind: 'update' } : kind === 'correction' ? { kind: 'correction', text } : undefined;
+  const out = await publishDraftItem(draft.id, version!, user.id, clientIp(Astro.request, Astro.clientAddress), { note });
+  if (out.ok) return redirectTo(editor, { n: out.featuredKept ? 'published_featured_kept' : 'published', ...(note ? { note: note.kind } : {}) });
+  if (quiet) return redirectTo(editor, { e: out.code });
+  error = out.code;
+} else if (!error && step === 'publish' && !textUnused && str('shownKind') === kind && !shownAsIs) changedSincePreview = true;
+
+if (error) Astro.response.status = error === 'conflict' || error === 'other_user' ? 409 : 400;
+const now = getDraft(draft.id)!;
+const ready = !error && !problem && !textUnused;
+const today = formatDate(new Date(`${conferenceDay()}T00:00:00.000Z`));
+const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
+const earlier = story ? listCorrections(story.id).length : 0;
+const publishLabel = kind === 'correction' ? 'Publish changes and this correction' : kind === 'update' ? 'Publish changes and show “Updated”' : 'Publish changes without a note';
+const textError = error === 'correction_empty' || error === 'correction_long';
+// Nothing can be published from here any more.
+const closed = mixedUp || error === 'note_not_live' || error === 'not_publishable';
+---
+<Admin title="Publish changes" current="drafts" trail={now.title || 'Untitled story'}>
+  <div class="note-page">
+    <p><a class="note-back" href={editor}>← Back to the editor (nothing is published)</a></p>
+    <h1>Publish changes</h1>
+    <p><strong>{now.title || 'Untitled story'}</strong></p>
+    {error && <p class="admin-error" role="alert" id="note-error" tabindex="-1" autofocus>{error === 'conflict' ? 'The story changed after you opened the Publish tab, so nothing was published. What you typed is still here.' : errorText(error)}</p>}
+    {mixedUp && <p class="admin-note">Anything typed on this screen is not shown to you. The person who typed it should sign in again in this tab, open the story and press Publish changes.</p>}
+    {error === 'not_publishable' && live && <p><a class="note-back" href={`${siteUrl()}/stories/${story!.slug}/`}>See the story on the site</a></p>}
+    {changedSincePreview && <p class="admin-error" role="alert">You changed the note after it was shown, so nothing was published yet. Check it below, then publish.</p>}
+    {textUnused && !error && <p class="admin-error" role="alert" id="note-unused">You wrote a correction but chose “{kind === 'update' ? 'Updated' : 'No public note'}”. Choose Correction, or clear the box. Nothing was published.</p>}
+    {error === 'conflict' && (
+      <p><a class="note-back" href={editor} target="_blank" rel="noopener">Check the latest version (opens in a new tab)</a></p>
+    )}
+    <div class="admin-error" role="alert" id="note-lost" hidden>
+      <p data-lost-text></p>
+      <p><a class="note-back" href="/admin/account" target="_blank" rel="noopener">Sign in again in a new tab</a></p>
+    </div>
+    {!mixedUp && (
+    <form method="post" action={`${editor}/publish`} autocomplete="off" id="note-form" class="note-form" data-user={user.id} data-draft={draft.id} data-presence={`/api/admin/drafts/${draft.id}/presence`}>
+      <input type="hidden" name="version" value={version ?? draft.updatedAt} />
+      <input type="hidden" name="page_user" value={user.id} />
+      <input type="hidden" name="was" value={kind} />
+      <PublishNoteChoice selected={kind} />
+      {/* Always here, shown when "Correction" is chosen (or when what was typed needs attention). */}
+      <label class="note-field" data-show={textUnused || textError ? '' : undefined}>What was wrong, and what is right?
+        <span class="note-hint" id="note-hint">Say it in a sentence or two. Don’t repeat a hurtful mistake or a private detail; you can simply say what kind of thing was corrected. Plain text, up to {CORRECTION_MAX} characters.</span>
+        <textarea name="correction" rows="6" aria-describedby={textError ? 'note-hint note-error' : 'note-hint'} aria-invalid={textError ? 'true' : undefined}>{typed}</textarea>
+        <span class="note-hint" id="note-restored" role="status"></span>
+        <noscript><span class="note-hint">Without JavaScript this screen can’t keep what you type: if you leave it, or your sign-in ends before you press a button, it is lost. Copy a long correction first.</span></noscript>
+      </label>
+      {ready && (
+        <div data-shown-for={kind}>
+          <input type="hidden" name="shownKind" value={kind} />
+          {kind === 'correction' && <input type="hidden" name="shownText" value={text} />}
+          <section class="admin-card" aria-labelledby="preview-h" id="note-preview">
+            <h2 id="preview-h">What readers will see</h2>
+            {kind === 'none' ? <p>No new note. The change goes live quietly.</p> : (
+              <div class="note-preview">
+                <h3>Near the top of the story</h3>
+                <p data-preview-updated>Updated {today}</p>
+                {kind === 'correction' && (
+                  <>
+                    <h3>At the end of the story</h3>
+                    <p><strong>{earlier ? 'Corrections' : 'Correction'}</strong></p>
+                    <p>{today}</p>
+                    <p class="note-text" data-preview-correction>{text}</p>
+                  </>
+                )}
+              </div>
+            )}
+            {kind === 'correction' && earlier > 0 && <p class="note-hint" id="note-earlier">{earlier === 1 ? 'The earlier correction stays listed above this one.' : `The ${earlier} earlier corrections stay listed above this one.`}</p>}
+            <p class="note-hint">The date shown is the day you publish. The story keeps its date and its place in lists.</p>
+            {story && now.date !== story.date && <p class="admin-error" id="note-date-changes">You also changed the story’s date: readers will see {day(now.date)} instead of {day(story.date)}.</p>}
+          </section>
+        </div>
+      )}
+      <p class="note-actions">
+        {error === 'conflict' && isEditable(now) ? (
+          <button type="submit" class="cms-btn" name="latest" value={now.updatedAt}>I have checked the latest version</button>
+        ) : !closed && (
+          <>
+            <button type="submit" class={ready ? 'cms-btn secondary' : 'cms-btn'} name="step" value="preview">Check how it looks</button>
+            {ready && <button type="submit" class="cms-btn" name="step" value="publish" data-shown-for={kind}>{publishLabel}</button>}
+          </>
+        )}
+      </p>
+    </form>
+    )}
+  </div>
+</Admin>
+<script>
+  import '../../../../scripts/publish-note';
+</script>

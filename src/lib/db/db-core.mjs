@@ -32,6 +32,9 @@ export function openDatabase(dir = dataDir()) {
     db.exec('PRAGMA busy_timeout = 5000;'); // first, so the WAL switch below waits on a concurrent opener
     db.exec('PRAGMA journal_mode = WAL;');
     db.exec('PRAGMA foreign_keys = ON;');
+    // Overwrite what is deleted, and what rows leave behind when they move, instead of leaving it in the file's unused
+    // space. It must be on for every write: a removed correction (issue #191) is promised to be gone from the file.
+    db.exec('PRAGMA secure_delete = ON;');
   } catch (err) {
     db.close(); // e.g. a read-only file: don't leak a handle on every request
     throw err;

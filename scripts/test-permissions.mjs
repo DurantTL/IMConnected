@@ -41,7 +41,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of ['draft.destroy', 'admin', '', 'toString', 'constructor', '__proto__']) check(`unknown action ${JSON.stringify(action)} is refused (${actor.id})`, !P.can(actor, action, own));
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
-  check('editors may do everything but admin.manage and linking existing stories', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage' && a !== 'author.link' && a !== 'church.link')));
+  check('editors may do everything but admin.manage, linking existing stories and removing a correction', P.ACTIONS.every((a) => P.can(editor, a, own) === (a !== 'admin.manage' && a !== 'author.link' && a !== 'church.link' && a !== 'correction.remove')));
   check('a contributor may only view and edit their own open draft, create, and manage their account', P.ACTIONS.filter((a) => P.can(writer, a, own)).sort().join() === 'account.manage,draft.create,draft.edit,draft.note,draft.submit,draft.view,draft.withdraw,media.use', P.ACTIONS.filter((a) => P.can(writer, a, own)).join());
   for (const [name, over] of [['another person', { createdBy: 2 }], ['nobody', { createdBy: null }], ['a form submission', { source: 'form' }], ['an agent draft', { source: 'agent' }], ['a studio record', { source: 'studio' }], ['an unknown source', { source: 'x' }], ['ever live', { everLive: true }], ['ever-live unknown', { everLive: undefined }]]) {
     const item = { ...own, ...over };
@@ -384,6 +384,9 @@ async function routeMatrix() {
     'admin/appearance.astro': ['/admin/appearance', adminOnly],
     'admin/appearance/preview.astro': ['/admin/appearance/preview', s('login', 403, 403, 303)], // a GET goes back to the settings
     'admin/issues.astro': ['/admin/issues', adminOnly],
+    // Public notes (issue #191): a GET of the publish screen goes back to the editor; only administrators see corrections.
+    'admin/drafts/[id]/publish.astro': [`/admin/drafts/${own.id}/publish`, s('login', 403, 303, 303)],
+    'admin/corrections/[id].astro': ['/admin/corrections/99999999', s('login', 403, 403, 404)],
     'admin/[...path].astro': ['/admin/nothing-here', s('login', 403, 404, 404)],
   };
   for (const [file, [url, expect]] of Object.entries(PAGES)) {

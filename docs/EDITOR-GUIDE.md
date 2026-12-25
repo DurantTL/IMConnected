@@ -201,6 +201,26 @@ Only the buttons on a draft and the assignment form send these. Bulk actions, pu
 
 A link in an email still works when you are signed out: after you sign in you arrive at that draft. If the email service is down, the action still happens and that email is not sent later. Nothing is sent when email is not configured, and nothing is ever sent for things that happened before this feature was installed.
 
+## Telling readers a story changed
+
+When you publish changes to a story that is already on the site, the **Publish** tab asks **Tell readers this story changed?**
+
+| Choice | What readers see |
+| --- | --- |
+| **No public note** (already chosen) | The change goes live quietly. Use it for typos and small edits. |
+| **Updated** | "Updated" and today's date near the top of the story. Use it for new information. |
+| **Correction** | Your explanation at the end of the story, with the date, and "Updated" near the top. Use it when something was wrong. |
+
+1. Choose, then press **Publish changes**. With **Updated** or **Correction** nothing is published yet: the next screen shows exactly what readers will see.
+2. For a correction, write what was wrong and what is right, in a sentence or two (up to 500 characters, plain text). Don't repeat a hurtful mistake or a private detail: "A name in this story has been corrected" is enough. Press **Check how it looks**.
+3. Your typed correction is kept in that browser tab until it is published or you sign out, you are warned before leaving the screen with it, and if your sign-in has ended nothing is sent and it stays on the page. It is never shown to someone else who signs in on the computer. Without JavaScript the screen cannot keep it: copy a long correction before you leave.
+4. Press the publish button under the preview. If you change the text after the preview, it is shown to you once more before it is published. If someone else changed the story meanwhile, nothing is published and your text stays on the screen.
+
+- The date is the day you publish (Central Time). The story keeps its own date and its place in lists. "Updated" shows only the latest; all corrections stay listed, oldest first.
+- There is no note on a story's first publish, or when you publish it again after unpublishing it. Its earlier corrections and "Updated" date come back with it. If an unpublished story needs a new correction, publish it, open it with **Edit**, and publish changes with a correction.
+- **A scheduled publish never adds a note**, because the story can still change before then. Neither does bulk publish, Edit fields, IMConnected Studio or the AI agent.
+- **Removing a correction** (administrators only): open the story's draft, or the Published list, and choose **Corrections**, then **Remove** and confirm. It leaves the page and feed at once and its text is deleted from the database. The "Updated" date stays. If something is reading the database at that moment (such as the nightly backup), the screen says a copy is still in the database files; the server clears it by itself. Backups already made keep it until they are replaced (about five weeks), a browser may show a saved copy for a few minutes, and anyone who already read or copied it still has it. To reword a correction, remove it and publish a new one.
+
 ## Reviewing submissions
 
 1. Sign in at `/admin`. The **Drafts** link shows a count of new and in-review drafts, and the top of the inbox lists the 5 newest drafts and the 5 newest published stories.

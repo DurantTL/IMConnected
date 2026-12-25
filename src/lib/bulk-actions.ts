@@ -8,6 +8,7 @@ import { getStoryBySlug } from './story-store';
 import { audit } from './auth/audit';
 import { userMayDraft } from './draft-access';
 import { notifySubmitterOfPublication } from './submitter-notice';
+import type { PublicNote } from './story-notes';
 
 export const BULK_MAX = 50;
 /** Said after a publish that kept the story's Featured value (issue #178). */
@@ -20,9 +21,10 @@ export type ItemResult = { ok: true; slug: string; title: string; featuredKept?:
 /**
  * Publish one draft at the version the person was looking at. `scheduled` (issue #124) is set only by the scheduler, which
  * carries out a person's earlier decision: the same code runs, the actor is the person who scheduled it, and the audit
- * entry says so.
+ * entry says so. `note` (issue #191) is the public "Updated" or "Correction" note a person chose for this publish on the
+ * confirmation screen; nothing else passes one.
  */
-export async function publishDraftItem(draftId: number, version: number, userId: number, ip: string, opts: { scheduled?: { now: number } } = {}): Promise<ItemResult> {
+export async function publishDraftItem(draftId: number, version: number, userId: number, ip: string, opts: { scheduled?: { now: number }; note?: PublicNote } = {}): Promise<ItemResult> {
   const draft = getDraft(draftId);
   if (!draft) return { ok: false, code: 'draft_gone' };
   // Issue #177: refuse before any file work (publishDraftRow checks again inside the transaction). The scheduler's own
@@ -34,10 +36,10 @@ export async function publishDraftItem(draftId: number, version: number, userId:
   publishing.add(draft.id);
   try {
     // One transaction: the draft row (version check, slug) and the story, its photos and its search entry.
-    const out = await publishDraft(draft, listPhotos(draft.id), version, userId, opts.scheduled);
+    const out = await publishDraft(draft, listPhotos(draft.id), version, userId, opts.scheduled, opts.note);
     // Housekeeping after the story is recorded: a failure here must never read as "not published".
     try {
-      audit('draft.publish', { userId, target: `draft:${draft.id}`, detail: { slug: out.slug, ...(opts.scheduled ? { scheduled: true } : {}), ...(out.featuredKept ? { featuredKept: true } : {}) }, ip });
+      audit('draft.publish', { userId, target: `draft:${draft.id}`, detail: { slug: out.slug, ...(opts.scheduled ? { scheduled: true } : {}), ...(out.featuredKept ? { featuredKept: true } : {}), ...(opts.note ? { note: opts.note.kind } : {}), ...(out.correctionId === undefined ? {} : { correctionId: out.correctionId }) }, ip });
       retireUploads(draft.id, out.uploaded);
     } catch (err) {
       console.error('[drafts] published; cleanup afterwards failed', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');

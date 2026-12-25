@@ -23,6 +23,8 @@ import { getDb } from './db';
 import { loadActor, loadDraftItem, userMay } from './draft-access';
 import { can, mayMoveStory, mergeAdditional } from './permissions';
 import { invalidateStories } from './public-cache';
+import { recordNote, type PublicNote } from './story-notes';
+import { conferenceDay } from './event-spotlight';
 import { mediaDir, resolveMediaFile } from './media';
 import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, writeDraftAuthor, writeDraftChurch, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
 import { photoLayoutOrDefault } from './photo-layouts';
@@ -183,6 +185,8 @@ export interface DraftPublished {
   firstPublish: boolean;
   /** The draft's Featured setting differs from the story's and this person may not set it, so the story's was kept (issue #178). */
   featuredKept: boolean;
+  /** The id of the correction this publish added (issue #191). */
+  correctionId?: number;
 }
 
 /**
@@ -220,7 +224,7 @@ export async function draftProblems(draft: Draft, photoCount: number): Promise<E
  * is looking at: if the draft changed since, nothing is published (EditorError 'conflict'). Throws EditorError with a
  * code an editor can act on; anything else is an unexpected failure (the caller shows "could not publish").
  */
-export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: number, userId: number, scheduled?: { now: number }): Promise<DraftPublished> {
+export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: number, userId: number, scheduled?: { now: number }, note?: PublicNote): Promise<DraftPublished> {
   const [problem] = await draftProblems(draft, photos.length);
   if (problem) throw new EditorError(problem);
   const title = oneLine(draft.title);
@@ -282,6 +286,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
   const db = getDb();
   let firstPublish = false;
   let featuredKept = false;
+  let correctionId: number | undefined;
   try {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -294,7 +299,14 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       // Issue #178: "Publish changes" over a story (live or not) also needs rights over the section it is stored in now. And
       // once a story exists, its Featured value is the only one someone who may not set Featured ever publishes with. The
       // draft keeps its own value, so an Editor's choice that was not applied stays visible.
-      const row = db.prepare('SELECT section, featured FROM stories WHERE slug = ?').get(slug) as { section: string; featured: number } | undefined;
+      const row = db.prepare('SELECT section, featured, status, draft, published_at FROM stories WHERE slug = ?').get(slug) as { section: string; featured: number; status: string; draft: number; published_at: number } | undefined;
+      // Issue #191: a public note only says something changed on a story readers can see now, never on a first publish or
+      // after an unpublish, and needs rights over the story it is about. Adding one keeps the story's place in lists.
+      if (note) {
+        if (scheduled || !row || row.status !== 'live' || row.draft === 1) throw new EditorError('note_not_live');
+        if (!can(loadActor(userId), 'story.note', { section: row.section })) throw new EditorError('not_allowed');
+        story.publishedAt = Number(row.published_at);
+      }
       if (row) {
         const actor = loadActor(userId);
         if (!can(actor, 'story.edit', { section: row.section })) throw new EditorError(scheduled ? 'schedule_owner_not_allowed' : 'not_allowed');
@@ -304,6 +316,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
         }
       }
       writeStory(story, now, draft.slug ? 'upsert' : 'insert');
+      if (note) correctionId = recordNote(slug, note, conferenceDay(new Date(now)), now, userId); // the same transaction: both or neither
       writeDraftAuthor(draft.id, null); // the story now holds the choice; the draft follows it
       writeDraftChurch(draft.id, null);
       assertFilesExist(stored.files);
@@ -318,7 +331,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     throw err;
   }
   invalidateStories();
-  return { slug, title, uploaded: stored.uploaded, firstPublish, featuredKept };
+  return { slug, title, uploaded: stored.uploaded, firstPublish, featuredKept, ...(correctionId === undefined ? {} : { correctionId }) };
 }
 
 /**

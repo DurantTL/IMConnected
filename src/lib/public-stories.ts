@@ -7,6 +7,7 @@ import { storyBlockPhotos, mapStoryPhotos, type StoryBlock } from './story-block
 // Photo addresses on these pages are the row's /media copy when we hold the file, else the photo's own address.
 import type { PublicStory } from './stories';
 import { getStoryBySlug, listStories, LIST_MAX, type Story } from './story-store';
+import { allCorrections, listCorrections, type Correction } from './story-notes';
 import { bylineSlug, publicLinks, visibleAuthor, type Author } from './authors';
 import { publicChurchLinks, visibleChurch, type Church } from './churches';
 import { adoptionDone, adoptionInFlight } from './story-adopt';
@@ -25,7 +26,7 @@ function photoUrl(s: Story, index: number, original: string): string {
 /** The visible authors and churches a story may link to. */
 const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks() });
 
-export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets()): PublicStory {
+export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets(), corrections: Correction[] = listCorrections(s.id)): PublicStory {
   const lead = s.image ? 1 : 0;
   return {
     id: s.slug,
@@ -62,6 +63,9 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       }),
       photoFocus: s.photoRows.map((p) => ({ focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom ?? 1, fit: p.fit ?? 'cover', fitFill: p.fitFill ?? 'blur', caption: p.caption ?? '' })),
       featured: s.featured,
+      // Issue #191: present only for a story with a public note, so every other story reads exactly as before.
+      ...(s.publicUpdatedOn ? { updated: s.publicUpdatedOn } : {}),
+      ...(corrections.length ? { corrections: corrections.map(({ date, text }) => ({ date, text })) } : {}),
     },
   };
 }
@@ -70,9 +74,10 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
 export function listLiveFromDb(): PublicStory[] {
   const out: PublicStory[] = [];
   const links = profileTargets();
+  const corrections = allCorrections();
   for (let offset = 0; ; offset += LIST_MAX) {
     const page = listStories({ limit: LIST_MAX, offset });
-    for (const s of page) if (!s.draft) out.push(toPublicStory(s, links));
+    for (const s of page) if (!s.draft) out.push(toPublicStory(s, links, corrections.get(s.id) ?? []));
     if (page.length < LIST_MAX) return out;
   }
 }

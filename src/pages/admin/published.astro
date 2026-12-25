@@ -6,6 +6,7 @@ import { SECTIONS, getSection } from '../../lib/site';
 import { noticeText, fmtTime, sectionLabel } from '../../lib/admin-ui';
 import { errorText } from '../../lib/messages';
 import { publishedHref } from '../../lib/admin-back';
+import { correctionCounts } from '../../lib/story-notes';
 import { can, storyScope } from '../../lib/permissions';
 import SectionNote from '../../components/SectionNote.astro';
 import { siteUrl } from '../../lib/draft-http';
@@ -29,9 +30,12 @@ let facets: { issues: number[]; years: string[] } = { issues: [], years: [] };
 let kindCounts = { all: 0, story: 0, announcement: 0, event: 0 };
 let sectionCounts: Record<string, number> = {};
 let loadFailed = false;
+// Issue #191: administrators get a link to a story's public corrections.
+let corrections = new Map<string, { storyId: number; n: number }>();
 try {
   const res = listStoriesPage(f, scope);
   ({ items, total, page, pages } = res);
+  if (can(Astro.locals.user!, 'correction.remove')) corrections = correctionCounts(items.map((r) => r.slug));
   counts = publishedCounts(scope, Date.now(), f.kind);
   facets = publishedFacets(scope);
   kindCounts = publishedKindCounts(scope);
@@ -214,6 +218,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
               </td>
               <td data-label="Edited">{r.editedAt ? <time datetime={new Date(r.editedAt).toISOString()} title={fmtTime(r.editedAt)}>{fmtDay(r.editedAt)}</time> : '—'}</td>
               <td class="adm-actions" data-label="">
+                {corrections.has(r.slug) && <a class="cms-btn" href={`/admin/corrections/${corrections.get(r.slug)!.storyId}`}>Corrections ({corrections.get(r.slug)!.n})<span class="adm-sr"> on {r.title || r.slug}</span></a>}
                 <form method="post" action="/api/admin/stories/edit">
                   <input type="hidden" name="slug" value={r.slug} />
                   <button class="cms-btn" type="submit">Edit<span class="adm-sr"> {r.title || r.slug}</span></button>

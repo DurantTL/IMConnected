@@ -10,6 +10,7 @@ import {
 import { readDraftFields, intParam } from '../../../../../lib/draft-form';
 import { LINK_FIELD, LINK_KINDS, choiceDropped, choiceDroppedText, type LinkKindName } from '../../../../../lib/link-choice';
 import { publishDraftItem, rejectDraftItem } from '../../../../../lib/bulk-actions';
+import { readNoteKind } from '../../../../../lib/story-notes';
 import { changeReview, submitForReview } from '../../../../../lib/draft-review';
 import { chicagoLocalToMs, isChicagoGap, scheduleDraft, unscheduleDraft } from '../../../../../lib/scheduled-publish';
 import { ERRORS, type ErrorCode } from '../../../../../lib/messages';
@@ -331,6 +332,9 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   }
 
   // ---- publish ----
+  // Issue #191: a public note is only ever added from the confirmation screen, which shows it first. A choice posted here
+  // is refused rather than dropped, so nothing is published without the note a person asked for.
+  if (readNoteKind(form.get('publishNote')) !== 'none') return redirectTo(page, { e: 'note_confirm' });
   const out = await publishDraftItem(draft.id, version ?? -1, user.id, ip);
   return out.ok ? redirectTo(page, { n: out.featuredKept ? 'published_featured_kept' : 'published' }) : redirectTo(page, { e: out.code });
 };

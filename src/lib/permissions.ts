@@ -43,12 +43,13 @@ export interface StoryItem {
 }
 
 /** Actions that need no item. */
-export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link'] as const;
+export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove'] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
 export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private', 'draft.submit', 'draft.withdraw', 'draft.request_changes', 'draft.approve', 'draft.assign', 'draft.note'] as const;
 /** Actions on one live story. */
-export const STORY_ACTIONS = ['story.edit', 'story.unpublish', 'story.feature'] as const;
+// story.note (issue #191): add an "Updated" or "Correction" note when publishing a change over this story.
+export const STORY_ACTIONS = ['story.edit', 'story.unpublish', 'story.feature', 'story.note'] as const;
 export const ACTIONS = [...GLOBAL_ACTIONS, ...DRAFT_ACTIONS, ...STORY_ACTIONS] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -127,8 +128,8 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
   if ((GLOBAL_ACTIONS as readonly string[]).includes(action)) {
     if (level === 'admin') return true;
     // Author profiles (issue #184) and church and school entries (issue #185): Editors and administrators manage them; only
-    // administrators link existing stories.
-    if (action === 'admin.manage' || action === 'author.link' || action === 'church.link') return false;
+    // administrators link existing stories. Only an administrator takes a published correction down (issue #191).
+    if (action === 'admin.manage' || action === 'author.link' || action === 'church.link' || action === 'correction.remove') return false;
     if (level === 'editor') return true;
     // The photo library (issue #183): everyone may look, choose and upload; only Editors and administrators change details or delete.
     if (action === 'account.manage' || action === 'draft.create' || action === 'media.use') return true;
@@ -229,7 +230,7 @@ const CONTRIBUTOR_PATHS: RegExp[] = [
   /^\/api\/admin\/photos\/\d{1,12}$/,
 ];
 /** What a section editor reaches as well (each route still checks every item). */
-const SECTION_PATHS: RegExp[] = [/^\/admin\/(published|bulk)$/, /^\/api\/admin\/stories\/(edit|unpublish)$/];
+const SECTION_PATHS: RegExp[] = [/^\/admin\/(published|bulk)$/, /^\/admin\/drafts\/\d{1,12}\/publish$/, /^\/api\/admin\/stories\/(edit|unpublish)$/];
 export function mayReachPath(actor: Actor | null | undefined, path: string): boolean {
   const level = rights(actor);
   if (level === 'contributor') return CONTRIBUTOR_PATHS.some((re) => re.test(path));

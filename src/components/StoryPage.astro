@@ -79,6 +79,9 @@ if (!Astro.isPrerendered) { try { newsletterSignup = readNavigation().newsletter
 const sectionAccents = !Astro.isPrerendered && (Astro.locals.appearance ??= readAppearance()).sectionAccents;
 const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits;
 const announcementDetails = await renderAnnouncementDetails(d.announcement);
+// Issue #191: "Updated" shows the latest public change; corrections are all listed, oldest first. Plain text.
+const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
+const corrections = d.corrections ?? [];
 ---
 <Base title={d.title} description={d.dek} image={d.image} type="article" current={d.section}>
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
@@ -88,6 +91,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
     headline: d.title,
     description: d.dek,
     datePublished: d.date.toISOString(),
+    dateModified: d.updated,
     author: { '@type': 'Person', name: d.author, url: d.authorPage ? new URL(`/authors/${d.authorPage}/`, Astro.site).href : undefined },
     publisher: { '@type': 'Organization', name: SITE.publisher, url: SITE.publisherUrl },
     sourceOrganization: d.churchPage ? { '@type': 'Organization', name: d.church, url: new URL(`/churches/${d.churchPage}/`, Astro.site).href } : undefined,
@@ -107,7 +111,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
       <div class="byline">
         <span>By {d.authorPage ? <a class="byline-author" href={`/authors/${d.authorPage}/`}><strong>{d.author}</strong></a> : <strong>{d.author}</strong>}{d.authorTitle && `, ${d.authorTitle}`}</span>
         {d.church && <span>{d.churchPage ? <a class="byline-church" href={`/churches/${d.churchPage}/`}>{d.church}</a> : d.church}</span>}
-        <time datetime={d.date.toISOString()}>{formatDate(d.date)}</time>
+        <time datetime={d.date.toISOString()}>{formatDate(d.date)}</time>{d.updated && <span class="byline-updated">Updated <time datetime={d.updated}>{day(d.updated)}</time></span>}
       </div>
       {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>IMConnected Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}
       <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>
@@ -193,6 +197,13 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
       )}
 
       {d.photoCredit && inlineCount > 0 && !laid && !leadPhoto && <p class="photo-credit">Photo: {d.photoCredit}</p>}
+
+      {corrections.length > 0 && (
+        <section class="story-corrections" aria-labelledby="corrections-title">
+          <h2 id="corrections-title">{corrections.length === 1 ? 'Correction' : 'Corrections'}</h2>
+          <ul>{corrections.map((c) => <li><p class="correction-date"><time datetime={c.date}>{day(c.date)}</time></p><p class="correction-text">{c.text}</p></li>)}</ul>
+        </section>
+      )}
 
       {d.authorPage && Astro.props.author?.bio && <AboutAuthor author={Astro.props.author} />}
 

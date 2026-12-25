@@ -1,0 +1,80 @@
+---
+// The corrections shown on one story, and removing one (issue #191). Administrators only: a correction can itself need to
+// come down (a name, a child's detail). Removal is confirmed on its own screen and works without JavaScript.
+import Admin from '../../../layouts/Admin.astro';
+import '../../../styles/admin-notes.css';
+import { getDb } from '../../../lib/db';
+import { can } from '../../../lib/permissions';
+import { listCorrections, removeCorrection, scrubPending, scrubWithRetry } from '../../../lib/story-notes';
+import { formatDate } from '../../../lib/site';
+import { errorText } from '../../../lib/messages';
+import { readFormLimited, redirectTo, siteUrl } from '../../../lib/draft-http';
+import { otherUser } from '../../../lib/page-user';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'correction.remove')) return new Response('Only an administrator can remove a correction.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : null;
+const story = id === null ? undefined : getDb().prepare('SELECT id, slug, title, status, draft FROM stories WHERE id = ?').get(id) as { id: number; slug: string; title: string; status: string; draft: number } | undefined;
+if (!story) return new Response('Not found.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+const here = `/admin/corrections/${story.id}`;
+
+let error = '';
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 8 * 1024);
+  if (!form || form === 'too_big') return redirectTo(here, { e: form ? 'too_big' : 'form_unreadable' });
+  if (otherUser(form.get('page_user'), user.id)) return redirectTo(here, { e: 'other_user' });
+  const which = String(form.get('correction_id') ?? '');
+  const out = /^\d{1,12}$/.test(which) ? removeCorrection(story.id, Number(which), user.id, clientIp(Astro.request, Astro.clientAddress)) : 'gone';
+  return redirectTo(here, { n: out === 'removed' || out === 'pending' ? 'removed' : 'gone' });
+}
+const corrections = listCorrections(story.id);
+// Opening the screen tries again, so what it says is true at this moment.
+const pending = scrubPending() && !scrubWithRetry();
+const q = Astro.url.searchParams;
+error = errorText(q.get('e'));
+const asked = /^\d{1,12}$/.test(q.get('remove') ?? '') ? corrections.find((c) => c.id === Number(q.get('remove'))) : undefined;
+const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
+const live = story.status === 'live' && story.draft !== 1;
+---
+<Admin title="Corrections" current="published" trail={story.title}>
+  <div class="note-page">
+    <p><a class="note-back" href="/admin/published">← Published list</a></p>
+    <h1>Corrections</h1>
+    <p><strong>{story.title}</strong> {live ? <a class="note-back" href={`${siteUrl()}/stories/${story.slug}/`}>View it on the site</a> : <span class="note-hint">This story is not on the site now. Its corrections show again if it is published again.</span>}</p>
+    {error && <p class="admin-error" role="alert">{error}</p>}
+    {q.get('n') === 'removed' && <p class="admin-ok" role="status">The correction was removed. The page shows the change on its next visit.</p>}
+    {pending && <p class="admin-error" role="status" id="scrub-pending">A removed correction is off the site, but a copy of its text is still in the database files on the server, because something else (such as a backup) is reading the database, or the server’s disk is full. The server keeps trying. This message goes away when it is done.</p>}
+    {q.get('n') === 'gone' && <p class="admin-error" role="alert">That correction was already removed. Nothing changed.</p>}
+    {asked ? (
+      <section class="admin-card" aria-labelledby="confirm-h" id="confirm-remove">
+        <h2 id="confirm-h">Remove this correction?</h2>
+        <p>{day(asked.date)}</p>
+        <p class="note-text">{asked.text}</p>
+        <ul>
+          <li>It leaves the story page and the story feed, and its text is deleted from the site’s database. This cannot be undone.</li>
+          <li>The “Updated” date near the top of the story stays, because the story did change.</li>
+          <li>Backups already made keep a copy until they are replaced, about five weeks. A browser or the network may show a saved copy of the page for a few minutes, and anyone who already read it, or copied the feed, still has it.</li>
+          <li>The removal is recorded in the audit log, without the text.</li>
+        </ul>
+        <form method="post" action={here} class="note-actions">
+          <input type="hidden" name="correction_id" value={asked.id} />
+          <input type="hidden" name="page_user" value={user.id} />
+          <button type="submit" class="cms-btn danger">Yes, remove this correction</button>
+          <a class="note-back" href={here}>Keep it</a>
+        </form>
+      </section>
+    ) : corrections.length === 0 ? <p class="admin-note">This story has no corrections.</p> : (
+      <ol class="note-list">
+        {corrections.map((c) => (
+          <li>
+            <p><strong>{day(c.date)}</strong></p>
+            <p class="note-text">{c.text}</p>
+            <p><a class="cms-btn secondary" href={`${here}?remove=${c.id}`}>Remove<span class="visually-hidden"> the correction of {day(c.date)}</span>…</a></p>
+          </li>
+        ))}
+      </ol>
+    )}
+  </div>
+</Admin>
