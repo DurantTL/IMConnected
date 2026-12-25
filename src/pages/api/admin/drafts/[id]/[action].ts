@@ -4,7 +4,7 @@ import { renderInlinePhoto } from '../../../../../lib/story-media-render';
 import { photoFocusStyle, photoFrameHtml } from '../../../../../lib/story-blocks';
 import type { APIRoute } from 'astro';
 import {
-  addUploadedPhotos, changePhoto, replacePhotoFile, getDraft, isEditable, listPhotos, photoCount, restoreDraft,
+  addUploadedPhotos, giveUpUpload, changePhoto, replacePhotoFile, getDraft, isEditable, listPhotos, photoCount, restoreDraft,
   saveAuditDue, saveDraft, authorPickerState, churchPickerState, tagPickerState, writeUpload, removeUploadFiles, lockedByReview, type OpResult,
 } from '../../../../../lib/drafts';
 import { readDraftFields, intParam } from '../../../../../lib/draft-form';
@@ -18,6 +18,7 @@ import { ERRORS, type ErrorCode } from '../../../../../lib/messages';
 import { LIMITS } from '../../../../../lib/limits';
 import { intakeImage } from '../../../../../lib/photo-identity';
 import { adminPhotoSrc } from '../../../../../lib/admin-photo';
+import { forgetUpload, isUploadId, noteUpload, uploadState, type UploadReceipt } from '../../../../../lib/upload-receipts';
 import { copyToDraft } from '../../../../../lib/media-library';
 import { designProblemText, startsWithPlainLetter } from '../../../../../lib/story-design';
 import { draftDesignState } from '../../../../../lib/story-design-state';
@@ -70,7 +71,9 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // else (scripts and tests with no Accept or `*/*`) keeps JSON, as before.
   const accept = request.headers.get('accept') ?? '';
   const nativeSave = action === 'save' && !/application\/json/i.test(accept) && /text\/html/i.test(accept);
-  const isJson = (action === 'save' && !nativeSave) || action === 'preview';
+  // Issue #222: the new editor's upload asks for JSON by name; every other post of a photo keeps its redirect.
+  const photosJson = action === 'photos' && /application\/json/i.test(accept);
+  const isJson = (action === 'save' && !nativeSave) || action === 'preview' || photosJson;
   // An unreadable form is a broken transfer, not a wrong draft: the editor tries it again.
   const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code], ...(code === 'form_unreadable' ? { retry: true } : {}) }) : redirectTo(page, { e: code }));
 
@@ -84,6 +87,14 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   if (!form) return refuse('form_unreadable');
   if (otherUser(form.get('page_user'), user.id)) return mixedUp();
   const version = intParam(form.get('version'));
+
+  /** A version-checked step the editor's fetch was refused: what the save answers, so the page handles both alike. */
+  const refusedJson = (r: Extract<OpResult, { ok: false }>) => {
+    // Published or rejected by someone else in the meantime is a conflict too: the typed text must be kept the same way.
+    const closed = r.code === 'closed';
+    const named = r.reason === 'conflict' || closed || r.code === 'review_locked';
+    return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), ...(closed ? { closed: true } : {}), ...(r.code === 'section_not_yours' ? { fixable: true } : {}), error: r.message, ...(named ? { lastChange: lastChange() } : {}) });
+  };
 
   if (action === 'preview') {
     // Closed drafts have disabled form fields. Preview their saved story and photo
@@ -184,12 +195,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     const r = saveDraft(draft.id, version, parsed.fields, parsed.photoAlts, user.id, parsed.layout, parsed.photoFocus, parsed.photoCaptions);
     if (!r.ok && !isJson) return redirectTo(page, { e: r.code });
-    if (!r.ok) {
-      // Published or rejected by someone else in the meantime is a conflict too: the typed text must be kept the same way.
-      const closed = r.code === 'closed';
-      const named = r.reason === 'conflict' || closed || r.code === 'review_locked';
-      return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), ...(closed ? { closed: true } : {}), ...(r.code === 'section_not_yours' ? { fixable: true } : {}), error: r.message, ...(named ? { lastChange: lastChange() } : {}) });
-    }
+    if (!r.ok) return refusedJson(r);
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
     const states = linkStates();
     dropped = [...(['author', 'church'] as const).filter((kind) => choiceDropped(form.get(LINK_FIELD[kind]), states[kind].offered)), ...droppedTags(form, tagPickerState(user, getDraft(draft.id)!))];
@@ -282,26 +288,63 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   }
 
   if (action === 'photos') {
-    if (!isEditable(draft)) return refuse('photos_closed');
+    if (!isEditable(draft)) return photosJson ? jsonResponse(400, { ok: false, closed: true, error: ERRORS.photos_closed, lastChange: lastChange() }) : refuse('photos_closed');
     const op = String(form.get('op') ?? '');
+    const uploadId = photosJson && isUploadId(String(form.get('upload_id') ?? '')) ? String(form.get('upload_id')) : null;
+    /** What the editor's page needs of the new photos, as the page's own list has them. */
+    const arrived = (receipt: UploadReceipt) => jsonResponse(200, {
+      ok: true, arrived: true, updatedAt: receipt.updatedAt,
+      photos: listPhotos(draft.id).filter((p) => receipt.photoIds.includes(p.id)).map((p) => ({ id: p.id, src: p.path || /^https?:/.test(p.url ?? '') ? adminPhotoSrc(p) : '', alt: p.alt, focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill })),
+    });
+    // The page lost the answer to an upload and asks what became of it. "It did not arrive" has to stay true: in the same
+    // step the id is given up and the version moves on, so it cannot be added later.
+    if (op === 'upload_check' && uploadId) {
+      const known = uploadState(user.id, draft.id, uploadId);
+      if (known?.state === 'done') return arrived(known);
+      if (known?.state === 'working') return jsonResponse(200, { ok: true, arrived: false, pending: true });
+      if (known) return jsonResponse(200, { ok: true, arrived: false, updatedAt: known.updatedAt });
+      const updatedAt = version === null ? null : giveUpUpload(draft.id, version, user.id);
+      if (updatedAt === null) return jsonResponse(409, { ok: false, conflict: true, error: ERRORS.conflict, lastChange: lastChange() });
+      noteUpload(user.id, draft.id, uploadId, { state: 'given-up', updatedAt });
+      return jsonResponse(200, { ok: true, arrived: false, updatedAt });
+    }
     if (op === 'upload') {
+      if (uploadId) {
+        const before = uploadState(user.id, draft.id, uploadId);
+        if (before?.state === 'done') return arrived(before);
+        if (before?.state === 'working') return jsonResponse(429, { ok: false, retry: true, error: 'This upload is still being worked on.' });
+        if (before) return jsonResponse(409, { ok: false, error: ERRORS.upload_given_up });
+      }
       const files = form.getAll('photos').filter((f): f is File => f instanceof File && f.size > 0);
       if (!files.length) return refuse('upload_none');
       if (photoCount(draft.id) + files.length > LIMITS.maxPhotos) return refuse('photo_limit');
-      const stored: { rel: string; ext: string }[] = [];
-      let problem: ErrorCode | null = null;
-      for (const f of files) {
-        if (f.size > LIMITS.maxPhotoMB * 1024 * 1024) { problem = 'photo_big'; break; }
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        const clean = intakeImage(bytes);
-        if (!clean.ok) { problem = clean.reason === 'type' ? 'photo_type' : 'photo_unclean'; break; }
-        stored.push({ rel: writeUpload(draft.id, clean.bytes, clean.ext), ext: clean.ext });
+      // "Being worked on" never outlasts this request, however it ends.
+      if (uploadId) noteUpload(user.id, draft.id, uploadId, { state: 'working' });
+      try {
+        const stored: { rel: string; ext: string }[] = [];
+        let problem: ErrorCode | null = null;
+        for (const f of files) {
+          if (f.size > LIMITS.maxPhotoMB * 1024 * 1024) { problem = 'photo_big'; break; }
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          const clean = intakeImage(bytes);
+          if (!clean.ok) { problem = clean.reason === 'type' ? 'photo_type' : 'photo_unclean'; break; }
+          stored.push({ rel: writeUpload(draft.id, clean.bytes, clean.ext), ext: clean.ext });
+        }
+        if (problem) {
+          removeUploadFiles(stored.map((s) => s.rel));
+          return refuse(problem);
+        }
+        const r = addUploadedPhotos(draft.id, version, user.id, stored, () => !uploadId || uploadState(user.id, draft.id, uploadId)?.state === 'working');
+        if (!photosJson) return done(r, 'uploaded');
+        if (!r.ok) {
+          return refusedJson(r);
+        }
+        const receipt = { updatedAt: r.updatedAt, photoIds: r.photoIds ?? [] };
+        if (uploadId) noteUpload(user.id, draft.id, uploadId, { state: 'done', ...receipt });
+        return arrived(receipt);
+      } finally {
+        if (uploadId && uploadState(user.id, draft.id, uploadId)?.state === 'working') forgetUpload(user.id, draft.id, uploadId);
       }
-      if (problem) {
-        removeUploadFiles(stored.map((s) => s.rel));
-        return refuse(problem);
-      }
-      return done(addUploadedPhotos(draft.id, version, user.id, stored), 'uploaded');
     }
     if (op.startsWith('library:')) {
       const r = copyToDraft(draft.id, version, user.id, op.slice('library:'.length), ip);

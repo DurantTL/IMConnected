@@ -5,15 +5,16 @@ import * as ops from '../../lib/canvas-ops';
 import { LIMITS } from '../../lib/limits';
 import type { StoryBlock } from '../../lib/story-blocks';
 import type { Controls } from './controls';
+import type { Drag } from './drag';
 import type { Model, Selection } from './model';
 import { lostWords, oneLine, readHtml, readText } from './paste';
 import { read, unitsIn } from './view';
 import { clipboard } from './clipboard';
 import { listed } from './model/changes';
 
-const PICTURES = 'Pictures can’t be pasted or dropped into the story. Add them in Photos below.';
+const PICTURES = 'Pictures can’t be pasted into the story. Drag photo files onto the page, or add them in Photos below.';
 
-export function initInput(model: Model, controls: Controls) {
+export function initInput(model: Model, controls: Controls, drag: Drag) {
   const { doc, win, prose, bridge, frame } = model;
   const uid = () => bridge.uid();
   const block = (id: string) => ops.order(model.blocks()).find((x) => x.block.id === id)?.block;
@@ -208,12 +209,14 @@ export function initInput(model: Model, controls: Controls) {
     const edit = ops.deleteRange(model.blocks(), s.from, s.to, uid);
     if (edit && model.commit({ ...edit, removed: undefined }) && notes.length) model.announce(notes.join(' '));
   });
-  // Nothing is dragged within or into the text yet: that is the next step of the new editor.
+  // The browser's own drag and drop does nothing with text or HTML here (nothing from another page gets in that way);
+  // files are photos.ts's, and parts of the story are dragged by drag.ts with the pointer.
   for (const type of ['dragstart', 'dragover', 'drop']) doc.addEventListener(type, (event) => {
     event.preventDefault();
     const data = (event as DragEvent).dataTransfer;
+    if (data && [...data.types].includes('Files')) return;
     if (type === 'dragover' && data) data.dropEffect = 'copy';
-    if (type === 'drop') model.announce(data?.files.length ? PICTURES : 'Dragging text isn’t supported here. Cut and paste it instead.');
+    if (type === 'drop') model.announce('Dragging text isn’t supported here. Cut and paste it instead.');
   });
 
   // ---- keys ----
@@ -249,6 +252,8 @@ export function initInput(model: Model, controls: Controls) {
         if (event.shiftKey) model.commit(ops.insertBlock(model.blocks(), { id: island, index: -1, offset: 0 }, { id: uid(), type: 'text', text: '' }, uid));
         else controls.settings(island);
       } else if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); controls.remove(island); }
+      // Shift and an arrow carries a photo, as dragging it would.
+      else if (event.shiftKey && !mod && !event.altKey && drag.floats(drag.chosen()) && drag.arrows(event)) return;
       else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') { event.preventDefault(); toNeighbour(island, -1); }
       else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') { event.preventDefault(); toNeighbour(island, 1); }
       // Nothing typed is dropped without a word.
@@ -309,13 +314,16 @@ export function initInput(model: Model, controls: Controls) {
     if (island && model.canEdit()) {
       const id = island.dataset.moduleId!;
       model.setCaret({ id, index: -1, offset: 0 });
+      drag.update();
+      controls.update();
       // Beside the sidebar its settings open at once; under it, the Settings button goes there.
       if (window.matchMedia('(min-width: 1024px)').matches) bridge.select(id, true);
     }
   });
   doc.addEventListener('focusin', (event) => {
+    if (drag.active()) return;
     const island = (event.target as HTMLElement).closest?.<HTMLElement>('[data-island]');
-    if (island) { model.setLast({ id: island.dataset.moduleId!, index: -1, offset: 0 }); bridge.select(island.dataset.moduleId!); controls.update(); }
+    if (island) { model.setLast({ id: island.dataset.moduleId!, index: -1, offset: 0 }); bridge.select(island.dataset.moduleId!); drag.update(); controls.update(); }
   });
 
   let pressed = false;
@@ -323,6 +331,7 @@ export function initInput(model: Model, controls: Controls) {
   doc.addEventListener('selectionchange', () => {
     win.cancelAnimationFrame(pending);
     pending = win.requestAnimationFrame(() => {
+      if (drag.active()) return;
       // While a photo or other part has the focus, an older selection in the text says nothing about where the person is.
       const s = (doc.activeElement as HTMLElement | null)?.closest('[data-island]') ? null : model.selection();
       if (s) {
@@ -330,6 +339,7 @@ export function initInput(model: Model, controls: Controls) {
         if (!model.composing) bridge.select(s.to.id);
         if (!pressed && !model.composing) model.reveal();
       }
+      drag.update();
       controls.update();
     });
   });

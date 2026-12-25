@@ -4,18 +4,21 @@
 // top bar holds everything, in one row, the formats first while words are being written.
 import * as ops from '../../lib/canvas-ops';
 import { linkHref } from '../../lib/canvas-markdown';
-import type { StoryBlock } from '../../lib/story-blocks';
+import { findStoryBlockLocation, type StoryBlock } from '../../lib/story-blocks';
 import { revealEditorTarget } from '../editor-groups';
+import type { Drag } from './drag';
+import type { Photos } from './photos';
 import type { Model, Selection } from './model';
 import { unitsIn } from './view';
 import { NAMES, nameOf } from './words-for-parts';
 
-type Command = 'add' | 'up' | 'down' | 'settings' | 'remove' | 'bold' | 'italic' | 'link' | 'heading' | 'quote' | 'text' | 'undo' | 'redo';
+type Command = 'add' | 'up' | 'down' | 'settings' | 'remove' | 'drag' | 'columns' | 'photos' | 'left' | 'middle' | 'right' | 'smaller' | 'larger' | 'bold' | 'italic' | 'link' | 'heading' | 'quote' | 'text' | 'undo' | 'redo';
 const FORMAT_COMMANDS = ['bold', 'italic', 'link', 'heading', 'quote', 'text'];
-const PART_COMMANDS = ['up', 'down', 'settings', 'remove'];
+const PART_COMMANDS = ['drag', 'up', 'down', 'settings', 'remove'];
+const PHOTO_COMMANDS = ['left', 'middle', 'right', 'smaller', 'larger'];
 const FORMATS: [Command, string, string][] = [['bold', 'B', 'Bold'], ['italic', 'I', 'Italic'], ['link', 'Link', 'Link'], ['heading', 'Heading', 'Heading'], ['quote', 'Quote', 'Quote'], ['text', 'Text', 'Plain text']];
 
-export function initControls(model: Model) {
+export function initControls(model: Model, drag: Drag, photos: Photos) {
   const { doc, win, host, prose, bridge, frame } = model;
   const uid = () => bridge.uid();
   const bar = host.querySelector<HTMLElement>('[data-canvas-bar]')!;
@@ -55,6 +58,8 @@ export function initControls(model: Model) {
   function move(by: -1 | 1) {
     const caret = current();
     if (!caret || !model.canEdit()) return;
+    // A photo goes a line or a paragraph at a time, as it does when dragged.
+    if (drag.chosen() && caret.index < 0) { drag.step(by); return; }
     const edit = ops.move(model.blocks(), caret, by, uid);
     if (!edit) { model.announce(by < 0 ? 'Already at the top.' : 'Already at the bottom.'); return; }
     model.commit({ ...edit, message: edit.message ?? (by < 0 ? 'Moved up.' : 'Moved down.') });
@@ -172,12 +177,26 @@ export function initControls(model: Model) {
   document.addEventListener('focusin', outside);
   doc.addEventListener('focusin', outside);
 
+  /** The section the chosen part sits in: two columns are moved as one. */
+  const columnsOf = () => { const caret = current(); return caret ? findStoryBlockLocation(model.blocks(), caret.id)?.section : undefined; };
+  /** What a drag from a handle carries: a paragraph of its module, or the whole part. */
+  const carried = (caret: ops.Caret) => ({ id: caret.id, unit: blockOf(caret.id)?.type === 'text' ? caret.index : -1 });
+
   function run(command: Command, from?: HTMLElement) {
+    if (command === 'photos') { photos.toggle(); return; }
+    if (command === 'drag' || command === 'columns') { model.announce('Drag this onto the page, or press the up and down arrow keys.'); return; }
+    if (command === 'left' || command === 'middle' || command === 'right') { drag.setSide(command); from?.focus(); return; }
+    if (command === 'smaller' || command === 'larger') { drag.resize(command === 'smaller' ? -1 : 1); from?.focus(); return; }
     if (command === 'undo') { bridge.undo(); return; }
     if (command === 'redo') { bridge.redo(); return; }
     summoned = false;
     if (command === 'add') { if (!menu.hidden) closeMenu(true); else openInsert(current(), false, from?.getBoundingClientRect()); return; }
-    if (command === 'up' || command === 'down') { move(command === 'up' ? -1 : 1); return; }
+    if (command === 'up' || command === 'down') {
+      const photo = !!drag.chosen() && current()?.index === -1;
+      move(command === 'up' ? -1 : 1);
+      if (photo) from?.focus();
+      return;
+    }
     if (command === 'remove') { removeCurrent(); return; }
     if (command === 'settings') { const caret = current(); if (caret) settings(caret.id); else model.announce('Choose a part of the story first.'); return; }
     if (command === 'bold' || command === 'italic' || command === 'link') format(command);
@@ -207,6 +226,25 @@ export function initControls(model: Model) {
   }
   for (const button of bar.querySelectorAll<HTMLButtonElement>('button[data-command]')) button.addEventListener('click', () => run(button.dataset.command as Command, button));
   toolbar(bar);
+  // The bar's handles: dragged onto the page, or moved step by step with the arrow keys.
+  for (const name of ['drag', 'columns'] as const) {
+    const button = bar.querySelector<HTMLButtonElement>(`[data-command="${name}"]`)!;
+    const what = () => { const caret = current(); if (!caret) return null; const section = columnsOf(); return name === 'columns' ? section && { id: section.id, unit: -1 } : carried(caret); };
+    button.addEventListener('pointerdown', (event) => { const job = what(); if (job) drag.begin(event, { kind: 'move', ...job }, { handle: true, source: button }); });
+    button.addEventListener('keydown', (event) => {
+      const caret = current();
+      if (!caret) return;
+      if (name === 'columns') {
+        const section = columnsOf();
+        if (!section || event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        drag.step(event.key === 'ArrowUp' ? -1 : 1, { id: section.id, index: -1, offset: 0 });
+        model.setLast(caret);
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') drag.arrows(event);
+      else return;
+      button.focus({ preventScroll: true });
+    });
+  }
 
   // The dark bar beside selected words, for a mouse.
   const pop = doc.createElement('div');
@@ -232,7 +270,12 @@ export function initControls(model: Model) {
   gutter.hidden = true;
   const small = (text: string, name: string) => { const b = doc.createElement('button'); b.type = 'button'; b.tabIndex = -1; b.textContent = text; b.setAttribute('aria-label', name); b.title = name; gutter.append(b); return b; };
   const plus = small('+', 'Add below this part');
-  const handle = small('⠿', 'Move or change this part');
+  const handle = small('⠿', 'Drag to move this part, or press to change it');
+  const both = small('▦', 'Drag to move both columns');
+  handle.className = both.className = 'cv-grip';
+  const sectionBeside = () => (beside ? findStoryBlockLocation(model.blocks(), beside.id)?.section : undefined);
+  both.addEventListener('pointerdown', (event) => { event.preventDefault(); const section = sectionBeside(); if (section) drag.begin(event, { kind: 'move', id: section.id, unit: -1 }, { handle: true, source: both }); });
+  handle.addEventListener('pointerdown', (event) => { if (beside) drag.begin(event, { kind: 'move', ...carried(beside) }, { handle: true, source: handle }); });
   doc.querySelector('main')!.append(gutter);
   let beside: ops.Caret | null = null;
   const fine = window.matchMedia('(pointer: fine)');
@@ -247,10 +290,11 @@ export function initControls(model: Model) {
     if (column.left < 100 || box.left - column.left > 40) { gutter.hidden = true; return; }
     beside = { id: module.dataset.moduleId!, index: unit.dataset.island !== undefined ? -1 : unitsIn(module).indexOf(unit), offset: 0 };
     gutter.hidden = false;
-    gutter.style.left = `${column.left - 98}px`;
+    both.hidden = !sectionBeside();
+    gutter.style.left = `${column.left - (both.hidden ? 98 : 144)}px`;
     gutter.style.top = `${box.top + win.scrollY - 6}px`;
   }
-  doc.addEventListener('pointermove', (event) => { if (!gutter.contains(event.target as Node)) place(event.target as Element); });
+  doc.addEventListener('pointermove', (event) => { if (!gutter.contains(event.target as Node) && !drag.active()) place(event.target as Element); });
   const choose = () => {
     if (!beside) return null;
     const block = blockOf(beside.id);
@@ -260,7 +304,7 @@ export function initControls(model: Model) {
   plus.addEventListener('pointerdown', (e) => e.preventDefault());
   plus.addEventListener('click', () => { const caret = choose(); if (caret) { model.setLast(caret); openInsert(caret, false, rectOf(plus)); } });
   handle.addEventListener('pointerdown', (e) => e.preventDefault());
-  // The handle selects its part and goes to the move buttons. Dragging it comes with the next step.
+  // Pressed without dragging, the handle selects its part and goes to the move buttons.
   handle.addEventListener('click', () => { const caret = choose(); if (!caret) return; model.setCaret(caret); update(); focusBar(commandButton('up')); });
 
   const commandButton = (name: Command) => bar.querySelector<HTMLButtonElement>(`[data-command="${name}"]`);
@@ -280,6 +324,13 @@ export function initControls(model: Model) {
     bar.dataset.compact = String(small);
     for (const button of formats) button.hidden = !small;
     for (const name of PART_COMMANDS) commandButton(name as Command)!.hidden = !caret;
+    const photo = caret?.index === -1 ? drag.chosen() : null;
+    for (const name of PHOTO_COMMANDS) commandButton(name as Command)!.hidden = !drag.floats(photo);
+    commandButton('columns')!.hidden = !columnsOf();
+    if (photo && drag.floats(photo)) {
+      const side = photo.placement === 'left' ? 'left' : photo.placement === 'right' ? 'right' : 'middle';
+      for (const name of ['left', 'middle', 'right'] as const) commandButton(name)!.setAttribute('aria-pressed', String(name === side));
+    }
     // Buttons never move while one of them has the focus or is being pressed.
     if (!bar.contains(document.activeElement)) {
       const first = small && writing;
@@ -300,7 +351,7 @@ export function initControls(model: Model) {
     for (const button of bar.querySelectorAll<HTMLButtonElement>('button[data-command]')) {
       const command = button.dataset.command as Command;
       // Disabled ones stay reachable by the keyboard and say so.
-      const off = command === 'undo' || command === 'redo' || command === 'add' ? false
+      const off = command === 'undo' || command === 'redo' || command === 'add' || command === 'photos' ? false
         : command === 'bold' || command === 'italic' || command === 'link' ? !kept || kept.collapsed
           : !caret || (command === 'heading' || command === 'quote' || command === 'text') && caret.index < 0;
       button.setAttribute('aria-disabled', String(off));
@@ -327,8 +378,8 @@ export function initControls(model: Model) {
     const shown = [...pop.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.hidden);
     if (!shown.some((b) => b.tabIndex === 0)) shown.forEach((b, i) => { b.tabIndex = i ? -1 : 0; });
   }
-  model.controlsUpdate = () => { update(); if (!gutter.hidden && beside && !model.moduleEl(beside.id)) gutter.hidden = true; };
-  window.addEventListener('resize', () => update());
+  model.controlsUpdate = () => { if (drag.active()) return; drag.update(); update(); if (!gutter.hidden && beside && !model.moduleEl(beside.id)) gutter.hidden = true; };
+  window.addEventListener('resize', () => { drag.update(); update(); });
 
   function focusBar(on?: HTMLButtonElement | null) {
     const list = [...bar.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.hidden);
@@ -347,6 +398,7 @@ export function initControls(model: Model) {
     focusBar();
   }
   update();
+  drag.update();
   return { format, move, remove, settings, openInsert, update, focus };
 }
 export type Controls = ReturnType<typeof initControls>;

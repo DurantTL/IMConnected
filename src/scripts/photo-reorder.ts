@@ -21,9 +21,10 @@ form?.addEventListener('formdata', (e) => {
   }
 });
 
-if (list && form) {
-  const items = () => [...list.querySelectorAll<HTMLLIElement>(':scope > li[data-photo-item]')];
-  for (const handle of list.querySelectorAll<HTMLElement>('[data-photo-handle]')) {
+/** One photo card's Drag handle; also used for cards added without a reload. */
+export function bindPhotoHandle(handle: HTMLElement) {
+    if (!form) return;
+    const items = () => [...handle.closest('ol')!.querySelectorAll<HTMLLIElement>(':scope > li[data-photo-item]')];
     handle.hidden = false;
     handle.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
@@ -79,8 +80,8 @@ if (list && form) {
       handle.addEventListener('lostpointercapture', cancelled);
       document.addEventListener('keydown', key, true);
     });
-  }
 }
+for (const handle of list?.querySelectorAll<HTMLElement>('[data-photo-handle]') ?? []) bindPhotoHandle(handle);
 
 // After a move or replace the page reloads: reopen the Photos tab, put focus on the control for the photo that was acted on,
 // and speak the result. The live region is empty at load and filled a moment later, because text already present is not announced.

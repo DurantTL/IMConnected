@@ -5,8 +5,10 @@ import './editor-shell';
 import { revealEditorTarget } from './editor-groups';
 import { appRefused, startPresence, type Lost } from './editor-presence';
 import { startDock } from './editor-dock';
-import { editorBus } from './editor-bus';
+import { editorBus, type BuilderPhoto } from './editor-bus';
+import { bindPhotoHandle } from './photo-reorder';
 import { moduleWords } from '../lib/module-words';
+import { createUploads, type Answer } from '../lib/upload-state';
 
 const form = document.getElementById('draft-form') as HTMLFormElement | null;
 
@@ -35,7 +37,7 @@ if (form) {
   const dock = startDock();
   const presence = startPresence(() => {
     say('You’re signed in again.');
-    if (dirty) void save();
+    if (dirty || uploads.pending()) void save();
   }, (message) => dock.unfold(message));
   // The person this page was opened by, sent with every save so it is never saved under someone else's sign-in.
   const pageUser = document.querySelector<HTMLElement>('.editor-studio')?.dataset.user ?? '';
@@ -140,71 +142,64 @@ if (form) {
     statusEl.style.color = '#8a1f11';
   };
 
+  /** What a refused save (or upload) means, said and done the same way for both. */
+  function refusedAnswer(status: number, data: any) {
+    if (!appRefused(data)) {
+      // Not the app speaking (a proxy, a restart, a sign-in page): nothing is known about the draft. Autosave goes on.
+      couldNotSave();
+    } else if (data.conflict || data.locked || data.closed) {
+      conflict = true;
+      // Who and when (issue #182). The banner floats, so neither a Save nor an autosave moves the page or the focus.
+      const who = data.lastChange || `Someone else changed this ${noun}.`;
+      // Their own save says both possibilities itself (issue #182).
+      let text = who.startsWith('You saved this in another tab') ? who : `${who} Your changes were not saved.`;
+      if (data.locked) {
+        text = `This draft is now with a reviewer, so your changes were not saved. ${data.lastChange ?? ''}`;
+        conflictEl.querySelector('[data-conflict-reload]')!.textContent = 'Then reload and withdraw it from review';
+      }
+      showNotSaved(text);
+    } else if (status === 401 || (status === 403 && data.reason === 'mfa') || data.reason === 'other_user') {
+      const why: Lost = status === 401 ? 'signed_out' : data.reason === 'mfa' ? 'mfa' : 'other_user';
+      presence.lost(why);
+      notSaved();
+    } else if (status === 404 || (status === 403 && !data.fixable)) {
+      // Final: published, rejected, moved or no longer theirs. The answer says nothing about which, and neither does this.
+      finallyRefused();
+    } else if (data.error) {
+      // Refused as it stands (too long, a bad date, a section they don't look after, which choosing another one fixes): autosave waits for a change, so it can't keep the session alive.
+      // Too busy or too slow (408, 429) and an unreadable transfer are not the draft's fault.
+      stuck = status >= 400 && status < 500 && status !== 408 && status !== 429 && !data.retry;
+      say(data.error, true);
+    } else {
+      couldNotSave();
+    }
+  }
+
   // ---- save ----
   async function save(): Promise<boolean> {
-    editorBus.canvas?.flush();
+    try {
+      editorBus.canvas?.flush();
+    } catch {
+      couldNotSave();
+      return false;
+    }
     if (!editable || conflict) return !conflict;
+    // Words are waiting: whatever this save has to wait for first, the page does not go on saying "Last saved".
+    if (dirty && uploads.pending()) say('Saving…');
     if (saving) return saving;
-    if (!dirty) return true;
+    if (!dirty && !uploads.pending()) return true;
     saving = (async () => {
-      say('Saving…');
-      dirty = false;
-      stuck = false; // only the answer to this attempt counts
+      // Not before `saving` is set, or a save that ends at once would leave it set for good.
+      await Promise.resolve();
+      // One way out for everything: whatever is thrown, this save is over, it is said, and the next one tries again.
       try {
-        const sent = new FormData(form!);
-        const res = await fetch(form!.dataset.save!, { method: 'POST', body: sent, credentials: 'same-origin', headers: { Accept: 'application/json', ...asPage } });
-        const data = (await res.json().catch(() => null)) ?? {};
-        if (res.ok && data.ok) {
-          presence.ok();
-          setVersion(data.updatedAt);
-          void loadRevisions();
-          form!.dispatchEvent(new CustomEvent('editor:saved', { detail: data }));
-          if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
-          if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: { ...data.author, posted: sent.get('authorProfile') } }));
-          if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
-          if (data.topics) form!.dispatchEvent(new CustomEvent('editor:topics', { detail: { ...data.topics, posted: sent.getAll('topic') } }));
-          if (data.series) form!.dispatchEvent(new CustomEvent('editor:series', { detail: { ...data.series, posted: sent.get('series'), postedPart: sent.get('seriesPart') } }));
-          // The page editor shows Central Time, like its other times.
-          const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(noun === 'page' ? { timeZone: 'America/Chicago' } : {}) }) + (noun === 'page' ? ' CT' : '');
-          // Issues #184 and #185: a choice that was kept out is announced by its field's own note. When that note is out of
-          // sight (another tab, a closed group) the save status says it instead.
-          const refused = ['author', 'church', 'topics', 'series'].filter((kind) => data[kind]?.refused);
-          if (refused.length) kept.push(...refused);
-          const unseen = refused.filter((kind) => !document.querySelector(`[data-${kind}-note]`)?.getClientRects().length).map((kind) => String(data[kind].note));
-          say([`Last saved ${t} by ${data.savedBy}${unseen.length ? '.' : ''}`, ...unseen].join(' '), unseen.length > 0);
-          return true;
+        // An upload on its way, or one nobody knows about, is settled first: saving under it would only be refused.
+        if (uploads.pending()) {
+          if ((await uploads.settle()).was === 'unknown') { couldNotSave(); return false; }
+          if (conflict) return false;
         }
-        dirty = true;
-        if (!appRefused(data)) {
-          // Not the app speaking (a proxy, a restart, a sign-in page): nothing is known about the draft. Autosave goes on.
-          couldNotSave();
-        } else if (data.conflict || data.locked || data.closed) {
-          conflict = true;
-          // Who and when (issue #182). The banner floats, so neither a Save nor an autosave moves the page or the focus.
-          const who = data.lastChange || `Someone else changed this ${noun}.`;
-          // Their own save says both possibilities itself (issue #182).
-          let text = who.startsWith('You saved this in another tab') ? who : `${who} Your changes were not saved.`;
-          if (data.locked) {
-            text = `This draft is now with a reviewer, so your changes were not saved. ${data.lastChange ?? ''}`;
-            conflictEl.querySelector('[data-conflict-reload]')!.textContent = 'Then reload and withdraw it from review';
-          }
-          showNotSaved(text);
-        } else if (res.status === 401 || (res.status === 403 && data.reason === 'mfa') || data.reason === 'other_user') {
-          const why: Lost = res.status === 401 ? 'signed_out' : data.reason === 'mfa' ? 'mfa' : 'other_user';
-          presence.lost(why);
-          notSaved();
-        } else if (res.status === 404 || (res.status === 403 && !data.fixable)) {
-          // Final: published, rejected, moved or no longer theirs. The answer says nothing about which, and neither does this.
-          finallyRefused();
-        } else if (data.error) {
-          // Refused as it stands (too long, a bad date, a section they don't look after, which choosing another one fixes): autosave waits for a change, so it can't keep the session alive.
-          // Too busy or too slow (408, 429) and an unreadable transfer are not the draft's fault.
-          stuck = res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429 && !data.retry;
-          say(data.error, true);
-        } else {
-          couldNotSave();
-        }
-        return false;
+        if (!dirty) return true;
+        return await send();
       } catch {
         dirty = true;
         couldNotSave();
@@ -214,6 +209,39 @@ if (form) {
       }
     })();
     return saving;
+  }
+
+  async function send(): Promise<boolean> {
+    say('Saving…');
+    dirty = false;
+    stuck = false; // only the answer to this attempt counts
+    const sent = new FormData(form!);
+    const res = await fetch(form!.dataset.save!, { method: 'POST', body: sent, credentials: 'same-origin', headers: { Accept: 'application/json', ...asPage } });
+    const data = (await res.json().catch(() => null)) ?? {};
+    if (res.ok && data.ok) {
+      presence.ok();
+      setVersion(data.updatedAt);
+      void showCards();
+      void loadRevisions();
+      form!.dispatchEvent(new CustomEvent('editor:saved', { detail: data }));
+      if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
+      if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: { ...data.author, posted: sent.get('authorProfile') } }));
+      if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
+      if (data.topics) form!.dispatchEvent(new CustomEvent('editor:topics', { detail: { ...data.topics, posted: sent.getAll('topic') } }));
+      if (data.series) form!.dispatchEvent(new CustomEvent('editor:series', { detail: { ...data.series, posted: sent.get('series'), postedPart: sent.get('seriesPart') } }));
+      // The page editor shows Central Time, like its other times.
+      const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(noun === 'page' ? { timeZone: 'America/Chicago' } : {}) }) + (noun === 'page' ? ' CT' : '');
+      // Issues #184 and #185: a choice that was kept out is announced by its field's own note. When that note is out of
+      // sight (another tab, a closed group) the save status says it instead.
+      const refused = ['author', 'church', 'topics', 'series'].filter((kind) => data[kind]?.refused);
+      if (refused.length) kept.push(...refused);
+      const unseen = refused.filter((kind) => !document.querySelector(`[data-${kind}-note]`)?.getClientRects().length).map((kind) => String(data[kind].note));
+      say([`Last saved ${t} by ${data.savedBy}${unseen.length ? '.' : ''}`, ...unseen].join(' '), unseen.length > 0);
+      return true;
+    }
+    dirty = true;
+    refusedAnswer(res.status, data);
+    return false;
   }
 
   // "Copy my text" on the not-saved banner: what is in the boxes now, so it can be pasted after reloading.
@@ -272,12 +300,210 @@ if (form) {
   // A response for an older snapshot does not mean later edits were saved.
   async function flushSaves(): Promise<boolean> {
     if (!editable) return true; // nothing can change, so there is nothing to wait for
-    while (dirty || saving) {
+    while (dirty || saving || uploads.pending()) {
       if (!(await save())) { showWhy(); return false; }
     }
     if (conflict) showWhy();
     return !conflict;
   }
+
+  // ---- photos dropped or chosen on the new editor's page (issue #222) ----
+  // The same route, checks, limits and messages as the Upload button, without leaving the page. The answer is the app's
+  // own JSON: the version the upload itself produced, and the new photos. Nothing else is believed, so someone else's save
+  // is never taken on unseen. What happens when an answer is lost is in upload-state.ts; here are only the requests.
+  const uploadNews = (message: string) => form!.dispatchEvent(new CustomEvent('editor:upload', { detail: message }));
+  const unsureWords = 'It isn’t known whether the photo arrived. Your words are safe. The editor will ask again before it saves; look under Photos before adding it again.';
+
+  async function post(data: FormData, ms: number): Promise<{ status: number; json: any }> {
+    const route = document.getElementById('photo-form') as HTMLFormElement;
+    const stop = new AbortController();
+    const timer = window.setTimeout(() => stop.abort(), ms);
+    try {
+      const res = await fetch(route.action, { method: 'POST', body: data, credentials: 'same-origin', headers: { Accept: 'application/json', ...asPage }, signal: stop.signal });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    } catch {
+      return { status: 0, json: null };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+  /** `asked`: this is the answer to a question about an upload, not to the upload itself. */
+  function read(status: number, json: any, asked: boolean): Answer<BuilderPhoto> {
+    if (json?.ok === true && json.arrived === true && Number.isInteger(json.updatedAt) && Array.isArray(json.photos)) return { was: 'arrived', photos: json.photos, updatedAt: json.updatedAt };
+    if (json?.ok === true && json.arrived === false && !json.pending) return { was: 'not', ...(Number.isInteger(json.updatedAt) ? { updatedAt: json.updatedAt } : {}) };
+    // Only the app's own refusal is proof of anything; "still working on it" is not one.
+    if (!appRefused(json) || json.retry) return { was: 'unknown' };
+    const signIn = status === 401 || (status === 403 && json.reason === 'mfa') || json.reason === 'other_user';
+    // What is about the draft or the sign-in is shown as a refused save is; what is about the files is only said.
+    if (signIn || json.conflict || json.locked || json.closed || status === 403 || status === 404) refusedAnswer(status, json);
+    // Someone who has to sign in again has learned nothing about the upload: it is asked about again then.
+    if (signIn && asked) return { was: 'unknown' };
+    const message = asked && json.conflict
+      ? 'The draft changed while the site could not say what became of the photo. Reload, and look under Photos before adding it again.'
+      : String(json.error ?? 'The photo was not uploaded.');
+    return { was: 'refused', message };
+  }
+
+  const uploads = createUploads<BuilderPhoto>({
+    async ask(sent) {
+      const data = new FormData();
+      data.set('version', sent.version);
+      data.set('op', 'upload_check');
+      data.set('upload_id', sent.id);
+      const { status, json } = await post(data, 15_000);
+      return read(status, json, true);
+    },
+    // Saves wait for an upload, so the version on the page is still the one that was sent.
+    take(updatedAt, sent) { if ((form!.elements.namedItem('version') as HTMLInputElement).value === sent.version) setVersion(updatedAt); },
+    async show(photos) {
+      const known = new Set(editorBus.builder?.photos.map((p) => p.id));
+      const added = photos.filter((p) => !known.has(p.id));
+      editorBus.builder?.addPhotos(added, []);
+      cardsWanted.push(...added);
+      // Not waited for: every save waits for the upload, and a card is never worth holding up someone's words.
+      void showCards();
+    },
+    has: (photos) => photos.every((p) => editorBus.builder?.photos.some((q) => q.id === p.id)),
+    pause: (ms) => new Promise((resolve) => window.setTimeout(resolve, ms)),
+    asking: () => uploadNews('It isn’t known whether the photo arrived. Asking the site…'),
+    // Only for an upload nobody is still waiting for. It may be said while a newer one is on its way, so it says which.
+    decided(answer) {
+      if (answer.was === 'arrived') uploadNews(`The earlier ${answer.photos.length === 1 ? 'photo had' : 'photos had'} arrived. ${answer.photos.length === 1 ? 'It is' : 'They are'} under Photos.`);
+      else if (answer.was === 'not') uploadNews('The earlier photo did not arrive. Add it again if you still want it.');
+      else if (answer.was === 'refused') uploadNews(answer.message);
+    },
+  });
+
+  async function upload(files: File[]): Promise<{ added: BuilderPhoto[] } | { error: string }> {
+    if (!editable || conflict || !document.getElementById('photo-form')) return { error: `This ${noun} can’t be changed here, so nothing was uploaded.` };
+    const signature = files.map((f) => `${f.name}:${f.size}:${f.lastModified}`).join('|');
+    const answer = await uploads.upload(signature, async () => {
+      if (!(await flushSaves())) return null;
+      const sent = { id: crypto.randomUUID(), version: (form!.elements.namedItem('version') as HTMLInputElement).value, files: signature };
+      return {
+        sent,
+        post: async () => {
+          const data = new FormData();
+          data.set('version', sent.version);
+          data.set('op', 'upload');
+          data.set('upload_id', sent.id);
+          for (const file of files) data.append('photos', file);
+          const { status, json } = await post(data, 180_000);
+          return read(status, json, false);
+        },
+      };
+    });
+    switch (answer.was) {
+      case 'arrived': return { added: answer.photos };
+      case 'not': return { error: 'The photo did not arrive. Check your connection and add it again.' };
+      case 'refused': return { error: answer.message };
+      case 'blocked': return { error: 'Your latest words could not be saved, so nothing was uploaded. Try again when they are saved.' };
+      default: return { error: unsureWords };
+    }
+  }
+
+  /** New photos whose cards could not be fetched yet. */
+  const cardsWanted: BuilderPhoto[] = [];
+  let showingCards = false;
+  async function showCards() {
+    if (showingCards || !cardsWanted.length) return;
+    showingCards = true;
+    try {
+      // More photos can arrive while the first cards are on their way.
+      while (cardsWanted.length) {
+        const wanted = [...cardsWanted];
+        const items = await addCards(wanted);
+        if (items) {
+          cardsWanted.splice(0, wanted.length);
+          editorBus.builder?.addPhotos([], items);
+          continue;
+        }
+        uploadNews('The photo is in the draft, but its card under Photos could not be loaded. It will be tried again when you save.');
+        return;
+      }
+    } finally {
+      showingCards = false;
+    }
+  }
+  /**
+   * Brings the new photos' cards into the Photos step, leaving the cards already there (and what is typed in them) alone,
+   * and brings up to date what the page says about photos elsewhere. The markup comes from a fresh copy of this page;
+   * nothing is taken from it but that.
+   */
+  async function addCards(added: BuilderPhoto[]): Promise<HTMLElement[] | null> {
+    const body = document.getElementById('ed-photos-body');
+    if (!body || !added.length) return [];
+    let answer: Document;
+    const stop = new AbortController();
+    const timer = window.setTimeout(() => stop.abort(), 15_000);
+    try {
+      const res = await fetch(window.location.pathname, { credentials: 'same-origin', redirect: 'error', signal: stop.signal });
+      if (!res.ok) return null;
+      answer = new DOMParser().parseFromString(await res.text(), 'text/html');
+    } catch { return null; } finally { window.clearTimeout(timer); }
+    if (!answer.getElementById('ed-photos-body')) return null; // not this page: a sign-in or an error
+    // Never a second card for a photo: two would share their field names, and what is typed in one would be lost.
+    const missing = added.filter((p) => !body.querySelector(`li[data-photo-item="${p.id}"]`));
+    const wanted = missing.map((p) => answer.querySelector(`li[data-photo-item="${p.id}"]`)).filter((li): li is Element => !!li);
+    let ol = body.querySelector('ol.ed-photos');
+    let items: HTMLElement[] = [];
+    if (ol) {
+      const last = ol.lastElementChild?.querySelector<HTMLButtonElement>('button[value^="down:"]');
+      if (last && wanted.length) last.disabled = false;
+      items = wanted.map((li) => ol!.appendChild(document.importNode(li, true)) as HTMLElement);
+      // A card that was alone had no Drag handle; with company it gets one.
+      for (const here of ol.querySelectorAll<HTMLElement>(':scope > li[data-photo-item]')) {
+        const handle = answer.querySelector(`li[data-photo-item="${here.dataset.photoItem}"] [data-photo-handle]`);
+        if (!handle || here.querySelector('[data-photo-handle]')) continue;
+        const copy = document.importNode(handle, true) as HTMLElement;
+        here.querySelector('.ed-photo-move')?.prepend(copy);
+        bindPhotoHandle(copy);
+      }
+    } else {
+      const fresh = answer.querySelector('ol.ed-photos');
+      if (!fresh) return [];
+      ol = document.importNode(fresh, true) as Element;
+      // Only the photos asked for: another upload may have arrived meanwhile, and its card comes when that one is shown.
+      for (const li of ol.querySelectorAll<HTMLElement>(':scope > li')) if (!missing.some((p) => String(p.id) === li.dataset.photoItem)) li.remove();
+      const last = ol.lastElementChild?.querySelector<HTMLButtonElement>('button[value^="down:"]');
+      if (last) last.disabled = true;
+      body.querySelector('.sb-upload-zone')?.before(ol);
+      items = [...ol.querySelectorAll<HTMLElement>(':scope > li')];
+    }
+    for (const item of items) {
+      item.querySelector<HTMLDetailsElement>('details.ed-photo-more')?.removeAttribute('open');
+      for (const handle of item.querySelectorAll<HTMLElement>('[data-photo-handle]')) bindPhotoHandle(handle);
+    }
+    // The Photos summary, the Publish tab's count and photo problems, and the Markdown photo and gallery menus.
+    const copy = (selector: string) => {
+      const from = answer.querySelector(selector), to = document.querySelector(selector);
+      if (from && to) to.innerHTML = from.innerHTML;
+    };
+    copy('[data-card-summary="photos"]');
+    copy('.studio-review-summary div:last-child > strong');
+    const problems = document.querySelector<HTMLElement>('.ed-problems');
+    if (problems) {
+      for (const li of problems.querySelectorAll(':scope > li:not([data-problem])')) li.remove();
+      for (const li of answer.querySelectorAll('.ed-problems > li:not([data-problem])')) problems.append(document.importNode(li, true));
+      problems.hidden = !problems.querySelector(':scope > li:not([hidden])');
+      const ok = document.querySelector<HTMLElement>('.ed-ok');
+      if (ok) ok.hidden = !problems.hidden;
+    }
+    for (const id of ['inline-photo-choice', 'gallery-photo-start', 'gallery-photo-end']) {
+      const menu = document.getElementById(id) as HTMLSelectElement | null;
+      if (!menu) continue;
+      const chosen = menu.value;
+      copy(`#${id}`);
+      if (chosen && [...menu.options].some((o) => o.value === chosen)) menu.value = chosen;
+    }
+    for (const id of ['inline-photo-placement', 'insert-inline-photo', 'insert-inline-gallery']) {
+      const from = answer.getElementById(id) as HTMLButtonElement | null, to = document.getElementById(id) as HTMLButtonElement | null;
+      if (from && to) to.disabled = from.disabled;
+    }
+    if (!answer.querySelector('.sb-upload-zone')) body.querySelector('.sb-upload-zone')?.remove();
+    return items;
+  }
+  editorBus.draft = { upload };
 
   // Save before something that leaves or reloads the page. If that save kept a link choice out, stop here: the message would
   // be lost, and the person might publish without knowing. Pressing again goes ahead.
@@ -326,11 +552,11 @@ if (form) {
     void flushSaves();
   });
   setInterval(() => {
-    if (dirty && !saving && !conflict && !stuck && !presence.isSignedOut()) void save();
+    if ((dirty && !stuck || uploads.pending()) && !saving && !conflict && !presence.isSignedOut()) void save();
   }, 20000);
   window.addEventListener('beforeunload', (e) => {
     // Anything not saved is worth a warning, whatever stopped the save (issue #182).
-    if ((dirty || saving) && !copied && !reloading) e.preventDefault();
+    if ((dirty || saving || uploads.state() === 'sending') && !copied && !reloading) e.preventDefault();
   });
 
   // A reviewer's note is kept in this tab until it has been sent: a conflict or a reload must not lose it.

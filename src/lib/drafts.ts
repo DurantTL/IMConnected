@@ -1122,19 +1122,21 @@ function removeUploadFiles(rels: (string | null)[]): void {
 }
 
 /** Add uploaded photos (already validated and written to disk). On a conflict the files are removed again. */
-export function addUploadedPhotos(draftId: number, expected: number, userId: number, files: { rel: string; ext: string }[]): OpResult {
-  let res: OpResult;
-  try { res = tx((): OpResult => {
+/** `wanted` is asked inside the transaction: false when the page has since been told this upload will not happen. */
+export function addUploadedPhotos(draftId: number, expected: number, userId: number, files: { rel: string; ext: string }[], wanted: () => boolean = () => true): OpResult & { photoIds?: number[] } {
+  let res: OpResult & { photoIds?: number[] };
+  try { res = tx((): OpResult & { photoIds?: number[] } => {
     const no = refused(userId, 'draft.edit', draftId);
     if (no) return no;
     if (hasUnreadableModules(draftId)) return fail('invalid', 'modules_newer');
+    if (!wanted()) return fail('invalid', 'upload_given_up');
     const v = takeVersion(draftId, expected, userId);
     if (v === null) return lockFailure(draftId);
     if (files.length) recordDraftRevision(draftId, userId, editorialSnapshot(draftId, getDraft(draftId)!));
     const start = Number((getDb().prepare('SELECT COALESCE(MAX(position) + 1, 0) AS p FROM draft_photos WHERE draft_id = ?').get(draftId) as { p: number }).p);
     const ins = getDb().prepare('INSERT INTO draft_photos (draft_id, path, ext, position, created_at) VALUES (?, ?, ?, ?, ?)');
-    files.forEach((f, i) => ins.run(draftId, f.rel, f.ext, start + i, Date.now()));
-    return { ok: true, updatedAt: v };
+    const photoIds = files.map((f, i) => Number(ins.run(draftId, f.rel, f.ext, start + i, Date.now()).lastInsertRowid));
+    return { ok: true, updatedAt: v, photoIds };
   });
   } catch (err) { removeUploadFiles(files.map((f) => f.rel)); throw err; }
   if (!res.ok) removeUploadFiles(files.map((f) => f.rel));
@@ -1177,6 +1179,15 @@ function lockFailure(draftId: number): OpResult {
   const cur = getDb().prepare('SELECT status FROM drafts WHERE id = ?').get(draftId) as { status: DraftStatus } | undefined;
   if (cur && !isEditable({ status: cur.status })) return fail('locked', 'closed');
   return CONFLICT;
+}
+
+/**
+ * Moves an unchanged draft on by one version (issue #222): an upload sent under `expected` can then no longer be added,
+ * even by a server that has restarted since. No content changes, but `updated_by` is the person who asked, as after a
+ * save, so the agent treats the draft as touched. Null when the draft has changed or may not be.
+ */
+export function giveUpUpload(draftId: number, expected: number, userId: number): number | null {
+  return tx(() => (refused(userId, 'draft.edit', draftId) ? null : takeVersion(draftId, expected, userId)));
 }
 
 /** Reorder, set the lead image, or delete one photo, under the same version check as a save. `ctx.ip` is for the audit entry written in the same transaction. */

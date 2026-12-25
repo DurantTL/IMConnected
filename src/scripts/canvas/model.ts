@@ -24,9 +24,10 @@ export function createModel({ root, host, form, bridge, frame }: Setup) {
     form, bridge, frame, state, user: root.dataset.user ?? '',
     words: () => model.words,
     drawn: () => { caret.rescue(); caret.mark(); model.controlsUpdate?.(); },
+    dragging: () => !!model.isDragging?.(),
   });
   const caret = createCaret({ host, frame, bridge, state, drawing });
-  const changes = createChanges({ host, bridge, state, drawing, caret, composing: () => model.composing });
+  const changes = createChanges({ host, bridge, state, drawing, caret, composing: () => model.composing, dragging: () => !!model.isDragging?.() });
   for (const type of ['pointerdown', 'keydown']) {
     doc.addEventListener(type, () => { used = true; }, true);
     host.addEventListener(type, () => { used = true; }, true);
@@ -39,6 +40,12 @@ export function createModel({ root, host, form, bridge, frame }: Setup) {
     composing: false,
     words: null as Words | null,
     controlsUpdate: null as null | (() => void),
+    isDragging: null as null | (() => boolean),
+    /** Drawn from a trial list while something is dragged, and back with null. */
+    preview: drawing.preview,
+    prefetch: drawing.prefetch,
+    /** Said to screen readers only: a note above the page would move it under the person's hand. */
+    say: state.say,
     blocks: state.blocks,
     canEdit: state.canEdit,
     read: state.read,

@@ -204,6 +204,26 @@ try {
         }
       } catch (error) { check(`B1 ran to the end`, false, error.message.slice(0, 200)); await page.unroute('**/canvas').catch(() => {}); }
 
+      // An address followed directly by “<”, and “&amp;” typed inside one: readers see what was seen on the canvas (#222).
+      try {
+        for (const typed of [' https://example.org/a<b and on', ' www.example.org/x<y', ' (https://example.org/a<b)', ' https://example.org/q?a=1&amp;b=2 end', ' https://example.org/a&amp;', ' https://example.org/a&lt;']) {
+          const id = await draft({ storyBlocks: [{ id: 'a', type: 'text', text: 'Start' }] });
+          await canvas(page, id);
+          await caretIn(page, 0);
+          await page.keyboard.type(typed);
+          const shown = (await seen()).replace(/\u00a0/g, ' ').trim();
+          await save(page);
+          await canvas(page, id);
+          const again = (await seen()).replace(/\u00a0/g, ' ').trim();
+          assert.equal((await post(`/api/admin/drafts/${id}/publish`, fd({ version: row(id).updated_at }))).status, 303);
+          const reader = await open();
+          await reader.goto(`${BASE}/stories/${row(id).slug}/`);
+          const read = (await reader.locator('#article-body').innerText()).trim();
+          check(`typing ${JSON.stringify(typed.trim())}: canvas, reopened canvas and the story page read the same`, shown === ('Start' + typed).trim() && again === shown && read === shown, { shown, again, read });
+          await reader.context().close();
+        }
+      } catch (error) { check(`the address check ran to the end`, false, error.message.slice(0, 200)); }
+
       // M1: cut and paste across paragraphs keeps what the words are.
       try {
         const rich = [{ id: 'a', type: 'text', text: 'Intro line.\n\nSee the [agenda](https://example.org/agenda) and **bring** soup.' }, { id: 'h', type: 'heading', level: 2, text: 'What to bring' }, { id: 'l', type: 'list', items: ['Soup', 'Chairs'] }, { id: 'd', type: 'divider' }, { id: 'e', type: 'text', text: 'Ending.' }];
@@ -483,6 +503,29 @@ try {
         } catch (error) { check(`${name} ran to the end`, false, error.message.slice(0, 200)); }
       }
 
+      // A tool that puts the same loose text back again and again (#222): twice is taken, then it is left out and said.
+      for (const [name, inside] of [['between the parts', false], ['inside a part', true]]) {
+        try {
+          const id = await draft({ storyBlocks: [{ id: 'a', type: 'text', text: 'One.' }] });
+          await canvas(page, id);
+          await caretIn(page, 0);
+          const write = () => prose.evaluate((h, inside) => {
+            if (inside) h.querySelector('[data-module-id=a]').append('REPEATED words');
+            else { const d = h.ownerDocument.createElement('div'); d.textContent = 'REPEATED words'; h.append(d); }
+          }, inside);
+          const count = async () => (await blocks(page)).map((b) => b.text).join('\n').split('REPEATED').length - 1;
+          for (let i = 0; i < 8; i++) { await write(); await sleep(150); }
+          await sleep(200);
+          const taken = await count();
+          check(`the same loose text ${name}, over and over: taken twice, then left out`, taken === 2 && (await seen()).split('REPEATED').length - 1 === 2, [taken, await seen()]);
+          check(`and it is said (${name})`, /keeps adding the same text/.test(await note(page)), await note(page));
+          await sleep(2200);
+          await write();
+          await sleep(300);
+          check(`after a quiet moment the text is taken again (${name})`, await count() === 3, await count());
+        } catch (error) { check(`the repeating tool check (${name}) ran to the end`, false, error.message.slice(0, 200)); }
+      }
+
       // A grammar tool's own overlays are not words.
       try {
         const id = await draft({ storyBlocks: [{ id: 'a', type: 'text', text: 'One.' }] });
@@ -544,7 +587,7 @@ try {
         await canvas(page, await draft({ storyBlocks: [{ id: 'a', type: 'text', text: 'Words here.' }] }));
         await caretIn(page, 0);
         const shownBar = () => page.locator('.cv-bar button:visible').allInnerTexts();
-        check('with a mouse the bar holds Add, Undo, Redo and the part’s actions', JSON.stringify(await shownBar()) === JSON.stringify(['+ Add', 'Undo', 'Redo', 'Move up', 'Move down', 'Settings', 'Remove']), await shownBar());
+        check('with a mouse the bar holds Add, Undo, Redo and the part’s actions', JSON.stringify(await shownBar()) === JSON.stringify(['+ Add', 'Photos', 'Undo', 'Redo', '⠿ Drag', 'Move up', 'Move down', 'Settings', 'Remove']), await shownBar());
         check('in one row', (await page.locator('.cv-bar').boundingBox()).height < 70);
         await page.keyboard.press('Alt+F10');
         check('Alt+F10 with nothing selected brings the formats to the caret', await F(page).locator('.cv-pop').isVisible() && JSON.stringify(await F(page).locator('.cv-pop button:visible').allInnerTexts()) === JSON.stringify(['Heading', 'Quote', 'Text']));
@@ -839,6 +882,13 @@ try {
       await page.keyboard.press('Control+z');
       check('one undo takes the whole paste back', JSON.stringify(await texts(page)) === '["Before. After."]', await texts(page));
 
+      await place();
+      await paste(page, '<p>Intro.</p><blockquote><p>A made-up first line of a quotation.</p><p>And its <b>second</b> paragraph.</p></blockquote><blockquote><p>Another quotation.</p></blockquote>', 'x');
+      now = await blocks(page);
+      check('a quotation of two paragraphs pastes as one quote; two quotations stay two', JSON.stringify(now.filter((b) => b.type === 'quote').map((b) => b.text)) === JSON.stringify(['A made-up first line of a quotation.\n\nAnd its **second** paragraph.', 'Another quotation.']), now);
+      await page.keyboard.press('Control+z');
+      check('in one undo step', JSON.stringify(await texts(page)) === '["Before. After."]', await texts(page));
+
       const docs = '<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-synthetic"><p dir="ltr" style="line-height:1.38;margin-top:0pt"><span style="font-size:11pt;font-family:Arial;font-weight:400;font-style:normal">A </span><span style="font-weight:700">bold</span><span style="font-weight:400"> and </span><span style="font-style:italic">slanted</span><span> note with </span><a href="https://example.org/note"><span style="text-decoration:underline">a link</span></a><span>.</span></p><br><ul><li dir="ltr"><p dir="ltr" role="presentation"><span>First item</span></p></li><li><p><span>Second item</span></p></li></ul><p dir="ltr"><span>The end.</span></p></b>';
       await place();
       await paste(page, docs, 'A bold and slanted note');
@@ -882,7 +932,8 @@ try {
       await page.keyboard.press('Control+v');
       check('and pasting puts them back', (await texts(page)).join(' ').includes('Cut me.'), await texts(page));
       await (await frameOf(page)).evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'x.png', { type: 'image/png' })); document.getElementById('article-body').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); });
-      check('a dropped picture is refused with a sentence', (await note(page)).includes('Pictures can’t be pasted or dropped'));
+      // Dropped pictures are uploaded now (issue #222, test-canvas-drag.mjs); one that is no picture is refused.
+      check('a dropped file that is no picture is refused with a sentence', await until(async () => (await note(page)).startsWith('Photos must be JPG, PNG, WebP or AVIF images.')), await note(page));
       await page.context().close();
     },
 
@@ -1016,8 +1067,8 @@ try {
       await page.setViewportSize({ width: 1600, height: 900 });
       await sleep(500);
       await F(page).locator('#article-body p[data-unit]').first().hover();
-      check('a + and a handle appear beside the part pointed at', await until(() => F(page).locator('.cv-gutter').isVisible()) && await F(page).locator('.cv-gutter button').count() === 2);
-      check('both are 44px', await F(page).locator('.cv-gutter button').evaluateAll((list) => list.every((b) => b.offsetWidth >= 44 && b.offsetHeight >= 44)));
+      check('a + and a handle appear beside the part pointed at', await until(() => F(page).locator('.cv-gutter').isVisible()) && await F(page).locator('.cv-gutter button:visible').count() === 2);
+      check('both are 44px', await F(page).locator('.cv-gutter button:visible').evaluateAll((list) => list.every((b) => b.offsetWidth >= 44 && b.offsetHeight >= 44)));
       await F(page).locator('.cv-gutter button').first().click();
       check('the + beside a part opens the menu', await menu.isVisible());
       await page.keyboard.press('Escape');

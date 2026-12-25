@@ -85,7 +85,14 @@ export async function createFrame(into: HTMLElement): Promise<Frame> {
     },
   };
   // The frame is as tall as its page: the dashboard scrolls, never the frame.
-  const size = () => { element.style.height = `${Math.ceil(doc.documentElement.getBoundingClientRect().height)}px`; };
+  // While something is dragged it only ever grows: the dashboard around it is not laid out again at every step, and the
+  // page under the person's hand is never pulled up by a shorter trial.
+  const size = () => {
+    const height = Math.ceil(doc.documentElement.getBoundingClientRect().height);
+    if (doc.documentElement.hasAttribute('data-dragging') && height <= element.offsetHeight) return;
+    element.style.height = `${height}px`;
+  };
   new (win as Window & typeof globalThis).ResizeObserver(size).observe(doc.documentElement);
+  new (win as Window & typeof globalThis).MutationObserver(size).observe(doc.documentElement, { attributeFilter: ['data-dragging'] });
   return frame;
 }

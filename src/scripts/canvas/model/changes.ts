@@ -9,11 +9,14 @@ import type { CaretKeeper } from './caret';
 import type { Drawing } from './draw';
 import type { State } from './state';
 
-interface Deps { host: HTMLElement; bridge: BuilderBridge; state: State; drawing: Drawing; caret: CaretKeeper; composing: () => boolean }
+interface Deps { host: HTMLElement; bridge: BuilderBridge; state: State; drawing: Drawing; caret: CaretKeeper; composing: () => boolean; dragging: () => boolean }
 
 const SECTION_SPACE = 'A two-column part needs three spaces.';
 const HEADING_MAX = 300;
 const TAKEN = 'Text added by a browser tool was taken in as new paragraphs.';
+const REPEATED = 'A browser tool keeps adding the same text, so it was not taken in again. Turn the tool off for this page.';
+/** The same loose text may be taken twice in this long; after that it is left out. */
+const REPEAT_MS = 2000;
 const REFUSED = 'A browser tool changed the story in a way the editor can’t take in, so that change was not made. The story is as it was; paste the tool’s text if you want it.';
 
 /** "1 photo and 2 paragraphs", from the types of what a change took away with it. */
@@ -24,7 +27,7 @@ export function listed(types: readonly StoryBlock['type'][]): string {
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0] ?? '';
 }
 
-export function createChanges({ host, bridge, state, drawing, caret, composing }: Deps) {
+export function createChanges({ host, bridge, state, drawing, caret, composing, dragging }: Deps) {
   const savingEl = host.querySelector<HTMLElement>('[data-canvas-saving]')!;
   const liveEl = host.querySelector<HTMLElement>('[data-canvas-live]')!;
   const { prose, moduleEl } = drawing;
@@ -74,11 +77,29 @@ export function createChanges({ host, bridge, state, drawing, caret, composing }
 
   const typingKey = (id: string) => `canvas:${id}:${word}`;
 
+  // When each piece of loose text was last seen. A tool that writes its words again each time they are taken away would
+  // otherwise fill the story with copies of them.
+  const seenLoose = new Map<string, number[]>();
+  let refusedRepeat = false;
+  function again(words: string): boolean {
+    const key = words.replace(/\s+/g, ' ').trim();
+    if (!key) return false;
+    const now = Date.now();
+    for (const [old, times] of seenLoose) if (now - times[times.length - 1] >= REPEAT_MS) seenLoose.delete(old);
+    const times = (seenLoose.get(key) ?? []).filter((t) => now - t < REPEAT_MS);
+    const repeated = times.length >= 2;
+    seenLoose.set(key, [...times.slice(-2), now]);
+    if (repeated) refusedRepeat = true;
+    return repeated;
+  }
+
   /**
    * After the browser typed: the modules take what their elements now say. Usually that is the one with the caret; a
    * spelling or grammar tool may change others, and all of them are taken in the same step.
    */
   function typed(boundary: boolean) {
+    // While something is in the hand the page shows a trial: nothing on it is taken for the story, by a save or otherwise.
+    if (dragging()) return;
     // A space, even one the line does not keep, ends the word: the next letters are a new undo step.
     if (boundary) word++;
     const sel = prose.ownerDocument.getSelection();
@@ -99,9 +120,10 @@ export function createChanges({ host, bridge, state, drawing, caret, composing }
     if (order(next).some((x) => !moduleEl(x.block.id)) || drawing.intruded()) { putBack(REFUSED); return; }
     // Anything a tool put outside the known lines is made into lines, so that it is read and saved, not just seen.
     let regrouped = false;
+    refusedRepeat = false;
     for (const id of touched) {
       const el = moduleEl(id);
-      if (el && el.dataset.island === undefined && regroup(prose.ownerDocument, el)) regrouped = true;
+      if (el && el.dataset.island === undefined && regroup(prose.ownerDocument, el, again)) regrouped = true;
     }
     const seen = new Set<string>();
     const loose = [prose, ...prose.querySelectorAll<HTMLElement>('.story-section-column')].flatMap((container) => {
@@ -116,12 +138,16 @@ export function createChanges({ host, bridge, state, drawing, caret, composing }
       for (const piece of looseText(section, new Set())) loose.push({ after: section.dataset.section!, cells: piece.cells, top: next });
     }
     for (const piece of loose) {
+      piece.cells = piece.cells.filter((cells) => !again(cells.map((c) => c.c).join('')));
+      if (!piece.cells.length) continue;
       const made: StoryBlock = { id: bridge.uid(), type: 'text', text: writeRich(piece.cells.map((cells) => ({ cells }))).text };
       const found = piece.after ? findStoryBlockLocation(next, piece.after) : null;
       if (found) found.siblings.splice(found.index + 1, 0, made); else piece.top.unshift(made);
       regrouped = true;
     }
-    if (!touched.size && !loose.length) return;
+    // Said after whatever else is said, so it is what stays.
+    const sayRepeat = () => { if (refusedRepeat) state.announce(REPEATED); };
+    if (!touched.size && !loose.length) { sayRepeat(); return; }
     const took: { el: Element; block: StoryBlock }[] = [];
     let simplified = false, reshaped = false;
     for (const id of touched) {
@@ -142,6 +168,8 @@ export function createChanges({ host, bridge, state, drawing, caret, composing }
     if (at) caret.setLast(at);
     if (JSON.stringify(next) === JSON.stringify(now.blocks)) {
       for (const { el, block } of took) drawing.trust(el, block);
+      if (refusedRepeat) { drawing.reconcile('all'); if (at) caret.set(at); }
+      sayRepeat();
       return;
     }
     if (!within(next)) { drawing.reconcile('all'); if (at) caret.set({ ...at, offset: Math.min(at.offset, caret.length(at)) }); return; }
@@ -157,6 +185,7 @@ export function createChanges({ host, bridge, state, drawing, caret, composing }
       drawing.reconcile(reshaped || regrouped ? 'all' : rebuild);
       if (at) caret.set(at);
     } else caret.mark();
+    sayRepeat();
   }
 
   /** Takes in what changed on the page without a typing event: a tool writing on its own, or just before a save. */

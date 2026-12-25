@@ -20,7 +20,8 @@ export interface Edit {
 export type Piece =
   | { type: 'para'; cells: Cell[] }
   | { type: 'heading'; level: 2 | 3; text: string }
-  | { type: 'quote'; cells: Cell[] }
+  /** Paragraphs of one quotation share `group`: they go into one Quote module. */
+  | { type: 'quote'; cells: Cell[]; group?: number }
   | { type: 'list'; items: string[] };
 
 export type NewId = () => string;
@@ -31,10 +32,20 @@ export const cellText = (cells: readonly Cell[]): string => cells.map((x) => (x.
 
 /** Can this module's words be typed into on the page? Everything else is shown as readers see it. */
 export function editable(block: StoryBlock): boolean {
-  if (block.type === 'text' || block.type === 'quote') return isRich(block.text ?? '');
+  if (block.type === 'text' || block.type === 'quote') return rich(block.text ?? '');
   if (block.type === 'heading') return !/[\n\r]/.test(block.text ?? '');
   if (block.type === 'list') return (block.items ?? []).every((item) => typeof item === 'string' && !/[\n\r]/.test(item));
   return false;
+}
+
+// Asked of every paragraph on every redraw (and every step of a drag): each text is parsed for this once.
+const parsed = new Map<string, boolean>();
+function rich(text: string): boolean {
+  let known = parsed.get(text);
+  if (known !== undefined) return known;
+  if (parsed.size >= 500) parsed.delete(parsed.keys().next().value!);
+  parsed.set(text, known = isRich(text));
+  return known;
 }
 
 /** A module's words as lists of characters, one per unit. */
@@ -527,11 +538,18 @@ export function insertPieces(input: StoryBlock[], caret: Caret, pieces: Piece[],
   const parts: Part[] = paras.slice(0, caret.index).map((para) => ({ para }));
   if (first) parts.push({ para: { cells: [...head, ...first] } });
   else if (head.length) parts.push({ para: { cells: head } });
-  for (const piece of queue) {
+  for (const [i, piece] of queue.entries()) {
+    if (piece.type === 'quote' && piece.group !== undefined && (queue[i - 1] as { group?: number } | undefined)?.group === piece.group) continue; // said with the one before
     if (piece.type === 'para') parts.push({ para: { cells: piece.cells } });
     else if (piece.type === 'heading') parts.push({ module: { id: newId(), type: 'heading', level: piece.level, text: Array.from(piece.text).slice(0, 300).join('') } });
     else if (piece.type === 'list') for (let i = 0; i < piece.items.length; i += 50) parts.push({ module: { id: newId(), type: 'list', items: piece.items.slice(i, i + 50) } });
-    else { const quote: StoryBlock = { id: newId(), type: 'quote', text: '' }; setParas(quote, [{ cells: piece.cells }]); parts.push({ module: quote }); }
+    else {
+      const said = [{ cells: piece.cells }];
+      for (let next = i + 1; piece.group !== undefined && (queue[next] as { group?: number } | undefined)?.group === piece.group; next++) said.push({ cells: (queue[next] as { cells: Cell[] }).cells });
+      const quote: StoryBlock = { id: newId(), type: 'quote', text: '' };
+      setParas(quote, said);
+      parts.push({ module: quote });
+    }
   }
   // Where the caret ends up: after the last pasted words.
   if (last) parts.push({ para: { cells: [...last, ...tail] }, end: last.length });

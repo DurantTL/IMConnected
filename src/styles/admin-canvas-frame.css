@@ -28,3 +28,28 @@ body { margin: 0; }
 .cv-gutter { position: absolute; z-index: 15; display: flex; gap: 2px; }
 .cv-gutter button { width: 44px; height: 44px; border: 1px solid #cad5d5; border-radius: 9px; background: #fff; color: #003b5c; font: 600 1.25rem/1 var(--sans); cursor: pointer; }
 .cv-gutter button:hover { background: #eef3f5; }
+/* Dragging (issue #222). Nothing here moves a word: the handle and line float over the page. */
+[data-editing] .cv-island > .story-module-image { cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+[data-editing] .cv-island img { -webkit-user-drag: none; }
+[data-dragging], [data-dragging] * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+[data-lifted] { opacity: .65; }
+[data-dragging] .cv-pop, [data-dragging] .cv-gutter, [data-dragging] .cv-size { visibility: hidden; }
+.cv-gutter button[hidden] { display: none; }
+.cv-gutter .cv-grip { cursor: grab; touch-action: none; }
+.cv-size { position: absolute; z-index: 16; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; touch-action: none; }
+.cv-size[hidden] { display: none; }
+.cv-size::after { content: ""; position: absolute; inset: 13px; border: 3px solid #582c83; border-radius: 50%; background: #fff; }
+.cv-size:focus-visible { outline: 3px solid #582c83; outline-offset: -8px; border-radius: 50%; }
+[data-dragging] .cv-size { pointer-events: none; }
+.cv-line { position: absolute; z-index: 18; height: 4px; border-radius: 2px; background: #003b5c; pointer-events: none; }
+.cv-line[hidden] { display: none; }
+.cv-line[data-state="invalid"] { background: #a8321f; }
+.cv-line span { position: absolute; right: 0; bottom: 6px; max-width: 100%; padding: 4px 8px; border-radius: 6px; background: #a8321f; color: #fff; font: 600 .8rem/1.35 var(--sans); }
+.cv-line span:empty { display: none; }
+/* Forced colors drop backgrounds and shadows: the line, the handle and the reason keep a color of their own (#222). */
+@media (forced-colors: active) {
+  .cv-line, .cv-line[data-state="invalid"] { forced-color-adjust: none; background: Highlight; }
+  .cv-line span { forced-color-adjust: none; background: Canvas; color: CanvasText; border: 2px solid Highlight; }
+  .cv-size::after { forced-color-adjust: none; background: Canvas; border-color: Highlight; }
+  [data-editing] [data-current] { outline: 2px solid Highlight; outline-offset: 4px; }
+}

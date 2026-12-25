@@ -2,7 +2,7 @@
 // built here and left alone while they say what the module list says.
 import { order, editable as canType } from '../../../lib/canvas-ops';
 import { photoStarts, photoSizeAttrs, floated, PHOTO_SIZE_CSS, usesPhotoSize } from '../../../lib/photo-float';
-import type { StoryBlock } from '../../../lib/story-blocks';
+import { storyBlocksToMarkdown, type StoryBlock } from '../../../lib/story-blocks';
 import type { BuilderBridge } from '../../editor-bus';
 import type { Frame } from '../frame';
 import { textModule } from '../view';
@@ -18,9 +18,11 @@ interface Deps {
   /** The headline and summary elements, which stay while the header around them is replaced. */
   words: () => { hold(): () => void; mount(article: HTMLElement): void } | null;
   drawn: () => void;
+  /** Is something being dragged? A new render then waits: it must not replace what is in the hand. */
+  dragging: () => boolean;
 }
 
-export function createDrawing({ form, bridge, frame, state, user, words, drawn: afterRender }: Deps) {
+export function createDrawing({ form, bridge, frame, state, user, words, drawn: afterRender, dragging }: Deps) {
   const { doc, win } = frame;
   const url = form.action.replace('/api/admin/drafts/', '/admin/drafts/').replace(/\/save$/, '/canvas');
 
@@ -70,6 +72,9 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
   }
   const says = (block: StoryBlock) => JSON.stringify([block.type, block.level, block.align, block.spacing, block.text, block.items]);
 
+  /** While something is being dragged: the list the page is drawn from instead, which nothing else sees. */
+  let override: StoryBlock[] | null = null;
+
   // ---- the server's render ----
   const rendered = new Map<string, Element>();
   let body: Node[] = [];
@@ -96,11 +101,14 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
   }
 
   async function render() {
+    // Nothing is asked for while something is in the hand: it could not be placed, and a long story takes a while to draw.
+    if (dragging()) { schedule(); return; }
     const wanted = signature();
     if (wanted === lastSignature) return;
     const mine = ++sequence;
     const answer = await frame.fetch(url, new FormData(form), user);
     if (mine !== sequence) return;
+    if (dragging()) { schedule(); return; }
     if (!answer) {
       if (!drawnOnce) state.announce('The page could not be drawn just now. Your text is safe; “Back to the classic editor” works as usual.');
       return;
@@ -139,6 +147,16 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
     afterRender();
   }
 
+  /** Asks for the look of a photo part the page does not hold yet (one being dragged in from the panel). */
+  async function prefetch(block: StoryBlock): Promise<void> {
+    const data = new FormData(form);
+    data.set('storyBlocks', JSON.stringify([block]));
+    data.set('body', storyBlocksToMarkdown([block])); // the server insists the two agree
+    const answer = await frame.fetch(url, data, user);
+    const el = answer?.querySelector(`article.article .prose [data-module-id="${CSS.escape(block.id)}"]`);
+    if (el) rendered.set(block.id, el);
+  }
+
   // ---- the parts in the text ----
   const islands = new Map<string, { el: HTMLElement; source: Element | null; words: string }>();
   /** What each thing without typing in it said when it was made: photos and other parts, and the canvas's own buttons. */
@@ -149,16 +167,17 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
   function island(block: StoryBlock, n: number, total: number, editableNow: boolean): HTMLElement {
     const source = rendered.get(block.id) ?? null;
     const unreadable = ['text', 'quote', 'heading', 'list'].includes(block.type);
-    const key = `${n}/${total}/${editableNow}/${nameOf(block)}`;
+    const key = `${editableNow}/${nameOf(block)}`;
+    const label = `${nameOf(block)}, part ${n} of ${total}.${editableNow ? ' Press Enter for its settings.' : ''}`;
     const cached = islands.get(block.id);
-    if (cached && cached.source === source && cached.words === key) return cached.el;
+    if (cached && cached.source === source && cached.words === key) { cached.el.setAttribute('aria-label', label); return cached.el; }
     const el = doc.createElement('div');
     el.className = 'cv-island';
     el.dataset.moduleId = block.id;
     el.dataset.island = '';
     el.contentEditable = 'false';
     el.setAttribute('role', 'group');
-    el.setAttribute('aria-label', `${nameOf(block)}, part ${n} of ${total}.${editableNow ? ' Press Enter for its settings.' : ''}`);
+    el.setAttribute('aria-label', label);
     if (editableNow) el.tabIndex = 0;
     if (source) {
       const copy = frame.adopt(source) as HTMLElement;
@@ -198,7 +217,12 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
     // What goes is taken out first, so nothing that stays has to move: moving a line would lose the caret in it.
     const keep = new Set(wanted);
     for (const node of [...parent.childNodes]) if (!keep.has(node)) node.remove();
-    for (const [i, node] of wanted.entries()) if (parent.childNodes[i] !== node) parent.insertBefore(node, parent.childNodes[i] ?? null);
+    for (const [i, node] of wanted.entries()) {
+      let there: Node | null = parent.childNodes[i] ?? null;
+      // A photo that moved later steps out of the way, so the lines it passed stay put (and are not laid out again).
+      if (there && there !== node && parent.childNodes[i + 1] === node && (there as HTMLElement).matches?.('.cv-island, .story-photo-clear')) { parent.removeChild(there); there = node; }
+      if (there !== node) parent.insertBefore(node, there);
+    }
   };
   const sections = new Map<string, HTMLElement>();
   const clears = new Map<string, HTMLElement>();
@@ -218,7 +242,7 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
 
   /** Puts the parts in the order of the module list. `again` names parts to build afresh whatever they say. */
   function reconcile(again: readonly string[] | 'all' = []) {
-    const now = state.read();
+    const now = override ? { ...state.read(), blocks: override } : state.read();
     const editableNow = state.canEdit();
     note(observer.takeRecords());
     const existing = new Map<string, HTMLElement>();
@@ -272,9 +296,14 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
         const el = island(block, n, total, editableNow);
         const figure = el.querySelector<HTMLElement>('.story-module-image');
         if (figure && block.type === 'image') {
-          // The start line follows the words beside the photo as they are typed, by the rule the story page uses.
-          const style = /style="([^"]*)"/.exec(photoSizeAttrs(block, starts.get(block.id)?.lines ?? 0))?.[1];
-          if (style) figure.setAttribute('style', style);
+          // As the renderer writes it, at once: the side, the width and the start line, which also follows the words
+          // beside the photo as they are typed.
+          const attrs = photoSizeAttrs(block, starts.get(block.id)?.lines ?? 0);
+          if (block.placement) figure.dataset.placement = block.placement; else delete figure.dataset.placement;
+          figure.toggleAttribute('data-photo-width', attrs.includes(' data-photo-width'));
+          figure.toggleAttribute('data-photo-lines', attrs.includes(' data-photo-lines'));
+          const style = /style="([^"]*)"/.exec(attrs)?.[1];
+          if (style) figure.setAttribute('style', style); else figure.removeAttribute('style');
         }
         if (floated(block) && starts.get(block.id)?.lines && block !== now.blocks[0]) {
           let clear = clears.get(block.id);
@@ -317,7 +346,9 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
   }
 
   return {
-    article, prose, moduleEl, reconcile, takeChanged, schedule, render,
+    article, prose, moduleEl, reconcile, takeChanged, schedule, render, prefetch,
+    /** Draws the page from another list (a drag), or from the story's own again (null). */
+    preview(blocks: StoryBlock[] | null) { override = blocks; reconcile(); },
     onOutside(fn: () => void) { outside = fn; },
     /** Is there a change the model has not looked at? */
     pending() { note(observer.takeRecords()); return touched; },
