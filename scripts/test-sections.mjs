@@ -451,19 +451,26 @@ try {
       check(`a chosen ${area ? 'category' : 'section'} that is gone is said, and typed text stays`, (await p.locator('#form-status').textContent()).includes(words) && await p.inputValue('#title') === 'Kept');
       await ctx.close();
     }
-    // Someone typing further down the page when a chosen category turns out to be gone.
-    ctx = await context({ viewport: { width: 390, height: 700 } }); p = await ctx.newPage();
-    let later; const slow = new Promise((r2) => { later = r2; });
-    await p.route('**/api/navigation', async (route) => { await slow; await route.continue(); });
-    await p.addInitScript(() => { window.scrolls = 0; const real = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (...a) { window.scrolls++; return real.apply(this, a); }; });
-    await p.goto(`${BASE}/submit/`); await p.selectOption('#section', 'news'); await p.selectOption('#area', 'schools'); await p.focus('#body'); await p.keyboard.type('Typing');
-    await p.evaluate(() => { window.scrolls = 0; });
-    later(); await p.waitForSelector('#choice-gone'); await delay(300);
-    check('a choice that has gone never scrolls the page while a field has focus', await p.evaluate(() => window.scrolls === 0 && document.activeElement.id === 'body'));
-    check('the message is beside the Category field too, and tied to it', (await p.locator('#area-field #choice-gone').textContent()).includes('“Schools” is no longer offered') && await p.getAttribute('#area', 'aria-describedby') === 'choice-gone');
-    await p.selectOption('#area', 'camp');
-    check('it goes once another category is chosen', await p.locator('#choice-gone').count() === 0);
-    await ctx.close();
+    // Someone typing further down the page when a chosen category turns out to be gone, in a browser with and without
+    // scroll anchoring: the field stays where it is on the screen.
+    for (const [anchoring, width] of [[true, 390], [false, 390], [true, 1280], [false, 1280]]) {
+      const at = `(${width}px, ${anchoring ? 'with' : 'without'} scroll anchoring)`;
+      ctx = await context({ viewport: { width, height: 700 } }); p = await ctx.newPage();
+      let later; const slow = new Promise((r2) => { later = r2; });
+      await p.route('**/api/navigation', async (route) => { await slow; await route.continue(); });
+      await p.goto(`${BASE}/submit/`);
+      if (!anchoring) await p.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+      await p.selectOption('#section', 'news'); await p.selectOption('#area', 'schools'); await p.focus('#body'); await p.keyboard.type('Typing');
+      const top = () => p.evaluate(() => document.getElementById('body').getBoundingClientRect().top);
+      const before = await top();
+      later(); await p.waitForSelector('#choice-gone'); await delay(300);
+      const moved = Math.abs(await top() - before);
+      check(`what someone is typing in does not move when a choice has gone ${at}`, moved < 2 && await p.evaluate(() => document.activeElement.id === 'body'), moved);
+      check(`the message is beside the Category field too, and tied to it ${at}`, (await p.locator('#area-field #choice-gone').textContent()).includes('“Schools” is no longer offered') && await p.getAttribute('#area', 'aria-describedby') === 'choice-gone');
+      await p.selectOption('#area', 'camp');
+      check(`both messages go once another category is chosen ${at}`, await p.locator('#choice-gone').count() === 0 && !(await p.locator('#form-status').textContent()).trim() && await p.getAttribute('#area', 'aria-describedby') === null);
+      await ctx.close();
+    }
     /* the editor: "None" is offered only where a category is optional */
     ctx = await context({}, 'admin'); p = await ctx.newPage();
     await p.goto(`${BASE}/admin/drafts/${draftId}`, { waitUntil: 'networkidle' });

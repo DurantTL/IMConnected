@@ -199,6 +199,9 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
     const open = event.detail.filter((s) => s.submittable);
     if (!open.length) return;
     const section = sectionSel.value, area = areaSel.value;
+    // What someone is typing in stays where it is on the screen, whatever this adds or removes above it.
+    const typing = document.activeElement?.matches('input, select, textarea') ? document.activeElement : null;
+    const before = typing?.getBoundingClientRect().top;
     const sectionName = section ? sectionSel.selectedOptions[0].text : '';
     const areaName = area ? areaSel.selectedOptions[0].text : '';
     sectionMap = Object.fromEntries(open.map((s) => [s.key, { required: s.areaRequired, areas: s.areas }]));
@@ -211,8 +214,7 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
       ? { message: `“${sectionName}” is no longer open to submissions. Please choose another section. Everything else you typed is still here.`, at: sectionSel }
       : area && !kept ? { message: `The category “${areaName}” is no longer offered. Please look at the category again. Everything else you typed is still here.`, at: areaSel } : null;
     if (!gone) return;
-    // Never scroll while a field has focus: it would move the page under someone who is typing.
-    show(gone.message, 'error', !document.activeElement?.matches('input, select, textarea'));
+    show(gone.message, 'error', !typing);
     // And say it beside the menus too (under the section menu when there is no category menu left).
     const at = areaField.hidden ? sectionSel : areaSel;
     const note = document.createElement('p');
@@ -221,9 +223,20 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
     note.textContent = gone.message;
     at.closest('.field').append(note);
     at.setAttribute('aria-describedby', note.id);
-    const clear = () => { note.remove(); at.removeAttribute('aria-describedby'); };
+    const clear = () => {
+      note.remove(); at.removeAttribute('aria-describedby');
+      const status = document.getElementById('form-status');
+      if (status.textContent.includes(gone.message)) status.replaceChildren();
+    };
     at.addEventListener('change', clear, { once: true });
     sectionSel.addEventListener('change', clear, { once: true });
+    if (typing) {
+      // The browser's own scroll anchoring, where there is one, would correct the same distance a second time.
+      const root = document.documentElement;
+      root.style.overflowAnchor = 'none';
+      window.scrollBy({ top: typing.getBoundingClientRect().top - before, behavior: 'instant' });
+      requestAnimationFrame(() => requestAnimationFrame(() => { root.style.overflowAnchor = ''; }));
+    }
   });
 
   // "What are you sending?": every field is in the page without JavaScript (the server ignores what does not apply);
