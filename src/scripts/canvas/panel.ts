@@ -199,6 +199,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
   editorBus.panel = {
     active: () => on,
     sheet,
+    quiet: () => quiet,
     shown(view) {
       if (!on) return;
       if (CANVAS_TABS.includes(view)) lastTab = view;
@@ -399,8 +400,8 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       liveProblems();
       mirror();
       fit();
-      // Moving an element takes the focus off it.
-      if (focused?.isConnected && focused !== document.activeElement && focused !== document.body) focused.focus({ preventScroll: true });
+      // Moving an element takes the focus off it: given back once its view is on show.
+      const giveBack = () => { if (focused?.isConnected && focused !== document.activeElement && focused !== document.body) focused.focus({ preventScroll: true }); };
       if (next) {
         // Coming back from a photo action, a small screen is still in the sheet the person was using.
         const reopen = !asked && /^(uploaded|photo_moved|photos_markers|photo_replaced|photo_unchanged|library_added|library_failed)$/.test(q.get('n') ?? '');
@@ -410,6 +411,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
         quiet = false;
         mirror();
       } else editorBus.showTab(['settings', 'review', 'history'].includes(view) && byId(`studio-panel-${view}`) ? view : editable ? 'modules' : 'settings');
+      giveBack();
     },
   };
 }

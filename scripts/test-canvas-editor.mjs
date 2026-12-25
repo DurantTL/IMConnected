@@ -646,7 +646,8 @@ try {
       await page.locator('[data-canvas-toggle]').click();
       await ready(page);
       check('switching keeps unsaved text', await F(page).locator('#article-body').innerText().then((t) => t.includes('Typed in the classic editor, not saved.')));
-      check('the canvas replaces the story card and the title fields; photos and details stay below', await page.locator('#story-builder').isHidden() && await page.locator('[data-classic-words]').isHidden() && await page.locator('#photos [data-card-toggle]').isVisible());
+      // Issue #223: the photos and details are no longer cards under the story but in the one side panel.
+      check('the canvas replaces the story card and the title fields; photos and details are in the side panel', await page.locator('#story-builder').isHidden() && await page.locator('[data-classic-words]').isHidden() && await page.locator('#studio-panel-pictures #photos').isVisible() && await page.locator('#ed-details').isHidden());
       await caretIn(page, 0);
       await page.keyboard.type(' And on the page.');
       await page.locator('[data-canvas-toggle]').click();
@@ -1250,7 +1251,7 @@ try {
       await p.locator('[data-studio-preview]').first().click();
       check('Preview shows what was typed on the canvas', await until(async () => (await p.frameLocator('#preview').locator('body').innerText()).includes('Version one. Version two.')));
       await p.locator('[data-preview-close]').click();
-      await p.locator('[data-studio-tab=history]').click();
+      await p.locator('[data-more=history]').click();
       await until(async () => await p.locator('#draft-revision-choice option').count() > 1);
       await p.locator('#draft-revision-choice').selectOption({ index: 1 });
       await p.locator('#restore-draft-revision').click();

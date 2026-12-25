@@ -5,7 +5,7 @@
 //   [PLAYWRIGHT_ROOT=<folder>] [CHROMIUM_PATH=<browser>] [CHROMIUM_NO_SANDBOX=1] [AXE_JS=<axe.min.js>] [PORT=n]
 //   [FONTS=<folder with fonts.css and fonts/>] [ONLY=layout,sheet] [SHOTS=<folder>]
 //   node scripts/test-canvas-panel.mjs
-// Parts: layout fields added problems views kinds phoneview sheet tablet roles closed nojs shots
+// Parts: layout fields added problems views kinds phoneview sheet hidden tablet roles closed nojs shots
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -572,6 +572,33 @@ try {
       const msg = await page.locator('#conflict').boundingBox(), f = await page.locator('#f-author').boundingBox();
       // WCAG 2.4.11: never entirely hidden.
       check('and the field being typed in is not hidden by it', f.y < msg.y - 1 || f.y + f.height > msg.y + msg.height + 1 || await page.locator('#conflict [data-msg-show]').isVisible(), [msg, f]);
+      await page.context().close();
+      // Photo actions are form posts: the page comes back to the same place in the sheet.
+      const two = await story({ photos: 2 });
+      const p = await open(editor, { viewport: { width: 390, height: 780 } });
+      await canvas(p, two.id);
+      await p.locator('[data-sheet-open="pictures"]').click();
+      await p.locator(`[data-photo-item="${two.photos[1]}"] button[value="up:${two.photos[1]}"]`).click();
+      await p.waitForURL(/n=photo/);
+      await sleep(900);
+      check('after moving a photo the sheet is open on Photos, the focus on that photo’s control', await p.locator('#ed-sidebar').isVisible() && await p.evaluate((id) => document.activeElement.closest(`[data-photo-item="${id}"]`) !== null, two.photos[1]), await p.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
+      check('and the order is stored', db.prepare('SELECT id FROM draft_photos WHERE draft_id=? ORDER BY position').all(two.id)[0].id === two.photos[1]);
+      await p.context().close();
+    },
+
+    async hidden() {
+      // A sidebar the person put away stays away when the page opens, and comes back when a view is asked for.
+      const { id } = await story();
+      const page = await open();
+      await canvas(page, id);
+      await page.locator('#ed-layout-button').click();
+      await page.locator('[data-layout-action="toggle"]').first().click();
+      await page.reload();
+      await ready(page);
+      await sleep(300);
+      check('a hidden panel stays hidden after a reload', await page.locator('#ed-sidebar').isHidden() && await visible(page, '#ed-rail button'));
+      await page.locator('[data-more="history"]').click();
+      check('asking for History brings it back', await visible(page, '#studio-panel-history'));
       await page.context().close();
     },
 

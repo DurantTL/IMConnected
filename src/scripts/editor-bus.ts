@@ -48,6 +48,8 @@ export interface PanelHooks {
   active(): boolean;
   /** Is it a sheet over the page just now? */
   sheet(): boolean;
+  /** True while the panel picks its own starting view: a sidebar the person hid stays hidden. */
+  quiet(): boolean;
   /** A view of the panel was opened. */
   shown(view: string): void;
 }

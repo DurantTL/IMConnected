@@ -141,7 +141,7 @@ if (root && form && body && sidebar) {
   function showTab(name: string, focus = false) {
     const tab = tabs().find((t) => t.dataset.studioTab === name && !t.hidden);
     if (!tab) return; // not a sidebar tab (the canvas parts) or one this draft does not have
-    if (ready && !layout.sidebarVisible && wide.matches) { layout = { ...layout, sidebarVisible: true }; persist(); applyLayout(); }
+    if (ready && !editorBus.panel?.quiet() && !layout.sidebarVisible && wide.matches) { layout = { ...layout, sidebarVisible: true }; persist(); applyLayout(); }
     currentTab = name;
     for (const t of tabs()) { const on = t === tab; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; }
     for (const panel of panels()) { const on = panel.dataset.studioPanel === name; panel.hidden = !on; panel.inert = !on; }
