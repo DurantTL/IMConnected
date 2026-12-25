@@ -5,6 +5,7 @@ import { sweepLibrary } from './library-sweep';
 import { sweepAuthorPhotos } from './authors';
 import { sweepPagePhotos } from './pages';
 import { scrubPending, scrubWithRetry } from './story-notes';
+import { expireReturnedPhotos } from './my-profile';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const AUDIT_RETENTION_MS = 2 * 365 * DAY_MS;
@@ -29,6 +30,8 @@ function safeRun(): void {
     if (scrubPending()) scrubWithRetry(); // a removed correction not yet cleared before a restart (issue #191)
     const covers = sweepCovers(); // replaced newsletter covers past their grace period (issue #194)
     if (covers) console.log(`[retention] removed ${covers} old issue covers`);
+    const expired = expireReturnedPhotos(); // photos of profile changes sent back over 30 days ago (issue #219)
+    if (expired) console.log(`[retention] removed the photo from ${expired} sent-back profile changes`);
     const portraits = sweepAuthorPhotos(); // replaced profile photos past their grace period (issue #184)
     if (portraits) console.log(`[retention] removed ${portraits} old profile photos`);
     const pagePhotos = sweepPagePhotos(); // page photos no copy or version uses (issue #189)

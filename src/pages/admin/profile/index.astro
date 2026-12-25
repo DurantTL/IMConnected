@@ -1,0 +1,163 @@
+---
+// My profile (issue #219): every signed-in person edits the public author profile connected to their own login, and only
+// that one (no id is ever taken from the request). Separate from the sign-in name and security under My account.
+// Someone who manages profiles saves live; everyone else sends the change to wait for approval. Works without JavaScript.
+import Admin from '../../../layouts/Admin.astro';
+import ProfilePreview from '../../../components/ProfilePreview.astro';
+import SendLost from '../../../components/SendLost.astro';
+import { AUTHOR_LIMITS, linkedCounts } from '../../../lib/authors';
+import { getChange, profileOfUser, profilesNamed, proposed, saveOwnProfile, seenBy, submitProfile, withdrawChange, type ProfileResult } from '../../../lib/my-profile';
+import { checkProfilePhoto, hasProfilePhoto, type PhotoUpload } from '../../../lib/profile-photo';
+import { userMay } from '../../../lib/draft-access';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited, redirectTo } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import { centralTime } from '../../../lib/central-time';
+import { LIMITS } from '../../../lib/limits';
+import '../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!userMay(user.id, 'profile.edit')) return new Response('Not allowed.', { status: 403 });
+const manages = userMay(user.id, 'author.manage');
+const mode = manages ? 'live' : 'approval';
+
+const DONE: Record<string, string> = {
+  profile_sent: 'Sent for approval. An editor will check it. Nothing new is public yet.',
+  profile_saved: 'Profile saved.',
+  profile_withdrawn: 'Your change was withdrawn. What is published is unchanged.',
+  profile_matched: 'This now matches what is published, so nothing is waiting.',
+  profile_nothing: 'Nothing is different from what is published, so nothing was sent.',
+};
+
+let error = '', hadFile = false;
+let typed: Record<string, string> | null = null; // kept on screen after a refusal, with the version it was typed over
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, (LIMITS.maxPhotoMB + 2) * 1024 * 1024);
+  if (form === 'too_big') { Astro.response.status = 413; error = `That upload is too large, so nothing was saved. A photo can be at most ${LIMITS.maxPhotoMB} MB. Go back to keep what you typed.`; }
+  else if (!form) { Astro.response.status = 400; error = 'The form could not be read. Reload the page and try again.'; }
+  // Before anything else: someone else's typed text is never stored or shown under this session.
+  else if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else {
+    const text = (name: string) => (typeof form.get(name) === 'string' ? String(form.get(name)) : '');
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    let result: ProfileResult | null = null;
+    if (text('action') === 'withdraw') result = withdrawChange(user.id, text('seen'), ip);
+    else {
+      typed = Object.fromEntries([...form.entries()].filter((e): e is [string, string] => typeof e[1] === 'string'));
+      const file = form.get('photo');
+      hadFile = file instanceof File && !!(file.size || file.name);
+      if (hadFile) { delete typed.removePhoto; delete typed.keepPublished; }
+      let photo: PhotoUpload | undefined, refused = '';
+      if (hadFile) {
+        const checked = await checkProfilePhoto(file as File);
+        if (typeof checked === 'string') refused = checked;
+        else photo = checked;
+      }
+      // The page said what saving would do; if the person's role changed since, say so instead of doing the other.
+      if (text('mode') !== mode) refused = manages
+        ? 'Your role changed: saving now publishes at once. Check the text, then press the button again.'
+        : 'Your role changed: your changes now wait for approval. Check the text, then press the button again.';
+      if (refused) { Astro.response.status = text('mode') !== mode ? 409 : 400; error = refused; if (text('mode') !== mode) typed.mode = mode; }
+      else result = (manages ? saveOwnProfile : submitProfile)(user.id, {
+        name: text('name'), title: text('title'), bio: text('bio'), photoAlt: text('photoAlt'), photo,
+        removePhoto: text('removePhoto') === '1' && !photo, keepPublished: text('keepPublished') === '1' && !photo,
+        visible: text('visible') === '1', seen: text('seen'),
+      }, ip);
+    }
+    if (result?.ok) return redirectTo('/admin/profile', { n: `profile_${result.done}` });
+    if (result) {
+      Astro.response.status = result.reason === 'invalid' ? 400 : result.reason === 'forbidden' ? 403 : result.reason === 'limited' ? 429 : result.reason === 'storage' ? 500 : 409;
+      error = result.message;
+    }
+  }
+}
+
+const change = getChange(user.id);
+const live = profileOfUser(user.id);
+const counts = live ? linkedCounts().get(live.id) ?? { shown: 0, differs: 0 } : { shown: 0, differs: 0 };
+const isPublic = !!live && live.visible && counts.shown > 0;
+const next = change ? proposed(change, live) : null;
+const form = next ?? { name: live?.name ?? '', title: live?.title ?? '', bio: live?.bio ?? '', photoFile: live?.photoFile ?? '', photoAlt: live?.photoAlt ?? '', folder: 'authors' as const };
+const seen = seenBy(change, live);
+const field = (name: string, stored: string) => typed?.[name] ?? stored;
+const hasForm = hasProfilePhoto(form.folder, form.photoFile);
+const src = (folder: string, file: string) => `/admin/profile/photo?which=${folder === 'authors' ? 'published' : 'waiting'}&v=${file.slice(0, 8)}`;
+const code = Astro.request.method === 'GET' ? Astro.url.searchParams.get('n') ?? '' : '';
+// Only someone asking for a profile is told about connecting it (the same words whether or not one could be made).
+const notice = code === 'profile_sent' && (change?.newProfile || !live) ? 'Sent for approval. An editor will check it and connect it to your login. Nothing new is public yet.' : DONE[code];
+const keepKey = `imc.profile.${user.id}.own`;
+// "Waiting" covers a new profile whether or not one could be made for the name (nothing about another profile is shown).
+const status = change?.newProfile && !isPublic ? (change.state === 'returned' ? 'Not public yet. Your request was sent back.' : 'Not public yet. Waiting for an editor to approve it.')
+  : !live ? 'You have no public profile yet.'
+    : !live.visible ? 'Not public: the profile is hidden. An editor can show it.'
+      : counts.shown ? 'Public.' : 'Not public yet: no published story links to it.';
+// Only for someone who manages profiles, who may know which profiles exist.
+const sameName = manages && !live ? profilesNamed(change?.name || user.name || '') : [];
+---
+<Admin title="My profile" current="profile">
+  <div class="admin-page-head"><div><p class="admin-eyebrow">About you</p><h1>My profile</h1>
+    <p class="admin-note">The public profile readers can see beside stories you write. It is separate from your sign-in name and password. No email address or role is ever shown.</p>
+    <p><a class="au-link" href="/admin/account">My account: sign-in and security</a></p></div></div>
+  {error && <p class="admin-error" role="alert">{error}{hadFile ? ' Choose the photo again before sending.' : ''}</p>}
+  {error && typed && Astro.response.status === 409 && <p><a class="au-link" href="/admin/profile" target="_blank" rel="noopener">Open the latest version in a new tab</a></p>}
+  {notice && <p class="admin-ok" role="status" data-forget={keepKey}>{notice}</p>}
+  <p class="admin-ok" role="status" data-restored hidden></p>
+  <div class="au-public" data-profile-status>
+    <p><strong>{status}</strong></p>
+    {isPublic && <p><a class="au-link" href={`/authors/${live!.slug}/`}>View your author page</a></p>}
+    {change?.state === 'waiting' && !change.newProfile && <p>A change is waiting for approval, sent {centralTime(change.updatedAt)}. Readers keep seeing the published version until then.</p>}
+    {change?.state === 'waiting' && change.newProfile && <p>Sent {centralTime(change.updatedAt)}. An editor will connect it to your login.</p>}
+    {change?.state === 'returned' && (
+      <>
+        <p>Sent back {centralTime(change.updatedAt)} with this note:</p>
+        <p class="pf-note" data-note>{change.note}</p>
+        {change.photoDropped === 'editor' && <p data-dropped>The new photo you sent was removed. Choose another if you want one. You described it as: “{change.droppedAlt}”</p>}
+        {change.photoDropped === 'expired' && <p data-dropped>The new photo you sent was removed because this was sent back more than 30 days ago. Choose it again if you still want it. You described it as: “{change.droppedAlt}”</p>}
+        {change.photoAction === 'new' && <p>The photo you sent is still here. It is kept for 30 days from the day this was sent back.</p>}
+        <p>Change what you need and send it again, or withdraw it.</p>
+      </>
+    )}
+    {!manages && !change && <p>Your changes wait for an editor to approve them before readers see them.</p>}
+    {manages && <p>You manage profiles, so your changes are published as soon as you save them{change ? '; saving replaces the change you had waiting' : ''}.</p>}
+  </div>
+
+  {(live || change) && (
+    <div class="pf-previews">
+      {isPublic && <ProfilePreview heading="What readers see now" name={live!.name} title={live!.title} bio={live!.bio} alt={live!.photoAlt} photo={hasProfilePhoto('authors', live!.photoFile) ? src('authors', live!.photoFile) : undefined} />}
+      {(change || !isPublic) && <ProfilePreview heading={change?.state === 'returned' ? 'What you sent' : change ? 'How it will look once approved' : 'How it would look'} name={form.name} title={form.title} bio={form.bio} alt={form.photoAlt} photo={hasForm ? src(form.folder, form.photoFile) : undefined} />}
+    </div>
+  )}
+
+  {sameName.length > 0 && <p class="admin-note">A profile named like this already exists. Rather than making a second one, connect your login to it: {sameName.map((a) => <a class="au-link" href={`/admin/authors/${a.id}`}>{a.name}</a>)}</p>}
+  <form method="post" action="/admin/profile" enctype="multipart/form-data" class="au-form" autocomplete="off" data-guard={keepKey} data-keep="name,title,bio,photoAlt" data-user={user.id} data-dirty={typed ? '' : undefined}>
+    <input type="hidden" name="page_user" value={user.id} />
+    <input type="hidden" name="mode" value={field('mode', mode)} />
+    <input type="hidden" name="seen" value={field('seen', seen)} />
+    <label>Name as it appears on stories <span class="hint">A story links to your profile only when it is signed with exactly this name (or another name an editor has added). If you change it, stories signed the old way stop linking until an editor adds the old name.</span><input type="text" name="name" value={field('name', form.name)} maxlength={AUTHOR_LIMITS.name} required autocomplete="off" /></label>
+    <label>Title <span class="hint">optional, for example “Youth volunteer”</span><input type="text" name="title" value={field('title', form.title)} maxlength={AUTHOR_LIMITS.title} autocomplete="off" /></label>
+    <label>Short bio <span class="hint">optional, up to {AUTHOR_LIMITS.bio} characters; plain text, each new line starts a paragraph</span><textarea name="bio" rows="5" maxlength={AUTHOR_LIMITS.bio}>{field('bio', form.bio)}</textarea></label>
+    <fieldset>
+      <legend>Photo</legend>
+      {hasForm ? <img class="au-photo" src={src(form.folder, form.photoFile)} alt={form.photoAlt} /> : <p class="admin-note">No photo. The profile works without one.</p>}
+      <label>{hasForm ? 'Replace the photo' : 'Choose a photo'} <span class="hint">optional; JPG, PNG, WebP or AVIF, up to {LIMITS.maxPhotoMB} MB. It is shown whole, never cropped.</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif" data-max-bytes={LIMITS.maxPhotoMB * 1024 * 1024} /></label>
+      {hasForm && <label class="au-check"><input type="checkbox" name="removePhoto" value="1" checked={typed?.removePhoto === '1'} />Remove the photo</label>}
+      {change && change.photoAction !== 'keep' && live?.photoFile && <label class="au-check"><input type="checkbox" name="keepPublished" value="1" checked={typed?.keepPublished === '1'} />Keep the published photo instead</label>}
+      <label>Describe the photo for people who can’t see it <span class="hint">required with a photo</span><input type="text" name="photoAlt" value={field('photoAlt', form.photoAlt)} maxlength={AUTHOR_LIMITS.alt} autocomplete="off" /></label>
+    </fieldset>
+    {manages && !live && <label class="au-check"><input type="checkbox" name="visible" value="1" checked={typed?.visible === '1'} />Show this profile to readers</label>}
+    <p class="admin-note">Add only what you are happy for anyone to read. For a young person, only what they and a parent have agreed to.</p>
+    <SendLost href="/admin/profile" />
+    <div><button class="cms-btn" type="submit" name="action" value="save">{manages ? (live ? 'Save profile' : 'Create my profile') : 'Send for approval'}</button></div>
+  </form>
+
+  {change && (
+    <form method="post" action="/admin/profile" class="au-form">
+      <h2 class="pf-h">{change.state === 'waiting' ? 'Withdraw' : 'Discard'}</h2>
+      <input type="hidden" name="page_user" value={user.id} />
+      <input type="hidden" name="seen" value={field('seen', seen)} />
+      <p class="admin-note">{change.state === 'waiting' ? 'Take your change back.' : 'Drop the change that was sent back.'} What is published stays as it is.</p>
+      <div><button class="cms-btn secondary" type="submit" name="action" value="withdraw">{change.state === 'waiting' ? 'Withdraw my change' : 'Discard my change'}</button></div>
+    </form>
+  )}
+  <script>import '../../../scripts/profile-guard';</script>
+</Admin>

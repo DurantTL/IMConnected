@@ -4,6 +4,8 @@ import Admin from '../../../../layouts/Admin.astro';
 import { AUTHOR_LIMITS, authorInUse, deleteAuthor, getAuthor, linkedCounts, updateAuthor } from '../../../../lib/authors';
 import { checkProfilePhoto, hasProfilePhoto, type PhotoUpload } from '../../../../lib/profile-photo';
 import { can } from '../../../../lib/permissions';
+import { changeForAuthor, connectLogin, disconnectLogin, loginChoices, loginName, loginOfAuthor } from '../../../../lib/my-profile';
+import { OTHER_USER, otherUser } from '../../../../lib/page-user';
 import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
 import { noticeText } from '../../../../lib/admin-ui';
 import { clientIp } from '../../../../lib/request';
@@ -21,6 +23,15 @@ if (Astro.request.method === 'POST' && id) {
   const form = await readFormLimited(Astro.request, (LIMITS.maxPhotoMB + 2) * 1024 * 1024);
   const ip = clientIp(Astro.request, Astro.clientAddress);
   if (form === 'too_big') { Astro.response.status = 413; error = `That upload is too large, so nothing was saved. A photo can be at most ${LIMITS.maxPhotoMB} MB.`; }
+  // Someone else signed in on this computer (issue #219): nothing is done and nothing typed is shown.
+  else if (form && otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else if (form && (form.get('action') === 'connect' || form.get('action') === 'disconnect')) {
+    const person = Number(/^\d{1,12}$/.exec(String(form.get('login') ?? ''))?.[0] ?? 0);
+    const r = !person ? null : form.get('action') === 'connect' ? connectLogin(user.id, id, person, ip) : disconnectLogin(user.id, id, person, ip);
+    if (r?.ok) return redirectTo(`/admin/authors/${id}`, { n: `profile_${r.done}` });
+    Astro.response.status = !r || r.reason === 'invalid' ? 400 : r.reason === 'gone' ? 404 : r.reason === 'forbidden' ? 403 : 409;
+    error = r ? r.message : 'Choose a login to connect.';
+  }
   else if (!form || !/^\d{1,16}$/.test(String(form.get('version') ?? ''))) { Astro.response.status = 400; error = 'The form could not be read. Reload the page and try again.'; }
   else {
     const text = (name: string) => (typeof form.get(name) === 'string' ? String(form.get(name)) : '');
@@ -70,7 +81,11 @@ const inUse = a ? authorInUse(a.id) : false;
 const field = (name: string, stored: string) => typed?.[name] ?? stored;
 const version = typed ? typed.version : a?.updatedAt;
 const ticked = (name: string, stored: boolean) => (typed ? typed[name] === '1' : stored);
-const notice = success || (Astro.request.method === 'GET' ? noticeText(Astro.url.searchParams.get('n')) : '');
+const connected: Record<string, string> = { profile_connected: 'Login connected.', profile_disconnected: 'Login disconnected. The profile is unchanged.' };
+const code = Astro.url.searchParams.get('n') ?? '';
+const notice = success || (Astro.request.method === 'GET' ? connected[code] ?? noticeText(code) : '');
+const login = a ? loginOfAuthor(a.id) : null;
+const change = a ? changeForAuthor(a.id) : null;
 ---
 <Admin title={a ? a.name : 'Author not found'} current="authors">
   <p><a class="au-link" href="/admin/authors">← All authors</a></p>
@@ -90,6 +105,7 @@ const notice = success || (Astro.request.method === 'GET' ? noticeText(Astro.url
       </div>
       <form method="post" action={`/admin/authors/${a.id}`} enctype="multipart/form-data" class="au-form">
         <input type="hidden" name="version" value={version} />
+        <input type="hidden" name="page_user" value={user.id} />
         <label>Name <span class="hint">A byline links only when it is exactly this name (or one below).</span><input type="text" name="name" value={field('name', a.name)} maxlength={AUTHOR_LIMITS.name} required autocomplete="off" /></label>
         <label class="au-check"><input type="checkbox" name="keepOldName" value="1" checked={ticked('keepOldName', false)} />If I change the name, keep linking stories signed “{a.name}” (same person; readers can tell)</label>
         <label>Other names this person signs as <span class="hint">optional, one per line. A story signed this way will link to this profile, so readers can tell it is the same person. Don’t add a pen name or initials that should stay private.</span><textarea name="otherNames" rows="2">{field('otherNames', a.otherNames.join('\n'))}</textarea></label>
@@ -110,12 +126,31 @@ const notice = success || (Astro.request.method === 'GET' ? noticeText(Astro.url
         <p class="admin-note">The web address otherwise stays the same when the name changes.</p>
         <div><button class="cms-btn" type="submit" name="action" value="save">Save profile</button></div>
       </form>
+      <h2 class="pf-h">Login</h2>
+      {change?.state === 'waiting' && <p><a class="au-link" href={`/admin/authors/changes/${change.userId}`}>Review the change waiting for this profile</a></p>}
+      {change?.state === 'returned' && <p class="admin-note">A change was sent back to them and not sent again. Disconnecting drops it.</p>}
+      <form method="post" action={`/admin/authors/${a.id}`} class="au-form">
+        <input type="hidden" name="page_user" value={user.id} />
+        {login !== null ? (
+          <>
+            <p>Connected to <strong>{loginName(login, user.role === 'admin')}</strong>. They can edit this profile under My profile. Readers never see this.</p>
+            <input type="hidden" name="login" value={login} />
+            <div><button class="cms-btn secondary" type="submit" name="action" value="disconnect">Disconnect this login</button></div>
+          </>
+        ) : (
+          <>
+            <label>Connect a login <span class="hint">That person can then see this profile (even while hidden) and propose changes to it. Readers never see the connection.</span><select name="login" required><option value="">Choose a person</option>{loginChoices(user.role === 'admin').map((u) => <option value={u.id}>{u.label}</option>)}</select></label>
+            <div><button class="cms-btn secondary" type="submit" name="action" value="connect">Connect</button></div>
+          </>
+        )}
+      </form>
       <div class="au-delete">
       <h2>Delete</h2>
       {inUse ? <p class="admin-note">Stories or drafts point at this profile, so it can’t be deleted. Untick “Show this profile to readers” to hide it.</p> : (
         <form method="post" action={`/admin/authors/${a.id}`}>
           <input type="hidden" name="version" value={version} />
-          <p class="admin-note">Nothing points at this profile.</p>
+          <input type="hidden" name="page_user" value={user.id} />
+          <p class="admin-note">Nothing points at this profile.{login !== null && ' Deleting it also disconnects the login, and drops a change that was sent back.'}</p>
           <label class="au-check"><input type="checkbox" required />Yes, delete {a.name}’s profile</label>
           <button class="cms-btn danger" type="submit" name="action" value="delete">Delete profile</button>
         </form>

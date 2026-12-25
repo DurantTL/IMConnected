@@ -397,6 +397,12 @@ try {
   r = await post(`/admin/authors/${author.id}`, form({ version: author.updated_at, action: 'save', name: 'Sample Writer', title: '', bio: '', otherNames: '', photoAlt: 'A synthetic portrait', visible: '1' }, [['photo', face]]), 'admin');
   const authorRow = one('SELECT photo_file f FROM authors WHERE id = ?', author.id);
   check('author photo: stored clean', !!authorRow.f && (await cleanSame(fs.readFileSync(path.join(DATA, 'uploads', 'authors', authorRow.f)), face)), r.status);
+  // My profile (issue #219): a photo waiting for approval is stored clean too, and approving it keeps it so
+  const myPage = (await get('/admin/profile', { who: 'writer' })).text, hiddenField = (html, name) => (html.match(new RegExp(`name="${name}" value="([^"]*)"`)) ?? [])[1] ?? '';
+  const waitingFace = await picture('jpg');
+  r = await post('/admin/profile', form({ page_user: hiddenField(myPage, 'page_user'), mode: hiddenField(myPage, 'mode'), seen: hiddenField(myPage, 'seen'), action: 'save', name: 'Sample Contributor', title: '', bio: '', photoAlt: 'A synthetic portrait' }, [['photo', waitingFace]]), 'writer');
+  const waiting = one("SELECT photo_file f, user_id u FROM profile_changes WHERE name = 'Sample Contributor'");
+  check('my profile: the waiting photo is stored clean, under its own hash', !!waiting?.f && (await cleanSame(fs.readFileSync(path.join(DATA, 'uploads', 'authors', 'waiting', waiting.f)), waitingFace)) && waiting.f === `${sha(cleanImage(waitingFace).bytes)}.jpg`, `${r.status} ${JSON.stringify(waiting)}`);
   run('INSERT INTO newsletter_issues (number, date, title, created_at, updated_at) VALUES (9, ?, ?, 1, 1)', '2026-09-01', 'Synthetic issue');
   const coverShot = await picture('png');
   r = await post('/admin/issues?issue=9', form({ number: '9', version: '1', action: 'save', date: '2026-09-01', title: 'Synthetic issue', headline: '', note: '', coverAlt: 'Synthetic cover', coverCredit: '', coverStory: '' }, [['cover', coverShot]]), 'admin');

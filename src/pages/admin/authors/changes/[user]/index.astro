@@ -1,0 +1,132 @@
+---
+// One waiting profile change (issue #219): compare it with what is public, approve it or send it back. author.manage only.
+// Both forms carry exactly what was shown (the change's token, the profile's version). Works without JavaScript.
+import Admin from '../../../../../layouts/Admin.astro';
+import ProfilePreview from '../../../../../components/ProfilePreview.astro';
+import SendLost from '../../../../../components/SendLost.astro';
+import { authorNames, getAuthor, linkedCounts, listAuthors } from '../../../../../lib/authors';
+import { approveChange, connectLogin, getChange, linkImpact, loginName, loginOfAuthor, lookalikes, NOTE_MAX, profilesNamed, proposed, sendBackChange, type ProfileResult } from '../../../../../lib/my-profile';
+import { hasProfilePhoto } from '../../../../../lib/profile-photo';
+import { userMay } from '../../../../../lib/draft-access';
+import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
+import { readFormLimited, redirectTo } from '../../../../../lib/draft-http';
+import { clientIp } from '../../../../../lib/request';
+import { centralTime } from '../../../../../lib/central-time';
+import { bylineKey } from '../../../../../lib/byline';
+import '../../../../../styles/admin-authors.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!userMay(user.id, 'author.manage')) return new Response('Not allowed.', { status: 403 });
+const person = /^\d{1,12}$/.test(Astro.params.user ?? '') ? Number(Astro.params.user) : 0;
+
+let error = '', typedNote = '';
+if (Astro.request.method === 'POST' && person) {
+  const form = await readFormLimited(Astro.request, 8 * 1024);
+  if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The form could not be read, so nothing was done.'; }
+  else if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else {
+    const text = (name: string) => (typeof form.get(name) === 'string' ? String(form.get(name)) : '');
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    typedNote = text('note');
+    let r: ProfileResult;
+    if (text('action') === 'approve') r = approveChange(user.id, person, { token: text('token'), version: text('version'), show: text('show') === '1', keepOldName: text('keepOldName') === '1' }, ip);
+    else if (text('action') === 'send_back') r = sendBackChange(user.id, person, text('token'), typedNote, ip, text('removePhoto') === '1');
+    else if (/^\d{1,12}$/.test(text('target'))) r = connectLogin(user.id, Number(text('target')), person, ip, text('token'));
+    else r = { ok: false, reason: 'invalid', message: 'Choose a profile to connect.' };
+    if (r.ok) {
+      return r.done === 'connected' ? redirectTo(`/admin/authors/changes/${person}`, { n: 'profile_connected' })
+        : redirectTo(`/admin/authors?answered=${person}`, { n: `profile_${r.done}` });
+    }
+    Astro.response.status = r.reason === 'invalid' ? 400 : r.reason === 'gone' ? 404 : r.reason === 'forbidden' ? 403 : r.reason === 'storage' ? 500 : 409;
+    error = r.message;
+  }
+}
+
+const change = person ? getChange(person) : null;
+if (!change && !error) { Astro.response.status = 404; error = 'There is no change from this person to review.'; }
+const live = change?.authorId ? getAuthor(change.authorId) : null;
+const next = change ? proposed(change, live) : null;
+const who = change ? loginName(person, user.role === 'admin') : '';
+const shownNow = !!live && live.visible && (linkedCounts().get(live.id)?.shown ?? 0) > 0;
+const renamed = !!live && !!next && bylineKey(live.name) !== bylineKey(next.name);
+const impact = live && next ? linkImpact(live.id, authorNames(live), [next.name, ...live.otherNames]) : { stop: 0, start: 0 };
+const same = change && next ? profilesNamed(next.name, change.authorId) : [];
+const alike = change && next ? lookalikes(next.name, change.authorId) : { profiles: [], unseen: false, mixed: false };
+const moved = !!change && !!live && change.baseVersion !== live.updatedAt;
+// A request may be about a profile that already exists: only ones no login holds can take it.
+const connectable = change?.newProfile ? listAuthors().filter((a) => a.id !== change.authorId && loginOfAuthor(a.id) === null) : [];
+const fields = live || next ? ([['Name', live?.name ?? '', next?.name ?? ''], ['Title', live?.title ?? '', next?.title ?? ''], ['Short bio', live?.bio ?? '', next?.bio ?? ''], ['Photo description', live?.photoAlt ?? '', next?.photoAlt ?? '']] as const) : [];
+const photoChanged = !!next && (next.folder === 'authors/waiting' || next.photoFile !== (live?.photoFile ?? ''));
+const changed = [...fields.filter(([, was, will]) => was !== will).map(([label]) => label), ...(photoChanged ? ['Photo'] : [])];
+const photoSrc = next && hasProfilePhoto(next.folder, next.photoFile)
+  ? (next.folder === 'authors' ? `/admin/authors/${live!.id}/photo?v=${next.photoFile.slice(0, 8)}` : `/admin/authors/changes/${person}/photo?v=${next.photoFile.slice(0, 8)}`) : undefined;
+const notice = Astro.request.method === 'GET' && Astro.url.searchParams.get('n') === 'profile_connected' ? 'Connected. Check the change below against this profile.' : '';
+---
+<Admin title="Profile change" current="authors">
+  <p><a class="au-link" href="/admin/authors">← All authors</a></p>
+  <div class="admin-page-head"><div><p class="admin-eyebrow">{change?.state === 'waiting' ? 'Waiting for approval' : change ? 'Sent back' : 'Authors'}</p><h1>Profile change</h1></div></div>
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {error && person && Astro.response.status === 409 && <p><a class="au-link" href={`/admin/authors/changes/${person}`} target="_blank" rel="noopener">Open the latest version in a new tab</a></p>}
+  {notice && <p class="admin-ok" role="status">{notice}</p>}
+  {change && change.state === 'returned' && <div class="au-public"><p><strong>Sent back to {who}.</strong> Nothing to do until they send it again.</p><p class="pf-note">{change.note}</p></div>}
+  {change && next && change.state === 'waiting' && (
+    <>
+      <div class="au-public">
+        <p>Sent by <strong>{who}</strong>, {centralTime(change.updatedAt)}.</p>
+        <p>{!live ? 'No profile is connected yet: another profile already uses this name, or the profile made for it was deleted.' : change.newProfile ? 'A request for a new profile. It is hidden until approved.' : live.visible ? 'The profile is shown to readers.' : 'The profile is hidden. Approving does not show it.'}</p>
+        {live && <p><a class="au-link" href={`/admin/authors/${live.id}`}>Open the profile</a></p>}
+        {moved && <p data-moved>The profile was edited after this was sent. Only what the person changed is applied; compare the two below.</p>}
+        {same.length > 0 && <p data-same>Another profile uses this name: {same.map((a) => <a class="au-link" href={`/admin/authors/${a.id}`}>{a.name}{a.visible ? '' : ' (hidden)'}</a>)}</p>}
+        {(alike.profiles.length > 0 || alike.unseen || alike.mixed) && (
+          <p data-lookalike><strong>Check this name.</strong>
+            {alike.profiles.length > 0 && <Fragment> It looks like: {alike.profiles.map((a) => <a class="au-link" href={`/admin/authors/${a.id}`}>{a.name}{a.visible ? '' : ' (hidden)'}</a>)}</Fragment>}
+            {alike.mixed && ' It mixes letters from different alphabets.'}
+            {alike.unseen && ' It holds characters that can’t be seen.'}
+          </p>
+        )}
+        {renamed && <p data-impact><strong>The name changes.</strong> {impact.stop} live {impact.stop === 1 ? 'story' : 'stories'} would stop linking to this profile and {impact.start} would start.</p>}
+      </div>
+      <p><strong>Changes:</strong> {changed.length ? changed.join(', ') : 'none (the published profile already matches)'}.</p>
+      <div class="pf-previews">
+        {live && <ProfilePreview heading={shownNow ? 'Public now' : 'Stored now (readers see nothing)'} name={live.name} title={live.title} bio={live.bio} alt={live.photoAlt} photo={hasProfilePhoto('authors', live.photoFile) ? `/admin/authors/${live.id}/photo?v=${live.photoFile.slice(0, 8)}` : undefined} />}
+        <ProfilePreview heading="After approval" name={next.name} title={next.title} bio={next.bio} alt={next.photoAlt} photo={photoSrc} />
+      </div>
+      {live && fields.some(([, was, will]) => was !== will) && (
+        <ul class="pf-changed">{fields.filter(([, was, will]) => was !== will).map(([label, was, will]) => <li><strong>{label}:</strong> now “{was || 'nothing'}”, after “{will || 'nothing'}”</li>)}</ul>
+      )}
+      <form method="post" action={`/admin/authors/changes/${person}`} class="au-form">
+        <input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="token" value={change.token} />
+        <input type="hidden" name="version" value={live?.updatedAt ?? ''} />
+        {change.newProfile && <label class="au-check"><input type="checkbox" name="show" value="1" checked />Show this profile to readers</label>}
+        {renamed && <label class="au-check"><input type="checkbox" name="keepOldName" value="1" />Also keep linking stories signed “{live!.name}” (same person; readers can tell)</label>}
+        <div><button class="cms-btn" type="submit" name="action" value="approve">{live ? 'Approve' : 'Approve as a new, separate profile'}</button></div>
+      </form>
+      <h2 class="pf-h">Send back</h2>
+      <p class="admin-ok" role="status" data-restored hidden></p>
+      <form method="post" action={`/admin/authors/changes/${person}`} class="au-form" autocomplete="off" data-guard={`imc.profile.${user.id}.note.${person}`} data-keep="note" data-user={user.id} data-need="review" data-dirty={typedNote ? '' : undefined}>
+        <input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="token" value={change.token} />
+        <label>What should change? <span class="hint">A short note, up to {NOTE_MAX} characters. Only this person and people who manage profiles see it. What they sent, a new photo too, stays for them to change and send again (the photo for 30 days).</span><textarea name="note" rows="3" maxlength={NOTE_MAX} required>{typedNote}</textarea></label>
+        {change.photoAction === 'new' && <label class="au-check"><input type="checkbox" name="removePhoto" value="1" />Also remove the photo they sent (for a picture that should not be kept)</label>}
+        <SendLost href={`/admin/authors/changes/${person}`} />
+        <div><button class="cms-btn secondary" type="submit" name="action" value="send_back">Send back</button></div>
+      </form>
+      {connectable.length > 0 && (
+        <>
+          <h2 class="pf-h">This is someone who already has a profile</h2>
+          <form method="post" action={`/admin/authors/changes/${person}`} class="au-form">
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="token" value={change.token} />
+            <p class="admin-note">Connect their login to that profile. What they filled in then waits as a change to it.</p>
+            <label>Profile <select name="target" required><option value="">Choose a profile</option>{connectable.map((a) => <option value={a.id}>{a.name}{a.visible ? '' : ' (hidden)'}</option>)}</select></label>
+            <div><button class="cms-btn secondary" type="submit" name="action" value="connect">Connect to this profile</button></div>
+          </form>
+        </>
+      )}
+    </>
+  )}
+  {/* A refusal that leaves nothing to answer still gives the typed note back. */}
+  {typedNote && (!change || change.state !== 'waiting') && <label class="au-form">What you typed<textarea rows="3" readonly>{typedNote}</textarea></label>}
+  <script>import '../../../../../scripts/profile-guard';</script>
+</Admin>

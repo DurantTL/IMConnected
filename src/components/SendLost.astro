@@ -1,0 +1,10 @@
+---
+// Shown by the page's script when a send is held back (signed out, two-step needed, someone else signed in, offline), with
+// the typed text and any chosen file still on the page. Empty and hidden without JavaScript.
+interface Props { href: string }
+const { href } = Astro.props;
+---
+<div class="admin-error" role="alert" data-send-lost hidden>
+  <p data-lost-text></p>
+  <p><a class="au-link" href={href} target="_blank" rel="noopener">Sign in again in a new tab</a></p>
+</div>

@@ -22,6 +22,11 @@ export const rememberSlug = (kind: ProfileKind, slug: string, id: number): void 
   getDb().prepare('INSERT OR IGNORE INTO profile_slugs (kind, slug, profile_id) VALUES (?, ?, ?)').run(kind, slug, id);
 };
 
+/** Free an address again. Only for a row that was never visible, so no reader or link can have had it. */
+export const forgetSlug = (kind: ProfileKind, slug: string, id: number): void => {
+  getDb().prepare('DELETE FROM profile_slugs WHERE kind = ? AND slug = ? AND profile_id = ?').run(kind, slug, id);
+};
+
 export function inTransaction<T>(run: () => T): T {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');

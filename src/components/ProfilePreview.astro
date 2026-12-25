@@ -1,0 +1,13 @@
+---
+// How a profile's head looks to readers (issue #219): the same order as the author page. Text is escaped by Astro.
+interface Props { name: string; title: string; bio: string; photo?: string; alt: string; heading: string }
+const { name, title, bio, photo, alt, heading } = Astro.props;
+---
+<figure class="pf-preview">
+  <figcaption>{heading}</figcaption>
+  {photo && <img src={photo} alt={alt} />}
+  {!photo && <p class="hint">No photo</p>}
+  <p class="pf-name">{name}</p>
+  {title && <p class="pf-title">{title}</p>}
+  {bio.split('\n').filter(Boolean).map((line) => <p>{line}</p>)}
+</figure>

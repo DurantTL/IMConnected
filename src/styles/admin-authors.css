@@ -25,3 +25,15 @@
 .au-form + h2, .au-pick + .cms-btn + h2 { margin-top: 32px; }
 .admin-main .au-form + h2 { margin-top: 32px; }
 .au-pick + button { margin-bottom: 16px; }
+/* My profile and the review of a waiting change (issue #219). */
+.pf-previews { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); max-width: 640px; margin: 0 0 16px; }
+.pf-preview { margin: 0; padding: 14px 16px; background: var(--adm-card); border: 1px solid var(--adm-line); border-radius: var(--adm-radius); min-width: 0; overflow-wrap: anywhere; }
+.pf-preview figcaption { font-weight: 800; margin: 0 0 8px; }
+.pf-preview img { display: block; width: auto; height: auto; max-width: min(100%, 200px); max-height: 240px; border: 1px solid var(--adm-line); border-radius: 8px; }
+.pf-preview p { margin: 8px 0 0; }
+.pf-name { font-size: 1.2rem; font-weight: 800; }
+.pf-title { color: var(--adm-muted); }
+.pf-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pf-changed { margin: 0 0 16px; padding-left: 20px; max-width: 640px; overflow-wrap: anywhere; }
+.pf-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+h2.pf-h { margin-top: 32px; }

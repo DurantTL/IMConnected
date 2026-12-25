@@ -12,7 +12,8 @@ import { LIMITS } from './limits';
 import { openCleanPhoto } from './clean-send';
 import { LIBRARY_MAX_PIXELS, LIBRARY_MAX_SIDE } from './media-library';
 
-export type ProfilePhotoFolder = 'authors';
+/** `authors/waiting` holds photos not yet approved (issue #219): a subfolder, so an older image's cleanup never touches them. */
+export type ProfilePhotoFolder = 'authors' | 'authors/waiting';
 export interface PhotoUpload { bytes: Uint8Array; ext: string }
 
 const FILE = /^[0-9a-f]{64}\.(jpg|png|webp|avif)$/;
@@ -43,10 +44,13 @@ export function releaseProfilePhoto(folder: ProfilePhotoFolder, file: string): v
   } catch { /* already gone */ }
 }
 
+/** The file name an upload would be stored under, without storing it: the hash of the cleaned bytes, as writeProfilePhoto() stores them. */
+export const profilePhotoName = (up: PhotoUpload): string => `${createHash('sha256').update(mustClean(up.bytes)).digest('hex')}.${up.ext}`;
+
 /** Store the bytes under their hash; returns the file name. */
 export function writeProfilePhoto(folder: ProfilePhotoFolder, up: PhotoUpload): string {
   const bytes = mustClean(up.bytes);
-  const file = `${createHash('sha256').update(bytes).digest('hex')}.${up.ext}`;
+  const file = profilePhotoName({ bytes, ext: up.ext });
   const full = path.join(folderPath(folder), file);
   if (fs.existsSync(full)) { releaseProfilePhoto(folder, file); return file; }
   fs.mkdirSync(path.dirname(full), { recursive: true, mode: 0o700 });
@@ -58,6 +62,12 @@ export function writeProfilePhoto(folder: ProfilePhotoFolder, up: PhotoUpload): 
     fs.rmSync(temp, { force: true });
   }
   return file;
+}
+
+/** The stored photo as an upload again (to move a waiting one into place), or null when it is not there. */
+export function readProfilePhoto(folder: ProfilePhotoFolder, file: string): PhotoUpload | null {
+  if (!hasProfilePhoto(folder, file)) return null;
+  return { bytes: fs.readFileSync(path.join(folderPath(folder), file)), ext: file.slice(file.lastIndexOf('.') + 1) };
 }
 
 /** Is the file really there? A page leaves the picture out rather than show a broken one. */

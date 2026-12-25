@@ -8,7 +8,7 @@ import { invalidateStories } from './public-cache';
 import { userMay } from './draft-access';
 import { can, type Actor } from './permissions';
 import { bylineKey, sameByline, validProfileSlug } from './byline';
-import { freshSlug, inTransaction, oneLine, rememberSlug } from './profile-store';
+import { forgetSlug, freshSlug, inTransaction, oneLine, rememberSlug } from './profile-store';
 import { releaseProfilePhoto, sweepProfilePhotos, writeProfilePhoto, type PhotoUpload } from './profile-photo';
 
 export type { ProfileKind } from './profile-store';
@@ -86,6 +86,14 @@ export function linkedCounts(): Map<number, { shown: number; differs: number }> 
   return out;
 }
 
+/**
+ * Hidden and never saved since it was made (every save moves updated_at), so it was never visible and its address was never
+ * public: removing it may free the address.
+ */
+export function neverShown(id: number): boolean {
+  return !!getDb().prepare('SELECT 1 FROM authors WHERE id = ? AND visible = 0 AND updated_at = created_at').get(id);
+}
+
 /** Any story (live or not) or draft that points at the profile: it can be hidden, not deleted. */
 export function authorInUse(id: number): boolean {
   const db = getDb();
@@ -120,10 +128,10 @@ const GONE: AuthorResult = { ok: false, reason: 'gone', message: 'That profile n
 
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
-const paragraphs = (v: string) => v.replace(/\r\n?/g, '\n').replace(CONTROL, '').replace(/\t/g, ' ').replace(/\n{3,}/g, '\n\n').normalize('NFC').trim();
+export const paragraphs = (v: string) => v.replace(/\r\n?/g, '\n').replace(CONTROL, '').replace(/\t/g, ' ').replace(/\n{3,}/g, '\n\n').normalize('NFC').trim();
 
 /** Text checked, never cut. */
-function clean(input: AuthorInput, hasPhoto: boolean): { name: string; title: string; bio: string; alt: string; other: string[] } | string {
+export function checkAuthorText(input: AuthorInput, hasPhoto: boolean): { name: string; title: string; bio: string; alt: string; other: string[] } | string {
   const name = oneLine(input.name), title = oneLine(input.title), bio = paragraphs(input.bio), alt = oneLine(input.photoAlt);
   const other = [...new Set(input.otherNames.split('\n').map(oneLine).filter((n) => n && bylineKey(n) !== bylineKey(name)))];
   if (!name) return 'Enter the name. It is the only thing a profile needs.';
@@ -139,11 +147,30 @@ function clean(input: AuthorInput, hasPhoto: boolean): { name: string; title: st
 function usedPhotos(): Set<string> {
   return new Set((getDb().prepare("SELECT photo_file FROM authors WHERE photo_file <> ''").all() as { photo_file: string }[]).map((r) => r.photo_file));
 }
-export const sweepAuthorPhotos = (now?: number): number => sweepProfilePhotos('authors', usedPhotos, now);
+const waitingPhotos = (): Set<string> =>
+  new Set((getDb().prepare("SELECT photo_file FROM profile_changes WHERE photo_file <> ''").all() as { photo_file: string }[]).map((r) => r.photo_file));
+/** Published and waiting (issue #219) profile photos that nothing uses any more. */
+export const sweepAuthorPhotos = (now?: number): number =>
+  sweepProfilePhotos('authors', usedPhotos, now) + sweepProfilePhotos('authors/waiting', waitingPhotos, now);
+
+export type AuthorValues = Pick<Author, 'slug' | 'name' | 'otherNames' | 'title' | 'bio' | 'photoFile' | 'photoAlt' | 'visible'>;
+
+/** Store a profile's new values, inside the caller's transaction. Returns the names of the columns that changed. */
+export function writeAuthorRow(cur: Author, to: AuthorValues): { changed: string[] } {
+  const columns = (a: AuthorValues) => ({ slug: a.slug, name: a.name, other_names: JSON.stringify(a.otherNames), title: a.title, bio: a.bio, photo_file: a.photoFile, photo_alt: a.photoAlt, visible: a.visible ? 1 : 0 });
+  const next = columns(to);
+  const was: Record<string, unknown> = columns(cur);
+  const changed = Object.entries(next).filter(([k, value]) => was[k] !== value).map(([k]) => k);
+  if (!changed.length) return { changed };
+  getDb().prepare('UPDATE authors SET slug = ?, name = ?, other_names = ?, title = ?, bio = ?, photo_file = ?, photo_alt = ?, visible = ?, updated_at = ? WHERE id = ?')
+    .run(...Object.values(next), Math.max(Date.now(), cur.updatedAt + 1), cur.id);
+  if (to.slug !== cur.slug) rememberSlug('author', to.slug, cur.id);
+  return { changed };
+}
 
 export function createAuthor(userId: number, name: string, ip?: string): AuthorResult {
   if (!userMay(userId, 'author.manage')) return FORBIDDEN;
-  const v = clean({ name, title: '', bio: '', otherNames: '', photoAlt: '', visible: false }, false);
+  const v = checkAuthorText({ name, title: '', bio: '', otherNames: '', photoAlt: '', visible: false }, false);
   if (typeof v === 'string') return invalid(v);
   const id = inTransaction(() => {
     const now = Date.now();
@@ -163,7 +190,7 @@ export function updateAuthor(userId: number, id: number, expected: number, input
   const before = getAuthor(id);
   if (!before) return GONE;
   const keepsPhoto = !!input.photo || (!!before.photoFile && !input.removePhoto);
-  const v = clean(input, keepsPhoto);
+  const v = checkAuthorText(input, keepsPhoto);
   if (typeof v === 'string') return invalid(v);
   const renamed = bylineKey(before.name) !== bylineKey(v.name);
   if (renamed && input.keepOldName && !v.other.some((n) => bylineKey(n) === bylineKey(before.name))) {
@@ -178,13 +205,8 @@ export function updateAuthor(userId: number, id: number, expected: number, input
     if (!cur) return GONE;
     if (cur.updatedAt !== expected) return CONFLICT;
     const slug = input.newAddress ? freshSlug('author', v.name) : cur.slug;
-    const next = { slug, name: v.name, other_names: JSON.stringify(v.other), title: v.title, bio: v.bio, photo_file: photoFile, photo_alt: v.alt, visible: input.visible ? 1 : 0 };
-    const was: Record<string, unknown> = { slug: cur.slug, name: cur.name, other_names: JSON.stringify(cur.otherNames), title: cur.title, bio: cur.bio, photo_file: cur.photoFile, photo_alt: cur.photoAlt, visible: cur.visible ? 1 : 0 };
-    const changed = Object.entries(next).filter(([k, value]) => was[k] !== value).map(([k]) => k);
+    const { changed } = writeAuthorRow(cur, { slug, name: v.name, otherNames: v.other, title: v.title, bio: v.bio, photoFile, photoAlt: v.alt, visible: input.visible });
     if (!changed.length) return { ok: true, id };
-    getDb().prepare('UPDATE authors SET slug = ?, name = ?, other_names = ?, title = ?, bio = ?, photo_file = ?, photo_alt = ?, visible = ?, updated_at = ? WHERE id = ?')
-      .run(...Object.values(next), Math.max(Date.now(), cur.updatedAt + 1), id);
-    if (slug !== cur.slug) rememberSlug('author', slug, id);
     audit('author.update', { userId, target: `author:${id}`, ip, detail: { changed } });
     return { ok: true, id, ...(renamed ? { renamedFrom: cur.name } : {}), ...(slug !== cur.slug ? { newSlug: slug } : {}) };
   });
@@ -200,8 +222,11 @@ export function deleteAuthor(userId: number, id: number, expected: number, ip?: 
     const cur = getAuthor(id);
     if (!cur) return GONE;
     if (cur.updatedAt !== expected) return CONFLICT;
+    // Issue #219: a change waiting for review would go with it; it is answered first.
+    if (getDb().prepare("SELECT 1 FROM profile_changes WHERE author_id = ? AND state = 'waiting'").get(id)) return { ok: false, reason: 'in_use', message: 'A change to this profile is waiting for approval. Approve it or send it back first.' };
     if (authorInUse(id)) return { ok: false, reason: 'in_use', message: 'Stories or drafts point at this profile, so it can’t be deleted. Untick “Show this profile” to hide it instead.' };
     getDb().prepare("DELETE FROM profile_link_batches WHERE kind = 'author' AND profile_id = ?").run(id);
+    if (neverShown(id)) forgetSlug('author', cur.slug, id);
     getDb().prepare('DELETE FROM authors WHERE id = ?').run(id);
     audit('author.delete', { userId, target: `author:${id}`, ip });
     return { ok: true, id, file: cur.photoFile };
