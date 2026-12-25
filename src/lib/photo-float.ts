@@ -10,11 +10,9 @@
 import type { StoryBlock } from './story-blocks';
 
 /**
- * The column the estimate wraps in, in `ch`. The story column is 66ch at most. The margin is for kerning and for Georgia,
- * the fallback when the web font does not load: its "0" is wide, so measured in `ch` its letters can be narrower than
- * those of the faces saved below. Georgia has not been measured.
+ * The column the estimate wraps in, in `ch`: the story column is 66ch at most, the rest is a margin for kerning.
  */
-const COLUMN_CH = 71;
+const COLUMN_CH = 67;
 /**
  * Text beside a photo keeps at least 14em (about 30 characters a line; a phone's whole column is about 18em); the gap is
  * 1.5em; a floated or narrowed photo keeps 8em. In the story column (about 33em) a left or right photo is therefore drawn
@@ -32,14 +30,18 @@ const PARAGRAPH_GAP = 0.4;
 
 /**
  * Advance widths in hundredths of `ch` (the width of "0"), rounded down, for the characters in FACE_CHARS: Source Serif 4
- * at 400 (the site's reading face), its italic, and DejaVu Serif. Bold is wider than all of them.
+ * at 400 (the site's reading face), its italic, Times (measured on Liberation Serif, which has its widths), and Georgia,
+ * the fallback when the web font does not load: the narrower of its roman and italic, measured on Gelasio, a free face made
+ * with its widths. Georgia's "0" is wide, so more of its letters fit a column measured in `ch`. Bold is wider than all.
  */
 export const FACE_CHARS = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u2018\u2019\u201c\u201d\u2013\u2014\u2026";
 export const FACES: readonly (readonly number[])[] = [
   [45,56,71,102,98,175,140,35,58,58,87,103,50,61,50,50,100,100,100,100,100,100,100,100,100,100,58,58,103,103,103,80,161,135,119,125,135,120,113,137,155,72,72,133,114,178,145,142,116,142,130,100,122,140,134,191,128,126,110,54,49,53,103,99,77,101,114,97,114,101,65,103,120,61,56,110,61,180,121,109,115,112,85,87,67,117,107,157,107,108,91,59,56,58,103,42,42,82,82,99,157,152], // roman
   [44,56,83,107,98,170,133,49,61,61,91,101,49,59,49,48,100,100,100,100,100,100,100,100,100,100,57,57,101,101,101,86,167,131,114,114,131,112,105,127,146,69,64,129,106,177,140,128,105,128,123,93,112,137,119,170,126,109,104,52,49,52,101,97,76,102,97,78,103,81,57,93,106,59,50,92,55,161,110,96,100,94,78,70,65,111,95,145,103,94,91,61,55,61,101,46,46,85,85,97,154,148], // italic
-  [50,66,81,100,100,166,155,36,66,66,100,112,50,66,50,55,100,92,100,100,100,100,100,100,100,100,55,55,112,112,112,88,184,144,133,133,144,122,111,144,144,66,77,144,122,177,144,144,111,144,133,111,122,144,144,188,144,144,122,66,55,66,93,100,66,88,100,88,100,88,63,100,100,55,55,100,55,155,100,100,100,100,66,77,55,100,100,144,100,100,88,96,40,96,108,51,51,88,88,100,200,200], // DejaVu Serif
+  [50,66,81,100,100,166,155,36,66,66,100,112,50,66,50,55,100,92,100,100,100,100,100,100,100,100,55,55,112,112,112,88,184,144,133,133,144,122,111,144,144,66,77,144,122,177,144,144,111,144,133,111,122,144,144,188,144,144,122,66,55,66,93,100,66,88,100,88,100,88,63,100,100,55,55,100,55,155,100,100,100,100,66,77,55,100,100,144,100,100,88,96,40,96,108,51,51,88,88,100,200,200], // Times
+  [39,53,67,104,99,133,115,35,61,61,76,104,43,60,43,76,100,70,91,89,92,86,92,80,97,92,50,50,104,104,104,77,151,109,106,104,122,106,97,118,132,63,84,113,98,151,124,119,99,119,114,91,100,123,108,158,115,100,98,61,76,61,104,104,81,82,90,73,93,76,50,82,91,47,47,85,46,143,96,87,93,90,66,70,56,93,80,120,81,80,72,70,61,70,104,31,31,62,62,104,139,131], // Georgia
 ];
+const N = FACES.length;
 const AT = new Map([...FACE_CHARS].map((c, i) => [c, i]));
 /** A straight quote may be drawn curly, or not: the narrowest of the three. */
 const QUOTES: Record<string, string> = { '"': '"“”', "'": "'‘’" };
@@ -50,7 +52,7 @@ const glyphs = new Map<string, Glyph>();
 function glyph(c: string): Glyph {
   let g = glyphs.get(c);
   if (g) return g;
-  const flat = (n: number) => [n, n, n];
+  const flat = (n: number) => FACES.map(() => n);
   const table = (ch: string) => FACES.map((face) => Math.min(...[...(QUOTES[ch] ?? ch)].map((q) => face[AT.get(q)!])) / 100);
   const base = /\p{Script=Latin}/u.test(c) ? c.normalize('NFD')[0] : c; // an accented letter is as wide as its base
   let w: number[], kind: Glyph['kind'] = 'char';
@@ -73,21 +75,22 @@ function glyph(c: string): Glyph {
 }
 
 /**
- * The pieces a line may break between, six numbers each: the space before it in each face, then its width in each.
+ * The pieces a line may break between, two numbers for each face: the spaces before it, then its widths.
  * (One flat list: this runs as the editor's fields change, over text of 20,000 characters.)
  */
 function pieces(text: string): number[] {
   const out: number[] = [];
-  let g0 = 0, g1 = 0, g2 = 0, w0 = 0, w1 = 0, w2 = 0, open = false;
-  const end = () => { if (open) { out.push(g0, g1, g2, w0, w1, w2); g0 = g1 = g2 = w0 = w1 = w2 = 0; open = false; } };
+  const gap = FACES.map(() => 0), wide = FACES.map(() => 0);
+  let open = false;
+  const end = () => { if (open) { out.push(...gap, ...wide); gap.fill(0); wide.fill(0); open = false; } };
   for (const c of text.normalize('NFC')) {
     const g = glyph(c), w = g.w;
     if (g.kind === 'zero') continue;
     // Several spaces in a row (an invisible character may sit between them) count as one.
-    if (g.kind === 'space') { end(); g0 = Math.max(g0, w[0]); g1 = Math.max(g1, w[1]); g2 = Math.max(g2, w[2]); continue; }
+    if (g.kind === 'space') { end(); for (let f = 0; f < N; f++) gap[f] = Math.max(gap[f], w[f]); continue; }
     if (g.before || g.kind === 'alone') end();
     open = true;
-    w0 += w[0]; w1 += w[1]; w2 += w[2];
+    for (let f = 0; f < N; f++) wide[f] += w[f];
     if (g.after || g.kind === 'alone') end();
   }
   end();
@@ -97,8 +100,8 @@ function pieces(text: string): number[] {
 /** The fewest width the text has in any face, in `ch`. */
 export function widthCh(text: string): number {
   const all = pieces(text);
-  const total = [0, 0, 0];
-  for (let i = 0; i < all.length; i += 6) for (let f = 0; f < 3; f++) total[f] += (i ? all[i + f] : 0) + all[i + 3 + f];
+  const total = FACES.map(() => 0);
+  for (let i = 0; i < all.length; i += 2 * N) for (let f = 0; f < N; f++) total[f] += (i ? all[i + f] : 0) + all[i + N + f];
   return Math.min(...total);
 }
 
@@ -153,10 +156,10 @@ export function paragraphsOf(markdown: string): { texts: string[]; whole: boolea
 export function fewestLines(text: string): number {
   const all = pieces(text);
   let fewest = Infinity;
-  for (let f = 0; f < 3; f++) {
+  for (let f = 0; f < N; f++) {
     let lines = 1, at = 0;
-    for (let i = 0; i < all.length; i += 6) {
-      const gap = all[i + f], w = all[i + 3 + f];
+    for (let i = 0; i < all.length; i += 2 * N) {
+      const gap = all[i + f], w = all[i + N + f];
       if (at && at + gap + w <= COLUMN_CH) { at += gap + w; continue; }
       if (at) lines++;
       // A word longer than a line is broken anywhere (overflow-wrap).

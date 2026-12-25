@@ -61,9 +61,9 @@ check('escaping on write and unescaping keep the numbers', escapeStoryBlocks(typ
 check('the Markdown projection ignores them', storyBlocksToMarkdown(typed) === '');
 
 // The saved letter widths (photo-float.ts). The fallback face is compared with what the browser measures, below.
-const NAMES = ['roman', 'italic', 'fallback'];
+const NAMES = ['roman', 'italic', 'Times', 'Georgia'];
 const SAVED_CHARS = FACE_CHARS, SAVED = Object.fromEntries(NAMES.map((n, i) => [n, FACES[i].map((x) => x / 100)]));
-check('every face has a width for every character', FACES.length === 3 && FACES.every((f) => f.length === [...FACE_CHARS].length && f.every((x) => x > 0)));
+check('every face has a width for every character', FACES.length === 4 && FACES.every((f) => f.length === [...FACE_CHARS].length && f.every((x) => x > 0)));
 /** Lines a paragraph takes when words are wrapped greedily at the column, with the saved widths. */
 const wrapped = (text, list, column = 66) => {
   const of = (w) => [...w].reduce((n, c) => n + list[SAVED_CHARS.indexOf(c)], 0);
@@ -83,8 +83,8 @@ for (const [name, joint] of [['a space', ' '], ['a hyphen', '-'], ['an en dash',
   check(`a line breaks at ${name}`, fewestLines([chunkOf, chunkOf, chunkOf].join(joint)) === 3, String(fewestLines([chunkOf, chunkOf, chunkOf].join(joint))));
 }
 check('but not at a no-break space', fewestLines([chunkOf, chunkOf, chunkOf].join('\u00a0')) === 2 && fewestLines(paragraphsOf([chunkOf, chunkOf, chunkOf].join('&nbsp;')).texts[0]) === 2);
-check('a word longer than a line is broken across lines', fewestLines('n'.repeat(400)) === Math.ceil(widthCh('n'.repeat(400)) / 71) && fewestLines('n'.repeat(400)) >= 6);
-check('words that do not fit move down whole, which letter counting misses', fewestLines(Array(10).fill(chunkOf).join(' ')) === 10 && Math.ceil(widthCh(Array(10).fill(chunkOf).join(' ')) / 71) < 8);
+check('a word longer than a line is broken across lines', fewestLines('n'.repeat(400)) === Math.ceil(widthCh('n'.repeat(400)) / 67) && fewestLines('n'.repeat(400)) >= 6);
+check('words that do not fit move down whole, which letter counting misses', fewestLines(Array(10).fill(chunkOf).join(' ')) === 10 && Math.ceil(widthCh(Array(10).fill(chunkOf).join(' ')) / 67) < 8);
 check('text without spaces wraps between characters', fewestLines('\u6f22'.repeat(200)) === 5 && fewestLines('\u0e01'.repeat(600)) === 3);
 // Four runs of 45ch: three lines when the characters can part anywhere, four if each run had to stay together.
 check('CJK fills a line before breaking', fewestLines(Array(4).fill('\u6f22'.repeat(30)).join(' ')) === 3);
@@ -482,11 +482,12 @@ try {
       const counted = texts.map((value) => fewestLines(paragraphsOf(value).texts.join(' ')));
       console.log(`INFO ${name} ${width}px: real lines ${bare.join()}; counted ${counted.join()}; drawn at ${m.figures.map((f) => f.down).join()}`);
       check(`${name} ${width}px: never more lines counted than the paragraph has`, counted.every((n, i) => n <= bare[i]), `${counted} vs ${bare}`);
-      if (name === 'sizes') check(`sizes ${width}px: a photo can be set low in a paragraph`, m.figures.every((f, i) => f.down >= bare[i] - 2), `${m.figures.map((f) => f.down)} of ${bare}`);
+      // Within three lines of the end, not two: the count also has to hold for Georgia, whose letters fit more to a line.
+      if (name === 'sizes') check(`sizes ${width}px: a photo can be set low in a paragraph`, m.figures.every((f, i) => f.down >= bare[i] - 3), `${m.figures.map((f) => f.down)} of ${bare}`);
       if (shots && width === 1280 && name === 'sizes') await page.screenshot({ path: path.join(shots, 'sizes-1280.png'), fullPage: true });
     }
   }
-  // The saved fallback widths against the fallback face of the machine running this (DejaVu Serif here).
+  // The saved fallback widths against the fallback face of the machine running this (a face with the widths of Times here).
   const measured = await page.evaluate((chars) => { const c = document.createElement('canvas').getContext('2d'); c.font = '17px Georgia, serif'; const zero = c.measureText('0'.repeat(100)).width; return [...chars].map((ch) => c.measureText(ch.repeat(100)).width / zero); }, FACE_CHARS);
   check('the saved fallback widths are no wider than the fallback face draws', FACES[2].every((w, i) => w / 100 <= measured[i] + 0.005), FACES[2].map((w, i) => w / 100 > measured[i] + 0.005 ? `${[...FACE_CHARS][i]} ${w / 100} > ${measured[i].toFixed(3)}` : '').filter(Boolean).join(' | '));
   for (const width of WIDTHS) {
