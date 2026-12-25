@@ -15,6 +15,7 @@ import { effectiveDesign } from '../lib/story-design';
 import { mediaPhotoSize } from '../lib/story-design-photo';
 import '../styles/story-design.css';
 import AboutAuthor from './AboutAuthor.astro';
+import { readAppearance } from '../lib/appearance-store';
 import type { Author } from '../lib/authors';
 import '../styles/authors.css';
 import '../styles/churches.css';
@@ -74,6 +75,8 @@ const issue = d.newsletterIssue ?? null; // issue #98: shown for any story with 
 // Issue #116: the optional newsletter signup link (set by an administrator at /admin/navigation); none when unset or unreadable.
 let newsletterSignup = '';
 if (!Astro.isPrerendered) { try { newsletterSignup = readNavigation().newsletterSignup; } catch { /* the story still renders without the ask */ } }
+// Section accents (issue #196): an additional section's label takes its own color, not the article's. No attribute otherwise.
+const sectionAccents = !Astro.isPrerendered && (Astro.locals.appearance ??= readAppearance()).sectionAccents;
 const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits;
 const announcementDetails = await renderAnnouncementDetails(d.announcement);
 ---
@@ -97,7 +100,7 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
       <div class="article-categories">
         <a class="kicker" href={`/${d.section}/`}>{section.label}</a>
         {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}
-        {(d.additionalSections ?? []).filter((key) => key !== d.section).map((key) => <><span class="kicker" aria-hidden="true"> · </span><a class="kicker" href={`/${key}/`}>{getSection(key)?.label}</a></>)}
+        {(d.additionalSections ?? []).filter((key) => key !== d.section).map((key) => <><span class="kicker" aria-hidden="true"> · </span><a class="kicker" href={`/${key}/`} data-sec={sectionAccents ? key : undefined}>{getSection(key)?.label}</a></>)}
       </div>
       <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined}>{d.title}</h1>
       {d.dek && <p class="dek">{d.dek}</p>}
