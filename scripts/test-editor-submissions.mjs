@@ -434,6 +434,8 @@ try {
     const relA = `${idA}/${'ab'.repeat(16)}.png`;
     fs.writeFileSync(path.join(DATA_DIR, 'uploads', relA), PNG_B);
     run("INSERT INTO draft_photos (draft_id, path, ext, alt, position, created_at) VALUES (?, ?, 'png', 'Mine', 0, ?)", idA, relA, now);
+    // An approval counts only for the version it was given to, so it has to move with the version.
+    run("UPDATE drafts SET review_state = 'approved', review_version = updated_at, work_version = 3, due_date = '2027-10-10' WHERE id = ?", idA);
     const versionA = q('SELECT updated_at u FROM drafts WHERE id = ?', idA)[0].u;
     // (b) a closed (published) editor draft linked to another slug
     const slugB = '2026-10-22-closed-story';
@@ -442,12 +444,22 @@ try {
     let r = await studio(pay('Linked Story', '2026-10-21'));
     check('Studio publish over a story whose linked draft is in review succeeds', r.status === 200 && r.data.ok, JSON.stringify(r.data).slice(0, 200));
     const a = q('SELECT * FROM drafts WHERE id = ?', idA)[0];
-    check('...the in-review draft keeps its fields and status', a.status === 'in_review' && a.title === 'My Unfinished Edits' && a.dek === 'Edited summary' && a.church === 'Mine Church' && a.author_title === 'Elder' && a.featured === 1 && a.body === 'My unsaved-to-site words.' && a.updated_at === versionA, JSON.stringify(a).slice(0, 300));
+    check('...the in-review draft keeps its fields and status', a.status === 'in_review' && a.title === 'My Unfinished Edits' && a.dek === 'Edited summary' && a.church === 'Mine Church' && a.author_title === 'Elder' && a.featured === 1 && a.body === 'My unsaved-to-site words.', JSON.stringify(a).slice(0, 300));
+    // Its text is untouched, but the version has to move: with the old one a tab opened before Studio published could
+    // still save, and never hear that the story on the site is no longer what that tab shows.
+    check('...its version moves forward, with studio_overwrote_at, and updated_by is not changed', a.updated_at > versionA && a.updated_at === a.studio_overwrote_at && a.updated_by === null, `${versionA} ${a.updated_at} ${a.studio_overwrote_at} ${a.updated_by}`);
+    const stale = await adminPost(`/api/admin/drafts/${idA}/save`, E1, { version: versionA, title: 'Typed in a tab opened before Studio', section: 'news', area: 'conference', date: '2026-10-21', body: 'Old tab words.' });
+    const staleRow = q('SELECT title, body, updated_at FROM drafts WHERE id = ?', idA)[0];
+    check('...so a save from a tab opened before is refused as a conflict and changes nothing', stale.status === 409 && /"conflict":true/.test(stale.text) && staleRow.title === 'My Unfinished Edits' && staleRow.body === 'My unsaved-to-site words.' && staleRow.updated_at === a.updated_at, `${stale.status} ${stale.text.slice(0, 200)}`);
+    const asEditor = await (await fetch(`${BASE}/api/admin/drafts/${idA}/save`, { method: 'POST', redirect: 'manual', headers: { Cookie: `__Host-imc_session=${E1.token}`, Origin: BASE, Accept: 'application/json', 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ version: String(versionA), title: 'Old tab', section: 'news', area: 'conference', date: '2026-10-21' }) })).text();
+    check('...and the editor is told it was IMConnected Studio and when, not an editor', /IMConnected Studio published over this story on /.test(asEditor) && !/Test Editor/.test(asEditor), asEditor.slice(0, 300));
+    check('...an approval still counts for the new version, and the due date and work version are as they were', a.review_state === 'approved' && a.review_version === a.updated_at && a.due_date === '2027-10-10' && a.work_version === 3, `${a.review_state} ${a.review_version} ${a.updated_at} ${a.work_version}`);
     check('...its uploaded photo row and file are untouched', q('SELECT path FROM draft_photos WHERE draft_id = ?', idA).length === 1 && fs.existsSync(path.join(DATA_DIR, 'uploads', relA)));
     check('...only the live markers are set (commit, published_at) and no second row was made for the slug', a.published_commit === 'db' && a.published_at && a.studio_overwrote_at && q('SELECT COUNT(*) n FROM drafts WHERE slug = ?', slugA)[0].n === 1);
     check('...an audit entry draft.studio_overwrote_live names the draft', q("SELECT COUNT(*) n FROM audit_log WHERE action = 'draft.studio_overwrote_live' AND target = ?", `draft:${idA}`)[0].n === 1);
     const pageA = await adminGet(`/admin/drafts/${idA}`, E1);
     check('...the editor sees "IMConnected Studio published over this story on <date>; your saved edits here are not live."', /IMConnected Studio published over this story on[\s\S]*?; your saved edits here are not live\./.test(pageA.text));
+    check('...and no editor is said to have saved it at that moment', !/Last saved <time[^>]*>[^<]*<\/time> by /.test(pageA.text) && /Last changed <time/.test(pageA.text));
     r = await studio(pay('Closed Story', '2026-10-22'));
     const b = q('SELECT * FROM drafts WHERE id = ?', idB)[0];
     check('a closed linked draft is updated in place with ALL content columns', r.status === 200 && b.title === 'Closed Story' && b.church === '' && b.author_title === '' && b.story_column === '' && b.featured === 0 && b.status === 'published' && b.published_by === null && b.published_commit === 'db' && q('SELECT COUNT(*) n FROM drafts WHERE slug = ?', slugB)[0].n === 1, JSON.stringify(b).slice(0, 300));
