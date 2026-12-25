@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { eraseCorrection } from '../src/lib/db/erase-correction.mjs';
 import * as P from '../src/lib/permissions.ts';
 import { distSnapshot } from './dist-snapshot.mjs';
 
@@ -539,8 +540,39 @@ async function reviewRoundChecks() {
   check('"the earlier correction stays listed" shows for a correction only', await earlier('correction') && !(await earlier('update')) && !(await earlier('none')));
 }
 
+/** Many random additions and removals, searching the file after each removal: a plain DELETE leaves about 1 copy in 400. */
+function churnChecks() {
+  const dir = path.join(scratch, 'churn');
+  const db = openDatabase(dir);
+  runMigrations(db, readMigrationsFromDir(new URL('../src/lib/db/migrations', import.meta.url).pathname));
+  db.exec('PRAGMA foreign_keys = OFF');
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const live = new Map(), left = [];
+  let n = 0, removed = 0;
+  for (let i = 0; i < 3000; i++) {
+    if (rnd() < 0.55 || !live.size) {
+      const mark = `zz${String(++n).padStart(6, '0')}qq`, story = 1 + (i % 40), text = mark + ' '.repeat(Math.floor(rnd() * 480));
+      live.set(Number(db.prepare("INSERT INTO story_corrections (story_id, date, text, created_at, created_by) VALUES (?, '2026-01-01', ?, ?, 3)").run(story, text, i).lastInsertRowid), { story, text, at: i });
+    } else {
+      const id = [...live.keys()][Math.floor(rnd() * live.size)], row = live.get(id);
+      db.exec('BEGIN IMMEDIATE'); eraseCorrection(db, id, row.story); db.exec('COMMIT');
+      live.delete(id); removed++;
+      db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+      if (fs.readFileSync(path.join(dir, 'imconnected.db')).includes(row.text.trim())) left.push(id);
+    }
+  }
+  const rows = db.prepare('SELECT * FROM story_corrections ORDER BY id').all();
+  check('after 1,000 and more random removals, no removed text was ever left in the file', removed > 1000 && left.length === 0, `${removed} removed, ${left.length} left`);
+  check('... every other correction keeps its id, story, date, text, time and author', rows.length === live.size && rows.every((r) => { const l = live.get(r.id); return l && r.story_id === l.story && r.text === l.text && r.created_at === l.at && r.date === '2026-01-01' && r.created_by === 3; }));
+  const next = Number(db.prepare("INSERT INTO story_corrections (story_id, date, text, created_at) VALUES (1, '2026-01-01', 'x', 1)").run().lastInsertRowid);
+  check('... an id is never used again, and a wrong story removes nothing', next === n + 1 && eraseCorrection(db, next, 2) === false && db.prepare('SELECT COUNT(*) c FROM story_corrections').get().c === rows.length + 1);
+  db.close();
+}
+
 /** Removing long corrections one by one: none may stay anywhere in the database file or its write-ahead log. */
 async function removalChecks() {
+  churnChecks();
   const s = await live('A made-up seed library opens in the church basement');
   const COUNT = 14;
   const mark = (i) => `zzlong${String(i).padStart(2, '0')}q`;

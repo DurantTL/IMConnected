@@ -4,6 +4,7 @@
 // The text is stored as typed (after cleaning) and escaped on output, never HTML or Markdown. It is not indexed for
 // search (it can repeat the very name or fact that was wrong) and never written to the audit log or a server log.
 import { getDb } from './db';
+import { eraseCorrection } from './db/erase-correction.mjs';
 import { audit } from './auth/audit';
 import { userMay } from './draft-access';
 import { invalidateStories } from './public-cache';
@@ -80,8 +81,8 @@ export function recordNote(slug: string, note: PublicNote, day: string, now: num
 // ---- removal ----
 // Deleting a row does not take its text out of the database file by itself: SQLite would leave old copies in unused space,
 // including copies made earlier when rows moved as the table grew. `secure_delete` overwrites them, and openDatabase() has
-// it on for every write since before this table's first row. What is left is the write-ahead log, which a checkpoint
-// empties. (Not VACUUM: it writes the whole database again, which can fill a nearly full disk, and stops the server
+// it on for every write since before this table's first row; eraseCorrection() also rewrites this small table, because a
+// rearranged page can still hold an old copy. What is left is the write-ahead log, which a checkpoint empties. (Not VACUUM: it writes the whole database again, which can fill a nearly full disk, and stops the server
 // meanwhile.) Another reader (the nightly backup) can hold the checkpoint up: then a flag stays in app_state, the server
 // keeps trying, and the corrections screen says so.
 
@@ -136,8 +137,7 @@ export function scrubWithRetry(attempt = 0): boolean {
 export function removeCorrection(storyId: number, correctionId: number, userId: number, ip: string): 'removed' | 'pending' | 'gone' | 'not_allowed' {
   if (!userMay(userId, 'correction.remove')) return 'not_allowed';
   const removed = inTransaction(() => {
-    const r = getDb().prepare('DELETE FROM story_corrections WHERE id = ? AND story_id = ?').run(correctionId, storyId);
-    if (Number(r.changes) !== 1) return false;
+    if (!eraseCorrection(getDb(), correctionId, storyId)) return false;
     markScrub();
     audit('story.correction_remove', { userId, target: `story:${storyId}`, detail: { correctionId }, ip });
     return true;
