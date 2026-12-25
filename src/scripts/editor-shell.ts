@@ -150,7 +150,8 @@ if (root && form && body && sidebar) {
     root!.setAttribute('data-active-tab', name);
     editorBus.panel?.shown(name);
     if (focus) panels().find((p) => p.dataset.studioPanel === name)?.querySelector<HTMLElement>('.ed-panel-title')?.focus();
-    if (ready) {
+    // (Quiet: the new editor's panel is choosing its own view, so the page and its address stay as they are.)
+    if (ready && !editorBus.panel?.quiet()) {
       // A sheet is over the page already: nothing behind it moves.
       if (editorBus.panel?.sheet()) { /* nothing to scroll to */ }
       else if (!wide.matches) sidebar!.scrollIntoView({ block: 'start' });

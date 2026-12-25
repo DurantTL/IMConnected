@@ -50,9 +50,6 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
   const flyerNote = element('p', { className: 'admin-note', textContent: 'The first photo is the flyer. It is shown whole, never cropped.' }, { 'data-flyer-note': '' });
   picturesBody.append(flyerNote);
   pictures.append(picturesBody);
-  picturesTab.hidden = true;
-  tablist.prepend(picturesTab);
-  tablist.after(pictures);
 
   // Someone who may only submit has no Publish panel in the classic editor: their step goes in one here.
   const reviewCard = byId('review-card');
@@ -61,8 +58,14 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
   let ownReview: { tab: HTMLButtonElement; panel: HTMLElement } | null = null;
   if (submitCard && !byId('studio-panel-review')) {
     ownReview = { tab: tab('review', 'Publish'), panel: panel('review', 'ed-tabpanel studio-review') };
-    ownReview.tab.hidden = true;
     ownReview.panel.append(element('h2', { className: 'ed-panel-title', textContent: 'Publishing', tabIndex: -1 }));
+  }
+  /** The new editor's own tabs are in the page only while it is shown: the classic editor's sidebar stays as it was. */
+  function tabsIn(shown: boolean) {
+    if (!shown) { picturesTab.remove(); pictures.remove(); ownReview?.tab.remove(); ownReview?.panel.remove(); return; }
+    tablist!.prepend(picturesTab);
+    tablist!.after(pictures);
+    if (!ownReview) return;
     settingsTab.after(ownReview.tab);
     byId('studio-panel-settings')!.after(ownReview.panel);
   }
@@ -381,11 +384,10 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
     },
     arrange(next, asked) {
       if (next === on) return;
+      if (next) tabsIn(true);
       const view = next ? first(asked) : currentView();
       const focused = document.activeElement as HTMLElement | null;
       on = next;
-      picturesTab.hidden = !next;
-      if (ownReview) ownReview.tab.hidden = !next;
       if (next) {
         arrangeParts();
         if (!listening) { listening = true; editorBus.builder?.onChange(() => { if (on) liveProblems(); }); }
@@ -396,6 +398,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
         restores = [];
         delete page.dataset.phone;
         phone.setAttribute('aria-pressed', 'false');
+        tabsIn(false);
       }
       liveProblems();
       mirror();
@@ -410,7 +413,11 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
         editorBus.showTab(view);
         quiet = false;
         mirror();
-      } else editorBus.showTab(['settings', 'review', 'history'].includes(view) && byId(`studio-panel-${view}`) ? view : editable ? 'modules' : 'settings');
+      } else {
+        quiet = true;
+        editorBus.showTab(['settings', 'review', 'history'].includes(view) && byId(`studio-panel-${view}`) ? view : editable ? 'modules' : 'settings');
+        quiet = false;
+      }
       giveBack();
     },
   };
