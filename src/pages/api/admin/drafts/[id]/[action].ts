@@ -17,6 +17,7 @@ import { chicagoLocalToMs, isChicagoGap, scheduleDraft, unscheduleDraft } from '
 import { ERRORS, type ErrorCode } from '../../../../../lib/messages';
 import { LIMITS } from '../../../../../lib/limits';
 import { intakeImage } from '../../../../../lib/photo-identity';
+import { adminPhotoSrc } from '../../../../../lib/admin-photo';
 import { copyToDraft } from '../../../../../lib/media-library';
 import { designProblemText, startsWithPlainLetter } from '../../../../../lib/story-design';
 import { draftDesignState } from '../../../../../lib/story-design-state';
@@ -109,10 +110,10 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       const photo = draftPhotos.find((p) => p.id === photoId);
       if (!photo) return undefined;
       const point = { ...photo, ...focus.get(photoId) };
-      return { url: photo.path ? `/api/admin/photos/${photo.id}` : photo.url ?? '', alt: previewAlts.get(photo.id) ?? photo.alt, caption: previewCaptions.get(photo.id) ?? photo.caption, focalX: point.focalX, focalY: point.focalY, zoom: point.zoom, fit: point.fit, fitFill: point.fitFill };
+      return { url: adminPhotoSrc(photo), alt: previewAlts.get(photo.id) ?? photo.alt, caption: previewCaptions.get(photo.id) ?? photo.caption, focalX: point.focalX, focalY: point.focalY, zoom: point.zoom, fit: point.fit, fitFill: point.fitFill };
     } });
     else {
-      const rendered = await renderMediaMarkdown(fields.body, draftPhotos.map((photo) => ({ ...photo, src: photo.path ? `/api/admin/photos/${photo.id}` : photo.url ?? '', alt: previewAlts.get(photo.id) ?? photo.alt, caption: previewCaptions.get(photo.id) ?? photo.caption, ...focus.get(photo.id) })), true, bulletin ? 0 : undefined);
+      const rendered = await renderMediaMarkdown(fields.body, draftPhotos.map((photo) => ({ ...photo, src: adminPhotoSrc(photo), alt: previewAlts.get(photo.id) ?? photo.alt, caption: previewCaptions.get(photo.id) ?? photo.caption, ...focus.get(photo.id) })), true, bulletin ? 0 : undefined);
       html = rendered.html; usedPreviewPhotos = rendered.used;
     }
     const chosen = fields.storyDesign ?? draft.storyDesign;
@@ -126,7 +127,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (design !== 'standard') {
       const figure = (p: typeof draftPhotos[number], framed: boolean) => {
         const point = { ...p, ...focus.get(p.id) };
-        const src = p.path ? `/api/admin/photos/${p.id}` : p.url ?? '';
+        const src = adminPhotoSrc(p);
         const caption = previewCaptions.get(p.id) ?? p.caption;
         const crop = photoFocusStyle(point);
         return `<figure${framed || crop || point.fit === 'contain' ? ' class="framed"' : ''}><div${photoFrameHtml(point, src, framed ? '16/9' : '3/2')}><img src="${escapeHtml(src)}" alt="${escapeHtml(previewAlts.get(p.id) ?? p.alt)}" style="${crop ?? ''}"></div>${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure>`;
@@ -140,7 +141,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (bulletin) {
       const first = draftPhotos[0];
       const hasFirst = fields.storyBlocks?.length ? storyBlockPhotos(fields.storyBlocks).some((p) => p.photoId === first?.id) : usedPreviewPhotos.has(0);
-      if (first && !hasFirst) html = renderInlinePhoto({ src: first.path ? `/api/admin/photos/${first.id}` : first.url ?? '', alt: previewAlts.get(first.id) ?? first.alt, caption: previewCaptions.get(first.id) ?? first.caption }, true, true) + html;
+      if (first && !hasFirst) html = renderInlinePhoto({ src: adminPhotoSrc(first), alt: previewAlts.get(first.id) ?? first.alt, caption: previewCaptions.get(first.id) ?? first.caption }, true, true) + html;
       html = await renderAnnouncementDetails(bulletin, true) + html;
     }
     const ownHosts = [new URL(request.url).hostname];

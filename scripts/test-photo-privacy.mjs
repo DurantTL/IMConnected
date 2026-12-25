@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Photo privacy: hidden information (GPS position and the like) never reaches readers. Starts the BUILT server against a throwaway DATA_DIR with synthetic
+// Photo privacy: hidden information (GPS position and the like) never reaches readers, and a photo of an unpublished story
+// does not open for someone who has its address. Starts the BUILT server against a throwaway DATA_DIR with synthetic
 // people and generated pictures that carry made-up coordinates (no photographs, no email, no network).
 //   npm run build
 //   node scripts/test-photo-privacy.mjs          (ports 5950-5959; PORT=<first> to change)
@@ -435,6 +436,7 @@ try {
     check(`/media ${EXTS[i]}: a second request is identical`, (await get(url)).buf.equals(got.buf));
     const cached = await get(url, { headers: { 'If-None-Match': got.h('etag') } });
     check(`/media ${EXTS[i]}: revalidation answers 304`, cached.status === 304 && cached.buf.length === 0 && cached.h('etag') === got.h('etag'));
+    check(`/media ${EXTS[i]}: kept 5 minutes, then asked again`, got.h('cache-control') === 'public, max-age=300, must-revalidate');
     check(`stored file ${EXTS[i]} untouched`, mediaFile(L.rels[i]).equals(legacy[i]));
   }
   const many = await Promise.all(Array.from({ length: 12 }, () => get(`/media/${L.rels[0]}`)));
@@ -505,6 +507,8 @@ try {
     req.on('error', reject);
     req.end();
   });
+  // Only a photo of a story on the site is sent at all, so the built one gets such a story.
+  const built = oldStory(archiveFolder, []);
   const picturePattern = /JFIF|Exif|ICC_PROFILE|PNG\r\n|^RIFF|ftypavif/;
   const auth = { Authorization: `Bearer ${PUBLISH_TOKEN}` };
   const admin = cookie('admin');
@@ -533,6 +537,21 @@ try {
   }
   const post405 = await raw_(`/images/stories/${archiveFolder}/${archiveName}`, 'POST');
   check('a built photo answers another method with 405', post405.status === 405 && post405.headers.allow === 'GET, HEAD', post405.status);
+
+  // unpublished: every method, headers and all, as for a photo that never existed
+  await unpublish(archiveFolder);
+  const shape = async (url, method) => {
+    const res = await raw_(url, method);
+    const { date: _date, ...headers } = res.headers;
+    return JSON.stringify([res.status, headers, res.buf.toString('latin1')]);
+  };
+  const hiddenUrl = `/images/stories/${archiveFolder}/${archiveName}`;
+  for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+    const [a, b] = [await shape(hiddenUrl, method), await shape(`/images/stories/${archiveFolder}-no/${archiveName}`, method)];
+    const [status] = JSON.parse(a);
+    check(`unpublished built photo, ${method}: the same answer as one that never existed`, a === b && status !== 200 && status !== 405 && !picturePattern.test(a), `${a.slice(0, 250)} | ${b.slice(0, 250)}`);
+  }
+  run("UPDATE stories SET status = 'live', rev = rev + 1 WHERE id = ?", built.id);
 
   // ================================================================ one picture, two hashes
   section('a picture stored before cleaning and its cleaned copy are one picture');
@@ -588,6 +607,85 @@ try {
 
   check('no image information was printed in the server log', !logs.join('').match(/SYNTH|GPS|12\.3456/));
 
+  // ================================================================ unpublished stories
+  section('a photo of an unpublished story does not open');
+  const d5 = await newDraft('editor', { title: 'Synthetic picnic' });
+  await addUpload(d5, [await picture('jpg'), await picture('png')]);
+  const s5 = await publish(d5);
+  const urls = storyRows(s5).map((p) => `/media/${p.path}`);
+  const live = await get(urls[0]);
+  check('live: the photo opens', live.status === 200);
+  const replacedUrl = urls[1];
+  await post('/api/admin/stories/edit', { slug: s5 });
+  await act(d5, 'photos', form({ version: ver(d5), op: `replace:${photos(d5)[1].id}` }, [[`replacement_${photos(d5)[1].id}`, await picture('png')]]));
+  await publish(d5);
+  const newUrls = storyRows(s5).map((p) => `/media/${p.path}`);
+  check('a photo replaced on a story that is still live keeps working', newUrls[1] !== replacedUrl && (await get(replacedUrl)).status === 200);
+  await unpublish(s5);
+  const unknown = await get(`/media/stories/${s5}/${'0'.repeat(64)}.jpg`);
+  const same = (a) => a.status === 404 && a.text === unknown.text && a.h('cache-control') === 'no-store' && a.h('etag') === null;
+  for (const [what, url] of [['its photo', urls[0]], ['the replaced photo', replacedUrl], ['the new photo', newUrls[1]]]) check(`unpublished: ${what} answers like a file that never existed`, same(await get(url)) && (await get(url, { method: 'HEAD' })).status === 404);
+  check('unpublished: an old ETag gets 404, not 304', (await get(urls[0], { headers: { 'If-None-Match': live.h('etag') } })).status === 404);
+  for (const [what, url] of [['unknown story', `/media/stories/no-such-story/${'0'.repeat(64)}.jpg`], ['malformed', '/media/stories/%2e%2e/x.jpg'], ['too shallow', '/media/stories/x.jpg'], ['other folder', '/media/other/x/y.jpg'], ['cover path into a story', `/media/issues/../stories/${s5}/${path.basename(urls[0])}`], ['encoded', `/media/issues%2f..%2fstories%2f${s5}%2f${path.basename(urls[0])}`]]) {
+    got = await get(url);
+    check(`hidden, unknown and malformed look the same: ${what}`, got.status === 404 && got.buf.length < 200 && !dirty(got.buf), `${got.status} ${got.text.slice(0, 80)}`);
+  }
+  // the dashboard still shows it
+  const own = photos(d5);
+  const editorPage = await get(`/admin/drafts/${d5}`, { who: 'editor' });
+  check('dashboard: the editor uses the signed-in addresses', editorPage.text.includes(`/api/admin/photos/${own[0].id}`) && !new RegExp(`<img[^>]+src="/media/stories/${s5}`).test(editorPage.text));
+  got = await get(`/api/admin/photos/${own[0].id}`, { who: 'editor' });
+  check('dashboard: an editor still sees the photo of an unpublished story', got.status === 200 && sha(got.buf) === path.basename(urls[0]).split('.')[0] && got.h('cache-control') === 'no-store', got.status);
+  const hidden = await get(`/api/admin/photos/${own[0].id}`, { who: 'writer' });
+  const missing = await get('/api/admin/photos/999999', { who: 'writer' });
+  check('dashboard: a hidden draft’s photo answers like a missing one', hidden.status === 404 && hidden.status === missing.status && hidden.text === missing.text);
+  check('dashboard: signed out is refused', (await get(`/api/admin/photos/${own[0].id}`)).status === 401);
+  const preview = await post(`/api/admin/drafts/${d5}/preview`, { version: ver(d5), title: 'Synthetic picnic', dek: '', section: 'news', area: 'churches', author: 'Synthetic Author', date: '2026-10-01', body: 'A made-up paragraph.\n\n{{photo 1}}' }, 'editor', { Accept: 'application/json' });
+  check('dashboard: the preview uses the signed-in address', preview.text.includes(`/api/admin/photos/${own[0].id}`) && !preview.text.includes(`/media/stories/${s5}`), preview.text.slice(0, 200));
+  got = await studioGet(`/api/studio-photo?src=${encodeURIComponent(urls[0])}`);
+  check('Studio (signed in) may still copy it', got.status === 200);
+  await publish(d5);
+  check('republished: the photo is back at the same address at once', (await get(urls[0])).status === 200);
+
+  // another live story showing it
+  const borrowed = oldStory('2026-10-04-synthetic-owner', [[await picture('jpg'), 'jpg']], { status: 'unpublished' });
+  check('unpublished owner: closed', (await get(`/media/${borrowed.rels[0]}`)).status === 404);
+  const borrower = oldStory('2026-10-04-synthetic-borrower', []);
+  run("UPDATE stories SET body = ?, rev = rev + 1 WHERE id = ?", `![x](/media/${borrowed.rels[0]})`, borrower.id);
+  await unpublish(s5); // any story write refreshes what live stories show
+  check('a photo another live story shows stays open', (await get(`/media/${borrowed.rels[0]}`)).status === 200);
+  const flaggedSlug = oldStory('2026-10-04-synthetic-flagged', [[await picture('jpg'), 'jpg']]);
+  run('UPDATE stories SET draft = 1, rev = rev + 1 WHERE id = ?', flaggedSlug.id);
+  check('a story flagged as a draft is closed too', (await get(`/media/${flaggedSlug.rels[0]}`)).status === 404);
+  // page photos: only while the live page uses them, and gone within the same short delay
+  const pageUrl = pageUrls[0];
+  check('live page: its photo opens, kept for a minute at most', (await get(pageUrl)).h('cache-control') === 'public, max-age=60');
+  await post(`/api/admin/pages/${pageId}/unpublish`, { version: pageRow().updated_at, confirm: 'yes' });
+  got = await get(pageUrl);
+  check('unpublished page: its photo answers 404, not cached', got.status === 404 && got.h('cache-control') === 'no-store', got.status);
+  const inPage = oldStory('2026-10-04-synthetic-in-page', [[await picture('jpg'), 'jpg']], { status: 'unpublished' });
+  await pageOp('', [], 'publish');
+  run('UPDATE pages SET live_content = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(pageRow().live_content), body: `![x](/media/${inPage.rels[0]})` }), pageId);
+  await unpublish(s5);
+  check('a story photo a live page shows stays open', (await get(`/media/${inPage.rels[0]}`)).status === 200);
+  check('a newsletter cover keeps its own rule', (await get(`/media/${cover}`)).status === 200 && (await get(`/media/${cover}`)).h('cache-control') === 'public, max-age=31536000, immutable');
+  await stop(server);
+
+  section('the database cannot be read');
+  const badData = path.join(scratch, 'bad');
+  fs.mkdirSync(path.join(badData, 'media', 'stories', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(badData, 'imconnected.db'), 'this is not a database, on purpose'.repeat(100));
+  fs.writeFileSync(path.join(badData, 'media', 'stories', 'x', 'y.jpg'), legacy[0]);
+  server = await start(ROOT, badData, PORT + 1);
+  BASE = `http://localhost:${PORT + 1}`;
+  got = await get('/media/stories/x/y.jpg');
+  check('503, never the photo, not cached', got.status === 503 && got.h('cache-control') === 'no-store' && !got.buf.includes('JFIF') && got.buf.length < 100, got.status);
+  got = await get(`/page-media/1/${'0'.repeat(64)}.jpg`);
+  check('page photos too', got.status === 503 && got.h('cache-control') === 'no-store', got.status);
+  const badArchive = path.join(ROOT, 'dist/client/images/stories');
+  const [badFolder] = fs.readdirSync(badArchive);
+  got = await get(`/images/stories/${badFolder}/${fs.readdirSync(path.join(badArchive, badFolder))[0]}`);
+  check('the older /images address too', got.status === 503 && got.buf.length < 100, got.status);
   await stop(server);
 
   // ================================================================ the build's archive: adoption and /images/stories
@@ -614,7 +712,7 @@ try {
   got = await get(archiveUrl);
   check('/images/stories: the built file is sent clean, same picture, right length', got.status === 200 && (await cleanSame(got.buf, planted)) && got.h('content-length') === String(got.buf.length), got.status);
   const etag = got.h('etag'), whole = got.buf;
-  check('...revalidated, and 304 when unchanged', got.h('cache-control') === 'public, max-age=0' && (await get(archiveUrl, { headers: { 'If-None-Match': etag } })).status === 304);
+  check('...cached for minutes with revalidation', got.h('cache-control') === 'public, max-age=300, must-revalidate' && (await get(archiveUrl, { headers: { 'If-None-Match': etag } })).status === 304);
   got = await get(archiveUrl, { method: 'HEAD' });
   check('...HEAD', got.status === 200 && got.h('content-length') === String(whole.length) && !got.buf.length);
   got = await get(archiveUrl, { headers: { Range: 'bytes=10-99' } });
@@ -624,8 +722,21 @@ try {
   check('...an impossible range is 416', (await get(archiveUrl, { headers: { Range: `bytes=${whole.length}-` } })).status === 416);
   const spellings = [`/images//stories/${folder}/${file}`, `/images/%73tories/${folder}/${file}`, `/images/stories%2F${folder}%2F${file}`, `/x/..%2Fimages/stories/${folder}/${file}`, `/images/stories/${folder}/${file}?v=1`];
   for (const s of spellings) { got = await get(s); check(`no other spelling reaches the uncleaned file: ${s.slice(0, 40)}`, !dirty(got.buf), got.status); }
+  const archiveStory = adopted.find((p) => q('SELECT image, photos FROM stories WHERE slug=?', p.slug).some((s) => (s.image + s.photos).includes(`/images/stories/${folder}/`)))?.slug;
   got = await studioGet(`/api/studio-photo?src=${encodeURIComponent(archiveUrl)}`);
   check('/api/studio-photo for a built photo: clean', got.status === 200 && (await cleanSame(got.buf, planted)));
+  await unpublish(archiveStory);
+  got = await get(archiveUrl);
+  check('unpublished: the built file answers 404 and is not cached', got.status === 404 && got.h('cache-control') === 'no-store', `${got.status} ${archiveStory}`);
+  for (const s of spellings) { got = await get(s); check(`...whatever the spelling: ${s.slice(0, 40)}`, got.status !== 200 || !got.h('content-type')?.startsWith('image/'), got.status); }
+  const dbOnly = adopted.find((p) => p.slug === archiveStory);
+  run("INSERT INTO stories (slug,title,section,area,author,date,image,body,status,source,published_at,updated_at) VALUES ('2026-10-05-db-only','Database only','news','churches','Synthetic Author','2026-10-05','/images/stories/2026-10-05-db-only/a.jpg','x','live','editor',1,1)");
+  run("INSERT INTO story_photos (story_id,position,kind,path,alt,sha256,bytes) SELECT id,0,'lead',?,'x',?,? FROM stories WHERE slug='2026-10-05-db-only'", dbOnly.path, dbOnly.sha256, dbOnly.bytes);
+  got = await get('/images/stories/2026-10-05-db-only/a.jpg');
+  check('the old address of a database photo still redirects while live', got.status === 301 && got.h('location') === `/media/${dbOnly.path}`);
+  run("UPDATE stories SET status='unpublished', rev=rev+1 WHERE slug='2026-10-05-db-only'");
+  got = await get('/images/stories/2026-10-05-db-only/a.jpg');
+  check('...and answers 404 once unpublished', got.status === 404, got.status);
   await stop(server);
 
   section('the import script');
@@ -834,6 +945,7 @@ try {
     server = await start(ROOT, DATA, PORT + 3);
     got = await get(url2);
     check('forward again: what the old release stored is cleaned as sent', got.status === 200 && (await cleanSame(got.buf, second)));
+    check('...and unpublishing closes it', await (async () => { await unpublish(slug2); return (await get(url2)).status === 404 && (await get(url)).status === 200; })());
     await stop(server);
   } else console.log('\n(no OLD_ROOT: rollback checks skipped)');
 

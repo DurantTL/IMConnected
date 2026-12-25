@@ -1,8 +1,9 @@
 // Which photo GET /api/studio-photo may read for IMConnected Studio: a story photo path of the shapes
 // /api/stories returns, i.e. /media/stories/<slug>/<file> (DATA_DIR/media, where every published photo is) or the
 // older /images/stories/<slug>/<file> (the frozen archive in the build's static files, else the story's own /media
-// copy found through its photo list, like the 301 on the public route). It does not check that the story is live:
-// these files are already public on the site. Draft uploads live elsewhere (DATA_DIR/uploads) and can never match.
+// copy found through its photo list, like the 301 on the public route). It does not check that the story is live: Studio
+// signs in with its token, and may copy an unpublished story's photo, which the public address no longer opens.
+// Draft uploads live elsewhere (DATA_DIR/uploads) and can never match.
 import fs from 'node:fs';
 import path from 'node:path';
 import { builtClientDir } from './story-adopt';

@@ -424,6 +424,11 @@ try {
     const now = Date.now();
     const id = Number(run("INSERT INTO stories (slug, title, section, author, date, image, photos, status, source, published_at, updated_at) VALUES ('zz-test-legacy', 'Synthetic', 'news', 'a', '2026-01-01', '/images/stories/zz-test-legacy/photo-1.jpg', '[]', 'unpublished', 'editor', ?, ?)", now, now).lastInsertRowid);
     run("INSERT INTO story_photos (story_id, position, kind, path, url, alt, sha256, bytes) VALUES (?, 0, 'lead', ?, NULL, '', ?, ?)", id, rel, 'a'.repeat(64), jpg.length);
+    // Only while the story is on the site.
+    const closed = await fetch(BASE + '/images/stories/zz-test-legacy/photo-1.jpg', { redirect: 'manual' });
+    await closed.arrayBuffer();
+    check('an old photo link of an unpublished story answers 404', closed.status === 404, `${closed.status}`);
+    run("UPDATE stories SET status = 'live', rev = rev + 1 WHERE slug = 'zz-test-legacy'");
     const redir = await fetch(BASE + '/images/stories/zz-test-legacy/photo-1.jpg', { redirect: 'manual' });
     await redir.arrayBuffer();
     check('an old photo link for a photo held only in the database redirects (301) to its /media copy', redir.status === 301 && redir.headers.get('location') === '/media/' + rel, `${redir.status} ${redir.headers.get('location')}`);

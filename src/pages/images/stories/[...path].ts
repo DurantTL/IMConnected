@@ -15,8 +15,9 @@ export const GET: APIRoute = ({ request }) => {
   const parts = pathname.slice('/images/stories/'.length).split('/');
   if (parts.length !== 2 || !parts.every((p) => SAFE.test(p))) return notFound();
   try {
-    const story = getStoryBySlug(parts[0], { includeUnpublished: true });
-    if (!story) return notFound();
+    // Only a story on the site; an unpublished one answers exactly like one that never existed.
+    const story = getStoryBySlug(parts[0]);
+    if (!story || story.draft) return notFound();
     const wanted = `/images/stories/${parts[0]}/${parts[1]}`;
     const sources = [...(story.image ? [story.image] : []), ...story.photos];
     const row = story.photoRows.find((p) => sources[p.position] === wanted);
@@ -24,6 +25,6 @@ export const GET: APIRoute = ({ request }) => {
     return new Response(null, { status: 301, headers: { Location: `/media/${row.path}`, 'Cache-Control': 'public, max-age=300' } });
   } catch (err) {
     console.error('[stories] legacy photo lookup failed:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
-    return notFound();
+    return new Response('Temporarily unavailable', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
   }
 };

@@ -254,7 +254,7 @@ try {
       const res = await fetch(`${BASE}/media/${p.path}`);
       const body = Buffer.from(await res.arrayBuffer());
       const ok = res.status === 200 && res.headers.get('content-type') === 'image/jpeg' &&
-        res.headers.get('cache-control') === 'public, max-age=31536000, immutable' && res.headers.get('x-content-type-options') === 'nosniff' && sha(body) === sha(src);
+        res.headers.get('cache-control') === 'public, max-age=300, must-revalidate' && res.headers.get('x-content-type-options') === 'nosniff' && sha(body) === sha(src);
       if (!ok) { photosOk = false; why.push(`${s.id}#${i}: ${res.status} ${res.headers.get('content-type')} ${res.headers.get('cache-control')}`); }
     }
   }

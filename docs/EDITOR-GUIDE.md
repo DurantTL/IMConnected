@@ -72,6 +72,8 @@ Each open draft has a review step, shown at the top of the editor and in the lis
 
 ## Photo library
 
+**Unpublishing closes a story's photos too.** Within 5 minutes their web addresses stop opening for readers, including from older newsletters. Copies that people, browsers or email services already saved can last longer: unpublishing cannot take those back. Editors still see them in the dashboard, and publishing again brings them back at the same addresses.
+
 **Hidden details are removed from photos.** A phone photo often records where it was taken. IMConnected removes that, and the other hidden details, from every photo. The picture itself is not changed. One exception: some phones add an extra layer that makes a photo brighter on HDR screens (an "HDR gain map"). It is removed too, so on those screens the photo looks less bright than on the phone. If a photo is refused because the details could not be removed, open it, save a new copy, and add that.
 
 **Photo library** in the menu shows the photos of published stories and the photos people have added to the library, so a picture can be used again without finding the file.
@@ -102,7 +104,7 @@ Editors and administrators can press **Stop offering this photo** under **Detail
 4. Open each story and draft listed there and delete or replace the photo, so it cannot be published again from them. An unpublished story stays listed under **Where it is used** even after that. That is fine: the photo is blocked and no longer in its draft.
 5. Check for resized or re-saved versions of the same picture and do the same for each.
 6. If it was uploaded to the library and nothing is listed any more, **Delete from the library** removes the file; it stays blocked.
-7. **These steps do not erase the picture file a published story made.** Its web address (under `/media/`) can keep working for someone who already has it, even after the story is unpublished or the photo replaced, and it may also be in older nightly backups and in a newsletter already sent. If it must be erased, tell an administrator.
+7. **These steps do not erase the picture file a published story made.** Once no live story shows it, unpublishing closes its web address within 5 minutes (copies already saved can last longer). A photo only *replaced* on a story that is still published keeps its old address (a sent newsletter may use it): unpublish the story if that must close. The file may also be in older nightly backups and in copies people or email services already saved. If it must be erased, tell an administrator.
 
 ## Authors
 

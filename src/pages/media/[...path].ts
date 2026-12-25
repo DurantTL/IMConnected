@@ -2,10 +2,13 @@ import type { APIRoute } from 'astro';
 import path from 'node:path';
 import { resolveMediaFile } from '../../lib/media';
 import { CLEAN_VERSION, etagMatches, openCleanPhoto } from '../../lib/clean-send';
+import { mediaPhotoVisible, PHOTO_CACHE_CONTROL } from '../../lib/photo-visibility';
 
-// GET /media/<path>: photos from DATA_DIR/media (published story photos).
-// Not under /admin, so the middleware returns immediately. File names carry a content hash, hence the
-// year-long immutable cache. Photos are sent without hidden information (clean-send.ts).
+// GET /media/<path>: photos from DATA_DIR/media. Not under /admin, so the middleware returns immediately.
+//   stories/<slug>/<file>  only while that story is on the site (photo-visibility.ts); kept for minutes, then revalidated
+//   issues/<number>/<file> newsletter covers; a new cover is a new address, so these are kept for a year
+// Nothing else is served. Hidden, unknown and malformed addresses answer the same 404. Photos are sent without hidden
+// information (clean-send.ts); signed-in people see photos of unpublished stories through /api/admin/photos.
 export const prerender = false;
 
 const plain = (status: number, text: string) => new Response(text, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } });
@@ -15,13 +18,26 @@ async function serve(request: Request, head: boolean): Promise<Response> {
   // Use the raw path, not the decoded route parameter, so encoded traversal can't be normalised away first.
   const pathname = new URL(request.url).pathname;
   if (!pathname.startsWith('/media/')) return notFound();
+  let rel: string;
+  try { rel = decodeURIComponent(pathname.slice('/media/'.length)); } catch { return notFound(); }
+  const parts = rel.split('/');
+  const story = parts.length === 3 && parts[0] === 'stories';
+  if (!story && !(parts.length === 3 && parts[0] === 'issues')) return notFound();
+  if (story) {
+    try {
+      if (!mediaPhotoVisible(parts[1], parts[2])) return notFound();
+    } catch (err) {
+      console.error('[photos] the database could not be read:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
+      return plain(503, 'Temporarily unavailable');
+    }
+  }
   const found = resolveMediaFile(pathname.slice('/media/'.length));
   if (!found) return notFound();
   const headers: Record<string, string> = {
     'Content-Type': found.type,
-    'Cache-Control': 'public, max-age=31536000, immutable',
+    'Cache-Control': story ? PHOTO_CACHE_CONTROL : 'public, max-age=31536000, immutable',
     // Files are named by the hash of their content.
-    ETag: `"${CLEAN_VERSION}-${path.basename(found.file)}"`,
+    ETag: `"${CLEAN_VERSION}-${path.basename(parts[2])}"`,
     'X-Content-Type-Options': 'nosniff',
   };
   if (etagMatches(request.headers.get('if-none-match'), headers.ETag)) {
