@@ -1,5 +1,5 @@
 // Parses and validates a submit-form payload; the story becomes a dashboard draft (src/lib/drafts.ts).
-import { getSection, isValidArea } from './site';
+import { getSection, isValidArea, SECTIONS, type Section } from './site';
 import { LIMITS } from './limits';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 import { conferenceDay } from './event-spotlight';
@@ -37,6 +37,18 @@ function oneLine(fd: FormData, k: string, label: string): string {
 
 export class ValidationError extends Error {}
 
+const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}`);
+
+/** Why the category does not fit the section. Without JavaScript one grouped list serves every section, so say which. */
+function categoryProblem(section: Section, area: string | undefined): string {
+  if (section.areas?.length) return `Please choose a category for ${section.label}: ${list(section.areas.map((a) => a.label))}.`;
+  const owner = SECTIONS.find((s) => s.submittable && s.areas?.some((a) => a.key === area));
+  const label = owner?.areas?.find((a) => a.key === area)?.label;
+  return owner
+    ? `“${label}” is a category of ${owner.label}, but you chose ${section.label}, which has none. Choose ${owner.label} as the section, or leave the category blank.`
+    : `${section.label} has no categories. Please leave the category blank.`;
+}
+
 const str = (fd: FormData, k: string, max: number) => String(fd.get(k) ?? '').trim().slice(0, max);
 /** Plain text on one line (control characters, C1 and U+2028/2029 become spaces, whitespace collapsed); no length cut. */
 const cleanLine = (v: unknown) => String(v ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -67,7 +79,7 @@ export function parseSubmission(fd: FormData): Submission {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email)) throw new ValidationError('Please enter a valid email address.');
   const section = getSection(s.section);
   if (!section || !section.submittable) throw new ValidationError('Please choose a section.');
-  if (!isValidArea(s.section, s.area)) throw new ValidationError('Please choose a category for this section.');
+  if (!isValidArea(s.section, s.area)) throw new ValidationError(categoryProblem(section, s.area));
   const noun = s.kind === 'story' ? 'story' : s.kind === 'event' ? 'event details' : 'announcement';
   const min = s.kind === 'story' ? LIMITS.bodyMin : LIMITS.bodyMinNotice;
   if (s.body.length < min) throw new ValidationError(`Your ${noun} ${noun === 'event details' ? 'are' : 'is'} a little short — please write at least ${min} characters.`);

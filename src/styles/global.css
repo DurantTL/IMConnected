@@ -279,6 +279,7 @@ body:not(.admin) .card.row :is(h2, h3) { font-size: 1.1875rem; line-height: 1.25
 .field textarea { min-height: 260px; resize: vertical; line-height: 1.55; }
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--focus); outline: 2px solid color-mix(in srgb, var(--focus) 30%, transparent); }
 .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.row-2 > .field { align-content: start; } /* a hint under one field doesn't stretch its neighbour */
 @media (max-width: 620px) { .row-2 { grid-template-columns: 1fr; } }
 .check { display: flex; gap: 10px; align-items: flex-start; font-size: 0.92rem; }
 .check input { margin-top: 4px; width: 18px; height: 18px; flex: none; }

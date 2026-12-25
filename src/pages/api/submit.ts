@@ -41,9 +41,9 @@ function respond(request: Request, status: number, payload: { ok: boolean; error
   }
   // No-JS fallback
   if (payload.ok) return new Response(null, { status: 303, headers: { Location: kind === 'announcement' || kind === 'event' ? `/submit/thanks/?type=${kind}` : '/submit/thanks/' } });
-  const msg = (payload.error || 'Something went wrong.').replace(/[<>&]/g, '');
+  const msg = (payload.error || 'Something went wrong.').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission problem</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>We couldn’t send your submission</h1><p>${msg}</p><p><a href="javascript:history.back()">Go back and try again</a></p></body>`,
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission problem</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>We couldn’t send your submission</h1><p>${msg}</p><p>Use your browser’s Back button to return to the form and try again. What you typed should still be there; choose any photos again if they are gone.</p></body>`,
     { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   );
 }
