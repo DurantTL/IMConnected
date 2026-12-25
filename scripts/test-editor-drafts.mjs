@@ -614,9 +614,11 @@ let S;
   check('raw HTML in a loaded story gets a warning that it will show as plain text', r.text.includes('may hold raw HTML') && r.text.includes('&lt;div class='));
   r = await c1.get(`/admin/drafts/${A}`);
   check('...and a draft without "<" has no warning', !r.text.includes('may hold raw HTML'));
-  const draftsBefore = q('SELECT COUNT(*) n FROM drafts')[0].n;
   r = await c1.form('/api/admin/stories/edit', { slug: 'odd-section-story' });
-  check('a story with a section the editor does not know is refused, not given a default', r.params.get('e') === 'section_unknown' && q('SELECT COUNT(*) n FROM drafts')[0].n === draftsBefore, r.loc);
+  const oddId = idOf(r);
+  check('a story with a section the editor does not know opens with that section kept, not given a default', oddId > 0 && draftRow(oddId).section === 'nonsense', r.loc);
+  r = await c1.form(`/api/admin/drafts/${oddId}/publish`, { version: version(oddId) });
+  check('...and it cannot be published until a person chooses a section', r.params.get('e') === 'section_unknown' && story('odd-section-story').section === 'nonsense', r.loc);
   r = await c1.form('/api/admin/stories/edit', { slug: 'no-such-story' });
   check('an unknown story to edit is reported', r.params.get('e') === 'story_missing');
   // publish the story back: every alt becomes imageAlt / photoAlts, the photos keep their rows

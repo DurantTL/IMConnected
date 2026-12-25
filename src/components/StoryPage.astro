@@ -37,7 +37,9 @@ interface Props {
 }
 const { story, related } = Astro.props;
 const d = story.data;
-const section = getSection(d.section)!;
+// Undefined when the story is filed under a section this version does not know (a newer version added it): the page then
+// names no section and links to none.
+const section = getSection(d.section);
 const sub = areaLabel(d.section, d.area);
 const subHref = d.area ? `/${d.section}/${d.area}/` : undefined;
 const url = new URL(`/stories/${story.id}/`, Astro.site).href;
@@ -105,12 +107,12 @@ const corrections = d.corrections ?? [];
   }).replace(/</g, '\\u003c')} />
   <div class="wrap">
     <article class={designed ? `article design-${design === 'photoEssay' ? 'essay' : 'feature'}${dropCap ? ' has-drop-cap' : ''}` : 'article'} data-sec={d.section}>
-      <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true">/</span><a href={`/${d.section}/`}>{section.label}</a></nav>
+      <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a>{section && <><span aria-hidden="true">/</span><a href={`/${d.section}/`}>{section.label}</a></>}</nav>
       <header class="article-heading">
       <div class="article-categories">
-        <a class="kicker" href={`/${d.section}/`}>{section.label}</a>
+        {section && <a class="kicker" href={`/${d.section}/`}>{section.label}</a>}
         {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}
-        {inSectionOrder(d.additionalSections ?? []).filter((key) => key !== d.section).map((key) => <><span class="kicker" aria-hidden="true"> · </span><a class="kicker" href={`/${key}/`} data-sec={sectionAccents ? key : undefined}>{getSection(key)?.label}</a></>)}
+        {inSectionOrder(d.additionalSections ?? []).filter((key) => key !== d.section).map((key, i) => <>{(section || i > 0) && <span class="kicker" aria-hidden="true"> · </span>}<a class="kicker" href={`/${key}/`} data-sec={sectionAccents ? key : undefined}>{getSection(key)?.label}</a></>)}
       </div>
       <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined}>{d.title}</h1>
       {d.dek && <p class="dek">{d.dek}</p>}
@@ -240,8 +242,8 @@ const corrections = d.corrections ?? [];
     {related.length > 0 && (
       <section class="block" data-sec={d.section}>
         <div class="block-head">
-          <h2>{Astro.props.tagged ? 'Related stories' : `More in ${section.label}`}</h2>
-          <a class="more" href={`/${d.section}/`}>{Astro.props.tagged ? `More in ${section.label}` : 'See all'} →</a>
+          <h2>{Astro.props.tagged ? 'Related stories' : section ? `More in ${section.label}` : 'More stories'}</h2>
+          {section && <a class="more" href={`/${d.section}/`}>{Astro.props.tagged ? `More in ${section.label}` : 'See all'} →</a>}
         </div>
         <div class="grid cols-3">{related.map((s) => <StoryCard story={s} />)}</div>
       </section>

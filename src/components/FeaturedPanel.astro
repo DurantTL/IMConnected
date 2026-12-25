@@ -18,7 +18,7 @@ const section = d && getSection(d.section);
         </div>
       )}
       <div class="featured-copy">
-        <span class="kicker" data-sec={d.section}>Featured story · {section?.label}</span>
+        <span class="kicker" data-sec={d.section}>{section ? `Featured story · ${section.label}` : 'Featured story'}</span>
         <h2 id="featured-title">{d.title}</h2>
         {d.dek && <p class="dek">{d.dek}</p>}
         <span class="meta">{d.church ? `${d.church} · ` : ''}{formatDate(d.date)}</span>

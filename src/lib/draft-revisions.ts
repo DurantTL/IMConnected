@@ -1,5 +1,5 @@
 import { canonicalSectionKey } from './site';
-import { normalizeAdditionalSections } from './sections';
+import { parseAdditionalSections } from './sections';
 import { getDb } from './db';
 import type { DraftFields } from './drafts';
 import { normalizeStoryBlocks, photoFit, photoFitFill, type PhotoFit, type PhotoFitFill } from './story-blocks';
@@ -15,7 +15,7 @@ export interface EditorialSnapshot { fields: DraftFields; photos: RevisionPhoto[
  * advice, not editorial state, so restoring a revision never schedules, unschedules or reschedules anything. */
 export function editorialSnapshot(id: number, f: DraftFields): EditorialSnapshot {
   const fields: DraftFields = {
-    title: f.title, dek: f.dek, section: f.section, additionalSections: normalizeAdditionalSections(f.additionalSections, f.section), area: f.area, column: '', author: f.author, authorTitle: f.authorTitle,
+    title: f.title, dek: f.dek, section: f.section, additionalSections: parseAdditionalSections(f.additionalSections, f.section), area: f.area, column: '', author: f.author, authorTitle: f.authorTitle,
     newsletterIssue: normalizeRef(f.newsletterIssue), // number and position only; an older revision has none (null)
     keyPoints: normalizeKeyPoints(f.keyPoints),
     church: f.church, date: f.date, photoCredit: f.photoCredit, photoLayout: f.photoLayout, storyDesign: storyDesignOrDefault(f.storyDesign), dropCap: f.dropCap === true, featured: f.featured, body: f.body,
@@ -51,7 +51,7 @@ export function readDraftRevision(draftId: number, revisionId: number): Editoria
   const snapshot = JSON.parse(row.payload) as EditorialSnapshot;
   snapshot.fields.section = canonicalSectionKey(snapshot.fields.section) as string; // issue #136: a revision saved while Columns existed restores as Features, and a column name restores as empty (column names are retired)
   snapshot.fields.column = '';
-  snapshot.fields.additionalSections = normalizeAdditionalSections(snapshot.fields.additionalSections, snapshot.fields.section);
+  snapshot.fields.additionalSections = parseAdditionalSections(snapshot.fields.additionalSections, snapshot.fields.section);
   snapshot.fields.newsletterIssue = normalizeRef(snapshot.fields.newsletterIssue);
   snapshot.fields.keyPoints = normalizeKeyPoints(snapshot.fields.keyPoints); // an older revision has none: it restores to []
   snapshot.fields.storyDesign = storyDesignOrDefault(snapshot.fields.storyDesign); // a revision saved before designs was Standard

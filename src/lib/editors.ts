@@ -8,7 +8,7 @@ import { allocateUserId, resetTwoFactor } from './db/db-core.mjs';
 import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
 import { effectiveLevel, sectionKeys, storedLevel, type Level } from './permissions';
-import { SECTION_KEYS, canonicalSectionKey } from './site';
+import { LEGACY_SECTION_KEYS, SECTION_KEYS, canonicalSectionKey } from './site';
 import { SECTIONS_SQL } from './draft-access';
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -22,6 +22,8 @@ export interface EditorRow {
   role: Level;
   /** A section editor's sections (issue #178). */
   sections: string[];
+  /** Kept assignments for sections a newer version added: they grant nothing here. */
+  unknownSections: string[];
   status: Status;
   totp: boolean;
   passkeys: number;
@@ -49,7 +51,7 @@ export function listEditors(): EditorRow[] {
   const links = getDb().prepare('SELECT user_id, provider, email_at_link, created_at FROM oauth_accounts ORDER BY created_at').all() as { user_id: number; provider: 'google' | 'microsoft'; email_at_link: string; created_at: number }[];
   return rows.map((r) => ({
     links: links.filter((l) => l.user_id === r.id).map((l) => ({ provider: l.provider, createdAt: l.created_at, email: l.email_at_link })),
-    id: r.id, name: r.name, email: r.email, role: effectiveLevel({ id: r.id, role: r.role, access: r.access }) ?? 'contributor', sections: sectionKeys(r.sections), status: r.status,
+    id: r.id, name: r.name, email: r.email, role: effectiveLevel({ id: r.id, role: r.role, access: r.access }) ?? 'contributor', sections: sectionKeys(r.sections), unknownSections: unknownOf(r.sections ? r.sections.split(',') : []), status: r.status,
     totp: r.totp === 1, passkeys: Number(r.passkeys), recoveryCodes: Number(r.recovery),
     lastSignIn: r.last_sign_in, inviteExpiresAt: r.invite_expires, everActive: r.activated_at !== null,
   }));
@@ -91,15 +93,24 @@ export function checkSections(role: string, posted: readonly string[] = []): { o
   return sections.length ? { ok: true, sections } : { ok: false, error: 'Tick at least one section for a Section editor.' };
 }
 
-/** Replace a user's sections. Call inside the transaction that sets the role. */
-function writeSections(userId: number, sections: readonly string[]): void {
+/**
+ * Replace a user's sections. Call inside the transaction that sets the role. While the person stays a section editor, rows
+ * for sections this version does not know are left alone (nobody can see or untick them here, and they grant nothing). A
+ * change of role removes every row: taking someone's section rights away takes all of them.
+ */
+function writeSections(userId: number, sections: readonly string[], stays: boolean): void {
   const db = getDb();
-  db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(userId);
+  const mine = [...SECTION_KEYS, ...Object.keys(LEGACY_SECTION_KEYS)];
+  if (stays) db.prepare(`DELETE FROM user_sections WHERE user_id = ? AND section IN (${mine.map(() => '?').join(', ')})`).run(userId, ...mine);
+  else db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(userId);
   const ins = db.prepare('INSERT INTO user_sections (user_id, section) VALUES (?, ?)');
   for (const k of sections) ins.run(userId, k);
 }
 
 const storedSections = (userId: number): string[] => sectionKeys((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
+/** Of stored or joined assignment keys, those this version has no section for. */
+const unknownOf = (keys: readonly string[]) => keys.filter((k) => !(SECTION_KEYS as readonly string[]).includes(canonicalSectionKey(k))).sort();
+const storedUnknown = (userId: number): string[] => unknownOf((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
 
 /** Check invite fields without touching anything (the page calls this before asking for a fresh factor). */
 export function checkInviteInput(input: { email: string; name: string; role: string; sections?: string[] }): { ok: true; email: string; name: string; role: Level; sections: string[] } | { ok: false; error: string; field: InviteField } {
@@ -141,7 +152,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
       userId = allocateUserId(db); // ids are never reused, even after a revoked invite
       db.prepare("INSERT INTO users (id, email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'invited', ?, ?)").run(userId, email, name, stored.role, stored.access, now, now);
     }
-    writeSections(userId, sections);
+    writeSections(userId, sections, false);
     token = replaceInvite(userId);
     db.exec('COMMIT');
   } catch (err) {
@@ -199,7 +210,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     // activated_at is never cleared and is set whenever an account becomes active, so Revoke invite can never delete someone who worked here.
     const now = Date.now();
     db.prepare("UPDATE users SET role = ?, access = ?, status = ?, updated_at = ?, activated_at = CASE WHEN ? = 'active' THEN COALESCE(activated_at, ?) ELSE activated_at END WHERE id = ?").run(role, access, status, now, status, now, targetId);
-    if (next.sections) writeSections(targetId, next.sections);
+    if (next.sections) writeSections(targetId, next.sections, t.role === 'editor' && t.access === 'section' && role === 'editor' && access === 'section');
     if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId); // signed out at once
     audit(next.action, { userId: actor.id, target: `user:${targetId}`, ip, detail: next.detail });
     db.exec('COMMIT');
@@ -218,13 +229,14 @@ export function changeRole(actor: { id: number }, targetId: number, level: strin
   const sections = picked.sections;
   return change(actor, targetId, ip, (t) => {
     const from = effectiveLevel({ id: targetId, role: t.role, access: t.access });
+    const held = storedUnknown(targetId);
     if (from === level) {
       // Same role: for a section editor this changes their sections.
       const previous = storedSections(targetId);
       if (level !== 'section' || previous.join() === sections.join()) return { error: 'That person already has that role.' };
-      return { sections, action: 'admin.sections_changed', detail: { sections, previous } };
+      return { sections, action: 'admin.sections_changed', detail: { sections, previous, ...(held.length ? { unknownKept: held } : {}) } };
     }
-    return { ...stored, sections, action: 'admin.role_changed', detail: { from, to: level, ...(sections.length ? { sections } : {}) } };
+    return { ...stored, sections, action: 'admin.role_changed', detail: { from, to: level, ...(sections.length ? { sections } : {}), ...(held.length ? { unknownRemoved: held } : {}) } };
   });
 }
 

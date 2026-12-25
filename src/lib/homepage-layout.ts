@@ -77,6 +77,26 @@ function fillMissing(blocks: HomepageBlock[]): HomepageBlock[] {
   return out;
 }
 
+/**
+ * `next` (checked by normalizeHomepageBlocks) with the stored blocks this version does not know put back where they were:
+ * rails for a section a newer version added, and blocks it added. No form here shows them, so no save may remove them.
+ */
+export function keepUnknownBlocks(stored: unknown, next: readonly HomepageBlock[]): HomepageBlock[] {
+  const out = [...next];
+  let after = -1;
+  for (const raw of Array.isArray(stored) ? stored : []) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof (raw as HomepageBlock).key !== 'string') continue;
+    const block = raw as HomepageBlock, at = out.findIndex((b) => b.key === block.key);
+    if (at >= 0) { after = at; continue; }
+    const section = canonicalSectionKey(block.section);
+    const unknown = isRailKey(block.key)
+      ? typeof section === 'string' && !!section && !(SECTION_KEYS as readonly string[]).includes(section)
+      : !(FIXED_BLOCKS as readonly string[]).includes(block.key);
+    if (unknown) out.splice(++after, 0, block);
+  }
+  return out;
+}
+
 /** Strict: for saving. Refuses anything unknown, repeated, over the rail limit, or with an invalid section. Missing fixed blocks are added. */
 export function normalizeHomepageBlocks(value: unknown): HomepageBlock[] {
   if (!Array.isArray(value) || value.length > FIXED_BLOCKS.length + RAIL_LIMIT) throw new Error('The home page layout could not be read.');

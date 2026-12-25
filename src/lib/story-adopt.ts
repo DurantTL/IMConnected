@@ -1,4 +1,4 @@
-import { normalizeAdditionalSections, parseAdditionalSections } from './sections';
+import { parseAdditionalSections } from './sections';
 // ONE-TIME ADOPTION of the built stories (epic #25, step 4). Server-side only.
 //
 // Until step 3 the stories table was a mirror of the built content collection and git was the source of truth.
@@ -280,7 +280,7 @@ export async function adoptBuiltStories(): Promise<AdoptResult> {
         else {
           // The old archive may omit the new field. Resolve inheritance only after
           // rechecking the current row under the write lock, and hash the actual saved memberships.
-          const additionalSections = normalizeAdditionalSections(d.additionalSections === undefined ? parseAdditionalSections(now?.additional_sections) : d.additionalSections, d.section);
+          const additionalSections = parseAdditionalSections(d.additionalSections === undefined ? now?.additional_sections : d.additionalSections, d.section);
           const hashBase = additionalSections.length ? { ...base, additionalSections } : base;
           const contentHash = sha256Of(JSON.stringify([hashBase, photoRows]));
           const unpublishedNow = !!db.prepare('SELECT 1 FROM drafts WHERE slug = ? AND unpublished_at IS NOT NULL').get(slug);

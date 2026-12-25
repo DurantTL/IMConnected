@@ -109,7 +109,7 @@ export const ERRORS = {
   note_limit: 'This draft already has 200 notes, the most it can hold. Delete an old one first.',
   note_closed: 'This draft is published or rejected, so no more notes can be added.',
   note_gone: 'That note has already been deleted.',
-  section_unknown: 'That story uses a section this editor does not know.',
+  section_unknown: 'This story is in a section this version of the site does not know. Choose another section, save, then publish.',
   modules_newer: 'This story uses modules from a newer version of the site and can’t be edited here. Nothing was changed. Update the site, then try again.',
   note_choice_bad: 'Choose No public note, Updated or Correction. Nothing was published.',
   note_confirm: 'An Updated or Correction note is checked on its own screen first: use the Publish button on the Publish tab. Nothing was published.',

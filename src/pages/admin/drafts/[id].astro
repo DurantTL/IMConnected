@@ -130,7 +130,11 @@ const sectionKnown = !!draft && SECTIONS.some((s) => s.key === draft.section);
 const optionalAreaSections = SECTIONS.filter((s) => !requiresArea(s.key) && s.areas?.some((a) => !a.hidden)).map((s) => s.key).join(' ');
 const areaNeeded = !!draft && requiresArea(draft.section);
 // A stored category the current definitions don't list stays selectable, so saving never drops it.
-const unknownArea = !!draft?.area && sectionKnown && !SECTIONS.find((s) => s.key === draft.section)?.areas?.some((a) => a.key === draft.area);
+// Also in a section this version does not know: the stored category is offered, so saving cannot drop it.
+const unknownArea = !!draft?.area && !SECTIONS.find((s) => s.key === draft.section)?.areas?.some((a) => a.key === draft.area);
+// Stored keys this version has no definition for (a newer version added them). Kept until a person moves the draft.
+const unknownSection = draft && !sectionKnown ? draft.section : '';
+const unknownExtras = (draft?.additionalSections ?? []).filter((k) => !SECTIONS.some((s) => s.key === k));
 const eyebrow = draft && sectionKnown ? sectionLabel(draft.section, draft.area) : '';
 const hasBody = !!draft && !!draft.body.trim();
 const isModular = !!draft?.storyBlocks?.length;
@@ -604,14 +608,14 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <label>Section
                 <select form="draft-form" name="section" id="f-section">
-                  {!SECTIONS.some((s) => s.key === draft.section) && <option value="" selected>Choose a section</option>}
+                  {!sectionKnown && <option value={unknownSection} selected>{unknownSection ? `Unknown section “${unknownSection}”` : 'Choose a section'}</option>}
                   {primaryOptions.map((s) => <option value={s.key} selected={s.key === draft.section}>{s.label}</option>)}
                 </select>
-              </label>
+              </label>{unknownSection && <p class="admin-note full">This draft is filed under “{unknownSection}”, a section this version of the site does not know. It stays there until you choose another section, and it cannot be published before that.</p>}
               <fieldset class="full additional-sections"><legend>Additional sections</legend>
                 <input form="draft-form" type="hidden" name="additionalSectionsPresent" value="1" />
                 <p class="hint">Keep one primary section above. Add other sections where readers should also find this story; its category belongs to the primary section.</p>
-                <div style="display:flex;flex-wrap:wrap;gap:12px 24px">{SECTIONS.map((s) => <label style="display:flex;align-items:center;gap:8px"><input form="draft-form" type="checkbox" name="additionalSections" value={s.key} checked={s.key === draft.section || draft.additionalSections?.includes(s.key)} disabled={s.key === draft.section || lockedExtra(s.key)} data-locked={lockedExtra(s.key) ? '' : undefined} />{s.label}</label>)}</div>
+                <div style="display:flex;flex-wrap:wrap;gap:12px 24px">{SECTIONS.map((s) => <label style="display:flex;align-items:center;gap:8px"><input form="draft-form" type="checkbox" name="additionalSections" value={s.key} checked={s.key === draft.section || draft.additionalSections?.includes(s.key)} disabled={s.key === draft.section || lockedExtra(s.key)} data-locked={lockedExtra(s.key) ? '' : undefined} />{s.label}</label>)}</div>{unknownExtras.length > 0 && <p class="hint">Also listed under “{unknownExtras.join('”, “')}”, which this version of the site does not know. That is kept.</p>}
                 {ownExtras && <p class="hint" id="section-editor-hint">You can tick only your own sections here; other sections already ticked are kept.{mayPublish ? (menu ? ' You can move this draft only between your sections.' : '') : ' This draft is outside your sections, so an editor publishes it. To publish it yourself, move it to one of your sections, save and reload.'}{mayFeature ? '' : ' Only an Editor can set Featured.'}</p>}
               </fieldset>
               <label id="f-area-wrap">Category

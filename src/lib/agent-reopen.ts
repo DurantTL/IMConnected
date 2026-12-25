@@ -4,7 +4,7 @@ import { getDb } from './db';
 import { mergeAgentAnnouncement, resolveAgentIssue, createDraft, getDraftBySlug, resetDraftFromStory, tx, writeUpload, removeUploadFiles } from './drafts';
 import { loadStory, validSlug } from './story-publish';
 import { canonicalSectionKey } from './site';
-import { defaultArea, getSection, isValidArea } from './sections';
+import { defaultArea, getSection, isValidArea, keepUnknownSections } from './sections';
 import { AgentError, checkSuggestionFuture, assertPhotoMarkers, AgentConflict, REQUEST_ID_RE, parseAgentStory, refusalDetails, refusalReason } from './agent';
 import { LIMITS } from './limits';
 import { audit } from './auth/audit';
@@ -65,7 +65,10 @@ export function reopenAgentStory(input: ReopenRequest, ip: string): { id: number
         const target = getSection(changes.section);
         if (target && changes.section !== story.fields.section && !isValidArea(changes.section, story.fields.area)) changes.area = defaultArea(target.key);
       }
-      const parsed = parseAgentStory({ title: 'Reopened story', body: 'Existing published body is preserved; this placeholder is never stored.', section: story.fields.section, area: story.fields.area,
+      // A stored section this version does not know is not sent through the client checks; it stays unless replaced.
+      const known = !!getSection(story.fields.section);
+      if (!known && changes.section === undefined && changes.area) throw new AgentError('bad_area', 'Send a section together with an area.');
+      const parsed = parseAgentStory({ title: 'Reopened story', body: 'Existing published body is preserved; this placeholder is never stored.', section: known ? story.fields.section : '', area: known ? story.fields.area : '',
         ...changes, ...(input.photos !== undefined ? { photos: input.photos } : {}), note: input.note });
       if (parsed.suggestedPublishAt != null) checkSuggestionFuture(parsed.suggestedPublishAt); // after the receipt lookup above: a replay never reaches this
       if (story.photos.length + (parsed.photos?.length ?? 0) > LIMITS.maxPhotos) throw new AgentError('too_many_photos', `The existing and new photos together must not exceed ${LIMITS.maxPhotos}.`);
@@ -76,6 +79,7 @@ export function reopenAgentStory(input: ReopenRequest, ip: string): { id: number
         else if (key === 'newsletterIssue') Object.assign(fields, { newsletterIssue: resolveAgentIssue(parsed.newsletterIssue ?? null) });
         else if (key === 'keyPoints') Object.assign(fields, { keyPoints: parsed.keyPoints ?? [] });
         else if (key === 'suggestedPublishAt') continue; // not a story field: written to the draft row below
+        else if (key === 'additionalSections') Object.assign(fields, { additionalSections: keepUnknownSections(parsed.additionalSections ?? [], story.fields.additionalSections, typeof changes.section === 'string' ? changes.section : story.fields.section) });
         else Object.assign(fields, { [key]: key === 'date' ? parsed.date || fields.date : parsed[key] });
       }
       if (Object.hasOwn(changes, 'body')) assertPhotoMarkers(fields.body, story.photos.length + (parsed.photos?.length ?? 0));

@@ -1,7 +1,7 @@
 import { EditorError } from './messages';
 import type { StoryScope } from './permissions';
 import { canonicalSectionKey, sectionMembershipSql } from './site';
-import { sections, getSection, normalizeAdditionalSections, parseAdditionalSections } from './sections';
+import { sections, getSection, keepUnknownSections, parseAdditionalSections } from './sections';
 import { parseAnnouncement, announcementJson, type Announcement } from './announcement';
 import { refFromRow, type NewsletterRef } from './newsletter-issues';
 // Stories and their photos in the database. Since epic #25 step 4 this is the source of truth: publishing, editing and
@@ -273,7 +273,9 @@ export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert'
   if (issue && !db.prepare('SELECT 1 FROM newsletter_issues WHERE number = ?').get(issue.number)) throw new Error('writeStory: unknown newsletter issue');
   // undefined keeps the stored key points (Studio, bulk edit, adoption and the import script never send them); [] clears.
   const keyPoints = normalizeKeyPoints(s.keyPoints === undefined ? cur?.key_points : s.keyPoints);
-  const additionalSections = normalizeAdditionalSections(s.additionalSections === undefined ? parseAdditionalSections(cur?.additional_sections) : s.additionalSections, s.section);
+  // What a client sent was checked where it came in; keys the row holds that this version does not know stay.
+  const held = parseAdditionalSections(cur?.additional_sections);
+  const additionalSections = keepUnknownSections(parseAdditionalSections(s.additionalSections === undefined ? held : s.additionalSections, s.section), held, s.section);
   if (cur && s.contentHash && cur.content_hash === s.contentHash && cur.status === s.status && cur.source === s.source && JSON.stringify(parseAdditionalSections(cur.additional_sections, s.section)) === JSON.stringify(additionalSections) && (cur.newsletter_issue ?? null) === (issue?.number ?? null) && (cur.newsletter_position ?? null) === (issue?.position ?? null) && JSON.stringify(normalizeKeyPoints(cur.key_points)) === JSON.stringify(keyPoints)) return { outcome: 'unchanged', id: Number(cur.id) };
   // Every writer comes through here (publish, edit-live, bulk edit, Studio, adoption): modules this version can't read are never replaced.
   if (cur && readStoredStoryBlocks(cur.story_blocks) === null) throw new EditorError('modules_newer');
@@ -612,6 +614,6 @@ export function publishedSectionCounts(scope: StoryScope, kind: PublishedKind = 
       SELECT s.id AS id, je.value AS k FROM stories s, json_each(s.additional_sections) je WHERE ${cond}
     ) m GROUP BY m.k`).all(...args) as { k: string; n: number }[];
   const out: Record<string, number> = Object.fromEntries(sections().map((x) => [x.key, 0]));
-  for (const r of rows) if (r.k in out) out[r.k] = Number(r.n);
+  for (const r of rows) if (Object.hasOwn(out, r.k)) out[r.k] = Number(r.n);
   return out;
 }

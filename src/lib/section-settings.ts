@@ -142,6 +142,35 @@ export function normalizeSections(input: readonly SectionInput[], current: reado
 /** One canonical form of a definitions list, for comparing. */
 export const sectionsJson = (list: readonly Section[]) => JSON.stringify({ sections: list.map((s) => ({ key: s.key, label: s.label, short: s.short, blurb: s.blurb, submittable: s.submittable, areas: (s.areas ?? []).map((a) => ({ key: a.key, label: a.label, hidden: !!a.hidden })) })) });
 
+const KNOWN_FIELDS = ['key', 'label', 'short', 'blurb', 'areas', 'submittable'];
+/** The stored sections this version has no definition for (a newer version added them), with their place in the list. */
+function unknownStored(raw: string | undefined): { at: number; item: Record<string, unknown> }[] {
+  let list: unknown;
+  try { list = record(JSON.parse(raw ?? '')).sections; } catch { return []; }
+  return (Array.isArray(list) ? list : []).flatMap((value, at) => {
+    const item = record(value);
+    return typeof item.key === 'string' && !(SECTION_KEYS as readonly string[]).includes(item.key) ? [{ at, item }] : [];
+  });
+}
+export const unknownSectionKeys = (raw: string | undefined): string[] => unknownStored(raw).map((u) => u.item.key as string);
+
+/**
+ * What a save stores: sectionsJson(next), plus everything already stored that this version does not know (whole sections,
+ * and extra fields of the sections it does know). With nothing unknown stored the text is exactly sectionsJson(next).
+ */
+export function sectionsJsonKeeping(raw: string | undefined, next: readonly Section[]): string {
+  let before: Record<string, unknown> = {};
+  try { before = record(JSON.parse(raw ?? '')); } catch { /* nothing readable to keep */ }
+  const old = (Array.isArray(before.sections) ? before.sections : []).map(record);
+  const list: Record<string, unknown>[] = (JSON.parse(sectionsJson(next)) as { sections: Record<string, unknown>[] }).sections.map((s) => ({
+    ...s,
+    ...Object.fromEntries(Object.entries(old.find((o) => o.key === s.key) ?? {}).filter(([name]) => !KNOWN_FIELDS.includes(name))),
+  }));
+  for (const { at, item } of unknownStored(raw)) list.splice(Math.min(at, list.length), 0, item);
+  const { sections: _replaced, ...rest } = before;
+  return JSON.stringify({ ...rest, sections: list });
+}
+
 export interface SectionChange { field: string; text: string }
 /** What would change, as field names (for the audit log) and sentences (for the person saving). */
 export function sectionChanges(from: readonly Section[], to: readonly Section[]): SectionChange[] {

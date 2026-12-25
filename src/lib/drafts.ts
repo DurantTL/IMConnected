@@ -1,5 +1,5 @@
 import { sectionMembershipSql } from './site';
-import { normalizeAdditionalSections, parseAdditionalSections } from './sections';
+import { keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
@@ -310,7 +310,7 @@ export function createDraft(opts: NewDraft): number {
       opts.source === 'editor' || status === 'published' ? 'draft' : 'submitted',
     );
   const id = Number(r.lastInsertRowid);
-  getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(bulletin, JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
+  getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(bulletin, JSON.stringify(parseAdditionalSections(f.additionalSections, f.section)), id);
   writeDraftDesign(id, f.storyDesign, f.dropCap);
   if (f.authorId !== undefined) writeDraftAuthor(id, f.authorId);
   if (f.churchId !== undefined) writeDraftChurch(id, f.churchId);
@@ -752,10 +752,14 @@ export function scopeSql(scope: DraftScope): { sql: string; args: (string | numb
   return { sql: `(d.section IN (${scope.sections.map(() => '?').join(', ')}) OR (${own}))`, args: [...scope.sections, scope.own] };
 }
 
-/** Validation common to saving (lenient) — publishing enforces the full rules. */
-export function checkFieldValues(f: DraftFields): ErrorCode | null {
-  if (!getSection(f.section)) return 'bad_section';
-  try { normalizeAdditionalSections(f.additionalSections, f.section); } catch { return 'bad_section'; }
+/**
+ * Validation common to saving (lenient) — publishing enforces the full rules. `stored` is what the draft holds now: a
+ * section this version does not know may stay where it is, and may never be newly chosen.
+ */
+export function checkFieldValues(f: DraftFields, stored?: { section: string; additionalSections?: string[] }): ErrorCode | null {
+  if (!getSection(f.section) && !(f.section && stored?.section === f.section)) return 'bad_section';
+  const held = (k: string) => !getSection(k) && !!stored?.additionalSections?.includes(k);
+  try { normalizeAdditionalSections(Array.isArray(f.additionalSections) ? f.additionalSections.filter((k) => !held(k)) : f.additionalSections, f.section); } catch { return 'bad_section'; }
   if (f.date && !validDate(f.date)) return 'bad_date';
   if (!isPhotoLayout(f.photoLayout)) return 'bad_layout';
   if (f.storyDesign !== undefined && !isStoryDesign(f.storyDesign)) return 'bad_design';
@@ -768,7 +772,9 @@ export function saveDraft(id: number, expected: number, f: DraftFields, photoAlt
 
 function saveDraftInTransaction(id: number, expected: number, f: DraftFields, photoAlts: Map<number, string>, userId: number, layout: string | null = null, photoFocus: Map<number, PhotoCrop> = new Map(), forceRevision = false, photoCaptions: Map<number, string> = new Map()): SaveResult {
   const bulletin = f.announcement === undefined ? undefined : announcementJson(f.announcement);
-  const bad = checkFieldValues(f);
+  // Restoring a revision (forceRevision) puts stored values back, so the keys it holds count as stored.
+  const held = getDraft(id);
+  const bad = checkFieldValues(f, !held ? undefined : forceRevision ? { section: f.section, additionalSections: [...(held.additionalSections ?? []), ...(f.additionalSections ?? [])] } : held);
   if (bad) return fail('invalid', bad);
   // null = the form did not carry the picker: keep the draft's layout.
   if (layout !== null && !isPhotoLayout(layout)) return fail('invalid', 'bad_layout');
@@ -776,7 +782,8 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     const cur = getDraft(id);
     if (!cur) return fail('invalid', 'draft_gone') as SaveResult;
     // The stored pair is kept even if this version of the definitions no longer knows the category (issue #187).
-    const area = isValidArea(f.section, f.area) || (f.section === cur.section && f.area === cur.area) ? f.area : '';
+    // In a section this version does not know there is nothing to choose from: the stored category stays.
+    const area = f.section === cur.section && !getSection(f.section) ? cur.area : isValidArea(f.section, f.area) || (f.section === cur.section && f.area === cur.area) ? f.area : '';
     const actor = loadActor(userId), item = loadDraftItem(id);
     if (!can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone') as SaveResult;
     if (!isEditable({ status: cur.status })) return fail('locked', 'closed') as SaveResult;
@@ -788,7 +795,14 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (!can(actor, 'draft.feature', item)) f = { ...f, featured: cur.featured };
     if (!can(actor, 'draft.set_issue', item) || !can(actor, 'draft.set_issue', { ...item!, section: f.section })) f = { ...f, newsletterIssue: undefined };
     // A section editor changes only their own additional sections; the others stored stay.
-    if (f.additionalSections !== undefined) f = { ...f, additionalSections: mergeAdditional(actor, normalizeAdditionalSections(cur.additionalSections), normalizeAdditionalSections(f.additionalSections)) };
+    if (f.additionalSections !== undefined) {
+      const stored = parseAdditionalSections(cur.additionalSections);
+      const known = (list: readonly string[]) => list.filter((k) => getSection(k)) as typeof stored;
+      // Unknown keys that may be here (stored, or in the revision being restored) sit out the merge and are added back after it.
+      const sent = f.additionalSections.filter((k) => getSection(k) || !(forceRevision || stored.includes(k as never)));
+      const merged = mergeAdditional(actor, known(stored), normalizeAdditionalSections(sent));
+      f = { ...f, additionalSections: keepUnknownSections(merged, forceRevision ? [...stored, ...parseAdditionalSections(f.additionalSections)] : stored, f.section) };
+    }
     const blocks = f.storyBlocks === undefined ? cur.storyBlocks ?? [] : normalizeStoryBlocks(f.storyBlocks);
     if (storyBlockPhotos(blocks).some((b) => b.url)) return fail('invalid', 'block_image_url');
     try { checkStoryBlockLength(blocks); } catch { return fail('invalid', 'body_long'); }
@@ -825,7 +839,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (church !== null) writeDraftChurch(id, church);
     if (topics !== null) writeDraftTopics(id, topics);
     if (series !== null) writeDraftSeries(id, series.id, series.part);
-    getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
+    getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(parseAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
     // Issue #178: a save by someone who may set Featured also puts the draft's value onto a linked story that is off the site
@@ -1449,7 +1463,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     writeDraftChurch(id, f.churchId ?? null);
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
     writeDraftSeries(id, null, null);
-    getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(announcementJson(f.announcement), JSON.stringify(normalizeAdditionalSections(f.additionalSections, f.section)), id);
+    getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ? WHERE id = ?').run(announcementJson(f.announcement), JSON.stringify(parseAdditionalSections(f.additionalSections, f.section)), id);
     writeDraftIssue(id, f.newsletterIssue ?? null);
     getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints ?? []), id);
     const old = replacePhotos(id, photos);
@@ -1641,7 +1655,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
         // Photos: only a Studio draft's own are replaced (it holds no uploads); another draft's uploaded files are never deleted.
         // A rejected draft may still hold its uploads: they are replaced and the files deleted once the commit below succeeds.
         const keepsUploads = cur && cur.source !== 'studio' && cur.status !== 'rejected' && listPhotos(id).some((p) => p.path);
-        if (st.additionalSections !== undefined) getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(st.additionalSections, st.section)), id);
+        if (st.additionalSections !== undefined) getDb().prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(parseAdditionalSections(st.additionalSections, st.section)), id);
         if (st.announcement !== undefined) getDb().prepare('UPDATE drafts SET announcement = ? WHERE id = ?').run(announcementJson(st.announcement), id);
         if (st.newsletterIssue !== undefined) writeDraftIssue(id, st.newsletterIssue);
         if (!keepsUploads) oldUploads = oldUploads.concat(replacePhotos(id, st.photos));
@@ -1780,7 +1794,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
           .prepare(`UPDATE drafts SET ${sets.length ? sets.join(', ') + ', ' : ''}updated_at = MAX(?, updated_at + 1) WHERE id = ? AND status = 'new' AND updated_by IS NULL`)
           .run(...args, now, id);
         if (Number(r.changes) !== 1) return refuse(db.prepare('SELECT id, status, updated_by, slug, published_commit, unpublished_at FROM drafts WHERE id = ?').get(id) as ExistingAgentRow);
-        db.prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(normalizeAdditionalSections(input.additionalSections === undefined ? current.additionalSections : input.additionalSections, section)), id);
+        db.prepare('UPDATE drafts SET additional_sections = ? WHERE id = ?').run(JSON.stringify(keepUnknownSections(parseAdditionalSections(input.additionalSections === undefined ? current.additionalSections : input.additionalSections, section), current.additionalSections, section)), id);
         if (input.newsletterIssue !== undefined) writeDraftIssue(id, resolveAgentIssue(input.newsletterIssue));
         if (input.keyPoints !== undefined) db.prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(input.keyPoints), id);
         if (input.photos) {

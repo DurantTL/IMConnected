@@ -187,6 +187,7 @@ const twoFa = (p: (typeof people)[number]) => {
             <div class="cms-meta">
               <span>{p.email}</span>
               {p.role === 'section' && <span data-sections>Sections: {p.sections.length ? inSectionOrder(p.sections).map((k) => getSection(k)!.label).join(', ') : 'none (Contributor rights only)'}</span>}
+              {p.role === 'section' && p.unknownSections.length > 0 && <span data-unknown-sections>Also holds: {p.unknownSections.join(', ')} (not known to this version)</span>}
               <span>Two-step: {twoFa(p)}</span>
               {p.links.length > 0 && <span>Linked sign-in: {p.links.map((l) => `${l.provider === 'google' ? 'Google' : 'Microsoft 365'} (since ${new Date(l.createdAt).toISOString().slice(0, 10)})`).join(', ')}</span>}
               <span>{p.lastSignIn ? <>Last sign-in <time datetime={new Date(p.lastSignIn).toISOString()} data-local>{fmtTime(p.lastSignIn)}</time></> : 'Never signed in'}</span>
