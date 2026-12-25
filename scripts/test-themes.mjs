@@ -387,7 +387,7 @@ try {
   check('stamping adds the attributes to the <html> tag only', stampHtml('<!DOCTYPE html><html lang="en"><head></head><body><html></body></html>', { theme: 'cedar', sectionAccents: true }) === '<!DOCTYPE html><html lang="en" data-theme="cedar" data-section-accents="on"><head></head><body><html></body></html>');
   check('each theme has a token block in global.css that sets exactly the accent tokens', JSON.stringify(Object.keys(themeBlocks).sort()) === JSON.stringify([...THEME_KEYS].sort()) && THEME_KEYS.every((k) => JSON.stringify(Object.keys(themeBlocks[k]).sort()) === JSON.stringify([...ACCENT_TOKENS].sort())));
   check('the :root tokens are the Current theme', ACCENT_TOKENS.every((t) => rootTokens[t].toLowerCase() === themeBlocks.current[t].toLowerCase()), ACCENT_TOKENS.filter((t) => rootTokens[t].toLowerCase() !== themeBlocks.current[t].toLowerCase()).join());
-  const PINNED = { '--brand': '#087E8B', '--brand-text': '#0B3954', '--brand-press': '#072c42', '--brand-soft': '#E0F5F7', '--accent': '#2DD4BF', '--accent-soft': '#E0F5F7', '--accent-pale': '#c0efef', '--focus': '#087e8b', '--line': '#d2e4e6', '--field-line': '#d2e4e6' };
+  const PINNED = { '--brand': '#087E8B', '--brand-text': '#0B3954', '--brand-press': '#072c42', '--brand-soft': '#E0F5F7', '--accent': '#2DD4BF', '--accent-soft': '#E0F5F7', '--accent-pale': '#c0efef', '--focus': '#087e8b', '--line': '#d2e4e6', '--field-line': '#5E8784' };
   const moved = ACCENT_TOKENS.filter((t) => rootTokens[t]?.toLowerCase() !== PINNED[t]?.toLowerCase() || themeBlocks.current[t]?.toLowerCase() !== PINNED[t]?.toLowerCase());
   check(`the ${ACCENT_TOKENS.length} Current tokens are pinned to today's colors`, ACCENT_TOKENS.length === Object.keys(PINNED).length && !moved.length, moved.join());
   check('the four section labels default to the label color', SECTION_KEYS.length === 4 && ['news', 'features', 'youth', 'kids'].every((k) => rootTokens[`--sec-${k}`] === 'var(--brand-text)'));
@@ -395,15 +395,13 @@ try {
   check('no theme redefines navy ink, the neutrals or the type', !/\[data-theme[^{]*\{[^}]*--(ink|ink-2|ink-3|bg|surface|surface-2|serif|sans|accent-ink)\s*:/.test(css));
   check('no gradient anywhere in the public styles', PUBLIC_STYLES.every((f) => !/(linear|radial|conic)-gradient/.test(read(f))));
 
-  /* Static pairs, per theme. Current\'s own shortfalls are reported, never hidden; a theme may not add one. */
+  /* Static pairs, per theme. Every theme, Current included, meets every threshold outright. */
   const table = {};
   for (const theme of THEME_KEYS) {
     const list = [...pairs(theme), ...sectionPairs(theme)];
-    const current = new Map([...pairs('current'), ...sectionPairs('current')].map((p) => [p.name, p.value]));
-    const bad = list.filter((p) => p.value < p.min && !(theme === 'current' && current.get(p.name) < p.min));
+    const bad = list.filter((p) => p.value < p.min);
     check(`${theme}: ${list.length} token pairs meet 4.5:1 for text and 3:1 for controls, focus and marks`, !bad.length, bad.map((p) => `${p.name} ${p.value.toFixed(2)} < ${p.min}`).join('; '));
-    if (theme === 'current') for (const p of list.filter((p) => p.name.startsWith('resting control border') && p.value < p.min)) console.log(`     KNOWN SHORTFALL (Current is today's look): ${p.name} ${p.value.toFixed(2)} of 3`);
-    const lowest = (min) => list.filter((p) => p.min === min && !(theme === 'current' && p.name.startsWith('resting control border'))).sort((a, b) => a.value - b.value)[0];
+    const lowest = (min) => list.filter((p) => p.min === min).sort((a, b) => a.value - b.value)[0];
     table[theme] = { staticText: lowest(4.5), staticUi: lowest(3) };
   }
 
@@ -576,18 +574,15 @@ try {
       await ctx.close();
     }
   }
-  const failures = Object.fromEntries(THEME_KEYS.map((t) => [t, []])), preexisting = new Map(), faint = new Map();
+  const failures = Object.fromEntries(THEME_KEYS.map((t) => [t, []]));
   for (const [k, looks] of crawl) {
     const [width, url, state] = k.split('|');
     for (const [look, hit] of Object.entries(looks)) {
-      if (hit.value >= hit.min - 0.005) continue;
-      // Only Current may fall short (it is today's look, and is listed). A theme has to meet the thresholds outright.
-      if (look.startsWith('current')) { (hit.kind === 'control border' ? faint : preexisting).set(hit.what.replace(/ "[^"]*".*$| -?\d.*$/, ''), `${url} ${state} ${hit.kind} ${hit.value.toFixed(2)} of ${hit.min}: ${hit.what}`); continue; }
-      failures[look.split('+')[0]].push(`${width} ${url} ${state} ${look} ${hit.kind} ${hit.value.toFixed(2)} of ${hit.min}: ${hit.what}`);
+      if (hit.value < hit.min - 0.005) failures[look.split('+')[0]].push(`${width} ${url} ${state} ${look} ${hit.kind} ${hit.value.toFixed(2)} of ${hit.min}: ${hit.what}`);
     }
   }
-  if (process.env.REPORT) fs.writeFileSync(process.env.REPORT, JSON.stringify({ failures, preexisting: [...preexisting.values()] }, null, 1));
-  for (const theme of THEME_KEYS.slice(1)) check(`${theme}: nothing the browser paints (${crawl.size} element states, ${PAGES.length} pages, 390 and 1280px, rest, hover, focus, pressed, selected) is below 4.5:1 text or 3:1 marks`, !failures[theme].length, [...new Set(failures[theme])].slice(0, 25).join('\n     '));
+  if (process.env.REPORT) fs.writeFileSync(process.env.REPORT, JSON.stringify({ failures }, null, 1));
+  for (const theme of THEME_KEYS) check(`${theme}: nothing the browser paints (${crawl.size} element states, ${PAGES.length} pages, 390 and 1280px, rest, hover, focus, pressed, selected) is below 4.5:1 text or 3:1 marks`, !failures[theme].length, [...new Set(failures[theme])].slice(0, 25).join('\n     '));
   const kinds = new Set([...crawl.values()].flatMap((l) => Object.values(l).map((h) => h.kind)));
   check(`the crawl really reached text, icons, focus outlines, selected marks, card bars and field borders (${[...kinds].join(', ')})`, ['text', 'icon', 'focus outline', 'selected fill', 'selected underline', 'selected border', 'card bar', 'focused field border', 'menu underline', 'field text', 'control border'].every((k) => kinds.has(k)));
   {
@@ -596,18 +591,31 @@ try {
     check('self-check: the crawl flags a theme with a pale link color', (await p.evaluate(audit, { state: null })).some((h) => h.value < h.min));
     await ctx.close();
   }
-  // Each bordered control on the public site was really measured, under the themes.
-  const measured = [...new Set([...crawl.values()].flatMap((l) => Object.entries(l).filter(([look, h]) => !look.startsWith('current') && h.kind === 'control border').map(([, h]) => h.what.replace(/ ".*$/, ''))))];
+  // Each bordered control on the public site was really measured, under Current and under the themes.
+  const measuredIn = (keep) => [...new Set([...crawl.values()].flatMap((l) => Object.entries(l).filter(([look, h]) => keep(look) && h.kind === 'control border').map(([, h]) => h.what.replace(/ ".*$/, ''))))];
+  const measured = measuredIn((look) => !look.startsWith('current'));
   const CONTROLS = { 'submit text field': /^input\. in \.field/, 'submit select': /^select\. in \.field/, 'submit text area': /^textarea\. in \.field/, 'type choice': /^label\. in \.type-choice/, 'search box': /^input\. in \.search-field/, 'search section select': /^select\. in \.search-field/,
     'listen button': /^button\. in \.listen$/, 'voice settings': /^summary\. in \.listen-settings/, 'listen select': /^select\. in \.listen-panel/, 'share link': /^a\. in \.share/, 'share button': /^button\. in \.share/, 'church search box': /^input\. in \.church-search/, 'board filter': /^button\. in \.board-filters/, 'board action link': /^a\. in \.board-actions/, 'carousel arrow': /^button\..* in \.photos-carousel-bar/, 'issue step': /^a\.issue-step/ };
-  const unmeasured = Object.entries(CONTROLS).filter(([, re]) => !measured.some((m) => re.test(m))).map(([name]) => name);
-  check(`all ${Object.keys(CONTROLS).length} kinds of bordered control were measured in the themes`, !unmeasured.length, `missing: ${unmeasured.join(', ')}\n     measured: ${measured.join(' | ')}`);
-  check(`Current's resting control borders are listed as a known shortfall with the measured value (${faint.size} kinds of control)`, faint.size >= 5 && [...faint.values()].every((v) => / [12]\.\d\d of 3:/.test(v)));
-  console.log(`     KNOWN SHORTFALL, resting control borders in Current (today's look; the owner decides): ${faint.size}`);
-  for (const line of faint.values()) console.log(`       ${line}`);
-  check('every theme but Current has resting control borders of 3:1 or more', THEME_KEYS.slice(1).every((t) => lows[t].border.value >= 3 && lows[t].border.value < 99), THEME_KEYS.map((t) => `${t} ${lows[t].border.value.toFixed(2)}`).join());
-  console.log(`     pre-existing shortfalls in Current (unchanged by this work): ${preexisting.size}`);
-  for (const line of [...preexisting.values()].slice(0, 20)) console.log(`       ${line}`);
+  // The church search box keeps its own grey under Current (churches.css), so it is not one of the faint ones to measure.
+  for (const [where, list, skip] of [['the themes', measured, []], ['Current', measuredIn((look) => look.startsWith('current')), ['church search box']]]) {
+    const unmeasured = Object.entries(CONTROLS).filter(([name, re]) => !skip.includes(name) && !list.some((m) => re.test(m))).map(([name]) => name);
+    check(`all ${Object.keys(CONTROLS).length - skip.length} kinds of bordered control were measured in ${where}`, !unmeasured.length, `missing: ${unmeasured.join(', ')}\n     measured: ${list.join(' | ')}`);
+  }
+  check('every theme, Current included, has resting control borders of 3:1 or more', THEME_KEYS.every((t) => lows[t].border.value >= 3 && lows[t].border.value < 99), THEME_KEYS.map((t) => `${t} ${lows[t].border.value.toFixed(2)}`).join());
+  // The crawl keeps the stronger of a focused field's ring and border. Current's resting border is close to its focus
+  // color, so the border change alone would not show: the ring has to be solid.
+  {
+    await save('current', false);
+    const ctx = await context(); const p = await ctx.newPage();
+    const rings = [];
+    for (const [url, field] of [['/submit/', '#name'], ['/submit/', '#section'], ['/submit/', '#body'], ['/search/', '.search-form input']]) {
+      await p.goto(BASE + url, { waitUntil: 'networkidle' });
+      await p.locator(field).first().focus();
+      rings.push(await p.locator(field).first().evaluate((el) => `${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineWidth} ${getComputedStyle(el).outlineColor}`));
+    }
+    check('Current: a focused field has a solid ring in the focus color', rings.every((r) => r === 'solid 2px rgb(8, 126, 139)'), rings.join(' | '));
+    await ctx.close();
+  }
   console.log('     lowest ratios per theme (painted, then from the tokens):');
   for (const t of THEME_KEYS) console.log(`       ${t.padEnd(8)} resting control border ${lows[t].border.value.toFixed(2)} [${lows[t].border.what}]`);
   for (const t of THEME_KEYS) console.log(`       ${t.padEnd(8)} text ${lows[t].text.value.toFixed(2)} [${lows[t].text.what}]\n                marks ${lows[t].ui.value.toFixed(2)} [${lows[t].ui.what}]\n                tokens: text ${table[t].staticText.value.toFixed(2)} (${table[t].staticText.name}), marks ${table[t].staticUi.value.toFixed(2)} (${table[t].staticUi.name})`);

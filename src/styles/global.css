@@ -16,7 +16,7 @@
   --focus: #087e8b;
   --brand-press: #072c42;  /* the pressed tone of a filled button */
   --accent-pale: #c0efef;  /* links on the dark video panel */
-  --field-line: #d2e4e6;  /* the resting border of fields and outlined buttons (3:1 in the other themes) */
+  --field-line: #5E8784;  /* the resting border of fields and outlined buttons (3:1 in every theme) */
   --shadow-sm: 0 3px 16px rgb(20 47 52 / .045);
 
   --sec-news: var(--brand-text);
@@ -47,7 +47,7 @@
    the Current theme. Every pair is computed in scripts/test-themes.mjs (which also refuses a new color literal).
    --accent is the bright tone (used on navy, and as a fill under navy labels); --brand fills buttons under white labels;
    --brand-text is links and labels on light backgrounds. */
-[data-theme='current'] { --brand: #087E8B; --brand-text: #0B3954; --brand-press: #072c42; --brand-soft: #E0F5F7; --accent: #2DD4BF; --accent-soft: #E0F5F7; --accent-pale: #c0efef; --focus: #087e8b; --line: #d2e4e6; --field-line: #d2e4e6; }
+[data-theme='current'] { --brand: #087E8B; --brand-text: #0B3954; --brand-press: #072c42; --brand-soft: #E0F5F7; --accent: #2DD4BF; --accent-soft: #E0F5F7; --accent-pale: #c0efef; --focus: #087e8b; --line: #d2e4e6; --field-line: #5E8784; }
 [data-theme='wheat'] { --brand: #85590F; --brand-text: #6B4608; --brand-press: #4F3304; --brand-soft: #F6EEDD; --accent: #E9BC6B; --accent-soft: #F6EEDD; --accent-pale: #F3E0B8; --focus: #85590F; --line: #E6DFCF; --field-line: #8C7C57; }
 [data-theme='cedar'] { --brand: #2F6B48; --brand-text: #215038; --brand-press: #173A29; --brand-soft: #E7F1E9; --accent: #A3D4A9; --accent-soft: #E7F1E9; --accent-pale: #CDE8D0; --focus: #2F6B48; --line: #D5E2D7; --field-line: #66806C; }
 [data-theme='brick'] { --brand: #9A452E; --brand-text: #7D3522; --brand-press: #5C2617; --brand-soft: #F9ECE7; --accent: #F0AC92; --accent-soft: #F9ECE7; --accent-pale: #F7D5C8; --focus: #9A452E; --line: #EADCD5; --field-line: #9C7265; }
@@ -59,7 +59,7 @@
 :root[data-theme] .story-video-player { background: var(--brand-soft); }
 :root[data-theme] .announcement-details { border-color: var(--line); }
 /* A carousel arrow with nowhere to go can still take focus, and its 40% opacity would fade the focus outline too. */
-:root[data-theme] body:not(.admin) .photos-carousel-bar button[aria-disabled="true"]:focus-visible { opacity: 1; color: var(--ink-3); }
+body:not(.admin) .photos-carousel-bar button[aria-disabled="true"]:focus-visible { opacity: 1; color: var(--ink-3); }
 /* The church search box (churches.css is inlined into its page, so it is followed from here and left as it was). */
 :root[data-theme] body:not(.admin) .church-search input { border-color: var(--field-line); }
 /* Optional section accents (issue #196): a fixed set, one per section key in src/lib/site.ts, on section labels and
@@ -316,6 +316,9 @@ body:not(.admin) .card.row :is(h2, h3) { font-size: 1.1875rem; line-height: 1.25
 .search-form { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
 .search-form input, .search-form select { font: inherit; font-size: 1rem; color: var(--ink); background: var(--bg); border: 1px solid var(--field-line); border-radius: 8px; padding: 11px 12px; min-width: 0; }
 .search-form input:focus, .search-form select:focus { border-color: var(--focus); outline: 2px solid color-mix(in srgb, var(--focus) 30%, transparent); }
+/* Current's resting field border is close in strength to the focus color, so a change of border color alone would hardly
+   show: there the ring around a focused field is solid. */
+:root:is(:not([data-theme]), [data-theme='current']) body:not(.admin) :is(.field input, .field select, .field textarea, .search-form input, .search-form select):focus { outline-color: var(--focus); }
 .search-form .btn { justify-content: center; }
 @media (max-width: 560px) { .search-form { grid-template-columns: minmax(0, 1fr) auto; } .search-form input { grid-column: 1 / -1; } }
 .search-status { margin: 16px 0 0; color: var(--ink-2); min-height: 1.5em; }
