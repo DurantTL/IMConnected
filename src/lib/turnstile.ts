@@ -1,4 +1,5 @@
 // Cloudflare Turnstile server-side verification.
+import { answerText, withDeadline } from './db/deadline.mjs';
 const DEFAULT_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 const SERVER_SIDE_CODES = new Set(['invalid-input-secret', 'missing-input-secret', 'internal-error']);
@@ -17,13 +18,15 @@ export async function verifyTurnstile(token: string, ip: string, env = process.e
   try {
     const body = new URLSearchParams({ secret, response: token });
     if (ip) body.set('remoteip', ip);
-    const res = await fetch(env.TURNSTILE_VERIFY_URL || DEFAULT_VERIFY_URL, {
-      method: 'POST',
-      body,
-      signal: AbortSignal.timeout(5000),
+    // The 5 seconds cover the whole answer (see db/deadline.mjs).
+    const text = await withDeadline(5000, async (signal) => {
+      const res = await fetch(env.TURNSTILE_VERIFY_URL || DEFAULT_VERIFY_URL, { method: 'POST', body, signal });
+      if (res.ok) return answerText(res, signal);
+      await res.body?.cancel().catch(() => {});
+      return null;
     });
-    if (!res.ok) return 'unreachable';
-    const data = (await res.json()) as { success?: boolean; 'error-codes'?: string[] };
+    if (text === null) return 'unreachable';
+    const data = JSON.parse(text) as { success?: boolean; 'error-codes'?: string[] };
     if (data.success === true) return 'pass';
     const codes = Array.isArray(data['error-codes']) ? data['error-codes'].filter((c) => typeof c === 'string').slice(0, 10) : [];
     console.warn(`[turnstile] verification failed: ${codes.join(',') || 'no error codes'}`);

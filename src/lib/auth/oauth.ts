@@ -1,6 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AstroCookies } from 'astro';
 import { getDb } from '../db';
+import { answerText, withDeadline } from '../db/deadline.mjs';
 import { signToken, verifyToken } from './secret';
 import { GUID, PERSONAL_TID, validateClaims as checkClaims } from './oauth-claims.mjs';
 
@@ -232,27 +233,6 @@ export function decodeIdTokenPayload(idToken: string): Claims | null {
   }
 }
 
-/** Read a response body with a running byte limit; null when it is over the limit. */
-async function readLimited(res: Response, max: number): Promise<string | null> {
-  const declared = Number(res.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > max) return null;
-  if (!res.body) return '';
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
-
 /**
  * Exchange the code at the token endpoint: POST over HTTPS (or loopback http in tests), form body with grant_type, code,
  * redirect_uri, the PKCE code_verifier and the client id and secret (client_secret_post; never in a URL), no redirects, 10 second timeout for the whole response, body capped at 100 KB (Content-Length first,
@@ -266,15 +246,20 @@ export async function exchangeCode(c: ProviderConfig, code: string, verifier: st
     // client_secret_post: the client id and secret travel in the form body (Google and Entra both accept it), so there is no Basic
     // header and no encoding step to get wrong (Entra secrets contain `~`).
     const body = new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: c.redirectUri, code_verifier: verifier, client_id: c.clientId, client_secret: c.clientSecret });
-    const res = await fetch(c.tokenUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body,
-      redirect: 'error',
-      signal: AbortSignal.timeout(10_000),
+    // The 10 seconds cover the whole answer (see db/deadline.mjs).
+    const text = await withDeadline(10_000, async (signal) => {
+      const res = await fetch(c.tokenUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body,
+        redirect: 'error',
+        signal,
+      });
+      const declared = Number(res.headers.get('content-length'));
+      if (res.ok && !(Number.isFinite(declared) && declared > MAX_TOKEN_RESPONSE)) return answerText(res, signal, MAX_TOKEN_RESPONSE);
+      await res.body?.cancel().catch(() => {});
+      return null;
     });
-    if (!res.ok) return null;
-    const text = await readLimited(res, MAX_TOKEN_RESPONSE);
     if (text === null) return null;
     const data = JSON.parse(text) as { id_token?: unknown };
     return typeof data.id_token === 'string' ? decodeIdTokenPayload(data.id_token) : null;
