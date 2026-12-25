@@ -2,7 +2,9 @@ import { canonicalSectionKey, normalizeAdditionalSections } from './site';
 // Validates a Studio publish request and turns it into stories ready to write to the database (story-publish.ts).
 import { getSection, isValidArea } from './site';
 import { LIMITS } from './limits';
-import { slugify, sniffImage, textToMarkdown } from './submission';
+import { slugify, textToMarkdown } from './submission';
+import { UNCLEAN_MESSAGE } from './photo-clean.mjs';
+import { intakeImage } from './photo-identity';
 import { clean, validDate, leadImageFields } from './storyfile';
 import { DEFAULT_PHOTO_LAYOUT, isPhotoLayout, PHOTO_LAYOUT_VALUES, type PhotoLayout } from './photo-layouts';
 import type { PhotoCrop } from './story-blocks';
@@ -76,9 +78,10 @@ function parsePhoto(raw: unknown, ref: string): { photo: Photo; data?: { ext: st
     if (!m) throw new PublishError('A photo data URL must be base64 encoded.', ref);
     const bytes = Buffer.from(m[1].replace(/\s+/g, ''), 'base64');
     if (bytes.length > LIMITS.maxPhotoMB * 1024 * 1024) throw new PublishError(`A photo is larger than ${LIMITS.maxPhotoMB} MB.`, ref);
-    const ext = sniffImage(bytes);
-    if (!ext) throw new PublishError('A photo is not a JPG, PNG, WebP or AVIF image.', ref);
-    return { photo: { url: '', alt, caption, shownCaption, ...crop }, data: { ext, bytes } };
+    const clean = intakeImage(bytes);
+    if (!clean.ok) throw new PublishError(clean.reason === 'type' ? 'A photo is not a JPG, PNG, WebP or AVIF image.' : UNCLEAN_MESSAGE, ref);
+    // The bytes as sent are kept only as a hash, so "the same photo again" is still recognised.
+    return { photo: { url: '', alt, caption, shownCaption, ...crop }, data: { ext: clean.ext, bytes: Buffer.from(clean.bytes) } };
   }
   if (url.length > PUBLISH_LIMITS.url) throw new PublishError('A photo URL is too long.', ref);
   let parsed: URL;

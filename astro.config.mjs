@@ -10,9 +10,13 @@ import { fileURLToPath } from 'node:url';
 const backupStart = fileURLToPath(new URL('./src/lib/backup-start.ts', import.meta.url));
 const scheduleStart = fileURLToPath(new URL('./src/lib/schedule-start.ts', import.meta.url));
 const oauthStart = fileURLToPath(new URL('./src/lib/auth/oauth-start.ts', import.meta.url)); // warns when test-only OAuth overrides are set in production
+const photoTwinsStart = fileURLToPath(new URL('./src/lib/photo-twins-start.ts', import.meta.url));
 // Color themes (issue #196): the adapter sends the prerendered pages straight from disk (and reads the 404 page from
 // there), so the saved theme is added at those two places. The build fails if the adapter no longer looks as expected.
 const themeStatic = fileURLToPath(new URL('./src/lib/theme-static.ts', import.meta.url));
+// The same hook also answers the older /images/stories/ files (src/lib/photo-static.ts): the build's static files would
+// otherwise be sent with their hidden information, and for unpublished stories too.
+const photoStatic = fileURLToPath(new URL('./src/lib/photo-static.ts', import.meta.url));
 const patch = (/** @type {string} */ code, /** @type {string} */ find, /** @type {string} */ put) => {
   // Exactly once: patching the first of two would leave the real call alone without a word.
   const found = code.split(find).length - 1;
@@ -37,9 +41,9 @@ const themeStaticPlugin = {
     const file = id.split('?')[0];
     const done = (/** @type {string} */ name) => patched(/** @type {any} */ (this).environment.name)?.add(name);
     if (/@astrojs[\\/]node[\\/]dist[\\/]standalone\.js$/.test(file)) {
-      const out = patch(code, 'staticHandler(req, res, () => appHandler(req, res));', 'if (!themedStatic(req, res, resolveClientDir(options))) staticHandler(req, res, () => appHandler(req, res));');
+      const out = patch(code, 'staticHandler(req, res, () => appHandler(req, res));', 'if (!storyPhotoStatic(req, res, resolveClientDir(options)) && !themedStatic(req, res, resolveClientDir(options))) staticHandler(req, res, () => appHandler(req, res));');
       done('standalone.js');
-      return { code: `import { themedStatic } from ${JSON.stringify(themeStatic)};\nimport { resolveClientDir } from "./shared.js";\n${out}`, map: null };
+      return { code: `import { storyPhotoStatic } from ${JSON.stringify(photoStatic)};\nimport { themedStatic } from ${JSON.stringify(themeStatic)};\nimport { resolveClientDir } from "./shared.js";\n${out}`, map: null };
     }
     if (/@astrojs[\\/]node[\\/]dist[\\/]serve-app\.js$/.test(file)) {
       const out = patch(code, 'const webStream = Readable.toWeb(stream);', 'const themed = themedHtmlFile(fullPath);\n\t\t\tconst webStream = themed ?? Readable.toWeb(stream);\n\t\t\tif (themed !== null) stream.destroy();');
@@ -52,7 +56,7 @@ const backupStartPlugin = {
   name: 'backup-start',
   enforce: /** @type {const} */ ('post'),
   transform(/** @type {string} */ code, /** @type {string} */ id) {
-    if (/@astrojs[\\/]node[\\/]dist[\\/]server\.js$/.test(id.split('?')[0])) return { code: `${code}\nimport ${JSON.stringify(backupStart)};\nimport ${JSON.stringify(scheduleStart)};\nimport ${JSON.stringify(oauthStart)};\n`, map: null };
+    if (/@astrojs[\\/]node[\\/]dist[\\/]server\.js$/.test(id.split('?')[0])) return { code: `${code}\nimport ${JSON.stringify(backupStart)};\nimport ${JSON.stringify(scheduleStart)};\nimport ${JSON.stringify(oauthStart)};\nimport ${JSON.stringify(photoTwinsStart)};\n`, map: null };
   },
 };
 

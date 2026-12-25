@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { IMAGE_TYPES, sniffImage } from '../src/lib/image-formats.mjs';
+import { cleanImage } from '../src/lib/photo-clean.mjs';
 // Import Markdown stories that were committed by hand into the database (epic #25, step 4).
 //
 // Stories live in the database now. The Markdown files in src/content/stories are a frozen archive that the site never
@@ -166,7 +167,10 @@ function planPhotos(s) {
     if (fs.statSync(file).size > LIMITS.maxPhotoMB * 1024 * 1024) throw new Error(`photo is larger than ${LIMITS.maxPhotoMB} MB: ${p.src}`);
     const bytes = fs.readFileSync(file);
     if (sniffImage(bytes) !== ext) throw new Error(`photo is not really a ${ext} image: ${p.src}`);
-    return { ...p, position, ext, file, bytes, sha: sha256(bytes) };
+    // Stored without hidden information (location and the like), like every other photo (photo-clean.mjs).
+    const clean = cleanImage(bytes);
+    if (!clean.ok) throw new Error(`the hidden information could not be removed from this photo (is the file damaged?): ${p.src}`);
+    return { ...p, position, ext, file, bytes: clean.bytes, sha: sha256(clean.bytes), sentSha: sha256(bytes) };
   });
 }
 
@@ -217,6 +221,10 @@ for (const f of files) {
     try {
       for (const p of plan) {
         if (p.remote) { rows.push({ position: p.position, kind: p.kind, path: null, url: p.src, alt: p.alt, sha256: null, bytes: null }); continue; }
+        // As src/lib/photo-identity.ts does: if the library knows the file as it is, note that the cleaned one is the same picture.
+        if (p.sentSha !== p.sha && db.prepare('SELECT 1 FROM library_photos WHERE sha256 = ?').get(p.sentSha)) {
+          db.prepare('INSERT OR IGNORE INTO app_state (key, value, updated_at) VALUES (?, ?, ?)').run(`photo_twin:${p.sentSha}`, p.sha, Date.now());
+        }
         const rel = `stories/${slug}/${p.sha}.${p.ext}`;
         const dest = path.join(mediaRoot, rel);
         if (!fs.existsSync(dest)) {

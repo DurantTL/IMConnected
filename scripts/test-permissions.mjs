@@ -16,6 +16,9 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import * as P from '../src/lib/permissions.ts';
 
+// The background matching of older photos writes app_state a few seconds after a start; this suite compares whole tables.
+process.env.PHOTO_TWINS_DELAY_MS ||= '3600000';
+
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 4621);
 const MAIL_PORT = Number(process.env.MAIL_PORT || PORT + 1);
@@ -257,7 +260,8 @@ function editorFields(id, over = {}) {
 }
 
 /** A synthetic library upload (issue #183), put there directly. */
-const LIB_BYTES = Buffer.concat([PNG_HEAD(), Buffer.from('synthetic library picture')]);
+// A picture that parses (copying one removes hidden information) and differs from the drafts' PNG.
+const LIB_BYTES = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5XcAAAAASUVORK5CYII=', 'base64');
 const LIB = sha(LIB_BYTES);
 function libraryPhoto() {
   fs.mkdirSync(path.join(scratch, 'uploads', 'library'), { recursive: true });

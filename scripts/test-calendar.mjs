@@ -17,6 +17,9 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import * as C from '../src/lib/calendar-dates.ts';
 
+// The background matching of older photos writes app_state a few seconds after a start; this suite compares whole tables.
+process.env.PHOTO_TWINS_DELAY_MS ||= '3600000';
+
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 4686);
 const BASE = `http://localhost:${PORT}`;

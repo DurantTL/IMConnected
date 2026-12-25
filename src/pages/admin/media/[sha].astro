@@ -3,6 +3,7 @@ import Admin from '../../../layouts/Admin.astro';
 import '../../../styles/admin-media.css';
 import { DETAIL_MAX, deleteUpload, getLibraryItem, liveUses, photoUses, readDetails, saveDetails, setHidden, type Details } from '../../../lib/media-library';
 import { can } from '../../../lib/permissions';
+import { waitForTwins } from '../../../lib/photo-identity';
 import { noticeText } from '../../../lib/admin-ui';
 import { ERRORS, errorText, type ErrorCode } from '../../../lib/messages';
 import { readFormLimited, redirectTo } from '../../../lib/draft-http';
@@ -34,6 +35,7 @@ if (Astro.request.method === 'POST') {
       if (r.ok) return redirectTo('/admin/media', { n: 'library_deleted' });
       fail(r.error, r.error === 'library_gone' ? 404 : 409);
     } else if (action === 'hide' || action === 'offer') {
+      await waitForTwins(); // only matters in the first moments after an update
       const r = setHidden(user.id, sha, version, action === 'hide', ip);
       // A photo that was deleted while hidden has no page of its own to go back to.
       if (r.ok && !getLibraryItem(sha, true)) return redirectTo('/admin/media', { n: 'library_unblocked' });

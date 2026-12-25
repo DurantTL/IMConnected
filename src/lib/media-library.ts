@@ -16,6 +16,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getDb } from './db';
 import { resolveMediaFile } from './media';
 import { sniffImage } from './image-formats.mjs';
+import { cleanImage } from './photo-clean.mjs';
+import { canonicalSha, isHiddenPicture, learnTwin, twinsComplete, twinsOf } from './photo-identity';
 import { imageSizeOfBytes } from './image-size';
 import { LIMITS } from './limits';
 import { audit } from './auth/audit';
@@ -55,14 +57,38 @@ export interface LibraryItem {
   version: number;
 }
 
-interface Row { alt: string; credit: string; caption: string; uploaded: number; ext: string; curated: number; hidden: number; updated_at: number }
-const libraryRow = (sha: string) => getDb().prepare('SELECT alt, credit, caption, uploaded, ext, curated, hidden, updated_at FROM library_photos WHERE sha256 = ?').get(sha) as unknown as Row | undefined;
+interface Row { sha256: string; alt: string; credit: string; caption: string; uploaded: number; ext: string; curated: number; hidden: number; updated_at: number }
+const marks = (list: string[]) => list.map(() => '?').join();
+const libraryRow = (sha: string) => getDb().prepare('SELECT sha256, alt, credit, caption, uploaded, ext, curated, hidden, updated_at FROM library_photos WHERE sha256 = ?').get(sha) as unknown as Row | undefined;
+
+/**
+ * The library's rows for one picture, under every hash it is stored by (photo-identity.ts), read as one: it is uploaded,
+ * or hidden, when any of them is; saved words win, the newest first; the version moves when any of them changes.
+ */
+function pictureRow(shas: string[]) {
+  const rows = shas.flatMap((s) => libraryRow(s) ?? []);
+  if (!rows.length) return undefined;
+  const newest = [...rows].sort((a, b) => b.updated_at - a.updated_at);
+  const words = newest.find((r) => r.curated) ?? newest.find((r) => r.alt) ?? newest[0];
+  return {
+    rows,
+    uploads: rows.filter((r) => r.uploaded),
+    uploaded: rows.some((r) => r.uploaded) ? 1 : 0,
+    hidden: rows.some((r) => r.hidden) ? 1 : 0,
+    curated: words.curated,
+    alt: words.alt,
+    credit: words.credit,
+    caption: words.caption,
+    updated_at: newest[0].updated_at,
+  };
+}
+type Picture = NonNullable<ReturnType<typeof pictureRow>>;
 
 /** Live usages of a picture, the one whose words are used by default first. */
-const liveUsages = (sha: string) =>
-  getDb().prepare(`SELECT sp.path, sp.alt, sp.caption, s.photo_credit AS credit, s.title, s.slug, s.date FROM story_photos sp JOIN stories s ON s.id = sp.story_id
-    WHERE sp.sha256 = ? AND sp.path IS NOT NULL AND ${LIVE} ORDER BY (sp.alt <> '') DESC, s.published_at DESC, s.id DESC, sp.position`)
-    .all(sha) as unknown as { path: string; alt: string; caption: string; credit: string | null; title: string; slug: string; date: string }[];
+const liveUsages = (shas: string[]) =>
+  getDb().prepare(`SELECT sp.sha256, sp.path, sp.alt, sp.caption, s.photo_credit AS credit, s.title, s.slug, s.date FROM story_photos sp JOIN stories s ON s.id = sp.story_id
+    WHERE sp.sha256 IN (${marks(shas)}) AND sp.path IS NOT NULL AND ${LIVE} ORDER BY (sp.alt <> '') DESC, s.published_at DESC, s.id DESC, sp.position`)
+    .all(...shas) as unknown as { sha256: string; path: string; alt: string; caption: string; credit: string | null; title: string; slug: string; date: string }[];
 
 /** Tests only: wait while the file named by the variable exists, so a second server process can act in between. */
 function holdForTest(name: string): void {
@@ -85,26 +111,30 @@ function plainFile(file: string | null): boolean {
   }
 }
 
-/** Where a visible picture's bytes are: the library's own file first, then a live story's copy. */
-function candidates(sha: string, row: Row | undefined, usages: { path: string }[]): { file: string; publicUrl: string }[] {
-  const out: { file: string; publicUrl: string }[] = [];
-  const own = row?.uploaded ? uploadPath(sha, row.ext) : null;
-  if (own && plainFile(own)) out.push({ file: own, publicUrl: '' });
+/** Where a visible picture's bytes are: the library's own file first, then a live story's copy. `sha` = the file's own hash. */
+function candidates(row: Picture | undefined, usages: { sha256: string; path: string }[]): { sha: string; file: string; publicUrl: string }[] {
+  const out: { sha: string; file: string; publicUrl: string }[] = [];
+  for (const u of row?.uploads ?? []) {
+    const own = uploadPath(u.sha256, u.ext);
+    if (own && plainFile(own)) out.push({ sha: u.sha256, file: own, publicUrl: '' });
+  }
   for (const u of usages) {
     const found = resolveMediaFile(u.path);
-    if (found) out.push({ file: found.file, publicUrl: `/media/${u.path}` });
+    if (found) out.push({ sha: u.sha256, file: found.file, publicUrl: `/media/${u.path}` });
   }
   return out;
 }
 
 /** `manage` = the person may manage the library, so a photo nobody is offered is shown to them. */
-function describe(sha: string, manage = false): (LibraryItem & { files: { file: string; publicUrl: string }[] }) | null {
-  const row = libraryRow(sha);
+function describe(asked: string, manage = false): (LibraryItem & { files: { sha: string; file: string; publicUrl: string }[] }) | null {
+  const shas = twinsOf(asked);
+  const sha = shas[0];
+  const row = pictureRow(shas);
   if (row?.hidden && !manage) return null;
-  const usages = liveUsages(sha);
+  const usages = liveUsages(shas);
   if (!row?.hidden && !row?.uploaded && !usages.length) return null;
   const first = usages[0];
-  const files = candidates(sha, row, usages);
+  const files = candidates(row, usages);
   const shown = files.find((f) => f.publicUrl) ?? files[0];
   // Words saved in the library win; otherwise a live story's; with no live story, only what a person typed here.
   const words = row?.curated ? row : first ?? row;
@@ -157,7 +187,7 @@ export function listLibrary(asked: LibraryFilter, manage = false): { items: Libr
 /** The live stories that use a picture (public information). */
 export function liveUses(sha: string): { slug: string; title: string; date: string }[] {
   const seen = new Map<string, { slug: string; title: string; date: string }>();
-  for (const u of liveUsages(sha)) if (!seen.has(u.slug)) seen.set(u.slug, { slug: u.slug, title: u.title, date: u.date });
+  for (const u of liveUsages(twinsOf(sha))) if (!seen.has(u.slug)) seen.set(u.slug, { slug: u.slug, title: u.title, date: u.date });
   return [...seen.values()].sort((a, b) => b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
 }
 
@@ -168,10 +198,11 @@ export function liveUses(sha: string): { slug: string; title: string; date: stri
  */
 export function photoUses(sha: string): { live: number; offSite: { slug: string; title: string; draftId: number | null }[]; drafts: { id: number; title: string; status: string }[] } {
   const db = getDb();
-  const live = db.prepare(`SELECT COUNT(DISTINCT s.id) AS n FROM story_photos sp JOIN stories s ON s.id = sp.story_id WHERE sp.sha256 = ? AND ${LIVE}`).get(sha) as { n: number };
+  const shas = twinsOf(sha);
+  const live = db.prepare(`SELECT COUNT(DISTINCT s.id) AS n FROM story_photos sp JOIN stories s ON s.id = sp.story_id WHERE sp.sha256 IN (${marks(shas)}) AND ${LIVE}`).get(...shas) as { n: number };
   const offSite = db.prepare(`SELECT DISTINCT s.slug, s.title, (SELECT d.id FROM drafts d WHERE d.slug = s.slug) AS draftId
-    FROM story_photos sp JOIN stories s ON s.id = sp.story_id WHERE sp.sha256 = ? AND NOT (${LIVE}) ORDER BY s.slug`).all(sha) as unknown as { slug: string; title: string; draftId: number | null }[];
-  const drafts = db.prepare('SELECT DISTINCT d.id, d.title, d.status FROM draft_photos p JOIN drafts d ON d.id = p.draft_id WHERE p.library_sha = ? ORDER BY d.id').all(sha) as unknown as { id: number; title: string; status: string }[];
+    FROM story_photos sp JOIN stories s ON s.id = sp.story_id WHERE sp.sha256 IN (${marks(shas)}) AND NOT (${LIVE}) ORDER BY s.slug`).all(...shas) as unknown as { slug: string; title: string; draftId: number | null }[];
+  const drafts = db.prepare(`SELECT DISTINCT d.id, d.title, d.status FROM draft_photos p JOIN drafts d ON d.id = p.draft_id WHERE p.library_sha IN (${marks(shas)}) ORDER BY d.id`).all(...shas) as unknown as { id: number; title: string; status: string }[];
   return { live: Number(live.n), offSite, drafts };
 }
 
@@ -180,11 +211,11 @@ export function readLibraryBytes(sha: string): { bytes: Buffer; ext: string } | 
   if (!SHA.test(sha)) return null;
   const d = describe(sha);
   if (!d) return null;
-  for (const { file } of d.files) {
+  for (const { sha: stored, file } of d.files) {
     try {
       const bytes = fs.readFileSync(file);
       const ext = sniffImage(bytes);
-      if (ext && createHash('sha256').update(bytes).digest('hex') === sha) return { bytes, ext };
+      if (ext && createHash('sha256').update(bytes).digest('hex') === stored) return { bytes, ext };
     } catch { /* gone meanwhile: try the next copy */ }
   }
   return 'missing';
@@ -226,11 +257,16 @@ export function saveDetails(userId: number, sha: string, expected: number, d: De
 // ---- stop offering ----
 
 /**
- * "Stop offering this photo" (hidden = true) and "Offer again". The photo disappears from the library for everyone but
+ * "Stop offering this photo" (hidden = true) and "Offer again". Both act on every hash the picture is stored under, so they
+ * wait until every older photo has been matched (the page waits a few seconds for that first). The photo disappears from the library for everyone but
  * managers; stories and drafts that hold it are not touched. Works for a story photo that has no library row yet, and copies
  * no words from the story. Version-checked, audited by id.
  */
 export function setHidden(userId: number, sha: string, expected: number, hidden: boolean, ip?: string): { ok: true } | { ok: false; error: ErrorCode } {
+  if (userMay(userId, 'media.manage')) {
+    if (!twinsComplete()) return { ok: false, error: 'library_matching' };
+    if (SHA.test(sha)) learnTwin(sha); // also a file put there since, by an older release
+  }
   return tx(() => {
     if (!userMay(userId, 'media.manage')) return { ok: false as const, error: 'not_allowed' as const };
     const item = getLibraryItem(sha, true);
@@ -238,8 +274,13 @@ export function setHidden(userId: number, sha: string, expected: number, hidden:
     if (item.version !== expected) return { ok: false as const, error: 'library_conflict' as const };
     if (item.hidden === hidden) return { ok: true as const };
     const now = Math.max(Date.now(), item.version + 1);
-    getDb().prepare(`INSERT INTO library_photos (sha256, hidden, created_at, updated_at) VALUES (?, ?, ?, ?)
-      ON CONFLICT(sha256) DO UPDATE SET hidden = excluded.hidden, updated_at = excluded.updated_at`).run(sha, hidden ? 1 : 0, now, now);
+    // Every entry that is this picture, so none of them is left offered (or left hidden).
+    const shas = twinsOf(sha);
+    if (hidden) {
+      getDb().prepare(`INSERT INTO library_photos (sha256, hidden, created_at, updated_at) VALUES (?, 1, ?, ?)
+        ON CONFLICT(sha256) DO UPDATE SET hidden = 1, updated_at = excluded.updated_at`).run(item.sha, now, now);
+    }
+    getDb().prepare(`UPDATE library_photos SET hidden = ?, updated_at = ? WHERE sha256 IN (${marks(shas)})`).run(hidden ? 1 : 0, now, ...shas);
     audit(hidden ? 'media.hide' : 'media.unhide', { userId, target: `media:${sha}`, ip });
     return { ok: true as const };
   });
@@ -257,22 +298,32 @@ export type UploadResult = { ok: true; sha: string; outcome: 'added' | 'already'
 export function uploadToLibrary(userId: number, bytes: Uint8Array, d: Details, ip?: string): UploadResult {
   if (bytes.length === 0) return { ok: false, error: 'upload_none' };
   if (bytes.length > LIMITS.maxPhotoMB * 1024 * 1024) return { ok: false, error: 'photo_big' };
-  const ext = sniffImage(bytes);
-  if (!ext) return { ok: false, error: 'photo_type' };
+  const clean = cleanImage(bytes);
+  if (!clean.ok) return { ok: false, error: clean.reason === 'type' ? 'photo_type' : 'photo_unclean' };
+  const ext = clean.ext;
+  const sentSha = createHash('sha256').update(bytes).digest('hex');
+  const sent = bytes;
+  bytes = clean.bytes;
   // A size the header does not tell is let through, as for a draft photo.
   const size = imageSizeOfBytes(Buffer.from(bytes));
   if (size && (size.width > LIBRARY_MAX_SIDE || size.height > LIBRARY_MAX_SIDE || size.width * size.height > LIBRARY_MAX_PIXELS)) return { ok: false, error: 'library_huge' };
   const sha = createHash('sha256').update(bytes).digest('hex');
+  // An older upload or story photo is stored under the hash of the file as it was sent: note that the two are one picture
+  // (the background pass will have done so already, except just after an update).
+  if (sentSha !== sha && (libraryRow(sentSha) || getDb().prepare('SELECT 1 FROM story_photos WHERE sha256 = ? LIMIT 1').get(sentSha))) learnTwin(sentSha, sent);
   let created: string | null = null;
   try {
     return tx((): UploadResult => {
       if (!userMay(userId, 'media.use')) return { ok: false, error: 'not_allowed' };
       const db = getDb();
-      const row = libraryRow(sha);
+      const shas = [...new Set([...twinsOf(sha), ...twinsOf(sentSha)])];
+      const row = pictureRow(shas);
       // It was offered before, so saying it was removed tells nothing new. Nothing is written.
-      if (row?.hidden) return { ok: false, error: 'library_removed' };
-      const visible = row?.uploaded ? true : liveUsages(sha).length > 0;
-      const file = uploadPath(sha, row?.uploaded ? row.ext : ext)!;
+      if (row?.hidden || isHiddenPicture(sha, sentSha)) return { ok: false, error: 'library_removed' };
+      const visible = row?.uploaded ? true : liveUsages(shas).length > 0;
+      // A file the library already holds for this picture (under either hash) is enough; else one is written.
+      const kept = row?.uploads.some((u) => plainFile(uploadPath(u.sha256, u.ext))) ?? false;
+      const file = uploadPath(sha, ext)!;
       if (!row?.uploaded) {
         const used = db.prepare('SELECT COUNT(CASE WHEN uploaded_by = ? AND created_at > ? THEN 1 END) AS today, COALESCE(SUM(CASE WHEN uploaded_by = ? THEN bytes END), 0) AS mine, COALESCE(SUM(bytes), 0) AS everyone FROM library_photos WHERE uploaded = 1')
           .get(userId, Date.now() - 24 * 60 * 60 * 1000, userId) as { today: number; mine: number; everyone: number };
@@ -281,7 +332,7 @@ export function uploadToLibrary(userId: number, bytes: Uint8Array, d: Details, i
         if (Number(used.everyone) + bytes.length > LIBRARY_SITE_BYTES) return { ok: false, error: 'library_site_full' };
       }
       // Also repairs a file that went missing from an earlier upload.
-      if (!plainFile(file)) {
+      if (!kept && !plainFile(file)) {
         fs.mkdirSync(libraryDir(), { recursive: true, mode: 0o700 });
         if (!fs.lstatSync(libraryDir()).isDirectory()) return { ok: false, error: 'generic' };
         const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
@@ -293,7 +344,7 @@ export function uploadToLibrary(userId: number, bytes: Uint8Array, d: Details, i
         }
         created = file;
       }
-      if (row?.uploaded) return { ok: true, sha, outcome: 'already' };
+      if (kept) return { ok: true, sha, outcome: 'already' };
       // Words saved in the library stay while the picture is shown. Otherwise what this person typed is stored: on a picture a
       // live story shows, the story's words are still the ones shown (adding it again is not a way to change them), and
       // theirs are for when no story does. Nothing is copied from a story.
@@ -321,27 +372,32 @@ export function uploadToLibrary(userId: number, bytes: Uint8Array, d: Details, i
  */
 export function deleteUpload(userId: number, sha: string, expected: number, ip?: string): { ok: true } | { ok: false; error: ErrorCode } {
   if (!SHA.test(sha)) return { ok: false, error: 'library_gone' };
-  let ext = '';
+  // Every file of this picture is deleted, so what goes with what is noted first: it must outlive the files.
+  for (const s of twinsOf(sha)) if (libraryRow(s)?.uploaded) learnTwin(s);
+  let files: { sha256: string; ext: string }[] = [];
   const out = tx(() => {
     if (!userMay(userId, 'media.manage')) return { ok: false as const, error: 'not_allowed' as const };
-    const row = libraryRow(sha);
+    const shas = twinsOf(sha);
+    const row = pictureRow(shas);
     if (!row?.uploaded) return { ok: false as const, error: 'library_gone' as const };
     if (row.updated_at !== expected) return { ok: false as const, error: 'library_conflict' as const };
     const u = photoUses(sha);
     if (u.live + u.offSite.length + u.drafts.length > 0) return { ok: false as const, error: 'library_in_use' as const };
-    ext = row.ext;
-    // A photo nobody is offered keeps an empty row, so deleting its file does not let it be added again.
-    if (row.hidden) getDb().prepare("UPDATE library_photos SET uploaded = 0, ext = '', bytes = 0, alt = '', credit = '', caption = '', curated = 0, updated_at = ? WHERE sha256 = ?").run(Math.max(Date.now(), row.updated_at + 1), sha);
-    else getDb().prepare('DELETE FROM library_photos WHERE sha256 = ?').run(sha);
-    audit('media.delete', { userId, target: `media:${sha}`, ip });
+    files = row.uploads.map((r) => ({ sha256: r.sha256, ext: r.ext }));
+    // A photo nobody is offered keeps empty rows, so deleting its files does not let it be added again.
+    if (row.hidden) getDb().prepare(`UPDATE library_photos SET uploaded = 0, ext = '', bytes = 0, alt = '', credit = '', caption = '', curated = 0, hidden = 1, updated_at = ? WHERE sha256 IN (${marks(shas)})`).run(Math.max(Date.now(), row.updated_at + 1), ...shas);
+    else getDb().prepare(`DELETE FROM library_photos WHERE sha256 IN (${marks(shas)})`).run(...shas);
+    audit('media.delete', { userId, target: `media:${shas[0]}`, ip });
     return { ok: true as const };
   });
   if (!out.ok) return out;
   holdForTest('MEDIA_TEST_DELETE_HOLD');
   try {
     tx(() => {
-      const file = uploadPath(sha, ext);
-      if (!libraryRow(sha)?.uploaded && plainFile(file)) fs.rmSync(file!, { force: true });
+      for (const f of files) {
+        const file = uploadPath(f.sha256, f.ext);
+        if (!pictureRow(twinsOf(f.sha256))?.uploaded && plainFile(file)) fs.rmSync(file!, { force: true });
+      }
     });
   } catch (err) {
     // The row is gone; a file left behind is harmless and is replaced by the next upload of it.
@@ -363,11 +419,14 @@ export function copyToDraft(draftId: number, expected: number, userId: number, s
   if (data === null) return failed('library_gone');
   if (data === 'missing') return failed('library_file');
   if (data.bytes.length > LIMITS.maxPhotoMB * 1024 * 1024) return failed('photo_big');
-  const rel = writeUpload(draftId, data.bytes, data.ext);
+  // A picture stored before cleaning existed is cleaned on the way into the draft, or not copied.
+  const clean = cleanImage(data.bytes);
+  if (!clean.ok) return failed('photo_unclean');
+  const rel = writeUpload(draftId, clean.bytes, data.ext);
   holdForTest('MEDIA_TEST_COPY_HOLD');
   try {
     // Asked again inside the transaction: it may have been deleted, hidden or unpublished since the bytes were read.
-    const r = addLibraryPhoto(draftId, expected, userId, { rel, ext: data.ext, sha }, () => getLibraryItem(sha), ip);
+    const r = addLibraryPhoto(draftId, expected, userId, { rel, ext: data.ext, sha: canonicalSha(sha) }, () => getLibraryItem(sha), ip);
     if (!r.ok) removeUploadFiles([rel]);
     return r;
   } catch (err) {

@@ -16,7 +16,7 @@ import { changeReview, submitForReview } from '../../../../../lib/draft-review';
 import { chicagoLocalToMs, isChicagoGap, scheduleDraft, unscheduleDraft } from '../../../../../lib/scheduled-publish';
 import { ERRORS, type ErrorCode } from '../../../../../lib/messages';
 import { LIMITS } from '../../../../../lib/limits';
-import { sniffImage } from '../../../../../lib/submission';
+import { intakeImage } from '../../../../../lib/photo-identity';
 import { copyToDraft } from '../../../../../lib/media-library';
 import { designProblemText, startsWithPlainLetter } from '../../../../../lib/story-design';
 import { draftDesignState } from '../../../../../lib/story-design-state';
@@ -288,9 +288,9 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       for (const f of files) {
         if (f.size > LIMITS.maxPhotoMB * 1024 * 1024) { problem = 'photo_big'; break; }
         const bytes = new Uint8Array(await f.arrayBuffer());
-        const ext = sniffImage(bytes);
-        if (!ext) { problem = 'photo_type'; break; }
-        stored.push({ rel: writeUpload(draft.id, bytes, ext), ext });
+        const clean = intakeImage(bytes);
+        if (!clean.ok) { problem = clean.reason === 'type' ? 'photo_type' : 'photo_unclean'; break; }
+        stored.push({ rel: writeUpload(draft.id, clean.bytes, clean.ext), ext: clean.ext });
       }
       if (problem) {
         removeUploadFiles(stored.map((s) => s.rel));
@@ -313,10 +313,10 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       if (!(file instanceof File) || file.size === 0) return refuse('upload_none');
       if (file.size > LIMITS.maxPhotoMB * 1024 * 1024) return refuse('photo_big');
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const ext = sniffImage(bytes);
-      if (!ext) return refuse('photo_type');
-      const rel = writeUpload(draft.id, bytes, ext);
-      const r = replacePhotoFile(draft.id, version, user.id, photoId, { rel, ext }, { ip });
+      const clean = intakeImage(bytes);
+      if (!clean.ok) return refuse(clean.reason === 'type' ? 'photo_type' : 'photo_unclean');
+      const rel = writeUpload(draft.id, clean.bytes, clean.ext);
+      const r = replacePhotoFile(draft.id, version, user.id, photoId, { rel, ext: clean.ext }, { ip });
       return r.ok ? redirectTo(page, { n: 'photo_replaced', photo: String(photoId) }) : done(r, 'photo_replaced');
     }
     // The audit entry, revision and version bump are written inside the lib transaction; this only builds the redirect.

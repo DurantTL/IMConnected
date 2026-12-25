@@ -35,9 +35,11 @@ const png = (w, h, rgb) => {
 const A = png(80, 104, [11, 57, 84]);
 const B = png(80, 104, [8, 126, 139]);
 const C = png(120, 80, [45, 212, 191]);
-const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), randomBytes(64)]);
-const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([40, 0, 0, 0]), Buffer.from('WEBPVP8 '), randomBytes(32)]);
-const AVIF = Buffer.concat([Buffer.from([0, 0, 0, 0x14]), Buffer.from('ftypavif'), Buffer.from([0, 0, 0, 0]), Buffer.from('avif'), randomBytes(16)]);
+// Small files that parse (the server removes hidden information, so a file it cannot read is refused), each different.
+const noise = (n) => Buffer.from(randomBytes(n).map((b) => (b === 0xff ? 0 : b)));
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xda, 0, 2]), noise(64), Buffer.from([0xff, 0xd9])]);
+const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([44, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.from([32, 0, 0, 0]), randomBytes(32)]);
+const AVIF = Buffer.concat([Buffer.from([0, 0, 0, 0x14]), Buffer.from('ftypavif'), Buffer.from([0, 0, 0, 0]), Buffer.from('avif'), Buffer.from([0, 0, 0, 12]), Buffer.from('meta'), Buffer.from([0, 0, 0, 0]), Buffer.from([0, 0, 0, 24]), Buffer.from('mdat'), randomBytes(16)]);
 
 // ---- synthetic data (seeded before the server opens the database) ----
 const db = openDatabase(scratch);

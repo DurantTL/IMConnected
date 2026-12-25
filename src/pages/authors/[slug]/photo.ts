@@ -11,7 +11,7 @@ export const prerender = false;
 async function serve(slug: string | undefined, head: boolean): Promise<Response> {
   try {
     const found = await getPublicAuthor(slug);
-    return (found && profilePhotoResponse('authors', found.author.photoFile, PUBLIC_CACHE_CONTROL, head)) || authorNotFound();
+    return (found && (await profilePhotoResponse('authors', found.author.photoFile, PUBLIC_CACHE_CONTROL, head))) || authorNotFound();
   } catch (err) {
     return asUnavailable(err);
   }

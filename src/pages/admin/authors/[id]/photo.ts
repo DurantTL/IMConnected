@@ -6,8 +6,8 @@ import { can } from '../../../../lib/permissions';
 
 export const prerender = false;
 
-export const GET: APIRoute = ({ params, locals }) => {
+export const GET: APIRoute = async ({ params, locals }) => {
   const id = /^\d{1,12}$/.test(params.id ?? '') ? Number(params.id) : 0;
   const a = can(locals.user, 'author.manage') && id ? getAuthor(id) : null;
-  return (a && profilePhotoResponse('authors', a.photoFile, 'no-store')) || new Response('Not found', { status: 404 });
+  return (a && (await profilePhotoResponse('authors', a.photoFile, 'no-store'))) || new Response('Not found', { status: 404 });
 };

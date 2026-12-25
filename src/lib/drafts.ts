@@ -19,6 +19,7 @@ import { issueExists, normalizeRef, refFromRow, resolveIssueInput, type Newslett
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
+import { mustClean } from './photo-clean.mjs';
 import { AgentError, AgentConflict, assertPhotoMarkers, checkSuggestionFuture, refusalDetails, refusalReason, type RefusalReason } from './agent';
 import { getDb } from './db';
 import { dataDir } from './db/db-core.mjs';
@@ -1085,6 +1086,9 @@ export function uploadFile(rel: string): string | null {
 
 /** Write an upload to disk under a random name; returns the relative path to store. */
 export function writeUpload(draftId: number, bytes: Uint8Array, ext: string): string {
+  // Every photo is stored without its hidden information (photo-clean.mjs). Callers clean first to report a refusal
+  // nicely; this is the backstop, so a new way in cannot forget it. An unclean photo throws.
+  bytes = mustClean(bytes);
   const rel = `${draftId}/${randomBytes(16).toString('hex')}.${ext}`;
   const full = uploadFile(rel)!;
   fs.mkdirSync(path.dirname(full), { recursive: true, mode: 0o700 });

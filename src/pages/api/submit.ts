@@ -4,6 +4,7 @@ import { checkEmail, EmailCheckError } from '../../lib/email-check';
 import { verifyTurnstile } from '../../lib/turnstile';
 import { sendConfirmationEmail } from '../../lib/email';
 import { parseSubmission, textToMarkdown, sniffImage, ValidationError } from '../../lib/submission';
+import { intakeImage } from '../../lib/photo-identity';
 import { getDb } from '../../lib/db';
 import { createSubmissionDraft } from '../../lib/drafts';
 import { notifyEditorsOfSubmission } from '../../lib/notify';
@@ -100,12 +101,11 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   try {
     const sub = parseSubmission(fd);
     // Photos are checked by file signature, never by the browser's MIME type.
-    const photos: { bytes: Uint8Array; ext: string }[] = [];
+    const sent: { bytes: Uint8Array; name: string }[] = [];
     for (const p of sub.photos) {
       const bytes = new Uint8Array(await p.arrayBuffer());
-      const ext = sniffImage(bytes);
-      if (!ext) throw new ValidationError(`"${p.name}" isn't a JPG, PNG, WebP or AVIF image.`);
-      photos.push({ bytes, ext });
+      if (!sniffImage(bytes)) throw new ValidationError(`"${p.name}" isn't a JPG, PNG, WebP or AVIF image.`);
+      sent.push({ bytes, name: p.name });
     }
 
     // Email first: a refusal here doesn't use up the Turnstile token.
@@ -113,6 +113,15 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     const security = await verifyTurnstile(String(fd.get('cf-turnstile-response') || ''), ip);
     if (security === 'fail') return respond(request, 400, { ok: false, error: 'Please complete the security check and try again.' });
     if (security === 'unreachable') return respond(request, 503, { ok: false, error: 'Please try again in a minute.' });
+
+    // Removing hidden information is the costly step, so it comes after the security check: only a passed one gets that far.
+    const photos: { bytes: Uint8Array; ext: string }[] = [];
+    for (const { bytes, name } of sent) {
+      await new Promise((resolve) => setImmediate(resolve)); // other requests are served between photos
+      const clean = intakeImage(bytes);
+      if (!clean.ok) throw new ValidationError(`We couldn’t remove the hidden information (such as where it was taken) from "${name}", so nothing was sent. The file may be damaged. Open it, save a new copy, and try that.`);
+      photos.push({ bytes: clean.bytes, ext: clean.ext });
+    }
 
     const section = getSection(sub.section)?.label;
     let draftId: number;

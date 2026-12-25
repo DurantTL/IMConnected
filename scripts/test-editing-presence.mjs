@@ -22,6 +22,9 @@ import { presenceSentence } from '../src/scripts/editor-presence.ts';
 import { hashPassword } from '../src/lib/auth/password.ts';
 import { centralTime } from '../src/lib/central-time.ts';
 
+// The background matching of older photos writes app_state a few seconds after a start; this suite compares whole tables.
+process.env.PHOTO_TWINS_DELAY_MS ||= '3600000';
+
 const ROOT = process.cwd();
 // The idle limit, read from the session code (which opens the database when imported).
 const IDLE_MS = 12 * 60 * 60 * 1000;
