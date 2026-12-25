@@ -4,17 +4,19 @@ import { SITE } from '../lib/site';
 import { defaultNavigation, currentNavigation } from '../lib/site-navigation';
 import { readNavigation } from '../lib/navigation-store';
 import { readPublicChrome } from '../lib/chrome-store';
+import { withoutDeadLinks, chromeWithoutDeadLinks } from '../lib/page-links';
 import { defaultPublicChrome, STRIP_DEFAULT } from '../lib/site-chrome';
 const { current } = Astro.props as { current?: string };
 let items = defaultNavigation();
 // Prerendered submission/search/error pages never open the database during a build.
-if (!Astro.isPrerendered) { try { items = readNavigation().items; } catch { /* retain safe default links if settings are temporarily unavailable */ } }
+if (!Astro.isPrerendered) { try { items = withoutDeadLinks(readNavigation().items); } catch { /* retain safe default links if settings are temporarily unavailable */ } }
 const active = currentNavigation(items, Astro.url, current);
 // Issue #156: editable text, links and visibility; prerendered pages render the defaults and refresh from the API.
-const chrome = (Astro.isPrerendered ? defaultPublicChrome() : readPublicChrome(Astro.request)).header;
+// Links to pages that are not on the site are left out (issue #189).
+const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadLinks(readPublicChrome(Astro.request))).header;
 ---
 <header class="site-header" data-navigation-section={current}>
-  {chrome.topLine && <div class="publication-line" data-chrome="topline"><div class="wrap"><span data-chrome-text="topline">{chrome.topLine.text}</span><a href={chrome.topLine.link.url} data-chrome-link="topline">{chrome.topLine.link.label} <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7M7 7h10v10" /></svg></a></div></div>}
+  {chrome.topLine && <div class="publication-line" data-chrome="topline"><div class="wrap"><span data-chrome-text="topline">{chrome.topLine.text}</span>{chrome.topLine.link && <a href={chrome.topLine.link.url} data-chrome-link="topline">{chrome.topLine.link.label} <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7M7 7h10v10" /></svg></a>}</div></div>}
   <div class="masthead-band"><div class="wrap">
     <div class="bar">
       {chrome.mastheadNote && <p class="masthead-note" data-chrome="note">{chrome.mastheadNote[0]}<br />{chrome.mastheadNote[1]}<br /><strong>{chrome.mastheadNote[2]}</strong></p>}

@@ -128,7 +128,7 @@ export function changedChromeFields(a: SiteChrome, b: SiteChrome): string[] {
 export interface PublicChrome {
   version: number;
   header: {
-    topLine: { text: string; link: ChromeLink } | null;
+    topLine: { text: string; link: ChromeLink | null } | null; // link null: it points at a page that is not on the site
     mastheadNote: [string, string, string] | null;
     strip: string | null; edition: string; search: boolean; submit: string | null;
   };

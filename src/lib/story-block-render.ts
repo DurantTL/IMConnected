@@ -6,11 +6,13 @@ import { parseStoryVideo, focalPoint, photoFocusStyle, photoFrameHtml, isStoryIm
 export interface StoryBlockRenderOptions {
   preview?: boolean;
   flyerPhotoId?: number;
+  /** Other words for the gallery and unnamed photo links (pages, issue #189). Stories pass none. */
+  labels?: { gallery: string; enlarge: string };
   flyerUrl?: string;
   /** The authenticated editor can resolve an image's draft photo ID without exposing it publicly. */
   /** Public pages: the caption of a published image module's photo (looked up by the story's photo order). Captions are not copied into the module JSON. */
   resolveCaption?: (block: StoryBlock) => string | undefined;
-  resolvePhoto?: (photoId: number) => { url: string; alt?: string; caption?: string; focalX?: number; focalY?: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy' } | undefined;
+  resolvePhoto?: (photoId: number) => { url: string; /** Set only by server code for its own photo route (pages, issue #189). */ trusted?: boolean; alt?: string; caption?: string; focalX?: number; focalY?: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy' } | undefined;
 }
 
 /**
@@ -40,7 +42,7 @@ export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryB
         break;
       case 'gallery': {
         const tiles = await renderStoryBlocksSafe((b.photos ?? []).map((p, i) => ({ ...p, id: `gallery-photo-${i}`, type: 'image' as const })), options);
-        if (tiles) out.push(`<section class="story-module story-inline-gallery" data-columns="${b.columns ?? 2}" aria-label="Story photo gallery"${attr}>${tiles.replace(/ data-module-id="[^"]*"/g, '')}</section>`);
+        if (tiles) out.push(`<section class="story-module story-inline-gallery" data-columns="${b.columns ?? 2}" aria-label="${options.labels?.gallery ?? 'Story photo gallery'}"${attr}>${tiles.replace(/ data-module-id="[^"]*"/g, '')}</section>`);
         break;
       }
       case 'video': {
@@ -55,14 +57,14 @@ export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryB
         const photo = b.photoId ? options.resolvePhoto?.(b.photoId) : undefined;
         const url = photo?.url || b.url || '';
         // Only the trusted callback can return a protected editor photo endpoint.
-        if (!isStoryImageUrl(url) && !(photo && /^\/api\/admin\/photos\/\d+$/.test(url))) break;
+        if (!isStoryImageUrl(url) && !photo?.trusted && !(photo && /^\/api\/admin\/photos\/\d+$/.test(url))) break;
         const flyer = b.type === 'flyer' || options.flyerPhotoId !== undefined && b.photoId === options.flyerPhotoId || options.flyerUrl !== undefined && (b.photoIndex !== undefined ? b.photoIndex === 0 : url === options.flyerUrl);
         const x = focalPoint(photo?.focalX ?? b.focalX), y = focalPoint(photo?.focalY ?? b.focalY);
         const cropInput = { focalX: x, focalY: y, zoom: photo?.zoom ?? b.zoom, fit: photo?.fit ?? b.fit, fitFill: photo?.fitFill ?? b.fitFill };
         const crop = photoFocusStyle(cropInput);
         const whole = !flyer && cropInput.fit === 'contain';
         const alt = b.alt || photo?.alt || '';
-        const linkLabel = alt.trim() ? '' : ' aria-label="Enlarge story photo"';
+        const linkLabel = alt.trim() ? '' : ` aria-label="${options.labels?.enlarge ?? 'Enlarge story photo'}"`;
         out.push(`<figure class="story-module story-module-image${flyer ? ' story-flyer' : ''}"${attr}${b.type === 'image' && b.placement ? ` data-placement="${b.placement}"` : ''}><a href="${escapeHtml(url)}" data-photo${linkLabel}${photoFrameHtml(whole ? cropInput : null, url, '16/9', 'display:block;overflow:hidden;border-radius:8px;')}><img src="${escapeHtml(url)}" alt="${plain(alt)}" loading="lazy" decoding="async" style="display:block;margin:0;width:100%;${flyer ? 'height:auto;object-fit:contain;' : `aspect-ratio:16/9;object-fit:cover;${crop || 'object-position:50% 50%;'}`}"></a>${captionHtml(photo?.caption ?? options.resolveCaption?.(b))}</figure>`);
         break;
       }

@@ -1,0 +1,25 @@
+---
+// A live page (issue #189). Unknown, unpublished and malformed addresses are the same 404; a moved page's old address is a
+// permanent redirect. The middleware keeps only 200 responses in the page cache.
+import SitePage from '../../components/SitePage.astro';
+import { findPublicPage } from '../../lib/pages';
+import { renderPageBody } from '../../lib/page-render';
+import { unavailableResponse } from '../../lib/public-stories';
+export const prerender = false;
+
+const gone = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+let found: ReturnType<typeof findPublicPage>;
+try {
+  found = findPublicPage(Astro.params.slug ?? '');
+} catch (err) {
+  console.error('[pages] could not read a page:', err instanceof Error ? err.message : err);
+  return unavailableResponse();
+}
+if (!found) return gone();
+if (found.kind === 'redirect') return new Response(null, { status: 301, headers: { Location: `/pages/${found.slug}/`, 'Cache-Control': 'no-store' } });
+const page = found.page;
+const content = page.liveContent!;
+const urlFor = (p: { sha: string; ext: string }) => `/page-media/${page.id}/${p.sha}.${p.ext}`;
+const { html, rest } = await renderPageBody(content, urlFor);
+---
+<SitePage content={content} rest={rest} publishedAt={page.publishedAt!} urlFor={urlFor}><Fragment set:html={html} /></SitePage>

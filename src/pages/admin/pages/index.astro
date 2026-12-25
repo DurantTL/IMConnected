@@ -1,0 +1,79 @@
+---
+// Pages (issue #189): the list and "new page". Editors and administrators only (permissions.ts; the middleware refuses
+// everyone else before this runs). The site starts with no pages.
+import Admin from '../../../layouts/Admin.astro';
+import { createPage, listPages, liveIsOlder, PAGE_LIMITS } from '../../../lib/pages';
+import { loadActor } from '../../../lib/draft-access';
+import { can } from '../../../lib/permissions';
+import { readFormLimited, redirectTo } from '../../../lib/draft-http';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { clientIp } from '../../../lib/request';
+import { errorText, ERRORS } from '../../../lib/messages';
+import { noticeText } from '../../../lib/admin-ui';
+import { centralTime } from '../../../lib/central-time';
+import '../../../styles/admin-lists.css';
+import '../../../styles/admin-pages.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(loadActor(user.id), 'page.manage')) return new Response(ERRORS.not_allowed, { status: 403 });
+let error = errorText(Astro.url.searchParams.get('e')), typed = '';
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  const read = form && form !== 'too_big' ? form : null;
+  typed = String(read?.get('title') ?? '');
+  if (!read) { Astro.response.status = 400; error = ERRORS.form_unreadable; }
+  else if (otherUser(read.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else {
+    const made = createPage(user.id, typed, clientIp(Astro.request, Astro.clientAddress));
+    if (made.ok) return redirectTo(`/admin/pages/${made.id}`);
+    Astro.response.status = 400; error = ERRORS[made.code];
+  }
+}
+const pages = listPages();
+const notice = noticeText(Astro.url.searchParams.get('n'));
+---
+<Admin title="Pages" current="pages" wide>
+  <div class="admin-page-head">
+    <div>
+      <p class="admin-eyebrow">Site</p>
+      <h1>Pages</h1>
+      <p class="admin-note">Simple pages such as About or Contact, at /pages/…/. They are not stories: they never appear in story lists or feeds, and nothing adds them to the menu for you.</p>
+    </div>
+  </div>
+  {notice && <p class="admin-ok" role="status">{notice}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  <form class="adm-search pg-new" method="post" action="/admin/pages">
+    <input type="hidden" name="page_user" value={user.id} />
+    <label>Title of a new page<input type="text" name="title" id="new-title" value={typed} maxlength={PAGE_LIMITS.title} required autocomplete="off" /></label>
+    <button type="submit" class="cms-btn">New page</button>
+  </form>
+  {pages.length === 0 ? (
+    <div class="adm-table-card"><p class="adm-empty" id="no-pages">No pages yet. Type a title above to start one; nothing is public until you publish it.</p></div>
+  ) : (
+    <div class="adm-table-card">
+      <table class="adm-table pg-list">
+        <caption class="visually-hidden">Pages</caption>
+        <thead><tr><th scope="col">Page</th><th scope="col">Status</th><th scope="col">Last changed</th></tr></thead>
+        <tbody>
+          {pages.map((p) => {
+            const older = liveIsOlder(p);
+            return (
+              <tr data-page={p.id}>
+                <td><a class="adm-title" href={`/admin/pages/${p.id}`}>{p.content.title || 'Untitled page'}</a><span class="adm-sub">/pages/{p.live ? p.liveSlug : p.slug}/</span></td>
+                <td>
+                  <span class="adm-cell-stack">
+                    <span class={`cms-badge ${p.live ? 'ok' : 'warn'}`}>{p.live ? 'Live' : p.firstPublishedAt ? 'Unpublished' : 'Draft'}</span>
+                    {older && <span class="adm-work-needs">The page on the site is older</span>}
+                    {p.live && <a class="adm-open" href={`/pages/${p.liveSlug}/`}>View on the site</a>}
+                  </span>
+                </td>
+                <td><span class="adm-when">{centralTime(p.updatedAt)}{p.updatedByName ? ` by ${p.updatedByName}` : ''}</span></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  )}
+</Admin>

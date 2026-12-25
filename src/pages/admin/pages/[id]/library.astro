@@ -1,0 +1,38 @@
+---
+// "Choose from library" for a page (issue #189): the same picker as a draft's; the page gets its own copy.
+import Admin from '../../../../layouts/Admin.astro';
+import LibraryGrid from '../../../../components/LibraryGrid.astro';
+import '../../../../styles/admin-lists.css';
+import '../../../../styles/admin-media.css';
+import { listLibrary, parseLibraryFilter } from '../../../../lib/media-library';
+import { getPage, PAGE_LIMITS } from '../../../../lib/pages';
+import { loadActor } from '../../../../lib/draft-access';
+import { can } from '../../../../lib/permissions';
+import { intParam } from '../../../../lib/draft-form';
+import { ERRORS } from '../../../../lib/messages';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const actor = loadActor(user.id);
+if (!can(actor, 'page.manage') || !can(actor, 'media.use')) return new Response(ERRORS.not_allowed, { status: 403 });
+const id = intParam(Astro.params.id);
+const page = id === null ? null : getPage(id);
+if (!page) Astro.response.status = 404;
+const asked = parseLibraryFilter(Astro.url.searchParams);
+const filter = asked.source === 'hidden' ? { ...asked, source: 'all' as const } : asked;
+const list = page ? listLibrary(filter) : null;
+const count = page?.content.photos.length ?? 0;
+const full = count >= PAGE_LIMITS.photos;
+---
+<Admin title="Choose from library" current="pages" wide>
+  <div class="admin-page-head">
+    <div>
+      <p class="admin-eyebrow">Photo library</p>
+      <h1>Choose a photo</h1>
+      {page && <p class="admin-note">For the page “{page.content.title || 'Untitled page'}”, which has {count} of {PAGE_LIMITS.photos} photos. The page gets its own copy.</p>}
+    </div>
+  </div>
+  {!page ? <p><a href="/admin/pages">Back to the pages</a></p> : <p><a class="lib-back" href={`/admin/pages/${page.id}#photos`}>Back to the page</a></p>}
+  {full && <p class="admin-error" role="status">{ERRORS.page_photo_limit} Delete one from the page to add another.</p>}
+  {list && page && <LibraryGrid base={`/admin/pages/${page.id}/library`} filter={filter} items={list.items} total={list.total} all={list.all} page={list.page} pages={list.pages} pick={{ action: `/api/admin/pages/${page.id}/photos`, version: page.updatedAt, full }} />}
+</Admin>

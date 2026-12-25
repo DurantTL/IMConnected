@@ -262,7 +262,7 @@ if (root && form && body && sidebar) {
     const layoutName = layoutInput?.closest('label')?.querySelector('.lay-name')?.textContent ?? '';
     const layoutLabel = canvas.querySelector('[data-layout-name]'); if (layoutLabel) layoutLabel.textContent = layoutName;
     const photos = cardSummary('photos');
-    if (photos) photos.textContent = photoCount ? `${photoCount} ${photoCount === 1 ? 'photo' : 'photos'} · ${layoutName}` : 'No photos yet';
+    if (photos) photos.textContent = photoCount ? [`${photoCount} ${photoCount === 1 ? 'photo' : 'photos'}`, layoutName].filter(Boolean).join(' · ') : 'No photos yet';
     const story = cardSummary('story');
     if (story) {
       const modules = document.getElementById('module-count')?.textContent?.trim();
@@ -355,7 +355,7 @@ if (root && form && body && sidebar) {
   form.addEventListener('input', () => {
     refreshCardSummaries();
     const value = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '').trim();
-    const storyTitle = value('title') || 'Untitled story';
+    const storyTitle = value('title') || (root.dataset.untitled ?? 'Untitled story');
     const author = value('author') || 'Add an author in Story settings';
     for (const el of document.querySelectorAll<HTMLElement>('.ed-headline')) { el.textContent = storyTitle; el.title = storyTitle; }
     const reviewTitle = document.querySelector('[data-review-title]'); if (reviewTitle) reviewTitle.textContent = storyTitle;

@@ -23,6 +23,8 @@ export interface DragApi {
   make(type: StoryBlock['type']): StoryBlock | null;
   label(block: StoryBlock): string;
   announce(message: string): void;
+  /** The page editor's wording of the fixed refusal messages (issue #189). */
+  words(message: string): string;
   /** Applies a planned insert or move: undo, selection, render, changed (autosave). `added` is true for a new module. */
   commit(plan: Extract<DropPlan, { kind: 'ok' }>, added: boolean, message: string): void;
 }
@@ -217,7 +219,7 @@ export function initBlockDrag(api: DragApi) {
       line.style.left = `${picked.x - window.scrollX - box.left}px`;
       line.style.right = '0px';
       line.style.top = `${picked.y - window.scrollY - box.top + (room ? ROOM / 2 : 0) - 1.5}px`;
-      (line.firstChild as HTMLElement).textContent = invalid ? `Not allowed: ${plan.message}` : '';
+      (line.firstChild as HTMLElement).textContent = invalid ? `Not allowed: ${api.words(plan.message)}` : '';
       setShift(invalid ? -1 : picked.beforeIdx);
     }
     function loop() {
