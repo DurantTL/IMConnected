@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import { getDb } from './db';
 import { mediaDir } from './media';
-import { sniffImage } from './image-formats.mjs';
+import { cleanImage, mustClean, UNCLEAN_MESSAGE } from './photo-clean.mjs';
 import { LIMITS } from './limits';
 
 export interface CoverUpload { bytes: Uint8Array; ext: string }
@@ -16,8 +16,9 @@ export const coverUrl = (file: string): string => `/media/${file}`;
 export async function checkCover(file: File): Promise<CoverUpload | string> {
   if (file.size > LIMITS.maxPhotoMB * 1024 * 1024) return `The cover photo is larger than ${LIMITS.maxPhotoMB} MB.`;
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const ext = sniffImage(bytes);
-  return ext ? { bytes, ext } : 'The cover photo must be a JPG, PNG, WebP or AVIF image.';
+  const clean = cleanImage(bytes);
+  if (clean.ok) return { bytes: clean.bytes, ext: clean.ext };
+  return clean.reason === 'type' ? 'The cover photo must be a JPG, PNG, WebP or AVIF image.' : UNCLEAN_MESSAGE;
 }
 
 /** A replaced or removed cover stays this long: cached pages still point at it, and a running backup may not have copied it. */
@@ -34,14 +35,15 @@ export function releaseCover(file: string): void {
 
 /** Store the bytes under their hash. `created` is false when that exact file was already there. */
 export function writeCover(number: number, up: CoverUpload): { file: string; created: boolean } {
-  const file = `issues/${number}/${createHash('sha256').update(up.bytes).digest('hex')}.${up.ext}`;
+  const bytes = mustClean(up.bytes);
+  const file = `issues/${number}/${createHash('sha256').update(bytes).digest('hex')}.${up.ext}`;
   const full = path.join(mediaDir(), file);
   if (fs.existsSync(full)) { releaseCover(file); return { file, created: false }; }
   fs.mkdirSync(path.dirname(full), { recursive: true });
   // Written under another name first, so a crash never leaves half a file at the content address.
   const temp = `${full}.${randomBytes(6).toString('hex')}.tmp`;
   try {
-    fs.writeFileSync(temp, up.bytes);
+    fs.writeFileSync(temp, bytes);
     fs.renameSync(temp, full);
   } finally {
     fs.rmSync(temp, { force: true });

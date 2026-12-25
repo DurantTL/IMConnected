@@ -14,6 +14,10 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { parse as parseYaml } from 'yaml';
+import { cleanImage } from '../src/lib/photo-clean.mjs';
+
+// The background matching of older photos writes app_state a few seconds after a start; this suite compares whole tables.
+process.env.PHOTO_TWINS_DELAY_MS ||= '3600000';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -173,9 +177,15 @@ try {
     db.close();
   }
 
+  // A PNG the server can read (it removes hidden information, so a photo it cannot parse is refused): header, data, end.
+  const pngChunk = (type, data) => Buffer.concat([Buffer.from([0, 0, 0, data.length]), Buffer.from(type), data, Buffer.alloc(4)]);
+  function pngShaped(size, fill) {
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk('IHDR', Buffer.alloc(13, fill)), pngChunk('IDAT', Buffer.alloc(size, fill)), pngChunk('IEND', Buffer.alloc(0))]);
+  }
+
   // ---- synthetic base stories: six stories in the build, whatever the real content is today ----
   const WORDS = ['one', 'two', 'three', 'four', 'five', 'six'];
-  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.alloc(80, 5), Buffer.from([0xff, 0xd9])]);
+  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.alloc(9, 5), Buffer.from([0xff, 0xd9])]);
   fs.mkdirSync(path.join(ROOT, 'public/images/stories/2099-01-06-zz-test-base-six'), { recursive: true });
   fs.writeFileSync(path.join(ROOT, 'public/images/stories/2099-01-06-zz-test-base-six/photo-1.jpg'), JPG);
   WORDS.forEach((w, i) => {
@@ -236,7 +246,8 @@ try {
     if (pr.length !== wantSrc.length) { photosOk = false; why.push(`${s.id}: ${pr.length} rows for ${wantSrc.length} photos`); continue; }
     for (let i = 0; i < pr.length; i++) {
       photoCount++;
-      const src = fs.readFileSync(path.join(ROOT, 'public', wantSrc[i]));
+      // Stored and sent without hidden information (photo-clean.mjs).
+      const src = cleanImage(fs.readFileSync(path.join(ROOT, 'public', wantSrc[i]))).bytes;
       const p = pr[i];
       if (p.path !== `stories/${s.id}/${sha(src)}.jpg` || p.sha256 !== sha(src) || p.position !== i || p.url !== null) { photosOk = false; why.push(`${s.id}#${i}: row ${p.path}`); continue; }
       if (!fs.existsSync(path.join(DATA_DIR, 'media', p.path))) { photosOk = false; why.push(`${s.id}#${i}: file missing`); continue; }
@@ -345,7 +356,7 @@ try {
   const wantLive = builtIds.map((s) => s.id).filter((id) => ![A, B].includes(id));
   const extraMd = path.join(ROOT, 'src/content/stories/zz-test-newer.md');
   const extraPub = path.join(ROOT, 'public/images/zz-test-newer.png');
-  const pngLike = (fill) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(56, fill)]);
+  const pngLike = (fill) => pngShaped(56, fill);
   try {
     fs.writeFileSync(extraPub, pngLike(1));
     fs.writeFileSync(extraMd, '---\ntitle: "Synthetic newer story"\nsection: news\narea: churches\nauthor: "Test Author"\ndate: 2026-10-01\nimage: "/images/zz-test-newer.png"\nimageAlt: "A synthetic test image"\nphotos: []\nfeatured: false\ndraft: false\n---\nSynthetic text that only the newer build has.\n');
@@ -500,7 +511,7 @@ try {
       const nowD = Date.now();
       const dId = Number(run("INSERT INTO drafts (status, source, title, dek, section, area, author, date, body, created_at, updated_at) VALUES ('in_review', 'editor', 'Photo Vanishes Story', '', 'news', 'churches', 'Ed Author', '2026-10-20', 'A story whose photo file disappears.', ?, ?)", nowD, nowD).lastInsertRowid);
       fs.mkdirSync(path.join(DATA_DIR, 'uploads', String(dId)), { recursive: true });
-      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(60, 9)]);
+      const png = pngShaped(60, 9);
       const rel = `${dId}/${'ef'.repeat(16)}.png`;
       fs.writeFileSync(path.join(DATA_DIR, 'uploads', rel), png);
       run("INSERT INTO draft_photos (draft_id, path, ext, alt, position, created_at) VALUES (?, ?, 'png', 'x', 0, ?)", dId, rel, nowD);

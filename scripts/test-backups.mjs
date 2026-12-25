@@ -13,6 +13,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// The background matching of older photos writes app_state a few seconds after a start; this suite compares whole tables.
+process.env.PHOTO_TWINS_DELAY_MS ||= '3600000';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const core = await import(pathToFileURL(path.join(ROOT, 'src/lib/db/backup-core.mjs')));
 const gdrive = await import(pathToFileURL(path.join(ROOT, 'src/lib/db/gdrive.mjs')));

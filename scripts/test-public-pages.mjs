@@ -419,7 +419,7 @@ try {
     // a photo that exists only in the database: redirected to its /media copy
     const rel = 'stories/zz-test-legacy/' + 'a'.repeat(64) + '.jpg';
     fs.mkdirSync(path.join(dirs.main, 'media/stories/zz-test-legacy'), { recursive: true });
-    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.alloc(40, 7), Buffer.from([0xff, 0xd9])]);
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.alloc(9, 7), Buffer.from([0xff, 0xd9])]);
     fs.writeFileSync(path.join(dirs.main, 'media', rel), jpg);
     const now = Date.now();
     const id = Number(run("INSERT INTO stories (slug, title, section, author, date, image, photos, status, source, published_at, updated_at) VALUES ('zz-test-legacy', 'Synthetic', 'news', 'a', '2026-01-01', '/images/stories/zz-test-legacy/photo-1.jpg', '[]', 'unpublished', 'editor', ?, ?)", now, now).lastInsertRowid);

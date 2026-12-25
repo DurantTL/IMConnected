@@ -72,6 +72,8 @@ Each open draft has a review step, shown at the top of the editor and in the lis
 
 ## Photo library
 
+**Hidden details are removed from photos.** A phone photo often records where it was taken. IMConnected removes that, and the other hidden details, from every photo. The picture itself is not changed. One exception: some phones add an extra layer that makes a photo brighter on HDR screens (an "HDR gain map"). It is removed too, so on those screens the photo looks less bright than on the phone. If a photo is refused because the details could not be removed, open it, save a new copy, and add that.
+
 **Photo library** in the menu shows the photos of published stories and the photos people have added to the library, so a picture can be used again without finding the file.
 
 - **What is listed.** Photos of stories that are on the site, and library uploads (less any that have been [stopped](#stop-offering-a-photo)). Photos in drafts, in submissions from the public, in unpublished stories and newsletter covers are never listed. When a story is unpublished its photos leave the library, unless another published story uses them or they were uploaded to it. A photo used by several stories appears once; **Details** lists the stories.
@@ -106,7 +108,7 @@ Editors and administrators can press **Stop offering this photo** under **Detail
 
 **Authors** in the menu (Editors and administrators) gives a regular writer a page listing their stories. A profile is **not an account**: making one gives nobody a sign-in, and no email address is ever shown.
 
-- **Only the name is needed.** Title, short bio (plain text) and photo are optional. A photo needs a description. It is shown whole, never cropped, and the file is used as uploaded, including any location the camera saved in it. For a volunteer or a young person, add only what they (or a parent) have agreed to.
+- **Only the name is needed.** Title, short bio (plain text) and photo are optional. A photo needs a description. It is shown whole, never cropped, and location and camera details are removed from the file. For a volunteer or a young person, add only what they (or a parent) have agreed to.
 - **Nothing is public** until you tick **Show this profile to readers** *and* a live story links to it. Then the name, title, bio, photo, its description and the linked stories are public at `/authors/<address>/`. Untick the box to hide it again: the page and photo disappear and bylines become plain text.
 - **In the story editor** (Settings, Byline and date), start typing the author and choose a suggestion, or pick from **Author profile**. The name you type is what readers see. The byline links only when it is exactly the profile's name (or one of its **other names**). A suggestion button replaces what you typed with the profile's name; the menu fills only an empty box, so a byline naming two people stays as typed (and does not link). Choose **No profile (name only)** to remove a link. Anyone who may edit a story can choose a visible profile.
 - **Other names** are not listed anywhere, but **a story signed with one links to this profile, so readers can tell it is the same person**. Don't add a pen name or initials that should stay private. The same is true of an old name you keep after renaming.

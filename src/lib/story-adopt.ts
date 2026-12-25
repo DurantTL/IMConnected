@@ -24,9 +24,10 @@ import { normalizeAdditionalSections, parseAdditionalSections } from './site';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
-import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { mediaDir, MEDIA_TYPES } from './media';
+import { cleanImage } from './photo-clean.mjs';
+import { intakeImage } from './photo-identity';
 import { buildCommits, holdActive, type Hold } from './story-holds';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { getStoryBySlug, writeStory, type StoryInput, type StoryPhoto } from './story-store';
@@ -48,6 +49,7 @@ export function builtClientDir(): string | null {
 
 const SAFE_SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/;
 const sha256Of = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha256Bytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const extOf = (p: string) => { const e = path.extname(p).slice(1).toLowerCase(); return e === 'jpeg' ? 'jpg' : e; };
 const yieldToLoop = () => new Promise<void>((r) => setImmediate(r));
 
@@ -103,31 +105,30 @@ async function testPause(slug: string): Promise<void> {
 const testDelayMs = testHooks ? Number(process.env.STORY_SYNC_TEST_DELAY_MS) || 0 : 0;
 
 /**
- * Copy one photo to DATA_DIR/media/stories/<slug>/<sha256>.<ext>, hashing it while it streams. The temp file has
- * a random name and is opened exclusively (two containers can share a PID), and is removed on any failure.
+ * Copy one photo to DATA_DIR/media/stories/<slug>/<sha256>.<ext>, without its hidden information (photo-clean.mjs). The
+ * temp file has a random name and is opened exclusively (two containers can share a PID), and is removed on any failure.
+ * Null when the photo cannot be cleaned: it is then not copied, and the story keeps the photo's own address.
  */
-async function copyAndHash(file: string, slug: string, ext: string, result: SyncResult): Promise<{ rel: string; sha: string; bytes: number }> {
+async function copyAndHash(file: string, slug: string, ext: string, result: SyncResult): Promise<{ rel: string; sha: string; bytes: number } | null> {
+  const clean = intakeImage(await fs.promises.readFile(file));
+  if (!clean.ok) return null;
   const dir = path.join(mediaDir(), 'stories', slug);
   await fs.promises.mkdir(dir, { recursive: true });
-  const tmp = path.join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
-  const hash = createHash('sha256');
-  let bytes = 0;
-  try {
-    await pipeline(
-      fs.createReadStream(file),
-      async function* (src: AsyncIterable<Buffer>) { for await (const chunk of src) { hash.update(chunk); bytes += chunk.length; yield chunk; } },
-      fs.createWriteStream(tmp, { flags: 'wx' }),
-    );
-    const sha = hash.digest('hex');
-    const rel = `stories/${slug}/${sha}.${ext}`;
-    const dest = path.join(mediaDir(), rel);
-    if (fs.existsSync(dest)) await fs.promises.rm(tmp, { force: true });
-    else { await fs.promises.rename(tmp, dest); result.copied++; }
-    return { rel, sha, bytes };
-  } catch (err) {
-    await fs.promises.rm(tmp, { force: true }).catch(() => {});
-    throw err;
+  const sha = createHash('sha256').update(clean.bytes).digest('hex');
+  const rel = `stories/${slug}/${sha}.${ext}`;
+  const dest = path.join(mediaDir(), rel);
+  if (!fs.existsSync(dest)) {
+    const tmp = path.join(dir, `.${randomBytes(6).toString('hex')}.tmp`);
+    try {
+      await fs.promises.writeFile(tmp, clean.bytes, { flag: 'wx' });
+      await fs.promises.rename(tmp, dest);
+      result.copied++;
+    } catch (err) {
+      await fs.promises.rm(tmp, { force: true }).catch(() => {});
+      throw err;
+    }
   }
+  return { rel, sha, bytes: clean.bytes.length };
 }
 
 /**
@@ -146,19 +147,26 @@ async function mirrorPhoto(clientDir: string | null, slug: string, p: Located, p
     return remote();
   }
   let verified = false;
-  if (known?.path && known.sha256 && known.bytes === size && knownSrc === p.src && known.path.endsWith(`.${ext}`)) {
+  if (known?.path && known.sha256 && knownSrc === p.src && known.path.endsWith(`.${ext}`)) {
     const exists = await fs.promises.access(path.join(mediaDir(), known.path)).then(() => true, () => false);
     if (exists) {
-      const reuse = { position, kind: p.kind, path: known.path, url: null, alt: p.alt, sha256: known.sha256, bytes: size };
-      // Same path and size can still be different bytes. Hash read-only; copy only on a mismatch.
+      const reuse = { position, kind: p.kind, path: known.path, url: null, alt: p.alt, sha256: known.sha256, bytes: known.bytes };
+      // Same path can still be different bytes. Hash read-only; copy only on a mismatch. A row made before photos were
+      // cleaned holds the hash of the file as it is; a newer one the hash of the cleaned bytes.
       result.hashed++;
-      if ((await hashFile(file)) === known.sha256) return reuse;
+      if (known.bytes === size && (await hashFile(file)) === known.sha256) return reuse;
+      const clean = cleanImage(await fs.promises.readFile(file));
+      if (clean.ok && sha256Bytes(clean.bytes) === known.sha256) return reuse;
       verified = true;
     }
   }
   if (!verified) result.hashed++; // each photo is counted once, even when it was hashed to verify and then copied
-  const { rel, sha, bytes } = await copyAndHash(file, slug, ext, result);
-  return { position, kind: p.kind, path: rel, url: null, alt: p.alt, sha256: sha, bytes };
+  const copied = await copyAndHash(file, slug, ext, result);
+  if (!copied) {
+    console.error(`[stories] photo could not be cleaned, so it was not copied for ${slug}: ${p.src}`);
+    return remote();
+  }
+  return { position, kind: p.kind, path: copied.rel, url: null, alt: p.alt, sha256: copied.sha, bytes: copied.bytes };
 }
 
 const ADOPTED_KEY = 'git_adopted_at';

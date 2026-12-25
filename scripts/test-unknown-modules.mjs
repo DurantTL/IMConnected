@@ -71,9 +71,10 @@ try {
     return id;
   }
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j5XcAAAAASUVORK5CYII=', 'base64');
+  const OTHER_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
   async function addPhotos(id) {
     const form = new FormData(); form.set('version', String(draftRow(id).updated_at)); form.set('op', 'upload');
-    for (const n of ['a', 'b']) form.append('photos', new Blob([Buffer.concat([PNG, Buffer.from(n)])], { type: 'image/png' }), `synthetic-${n}.png`);
+    for (const [n, bytes] of [['a', PNG], ['b', OTHER_PNG]]) form.append('photos', new Blob([bytes], { type: 'image/png' }), `synthetic-${n}.png`);
     assert.equal((await req(`/api/admin/drafts/${id}/photos`, { body: form })).status, 303);
   }
   const publish = (id, extra = {}) => req(`/api/admin/drafts/${id}/publish`, { form: { version: draftRow(id).updated_at, ...extra } });

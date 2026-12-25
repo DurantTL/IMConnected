@@ -7,7 +7,7 @@ import { photoMarkerIndex } from './story-media';
 // body written as &lt; (escapeHtmlInMarkdown), and nothing is ever fetched: photos must be data: images.
 import { getSection, isValidArea } from './site';
 import { LIMITS } from './limits';
-import { sniffImage } from './submission';
+import { intakeImage } from './photo-identity';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { takeSlot } from './rate-window';
 import { isPhotoLayout, PHOTO_LAYOUT_VALUES, type PhotoLayout } from './photo-layouts';
@@ -180,8 +180,11 @@ function parsePhoto(raw: unknown): AgentPhoto {
   if ((b64.length * 3) / 4 > PHOTO_MAX_BYTES + 3) throw new AgentError('photo_too_large', `A photo is larger than ${LIMITS.maxPhotoMB} MB.`);
   const bytes = Buffer.from(b64, 'base64');
   if (bytes.length > PHOTO_MAX_BYTES) throw new AgentError('photo_too_large', `A photo is larger than ${LIMITS.maxPhotoMB} MB.`);
-  const ext = sniffImage(bytes);
-  if (!ext) throw new AgentError('photo_not_image', 'A photo is not a JPG, PNG, WebP or AVIF image.');
+  const clean = intakeImage(bytes);
+  if (!clean.ok) {
+    if (clean.reason === 'type') throw new AgentError('photo_not_image', 'A photo is not a JPG, PNG, WebP or AVIF image.');
+    throw new AgentError('photo_unclean', 'The hidden information (such as location) could not be removed from a photo, so nothing was stored. The file may be damaged: save a new copy and send that.');
+  }
   const alt = oneLine(optional(p, 'alt')).slice(0, AGENT_LIMITS.alt);
   const caption = oneLine(optional(p, 'caption'));
   if (caption.length > AGENT_LIMITS.caption) throw new AgentError('photo_caption_too_long', `A photo caption is longer than ${AGENT_LIMITS.caption} characters.`);
@@ -200,7 +203,7 @@ function parsePhoto(raw: unknown): AgentPhoto {
     if (p.fitFill !== 'blur' && p.fitFill !== 'paper' && p.fitFill !== 'navy') throw new AgentError('bad_photo_fit_fill', 'Photo fitFill must be "blur", "paper" or "navy".');
     crop.fitFill = p.fitFill;
   }
-  return { bytes: new Uint8Array(bytes), ext, alt, caption, ...crop };
+  return { bytes: new Uint8Array(clean.bytes), ext: clean.ext, alt, caption, ...crop };
 }
 
 /**

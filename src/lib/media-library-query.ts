@@ -44,12 +44,22 @@ export function libraryHref(base: string, f: LibraryFilter, over: Partial<Librar
 }
 
 export const LIVE = "s.status = 'live' AND s.draft = 0";
+// One picture can be stored under two hashes: a file kept from before photos were cleaned, and its cleaned copy
+// (photo-identity.ts learns which go together and keeps them in app_state). Everything is grouped by the cleaned hash.
+// Each hash is looked up by app_state's primary key: a join against a list of the pairs has no index and made a library
+// of a few thousand older photos take seconds, with the whole server waiting.
+const TWIN = (alias: string, sha: string) => `LEFT JOIN app_state ${alias} ON ${alias}.key = 'photo_twin:' || ${sha} AND ${alias}.value <> ''`;
+const SAME = (sha: string) => `COALESCE((SELECT t.value FROM app_state t WHERE t.key = 'photo_twin:' || ${sha} AND t.value <> ''), ${sha})`;
 const LIVE_CTE = `
-  live(sha, uses, at) AS (
-    SELECT sp.sha256, COUNT(DISTINCT sp.story_id), MAX(s.published_at)
-    FROM story_photos sp JOIN stories s ON s.id = sp.story_id
+  live(sha, uses, at) AS MATERIALIZED (
+    SELECT COALESCE(t.value, sp.sha256) AS same, COUNT(DISTINCT sp.story_id), MAX(s.published_at)
+    FROM story_photos sp JOIN stories s ON s.id = sp.story_id ${TWIN('t', 'sp.sha256')}
     WHERE sp.sha256 IS NOT NULL AND sp.path IS NOT NULL AND ${LIVE}
-    GROUP BY sp.sha256
+    GROUP BY same
+  ),
+  lib(sha, uploaded, hidden, curated, alt, updated_at, created_at) AS MATERIALIZED (
+    SELECT COALESCE(t.value, l.sha256), l.uploaded, l.hidden, l.curated, l.alt, l.updated_at, l.created_at
+    FROM library_photos l ${TWIN('t', 'l.sha256')}
   )`;
 /**
  * The one definition of what the library holds: live story photos and library uploads, one row per picture, without the
@@ -57,13 +67,14 @@ const LIVE_CTE = `
  */
 export const itemsSql = (hidden = false): string => (hidden ? `${LIVE_CTE},
   items(sha, uses, at, uploaded) AS (
-    SELECT l.sha256, COALESCE(live.uses, 0), l.updated_at, l.uploaded FROM library_photos l LEFT JOIN live ON live.sha = l.sha256 WHERE l.hidden = 1
+    SELECT l.sha, COALESCE(MAX(live.uses), 0), MAX(l.updated_at), MAX(l.uploaded) FROM lib l LEFT JOIN live ON live.sha = l.sha
+    WHERE l.sha IN (SELECT sha FROM lib WHERE hidden = 1) GROUP BY l.sha
   )` : `${LIVE_CTE},
   items(sha, uses, at, uploaded) AS (
     SELECT sha, SUM(uses), MAX(at), MAX(up) FROM (
       SELECT sha, uses, at, 0 AS up FROM live
-      UNION ALL SELECT sha256, 0, created_at, 1 FROM library_photos WHERE uploaded = 1
-    ) WHERE sha NOT IN (SELECT sha256 FROM library_photos WHERE hidden = 1) GROUP BY sha
+      UNION ALL SELECT sha, 0, created_at, 1 FROM lib WHERE uploaded = 1
+    ) WHERE sha NOT IN (SELECT sha FROM lib WHERE hidden = 1) GROUP BY sha
   )`);
 
 export const ORDER: Record<LibraryFilter['sort'], string> = { newest: 'i.at DESC, i.sha', oldest: 'i.at ASC, i.sha', used: 'i.uses DESC, i.at DESC, i.sha' };
@@ -78,8 +89,8 @@ export function libraryQuery(f: LibraryFilter): { with: string; where: string; a
     const col = (c: string) => `${c} LIKE ? ESCAPE '\\'`;
     cte += `,
   matched(sha) AS (
-    SELECT sha256 FROM library_photos WHERE ${['alt', 'caption', 'credit'].map(col).join(' OR ')}
-    UNION SELECT sp.sha256 FROM story_photos sp JOIN stories s ON s.id = sp.story_id
+    SELECT ${SAME('sha256')} FROM library_photos WHERE ${['alt', 'caption', 'credit'].map(col).join(' OR ')}
+    UNION SELECT ${SAME('sp.sha256')} FROM story_photos sp JOIN stories s ON s.id = sp.story_id
       WHERE sp.sha256 IS NOT NULL AND ${LIVE} AND (${['sp.alt', 'sp.caption', 's.title', 's.photo_credit'].map(col).join(' OR ')})
   )`;
     args.push(like, like, like, like, like, like, like);
@@ -89,9 +100,14 @@ export function libraryQuery(f: LibraryFilter): { with: string; where: string; a
   if (f.source === 'stories') where.push('i.uses > 0');
   // The description shown: saved in the library, else a live story's (any that has one), else what the uploader typed.
   if (f.details === 'missing') {
-    where.push(`COALESCE((SELECT l.alt FROM library_photos l WHERE l.sha256 = i.sha AND l.curated = 1),
-      CASE WHEN i.uses > 0 THEN (SELECT MAX(sp.alt) FROM story_photos sp JOIN stories s ON s.id = sp.story_id WHERE sp.sha256 = i.sha AND ${LIVE})
-      ELSE (SELECT l.alt FROM library_photos l WHERE l.sha256 = i.sha) END, '') = ''`);
+    cte += `,
+  shown(sha, alt) AS MATERIALIZED (
+    SELECT ${SAME('sp.sha256')} AS same, MAX(sp.alt) FROM story_photos sp JOIN stories s ON s.id = sp.story_id
+    WHERE sp.sha256 IS NOT NULL AND ${LIVE} GROUP BY same
+  )`;
+    where.push(`COALESCE((SELECT l.alt FROM lib l WHERE l.sha = i.sha AND l.curated = 1 ORDER BY l.updated_at DESC LIMIT 1),
+      CASE WHEN i.uses > 0 THEN (SELECT shown.alt FROM shown WHERE shown.sha = i.sha)
+      ELSE (SELECT MAX(l.alt) FROM lib l WHERE l.sha = i.sha) END, '') = ''`);
   }
   return { with: `WITH ${cte}`, where: where.length ? `WHERE ${where.join(' AND ')}` : '', args };
 }

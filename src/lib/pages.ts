@@ -16,7 +16,7 @@ import { tx, uploadsRoot } from './drafts';
 import { audit } from './auth/audit';
 import { userMay } from './draft-access';
 import { invalidateStories } from './public-cache';
-import { sniffImage } from './image-formats.mjs';
+import { cleanImage, mustClean } from './photo-clean.mjs';
 import { LIMITS } from './limits';
 import { readLibraryBytes, getLibraryItem } from './media-library';
 import { restoreMediaMarkers } from './revision-media';
@@ -370,6 +370,7 @@ export function pagePhotoFile(pageId: number, sha: string, ext: string): string 
 /** Write the bytes under their hash. Call inside tx(), so the sweep can't run between the file and its reference. */
 function writePhoto(pageId: number, sha: string, ext: string, bytes: Uint8Array): void {
   if (pagePhotoFile(pageId, sha, ext)) return;
+  bytes = mustClean(bytes); // the backstop: nothing is stored with its hidden information
   const folder = folderOf(pageId);
   fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
   if (!fs.lstatSync(folder).isDirectory()) throw new Error('The page photo folder is not a folder.');
@@ -386,12 +387,12 @@ function writePhoto(pageId: number, sha: string, ext: string, bytes: Uint8Array)
 type Incoming = { bytes: Uint8Array; alt?: string; caption?: string; credit?: string };
 function addPhotos(id: number, expected: number, userId: number, incoming: Incoming[], ip?: string, still: () => boolean = () => true): PageResult {
   if (!incoming.length) return fail('invalid', 'upload_none');
-  const files: (Incoming & { ext: string; sha: string })[] = [];
+  const files: (Incoming & { ext: string; sha: string; sentSha: string })[] = [];
   for (const p of incoming) {
     if (p.bytes.length > LIMITS.maxPhotoMB * 1024 * 1024) return fail('invalid', 'photo_big');
-    const ext = sniffImage(p.bytes); // the file's signature, never its name or type
-    if (!ext) return fail('invalid', 'photo_type');
-    files.push({ ...p, ext, sha: createHash('sha256').update(p.bytes).digest('hex') });
+    const clean = cleanImage(p.bytes); // the file's signature, never its name or type; hidden information removed
+    if (!clean.ok) return fail('invalid', clean.reason === 'type' ? 'photo_type' : 'photo_unclean');
+    files.push({ ...p, bytes: clean.bytes, ext: clean.ext, sha: createHash('sha256').update(clean.bytes).digest('hex'), sentSha: createHash('sha256').update(p.bytes).digest('hex') });
   }
   return tx((): PageResult => {
     const page = guard(id, expected, userId);
@@ -399,7 +400,13 @@ function addPhotos(id: number, expected: number, userId: number, incoming: Incom
     if (page.content.unreadable) return fail('invalid', 'page_modules_newer');
     if (!still()) return fail('invalid', 'library_gone'); // asked again inside the transaction: it may have been removed meanwhile
     const have = new Set(page.content.photos.map((p) => p.sha));
-    const fresh = files.filter((f, i) => !have.has(f.sha) && files.findIndex((o) => o.sha === f.sha) === i);
+    // Also the same picture as one stored before cleaning existed: its file keeps its old bytes and hash.
+    for (const p of page.content.photos) {
+      const file = pagePhotoFile(id, p.sha, p.ext);
+      const stored = file ? cleanImage(fs.readFileSync(file)) : null;
+      if (stored?.ok && stored.changed) have.add(createHash('sha256').update(stored.bytes).digest('hex'));
+    }
+    const fresh = files.filter((f, i) => !have.has(f.sha) && !have.has(f.sentSha) && files.findIndex((o) => o.sha === f.sha) === i);
     if (!fresh.length) return { ok: true, updatedAt: page.updatedAt, noop: true, warning: 'some_skipped' };
     if (page.content.photos.length + fresh.length > PAGE_LIMITS.photos) return fail('invalid', 'page_photo_limit');
     let next = Number((getDb().prepare('SELECT next_photo_id AS n FROM pages WHERE id = ?').get(id) as { n: number }).n);

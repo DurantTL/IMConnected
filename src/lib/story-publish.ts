@@ -16,7 +16,7 @@ import { LIMITS } from './limits';
 import { PUBLISH_LIMITS, PublishError, type PreparedStudioStory } from './publish';
 import { EditorError, ERRORS, type ErrorCode } from './messages';
 import { getSection, isValidArea } from './site';
-import { slugify, sniffImage } from './submission';
+import { slugify } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
 import { getDb } from './db';
@@ -26,6 +26,8 @@ import { invalidateStories } from './public-cache';
 import { recordNote, type PublicNote } from './story-notes';
 import { conferenceDay } from './event-spotlight';
 import { mediaDir, resolveMediaFile } from './media';
+import { cleanImage, mustClean } from './photo-clean.mjs';
+import { canonicalSha, learnTwin, noteSent } from './photo-identity';
 import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, writeDraftAuthor, writeDraftChurch, writeDraftTopics, writeDraftSeries, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { normalizeKeyPoints } from './key-points';
@@ -89,12 +91,26 @@ export async function storePhotos(slug: string, items: PhotoInput[], existing: S
     for (const [i, item] of items.entries()) {
       const kind = i === 0 ? 'lead' : 'gallery';
       if (item.kind === 'file') {
-        const sha = sha256(item.bytes);
-        const { rel, created: made } = await storeFile(slug, item.bytes, item.ext, sha);
+        // Nothing reaches the public media folder with its hidden information.
+        const bytes = mustClean(item.bytes);
+        const sha = sha256(bytes);
+        // A draft upload stored before cleaning still holds the file as sent: if the library knows that hash, note the pair.
+        if (bytes !== item.bytes) noteSent(item.bytes);
+        // The same picture as one the story already has, whose stored file still carries what is now removed as it is
+        // sent: keep that row (its address, caption and crop) instead of adding a near-identical file.
+        const held = existing ? samePicture(existing, sha, rows) : undefined;
+        if (held) {
+          rows.push({ ...held, position: i, kind, alt: item.alt });
+          files.push(path.join(mediaDir(), held.path!));
+          sources.push(`/media/${held.path}`);
+          if (item.draftPhotoId !== undefined) uploaded.set(item.draftPhotoId, `/media/${held.path}`);
+          continue;
+        }
+        const { rel, created: made } = await storeFile(slug, bytes, item.ext, sha);
         if (made) created.push(made);
         files.push(path.join(mediaDir(), rel));
         const src = `/media/${rel}`;
-        rows.push({ position: i, kind, path: rel, url: null, alt: item.alt, sha256: sha, bytes: item.bytes.length });
+        rows.push({ position: i, kind, path: rel, url: null, alt: item.alt, sha256: sha, bytes: bytes.length });
         sources.push(src);
         if (item.draftPhotoId !== undefined) uploaded.set(item.draftPhotoId, src);
         continue;
@@ -163,6 +179,16 @@ function photoFields(p: StoredPhotos, alts: string[], title: string) {
     photos: p.sources.slice(1),
     photoAlts: alts.slice(1),
   };
+}
+
+/** A photo of this story that is the same picture once cleaned, though its stored file differs. Not one already taken. */
+function samePicture(story: Story, sha: string, taken: StoryPhoto[]): StoryPhoto | undefined {
+  const free = story.photoRows.filter((r) => r.path && !taken.some((t) => t.path === r.path));
+  if (free.some((r) => r.sha256 === sha)) return undefined; // the file itself is there: the ordinary content address
+  return free.find((r) => {
+    learnTwin(r.sha256!); // a no-op once the background pass has seen it
+    return canonicalSha(r.sha256!) === sha;
+  });
 }
 
 // ---- dashboard publish ----
@@ -255,9 +281,10 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     } catch {
       throw new EditorError('photo_missing');
     }
-    const ext = sniffImage(bytes);
-    if (!ext) throw new EditorError('photo_not_image');
-    items.push({ kind: 'file', bytes, ext, alt: '', draftPhotoId: p.id });
+    const clean = cleanImage(bytes);
+    // A draft photo stored before cleaning existed is cleaned on its way to the site; one that cannot be is not published.
+    if (!clean.ok) throw new EditorError(clean.reason === 'type' ? 'photo_not_image' : 'photo_unclean');
+    items.push({ kind: 'file', bytes, ext: clean.ext, alt: '', draftPhotoId: p.id });
   }
   const alts = photos.map((p) => clean(p.alt).replace(/\s+/g, ' ').trim().slice(0, PUBLISH_LIMITS.alt));
   items.forEach((it, i) => { it.alt = alts[i]; });

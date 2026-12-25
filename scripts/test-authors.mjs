@@ -236,7 +236,7 @@ try {
   check('title, bio and photo are saved; the profile is still hidden', r.status === 200 && author(jordan).photo_file === `${sha(TALL)}.png` && author(jordan).visible === 0 && author(jordan).bio.includes('<b>second</b>'));
   check('the photo is stored outside media/, so /media cannot serve it', portraits().join() === `${sha(TALL)}.png` && (await get(`/media/authors/${sha(TALL)}.png`)).status === 404 && (await get(`/media/../uploads/authors/${sha(TALL)}.png`)).status === 404);
   const editPage = await get(`/admin/authors/${jordan}`, 'admin');
-  check('the editor is told what will be public and that only a name is needed', /Hidden\. Readers see nothing/.test(editPage.text) && /Only the name is needed/.test(editPage.text) && /No account or email address is ever shown/.test(editPage.text) && /including any location/.test(editPage.text));
+  check('the editor is told what will be public and that only a name is needed', /Hidden\. Readers see nothing/.test(editPage.text) && /Only the name is needed/.test(editPage.text) && /No account or email address is ever shown/.test(editPage.text) && /Location and camera details are removed/.test(editPage.text));
   check('the dashboard shows the hidden photo only to a signed-in manager', (await get(`/admin/authors/${jordan}/photo`, 'admin')).buf.equals(TALL) && (await get(`/admin/authors/${jordan}/photo`)).status === 302);
 
   // ================= privacy: hidden, unknown, empty and malformed are one 404 =================

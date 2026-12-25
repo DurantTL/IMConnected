@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { cleanImage } from '../src/lib/photo-clean.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -90,7 +91,7 @@ function png(r, g, b, size = 32) {
 }
 const PNG_A = png(200, 90, 40);
 const PNG_B = png(40, 120, 200);
-const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.alloc(40, 1), Buffer.from([0xff, 0xd9])]);
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.alloc(9, 1), Buffer.from([0xff, 0xd9])]);
 const dataUrl = (bytes, mime = 'image/png') => `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;
 
 // ================= part 0: migration 010 on a database that already has data =================
@@ -1346,7 +1347,8 @@ try {
       r = await call(`http://localhost:${P.b}`, 'GET', `/api/studio-photo?src=${encodeURIComponent(rel)}`, { token: PUBLISH_TOKEN });
       check('...PUBLISH_TOKEN unset: 503', r.status === 503);
       r = await P1(rel, { token: PUBLISH_TOKEN, headers: { Origin: TOOLS_ORIGIN } });
-      const bytes = fs.readFileSync(path.join(ROOT, photoDir, sdir, file));
+      // Photos are sent without their hidden information, so the length is the cleaned file's.
+      const bytes = cleanImage(fs.readFileSync(path.join(ROOT, photoDir, sdir, file))).bytes;
       check('...a built story photo (root-relative): 200 image/jpeg, the exact bytes, no-store, nosniff, CORS', r.status === 200 && r.headers.get('content-type') === 'image/jpeg' && r.headers.get('cache-control') === 'no-store' && r.headers.get('x-content-type-options') === 'nosniff' && r.headers.get('access-control-allow-origin') === TOOLS_ORIGIN && Number(r.headers.get('content-length')) === bytes.length, `${r.status} ${r.headers.get('content-type')}`);
       r = await P1(`${BASE}${rel}`, { token: PUBLISH_TOKEN, headers: { Origin: EVIL_ORIGIN } });
       check('...the absolute URL on the site origin works, and a foreign Origin gets no Allow-Origin', r.status === 200 && r.headers.get('access-control-allow-origin') === null);

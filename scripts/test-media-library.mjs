@@ -38,7 +38,7 @@ function png(seed, w = 160, h = 110) {
   const hue = [(seed * 67) % 200 + 30, (seed * 131) % 180 + 40, (seed * 29) % 160 + 60];
   const rows = [];
   for (let y = 0; y < h; y++) rows.push(Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, (_, x) => (((x + y + seed * 7) >> 4) % 2 ? hue : hue.map((v) => 255 - v))).flat())]));
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('tEXt', Buffer.from(`seed\0${seed}`)), chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
 }
 
 // ---- database ----
@@ -603,7 +603,8 @@ try {
 
   // A HEAD answer has no body, so nothing would end the stream and close the file.
   if (process.platform === 'linux') {
-    const large = Buffer.concat([png(704), Buffer.alloc(3_000_000, 7)]), La = sha(large);
+    // The padding is a second data chunk, which cleaning keeps (it is picture data).
+    const base = png(705), large = Buffer.concat([base.subarray(0, -12), chunk('IDAT', Buffer.alloc(3_000_000, 7)), base.subarray(-12)]), La = sha(large);
     await upload('editor', large);
     const heads = await Promise.all(Array.from({ length: 40 }, () => fetch(`${BASE}/api/admin/media/${La}`, { method: 'HEAD', headers: cookie('editor') })));
     const opened = () => fs.readdirSync(`/proc/${server.pid}/fd`).filter((fd) => { try { return fs.readlinkSync(`/proc/${server.pid}/fd/${fd}`).includes(La); } catch { return false; } }).length;

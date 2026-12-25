@@ -101,7 +101,7 @@ const notice = success || (Astro.request.method === 'GET' ? noticeText(Astro.url
             ? <img class="au-photo" src={`/admin/authors/${a.id}/photo?v=${a.photoFile.slice(0, 8)}`} alt={a.photoAlt} />
             : <p class="admin-note">No photo. The profile works without one.</p>}
           {a.photoFile && !hasProfilePhoto('authors', a.photoFile) && <p class="admin-error">The photo file is missing from the server, so readers see no photo. Choose it again, or remove it.</p>}
-          <label>{a.photoFile ? 'Replace the photo' : 'Choose a photo'} <span class="hint">optional; JPG, PNG, WebP or AVIF, up to {LIMITS.maxPhotoMB} MB. It is shown whole, never cropped. The file is used as it is, including any location the camera saved in it.</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif" /></label>
+          <label>{a.photoFile ? 'Replace the photo' : 'Choose a photo'} <span class="hint">optional; JPG, PNG, WebP or AVIF, up to {LIMITS.maxPhotoMB} MB. It is shown whole, never cropped. Location and camera details are removed from the file.</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif" /></label>
           {a.photoFile && <label class="au-check"><input type="checkbox" name="removePhoto" value="1" checked={typed?.removePhoto === '1'} />Remove the photo</label>}
           <label>Describe the photo for people who can’t see it <span class="hint">required with a photo</span><input type="text" name="photoAlt" value={field('photoAlt', a.photoAlt)} maxlength={AUTHOR_LIMITS.alt} autocomplete="off" /></label>
         </fieldset>

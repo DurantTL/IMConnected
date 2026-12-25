@@ -25,7 +25,7 @@ const DIR = path.join(SCRATCH, 'stories');
 const PUB = path.join(SCRATCH, 'public');
 fs.mkdirSync(DIR, { recursive: true });
 fs.mkdirSync(path.join(PUB, 'images/stories/zz-hand-story'), { recursive: true });
-const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.alloc(40, 7), Buffer.from([0xff, 0xd9])]);
+const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]), Buffer.from('JFIF\0'), Buffer.alloc(9, 7), Buffer.from([0xff, 0xd9])]);
 fs.writeFileSync(path.join(PUB, 'images/stories/zz-hand-story/photo-1.jpg'), JPG);
 fs.writeFileSync(path.join(PUB, 'images/stories/zz-hand-story/fake.jpg'), 'plain text pretending to be a picture');
 
