@@ -30,7 +30,8 @@ async function serve(request: Request, head: boolean): Promise<Response> {
     });
   } catch (err) {
     console.error('[pages] could not serve a page photo:', err instanceof Error ? err.message : err);
-    return notFound();
+    // The database can't be read: never the photo.
+    return new Response('Temporarily unavailable', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } });
   }
 }
 

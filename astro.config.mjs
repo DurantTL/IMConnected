@@ -41,7 +41,7 @@ const themeStaticPlugin = {
     const file = id.split('?')[0];
     const done = (/** @type {string} */ name) => patched(/** @type {any} */ (this).environment.name)?.add(name);
     if (/@astrojs[\\/]node[\\/]dist[\\/]standalone\.js$/.test(file)) {
-      const out = patch(code, 'staticHandler(req, res, () => appHandler(req, res));', 'if (!storyPhotoStatic(req, res, resolveClientDir(options)) && !themedStatic(req, res, resolveClientDir(options))) staticHandler(req, res, () => appHandler(req, res));');
+      const out = patch(code, 'staticHandler(req, res, () => appHandler(req, res));', 'if (!storyPhotoStatic(req, res, resolveClientDir(options), () => appHandler(req, res)) && !themedStatic(req, res, resolveClientDir(options))) staticHandler(req, res, () => appHandler(req, res));');
       done('standalone.js');
       return { code: `import { storyPhotoStatic } from ${JSON.stringify(photoStatic)};\nimport { themedStatic } from ${JSON.stringify(themeStatic)};\nimport { resolveClientDir } from "./shared.js";\n${out}`, map: null };
     }

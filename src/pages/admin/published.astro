@@ -223,7 +223,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
                   <input type="hidden" name="slug" value={r.slug} />
                   <button class="cms-btn" type="submit">Edit<span class="adm-sr"> {r.title || r.slug}</span></button>
                 </form>
-                <form method="post" action="/api/admin/stories/unpublish" data-confirm={`Unpublish "${r.title || r.slug}"? It will be hidden from the public site.`}>
+                <form method="post" action="/api/admin/stories/unpublish" data-confirm={`Unpublish "${r.title || r.slug}"? It will be hidden from the public site, and its photo addresses close within 5 minutes. Copies that people or email services already saved can last longer.`}>
                   <input type="hidden" name="slug" value={r.slug} />
                   <input type="hidden" name="back" value={backValue} />
                   <button class="cms-btn danger" type="submit">Unpublish<span class="adm-sr"> {r.title || r.slug}</span></button>

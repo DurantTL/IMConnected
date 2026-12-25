@@ -292,7 +292,7 @@ const pairOptions = offered.flatMap((s) => (s.areas ? s.areas.map((a) => ({ valu
         </>
       )}
       {action === 'publish' && backupsOff && <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Published stories now live only in this server's database, so there is no other copy. You can still publish. <a href="/admin/backups">See how to set up backups</a>.</p>}
-      {!isEdit(action) && <p class="admin-note">{action === 'publish' ? 'These stories go live on the public site at once, one after another, without an “Updated” or “Correction” note.' : action === 'reject' ? 'These drafts are rejected one after another. Their photos are kept for 30 days and a rejected draft can be restored.' : 'These stories are hidden from the public site at once. Their drafts are kept and marked Opened.'} Nothing happens until you confirm.</p>}
+      {!isEdit(action) && <p class="admin-note">{action === 'publish' ? 'These stories go live on the public site at once, one after another, without an “Updated” or “Correction” note.' : action === 'reject' ? 'These drafts are rejected one after another. Their photos are kept for 30 days and a rejected draft can be restored.' : 'These stories are hidden from the public site at once, and their photo addresses close within 5 minutes. Copies that people or email services already saved can last longer. Their drafts are kept and marked Opened.'} Nothing happens until you confirm.</p>}
       <ol class="bulk-titles">
         {items.map((i) => <li>{i.title}{i.missing && <> <span class="cms-badge bad">No longer exists</span></>}</li>)}
       </ol>

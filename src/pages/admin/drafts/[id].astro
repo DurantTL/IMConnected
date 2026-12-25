@@ -1,4 +1,5 @@
 ---
+import { adminPhotoSrc } from '../../../lib/admin-photo';
 import { countStoryBlocks } from '../../../lib/story-blocks';
 import { STORY_DESIGNS } from '../../../lib/story-design';
 import { draftDesignState } from '../../../lib/story-design-state';
@@ -367,7 +368,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                 {photos.map((p, i) => (
                   <li class="ed-photo" data-photo-item={p.id} data-photo-id={p.id}>
                     <div class="ed-photo-thumb">
-                      {(p.path || p.url && safeImg(p.url)) ? <img src={p.path ? `/api/admin/photos/${p.id}` : p.url!} alt="" draggable="false" referrerpolicy="no-referrer" loading="lazy" data-photo-thumb={p.id} style={`object-position:${p.focalX ?? 50}% ${p.focalY ?? 50}%`} /> : <span class="ed-photo-nothumb" aria-hidden="true">No preview</span>}
+                      {(p.path || p.url && safeImg(p.url)) ? <img src={adminPhotoSrc(p)} alt="" draggable="false" referrerpolicy="no-referrer" loading="lazy" data-photo-thumb={p.id} style={`object-position:${p.focalX ?? 50}% ${p.focalY ?? 50}%`} /> : <span class="ed-photo-nothumb" aria-hidden="true">No preview</span>}
                       <span class="ed-photo-noalt" data-photo-noalt={p.id} hidden={!!p.alt.trim()}>No description</span>
                       <strong class="ed-photo-label">{i === 0 ? 'Lead photo' : `Photo ${i + 1}`}</strong>
                     </div>
@@ -379,7 +380,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                     <details class="ed-group ed-photo-more" data-group={`photo-${p.id}`} data-group-persist="false" data-group-default="closed" open>
                       <summary class="ed-group-summary"><span>Details<span class="sr-only"> for photo {i + 1}: caption, description, crop and replace</span></span></summary>
                       <div class="ed-group-body ed-photo-body">
-                    <div class="sb-photo-preview"><span class="sb-crop-label">Reader crop preview</span>{(p.path || p.url && safeImg(p.url)) ? <div class="sb-pan-crop" data-pan-photo={p.id} tabindex={editable && p.fit !== 'contain' ? 0 : -1} aria-disabled={p.fit === 'contain' ? 'true' : undefined} {...(photoFrameAttrs(p, p.path ? `/api/admin/photos/${p.id}` : p.url!) ?? {})} role="group" aria-label={`Pan crop for photo ${i + 1}. Drag the image or use arrow keys. Shift moves ten percent.`}><img data-focus-preview={p.id} src={p.path ? `/api/admin/photos/${p.id}` : p.url!} alt="" draggable="false" style={photoFocusStyle({ ...p, fit: 'cover' })} referrerpolicy="no-referrer" /></div> : <div></div>}<p class="admin-note" data-pan-note={p.id}>{p.fit === 'contain' ? 'The whole photo is shown, so there is nothing to pan.' : 'Drag the crop to move the image. Arrow keys pan; Shift moves faster.'}</p></div>
+                    <div class="sb-photo-preview"><span class="sb-crop-label">Reader crop preview</span>{(p.path || p.url && safeImg(p.url)) ? <div class="sb-pan-crop" data-pan-photo={p.id} tabindex={editable && p.fit !== 'contain' ? 0 : -1} aria-disabled={p.fit === 'contain' ? 'true' : undefined} {...(photoFrameAttrs(p, adminPhotoSrc(p)) ?? {})} role="group" aria-label={`Pan crop for photo ${i + 1}. Drag the image or use arrow keys. Shift moves ten percent.`}><img data-focus-preview={p.id} src={adminPhotoSrc(p)} alt="" draggable="false" style={photoFocusStyle({ ...p, fit: 'cover' })} referrerpolicy="no-referrer" /></div> : <div></div>}<p class="admin-note" data-pan-note={p.id}>{p.fit === 'contain' ? 'The whole photo is shown, so there is nothing to pan.' : 'Drag the crop to move the image. Arrow keys pan; Shift moves faster.'}</p></div>
                     <div class="fields">
                       <label>Alt text (describe the photo for readers who can't see it)
                         <input type="text" name={`photo_${p.id}_alt`} value={p.alt} maxlength="300" autocomplete="off" />
@@ -402,7 +403,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                         </div>
                         <p class="admin-note">Drag the marker to the subject. Arrow keys move it; Shift + arrow moves 10%. The original image stays unchanged.</p>
                         <div class="sb-focal" tabindex={editable && p.fit !== 'contain' ? 0 : -1} aria-disabled={p.fit === 'contain' ? 'true' : undefined} role="group" aria-label={`Focal point for photo ${i + 1}. Use arrow keys to adjust.`} data-focal={p.id}>
-                          <img src={p.path ? `/api/admin/photos/${p.id}` : p.url!} alt={p.alt || `Photo ${i + 1}`} draggable="false" referrerpolicy="no-referrer" />
+                          <img src={adminPhotoSrc(p)} alt={p.alt || `Photo ${i + 1}`} draggable="false" referrerpolicy="no-referrer" />
                           <span class="sb-focal-marker" aria-hidden="true" style={`left:${p.focalX ?? 50}%;top:${p.focalY ?? 50}%`}></span>
                         </div>
                         <div class="sb-focal-values">
@@ -823,7 +824,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
   )}
 </Admin>
 
-<script type="application/json" id="story-builder-data" set:html={JSON.stringify({ emptyStory: !draft?.body.trim() && !(draft?.storyBlocks?.length), photos: photos.map((p) => ({ id: p.id, src: p.path ? `/api/admin/photos/${p.id}` : p.url && safeImg(p.url) ? p.url : '', alt: p.alt, focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill })) }).replace(/</g, '\\u003c')}></script>
+<script type="application/json" id="story-builder-data" set:html={JSON.stringify({ emptyStory: !draft?.body.trim() && !(draft?.storyBlocks?.length), photos: photos.map((p) => ({ id: p.id, src: p.path || p.url && safeImg(p.url) ? adminPhotoSrc(p) : '', alt: p.alt, focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill })) }).replace(/</g, '\\u003c')}></script>
 <script>import '../../../scripts/draft-editor';
 import '../../../scripts/photo-reorder';
 import '../../../scripts/profile-suggest';</script>
