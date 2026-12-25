@@ -45,7 +45,7 @@ const live = story.status === 'live' && story.draft !== 1;
     <p><strong>{story.title}</strong> {live ? <a class="note-back" href={`${siteUrl()}/stories/${story.slug}/`}>View it on the site</a> : <span class="note-hint">This story is not on the site now. Its corrections show again if it is published again.</span>}</p>
     {error && <p class="admin-error" role="alert">{error}</p>}
     {q.get('n') === 'removed' && <p class="admin-ok" role="status">The correction was removed. The page shows the change on its next visit.</p>}
-    {pending && <p class="admin-error" role="status" id="scrub-pending">A removed correction is off the site, but a copy of its text is still in the database files on the server, because something else (such as a backup) is reading the database. The server keeps trying. This message goes away when it is done.</p>}
+    {pending && <p class="admin-error" role="status" id="scrub-pending">A removed correction is off the site, but a copy of its text is still in the database files on the server, because something else (such as a backup) is reading the database, or the server’s disk is full. The server keeps trying. This message goes away when it is done.</p>}
     {q.get('n') === 'gone' && <p class="admin-error" role="alert">That correction was already removed. Nothing changed.</p>}
     {asked ? (
       <section class="admin-card" aria-labelledby="confirm-h" id="confirm-remove">
