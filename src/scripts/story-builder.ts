@@ -2,7 +2,8 @@ import { editorBus } from './editor-bus';
 import { revealEditorTarget, setGroup } from './editor-groups';
 import { initBlockDrag } from './block-drag';
 import { pageWords } from '../lib/page-words';
-import { isStoryButtonUrl, checkStoryBlockLength, walkStoryBlocks, mapStoryBlocks, countStoryBlocks, findStoryBlockLocation, STORY_BLOCK_LIMIT, MAGAZINE_LIMITS, stringItems, qaItems, splitMarkdownIntoModules, storyBlocksToMarkdown, type StoryBlock } from '../lib/story-blocks';
+import { photoStarts, startNote } from '../lib/photo-float';
+import { isStoryButtonUrl, checkStoryBlockLength, walkStoryBlocks, mapStoryBlocks, countStoryBlocks, findStoryBlockLocation, STORY_BLOCK_LIMIT, MAGAZINE_LIMITS, PHOTO_SIZE, stringItems, qaItems, splitMarkdownIntoModules, storyBlocksToMarkdown, type StoryBlock } from '../lib/story-blocks';
 
 const form = document.getElementById('draft-form') as HTMLFormElement | null;
 const blocksField = document.getElementById('story-blocks') as HTMLInputElement | null;
@@ -316,6 +317,39 @@ if (form && blocksField) {
     add.dataset.rowAdd = ''; add.disabled = !editable || rows.length >= spec.max;
     fields.append(add, node('p', `${rows.length} of up to ${spec.max}.`, 'admin-note'));
   }
+  /** Rebuild the fields after a choice that shows or hides others, and stay on the control that was used. */
+  function redraw(key: string) {
+    renderFields();
+    fields.querySelector<HTMLElement>(`[data-module-field="${key}"]`)?.focus();
+  }
+  /**
+   * Issue #220: width and start line. A wide or full photo keeps what was chosen but does not use it, so the fields are
+   * not shown; choosing another size brings them back with their values.
+   */
+  function sizeFields(block: StoryBlock) {
+    if (block.placement === 'wide' || block.placement === 'full') return;
+    const floats = !!block.placement;
+    const choose = (key: 'width' | 'linesDown', labelText: string, empty: string, values: number[], text: (n: number) => string) => {
+      const label = node('label', labelText), select = node('select'); select.dataset.moduleField = key; select.setAttribute('aria-label', labelText);
+      const current = block[key];
+      if (current && !values.includes(current)) values = [...values, current].sort((a, b) => a - b);
+      for (const value of [0, ...values]) { const option = node('option', value ? text(value) : empty); option.value = value ? String(value) : ''; option.selected = (current ?? 0) === value; select.append(option); }
+      select.disabled = !editable;
+      select.addEventListener('change', () => { update(block, key, select.value ? Number(select.value) : undefined, true); tell(); });
+      label.append(select); fields.append(label);
+    };
+    // The same rule the story page uses, on the modules as they stand: say when the photo starts higher than chosen.
+    const held = node('p', '', 'admin-note'); held.setAttribute('role', 'status'); held.dataset.startNote = '';
+    const tell = () => { held.textContent = startNote(photoStarts(blocks).get(block.id)); };
+    const widths = Array.from({ length: (PHOTO_SIZE.widthMax - PHOTO_SIZE.widthMin) / 5 + 1 }, (_, i) => PHOTO_SIZE.widthMin + i * 5);
+    choose('width', 'Photo width', floats ? 'Usual size (45% of the text width)' : 'Usual size (the whole text width)', floats ? widths.filter((n) => n >= 25 && n <= 55) : widths, (n) => `${n}% of the text width`);
+    if (floats) {
+      choose('linesDown', 'Start line', 'At the top of the next paragraph', Array.from({ length: PHOTO_SIZE.linesMax }, (_, i) => i + 1), (n) => `${n} ${n === 1 ? 'line' : 'lines'} down`);
+      fields.append(held);
+      tell();
+      fields.append(node('p', say('The photo starts that many lines into the text after it, and never below its end. A photo beside text is drawn between about a quarter and half of the text width, so the words keep room. Check the Preview.'), 'admin-note'));
+    }
+  }
   function magazineFields(block: StoryBlock) {
     const L = MAGAZINE_LIMITS;
     if (block.type === 'pullquote') {
@@ -453,9 +487,10 @@ if (form && blocksField) {
         const size = node('select'); size.dataset.moduleField = 'placement';
         for (const [value, text] of [['', 'Column width'], ['wide', 'Wide'], ['full', 'Full width'], ['left', 'Left, text wraps'], ['right', 'Right, text wraps']] as const) { const option = node('option', text); option.value = value; option.selected = (block.placement ?? '') === value; size.append(option); }
         size.disabled = !editable;
-        size.addEventListener('change', () => update(block, 'placement', size.value || undefined, true));
+        size.addEventListener('change', () => { update(block, 'placement', size.value || undefined, true); redraw('placement'); });
         sizeLabel.append(size); fields.append(sizeLabel);
         fields.append(node('p', 'Left and right sit beside the text on screens 768px and wider. On narrower screens the photo is shown at the full column width.', 'admin-note'));
+        sizeFields(block);
       } else if (block.type === 'image') fields.append(node('p', 'Size and alignment is available for photos outside sections.', 'admin-note'));
       field(block, 'Image description (alt text)', 'alt', block.alt || '');
       if (block.type === 'flyer') fields.append(node('p', 'Leave the description empty to follow the current photo description in Photo studio.', 'admin-note'));

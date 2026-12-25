@@ -35,7 +35,7 @@ function listFor(blocks: StoryBlock[], slot: DropSlot): StoryBlock[] | undefined
 export function slotRefusal(block: StoryBlock, slot: DropSlot): string | null {
   if (slot.parentId === null) return null;
   if (block.type === 'section') return NEST_MESSAGE;
-  if (block.type === 'image' && block.placement) return PLACEMENT_MESSAGE;
+  if (block.type === 'image' && (block.placement || block.width || block.linesDown)) return PLACEMENT_MESSAGE;
   return null;
 }
 

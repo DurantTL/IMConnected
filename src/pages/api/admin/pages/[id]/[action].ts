@@ -16,6 +16,7 @@ import { jsonResponse, readFormLimited, redirectTo, siteUrl } from '../../../../
 import { ERRORS, type ErrorCode } from '../../../../../lib/messages';
 import { LIMITS } from '../../../../../lib/limits';
 import { escapeHtml, restrictPreviewImages } from '../../../../../lib/markdown';
+import { usesPhotoSize, PHOTO_SIZE_CSS, PHOTO_SIZE_PREVIEW_CSS } from '../../../../../lib/photo-float';
 import { INLINE_MEDIA_CSS } from '../../../../../lib/story-media-render';
 import { clientIp } from '../../../../../lib/request';
 
@@ -62,7 +63,9 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     try { ownHosts.push(new URL(siteUrl()).hostname); } catch { /* the request host alone is used */ }
     const more = rest.map((p) => `<figure><img src="${urlFor(p)}" alt="${escapeHtml(p.alt)}">${photoLine(p) ? `<figcaption>${escapeHtml(photoLine(p))}</figcaption>` : ''}</figure>`).join('');
     html = restrictPreviewImages(html + (more ? `<section aria-label="Photos">${more}</section>` : ''), ownHosts);
-    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(content.title || 'Untitled page')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}img{max-width:100%;height:auto}figure{margin:16px 0}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}</style><style>${INLINE_MEDIA_CSS}</style></head><body><article><h1>${escapeHtml(content.title || 'Untitled')}</h1>${content.description ? `<p class="dek">${escapeHtml(content.description)}</p>` : ''}${html || '<p><em>Nothing to preview yet.</em></p>'}</article></body></html>`;
+    const photoSize = usesPhotoSize(content.blocks);
+    if (photoSize) html = `<div class="prose">${html}</div>`;
+    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(content.title || 'Untitled page')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}img{max-width:100%;height:auto}figure{margin:16px 0}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}</style><style>${INLINE_MEDIA_CSS}${photoSize ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : ''}</style></head><body><article><h1>${escapeHtml(content.title || 'Untitled')}</h1>${content.description ? `<p class="dek">${escapeHtml(content.description)}</p>` : ''}${html || '<p><em>Nothing to preview yet.</em></p>'}</article></body></html>`;
     return jsonResponse(200, { ok: true, doc });
   }
 

@@ -4,6 +4,7 @@
 import Base from '../layouts/Base.astro';
 import { SITE } from '../lib/site';
 import { INLINE_MEDIA_CSS } from '../lib/story-media-render';
+import { usesPhotoSize, PHOTO_SIZE_CSS } from '../lib/photo-float';
 import { photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 import { plainText } from '../lib/search';
 import { pageDescription, photoLine } from '../lib/page-render';
@@ -23,6 +24,7 @@ const url = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${A
 ---
 <Base title={content.title} description={description || undefined} image={image}>
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
+  {usesPhotoSize(content.blocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   <script type="application/ld+json" slot="head" set:html={JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'WebPage',

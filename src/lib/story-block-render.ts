@@ -1,6 +1,7 @@
 // Server-only module rendering. Keep the shared schema usable in the editor without pulling Markdown into its bundle.
 import { escapeHtml, renderMarkdownSafe } from './markdown';
 import { captionHtml } from './story-media-render';
+import { photoStarts, photoSizeAttrs, PHOTO_CLEAR } from './photo-float';
 import { parseStoryVideo, focalPoint, photoFocusStyle, photoFrameHtml, isStoryImageUrl, normalizeStoryBlocks, nextHeadingLevel, stringItems, qaItems, type HeadingContext, type StoryBlock } from './story-blocks';
 
 export interface StoryBlockRenderOptions {
@@ -29,6 +30,8 @@ export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryB
   const context = options.headings ?? { last: 1 };
   options = { ...options, headings: context };
   const heading = (value: string, attrs = '') => { const level = nextHeadingLevel(context); return `<h${level}${attrs}>${plain(value.trim())}</h${level}>`; };
+  const isFlyer = (b: StoryBlock, url: string) => b.type === 'flyer' || options.flyerPhotoId !== undefined && b.photoId === options.flyerPhotoId || options.flyerUrl !== undefined && (b.photoIndex !== undefined ? b.photoIndex === 0 : url === options.flyerUrl);
+  const starts = photoStarts(blocks);
   for (const b of blocks) {
     const attr = ` data-module-id="${escapeHtml(b.id)}"${b.align ? ` data-align="${b.align}"` : ''}${b.spacing ? ` data-spacing="${b.spacing}"` : ''}`;
     switch (b.type) {
@@ -94,14 +97,15 @@ export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryB
         const url = photo?.url || b.url || '';
         // Only the trusted callback can return a protected editor photo endpoint.
         if (!isStoryImageUrl(url) && !photo?.trusted && !(photo && /^\/api\/admin\/photos\/\d+$/.test(url))) break;
-        const flyer = b.type === 'flyer' || options.flyerPhotoId !== undefined && b.photoId === options.flyerPhotoId || options.flyerUrl !== undefined && (b.photoIndex !== undefined ? b.photoIndex === 0 : url === options.flyerUrl);
+        const flyer = isFlyer(b, url);
         const x = focalPoint(photo?.focalX ?? b.focalX), y = focalPoint(photo?.focalY ?? b.focalY);
         const cropInput = { focalX: x, focalY: y, zoom: photo?.zoom ?? b.zoom, fit: photo?.fit ?? b.fit, fitFill: photo?.fitFill ?? b.fitFill };
         const crop = photoFocusStyle(cropInput);
         const whole = !flyer && cropInput.fit === 'contain';
         const alt = b.alt || photo?.alt || '';
+        if (starts.get(b.id)?.lines && b !== blocks[0]) out.push(PHOTO_CLEAR);
         const linkLabel = alt.trim() ? '' : ` aria-label="${options.labels?.enlarge ?? 'Enlarge story photo'}"`;
-        out.push(`<figure class="story-module story-module-image${flyer ? ' story-flyer' : ''}"${attr}${b.type === 'image' && b.placement ? ` data-placement="${b.placement}"` : ''}><a href="${escapeHtml(url)}" data-photo${linkLabel}${photoFrameHtml(whole ? cropInput : null, url, '16/9', 'display:block;overflow:hidden;border-radius:8px;')}><img src="${escapeHtml(url)}" alt="${plain(alt)}" loading="lazy" decoding="async" style="display:block;margin:0;width:100%;${flyer ? 'height:auto;object-fit:contain;' : `aspect-ratio:16/9;object-fit:cover;${crop || 'object-position:50% 50%;'}`}"></a>${captionHtml(photo?.caption ?? options.resolveCaption?.(b))}</figure>`);
+        out.push(`<figure class="story-module story-module-image${flyer ? ' story-flyer' : ''}"${attr}${b.type === 'image' && b.placement ? ` data-placement="${b.placement}"` : ''}${photoSizeAttrs(b, starts.get(b.id)?.lines ?? 0)}><a href="${escapeHtml(url)}" data-photo${linkLabel}${photoFrameHtml(whole ? cropInput : null, url, '16/9', 'display:block;overflow:hidden;border-radius:8px;')}><img src="${escapeHtml(url)}" alt="${plain(alt)}" loading="lazy" decoding="async" style="display:block;margin:0;width:100%;${flyer ? 'height:auto;object-fit:contain;' : `aspect-ratio:16/9;object-fit:cover;${crop || 'object-position:50% 50%;'}`}"></a>${captionHtml(photo?.caption ?? options.resolveCaption?.(b))}</figure>`);
         break;
       }
     }
