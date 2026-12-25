@@ -78,11 +78,12 @@ export function recordNote(slug: string, note: PublicNote, day: string, now: num
 }
 
 // ---- removal ----
-// Deleting a row does not take its text out of the database file: SQLite leaves old copies in unused space, including
-// copies it made earlier when rows moved as the table grew. `secure_delete` during the DELETE alone does not reach those.
-// So a removal is followed by VACUUM (the file is rebuilt from the live rows only, however old the leftover) and a
-// checkpoint that empties the write-ahead log. Both can be held up by another reader or writer (the nightly backup): then
-// a flag stays in app_state, the server keeps trying, and the corrections screen says so. Only removals pay this cost.
+// Deleting a row does not take its text out of the database file by itself: SQLite would leave old copies in unused space,
+// including copies made earlier when rows moved as the table grew. `secure_delete` overwrites them, and openDatabase() has
+// it on for every write since before this table's first row. What is left is the write-ahead log, which a checkpoint
+// empties. (Not VACUUM: it writes the whole database again, which can fill a nearly full disk, and stops the server
+// meanwhile.) Another reader (the nightly backup) can hold the checkpoint up: then a flag stays in app_state, the server
+// keeps trying, and the corrections screen says so.
 
 const SCRUB_KEY = 'corrections_scrub_pending';
 /** How long one try waits for another connection. The server does nothing else meanwhile, so it is short. */
@@ -93,22 +94,17 @@ let retry: ReturnType<typeof setTimeout> | undefined;
 /** Is a removed correction's text still waiting to be cleared out of the database files? */
 export const scrubPending = (): boolean => !!getDb().prepare('SELECT 1 FROM app_state WHERE key = ?').get(SCRUB_KEY);
 
-const markScrub = (value: 'vacuum' | 'checkpoint', now = Date.now()): void => {
-  getDb().prepare('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(SCRUB_KEY, value, now);
+const markScrub = (now = Date.now()): void => {
+  getDb().prepare("INSERT INTO app_state (key, value, updated_at) VALUES (?, '1', ?) ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at").run(SCRUB_KEY, now);
 };
 
 /** One try at whatever is left to clear. True when nothing is. Never throws. */
 export function scrubDatabase(): boolean {
   const db = getDb();
   try {
-    const left = db.prepare('SELECT value FROM app_state WHERE key = ?').get(SCRUB_KEY) as { value: string } | undefined;
-    if (!left) return true;
+    if (!scrubPending()) return true;
     db.exec(`PRAGMA busy_timeout = ${SCRUB_WAIT_MS}`);
     try {
-      if (left.value === 'vacuum') {
-        db.exec('VACUUM');
-        markScrub('checkpoint');
-      }
       // The answer's `busy` is 1 when a reader kept the log from being emptied.
       const done = (db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }).busy === 0;
       if (done) db.prepare('DELETE FROM app_state WHERE key = ?').run(SCRUB_KEY);
@@ -142,7 +138,7 @@ export function removeCorrection(storyId: number, correctionId: number, userId: 
   const removed = inTransaction(() => {
     const r = getDb().prepare('DELETE FROM story_corrections WHERE id = ? AND story_id = ?').run(correctionId, storyId);
     if (Number(r.changes) !== 1) return false;
-    markScrub('vacuum');
+    markScrub();
     audit('story.correction_remove', { userId, target: `story:${storyId}`, detail: { correctionId }, ip });
     return true;
   });

@@ -21,7 +21,7 @@ if (form) {
     const kept = sessionStorage.getItem(key);
     if (!kept) return;
     box.value = kept;
-    restored.textContent = 'What you typed earlier in this tab is back. It has not been published.';
+    restored.textContent = 'What you typed earlier in this tab is back. Check whether it was already published before you send it.';
   });
   if (box.value) keep(); else restore();
   box.addEventListener('input', () => { restored.textContent = ''; keep(); });
