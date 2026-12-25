@@ -67,11 +67,23 @@ rings, anything available only on hover, motion in print or in `/admin`, and `wi
 
 ## Identity that stays
 
-- Navy and the existing colour tokens in `src/styles/global.css` `:root`; the current type system
+- Navy and the existing colour tokens in `src/styles/global.css` `:root` (the **Current** theme); the current type system
   (faces, weights, scale) and the editorial hierarchy (lead story, secondary stories, lists, section
   rails, the archive).
 - Reference points: Adventist Record and Adventist Review. Measured, not imitated: use them to judge
   proportion and calm, never copy their layouts, logos, colours or wording.
+
+## Colour themes (issue #196)
+
+An administrator may choose one of three accent themes (Wheat, Cedar, Brick) instead of Current. These are fixed
+accents on the same identity, not a rebrand: navy, the logo, the neutrals and the type never change, and there are
+no gradients or glass. In polish work:
+
+- Colour an accent with a token (`--brand`, `--brand-text`, `--accent`, `--accent-soft`, `--focus`, `--line`; `--field-line` for a control's resting border), never a
+  literal. `scripts/test-themes.mjs` fails on a new literal in a public style.
+- Check a new accent use in all four themes, at rest, hover, focus, pressed and selected: text 4.5:1, marks 3:1.
+- Colors that stay fixed: navy and charcoal bands and the pale neutral text on them, neutrals (`--ink*`, `--bg`,
+  `--surface*`), status colours, photo and video viewers, the flyer and caption greys, the logo, emails, the dashboard.
 
 ## Hard rules (in addition to the skill's house rules)
 

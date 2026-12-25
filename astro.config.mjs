@@ -10,6 +10,42 @@ import { fileURLToPath } from 'node:url';
 const backupStart = fileURLToPath(new URL('./src/lib/backup-start.ts', import.meta.url));
 const scheduleStart = fileURLToPath(new URL('./src/lib/schedule-start.ts', import.meta.url));
 const oauthStart = fileURLToPath(new URL('./src/lib/auth/oauth-start.ts', import.meta.url)); // warns when test-only OAuth overrides are set in production
+// Color themes (issue #196): the adapter sends the prerendered pages straight from disk (and reads the 404 page from
+// there), so the saved theme is added at those two places. The build fails if the adapter no longer looks as expected.
+const themeStatic = fileURLToPath(new URL('./src/lib/theme-static.ts', import.meta.url));
+const patch = (/** @type {string} */ code, /** @type {string} */ find, /** @type {string} */ put) => {
+  if (!code.includes(find)) throw new Error(`theme-static: the Node adapter no longer contains "${find}"`);
+  return code.replace(find, put);
+};
+// Which of the two files were found and patched, per build environment. A renamed file would otherwise build silently.
+const ADAPTER_FILES = ['standalone.js', 'serve-app.js'];
+const patchedFiles = /** @type {Map<string, Set<string>>} */ (new Map());
+const patched = (/** @type {string} */ env) => patchedFiles.get(env) ?? patchedFiles.set(env, new Set()).get(env);
+const themeStaticPlugin = {
+  name: 'theme-static',
+  generateBundle(/** @type {any} */ _options, /** @type {Record<string, any>} */ bundle) {
+    const env = /** @type {any} */ (this).environment.name;
+    // The server build, and any bundle that holds part of the adapter's server.
+    const serves = env === 'ssr' || Object.values(bundle).some((c) => c.moduleIds?.some((/** @type {string} */ m) => /@astrojs[\\/]node[\\/]dist[\\/](server|standalone|serve-app|serve-static)\.js$/.test(m.split('?')[0])));
+    const missing = serves ? ADAPTER_FILES.filter((f) => !patched(env)?.has(f)) : [];
+    if (missing.length) /** @type {any} */ (this).error(`theme-static: the Node adapter's ${missing.join(' and ')} was not patched in the ${env} build, so prerendered pages would ignore the color theme. Update the patterns in astro.config.mjs.`);
+  },
+  enforce: /** @type {const} */ ('post'),
+  transform(/** @type {string} */ code, /** @type {string} */ id) {
+    const file = id.split('?')[0];
+    const done = (/** @type {string} */ name) => patched(/** @type {any} */ (this).environment.name)?.add(name);
+    if (/@astrojs[\\/]node[\\/]dist[\\/]standalone\.js$/.test(file)) {
+      const out = patch(code, 'staticHandler(req, res, () => appHandler(req, res));', 'if (!themedStatic(req, res, resolveClientDir(options))) staticHandler(req, res, () => appHandler(req, res));');
+      done('standalone.js');
+      return { code: `import { themedStatic } from ${JSON.stringify(themeStatic)};\nimport { resolveClientDir } from "./shared.js";\n${out}`, map: null };
+    }
+    if (/@astrojs[\\/]node[\\/]dist[\\/]serve-app\.js$/.test(file)) {
+      const out = patch(code, 'const webStream = Readable.toWeb(stream);', 'const themed = themedHtmlFile(fullPath);\n\t\t\tconst webStream = themed ?? Readable.toWeb(stream);\n\t\t\tif (themed !== null) stream.destroy();');
+      done('serve-app.js');
+      return { code: `import { themedHtmlFile } from ${JSON.stringify(themeStatic)};\n${out}`, map: null };
+    }
+  },
+};
 const backupStartPlugin = {
   name: 'backup-start',
   enforce: /** @type {const} */ ('post'),
@@ -25,7 +61,7 @@ export default defineConfig({
   output: 'static',
   adapter: node({ mode: 'standalone' }),
   trailingSlash: 'ignore',
-  vite: { plugins: [backupStartPlugin] },
+  vite: { plugins: [backupStartPlugin, themeStaticPlugin] },
   security: {
     // /api/submit does its own Origin check against SITE_URL (and /api/publish uses a bearer token + PUBLISH_ORIGINS) so it works behind
     // a reverse proxy (where the internal request URL is http://, not https://).

@@ -187,7 +187,7 @@ try {
   const untouched = stored();
   await start();
   const applied = q("SELECT name FROM schema_migrations WHERE name >= '051'").map((r) => r.name);
-  check('migration 051 applied to a database with stories, and rewrote none of them', applied.join() === '051_churches.sql' && q('SELECT COUNT(*) n FROM stories WHERE church_id IS NULL')[0].n === 4 && stored() === untouched, applied.join());
+  check('migration 051 applied to a database with stories, and rewrote none of them', applied.includes('051_churches.sql') && q('SELECT COUNT(*) n FROM stories WHERE church_id IS NULL')[0].n === 4 && stored() === untouched, applied.join());
   check('the list starts empty: no church is seeded or imported', q('SELECT COUNT(*) n FROM churches')[0].n === 0);
 
   // ================= unlinked stories are exactly as before =================

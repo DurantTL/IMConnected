@@ -44,6 +44,10 @@ Migration `050_authors.sql` (additive) adds `authors`, `profile_slugs` (every ad
 
 Migration `051_churches.sql` (additive) adds `churches` and `church_id` on `stories` and `drafts`. It reuses `profile_slugs`, `profile_link_batches` and `profile_link_items` from migration 050 with `kind = 'church'`. No rows are seeded and no existing row changes. On a draft, `NULL` means no choice (publishing keeps the story's link) and `0` means "No church page". The typed `church` on a story is never changed by any of this, and it is not part of the story format, the archive files or the feeds.
 
+## Appearance
+
+`site_appearance` (migration 052) is one row: `version`, `theme` (`current`, `wheat`, `cedar`, `brick`), `section_accents` (0 or 1) and `updated_at`. No row means the Current theme without section accents, and an unknown theme reads as Current. It holds no story content. An image from before issue #196 ignores the table and shows the Current colors; the choice is still there after moving forward again.
+
 ## Rolling back
 
 Rolling back to the previous release is safe for stories that hold data this release cannot read, such as a module type added later (`story_blocks` that does not parse counts the same way):

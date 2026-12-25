@@ -75,7 +75,7 @@ function unitSections(writer) {
     check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.note,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
     check(`section ${name}: stories inside, not outside, never Featured`, P.can(actor, 'story.edit', { section: mine[0] }) && P.can(actor, 'story.unpublish', { section: mine[0] }) && !P.can(actor, 'story.feature', { section: mine[0] }) && !P.can(actor, 'story.edit', { section: other }) && !P.can(actor, 'story.unpublish', { section: other }));
     check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,draft.create,media.use,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
-    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/authors', '/admin/authors/1/link', '/admin/churches', '/admin/churches/1/link', '/admin/audit', '/admin/homepage', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
+    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/authors', '/admin/authors/1/link', '/admin/churches', '/admin/churches/1/link', '/admin/audit', '/admin/homepage', '/admin/appearance', '/admin/appearance/preview', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
     check(`section ${name}: scopes`, P.draftScope(actor).own === actor.id && P.draftScope(actor).sections.join() === mine.join() && P.storyScope(actor).sections.join() === mine.join());
   }
   check('section two: moving between their two is allowed, out and in are not', P.mayMoveDraft(two, at('youth'), 'features') && !P.mayMoveDraft(two, at('youth'), 'news') && !P.mayMoveDraft(two, at('news'), 'youth') && P.mayMoveStory(two, 'youth', 'features') && !P.mayMoveStory(two, 'youth', 'news') && !P.mayMoveStory(two, 'news', 'youth'));
@@ -381,6 +381,8 @@ async function routeMatrix() {
     'admin/homepage/preview.astro': ['/admin/homepage/preview', s('login', 403, 403, 303)], // a GET goes back to the editor
     'admin/navigation.astro': ['/admin/navigation', adminOnly],
     'admin/header-footer.astro': ['/admin/header-footer', adminOnly],
+    'admin/appearance.astro': ['/admin/appearance', adminOnly],
+    'admin/appearance/preview.astro': ['/admin/appearance/preview', s('login', 403, 403, 303)], // a GET goes back to the settings
     'admin/issues.astro': ['/admin/issues', adminOnly],
     'admin/[...path].astro': ['/admin/nothing-here', s('login', 403, 404, 404)],
   };
@@ -493,7 +495,7 @@ async function routeMatrix() {
     else check(`${who} bulk ${action} works`, r.status === 200 && changed, `${r.status}${changed ? '' : ' unchanged'} ${/bulk-reason">([^<]*)/.exec(r.text)?.[1] ?? ''}`);
   }
   // Administrator-only form posts.
-  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/homepage/preview', '/admin/header-footer', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
+  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/homepage/preview', '/admin/header-footer', '/admin/appearance', '/admin/appearance/preview', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
     for (const who of ['writer', 'editor']) {
       const before = snapshot();
       const r = await req(who, 'POST', url, { action: 'role', id: String(PEOPLE.writer.id), role: 'admin', version: '0' });
@@ -842,11 +844,11 @@ async function sectionEditors(covered) {
   for (const [file, [url]] of Object.entries(covered.PAGES)) {
     const own = await fixture('own', { owner: 'youth', section: 'youth' });
     const target = file === 'admin/drafts/[id].astro' ? `/admin/drafts/${own.id}` : url;
-    const status = { 'admin/calendar.astro': 200, 'admin/churches/index.astro': 403, 'admin/churches/[id]/index.astro': 403, 'admin/churches/[id]/link.astro': 403, 'admin/authors/index.astro': 403, 'admin/authors/[id]/index.astro': 403, 'admin/authors/[id]/link.astro': 403, 'admin/authors/[id]/photo.ts': 403, 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/header-footer.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200 }[file];
+    const status = { 'admin/churches/index.astro': 403, 'admin/churches/[id]/index.astro': 403, 'admin/churches/[id]/link.astro': 403, 'admin/authors/index.astro': 403, 'admin/authors/[id]/index.astro': 403, 'admin/authors/[id]/link.astro': 403, 'admin/authors/[id]/photo.ts': 403, 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/header-footer.astro': 403, 'admin/appearance.astro': 403, 'admin/appearance/preview.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200, 'admin/calendar.astro': 200 }[file];
     const r = await req('youth', 'GET', target);
     if (status) check(`section editor GET ${file} -> ${status}`, r.status === status, `${r.status}`);
   }
-  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/header-footer', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
+  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/header-footer', '/admin/appearance', '/admin/appearance/preview', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
     const before = snapshot();
     const r = await post('youth', url, { action: 'role', id: String(PEOPLE.youth.id), role: 'admin' });
     check(`section editor POST ${url} is 403 and unchanged`, r.status === 403 && snapshot() === before, `${r.status}`);
