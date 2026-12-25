@@ -328,21 +328,36 @@ export function initInput(model: Model, controls: Controls, drag: Drag) {
 
   let pressed = false;
   let pending = 0;
+  /** What the page does about a caret that has moved: once a frame, however many times it moved. */
+  function follow(mayScroll: boolean) {
+    pending = 0;
+    if (drag.active()) return;
+    // While a photo or other part has the focus, an older selection in the text says nothing about where the person is.
+    const s = (doc.activeElement as HTMLElement | null)?.closest('[data-island]') ? null : model.selection();
+    if (s) {
+      model.setLast(s.to);
+      if (!model.composing) bridge.select(s.to.id);
+      if (mayScroll && !pressed && !model.composing) model.reveal();
+    }
+    drag.update();
+    controls.update();
+  }
   doc.addEventListener('selectionchange', () => {
     win.cancelAnimationFrame(pending);
-    pending = win.requestAnimationFrame(() => {
-      if (drag.active()) return;
-      // While a photo or other part has the focus, an older selection in the text says nothing about where the person is.
-      const s = (doc.activeElement as HTMLElement | null)?.closest('[data-island]') ? null : model.selection();
-      if (s) {
-        model.setLast(s.to);
-        if (!model.composing) bridge.select(s.to.id);
-        if (!pressed && !model.composing) model.reveal();
-      }
-      drag.update();
-      controls.update();
-    });
+    pending = win.requestAnimationFrame(() => follow(true));
   });
+  // A command must not act on where the caret was a moment ago: anything that can give one (a press, a key or the focus
+  // on a button, in the bar, the small bar, the handles or the side panel) takes the move in first. Nothing is scrolled
+  // then, so nothing moves under the press. Plain typing still waits for the frame.
+  const settle = () => { if (!pending) return; win.cancelAnimationFrame(pending); follow(false); };
+  for (const type of ['pointerdown', 'click', 'keydown', 'focusin']) {
+    // (The frame's own element is where its presses and keys are passed on, below: not a command.)
+    document.addEventListener(type, (event) => { if (event.target !== frame.element) settle(); }, true);
+    doc.addEventListener(type, (event) => {
+      const key = event as KeyboardEvent;
+      if (!prose.contains(event.target as Node) || type === 'keydown' && (key.altKey || key.ctrlKey || key.metaKey || key.key === 'Escape')) settle();
+    }, true);
+  }
   // The dashboard's floating messages watch presses and focus on their own page: tell them about the ones in here.
   const forward = (type: string) => { frame.element.dispatchEvent(new PointerEvent(type, { bubbles: true })); };
   doc.addEventListener('pointerdown', () => { pressed = true; forward('pointerdown'); }, true);

@@ -729,6 +729,8 @@ try {
         await page.screenshot({ path: path.join(shots, `classic-${width}.png`) });
         await canvas(page, made.id);
         await sleep(1500);
+        await page.evaluate(() => scrollTo(0, 0));
+        await sleep(200);
         await page.screenshot({ path: path.join(shots, `panel-${width}.png`) });
         if (width < 1024) {
           await page.locator('[data-sheet-open="settings"]').click();

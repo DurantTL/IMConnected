@@ -477,6 +477,9 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
   html:has(.editor-studio[data-editor="canvas"]) { scroll-padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
 }
 @media (max-width: 520px) {
+  /* One row for the header's quiet buttons, so the story starts higher. */
+  [data-editor="canvas"] .ed-bar-more .ed-work { flex-basis: 100%; }
+  [data-editor="canvas"] .ed-bar-more .cms-btn { flex: 1 1 0; justify-content: center; min-width: 0; min-height: 44px; margin: 0; padding: 4px 6px; font-size: .78rem; line-height: 1.25; text-align: center; white-space: normal; }
   /* Already a phone's width: there is nothing narrower to show. */
   [data-editor="canvas"] .ed-phone-toggle { display: none; }
   .cv-page[data-phone] { width: auto; margin: 8px 0 0; border-width: 1px; border-color: var(--e-line); border-radius: var(--e-radius); }

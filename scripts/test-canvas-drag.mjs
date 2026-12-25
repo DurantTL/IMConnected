@@ -1847,8 +1847,6 @@ try {
         const before = await blocks(page);
         if (how === 'the arrows') {
           await caretIn(page, 1);
-          // The page takes the caret in on its next frame; a key pressed before that would act on the old one.
-          await until(() => F(page).locator('[data-current]').innerText().then((t) => t.startsWith('Left one.')));
           await page.locator('.cv-bar [data-command=drag]').focus();
           await page.keyboard.press('ArrowDown');
         } else {
