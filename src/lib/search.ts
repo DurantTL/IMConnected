@@ -86,7 +86,7 @@ export function plainText(markdown: string): string {
     .replace(/^\s{0,3}([-*_]\s*){3,}$/gm, ' ')
     .replace(/^\s{0,3}(#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, '')
     .replace(/(\*\*|__|~~|`)/g, '')
-    .replace(/\\([\\`*_{}[\]()#+\-.!<>&|])/g, '$1')
+    .replace(/\\([\\`*_{}[\]()#+\-.!<>&|~=])/g, '$1')
     .replace(/&(?:lt|gt|quot|#39|#x27|amp);/g, (e) => ENTITIES[e] ?? e)
     .replace(/[\u0000-\u001f\u007f\ue000-\uf8ff]/g, ' ')
     .replace(/\s+/g, ' ')

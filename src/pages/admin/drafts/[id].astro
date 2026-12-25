@@ -104,7 +104,8 @@ const noteShown = published && storyRow?.publicUpdatedOn && ['update', 'correcti
 const liveUrl = draft?.slug ? `${siteUrl()}/stories/${draft.slug}/` : '';
 const isAgent = draft?.source === 'agent';
 const libraryModules = [
-  ['text','Paragraph','writing'],['heading','Heading','writing'],['quote','Quote','writing'],['list','List','writing'],
+  ['text','Paragraph','writing'],['heading','Heading','writing'],['quote','Quote','writing'],['list','List','writing'],['pullquote','Pull quote','writing'],['factbox','Fact box','writing'],
+  ['timeline','Timeline','layout'],['qa','Q&A','layout'],
   ['image','Image','media'],['gallery','Gallery','media'],['flyer','Flyer','media'],['video','Video','media'],
   ['button','Button / link','actions'],['divider','Divider','layout'],['section','Section / columns','layout'],
 ];
@@ -532,7 +533,7 @@ const reviewChip = open && draft && (draft.status === 'new' || scheduledAt !== n
                 <div class="sb-library-disclosure">
                     <label class="sb-library-search" for="module-library-search">Find a module<input type="search" id="module-library-search" placeholder="Try heading or image" autocomplete="off" aria-describedby="module-library-results" /></label>
                     <p class="sb-insert-help">Click to add after the selected module.</p>
-                    <div class="sb-library-feedback"><span id="module-library-results" role="status" aria-live="polite">11 modules</span><button type="button" id="module-library-reset" hidden>Clear search</button></div>
+                    <div class="sb-library-feedback"><span id="module-library-results" role="status" aria-live="polite">{libraryModules.length} modules</span><button type="button" id="module-library-reset" hidden>Clear search</button></div>
                     <p id="module-library-empty" class="admin-note" hidden>No modules match. Clear the search to see all modules.</p>
                     <div class="sb-library-groups">
                       {libraryGroups.map(([key, title], index) => (

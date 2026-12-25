@@ -65,6 +65,19 @@ node scripts/test-story-builder-ui.mjs
 The editor and public design take the content-outline, labelled-action, mobile-reflow and private-preview ideas from [IMSDA Events design review #1114](https://github.com/DurantTL/IMSDA-Events/issues/1114), retaining IMConnected's existing routes and editorial permissions.
 
 
+## Magazine modules
+
+Issue #195. Four more modules, built from plain text only (no Markdown, links or inline formatting; `<` is shown as typed). They work at the top level and inside a Section column, and add, move, drag, duplicate, undo, autosave and save in layouts like the others. A saved layout keeps one empty row. Only an editor can create them: the public form, Studio and the AI agent cannot, and reopening a story keeps them exactly.
+
+| Module | Fields (characters, as typed) | On the page |
+| --- | --- | --- |
+| Pull quote (`pullquote`) | text 500; name (optional) 120 | `<figure>` with `<blockquote>` and `<figcaption>`, large serif text between two navy rules. Listen skips it. |
+| Fact box (`factbox`) | heading 120; 1 to 8 points, 240 each | `<aside>` named by its heading ("Fact box" without one) with a list |
+| Timeline (`timeline`) | heading (optional) 120; 1 to 20 entries: label 60, text 600 | `<ol>`; labels are free text, not dates |
+| Q&A (`qa`) | 1 to 30 pairs: question 300, answer 3,000 | each question a heading, then its answer (a blank line starts a paragraph) |
+
+Too-long text or too many rows are refused with a message; nothing is cut. Each module is **one** of the 60 modules, like a list (counting every row would make a 30-pair Q&A use half the story), and every character in it counts toward the 20,000, so rows cannot get around the limits. A heading sits one level under the latest heading above it, so levels are never skipped. Empty rows and empty modules show nothing. The Markdown copy used by search and older readers has them as a quote, lists and headings; it includes the pull quote, so search and excerpts can see that repeated text. Test: `scripts/test-magazine-modules.mjs`.
+
 ## Announcements and event media
 
 Video modules and announcement `videoUrl` links open a responsive popup player when readers press Play. Paste a normal HTTPS YouTube/Vimeo link; no iframe code is needed. The popup supports keyboard closing, returns focus and stops playback on close. Studio's **Add block → Video** provides the same web export and an explicit popup preview; email retains ordinary watch links and standalone WordPress export uses a native Embed block. See [video and announcement setup](AGENT-ANNOUNCEMENTS.md).

@@ -12,6 +12,10 @@ export function storyLayoutStructure(input: unknown): StoryBlock[] {
     ...(b.type === 'heading' ? { level: b.level ?? 2, text: '' } : {}),
     ...(['text', 'quote'].includes(b.type) ? { text: '' } : {}),
     ...(b.type === 'list' ? { items: [''] } : {}),
+    ...(b.type === 'pullquote' ? { text: '', attribution: '' } : {}),
+    ...(b.type === 'factbox' ? { heading: '', items: [''] } : {}),
+    ...(b.type === 'timeline' ? { heading: '', entries: [{ label: '', text: '' }] } : {}),
+    ...(b.type === 'qa' ? { items: [{ question: '', answer: '' }] } : {}),
     ...(b.type === 'gallery' ? { columns: b.columns ?? 2, photos: [] } : {}),
     ...(['button', 'video'].includes(b.type) ? { label: '', url: '' } : {}),
   }));

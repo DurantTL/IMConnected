@@ -1,6 +1,6 @@
 // Version-one story modules. Pure validation and Markdown projection shared by the editor and server.
 // The Markdown body remains available to search, feeds and older consumers; the structured modules own layout.
-export const STORY_BLOCK_TYPES = ['text', 'heading', 'quote', 'list', 'image', 'gallery', 'flyer', 'video', 'button', 'divider', 'section'] as const;
+export const STORY_BLOCK_TYPES = ['text', 'heading', 'quote', 'list', 'image', 'gallery', 'flyer', 'video', 'button', 'divider', 'section', 'pullquote', 'factbox', 'timeline', 'qa'] as const;
 export type StoryBlockType = (typeof STORY_BLOCK_TYPES)[number];
 export interface StoryPhotoRef {
   photoId?: number;
@@ -13,12 +13,30 @@ export interface StoryPhotoRef {
   fit?: PhotoFit;
   fitFill?: PhotoFitFill;
 }
+export interface StoryTimelineEntry { label: string; text: string }
+export interface StoryQaPair { question: string; answer: string }
+
+/** Magazine modules (issue #195): plain-text fields only. Lengths are counted as typed; every repeated item is inside ONE module node. */
+export const MAGAZINE_LIMITS = {
+  pullText: 500, attribution: 120, heading: 120,
+  factItems: 8, factItem: 240,
+  entries: 20, entryLabel: 60, entryText: 600,
+  pairs: 30, question: 300, answer: 3000,
+} as const;
+
 export interface StoryBlock extends StoryPhotoRef {
   id: string;
   type: StoryBlockType;
   text?: string;
   level?: 2 | 3;
-  items?: string[];
+  /** List and fact box: strings. Q&A: question and answer pairs (read them with `stringItems` / `qaItems`). */
+  items?: any[];
+  /** Timeline only. */
+  entries?: StoryTimelineEntry[];
+  /** Fact box and timeline. */
+  heading?: string;
+  /** Pull quote only. */
+  attribution?: string;
   photos?: StoryPhotoRef[];
   columns?: 2 | 3;
   content?: StoryBlock[][];
@@ -49,6 +67,21 @@ const text = (value: unknown, limit: number, label: string): string => {
   // Limits count the text as typed: a stored "<" is &lt; (4 characters), which must never push a field over its limit.
   if (typeof value !== 'string' || value.replace(/&lt;/g, '<').length > limit) return error(`${label} must be text of at most ${limit.toLocaleString('en-US')} characters.`);
   return clean(value);
+};
+
+export const stringItems = (b: StoryBlock): string[] => (b.items ?? []) as string[];
+export const qaItems = (b: StoryBlock): StoryQaPair[] => (b.items ?? []) as StoryQaPair[];
+
+/** The repeated rows of a magazine module: refused (never trimmed) outside 1..max; absent means one empty row, like a new module. */
+function rows<T>(value: unknown, max: number, label: string, parse: (row: unknown, n: number) => T): T[] {
+  const list = value === undefined ? [undefined] : value;
+  if (!Array.isArray(list) || list.length < 1 || list.length > max) return error(`${label} needs 1 to ${max}.`);
+  return list.map((row, i) => parse(row, i + 1));
+}
+const record = (value: unknown, message: string): Record<string, unknown> => {
+  if (value === undefined) return {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return error(message);
+  return value as Record<string, unknown>;
 };
 
 /**
@@ -242,6 +275,32 @@ export function normalizeStoryBlocks(input: unknown): StoryBlock[] {
       b.items = ((r.items ?? []) as unknown[]).map((item) => text(item, 2000, 'List item'));
       total += b.items.join('').length;
     }
+    const L = MAGAZINE_LIMITS;
+    if (b.type === 'pullquote') {
+      b.text = text(r.text, L.pullText, 'Pull quote');
+      b.attribution = text(r.attribution, L.attribution, 'Pull quote name');
+      total += b.text.length + b.attribution.length;
+    }
+    if (b.type === 'factbox') {
+      b.heading = text(r.heading, L.heading, 'Fact box heading');
+      b.items = rows(r.items, L.factItems, 'A fact box\'s points', (item, n) => text(item, L.factItem, `Fact box point ${n}`));
+      total += b.heading.length + stringItems(b).join('').length;
+    }
+    if (b.type === 'timeline') {
+      b.heading = text(r.heading, L.heading, 'Timeline heading');
+      b.entries = rows(r.entries, L.entries, 'A timeline\'s entries', (row, n) => {
+        const e = record(row, 'Every timeline entry needs a label and text.');
+        return { label: text(e.label, L.entryLabel, `Timeline entry ${n} label`), text: text(e.text, L.entryText, `Timeline entry ${n} text`) };
+      });
+      total += b.heading.length + b.entries.reduce((n, e) => n + e.label.length + e.text.length, 0);
+    }
+    if (b.type === 'qa') {
+      b.items = rows(r.items, L.pairs, 'A Q&A\'s question and answer pairs', (row, n) => {
+        const q = record(row, 'Every Q&A pair needs a question and an answer.');
+        return { question: text(q.question, L.question, `Question ${n}`), answer: text(q.answer, L.answer, `Answer ${n}`) };
+      });
+      total += qaItems(b).reduce((n, q) => n + q.question.length + q.answer.length, 0);
+    }
     if (r.placement !== undefined && r.placement !== null && r.placement !== '') {
       if (b.type !== 'image' || !['wide', 'full', 'left', 'right'].includes(r.placement as string)) return error('Choose column width, wide, full width, left or right for an image.');
       if (depth > 0) return error('Size and alignment is not available for photos inside a section. Place the photo outside the section.');
@@ -287,20 +346,21 @@ export function checkStoryBlockLength(blocks: StoryBlock[]): void {
 }
 
 const lt = (v: string) => v.replace(/</g, '&lt;');
+/** Every plain-text field of one module, nested rows included: escaping and unescaping both go through here, so none can be missed. */
+function mapStoryText(b: StoryBlock, f: (v: string) => string): StoryBlock {
+  const o: StoryBlock = { ...b };
+  for (const key of ['text', 'alt', 'label', 'heading', 'attribution'] as const) if (o[key] !== undefined) o[key] = f(o[key]!);
+  if (o.items) o.items = o.items.map((item) => typeof item === 'string' ? f(item) : { question: f(item.question ?? ''), answer: f(item.answer ?? '') });
+  if (o.entries) o.entries = o.entries.map((e) => ({ label: f(e.label ?? ''), text: f(e.text ?? '') }));
+  if (o.photos) o.photos = o.photos.map((p) => ({ ...p, alt: f(p.alt ?? '') }));
+  return o;
+}
 /**
  * The same contract as the body (escapeHtmlInMarkdown): every "<" in module text becomes &lt;, so a stored module never
  * holds a tag, comment or autolink. Safe to apply twice. The renderer shows these fields as plain text (see story-block-render).
  */
 export function escapeStoryBlocks(blocks: StoryBlock[]): StoryBlock[] {
-  return mapStoryBlocks(blocks, (b) => {
-    const o: StoryBlock = { ...b };
-    if (o.text !== undefined) o.text = lt(o.text);
-    if (o.items) o.items = o.items.map(lt);
-    if (o.alt !== undefined) o.alt = lt(o.alt);
-    if (o.photos) o.photos = o.photos.map((p) => ({ ...p, alt: lt(p.alt ?? '') }));
-    if (o.label !== undefined) o.label = lt(o.label);
-    return o;
-  });
+  return mapStoryBlocks(blocks, (b) => mapStoryText(b, lt));
 }
 
 export function parseStoryBlocks(input: unknown): StoryBlock[] {
@@ -325,13 +385,68 @@ export function readStoredStoryBlocks(raw: unknown): StoryBlock[] | null {
 // "<" is left for escapeHtmlInMarkdown (every consumer applies it), so it never turns into the text `\&lt;`.
 const plainMarkdown = (value: string) => value.replace(/[\\`*_[\]>#]/g, (c) => `\\${c}`).replace(/\r?\n/g, ' ');
 
+// A plain line that stays a plain line in Markdown: no list marker, code fence or {{photo N}} marker from the editor's own words.
+const plainLine = (value: string) => plainMarkdown(value.trim()).replace(/^([-+~=])/, '\\$1').replace(/^(\d+)([.)])/, '$1\\$2').replace(/\{\{/g, '\\{\\{');
+const plainLines = (value: string, prefix = '') => value.split(/\r?\n/).map((line) => `${prefix}${plainLine(line)}`).join('\n');
+
+/**
+ * Magazine modules carry no level of their own: their headings sit one step under the latest heading above them (a heading module
+ * or a Markdown heading in a paragraph module), so nothing skips a level. The title is level 1; `last` follows reading order.
+ */
+export interface HeadingContext { last: number }
+export const nextHeadingLevel = (context: HeadingContext): number => Math.min(6, Math.max(2, context.last + 1));
+
+/**
+ * The level of the last heading a paragraph module renders, so the projection agrees with the page (which reads the rendered
+ * HTML): ATX and setext headings, also inside quotes and list items; nothing inside code fences or indented code.
+ */
+export function lastMarkdownHeading(markdown: string): number | undefined {
+  let last: number | undefined, fence = '', paragraph = 0; // paragraph: 1 + quote depth of the open paragraph, 0 = none
+  for (const raw of markdown.split(/\r\n?|\n/)) {
+    const quote = /^(?: {0,3}>[ \t]?)*/.exec(raw)![0];
+    const line = raw.slice(quote.length);
+    const depth = 1 + quote.split('>').length - 1;
+    const item = /^ {0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+/.exec(line);
+    const inner = item ? line.slice(item[0].length) : line;
+    if (fence) {
+      const close = /^ *(`{3,}|~{3,})[ \t]*$/.exec(line);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) fence = '';
+      continue;
+    }
+    const open = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})/.exec(inner);
+    if (open) { fence = open[1]; paragraph = 0; continue; }
+    if (!inner.trim()) { paragraph = 0; continue; }
+    const atx = /^ {0,3}(#{1,6})(?:[ \t]|$)/.exec(inner);
+    if (atx) { last = atx[1].length; paragraph = 0; continue; }
+    if (paragraph === depth && /^ {0,3}(?:=+|-+)[ \t]*$/.test(line)) { last = line.trim()[0] === '=' ? 1 : 2; paragraph = 0; continue; }
+    if (/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) { paragraph = 0; continue; }
+    if (item) paragraph = 0;
+    else if (!paragraph && !/^(?: {4}|\t)/.test(line)) paragraph = depth;
+  }
+  return last;
+}
+
 /** Search/legacy projection. Image modules contribute nothing (no alt-text paragraph, no inaccessible draft-photo URL). */
 export function storyBlocksToMarkdown(blocks: StoryBlock[]): string {
-  return normalizeStoryBlocks(blocks).map((b) => {
+  return projectBlocks(normalizeStoryBlocks(blocks), { last: 1 });
+}
+function projectBlocks(blocks: StoryBlock[], context: HeadingContext): string {
+  const heading = (value: string, level = nextHeadingLevel(context)) => value.trim() ? `${'#'.repeat(level)} ${plainMarkdown(value.trim())}` : '';
+  return blocks.map((b) => {
     switch (b.type) {
-      case 'section': return (b.content ?? []).map((column) => storyBlocksToMarkdown(column)).filter(Boolean).join('\n\n');
-      case 'text': return b.text || '';
-      case 'heading': return `${'#'.repeat(b.level || 2)} ${plainMarkdown(b.text || '')}`;
+      case 'section': return (b.content ?? []).map((column) => projectBlocks(column, context)).filter(Boolean).join('\n\n');
+      case 'text':
+        context.last = lastMarkdownHeading(b.text || '') ?? context.last;
+        return b.text || '';
+      case 'heading': context.last = b.level || 2; return `${'#'.repeat(b.level || 2)} ${plainMarkdown(b.text || '')}`;
+      case 'pullquote': {
+        if (!b.text?.trim()) return '';
+        return `${plainLines(b.text, '> ')}${b.attribution?.trim() ? `\n>\n> — ${plainMarkdown(b.attribution.trim())}` : ''}`;
+      }
+      case 'factbox': return [heading(b.heading || ''), stringItems(b).filter((i) => i.trim()).map((i) => `- ${plainLine(i)}`).join('\n')].filter(Boolean).join('\n\n');
+      case 'timeline': return [heading(b.heading || ''), (b.entries || []).filter((e) => e.label.trim() || e.text.trim()).map((e) =>
+        `- ${[e.label.trim() ? `**${plainMarkdown(e.label.trim())}**` : '', plainLine(e.text)].filter(Boolean).join(': ')}`).join('\n')].filter(Boolean).join('\n\n');
+      case 'qa': return qaItems(b).map((q) => [heading(q.question), q.answer.trim() ? plainLines(q.answer.trim()) : ''].filter(Boolean).join('\n\n')).filter(Boolean).join('\n\n');
       case 'quote': return (b.text || '').split('\n').map((line) => `> ${line}`).join('\n');
       case 'list': return (b.items || []).map((item) => `- ${plainMarkdown(item)}`).join('\n');
       case 'video': return b.url ? `[${plainMarkdown(b.label || 'Watch video')}](${b.url})` : '';
@@ -370,14 +485,6 @@ export function splitMarkdownIntoModules(markdown: string, max = 20_000): string
  * Paragraph and quote text too. Output is escaped again on write (escapeHtmlInMarkdown for the body, escapeStoryBlocks for modules).
  */
 export function unescapeStoryBlockPlainText(blocks: StoryBlock[]): StoryBlock[] {
-  const un = (v: string) => v.replace(/&lt;/g, '<');
-  return mapStoryBlocks(blocks, (b) => {
-    const o: StoryBlock = { ...b };
-    if (o.text !== undefined) o.text = un(o.text); // paragraph and quote too: the editor shows what was typed, and every "<" is escaped again on write
-    if (o.items) o.items = o.items.map(un);
-    if (o.alt !== undefined) o.alt = un(o.alt);
-    if (o.photos) o.photos = o.photos.map((p) => ({ ...p, alt: un(p.alt ?? '') }));
-    if (o.label !== undefined) o.label = un(o.label);
-    return o;
-  });
+  // Paragraph and quote too: the editor shows what was typed, and every "<" is escaped again on write.
+  return mapStoryBlocks(blocks, (b) => mapStoryText(b, (v) => v.replace(/&lt;/g, '<')));
 }

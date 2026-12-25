@@ -40,7 +40,7 @@ export function storyExcerpt(body: string | undefined | null, max = 400): string
       .replace(/`([^`]*)`/g, '$1')
       .replace(/(\*\*|__|\*|_|~~)/g, '');
     // Strip tags, decode entities, then remove every < and > (a decoded &lt;img ...&gt; must never become a tag), and any control characters.
-    t = decodeEntities(t.replace(/<[^>]*>/g, '')).replace(/\\([\\`*_{}\[\]()#+\-.!<>&])/g, '$1').replace(/[<>]/g, '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
+    t = decodeEntities(t.replace(/<[^>]*>/g, '')).replace(/\\([\\`*_{}\[\]()#+\-.!<>&~=])/g, '$1').replace(/[<>]/g, '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim();
     if (!t || /^[-*_=\s]{3,}$/.test(t)) continue;
     if ([...t].length <= max) return t;
     const cut = [...t].slice(0, max - 1).join('');
