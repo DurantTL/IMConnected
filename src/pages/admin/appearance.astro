@@ -1,0 +1,102 @@
+---
+// Color theme and section accents (issue #196). Plain form posts, no JavaScript needed. The theme samples carry
+// data-theme themselves, so they show each theme's real tokens; the dashboard's own colors never change.
+import Admin from '../../layouts/Admin.astro';
+import { readAppearance, saveAppearance } from '../../lib/appearance-store';
+import { THEME_KEYS, THEME_INFO, DEFAULT_THEME, readableTheme } from '../../lib/themes';
+import { getPublicStories } from '../../lib/public-stories';
+import { SECTIONS } from '../../lib/site';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+
+let saved = readAppearance(), theme = saved.theme, accents = saved.sectionAccents;
+let error = '', success = '';
+if (Astro.request.method === 'POST') {
+  try {
+    const form = await readFormLimited(Astro.request, 8 * 1024);
+    if (!form || form === 'too_big') throw new Error('The form is unreadable or too large.');
+    const version = String(form.get('version') ?? '');
+    if (!/^\d{1,12}$/.test(version)) throw new Error('Reload the page before saving.');
+    theme = readableTheme(form.get('theme')); accents = form.has('section_accents');
+    const result = saveAppearance(form.get('theme'), accents, Number(version), user.id, clientIp(Astro.request, Astro.clientAddress));
+    saved = readAppearance();
+    theme = saved.theme; accents = saved.sectionAccents;
+    if (result === 'conflict') { Astro.response.status = 409; error = 'Someone else changed the appearance, so nothing was saved. The saved choice is shown below; make your change again.'; }
+    else success = result === 'unchanged' ? 'No changes to save.' : 'Appearance saved. The public site uses it from the next page view.';
+  } catch (e) { Astro.response.status = 400; error = e instanceof Error ? e.message : 'The appearance could not be saved.'; theme = saved.theme; accents = saved.sectionAccents; }
+}
+let stories: { id: string; title: string }[] = [];
+try { stories = (await getPublicStories()).slice(0, 50).map((s) => ({ id: s.id, title: s.data.title })); } catch { /* the story preview is then not offered */ }
+---
+<Admin title="Appearance" current="appearance" wide>
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Appearance</h1><p class="admin-note">Choose the accent colors of the public site: links, buttons, labels, soft backgrounds and lines. Navy, the logo and the typefaces stay, and the dashboard does not change. Preview before saving.</p></div></div>
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  <form method="post" class="appearance-editor" action="/admin/appearance">
+    <input type="hidden" name="version" value={saved.version} />
+    <fieldset>
+      <legend>Color theme</legend>
+      <div class="theme-cards">{THEME_KEYS.map((key) => (
+        <label class="theme-card">
+          <input type="radio" name="theme" value={key} checked={key === theme} aria-describedby={`theme-note-${key}`} />
+          <span class="theme-name"><strong>{THEME_INFO[key].label}</strong>{key === DEFAULT_THEME && <span class="theme-default"> (default)</span>}{key === saved.theme && <span class="theme-default"> · on the site now</span>}</span>
+          <span class="theme-sample" data-theme={key} aria-hidden="true">
+            <span class="ts-band"><span class="ts-bright">News</span><span class="ts-pale">Features</span><span class="ts-pill">Submit a story</span></span>
+            <span class="ts-body"><span class="ts-label">Section label</span><span class="ts-link">A link to a story</span><span class="ts-button">Button</span><span class="ts-soft">Soft background</span></span>
+          </span>
+          <span class="admin-note" id={`theme-note-${key}`}>{THEME_INFO[key].note}</span>
+        </label>
+      ))}</div>
+    </fieldset>
+    <fieldset class="appearance-accents">
+      <legend>Section accents</legend>
+      <label class="appearance-check"><input type="checkbox" name="section_accents" checked={accents} aria-describedby="accents-note" />Give each section its own accent color</label>
+      <p class="admin-note" id="accents-note">Off by default. The color shows on the section’s labels and section page. The section’s name is always written beside it. These colors are the same under every theme.</p>
+      <p class="accent-samples" data-section-accents="on" aria-hidden="true">{SECTIONS.map((s) => <span data-sec={s.key}>{s.label}</span>)}</p>
+    </fieldset>
+    <div class="appearance-actions"><button class="cms-btn" type="submit">Save appearance</button></div>
+    <fieldset class="appearance-preview-box">
+      <legend>Preview without saving</legend>
+      <p class="admin-note">Opens the real page in a new tab with the choice above. Only you see it.</p>
+      <div class="appearance-actions">
+        <button class="cms-btn secondary" type="submit" name="page" value="home" formaction="/admin/appearance/preview" formtarget="_blank">Preview the home page<span class="sr-only"> (new tab)</span></button>
+      </div>
+      {stories.length > 0 ? (
+        <div class="appearance-story">
+          <label>Story to preview<select name="story">{stories.map((s) => <option value={s.id}>{s.title}</option>)}</select></label>
+          <button class="cms-btn secondary" type="submit" name="page" value="story" formaction="/admin/appearance/preview" formtarget="_blank">Preview this story<span class="sr-only"> (new tab)</span></button>
+        </div>
+      ) : <p class="admin-note">A story preview appears here once a story is on the live site.</p>}
+    </fieldset>
+  </form>
+</Admin>
+<style>
+  .appearance-editor{display:grid;gap:18px}
+  .appearance-editor fieldset{margin:0;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);min-width:0}
+  .appearance-editor legend{font-weight:700;padding:0 6px}
+  .theme-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  @media(max-width:1300px){.theme-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:600px){.theme-cards{grid-template-columns:minmax(0,1fr)}.appearance-editor fieldset{padding:12px}}
+  .theme-card{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"radio name" "sample sample" "note note";gap:10px;align-content:start;align-items:center;padding:12px;min-width:0;border:2px solid var(--line);border-radius:10px;background:#fff;cursor:pointer}
+  .theme-card input{grid-area:radio;width:24px;height:24px;margin:0}.theme-name{grid-area:name;min-height:44px;display:flex;flex-wrap:wrap;align-items:center;gap:0 4px}.theme-card .admin-note{grid-area:note;margin:0}
+  .theme-card:has(input:checked){border-color:var(--adm-navy);box-shadow:inset 0 0 0 1px var(--adm-navy)}
+  .theme-card:has(input:focus-visible){outline:3px solid var(--adm-navy);outline-offset:2px}
+  .theme-default{color:var(--adm-muted);font-size:.85rem}
+  .theme-sample{grid-area:sample;display:block;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#F8F7F5;font:600 .85rem/1.4 'Source Sans 3',system-ui,sans-serif}
+  .ts-band{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px;background:#0B3954}
+  .ts-bright{color:#fff;border-bottom:3px solid var(--accent)}.ts-pale{color:var(--accent-soft)}.ts-pill{margin-left:auto;background:var(--accent);color:#0B3954;padding:3px 10px}
+  .ts-body{display:grid;justify-items:start;gap:8px;padding:10px;border-top:3px solid var(--brand)}
+  .ts-label{color:var(--brand-text);text-transform:uppercase;letter-spacing:.08em;font-size:.75rem}.ts-link{color:var(--brand-text);text-decoration:underline}
+  .ts-button{background:var(--brand);color:#fff;padding:6px 12px;border-radius:9px}.ts-soft{justify-self:stretch;background:var(--brand-soft);color:#0B3954;padding:6px 8px;border:1px solid var(--line)}
+  .appearance-check{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}.appearance-check input{width:24px;height:24px;flex:none}
+  .accent-samples{display:flex;flex-wrap:wrap;gap:8px 20px;margin:10px 0 0;padding:10px;background:#F8F7F5;border-radius:8px}
+  .accent-samples span{color:var(--sec);font-weight:700;text-transform:uppercase;letter-spacing:.08em;font-size:.8rem}
+  .appearance-actions{display:flex;flex-wrap:wrap;gap:12px}
+  .appearance-story{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-top:12px;min-width:0}
+  .appearance-story label{display:grid;gap:6px;font-size:.85rem;font-weight:600;flex:1 1 260px;min-width:0;max-width:520px}
+  .appearance-story select{width:100%;min-height:44px;padding:9px;border:1px solid var(--adm-field);border-radius:7px;font:inherit;color:var(--ink);background:#fff}
+  .appearance-editor .cms-btn{min-height:44px}
+</style>

@@ -5,6 +5,8 @@ import Footer from '../components/Footer.astro';
 import { SITE } from '../lib/site';
 import viewTransitionCss from '../styles/view-transitions.css?inline';
 import viewTransitionScript from '../scripts/view-transition.js?raw';
+import { readAppearance } from '../lib/appearance-store';
+import { appearanceAttrs, THEME_INFO } from '../lib/themes';
 
 interface Props {
   title?: string;
@@ -22,16 +24,19 @@ const canonical = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname 
 // Page transitions are for the public site only; the administrator preview under /admin uses this layout too.
 const transitions = !/^\/admin(\/|$)/.test(Astro.url.pathname);
 const ogImage = image ? new URL(image, Astro.site).href : undefined;
+// The color theme (issue #196). Prerendered pages are built without a database; the server stamps them when sending.
+const appearance = Astro.isPrerendered ? undefined : (Astro.locals.appearance ??= readAppearance());
+const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
 ---
 <!doctype html>
-<html lang="en">
+<html lang="en" {...(appearance ? appearanceAttrs(appearance) : {})}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
-    {noindex && <meta name="robots" content="noindex" />}
+    {(noindex || preview) && <meta name="robots" content="noindex" />}
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="alternate" type="application/rss+xml" title={SITE.name} href="/rss.xml" />
     <meta property="og:site_name" content={SITE.name} />
@@ -56,6 +61,7 @@ const ogImage = image ? new URL(image, Astro.site).href : undefined;
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
+    {preview && <div class="appearance-preview" role="status"><p><strong>Preview: not saved.</strong> The {THEME_INFO[appearance!.theme].label} theme{appearance!.sectionAccents ? ' with section accents' : ''}. Nothing here is on the live site. Close this tab to go back.</p></div>}
     <Header current={current} />
     <main id="main">
       <slot />

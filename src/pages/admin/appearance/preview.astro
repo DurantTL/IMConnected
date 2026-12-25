@@ -1,0 +1,40 @@
+---
+// Administrator-only preview of the home page or one live story in an unsaved color theme (issue #196). It renders the
+// real public page. It saves nothing, writes no audit entry and never touches the public page cache: the middleware does
+// not cache /admin paths, hardens them (no-store, noindex), checks the role and the request's Origin before this runs.
+import HomePage from '../../../components/HomePage.astro';
+import StoryPage from '../../../components/StoryPage.astro';
+import Base from '../../../layouts/Base.astro';
+import { asUnavailable, getPublicStories } from '../../../lib/public-stories';
+import { loadStoryView } from '../../../lib/story-view';
+import { readHomepageLayout } from '../../../lib/homepage-layout-store';
+import { normalizeTheme, type ThemeKey } from '../../../lib/themes';
+import { readFormLimited } from '../../../lib/draft-http';
+export const prerender = false;
+if (Astro.locals.user?.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+// Only the Preview buttons (a POST) show a preview; opening the address goes back to the settings.
+if (Astro.request.method !== 'POST') return Astro.redirect('/admin/appearance', 303);
+
+const form = await readFormLimited(Astro.request, 8 * 1024);
+if (!form || form === 'too_big') return new Response('The form is unreadable or too large.', { status: 400 });
+let theme: ThemeKey;
+try { theme = normalizeTheme(form.get('theme')); } catch (e) { return new Response(e instanceof Error ? e.message : 'Unknown theme.', { status: 400 }); }
+const page = form.get('page') === 'story' ? 'story' : 'home';
+
+let view: Awaited<ReturnType<typeof loadStoryView>> | undefined;
+let stories: Awaited<ReturnType<typeof getPublicStories>> | undefined;
+try {
+  if (page === 'story') view = await loadStoryView(String(form.get('story') ?? ''));
+  else stories = await getPublicStories();
+} catch (err) { return asUnavailable(err); }
+if (page === 'story' && !view) return new Response('That story is not on the live site. Choose another on the appearance page.', { status: 404 });
+
+Astro.locals.appearance = { version: 0, theme, sectionAccents: form.has('section_accents') };
+Astro.locals.appearancePreview = true;
+const layout = readHomepageLayout();
+---
+{view ? (
+  <StoryPage author={view.author} story={view.story} related={view.related} inlinePhotoUrls={view.used} inlinePhotoIndices={view.usedPhotoIndices} dropCapFits={view.dropCapFits}><Fragment set:html={view.html} /></StoryPage>
+) : (
+  <Base current="home" title="Color theme preview" noindex><HomePage stories={stories!} blocks={layout.blocks} design={layout.design} /></Base>
+)}

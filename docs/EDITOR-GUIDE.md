@@ -28,6 +28,17 @@ An administrator picks **Section editor** and ticks at least one section, when i
 
 **Before rolling back** to an older version of the site, disable every Contributor and Section editor account (Editors, Manage, Disable). An older version may not know the role and would treat them as full Editors.
 
+## Appearance: color themes
+
+Administrators only, under **Site → Appearance**.
+
+- **Color theme.** *Current* (teal and mint, the default), *Wheat* (a warm, muted gold), *Cedar* (deep evergreen and sage) or *Brick* (soft red clay). A theme changes accents only: links, buttons, labels, soft backgrounds and lines. Navy, the logo, the typefaces and this dashboard stay the same. There is no color picker, so text stays readable.
+- **Section accents.** Off by default. When on, each section's labels and section page get their own color (News blue, Features plum, Youth & Pathfinders rust, Kids green), the same under every theme. The section's name is always written out too.
+- **Preview** opens the home page, or a story you choose, in a new tab with your unsaved choice. Only you see it.
+- **Save appearance** changes the public site from the next page view (a reader's browser may keep a page for a few minutes). If someone else saved first, nothing is saved and you are shown their choice.
+
+Printed pages stay black on white. Emails to editors and submitters keep their own colors.
+
 ## Movement on the public site
 
 Pages cross-fade, a story card's photo can grow into the story, sections rise gently as you scroll, and buttons and cards respond to touch. There is nothing for editors to set. Readers who turn on "reduce motion" on their device see none of it, and printed pages are not affected. A flyer or a very differently shaped photo simply cross-fades.
