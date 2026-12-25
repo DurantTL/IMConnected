@@ -6,6 +6,9 @@ import { LIMITS } from '../../lib/limits';
 const submittable = SECTIONS.filter((s) => s.submittable);
 const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
 const areaMap = Object.fromEntries(submittable.map((s) => [s.key, s.areas ?? []]));
+// Without JavaScript one category list has to serve every section, so it is grouped by section.
+const grouped = submittable.filter((s) => s.areas?.length);
+const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
 ---
 <Base title="Submit a Story" description="Share news, stories, announcements and events from your church, school or club with IMConnected.">
   <div class="wrap">
@@ -19,7 +22,7 @@ const areaMap = Object.fromEntries(submittable.map((s) => [s.key, s.areas ?? []]
     </header>
 
     <div class="notice" style="background:var(--accent-soft);margin-bottom:24px;max-width:760px">
-      <strong>Writing tip:</strong> Start with the essentials — <em>who</em> was involved, <em>what</em> happened,
+      <strong>Writing tip:</strong> Start with the essentials — <em>who</em> was involved, <em>what</em> happened,{' '}
       <em>when</em> and <em>where</em> it took place, and <em>why</em> it matters. Then add details, quotes and background.
     </div>
 
@@ -74,6 +77,21 @@ const areaMap = Object.fromEntries(submittable.map((s) => [s.key, s.areas ?? []]
             <label for="area">Category *</label>
             <select id="area" name="area"></select>
           </div>
+          {/* The list above is filled by the script; without it, this one is the category field. The empty list above sends nothing. */}
+          <noscript>
+            <div class="field">
+              <label for="area-nojs">Category (for {grouped.map((s) => s.label).join(' and ')})</label>
+              <select id="area-nojs" name="area" aria-describedby="area-nojs-hint">
+                <option value="">Choose…</option>
+                {grouped.map((s) => (
+                  <optgroup label={s.label}>
+                    {s.areas!.map((a) => <option value={a.key}>{a.label}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+              <span class="hint" id="area-nojs-hint">Pick one listed under your section.{plain.length > 0 && ` Leave this blank for ${plain.join(' and ')}.`}</span>
+            </div>
+          </noscript>
         </div>
         <div class="field">
           <label for="title">Headline *</label>

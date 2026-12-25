@@ -614,6 +614,60 @@ try {
           check(`[${w}px] no page errors`, errs.length === 0, errs.join('|'));
           await ctx.close();
         }
+
+        // ---- without JavaScript: the category can be chosen, for every section and every type ----
+        {
+          const withJs = await browser.newContext();
+          const pj = await withJs.newPage();
+          await pj.goto(BASE + '/submit/');
+          await pj.locator('#section').selectOption('news');
+          check('with JavaScript there is still one category field, filled by the chosen section', await pj.locator('[name="area"]').count() === 1 && await pj.locator('#area option').count() === 5 && await pj.locator('#area').isVisible() && await pj.locator('#area optgroup').count() === 0);
+          check('the writing tip keeps the space in "happened, when"', (await pj.locator('.wrap > .notice').innerText()).includes('what happened, when and where'));
+          await withJs.close();
+          const draftsByTitle = (t) => q('SELECT * FROM drafts WHERE title = ?', t);
+
+          const ctx = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+          const p = await ctx.newPage();
+          const fill = async (kind, section, area, title) => {
+            await p.goto(BASE + '/submit/');
+            await p.locator(`input[name="kind"][value="${kind}"]`).check();
+            await p.locator('#name').fill(SUBMITTER.name);
+            await p.locator('#church').fill(SUBMITTER.church);
+            await p.locator('#email').fill(SUBMITTER.email);
+            await p.locator('#section').selectOption(section);
+            if (area) await p.locator('#area-nojs').selectOption(area);
+            await p.locator('#title').fill(title);
+            await p.locator('#body').fill(form().body);
+            if (kind === 'event') await p.locator('#eventDate').fill(chicagoDay(10));
+            await p.locator('input[name="consent"]').check();
+          };
+          const send = async () => { await Promise.all([p.waitForNavigation(), p.locator('#submit-btn').click()]); return p.locator('body').innerText(); };
+          await p.goto(BASE + '/submit/');
+          const groups = await p.locator('#area-nojs optgroup').evaluateAll((els) => els.map((g) => `${g.label}:${[...g.children].map((o) => o.value).join(',')}`));
+          check('without JavaScript one category list is shown, grouped by section', await p.locator('#area-nojs').isVisible() && !(await p.locator('#area').isVisible()) && groups.join('|') === 'News:conference,churches,schools,camp|Youth & Pathfinders:youth,pathfinders,adventurers' && /Leave this blank for Features and Kids/.test(await p.locator('#area-nojs-hint').innerText()), groups.join('|'));
+          check('...and the page does not scroll sideways at 390px', await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 0);
+          for (const [kind, section, area] of [['story', 'news', 'churches'], ['announcement', 'youth', 'pathfinders'], ['event', 'news', 'camp'], ['story', 'features', '']]) {
+            const title = `Nojs browser ${kind} ${section}`;
+            await fill(kind, section, area, title);
+            await send();
+            const d = draftsByTitle(title)[0];
+            check(`without JavaScript, kind "${kind}" can be sent to ${section}${area ? ` / ${area}` : ''}`, p.url().includes('/submit/thanks/') && d?.section === section && (d?.area ?? '') === area, `${p.url()} ${d?.section} ${d?.area}`);
+          }
+          for (const [section, area, message] of [
+            ['news', '', 'Please choose a category for News: Conference, Churches, Schools or Camp.'],
+            ['youth', 'churches', 'Please choose a category for Youth & Pathfinders: Youth, Pathfinders or Adventurers.'],
+            ['features', 'churches', '“Churches” is a category of News, but you chose Features, which has none. Choose News as the section, or leave the category blank.'],
+          ]) {
+            const title = `Nojs mismatch ${section} ${area}`;
+            await fill('story', section, area, title);
+            const text = await send();
+            check(`without JavaScript, ${section} with "${area}" is explained and nothing is stored`, text.includes(message) && text.includes('Back button') && !draftsByTitle(title).length, text.slice(0, 400));
+            await p.goBack();
+            check('...and going Back keeps what was typed', await p.locator('#title').inputValue() === title && await p.locator('#body').inputValue() === form().body);
+          }
+          await ctx.close();
+          run("DELETE FROM drafts WHERE title LIKE 'Nojs browser %'");
+        }
       } finally { await browser.close(); }
     }
   }
