@@ -18,8 +18,9 @@ function neverSent(err: unknown): boolean {
 
 const message = (text: string): string | undefined => {
   try {
-    const o = JSON.parse(text) as { message?: unknown; Message?: unknown } | null; // AWS also answers with a capital M
-    const m = o?.message ?? o?.Message;
+    // AWS also answers with a capital M; Microsoft Graph and Google put it under "error".
+    const o = JSON.parse(text) as { message?: unknown; Message?: unknown; error?: { message?: unknown } } | null;
+    const m = o?.message ?? o?.Message ?? o?.error?.message;
     return typeof m === 'string' ? m.slice(0, 1000) : undefined;
   } catch {
     return undefined;

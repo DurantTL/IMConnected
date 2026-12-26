@@ -117,7 +117,12 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
             {open.map((f) => (
               <>
                 <label for={id(f.def.id)}>{f.def.label}{!f.def.required && ' (optional)'}</label>
-                {f.def.secret ? (
+                {f.def.choices ? (
+                  <select id={id(f.def.id)} name={`field_${f.def.id}`} aria-describedby={id(`${f.def.id}-help`)}>
+                    <option value="">Choose</option>
+                    {f.def.choices.map((c) => <option value={c.value} selected={(about === s.def.id && f.def.id in typed ? typed[f.def.id] : f.value) === c.value}>{c.label}</option>)}
+                  </select>
+                ) : f.def.secret ? (
                   <input id={id(f.def.id)} name={`field_${f.def.id}`} type="password" autocomplete="new-password" spellcheck="false" aria-describedby={id(`${f.def.id}-help`)} data-lpignore="true" data-1p-ignore />
                 ) : (
                   <input id={id(f.def.id)} name={`field_${f.def.id}`} type="text" maxlength={f.def.max} spellcheck="false" autocapitalize="none" autocomplete="off" value={about === s.def.id && f.def.id in typed ? typed[f.def.id] : f.value} aria-describedby={id(`${f.def.id}-help`)} />
@@ -156,7 +161,7 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
   .svc-list a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
   .svc-email{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
   .svc{min-width:0}
-  .svc input[type="text"],.svc input[type="password"]{min-height:44px;width:100%;max-width:520px}
+  .svc input[type="text"],.svc input[type="password"],.svc select{min-height:44px;width:100%;max-width:520px}
   .svc button{min-height:44px}
   .svc-server,.svc-value{overflow-wrap:anywhere}
   .svc-remove{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}

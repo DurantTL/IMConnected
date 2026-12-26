@@ -113,14 +113,18 @@ const hasPk = hasPasskey(user.id) && passkeysEnabled();
 const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
 
 const GROUP: Record<SenderGroup, { title: string; about: string }> = {
-  general: { title: 'General sender', about: 'Used for every message unless a kind below says otherwise. Left empty, the sender saved for Resend on Connections is used.' },
+  general: { title: 'General sender', about: 'Used for every message unless a kind below says otherwise. Left empty, the sender saved for Resend on Connections is used; with none, the mailbox of the service in use.' },
   security: { title: PURPOSE_LABEL.security, about: 'Invitations, backup warnings and other messages that must arrive.' },
   editorial: { title: PURPOSE_LABEL.editorial, about: 'New submissions, review notices and assignments.' },
   people: { title: PURPOSE_LABEL.people, about: 'Address confirmations and thank-you notes.' },
 };
 const FIELD_LABEL = { name: 'Sender name', address: 'Sender address', replyTo: 'Reply-to address' } as const;
 /** Kinds of message with no sender address at all: none of them can be sent. */
-const noSender = (['security', 'editorial', 'people'] as const).filter((p) => !senderFor(p, process.env, settings)).map((p) => PURPOSE_LABEL[p]);
+const inUse = services.find((a) => a.id === (ready[settings.service] ? settings.service : settings.backup));
+const mailbox = inUse?.mailbox?.(process.env);
+const noSender = (['security', 'editorial', 'people'] as const).filter((p) => !senderFor(p, process.env, settings, mailbox)).map((p) => PURPOSE_LABEL[p]);
+/** Sender addresses that are not the mailbox of the service in use: it must be allowed to send as them. */
+const otherSenders = mailbox ? [...new Set((['security', 'editorial', 'people'] as const).map((p) => senderFor(p, process.env, settings, mailbox)?.from ?? '').map((f) => (/<([^<>]+)>$/.exec(f)?.[1] ?? f).trim()).filter((a) => a && a.toLowerCase() !== mailbox.toLowerCase()))] : [];
 
 function said(r: LogRow): string {
   if (r.result === 'accepted') return r.backup ? 'Accepted by the backup service' : 'Accepted by the service';
@@ -156,6 +160,8 @@ const missed = limitedSince(Date.now() - 24 * 60 * 60 * 1000);
     </ul>
     {!ready[settings.service] && <p class="admin-error">{label(settings.service)} is the service in use but has no keys, so {settings.backup && ready[settings.backup] ? 'messages go through the backup service' : 'no email is sent'}.</p>}
     {noSender.length > 0 && <p class="admin-error" id="mail-no-sender">There is no sender address for: {noSender.join('; ')}. Those messages are not sent. Fill in an address under General sender.</p>}
+    {inUse && otherSenders.length > 0 && <p class="admin-note mail-wrap" id="mail-other-sender">{inUse.label} sends through the mailbox {mailbox}, and some messages are from {otherSenders.join(', ')}. That mailbox must be allowed to send as each of them. Send a test after changing this.</p>}
+    <p class="admin-note">Microsoft 365, Google Workspace and SMTP send through one mailbox or account. The sender address has to be that mailbox or an address it is allowed to send as: Microsoft 365 and most mail servers refuse any other, and Gmail replaces it with the mailbox’s own.</p>
     {serverFrom && <p class="mail-wrap"><strong>Sender:</strong> set by the server (<code>EMAIL_FROM</code>): {serverFrom}. It is used for every message; sender names and addresses saved here are not used.</p>}
     {serverReply && <p class="mail-wrap"><strong>Reply-to:</strong> set by the server (<code>EMAIL_REPLY_TO</code>): {serverReply}. It is used for every message.</p>}
     <form method="post" action="/admin/services/email" autocomplete="off" {...freshAttrs}>
@@ -206,6 +212,42 @@ const missed = limitedSince(Date.now() - 24 * 60 * 60 * 1000);
       </ol>
     </details>
     <details>
+      <summary>Microsoft 365</summary>
+      <ol>
+        <li>Choose the mailbox that will send, for example a shared mailbox such as stories@example.org.</li>
+        <li>In the Microsoft Entra admin center, <strong>App registrations, New registration</strong> (accounts in this organization only). Note the Application (client) ID and Directory (tenant) ID. Do not reuse the app used for signing in.</li>
+        <li>Under <strong>Certificates &amp; secrets</strong>, add a client secret and copy its Value. Note when it expires.</li>
+        <li><strong>Limit the app to the one mailbox (recommended):</strong> do not add any API permission in Entra. In Exchange Online PowerShell (start with <code>Connect-ExchangeOnline</code>; if it asks you to, run <code>Enable-OrganizationCustomization</code> once), with the IDs from <strong>Enterprise applications</strong> (not App registrations):
+          <pre tabindex="0" role="group" aria-label="PowerShell commands"><code>New-ServicePrincipal -AppId &lt;client id&gt; -ObjectId &lt;enterprise application object id&gt; -DisplayName "IMConnected email"
+New-ManagementScope -Name "IMConnected sender" -RecipientRestrictionFilter "EmailAddresses -eq 'smtp:stories@example.org'"
+New-ManagementRoleAssignment -App &lt;enterprise application object id&gt; -Role "Application Mail.Send" -CustomResourceScope "IMConnected sender"
+Test-ServicePrincipalAuthorization -Identity &lt;client id&gt; -Resource stories@example.org</code></pre>
+          The test shows InScope True for that mailbox and False for any other. Changes can take up to two hours.</li>
+        <li><strong>The older way:</strong> add the Microsoft Graph <strong>application</strong> permission <code>Mail.Send</code>, grant admin consent, and then limit it with an application access policy (<code>New-ApplicationAccessPolicy … -AccessRight RestrictAccess</code> on a mail-enabled security group that holds only that mailbox). Without a limit, <code>Mail.Send</code> can send as anyone in the organization. Do not use both ways at once: a permission given in Entra is not limited by the Exchange scope.</li>
+        <li>Enter the IDs, the secret and the mailbox on <a href="/admin/services#svc-microsoft">Connections</a>.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Google Workspace</summary>
+      <ol>
+        <li>Choose the mailbox that will send, for example stories@example.org (a real user, not a group).</li>
+        <li>In the Google Cloud console, make a project, turn on the <strong>Gmail API</strong>, create a <strong>service account</strong> with no roles, and add a <strong>JSON key</strong>. Note the service account’s numeric Client ID. If Google won’t let you make a key, an organization policy blocks it; a Google Cloud administrator can allow it for this project.</li>
+        <li>A super administrator opens the Admin console, <strong>Security, Access and data control, API controls, Manage Domain Wide Delegation, Add new</strong>, and enters that Client ID with this one scope only: <code>https://www.googleapis.com/auth/gmail.send</code>.</li>
+        <li><strong>Guard the key.</strong> Delegation is not limited to one mailbox: whoever holds this key can send as <em>any</em> person in your domain. Keep no copy of the file after pasting it, never email it, and use this service account for nothing else.</li>
+        <li>Paste the file and enter the mailbox on <a href="/admin/services#svc-google">Connections</a>. To send from another address, add it to that mailbox under Gmail’s “Send mail as”.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>SMTP server</summary>
+      <ol>
+        <li>Ask your mail provider for the server name, port and security: usually port 587 with STARTTLS, or 465 with TLS from the start. The server must have a valid certificate.</li>
+        <li>Use an account made for the site, and an <strong>app password</strong> where the provider offers one (Gmail needs one, with 2-Step Verification on; type it without spaces). Microsoft is retiring password sign-in for SMTP, so use Microsoft 365 above for a Microsoft mailbox.</li>
+        <li>In your domain’s DNS, add the <strong>SPF</strong> and <strong>DKIM</strong> records your provider gives. One SPF record per name: add the provider to an existing one instead of making a second.</li>
+        <li>Add a <strong>DMARC</strong> TXT record at _dmarc.yourdomain, for example <code>v=DMARC1; p=none; rua=mailto:you@yourdomain</code>. If there is already a record there, keep it and do not add a second.</li>
+        <li>Enter the server, account and password on <a href="/admin/services#svc-smtp">Connections</a>.</li>
+      </ol>
+    </details>
+    <details>
       <summary>Amazon SES</summary>
       <ol>
         <li>In the Amazon SES console, choose a region and create an identity for your domain with Easy DKIM.</li>
@@ -246,6 +288,7 @@ const missed = limitedSince(Date.now() - 24 * 60 * 60 * 1000);
   .mail legend{font-weight:700}
   .mail li{margin-bottom:8px}
   .mail code,.mail-wrap{overflow-wrap:anywhere}
+  .mail pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
   .mail-status{padding:0;list-style:none}
   .mail-recent{list-style:none;margin:0;padding:0}
   .mail-recent li{display:flex;flex-wrap:wrap;gap:2px 14px;padding:8px 0;border-top:1px solid var(--line)}

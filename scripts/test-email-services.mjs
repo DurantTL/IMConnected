@@ -298,7 +298,7 @@ async function sending() {
 
   // senders
   check('a backup equal to the service is refused', set({ backup: 'resend' }).result === 'invalid');
-  check('an unknown service is refused', set({ service: 'smtp' }).result === 'invalid' && set({ backup: 'smtp' }).result === 'invalid');
+  check('an unknown service is refused', set({ service: 'sendmail' }).result === 'invalid' && set({ backup: 'sendmail' }).result === 'invalid');
   for (const [k, v] of [['general.name', 'A <b@example.org>'], ['general.name', 'Smith, J'], ['people.address', 'a@example.org, b@example.org'], ['security.replyTo', 'a@example.org\r\nBcc: x@example.org'], ['editorial.address', 'nobody']]) {
     const res = set({ [k]: v });
     check(`${k} ${JSON.stringify(v)} is refused without echoing it`, res.result === 'invalid' && !res.error.includes(v));
