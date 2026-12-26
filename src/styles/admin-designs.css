@@ -22,25 +22,33 @@
 .admin .ds-check input[type='checkbox'], .admin .ds-pick input { width: 22px; height: 22px; flex: none; }
 .ds-choose { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 16px; max-width: 40rem; }
 .ds-choose .ds-field { flex: 1 1 14rem; margin: 0; }
-.admin :is(.ds-new, .ds-form, .ds-tpl, .ds-tools, .ds-props, .ds-bar, .ds-choose, .ds-contrast) button { min-height: 44px; min-width: 44px; }
+.admin :is(.ds-new, .ds-form, .ds-tpl, .ds-panel, .ds-bar, .ds-choose, .ds-contrast) button { min-height: 44px; min-width: 44px; }
 .ds-tpl { display: flex; flex-direction: column; gap: 8px; }
 .ds-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
 
-.ds-sizes { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
-.ds-chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--adm-field); border-radius: 999px; text-decoration: none; font-weight: 700; color: var(--adm-ink); }
+/* ---------- the editor's page: one slim bar, the design, one panel ---------- */
+body.admin .admin-main:has(> .ds-head) { padding-top: 12px; padding-bottom: 32px; }
+.ds-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0 0 8px; }
+.admin-main .ds-head h1 { margin: 0; font-size: 1.25rem; }
+.ds-head .ds-links { flex: 1 1 14rem; min-width: 0; margin: 0; flex-wrap: nowrap; font-size: .9rem; }
+.ds-head .ds-links a { flex: none; }
+.ds-head .ds-links .ds-story { display: block; flex: 0 1 auto; min-width: 0; line-height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-sizerow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; }
+.ds-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ds-chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--adm-field); border-radius: 999px; text-decoration: none; font-weight: 700; font-size: .9rem; color: var(--adm-ink); }
 .ds-chip[aria-current] { background: var(--adm-fill, var(--adm-navy-deep)); color: var(--adm-on-fill, var(--adm-card)); border-color: transparent; }
 
-.ds-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
-.ds-editor:not(.ds-live) { grid-template-columns: minmax(0, 1fr); }
-/* The page is never taller than the window, so tall sizes stay whole on screen. */
-.ds-stage { min-width: 0; padding: 0; }
-.ds-stage > #ds-cv, .ds-board { width: 100%; max-width: 760px; margin: 0 auto; }
-.ds-editor[data-size='phone'] :is(#ds-cv, .ds-board) { max-width: min(520px, 56vh); }
-.ds-editor[data-size='cover'] :is(#ds-cv, .ds-board) { max-width: min(480px, 52vh); }
-.ds-editor[data-size='square'] :is(#ds-cv, .ds-board) { max-width: min(600px, 70vh); }
-.ds-editor[data-size='tall'] :is(#ds-cv, .ds-board) { max-width: min(400px, 40vh); }
+.ds-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 20px; align-items: start; }
+.ds-stage { min-width: 0; }
+/* The handles of a layer that reaches past the edge must not make the page wider. */
+.ds-live { overflow-x: clip; }
+.ds-saverow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 8px; }
+.ds-saverow .cms-btn { flex: none; margin: 0; min-height: 44px; }
+.ds-saverow .ds-status { flex: 1 1 auto; min-width: 0; max-height: 4.5em; overflow-y: auto; }
+/* A design is never taller than the window, so tall sizes are seen whole. */
+.ds-stage > #ds-cv, .ds-board { width: min(100%, var(--ds-tall, 70vh) * var(--ds-ratio)); margin: 0 auto; }
 .ds-board { position: relative; }
-.ds-holder { box-shadow: 0 1px 8px rgb(0 0 0 / .18); }
+.ds-holder { box-shadow: 0 4px 26px rgb(0 0 0 / .2); }
 .ds-holder .ds-layer { cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
 .ds-holder .ds-layer:hover, .ds-holder .ds-chosen { outline: 2px solid var(--adm-gold); }
 .admin .ds-holder .ds-layer:focus-visible { outline: 3px solid var(--adm-gold); outline-offset: 2px; }
@@ -54,17 +62,36 @@
 .ds-guide { position: absolute; background: var(--adm-gold); box-shadow: 0 0 0 1px var(--adm-ink); }
 .ds-guide-v { top: 0; bottom: 0; width: 1px; }
 .ds-guide-h { left: 0; right: 0; height: 1px; }
-.ds-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.ds-namefield { flex: 1 1 14rem; margin: 0; }
-.ds-status { flex: 1 1 100%; margin: 0; min-height: 1.5em; overflow-wrap: anywhere; }
+.ds-bar { display: flex; align-items: center; gap: 8px; flex: 1 1 22rem; min-width: 0; }
+.ds-namefield { display: flex; align-items: center; gap: 8px; flex: 1 1 8rem; min-width: 0; font-weight: 700; font-size: .9rem; }
+.admin .ds-namefield input { box-sizing: border-box; flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); }
+.ds-status { flex: 0 1 auto; margin: 0; min-height: 1.5em; font-size: .9rem; overflow-wrap: anywhere; }
+.ds-bar .cms-btn { padding: 10px 12px; flex: none; }
+.ds-bar .cms-btn[aria-disabled='true'] { opacity: .55; cursor: default; }
 .ds-warn { font-weight: 700; color: var(--adm-bad-ink, #8f3f34); }
-.ds-contrast { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; min-height: 52px; margin-top: 8px; text-align: center; overflow-wrap: anywhere; }
-.ds-tools, .ds-props { min-width: 0; }
-.ds-tools h2, .ds-props h2 { font-size: 1rem; margin: 24px 0 8px; overflow-wrap: anywhere; }
+.ds-contrast { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; min-height: 48px; margin-top: 4px; font-size: .92rem; text-align: center; overflow-wrap: anywhere; }
+.ds-panel { min-width: 0; border: 1px solid var(--adm-line); border-radius: 12px; background: var(--adm-card); }
+.ds-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--adm-line); }
+.admin .ds-tab { min-height: 48px; padding: 0 2px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--adm-muted); font: inherit; font-size: .88rem; font-weight: 700; cursor: pointer; }
+.admin .ds-tab[aria-selected='true'] { color: var(--adm-ink); border-bottom-color: var(--adm-gold); }
+.admin .ds-tab:focus-visible { outline-offset: -3px; }
+.ds-tabpanel { padding: 14px 14px 16px; }
+.admin-main .ds-panel h2 { font-size: 1rem; margin: 0 0 10px; overflow-wrap: anywhere; }
+.admin-main .ds-tabpanel > :not(h2) + h2 { margin-top: 24px; }
+.ds-tabpanel .admin-note { margin: 12px 0 0; font-size: .86rem; }
+.ds-panel .cms-btn { padding: 10px 12px; }
+.ds-props .ds-row { gap: 6px; }
+.ds-props .ds-row .cms-btn { flex: 1 1 auto; padding: 10px 6px; font-size: .88rem; }
+.ds-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; align-items: end; }
+.ds-fields .ds-full { grid-column: 1 / -1; }
+.ds-fields .ds-field { font-size: .88rem; }
+.ds-delete { border-top: 1px solid var(--adm-line); padding: 0 14px; }
+.ds-delete[open] { padding-bottom: 14px; }
+.ds-delete summary { min-height: 44px; display: flex; align-items: center; font-size: .88rem; font-weight: 700; cursor: pointer; }
 .ds-shapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
 .admin .ds-shape-button { display: grid; place-items: center; height: 44px; padding: 9px; border: 1px solid var(--adm-field); border-radius: 8px; background: var(--adm-card); color: var(--adm-ink); cursor: pointer; }
 .ds-shape-button svg { width: 24px; height: 24px; }
-.ds-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.ds-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .admin .ds-idea { display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 10px; background: transparent; color: var(--adm-ink); font: inherit; font-size: .82rem; font-weight: 700; text-align: center; cursor: pointer; }
 .admin .ds-idea[aria-current] { border-color: var(--adm-gold); }
 .ds-idea .ds-thumb { width: 100%; }
@@ -77,15 +104,24 @@
 .ds-form .ds-block summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; }
 .ds-form > .cms-btn { margin: 0 0 16px; }
 
-@media (min-width: 760px) {
-  .ds-editor.ds-live { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .ds-live .ds-bar, .ds-live .ds-stage { grid-column: 1 / -1; }
+@media (max-width: 1023px) {
+  /* The design stays in view, at most about half the window, while its settings are used under it. */
+  .ds-editor.ds-live { --ds-stacked: 1; --ds-tall: var(--ds-half, calc(50vh - 122px)); }
+  .ds-live .ds-stage { position: sticky; top: 0; z-index: 3; padding-top: 8px; background: var(--adm-paper); box-shadow: 0 8px 8px -8px rgb(0 0 0 / .35); }
 }
-@media (min-width: 1280px) {
-  .ds-editor.ds-live { grid-template-columns: 280px minmax(0, 1fr) 300px; }
-  .ds-live .ds-tools { grid-column: 1; grid-row: 2; }
-  .ds-live .ds-stage { grid-column: 2; grid-row: 2; position: sticky; top: 72px; }
-  .ds-live .ds-props { grid-column: 3; grid-row: 2; }
+@media (max-width: 1199px) {
+  .ds-more, .ds-namefield > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (max-width: 639px) {
+  .ds-live .ds-sizes { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .ds-live .ds-chip { flex: none; }
+}
+@media (min-width: 1024px) {
+  .ds-editor.ds-live { grid-template: auto 1fr / minmax(0, 1fr) 290px; --ds-tall: max(300px, 100vh - var(--ds-above, 260px)); }
+  .ds-live .ds-sizerow { grid-column: 1; grid-row: 1; }
+  .ds-live .ds-stage { grid-column: 1; grid-row: 2; position: sticky; top: 12px; }
+  .ds-live .ds-panel { grid-column: 2; grid-row: 1 / span 2; }
+  .ds-live[data-panel-fits] .ds-panel { position: sticky; top: 12px; }
 }
 @media (prefers-reduced-motion: no-preference) { .ds-chip { transition: background-color .15s; } }
-.admin .ds-tools .cms-btn + .cms-btn { margin-left: 0; }
+.admin :is(.ds-panel, .ds-bar) .cms-btn + .cms-btn { margin-left: 0; }

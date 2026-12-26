@@ -17,7 +17,7 @@ export type SizeKey = keyof typeof SIZES;
 export const SIZE_KEYS = Object.keys(SIZES) as SizeKey[];
 export const EDITOR_SIZES: readonly SizeKey[] = ['wide', 'phone', 'cover', 'tall', 'square'];
 
-/** Self-hosted OFL families (public/fonts/studio). `em` and `caps` are the measured average letter widths, for fitting. */
+/** Self-hosted OFL families (src/assets/design-fonts). `em` and `caps` are the measured average letter widths, for fitting. */
 export const FONTS = {
   archivo: { label: 'Archivo (heavy sans)', file: 'archivo', weights: [800], fallback: 'sans-serif', em: 0.51, caps: 0.64 },
   outfit: { label: 'Outfit (modern)', file: 'outfit', weights: [700], fallback: 'sans-serif', em: 0.47, caps: 0.59 },
@@ -73,6 +73,10 @@ export type RoleKey = keyof typeof ROLES;
 export const IDEAS = { type: 'Huge words', collage: 'Cut-out collage', poster: 'Travel poster', circle: 'Through a window', split: 'Bold split', quiet: 'Quiet frame', hand: 'Handmade', echo: 'Mixed with photo' } as const;
 export type IdeaKey = keyof typeof IDEAS;
 
+/**
+ * How far each number may go. Widening one needs a new DESIGN_VERSION too: a release that knows the narrower range would
+ * otherwise clamp the stored number. (As a backstop, readDesign() makes a design with such a number read only.)
+ */
 export const RANGES = {
   x: [-100, 150], y: [-100, 150], w: [4, 140], r: [-180, 180], op: [0.1, 1], s: [1.2, 34], lh: [0.7, 1.8], ls: [-0.08, 0.4],
   h: [0.02, 3], z: [1, 4], px: [0, 100], py: [0, 100], border: [0, 3], dim: [0, 0.9], scroll: [0, 100], room: [1, 400],
@@ -190,13 +194,21 @@ export function parseDesign(json: string): Checked {
   }
 }
 
+/** Is every number still what was stored (rounding aside)? */
+function sameNumbers(stored: unknown, read: unknown): boolean {
+  if (typeof stored === 'number') return typeof read === 'number' && Math.abs(stored - read) < 0.006;
+  if (stored === null || typeof stored !== 'object') return true;
+  return Object.entries(stored).every(([k, v]) => sameNumbers(v, (read as Bag)[k]));
+}
+
 /**
  * For stored data. What this release can't read (a newer release's) is drawn as far as it is understood and is read only:
- * `newer` means nothing may ever write over it ("Rollback safety" in AGENTS.md).
+ * `newer` means nothing may ever write over it ("Rollback safety" in AGENTS.md). A number outside this release's range is
+ * one of those: everything saved here is already inside it.
  */
 export function readDesign(json: string): { design: Design; newer: boolean } {
   const strict = parseDesign(json);
-  if (strict.ok) return { design: strict.design, newer: false };
+  if (strict.ok) return { design: strict.design, newer: !sameNumbers(JSON.parse(json), strict.design) };
   const design = blankDesign();
   try {
     const v = bag(JSON.parse(json), 'The design');

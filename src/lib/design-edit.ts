@@ -1,6 +1,6 @@
 // The changes a person can make to a design (issue #273): the same code for the editor in the browser and for the plain
 // form that works without JavaScript. Pure. Whatever comes out still goes through checkDesign() before it is saved.
-import { ALIGNS, BLENDS, DESIGN_LIMITS, DEVICES, FONTS, MASKS, SHAPES, WHITE, clamp, cleanWords, type Design, type Layer, type RangeKey, type ShapeKey, type SizeKey } from './design-data.ts';
+import { ALIGNS, BLENDS, DESIGN_LIMITS, DEVICES, FONTS, MASKS, RANGES, SHAPES, WHITE, clamp, cleanWords, type Design, type Layer, type RangeKey, type ShapeKey, type SizeKey } from './design-data.ts';
 import { isPlaceKey, placed, setPlace } from './design-layout.ts';
 import { textOn } from './design-color.ts';
 import { YOUR_WORDS } from './design-ideas.ts';
@@ -15,6 +15,35 @@ export const BG_FIELDS: Field[] = [
   { key: 'photo', label: 'Photo fills the page', kind: 'check' }, num('z', 'Photo size', 'z', 0.05), num('px', 'Move across', 'px', 1), num('py', 'Move up and down', 'py', 1),
   num('dim', 'Shade over the photo', 'dim', 0.05), { key: 'dimColor', label: 'Shade color', kind: 'color' }, { key: 'color', label: 'Page color', kind: 'color' },
 ];
+/** What is said where a photo is asked for and the story has none. */
+export const PHOTO_LEFT = 'Design saved, without a photo that is not in the story any more. Choose another picture for its place, or delete it.';
+export const NO_PHOTOS = 'This story has no photos yet. Add one to the story first.';
+export const FULL = `A design can have ${DESIGN_LIMITS.layers} layers at most. Delete one first.`;
+
+/** The Picture menu: the draft's own photos, and what is named now when it is not one of them. */
+const pictures = (key: string, photos: [string, string][]): Field => ({ key: 'key', label: 'Picture', kind: 'choice', choices: photos.some(([k]) => k === key) ? photos : [[key, key ? 'A photo that is gone' : 'No photo'], ...photos] });
+/** The background's fields with its Picture menu. */
+export const bgFields = (design: Design, photos: [string, string][]): Field[] => [BG_FIELDS[0], pictures(design.bg.key, photos), ...BG_FIELDS.slice(1)];
+
+/** "Photo fills the page" was just ticked: with no photo named, or one that is gone, it is the story's first. */
+export function fillBackground(design: Design, photos: [string, string][]): void {
+  if (design.bg.photo && photos.length && !photos.some(([k]) => k === design.bg.key)) design.bg.key = photos[0][0];
+}
+
+/** Turns the keys of replaced photos into the ones they have now, so the menus name the photo that is shown. */
+export function currentKeys(design: Design, aliases: Record<string, string>): Design {
+  const now = (key: string) => (key && Object.hasOwn(aliases, key) ? aliases[key] : key);
+  design.bg.key = now(design.bg.key);
+  for (const layer of design.layers) if (layer.type === 'photo') layer.key = now(layer.key);
+  return design;
+}
+
+/** Takes these photos out; their places stay, empty. */
+export function withoutKeys(design: Design, keys: string[]): Design {
+  if (keys.includes(design.bg.key)) design.bg.key = '';
+  for (const layer of design.layers) if (layer.type === 'photo' && keys.includes(layer.key)) layer.key = '';
+  return design;
+}
 
 /** The fields of one kind of layer, with the prototype's words. `photos` are the draft's own, as [media_key, label]. */
 export function layerFields(layer: Layer, photos: [string, string][]): Field[] {
@@ -28,7 +57,7 @@ export function layerFields(layer: Layer, photos: [string, string][]): Field[] {
     { key: 'device', label: 'Device', kind: 'choice', choices: choices(DEVICES) },
     num('scroll', 'Scroll down', 'scroll', 1), { key: 'color', label: 'Frame color', kind: 'color' },
   ] : layer.type === 'photo' ? [
-    { key: 'key', label: 'Picture', kind: 'choice', choices: photos.some(([k]) => k === layer.key) ? photos : [[layer.key, layer.key ? 'A photo that is gone' : 'No photo'], ...photos] },
+    pictures(layer.key, photos),
     num('z', 'Zoom inside', 'z', 0.05), num('px', 'Move across', 'px', 1), num('py', 'Move up and down', 'py', 1), num('h', 'Height', 'h', 0.01),
     { key: 'mask', label: 'Cut-out shape', kind: 'choice', choices: MASKS.map((m) => [m, m === 'rect' ? 'Rectangle' : SHAPES[m].label]) },
     num('border', 'White border', 'border', 0.1),
@@ -36,12 +65,14 @@ export function layerFields(layer: Layer, photos: [string, string][]): Field[] {
   return [...own, num('x', 'Across', 'x'), num('y', 'Down', 'y'), num('w', 'Width', 'w'), num('r', 'Turn', 'r', 1), num('op', 'Strength', 'op', 0.05), { key: 'blend', label: 'Blend', kind: 'choice', choices: Object.entries(BLENDS) }];
 }
 
-/** What a field shows: the layer as it lies in this size. */
+/** What a field shows: the layer as it lies in this size. A place worked out from another size is rounded like a typed one. */
 export function fieldValue(design: Design, size: SizeKey, target: number | 'bg', key: string): string {
   const from = target === 'bg' ? design.bg : design.layers.find((l) => l.id === target);
   if (!from) return '';
   const value = (target === 'bg' ? from : placed(from as Layer, size)) as unknown as Record<string, unknown>;
-  return typeof value[key] === 'boolean' ? (value[key] ? '1' : '0') : String(value[key] ?? '');
+  const v = value[key];
+  if (typeof v === 'number') return String(Object.hasOwn(RANGES, key) ? clamp(key as RangeKey, v) : v);
+  return typeof v === 'boolean' ? (v ? '1' : '0') : String(v ?? '');
 }
 
 /**
@@ -65,8 +96,6 @@ export function setField(design: Design, size: SizeKey, target: number | 'bg', f
   const same = field.kind === 'words' ? cleanWords(shown) === next : field.kind === 'number' ? Number(shown) === Number(next) : shown === next;
   if (same) return false;
   if (layer && isPlaceKey(field.key)) setPlace(layer, size, { [field.key]: value as number });
-  // A height belongs to the size when that size has its own.
-  else if (layer && field.key === 'h' && size !== 'wide' && layer.at?.[size]) layer.at[size]!.h = value as number;
   else (layer ?? design.bg as unknown as Record<string, unknown>)[field.key as never] = value as never;
   return true;
 }

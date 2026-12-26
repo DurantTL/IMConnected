@@ -12,6 +12,8 @@ export interface DesignContext {
   id: string;
   /** Layers can be focused and chosen (the editor). */
   editable?: boolean;
+  /** Photos wait until they are near the screen (lists of thumbnails). */
+  lazy?: boolean;
 }
 
 const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -20,7 +22,7 @@ const n = (v: number): string => String(Math.round((Number.isFinite(v) ? v : 0) 
 export const shapeSvg = (d: string, color: string): string => `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="${d}" fill="${color}" fill-rule="evenodd"/></svg>`;
 
 const zoomed = (px: number, py: number, z: number): string => `object-position:${n(px)}% ${n(py)}%;transform:scale(${n(z)});transform-origin:${n(px)}% ${n(py)}%`;
-const img = (src: string, style: string): string => `<img src="${esc(src)}" alt="" draggable="false" style="${style}">`;
+const img = (src: string, style: string, ctx: DesignContext): string => `<img${ctx.lazy ? ' loading="lazy"' : ''} decoding="async" src="${esc(src)}" alt="" draggable="false" style="${style}">`;
 const missing = (key: string): string => `<span class="ds-nophoto">${key ? 'This photo is not there any more' : 'No photo yet'}</span>`;
 
 /** The cut-out shapes a photo can have, as SVG clip paths measured on the box itself. */
@@ -32,14 +34,14 @@ function photoBody(layer: PhotoLayer, ctx: DesignContext, size: SizeKey): string
   const id = `${ctx.id}-${size}-m${layer.id}`;
   const cut = layer.mask === 'rect' ? '' : `clip-path:url(#${id});`;
   const frame = layer.border ? `padding:${n(layer.border)}cqw;background:${WHITE};box-shadow:0 .5cqw 1.6cqw rgb(0 0 0 / .28);` : '';
-  return `${layer.mask === 'rect' ? '' : clip(layer.mask, id)}<div class="ds-frame" style="aspect-ratio:1/${n(layer.h)};${frame}${cut}"><div class="ds-crop">${src ? img(src, zoomed(layer.px, layer.py, layer.z)) : missing(layer.key)}</div></div>`;
+  return `${layer.mask === 'rect' ? '' : clip(layer.mask, id)}<div class="ds-frame" style="aspect-ratio:1/${n(layer.h)};${frame}${cut}"><div class="ds-crop">${src ? img(src, zoomed(layer.px, layer.py, layer.z), ctx) : missing(layer.key)}</div></div>`;
 }
 
 function phoneBody(layer: PhoneLayer, ctx: DesignContext, w: number): string {
   const device = DEVICES[layer.device];
   const src = ctx.story.key ? ctx.photo(ctx.story.key) : null;
   return `<div class="ds-device" style="aspect-ratio:1/${n(device.ratio)};background:${layer.color};border-radius:${n(w * 0.13)}cqw;padding:${n(w * 0.035)}cqw"><div class="ds-screen" style="background:${WHITE};color:${INK};border-radius:${n(w * 0.1)}cqw"><div class="ds-scroll" style="transform:translateY(-${n(layer.scroll * 0.6)}%)">`
-    + `${src ? img(src, 'width:100%;aspect-ratio:4/3;object-fit:cover') : ''}<div style="padding:${n(w * 0.06)}cqw">`
+    + `${src ? img(src, 'width:100%;aspect-ratio:4/3;object-fit:cover', ctx) : ''}<div style="padding:${n(w * 0.06)}cqw">`
     + `<div style="font-family:'ds-fraunces',serif;font-weight:700;font-size:${n(w * 0.085)}cqw;line-height:1.1;overflow-wrap:break-word">${esc(ctx.story.title || 'Untitled story')}</div>`
     + `<div style="font-family:'ds-sourcesans',sans-serif;font-size:${n(w * 0.05)}cqw;line-height:1.35;margin-top:${n(w * 0.04)}cqw;overflow-wrap:break-word">${esc(ctx.story.summary)}</div>`
     + `${'<i class="ds-line"></i>'.repeat(9)}</div></div></div></div>`;
@@ -77,7 +79,7 @@ export function backgroundHtml(design: Design, ctx: DesignContext): string {
   // A story with no photo yet just has the page's color: a placeholder would lie across the words.
   if (!bg.photo || !bg.key) return '';
   const src = ctx.photo(bg.key);
-  return `<div class="ds-bg">${src ? img(src, zoomed(bg.px, bg.py, bg.z)) : missing(bg.key)}<div class="ds-dim" style="background:${bg.dimColor};opacity:${n(bg.dim)}"></div></div>`;
+  return `<div class="ds-bg">${src ? img(src, zoomed(bg.px, bg.py, bg.z), ctx) : missing(bg.key)}<div class="ds-dim" style="background:${bg.dimColor};opacity:${n(bg.dim)}"></div></div>`;
 }
 
 /** The whole canvas. `attrs` is added as is and must be the caller's own fixed text. */
