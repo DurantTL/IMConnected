@@ -40,7 +40,11 @@ async function build(db: DatabaseSync, key: string): Promise<Vocabulary> {
         const word = words.get(folded);
         if (word) { word.count++; continue; }
         // Only words that could be offered: a letter or two either side of what is corrected, and no numbers.
-        if (words.size < MAX_WORDS && folded.length >= FIXABLE_MIN - 1 && folded.length <= FIXABLE_MAX + 2 && !/\p{N}/u.test(folded)) words.set(folded, { folded, shown, count: 1, mask: letterMask(folded) });
+        if (words.size < MAX_WORDS && folded.length >= FIXABLE_MIN - 1 && folded.length <= FIXABLE_MAX + 2 && !/\p{N}/u.test(folded)) {
+          // Copied: a long word cut out of a story would otherwise keep that whole story's text in memory.
+          const own = Buffer.from(shown).toString(), key = folded === shown ? own : folded;
+          words.set(key, { folded: key, shown: own, count: 1, mask: letterMask(key) });
+        }
       }
       if (performance.now() - since > SLICE_MS) { await pause(); since = performance.now(); }
     }

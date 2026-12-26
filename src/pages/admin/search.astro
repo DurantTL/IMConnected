@@ -104,7 +104,7 @@ const hidden = { version, page_user: user.id };
       <input type="checkbox" name="log" checked={settings.log} aria-describedby="search-log-note" />
       <span><strong>Keep searches that found nothing</strong></span>
     </label>
-    <p class="admin-note" id="search-log-note">Only the words searched for, how many times, and the first and last day are kept, for {SEARCH_LIMITS.missDays} days. Nothing about who searched.</p>
+    <p class="admin-note" id="search-log-note">Only the words searched for, how many times, and the first and last day are kept, for {SEARCH_LIMITS.missDays} days. Nothing about who searched. Readers may type a person’s name; remove a row you don’t want kept.</p>
     <button type="submit">Save</button>
   </form>
 

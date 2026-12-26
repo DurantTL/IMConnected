@@ -102,12 +102,12 @@ Administrators open **Features** (Settings, or the Site menu) and untick what th
 
 ## Search: helping readers find stories
 
-Administrators (and anyone whose role has **Search**) open it at **Settings, Google and search** (`/admin/search`).
+Administrators (and anyone whose role has **Reader search**) open it at **Settings, Google and search** (`/admin/search`).
 
 - **Forgive typing mistakes** (on at first). Readers' words are always searched as typed first. Only when that finds nothing, a likely word from the published stories is tried, and the search page says "Showing results for “garden” instead of “gardn”" with a link to search the exact words. Words from drafts and unpublished stories are never suggested.
 - **Words that mean the same.** List 2 to 10 words or short phrases (up to 4 words and 40 characters each), for example `kids, children`. Searching one also finds the others; stories with the reader's own word come first. Up to 100 groups.
 - **Show a story first.** Choose the words and a story on the site. When a reader searches exactly those words, that story leads the results. While the story is off the site it is left out. Up to 100.
-- **Keep searches that found nothing** (off at first). Only the words, how many times, and the first and last day are kept, for up to 90 days and 500 different searches; nothing about who searched. Anything that looks like an email address, phone number, long number or web address is never kept, nor are searches over 60 characters or 6 words. From a row you can add a same-meaning word or a story to show first, remove it, or remove the whole list. Turning it off keeps what is there.
+- **Keep searches that found nothing** (off at first). Only the words, how many times, and the first and last day are kept, for up to 90 days and 500 different searches; nothing about who searched. Anything that looks like an email address, phone number, long number or web address is never kept, nor are searches over 60 characters or 6 words. Readers may still type someone's name, so look through the list now and then. From a row you can add a same-meaning word or a story to show first, remove it, or remove the whole list. Turning it off keeps what is there.
 - **Try it** searches as a reader would. Nothing you try is kept.
 
 On the public search page, readers can also choose one section.

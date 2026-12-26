@@ -28,8 +28,8 @@ const WORD_RE = /[\p{L}\p{N}]+/gu;
 const nfkc = (s: string): string => { try { return s.normalize('NFKC'); } catch { return s; } };
 /** The words of a typed word or phrase, lower case, as a search would read them. */
 export const wordsIn = (s: string): string[] => nfkc(s).toLowerCase().match(WORD_RE) ?? [];
-/** How two phrases are compared: folded words. */
-export const phraseKey = (s: string): string => wordsIn(s).map(fold).join(' ');
+/** How two phrases are compared: folded words, each once, because parseQuery() drops a repeated word from a search. */
+export const phraseKey = (s: string): string => [...new Set(wordsIn(s))].map(fold).join(' ');
 
 type Cleaned = { ok: true; value: string } | { ok: false; error: string };
 

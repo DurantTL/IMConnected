@@ -275,6 +275,12 @@ try {
   check('and back when it returns', slugs(await search('garden'))[0] === 'supper');
   await change({ op: 'pin-remove', index: '0' });
   check('removed', slugs(await search('garden')).join() === gardenBefore.join());
+  await change({ op: 'pin-add', words: 'Garden, garden choir!', story: 'supper' });
+  check('a repeated word in the phrase does not stop it', slugs(await search('garden garden choir'))[0] === 'supper', slugs(await search('garden garden choir')).join());
+  await change({ op: 'pin-remove', index: '0' });
+  await change({ op: 'syn-add', group: 'chop chop, supper' });
+  check('nor in a phrase that means the same', slugs(await search('chop chop')).includes('supper'), slugs(await search('chop chop')).join());
+  await change({ op: 'syn-remove', index: '2' });
 
   section('the section filter');
   run("INSERT INTO added_sections (key, data, position, created_at, retired_at, replaced_by, area_map) VALUES ('camps', ?, 9, 1, 2, 'youth', '{}')", JSON.stringify({ label: 'Camps', short: 'Camps', blurb: 'Synthetic camps.', submittable: false, areaRequired: false, areas: [] }));
@@ -336,6 +342,12 @@ try {
   page = (await get('/admin/search', 'admin')).text;
   check('90 days and no longer', !page.includes('very old words') && page.includes('recent words') && misses().length === 1);
   run('DELETE FROM search_misses');
+  // More at once than are looked into: the rest might have been corrected, so they are not misses.
+  await sleep(1100); // the saved settings are read again
+  const crowd = await Promise.all(Array.from({ length: 24 }, () => search('gardn')));
+  await flushed();
+  check('a mistake that was not looked into is not kept as found nothing', crowd.some((d) => !d.corrected) && crowd.some((d) => d.corrected) && !misses().some((m) => m.query === 'gardn'), JSON.stringify([crowd.filter((d) => d.corrected).length, misses()]));
+  await options(false, true); // with forgiving off every one of these is certain
   run('INSERT INTO search_misses VALUES (?, 7, ?, ?)', 'asked often', day(10), day(10));
   for (let i = 0; i < 620; i += 40) {
     await Promise.all(Array.from({ length: 40 }, (_, k) => search(`flood${letters(i + k)}`)));
@@ -344,6 +356,7 @@ try {
   await flushed();
   check('never more than 500 rows, and what many asked stays', one('SELECT COUNT(*) n FROM search_misses').n === 500 && !!one("SELECT 1 FROM search_misses WHERE query = 'asked often'"), String(one('SELECT COUNT(*) n FROM search_misses').n));
   run('DELETE FROM search_misses');
+  await options(true, true);
   db.exec('BEGIN IMMEDIATE');
   let t = Date.now();
   r = await search('locked platypus');
@@ -388,6 +401,11 @@ try {
     await tab.getByRole('button', { name: 'Search for “gardn” exactly' }).click();
     await tab.waitForFunction(() => /No stories matched “gardn”/.test(document.getElementById('search-status').textContent));
     check(`${width}: the exact search, in the address, with focus kept`, tab.url().includes('exact=1') && await tab.evaluate(() => document.activeElement?.id === 'search-q') && await tab.locator('#search-exact').isHidden(), tab.url());
+    await tab.selectOption('#search-section', 'news');
+    await tab.waitForFunction(() => /“gardn” in News/.test(document.getElementById('search-status').textContent) && !/Searching/.test(document.getElementById('search-status').textContent));
+    check(`${width}: another section keeps the exact words`, tab.url().includes('exact=1') && /No stories matched/.test(await tab.locator('#search-status').textContent()));
+    await tab.evaluate(() => { document.getElementById('search-section').value = ''; });
+    await tab.goto(`${BASE}/search/?q=gardn&exact=1`, { waitUntil: 'networkidle' });
     await tab.reload({ waitUntil: 'networkidle' });
     check(`${width}: and it is still exact after a reload`, /No stories matched/.test(await tab.locator('#search-status').textContent()));
     await tab.goto(`${BASE}/search/?q=gardening&section=camps`, { waitUntil: 'networkidle' });
@@ -398,6 +416,7 @@ try {
     check(`${width}: changing the section names it in the status`, /“gardening” in Kids/.test(await tab.locator('#search-status').textContent()) && tab.url().includes('section=kids'), await tab.locator('#search-status').textContent());
     await tab.goto(`${BASE}/search/?q=gardening&section=nope`, { waitUntil: 'networkidle' });
     await tab.waitForFunction(() => /found for/.test(document.getElementById('search-status').textContent));
+    await tab.evaluate(() => document.dispatchEvent(new CustomEvent('imc:sections', { detail: [{ key: 'news', label: 'News', blurb: 'x' }] })));
     check(`${width}: a section that never was searches them all`, await tab.inputValue('#search-section') === '' && /all sections/.test(await tab.locator('#search-status').textContent()));
     check(`${width}: the filter is a labelled select`, await tab.getByLabel('In section').evaluate((e) => e.tagName) === 'SELECT');
     check(`${width}: no script errors`, errors.length === 0, errors.join());
@@ -463,6 +482,7 @@ try {
   run('INSERT INTO search_settings (id, config, version, updated_at) VALUES (1, ?, 1, 1)', JSON.stringify({ typo: true, log: true, synonyms: Array.from({ length: 100 }, (_, i) => vocab.slice(i * 10, i * 10 + 10)), pins: [] }));
   const meter = path.join(scratch, 'meter.cjs'), report = path.join(scratch, 'held.txt');
   fs.writeFileSync(meter, `const fs = require('node:fs'); let last = performance.now(), max = 0;
+process.on('SIGHUP', () => { require('node:v8').setFlagsFromString('--expose-gc'); const gc = require('node:vm').runInNewContext('gc'); gc(); gc(); fs.writeFileSync(${JSON.stringify(report)}, String(process.memoryUsage().heapUsed)); });
 setInterval(() => { const n = performance.now(); max = Math.max(max, n - last - 2); last = n; }, 2).unref();
 process.on('SIGUSR2', () => { fs.writeFileSync(${JSON.stringify(report)}, String(max)); max = 0; });`);
   await start(ROOT, PORT, bigDir, { NODE_OPTIONS: `--require ${meter}` });
@@ -490,6 +510,25 @@ process.on('SIGUSR2', () => { fs.writeFileSync(${JSON.stringify(report)}, String
   await timed('combining marks', 'bà́̂̃cédífó gǘlá̂mé');
   await timed('another script', 'синтетический сад 庭園の手入れと子供たち');
   await timed('a short near-word', typo(vocab[21]) || 'bacx');
+
+  section('long words do not keep whole stories in memory');
+  const longDir = path.join(scratch, 'long');
+  fs.mkdirSync(longDir, { recursive: true });
+  db = openDatabase(longDir);
+  runMigrations(db, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
+  run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1');
+  const filler = 'the lantern supper was held in a made up town by the river again '.repeat(300);
+  db.exec('BEGIN');
+  for (let i = 0; i < 1500; i++) story(`long-${i}`, `Synthetic story ${i}`, `${filler} congregational${letters(i)}word`, { updated: 1000 + i });
+  db.exec('COMMIT');
+  await start(ROOT, PORT, longDir, { NODE_OPTIONS: `--require ${meter}` });
+  check('they are indexed', await ready());
+  await sleep(1000);
+  const heap = async () => { fs.rmSync(report, { force: true }); servers.get(PORT).kill('SIGHUP'); for (let i = 0; i < 200 && !fs.existsSync(report); i++) await sleep(20); await sleep(30); return Number(fs.readFileSync(report, 'utf8')) / 1e6; };
+  const empty = await heap();
+  const mended = await search('lantrn');
+  const grown = await heap() - empty;
+  check('the list of words is small beside the 29 MB of stories', mended.corrected?.to === 'lantern' && grown < 10, `${grown.toFixed(1)} MB more, ${JSON.stringify(mended.corrected)}`);
 
   section('');
 } catch (err) {

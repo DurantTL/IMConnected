@@ -85,7 +85,7 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
     const chosen = activeSection || select.value;
     const all = select.options[0];
     select.replaceChildren(all, ...named.map((s) => new Option(s.label, s.key)));
-    select.value = chosen;
+    select.value = named.some((s) => s.key === chosen) ? chosen : '';
     for (const s of named) sectionLabels[s.key] = s.label;
     const links = explore.querySelector('.search-section-links')!;
     if (links.contains(document.activeElement)) return;
@@ -106,15 +106,15 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
       links.append(li);
     });
   }
-  const early = (window as unknown as { imcSections?: Named[] }).imcSections;
-  if (early) nameSections(early);
-  document.addEventListener('imc:sections', (event) => nameSections((event as CustomEvent<Named[]>).detail));
   let controller: AbortController | undefined;
   let requestSequence = 0;
   let activeQuery = '';
   // The section of the search on the page: it may not be in the list yet (one added after this page was built).
   let activeSection = '';
   let activeExact = false;
+  const early = (window as unknown as { imcSections?: Named[] }).imcSections;
+  if (early) nameSections(early);
+  document.addEventListener('imc:sections', (event) => nameSections((event as CustomEvent<Named[]>).detail));
 
   interface PageHit { slug: string; title: string; snippet: string }
   interface Hit { slug: string; url: string; title: string; section: string; date: string; author: string; church?: string; snippet: string }
@@ -221,6 +221,7 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
       if (sequence !== requestSequence) return;
       // An address naming a section that never was: search them all, as before.
       if (!data.ok && section && res.status === 400 && !Object.hasOwn(sectionLabels, section)) {
+        select.value = '';
         void run(q, '', false, exact);
         return;
       }
@@ -283,7 +284,7 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
   input.addEventListener('input', updateClearButton);
   select.addEventListener('change', () => {
     const q = input.value.trim();
-    if (q) void run(q, select.value, true);
+    if (q) void run(q, select.value, true, activeExact && q === activeQuery); // the same exact search, somewhere else
     else { showExplore(); syncAddress('', select.value); }
   });
   clearButton.addEventListener('click', () => {
@@ -297,7 +298,7 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
     select.value = '';
     // This button disappears while searching; put focus on the surviving section control.
     select.focus();
-    void run(activeQuery, '', true);
+    void run(activeQuery, '', true, activeExact);
   });
   exactButton.addEventListener('click', () => {
     // This button disappears too; the box with the words is what is left to change.

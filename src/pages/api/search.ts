@@ -50,7 +50,7 @@ export const GET: APIRoute = async ({ request, url, clientAddress }) => {
     const out = await runSearch(parsed.terms, section || undefined, exact);
     // Kept only when an administrator asks for it, and only the cleaned words (search-store.ts). A search of one section
     // is not one that found nothing, and asking for the exact words again is not a second search.
-    if (!exact && !section && !out.corrected && !out.hits.length && !out.pages.length) recordMiss(q, request.headers.get('user-agent'), out.settings);
+    if (!exact && !section && !out.corrected && !out.unsure && !out.hits.length && !out.pages.length) recordMiss(q, request.headers.get('user-agent'), out.settings);
     return json(200, {
       ok: true, total: out.hits.length, results: out.hits,
       ...(out.pages.length ? { pages: out.pages } : {}),

@@ -19,6 +19,8 @@ export interface SearchOutcome {
   pages: PageHit[];
   /** A typing mistake was forgiven: what was typed and what was searched instead. Only with results to show for it. */
   corrected?: { from: string; to: string };
+  /** Nothing was found, but whether it was a typing mistake was not looked into: never kept as a search that found nothing. */
+  unsure?: true;
   settings: SearchSettings;
   source: 'index';
 }
@@ -123,13 +125,15 @@ function searchFor(db: DatabaseSync, terms: string[], section: string | undefine
 let correcting = 0;
 const MAX_CORRECTING = 4;
 const MAX_WRONG_WORDS = 4;
+/** Not looked into (too many at once, or no word list yet): the search may well have been a typing mistake. */
+const UNTRIED = 'untried';
 
 /**
  * For a search that found nothing: put the closest story word in place of each word no story has, and search again. When
  * that finds nothing, the next closest is tried for one word at a time (at most nine searches).
  */
 async function forgive(db: DatabaseSync, terms: string[], section: string | undefined, settings: SearchSettings) {
-  if (correcting >= MAX_CORRECTING) return undefined;
+  if (correcting >= MAX_CORRECTING) return UNTRIED;
   correcting++;
   try {
     await yieldToLoop(); // the plain search above was one turn; the rest starts on the next
@@ -139,7 +143,7 @@ async function forgive(db: DatabaseSync, terms: string[], section: string | unde
     const wrong = rules.map((r, i) => ({ ...r, i })).filter((r) => !listed.includes(r.t) && !anyStory(db, `"${terms[r.i]}"${r.prefix ? '*' : ''}`));
     if (!wrong.length || wrong.length > MAX_WRONG_WORDS) return undefined;
     const v = await vocabulary(db);
-    if (!v) return undefined;
+    if (!v) return UNTRIED;
     const choices: string[][] = [];
     for (const w of wrong) {
       const near = await closest(v, w.t, listed);
@@ -171,7 +175,8 @@ export async function runSearch(terms: string[], section?: string, exact = false
   if (!found.hits.length && !found.pages.length && !exact && settings.typo) {
     let fixed: Awaited<ReturnType<typeof forgive>>;
     // Forgiving is extra: if it goes wrong the visitor still gets the plain answer.
-    try { fixed = await forgive(db, terms, section, settings); } catch (err) { logErr('could not correct a search', err); }
+    try { fixed = await forgive(db, terms, section, settings); } catch (err) { fixed = UNTRIED; logErr('could not correct a search', err); }
+    if (fixed === UNTRIED) return { ...found, unsure: true, settings, source: 'index' };
     if (fixed) return { hits: fixed.hits, pages: fixed.pages, corrected: { from: terms.join(' '), to: fixed.to }, settings, source: 'index' };
   }
   return { ...found, settings, source: 'index' };
