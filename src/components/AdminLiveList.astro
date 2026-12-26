@@ -9,7 +9,7 @@ import { fmtTime, sectionLabel } from '../lib/admin-ui';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
 import { groupPrefixes } from '../lib/groups';
-import { storyScope } from '../lib/permissions';
+import { can, storyScope } from '../lib/permissions';
 import { inZone } from '../lib/organization';
 
 interface Props { kind: 'announcement' | 'event'; view: ListView; back: string }

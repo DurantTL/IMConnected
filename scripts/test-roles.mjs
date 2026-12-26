@@ -371,11 +371,11 @@ async function delegation({ admin }) {
   const HELD = C.PERMISSIONS.filter((p) => !p.adminOnly);
   // Conferences and groups are off here (they start off): passing the group scope on is in scripts/test-groups.mjs.
   const SCOPES = C.SCOPES.filter((s) => s !== 'group');
-  const some = (chance) => HELD.filter(() => rnd(10) < chance).map((p) => [p.key, p.scoped ? pick(SCOPES) : 'all']);
+  const some = (chance) => HELD.filter(() => rnd(10) < chance).map((p) => [p.key, p.scoped ? pick((p.scopes ?? SCOPES).filter((s) => s !== 'group')) : 'all']);
   const items = SECTION_LIST.flatMap((section) => ['form', 'editor'].map((source) => ({ createdBy: 99999, source, status: 'new', everLive: false, scheduled: false, section, reviewState: 'draft' })));
   const roles = Array.from({ length: 14 }, (_, i) => role(`Random pass-on ${i}`, some(i % 3 ? 2 : 6)));
   const people = Array.from({ length: 12 }, (_, i) => person(`d-r${i}`, 'editor', 'contributor'));
-  const managers = Array.from({ length: 6 }, (_, i) => { const id = person(`d-m${i}`, 'editor', 'contributor'); give(id, role(`Random manager ${i}`, [...new Map([...(i % 2 ? some(9) : HELD.map((p) => [p.key, p.scoped ? pick(['sections', 'all']) : 'all'])), ...MANAGE])]), pick(SETS.slice(1))); return id; });
+  const managers = Array.from({ length: 6 }, (_, i) => { const id = person(`d-m${i}`, 'editor', 'contributor'); give(id, role(`Random manager ${i}`, [...new Map([...(i % 2 ? some(9) : HELD.map((p) => [p.key, p.scoped ? pick(['sections', 'all'].filter((s) => !p.scopes || p.scopes.includes(s))) : 'all'])), ...MANAGE])]), pick(SETS.slice(1))); return id; });
   for (const id of managers) if (rnd(2)) R.setExtra(admin, id, pick(HELD).key, { effect: 'grant', scope: 'all', endsAt: Date.now() + 86400000 }, NONE);
   const strip = (a, effect) => ({ ...a, extras: a.extras.filter(([, e, , ends]) => !(e === effect && ends !== null)) });
   const over = (m, t) => {
@@ -392,7 +392,7 @@ async function delegation({ admin }) {
     const before = tables();
     const [what, out, touched] = pick([
       () => ['role', E.changeRole({ id: by }, t, pick([...roles, 'editor', 'section', 'contributor']), NONE, pick(SETS)), [t]],
-      () => ['extra', R.setExtra(by, t, p.key, pick([{ effect: 'grant', scope: p.scoped ? pick(SCOPES) : 'all', endsAt: ends }, { effect: 'remove', endsAt: ends }, null]), NONE), [t]],
+      () => ['extra', R.setExtra(by, t, p.key, pick([{ effect: 'grant', scope: p.scoped ? pick(p.scopes ? SCOPES.filter((s) => p.scopes.includes(s)) : SCOPES) : 'all', endsAt: ends }, { effect: 'remove', endsAt: ends }, null]), NONE), [t]],
       () => { const id = pick(roles), had = people.filter((x) => actor(x).roleId === id); return ['edit role', R.setRolePermissions(by, id, R.getRole(id).version, some(4), NONE), had]; },
     ])();
     if (!out.ok && tables() !== before) changed.push(what);
@@ -491,7 +491,7 @@ async function rollback({ admin }) {
   const pick = (list) => list[rnd(list.length)];
   const roles = ['editor', 'section', 'contributor'];
   for (let i = 0; i < 40; i++) {
-    const grants = C.PERMISSIONS.filter((p) => !p.adminOnly).filter(() => rnd(10) < (i % 3 === 0 ? 9 : 4)).map((p) => [p.key, C.FLOOR.includes(p.key) ? 'all' : p.scoped ? pick(C.SCOPES) : 'all']);
+    const grants = C.PERMISSIONS.filter((p) => !p.adminOnly).filter(() => rnd(10) < (i % 3 === 0 ? 9 : 4)).map((p) => [p.key, C.FLOOR.includes(p.key) ? 'all' : p.scoped ? pick(p.scopes ?? C.SCOPES) : 'all']);
     // Some roles hold exactly what an Editor or a Section editor does, plus or minus one.
     const near = i % 4 === 0 ? [...C.BUILTIN_ROLES[pick(['editor', 'section'])].grants] : null;
     if (near && rnd(2)) near.splice(rnd(near.length), 1);
@@ -511,7 +511,7 @@ async function rollback({ admin }) {
     }
     for (let j = rnd(4); j > 0; j--) {
       const p = pick(C.PERMISSIONS.filter((p) => !p.adminOnly));
-      R.setExtra(admin, id, p.key, rnd(2) ? { effect: 'grant', scope: p.scoped ? pick(C.SCOPES) : 'all', endsAt: rnd(2) ? Date.now() + 3600000 : null } : { effect: 'remove', endsAt: rnd(2) ? Date.now() + 3600000 : null }, '');
+      R.setExtra(admin, id, p.key, rnd(2) ? { effect: 'grant', scope: p.scoped ? pick(p.scopes ?? C.SCOPES) : 'all', endsAt: rnd(2) ? Date.now() + 3600000 : null } : { effect: 'remove', endsAt: rnd(2) ? Date.now() + 3600000 : null }, '');
     }
     cases.push(id);
   }
