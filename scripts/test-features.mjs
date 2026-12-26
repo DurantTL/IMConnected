@@ -216,13 +216,13 @@ const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_
 async function snapshot(base = BASE) {
   const out = {};
   for (const url of PAGES) { const r = await get(url, null, { base }); out[url] = `${r.status} ${same(r.text)}`; }
-  out['agent sections'] = (await req(null, 'GET', '/api/agent/sections', undefined, { base, headers: { Authorization: `Bearer ${AGENT}` } })).text;
+  out['agent sections'] = (await req(null, 'GET', '/api/agent/sections', undefined, { base, headers: { Authorization: `Bearer ${AGENT}` } })).text.replace(/"styleGuide":\{[^{}]*\},?/, '').replace(/,\}/g, '}');
   out['studio list'] = same((await req(null, 'GET', '/api/stories?status=all', undefined, { base, headers: { Authorization: `Bearer ${PUBLISH}` } })).text);
   return out;
 }
 const identical = (name, a, b) => { for (const key of Object.keys(a)) check(`${name}: ${key}`, a[key] === b[key], diff(a[key], b[key])); };
-/** The dashboard without its new menu links (Features, and Media storage from issue #258) and card, its no-JavaScript video form, stylesheets and script names. */
-const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+/** The dashboard without its new menu links (Features, Media storage from issue #258, Style guide from issue #260) and card, its no-JavaScript video form, stylesheets and script names. */
+const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage|style-guide)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
   .replace(/<form class="ed-card ed-audio-plain" method="post" action="\/api\/admin\/drafts\/\d+\/video"(?:(?!<\/form>)[\s\S])*<\/form>/g, '')
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
 const DASHBOARD = ['/admin', '/admin/content', '/admin/events', '/admin/announcements', '/admin/published', '/admin/review', '/admin/calendar', '/admin/my-work', '/admin/churches', '/admin/topics', '/admin/issues'];

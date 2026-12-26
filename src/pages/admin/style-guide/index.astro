@@ -1,0 +1,121 @@
+---
+// The style guide's settings (issue #260): on or off, the public link, the written parts and the preferred wording.
+// One plain form post, no JavaScript needed. The rules are in style-guide.ts, saving in style-guide-store.ts.
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { guideView, saveGuide } from '../../../lib/style-guide-store';
+import { GUIDE_LIMITS, GUIDE_PARTS, defaultGuide, type GuideInput, type PartKey } from '../../../lib/style-guide';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import { centralTime } from '../../../lib/central-time';
+import { inPlaceWords } from '../../../lib/organization';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'guide.manage')) return new Response('Administrators only.', { status: 403 });
+
+let error = '', invalid = '', success = '', conflict = false, more = false;
+let typed: GuideInput | null = null;
+let sentVersion = 0;
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 256 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else {
+    const all = (name: string) => form.getAll(name).map((v) => String(v).slice(0, 4000));
+    const write = all('write'), instead = all('instead'), why = all('why');
+    sentVersion = Number(form.get('version')) || 0;
+    typed = {
+      on: form.has('on'), publicLink: form.has('publicLink'),
+      parts: Object.fromEntries(GUIDE_PARTS.flatMap((p) => (form.has(p.key) ? [[p.key, String(form.get(p.key)).slice(0, 20_000)]] : []))),
+      words: Array.from({ length: Math.min(Math.max(write.length, instead.length), GUIDE_LIMITS.pairs + 10) }, (_, i) => ({ write: write[i] ?? '', instead: instead[i] ?? '', why: why[i] ?? '' })),
+    };
+    if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+    // "Add more lines" only draws the page again with what is typed; nothing is saved.
+    else if (form.has('more')) more = true;
+    else {
+      const saved = saveGuide(typed, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
+      if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/style-guide?n=${saved.status}`, 303);
+      if (saved.status === 'invalid') { fail(400, saved.error); invalid = saved.field; }
+      else { conflict = true; fail(409, 'Someone else saved the style guide while you were editing, so nothing was saved. Your words are still in the boxes. “Saved now” shows where theirs differ; check, then save again.'); }
+    }
+  }
+}
+
+const view = guideView();
+const saved = view.guide;
+// A refused form keeps the version it was opened with; after a conflict it is the one now compared with.
+const version = !conflict && typed ? sentVersion : view.version;
+const on = typed ? typed.on : saved.on;
+const publicLink = typed ? typed.publicLink : saved.publicLink;
+const part = (key: PartKey) => typed?.parts[key] ?? saved.parts[key];
+const suggestions = defaultGuide(inPlaceWords).parts;
+const rows = typed ? typed.words.filter((w) => w.write || w.instead || w.why) : saved.words;
+const blank = Math.min(more ? 8 : 3, GUIDE_LIMITS.pairs - rows.length);
+const lines = [...rows, ...Array.from({ length: Math.max(blank, 0) }, () => ({ write: '', instead: '', why: '' }))];
+const clean = (v: string) => v.replace(/\r\n?/g, '\n').trim();
+const savedWords = saved.words.map((w) => `${w.write} (instead of ${w.instead})`).join('; ');
+---
+<Admin title="Style guide" current="style-guide">
+  <p class="admin-eyebrow">Brand and style guide</p>
+  <h1>Style guide</h1>
+  <p>How your organization looks and sounds, in one place. It is optional, and off until you turn it on.</p>
+  {view.changedAt && <p class="admin-note">Last changed by {view.changedBy}, {centralTime(view.changedAt)}.</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert" id="sg-error">{error}</p>}
+  {saved.on && <p class="sg-links"><a class="cms-btn secondary" href="/admin/style-guide/read">Open the style guide</a> <a class="cms-btn secondary" href="/admin/style-guide/copy" download>Save a copy</a>{saved.publicLink && <a href="/style-guide/">View the public page</a>}</p>}
+  <form class="admin-card sg-form" method="post" action="/admin/style-guide">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    {/* Enter in a box presses the first button: that must save, not add lines. */}
+    <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
+    <label class="sg-check" id="sg-on"><input type="checkbox" name="on" value="1" checked={on} /> <span><strong>Use a style guide</strong><br />Everyone who signs in can read it, the editors suggest your preferred wording, and your AI agent can read the writing rules.</span></label>
+    <label class="sg-check" id="sg-public"><input type="checkbox" name="publicLink" value="1" checked={publicLink} /> <span><strong>Anyone with the link can read the guide</strong><br />At <code>/style-guide/</code>, only while the guide is on. Nothing on the site links to it, and search engines are asked not to list it. The wording list is not shown there.</span></label>
+    <h2>Colors and lettering</h2>
+    <p class="admin-note">These fill themselves in from the colors and lettering your site uses now, with their contrast.</p>
+    <h2>Written parts</h2>
+    <p class="admin-note">Plain text. A blank line starts a new paragraph, and lines starting with “- ” or “1. ” make a list. Up to {GUIDE_LIMITS.part} characters each. An empty box is left out of the guide.</p>
+    {GUIDE_PARTS.map((p) => (
+      <div class="sg-field">
+        <label for={`sg-${p.key}`}>{p.label}</label>
+        <textarea id={`sg-${p.key}`} name={p.key} rows="6" aria-invalid={invalid === p.key ? 'true' : undefined} aria-describedby={[p.key === 'voice' && 'sg-voice-note', invalid === p.key && 'sg-error'].filter(Boolean).join(' ') || undefined}>{part(p.key)}</textarea>
+        {p.key === 'voice' && <p class="admin-note" id="sg-voice-note">Your AI agent can read this, with names, dates, photos and wording, so its drafts sound like you.</p>}
+        {conflict && clean(part(p.key)) !== saved.parts[p.key] && <details class="sg-other" open><summary>Saved now</summary><pre>{saved.parts[p.key] || '(empty)'}</pre></details>}
+        {clean(part(p.key)) !== suggestions[p.key] && <details class="sg-other"><summary>See the suggested text</summary><pre>{suggestions[p.key]}</pre></details>}
+      </div>
+    ))}
+    <h2 id="sg-words">Preferred wording</h2>
+    <p class="admin-note">The editors point out these words in an open draft. They only suggest: nothing is changed unless a person presses “Replace”. Up to {GUIDE_LIMITS.pairs} lines; clear a line to remove it.</p>
+    {conflict && <p class="admin-note">Saved now: {savedWords || '(empty)'}</p>}
+    <ol class="sg-words">
+      {lines.map((w, i) => (
+        <li class:list={{ 'sg-bad': invalid === `word-${i}` }}>
+          <label>Write this<input type="text" name="write" value={w.write} maxlength={GUIDE_LIMITS.word} aria-invalid={invalid === `word-${i}` ? 'true' : undefined} /></label>
+          <label>Instead of<input type="text" name="instead" value={w.instead} maxlength={GUIDE_LIMITS.word} /></label>
+          <label>Why (optional)<input type="text" name="why" value={w.why} maxlength={GUIDE_LIMITS.why} /></label>
+        </li>
+      ))}
+    </ol>
+    <p class="sg-links"><button type="submit">Save</button> {rows.length + blank < GUIDE_LIMITS.pairs && <button type="submit" name="more" value="1" class="cms-btn secondary">Add more lines</button>}</p>
+  </form>
+</Admin>
+<style is:global>
+  .sg-form { max-width: 46rem; }
+  .sg-form label.sg-check { display: flex; flex-direction: row; gap: 12px; align-items: flex-start; min-height: 44px; margin-bottom: 14px; font-weight: 400; }
+  .sg-form .sg-check input { width: 24px; height: 24px; flex: none; margin: 2px 0 0; }
+  .sg-field { margin-bottom: 18px; min-width: 0; }
+  .sg-field > label { display: block; font-weight: 700; }
+  .sg-form textarea, .sg-form input[type="text"] { display: block; width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+  .sg-other summary { min-height: 44px; padding: 12px 0; line-height: 20px; cursor: pointer; }
+  .sg-other pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; margin: 0; padding: 6px 10px; border-left: 4px solid var(--line); }
+  .sg-words { list-style: none; padding: 0; margin: 0 0 14px; }
+  .sg-words li { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--adm-line); }
+  .sg-words li.sg-bad { border-left: 4px solid var(--adm-coral); padding-left: 8px; }
+  .sg-words label { font-weight: 700; min-width: 0; }
+  .sg-links { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .sg-links a, .sg-links button { min-height: 44px; display: inline-flex; align-items: center; }
+</style>
