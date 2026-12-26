@@ -1,4 +1,5 @@
 ---
+import { featureOn } from '../lib/features';
 import StoryCard from '../components/StoryCard.astro';
 import FeaturedPanel from '../components/FeaturedPanel.astro';
 import EventSpotlight from '../components/EventSpotlight.astro';
@@ -64,7 +65,9 @@ const issuePreviews = (() => {
 })();
 // "From the archive" (issue #100): older stories, never one already shown above.
 const shownAbove = [...spotlight, ...issuePreviews, panel, lead, ...side, ...rails.flatMap((r) => r.items), ...(on('community') ? newsAreas.flatMap((a) => a.items) : [])].filter(Boolean).map((s) => s!.id);
-const archive = on('archive') ? archiveRail(allStories, { today: conferenceDay(), recentDays: HOMEPAGE_RECENT_DAYS, exclude: shownAbove }) : [];
+// Issue #296: the archive is the newsletter's past issues; the invitations to send something need the public form.
+const takesStories = featureOn('form');
+const archive = on('archive') && featureOn('newsletter') ? archiveRail(allStories, { today: conferenceDay(), recentDays: HOMEPAGE_RECENT_DAYS, exclude: shownAbove }) : [];
 
 // Render the visible blocks in the saved order. The intro and the featured panel keep their own wrappers, the event
 // spotlight sits outside any wrapper (it renders nothing without events) and everything else shares one; a block with
@@ -74,6 +77,7 @@ const hasOutput = (key: string) =>
   : key === 'hero' ? !!lead || !panel
   : key === 'latest_issue' ? !!latest
   : key === 'archive' ? archive.length > 0
+  : key === 'cta' ? takesStories
   : isRailKey(key) ? (railByKey.get(key)?.items.length ?? 0) > 0
   : true;
 type Group = { kind: 'spotlight' | 'solo' | 'run'; keys: string[] };
@@ -171,7 +175,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
         return (
           <div class:list={['area-col', { 'area-empty': !items.length }]} data-sec="news">
             <h3 class="area-title"><a href={`/news/${a.key}/`}>{a.label}<span aria-hidden="true">↗</span></a></h3>
-            {items.length ? items.map((s) => <StoryCard story={s} variant="text" showDek={false} showKicker={false} />) : <div class="area-invitation"><p class="empty">Your community’s next story belongs here.</p><a href="/submit/">Share a story <span aria-hidden="true">→</span></a></div>}
+            {items.length ? items.map((s) => <StoryCard story={s} variant="text" showDek={false} showKicker={false} />) : <div class="area-invitation"><p class="empty">Your community’s next story belongs here.</p>{takesStories && <a href="/submit/">Share a story <span aria-hidden="true">→</span></a>}</div>}
           </div>
         );
       })}

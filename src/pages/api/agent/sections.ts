@@ -1,3 +1,4 @@
+import { featureOn, kindOn } from '../../../lib/features';
 import type { APIRoute } from 'astro';
 import { agentAuth, agentJson } from '../../../lib/agent-api';
 import { AGENT_JSON_ALLOWANCE_BYTES, AGENT_LIMITS, agentRateLimited, batchStoriesPerHour, maxImageBytesPerRequest } from '../../../lib/agent';
@@ -14,7 +15,10 @@ export const GET: APIRoute = ({ request }) => {
   const denied = agentAuth(request);
   if (denied) return denied;
   if (agentRateLimited()) return agentJson(429, { ok: false, error: 'rate_limited', message: 'Too many requests. The limit is 60 per hour.' }, { 'Retry-After': '3600' });
-  return agentJson(200, {
+  // Issue #296: what is turned off is not described (with everything on the answer is unchanged).
+  const kinds = (['announcement', 'event'] as const).filter(kindOn), issues = featureOn('newsletter');
+  const gone = [...(kinds.length ? [] : ['announcement']), ...(issues ? [] : ['newsletterIssue'])];
+  const body = {
     ok: true,
     // Hidden categories are not listed (they are not offered for new stories) but are still accepted on a story that has one.
     // `areaRequired: false` marks a section whose categories are optional; it appears only once such a section has some.
@@ -40,7 +44,7 @@ export const GET: APIRoute = ({ request }) => {
     batch: { endpoint: '/api/agent/stories/batch', method: 'POST', required: ['requestId', 'stories'], maxBatchStories: AGENT_LIMITS.batchMaxStories, maxStoriesPerHour: batchStoriesPerHour(), note: 'Each item is the same object as POST /api/agent/stories and is written independently; the response lists one result per item. The whole request shares one photoBudget (maxImageBytesPerRequest, 40 MiB body), so photo-heavy batches must be split. A batch counts as one of the 60 calls per hour and its stories count against maxStoriesPerHour; over that, the whole batch is 429 and nothing is written. Retry the identical body with the same batch requestId. See docs/AGENT-BATCH.md.' },
     readBack: { byId: '/api/agent/stories/<id>', bySourceUrl: '/api/agent/stories?sourceUrl=<link>', method: 'GET' },
     requestId: { field: 'requestId', pattern: '8-128 characters: letters, digits, underscore, hyphen', behavior: 'An identical retry answers 200 with status "replayed" and changes nothing; the same requestId with a different body is 409 request_id_reused.' },
-    announcement: { kinds: ['announcement', 'event'], fields: ['kind', 'eventDate', 'location', 'links', 'videoUrl'], maxLinks: 3, videoProviders: ['YouTube', 'Vimeo'], flyer: 'First uploaded photo; JPG, PNG, WebP or AVIF. Use body text for an accessible summary.', omission: 'Preserves existing metadata on update; null clears it.',
+    announcement: { kinds, fields: ['kind', 'eventDate', 'location', 'links', 'videoUrl'], maxLinks: 3, videoProviders: ['YouTube', 'Vimeo'], flyer: 'First uploaded photo; JPG, PNG, WebP or AVIF. Use body text for an accessible summary.', omission: 'Preserves existing metadata on update; null clears it.',
       patch: { appliesTo: ['update of a new untouched draft (same sourceUrl)', 'reopen changes.announcement'], semantics: 'An object is a partial merge into the stored announcement: only the keys you send change; "" clears eventDate, location or videoUrl; links replaces the whole list; null removes the announcement. kind is required only when there is no announcement yet. The merged result is validated as a whole. Create takes the full object.' } },
     photoCrop: { fields: ['focalX', 'focalY', 'zoom'], ranges: { focalX: [0, 100], focalY: [0, 100], zoom: [1, 3] }, defaults: { focalX: 50, focalY: 50, zoom: 1 }, appliesTo: 'each object in photos (create, update, reopen appended photos); invalid is 400 bad_photo_crop', planned: [] },
     photoFit: { fields: ['fit', 'fitFill'], values: { fit: ['cover', 'contain'], fitFill: ['blur', 'paper', 'navy'] }, defaults: { fit: 'cover', fitFill: 'blur' }, appliesTo: 'each object in photos (create, update, reopen appended photos); "contain" shows the whole image over the fill instead of cropping, fitFill only matters when fit is contain; an unknown fit is 400 bad_photo_fit, an unknown fitFill is 400 bad_photo_fit_fill', note: 'Read-back returns fit and fitFill per photo. Existing photos keep their fit on reopen.' },
@@ -49,6 +53,10 @@ export const GET: APIRoute = ({ request }) => {
     photoMarkers: { syntax: '{{photo N}}', options: ['wide', 'full', 'left', 'right'], rule: 'A standalone line, optionally {{photo N wide}}, {{photo N full}}, {{photo N left}} or {{photo N right}} (lower case; an unknown option makes the renderer ignore the marker, and it is not validated); 1 = the lead photo. N may not exceed the photos the draft will have after the request (400 bad_photo_marker). This is a line-based check of standalone marker lines outside fenced or indented code (a backslash-escaped marker line counts). Markers in code, quotes, lists or mid-sentence are not checked, and malformed markers such as {{photo 0}} are ignored by the renderer and not validated.' },
     reopen: { endpoint: '/api/agent/stories/reopen', method: 'POST', required: ['slug', 'requestId'], photos: 'Append only, maximum six total; lead flyer retained.', changesFields: ['title', 'dek', 'body', 'section', 'area', 'author', 'authorTitle', 'church', 'date', 'photoCredit', 'photoLayout', 'featured', 'announcement', 'additionalSections', 'newsletterIssue', 'keyPoints', 'suggestedPublishAt'], sectionOnly: 'changes.section without changes.area moves the story to the new section\'s default area (its first area, or none).', review: 'An editor must publish the update. Open or rejected drafts cannot be overwritten.', retries: 'Retry the identical JSON body with the same requestId.' },
     limits: { title: LIMITS.title, dek: LIMITS.dek, body: LIMITS.bodyMax, bodyMin: AGENT_LIMITS.bodyMin, photos: LIMITS.maxPhotos, photoMB: LIMITS.maxPhotoMB, note: AGENT_LIMITS.note },
+  };
+  return agentJson(200, {
+    ...Object.fromEntries(Object.entries(body).filter(([key]) => !gone.includes(key))),
+    reopen: { ...body.reopen, changesFields: body.reopen.changesFields.filter((f) => !gone.includes(f)) },
   });
 };
 

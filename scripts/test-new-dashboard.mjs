@@ -141,7 +141,7 @@ const draftIds = (html) => uniq([...html.matchAll(/href="\/admin\/drafts\/(\d+)"
 const mainOf = (html) => html.split('<main')[1]?.split('</main>')[0] ?? '';
 
 /** Every address the dashboard's menus can name. */
-const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/organization', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
+const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/organization', '/admin/features', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
 
 async function agreement() {
   const people = Object.keys(P).filter((k) => k !== 'paused');
@@ -327,9 +327,9 @@ async function unchanged() {
     // The build may then write a rule's declarations in another order.
     return out.replace(/\{([^{}]*)\}/g, (all, body) => `{${body.split(';').filter(Boolean).sort().join(';')}}`);
   };
-  // Allowed differences: the one new form, the menu links #246 and #255 added, asset names and the space between tags.
+  // Allowed differences: the one new form, the menu links #246, #255 and #296 added, asset names and the space between tags.
   // The schedule form's one new hidden field (issue #255) says which zone the page showed.
-  const normal = (s) => s.replace('<input type="hidden" name="zone" value="America/Chicago">', '').replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/organization" title="Organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
+  const normal = (s) => s.replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace('<input type="hidden" name="zone" value="America/Chicago">', '').replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/organization" title="Organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '<script></script>').replace(/<script type="module">[\s\S]*?<\/script>/g, '<script></script>')
     .replace(/(^|[\s;{}])\/\/ [^\n]*\n/g, '$1\n').replace(/\s+/g, ' ').replace(/> </g, '><').replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/data-astro-cid-\w+(="true")?/g, '');
   for (const who of ['admin', 'writer']) {

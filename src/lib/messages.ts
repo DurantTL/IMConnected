@@ -30,6 +30,7 @@ export const ERRORS = {
   draft_gone: 'That draft no longer exists.',
   not_allowed: 'You don’t have permission to do that.',
   section_not_yours: 'You can only move this between the sections you look after. Nothing was changed.',
+  feature_off: 'Its type (announcement or event) is turned off on this site, so it can’t be changed or published. An administrator can turn it on in Settings, under Features.',
   schedule_owner_not_allowed: 'The person who scheduled this may no longer publish it; schedule it again.',
   bad_date: 'The date is not valid.',
   bad_layout: 'That photo layout is not one of the choices.',

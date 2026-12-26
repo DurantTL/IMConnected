@@ -1,3 +1,4 @@
+import { sitePathOff } from '../../lib/features';
 import type { APIRoute } from 'astro';
 import path from 'node:path';
 import { resolveMediaFile } from '../../lib/media';
@@ -23,6 +24,7 @@ async function serve(request: Request, head: boolean): Promise<Response> {
   const parts = rel.split('/');
   const story = parts.length === 3 && parts[0] === 'stories';
   if (!story && !(parts.length === 3 && parts[0] === 'issues')) return notFound();
+  if (!story && sitePathOff(`/media/${rel}`)) return notFound(); // newsletter covers while newsletter issues are off
   if (story) {
     try {
       if (!mediaPhotoVisible(parts[1], parts[2])) return notFound();

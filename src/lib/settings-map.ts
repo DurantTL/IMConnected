@@ -14,7 +14,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'brand', label: 'Brand and style guide', keys: ['appearance', 'header-footer'] },
   { id: 'people', label: 'People and roles', keys: ['editors', 'roles', 'notices', 'security'] },
   { id: 'publishing', label: 'Publishing', keys: ['homepage'] },
-  { id: 'features', label: 'Features', keys: [] },
+  { id: 'features', label: 'Features', keys: ['features'] },
   { id: 'search', label: 'Google and search', keys: [] },
   { id: 'connections', label: 'Connections', keys: ['services'] },
   { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'audit'] },
@@ -24,6 +24,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 
 /** Each screen: what it is for, and the everyday words people might search for. */
 export const SCREENS: Record<string, { hint: string; words: string }> = {
+  features: { hint: 'Which parts of the site are on', words: 'turn on off switch hide disable enable modules parts announcements events public submit form listen churches schools topics series calendar newsletter issues' },
   organization: { hint: 'Name, publisher, contact email and time zone', words: 'organisation site name conference church school title rename about' },
   sections: { hint: 'Names, order and categories', words: 'rename reorder retire remove hide category categories areas topics of the site' },
   navigation: { hint: 'The links at the top of the website', words: 'navigation links header nav' },
@@ -41,8 +42,9 @@ export const SCREENS: Record<string, { hint: string; words: string }> = {
   profile: { hint: 'How your name shows on the site', words: 'me byline photo biography author name' },
 };
 
-export interface Setting { screen: string; label: string; href: string; words: string; need?: Action }
-const s = (screen: string, label: string, href: string, words: string, need?: Action): Setting => ({ screen, label, href, words, need });
+/** `feature`: the single setting is part of one (features-rules.ts) and goes with it (issue #296). */
+export interface Setting { screen: string; label: string; href: string; words: string; need?: Action; feature?: string }
+const s = (screen: string, label: string, href: string, words: string, need?: Action, feature?: string): Setting => ({ screen, label, href, words, need, feature });
 
 /** Single settings. `screen` ties each to that screen's permission; `need` when part of a screen needs more. */
 export const SETTINGS: Setting[] = [
@@ -57,14 +59,14 @@ export const SETTINGS: Setting[] = [
   s('organization', 'Area served', '/admin/organization#org-areaServed', 'region territory states where count line edition'),
   s('organization', 'What the organization is called', '/admin/organization#org-orgWord', 'conference union school magazine wording'),
   s('sections', 'Add a section', '/admin/sections/new', 'new section create'),
-  s('navigation', 'Newsletter signup link', '/admin/navigation#newsletter-signup', 'subscribe sign up email list'),
+  s('navigation', 'Newsletter signup link', '/admin/navigation#newsletter-signup', 'subscribe sign up email list', undefined, 'newsletter'),
   s('appearance', 'Color theme', '/admin/appearance', 'colour colours palette wheat cedar brick accent'),
   s('appearance', 'Section accent colors', '/admin/appearance#accents-note', 'colour colours labels'),
   s('header-footer', 'Footer wording and links', '/admin/header-footer', 'footer bottom of every page copyright get involved statement'),
   s('header-footer', 'Contact email on the site', '/admin/header-footer', 'footer contact address'),
   s('header-footer', 'Top line and masthead note beside the logo', '/admin/header-footer', 'logo header banner tagline'),
   s('homepage', 'Front page design', '/admin/homepage#design-help', 'homepage newspaper cover classic top stories layout'),
-  s('homepage', 'Event spotlight on the home page', '/admin/homepage#block-spotlight', 'homepage events show hide'),
+  s('homepage', 'Event spotlight on the home page', '/admin/homepage#block-spotlight', 'homepage events show hide', undefined, 'events'),
   s('homepage', 'Featured story on the home page', '/admin/homepage#block-featured', 'homepage feature show hide'),
   s('editors', 'Invite someone', '/admin/editors#inv-name', 'add new person user editor invitation', 'people.manage'),
   s('roles', 'Make a new role', '/admin/roles#rl-new', 'custom role create permissions'),
@@ -120,7 +122,7 @@ export function matcher(query: string): ((name: string, rest: string) => number 
 }
 
 /** Every word typed must start a word of the entry. Matches in the name itself come first. */
-export function findSettings(query: string, allowed: MenuItem[], may: (action: Action) => boolean): Found[] {
+export function findSettings(query: string, allowed: MenuItem[], may: (action: Action) => boolean, off: readonly string[] = []): Found[] {
   const match = matcher(query);
   if (!match) return [];
   const out: (Found & { rank: number })[] = [];
@@ -129,7 +131,7 @@ export function findSettings(query: string, allowed: MenuItem[], may: (action: A
       const screen = SCREENS[item.key];
       const entries = [
         { label: item.label, href: item.href, words: `${screen?.hint ?? ''} ${screen?.words ?? ''} ${g.label}`, where: g.label },
-        ...SETTINGS.filter((e) => e.screen === item.key && (!e.need || may(e.need))).map((e) => ({ label: e.label, href: e.href, words: e.words, where: g.label === item.label ? g.label : `${g.label}, ${item.label}` })),
+        ...SETTINGS.filter((e) => e.screen === item.key && (!e.need || may(e.need)) && !(e.feature && off.includes(e.feature))).map((e) => ({ label: e.label, href: e.href, words: e.words, where: g.label === item.label ? g.label : `${g.label}, ${item.label}` })),
       ];
       for (const e of entries) {
         const rank = match(e.label, e.words);

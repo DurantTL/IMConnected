@@ -1,3 +1,4 @@
+import { featureOn, hiddenKindSql, kindOn } from './features';
 import { draftExtraSql, sectionMembershipSql } from './site';
 import { inPlaceWords, organization, zoneDay } from './organization';
 import { DEFAULT_ORGANIZATION } from './organization-rules';
@@ -5,7 +6,7 @@ import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, pa
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
-import { loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
+import { draftKindOff, loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
 import { activeSql, statusSql } from './actor-sql';
 import { viewingNow } from './view-context';
 import { MAX_FAILURES, NEEDS_OWNER_SQL, NOT_SCHEDULED_SQL, OPEN_SQL, chicagoDay } from './work-sql';
@@ -25,7 +26,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
 import { mustClean } from './photo-clean.mjs';
-import { AgentError, AgentConflict, assertPhotoMarkers, checkSuggestionFuture, refusalDetails, refusalReason, type RefusalReason } from './agent';
+import { AgentError, AgentConflict, assertPhotoMarkers, checkSuggestionFuture, refusalDetails, refusalReason, type RefusalReason, refuseWhatIsOff } from './agent';
 import { getDb } from './db';
 import { dataDir } from './db/db-core.mjs';
 import { defaultArea, getSection, isValidArea } from './sections';
@@ -449,14 +450,15 @@ export interface DraftListFilter {
 export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unknown } = {}, defaultKind: ContentKind | 'all' = 'all'): DraftListFilter {
   const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
   const status = STATUS_FILTERS.some((f) => f.value === raw.status) ? (raw.status as StatusFilter) : 'open';
-  const kind = raw.kind === 'story' || raw.kind === 'announcement' || raw.kind === 'event' || raw.kind === 'all' ? raw.kind : defaultKind;
+  const asked = raw.kind === 'story' || raw.kind === 'announcement' || raw.kind === 'event' || raw.kind === 'all' ? raw.kind : defaultKind;
+  const kind = kindOn(asked) ? asked : 'all'; // issue #296: a type that is turned off is not a filter
   const sectionRaw = str(raw.section);
   const sectionKey = sectionRaw ? (currentSectionKey(sectionRaw) as string) : '';
   const section = sectionKey && getSection(sectionKey) ? sectionKey : '';
   const source = DRAFT_SOURCES.includes(raw.source as DraftSource) ? (raw.source as DraftSource) : '';
   const review = REVIEW_STATES.includes(raw.review as ReviewState) ? (raw.review as ReviewState) : '';
   const issueRaw = str(raw.issue).trim();
-  const issue = issueRaw === 'none' ? 'none' : /^[1-9]\d{0,3}$/.test(issueRaw) ? issueRaw : '';
+  const issue = !featureOn('newsletter') ? '' : issueRaw === 'none' ? 'none' : /^[1-9]\d{0,3}$/.test(issueRaw) ? issueRaw : '';
   const date = (v: unknown) => {
     const t = str(v).trim();
     return /^\d{4}-\d{2}-\d{2}$/.test(t) && validDate(t) ? t : '';
@@ -508,7 +510,7 @@ export function workWhere(group: WorkGroup, actor: Actor): { sql: string; args: 
   const order = { changes, assigned, review, mine: own };
   const earlier = WORK_GROUPS.slice(0, WORK_GROUPS.indexOf(group)).map((g) => order[g]);
   return {
-    sql: [order[group].sql, ...earlier.map((e) => `${e.sql} IS NOT TRUE`)].join(' AND '),
+    sql: [order[group].sql, ...earlier.map((e) => `${e.sql} IS NOT TRUE`)].join(' AND ') + hiddenKindSql('d.'), // nothing of an off type is waiting (issue #296)
     args: [...order[group].args, ...earlier.flatMap((e) => e.args)],
   };
 }
@@ -520,7 +522,7 @@ export function workWhere(group: WorkGroup, actor: Actor): { sql: string; args: 
 export function toCheckWhere(actor: Actor): { sql: string; args: (string | number)[] } {
   const mine = publishSections(actor);
   const publishes = mine === null ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
-  return { sql: `(${OPEN_SQL} AND ${NOT_SCHEDULED_SQL} AND ${REVIEW_SQL} = 'submitted' AND d.created_by IS NOT ? AND ${publishes.sql})`, args: [actor.id, ...publishes.args] };
+  return { sql: `(${OPEN_SQL} AND ${NOT_SCHEDULED_SQL} AND ${REVIEW_SQL} = 'submitted' AND d.created_by IS NOT ? AND ${publishes.sql}${hiddenKindSql('d.')})`, args: [actor.id, ...publishes.args] };
 }
 
 /**
@@ -528,7 +530,7 @@ export function toCheckWhere(actor: Actor): { sql: string; args: (string | numbe
  * over the two indexes (the `+` keeps SQLite from scanning every open draft by status instead).
  */
 export function badgeWhere(actor: Actor): { sql: string; args: number[] } {
-  return { sql: `(d.assignee_id = ? OR (d.created_by = ? AND d.source = 'editor' AND ${REVIEW_SQL} = 'changes')) AND +${OPEN_SQL}`, args: [actor.id, actor.id] };
+  return { sql: `(d.assignee_id = ? OR (d.created_by = ? AND d.source = 'editor' AND ${REVIEW_SQL} = 'changes')) AND +${OPEN_SQL}${hiddenKindSql('d.')}`, args: [actor.id, actor.id] };
 }
 
 /** The sections a person may assign drafts in: null = every section, [] = none. */
@@ -773,6 +775,7 @@ const FORBIDDEN = fail('forbidden', 'not_allowed');
 function refused(userId: number, action: string, id: number): Failure | null {
   if (userMayDraft(userId, action, id)) return null;
   if (!userMayDraft(userId, 'draft.view', id)) return fail('invalid', 'draft_gone');
+  if (draftKindOff(id)) return fail('forbidden', 'feature_off'); // issue #296
   return action === 'draft.edit' && lockedByReview(loadActor(userId), loadDraftItem(id)) ? LOCKED_BY_REVIEW : FORBIDDEN;
 }
 
@@ -828,6 +831,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     const actor = loadActor(userId), item = loadDraftItem(id);
     if (!can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone') as SaveResult;
     if (!isEditable({ status: cur.status })) return fail('locked', 'closed') as SaveResult;
+    if (item?.off || (f.announcement && !kindOn(f.announcement.kind))) return fail('forbidden', 'feature_off');
     if (!can(actor, 'draft.edit', item)) return lockedByReview(actor, item) ? LOCKED_BY_REVIEW : FORBIDDEN;
     if (cur.modulesUnreadable) return fail('invalid', 'modules_newer') as SaveResult;
     // Issue #178: a change of primary section needs rights over the stored one (read above, inside this transaction) and the new one.
@@ -1652,7 +1656,7 @@ export function listRecentPublished(limit: number, scope: StoryScope): { slug: s
     .prepare(
       `SELECT d.slug, ${scope === 'all' ? 'd.title' : 's.title'} AS title, d.published_at, d.published_via_studio, u.name AS by_name FROM drafts d LEFT JOIN users u ON u.id = d.published_by
        ${scope === 'all' ? '' : `JOIN stories s ON s.slug = d.slug AND (${inScope})`}
-       WHERE d.slug IS NOT NULL AND d.published_commit IS NOT NULL AND d.unpublished_at IS NULL ORDER BY d.published_at DESC LIMIT ?`,
+       WHERE d.slug IS NOT NULL AND d.published_commit IS NOT NULL AND d.unpublished_at IS NULL${hiddenKindSql('d.')} ORDER BY d.published_at DESC LIMIT ?`,
     )
     .all(...mine, ...own, limit) as Row[];
   return rows.map((r) => ({
@@ -1819,6 +1823,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         id = Number(existing.id);
         status = 'updated';
         const current = getDraft(id)!;
+        refuseWhatIsOff([current.announcement?.kind, input.announcement?.kind, input.announcementPatch?.kind], input.newsletterIssue !== undefined);
         if (current.modulesUnreadable) throw new AgentConflict('modules_newer', ERRORS.modules_newer, 409, { reason: 'modules_newer', message: ERRORS.modules_newer });
         // Omitted keys keep the stored value; "" (or null) on an optional text field clears it.
         const sets: string[] = [];
@@ -1863,6 +1868,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         }
       } else {
         status = 'created';
+        refuseWhatIsOff([input.announcement?.kind, input.announcementPatch?.kind], input.newsletterIssue !== undefined);
         if (!input.title) throw new AgentError('title_required', 'A story needs a title.');
         if (!input.body) throw new AgentError('body_required', 'A story needs body text.');
         if (input.area && !input.section) throw new AgentError('bad_area', 'Send a section together with an area.');

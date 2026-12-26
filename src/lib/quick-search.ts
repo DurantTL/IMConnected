@@ -1,6 +1,7 @@
 // Quick search (issue #253): one function for the dialog's JSON route and the plain page /admin/find. It decides no
 // access of its own: stories come from the Content list's scoped queries, screens from newMenu(), settings from
 // findSettings() and actions from what "New" offers. Stories carry a title, a type and a status, nothing else.
+import { featuresOff, kindOffNote, kindOn } from './features';
 import { findContent, contentHref, parseContentFilter, type ContentRow } from './content-list';
 import { newMenu } from './admin-menu';
 import { newStarts } from './new-start';
@@ -33,8 +34,10 @@ export function quickSearch(actor: Actor, query: string, viewing = false): { q: 
   const base = siteUrl();
   const stories: Result[] = found.rows.map((r) => ({
     label: r.title || 'Untitled story',
-    href: r.draftId !== null && (r.open || r.slug === null) ? `/admin/drafts/${r.draftId}` : `${base}/stories/${r.slug}/`,
-    note: `${KIND_LABEL[r.kind]}, ${status(r)}`,
+    href: r.draftId !== null && (r.open || r.slug === null) ? `/admin/drafts/${r.draftId}`
+      // A hidden live item (issue #296) has no page to open: the Content list is where it can be found.
+      : kindOn(r.kind) ? `${base}/stories/${r.slug}/` : contentHref({ ...parseContentFilter(new URLSearchParams({ q: r.title })), page: 1 }),
+    note: `${KIND_LABEL[r.kind]}${kindOffNote(r.kind)}, ${status(r)}`,
   }));
   const menu = newMenu(actor);
   const screenList = [
@@ -48,7 +51,7 @@ export function quickSearch(actor: Actor, query: string, viewing = false): { q: 
     if (rank !== null) screens.push({ label: s.label, href: s.href, rank });
   }
   const allowed = menu.find((g) => g.key === 'settings')?.items ?? [];
-  const settings: Result[] = findSettings(q, allowed, (action) => can(actor, action)).map((f) => ({ label: f.label, href: f.href, note: f.where }));
+  const settings: Result[] = findSettings(q, allowed, (action) => can(actor, action), featuresOff()).map((f) => ({ label: f.label, href: f.href, note: f.where }));
   // The read-only view of a role can start nothing, and some places don't open in it.
   const actions: Result[] = viewing ? [] : newStarts(actor).filter((s) => match && match(s.search, s.words) !== null).map((s) => ({ label: s.search, href: s.href, kind: s.kind }));
   const open = (r: Result) => !viewing || !r.href?.startsWith('/admin') || mayOpenInRoleView(r.href.split(/[?#]/)[0]);

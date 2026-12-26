@@ -1,5 +1,6 @@
 // A Studio connection can copy only the current lead upload of an open announcement.
 // The random media identity prevents an old import descriptor binding a reused photo ID.
+import { kindOn } from './features';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDb } from './db';
@@ -12,7 +13,10 @@ function currentFlyer(draftId: number): (StudioDraftFlyer & { path: string }) | 
     JOIN draft_photos p ON p.draft_id=d.id WHERE d.id=? AND d.status IN ('new','in_review')
     ORDER BY p.position,p.id LIMIT 1`).get(draftId) as { id: number; path: string | null; media_key: string; alt: string; announcement: string | null } | undefined;
   if (!row?.path || !row.media_key) return null;
-  try { if (!parseAnnouncement(row.announcement)) return null; } catch { return null; }
+  try {
+    const a = parseAnnouncement(row.announcement);
+    if (!a || !kindOn(a.kind)) return null; // issue #296: none while its type is off
+  } catch { return null; }
   return { draftId, photoId: row.id, key: row.media_key, alt: row.alt, path: row.path };
 }
 export function studioDraftFlyer(draftId: number): StudioDraftFlyer | null {

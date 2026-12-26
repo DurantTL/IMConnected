@@ -82,6 +82,15 @@ Administrators set who the site belongs to at **Organization** (Settings, then Y
 - A sender or reply address set on the server still wins over the contact email.
 - The logo picture and the site icon are not changed here.
 
+## Features: turning parts on or off
+
+Administrators open **Features** (Settings, or the Site menu) and untick what the site does not need: announcements, events, the public submission form, Listen, churches and schools, topics and series, the editorial calendar and newsletter issues. Press **Save**; it applies at once.
+
+- **Off hides it everywhere:** its pages (they show "page not found"), links, menu items, dashboard screens, editor fields and help. **Nothing is deleted.** Tick it again and everything comes back as it was.
+- With announcements or events off, those items leave the site. They stay in **Content** and **Published**, marked "(turned off)". You can still unpublish or reject them, but not edit or publish them. A scheduled one stops and is listed under "Needs your attention"; schedule it again after turning the type back on.
+- With the public form off, nobody can send anything in through the website.
+- Links to a hidden part that you typed into the text of a story or page are not changed; they lead to "page not found" until you turn it on.
+
 ## Appearance: color themes
 
 Administrators only, under **Site → Appearance**.

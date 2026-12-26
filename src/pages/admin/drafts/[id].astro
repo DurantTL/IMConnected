@@ -1,4 +1,5 @@
 ---
+import { featureOn, kindOn } from '../../../lib/features';
 import { adminPhotoSrc } from '../../../lib/admin-photo';
 import { countStoryBlocks } from '../../../lib/story-blocks';
 import { STORY_DESIGNS } from '../../../lib/story-design';
@@ -70,6 +71,10 @@ const issues = maySetIssue ? listIssues() : [];
 const open = draft ? isEditable(draft) : false;
 // Seeing the dashboard as a role (issue #245) is read only, so nothing here is typed into or saved.
 const editable = open && may('draft.edit') && !Astro.locals.viewAs;
+// Issue #296: a type that is turned off can't be chosen; a draft of one is read only and says why.
+const typeOff = draft?.announcement && !kindOn(draft.announcement.kind) ? draft.announcement.kind : null;
+const kindChoices = ([['story', 'Story'], ['announcement', 'Announcement'], ['event', 'Event']] as const).filter(([v]) => kindOn(v === 'story' ? undefined : v) || draft?.announcement?.kind === v);
+const backKind = typeOff ? null : draft?.announcement?.kind;
 // Issue #179: a writer may edit this draft but not publish it; their way forward is Submit for review.
 const writer = open && !mayPublish;
 const maySubmit = may('draft.submit');
@@ -193,7 +198,7 @@ const BAR_NAMES: Record<string, string> = {
   smaller: 'Smaller photo', larger: 'Larger photo', drag: 'Drag this part', columns: 'Drag columns, both together',
 };
 ---
-<Admin title={draft ? draft.title || 'Untitled story' : 'Draft not found'} current={draft?.announcement?.kind === 'event' ? 'events' : draft?.announcement ? 'announcements' : 'drafts'} wide compact>
+<Admin title={draft ? draft.title || 'Untitled story' : 'Draft not found'} current={draft && !kindOn(draft.announcement?.kind) ? 'drafts' : draft?.announcement?.kind === 'event' ? 'events' : draft?.announcement ? 'announcements' : 'drafts'} wide compact>
   {!draft ? (
     <>
       <h1>Draft not found</h1>
@@ -223,7 +228,7 @@ const BAR_NAMES: Record<string, string> = {
       <header class="ed-bar" id="ed-bar">
         {contentBack
           ? <a class="studio-back ed-back" href={contentBack}>← Content</a>
-          : <a class="studio-back ed-back" data-kind-back href={draft.announcement?.kind === 'event' ? '/admin/events' : draft.announcement ? '/admin/announcements' : '/admin'}>← {draft.announcement?.kind === 'event' ? 'Events' : draft.announcement ? 'Announcements' : 'Stories'}</a>}
+          : <a class="studio-back ed-back" data-kind-back href={backKind === 'event' ? '/admin/events' : backKind ? '/admin/announcements' : '/admin'}>← {backKind === 'event' ? 'Events' : backKind ? 'Announcements' : 'Stories'}</a>}
         <div class="ed-title">
           <h1 class="ed-headline" title={draft.title || 'Untitled story'}>{draft.title || 'Untitled story'}</h1>
           <p class="ed-subline">
@@ -278,7 +283,7 @@ const BAR_NAMES: Record<string, string> = {
       {changedBy && <p class="admin-note" id="changed-by">Latest change: {changedBy}</p>}
       <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
       {correctionCount > 0 && can(Astro.locals.user!, 'correction.remove') && <p class="admin-note" id="corrections-link">This story has {correctionCount} public {correctionCount === 1 ? 'correction' : 'corrections'}. <a href={`/admin/corrections/${storyRow!.id}`}>Manage corrections</a></p>}
-      {open && <DraftReview draft={draft} writer={writer} maySubmit={maySubmit} mayWithdraw={may('draft.withdraw')} scheduled={!!item?.scheduled} missing={missing} hasWriter={hasWriter} hints={writer && canSubmit ? { keyed: KEYED, problems } : null} />}
+      {open && !typeOff && <DraftReview draft={draft} writer={writer} maySubmit={maySubmit} mayWithdraw={may('draft.withdraw')} scheduled={!!item?.scheduled} missing={missing} hasWriter={hasWriter} hints={writer && canSubmit ? { keyed: KEYED, problems } : null} />}
       {Astro.url.searchParams.get('revision_restored') === '1' && <p role="status" class="admin-ok" id="revision-restored">Saved revision restored to this draft. Review it before publishing.</p>}
       {Astro.url.searchParams.get('missing_media') === '1' && <p role="alert" class="admin-error" id="revision-missing-media">Some older photos are no longer available. Missing module references were removed; review inline markers and the first photo or flyer before publishing.</p>}
       {Astro.url.searchParams.get('photo_replaced_kept') === '1' && <p role="status" class="admin-ok" id="revision-replaced-kept">A photo was replaced after that saved version. The newer photo file was kept in its place, with the older alt text, caption and crop.</p>}
@@ -323,7 +328,11 @@ const BAR_NAMES: Record<string, string> = {
         </section>
       )}
 
-      {open && !editable && !(writer && (draft.reviewState === 'submitted' || draft.reviewState === 'approved') && !item?.scheduled) && (
+      {typeOff && (
+        <p class="admin-note" role="status" id="type-off">{typeOff === 'event' ? 'Events are turned off on this site, so this event' : 'Announcements are turned off on this site, so this announcement'} is not shown to readers and can’t be changed or published. Nothing has been deleted. An administrator can turn them on in Settings, under Features.</p>
+      )}
+
+      {open && !editable && !typeOff && !(writer && (draft.reviewState === 'submitted' || draft.reviewState === 'approved') && !item?.scheduled) && (
         <p class="admin-note" role="status" id="draft-read-only">This draft is scheduled to be published{scheduledAt !== null ? <> on {fmtChicago(scheduledAt)}</> : null}, so you can’t change it. Ask an editor if it needs a change.</p>
       )}
 
@@ -364,14 +373,14 @@ const BAR_NAMES: Record<string, string> = {
                   <button type="button" class="ed-card-toggle" data-card-toggle data-js-only aria-expanded="true" aria-controls="ed-details-body" data-label="Story details"><span class="sr-only">Collapse Story details</span></button>
                 </div>
                 <div class="ed-group-body" id="ed-details-body" data-card-body>
-                <fieldset class="ed-type" data-type-control>
-                  <legend>Type <span class="hint">Choosing Event moves you to the event date.</span></legend>
+                {kindChoices.length > 1 && <fieldset class="ed-type" data-type-control>
+                  <legend>Type {kindOn('event') && <span class="hint">Choosing Event moves you to the event date.</span>}</legend>
                   <div class="ed-seg">
-                    {([['story', 'Story'], ['announcement', 'Announcement'], ['event', 'Event']] as const).map(([value, label]) => (
+                    {kindChoices.map(([value, label]) => (
                       <label class="ed-seg-opt"><input form="draft-form" type="radio" name="announcementKind" value={value} checked={(draft.announcement?.kind ?? 'story') === value} /><span>{label}</span></label>
                     ))}
                   </div>
-                </fieldset>
+                </fieldset>}
                 <div class="ed-grid" data-classic-words>
               <label class="full ed-big">Title <span class="hint">up to {LIMITS.title} characters</span>
                 <input form="draft-form" type="text" id="f-title" name="title" value={draft.title} maxlength={LIMITS.title} autocomplete="off" />
@@ -601,7 +610,7 @@ const BAR_NAMES: Record<string, string> = {
                           <div class="sb-starters" role="group" aria-label="Insert starter layout after selected module">
                             <button type="button" data-insert-layout="news">News story <small>Paragraph · heading · paragraph · quote</small></button>
                             <button type="button" data-insert-layout="recap">Event recap <small>Heading · paragraph · list · paragraph</small></button>
-                            <button type="button" data-insert-layout="announcement">Announcement <small>Heading · paragraph · list · divider</small></button>
+                            <button type="button" data-insert-layout="announcement" hidden={!featureOn('announcements')}>Announcement <small>Heading · paragraph · list · divider</small></button>
                           </div>
                         </div>
                       </details>
@@ -704,11 +713,11 @@ const BAR_NAMES: Record<string, string> = {
               <label>{organization().placeOne}
                 <input form="draft-form" type="text" id="f-church" name="church" value={draft.church} maxlength="160" autocomplete="off" aria-describedby="church-profile-note" />
               </label>
-              <DraftChurchProfile draft={draft} actor={Astro.locals.user!} refused={dropped.church} />
+              {featureOn('churches') && <DraftChurchProfile draft={draft} actor={Astro.locals.user!} refused={dropped.church} />}
                 </div></div>
               </details>
-              <DraftTopics draft={draft} actor={Astro.locals.user!} refusedTopics={dropped.topics} refusedSeries={dropped.series} />
-              <details class="ed-group" data-group="announcement" data-group-default="closed" data-announcement-group open>
+              {featureOn('topics') && <DraftTopics draft={draft} actor={Astro.locals.user!} refusedTopics={dropped.topics} refusedSeries={dropped.series} />}
+              {kindChoices.length > 1 && <details class="ed-group" data-group="announcement" data-group-default="closed" data-announcement-group open>
                 <summary class="ed-group-summary"><span>Announcement</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <label>Event date <span class="hint">needed for an event</span><input form="draft-form" type="date" id="f-event-date" name="eventDate" value={draft.announcement?.eventDate ?? ''} /></label>
@@ -718,8 +727,8 @@ const BAR_NAMES: Record<string, string> = {
                 {[0, 1, 2].map((i) => <div class="ed-grid"><label>Link {i + 1} label<input form="draft-form" name={`announcementLink${i}Label`} maxlength="120" value={draft.announcement?.links[i]?.label ?? ''} /></label><label>Link {i + 1} address<input form="draft-form" name={`announcementLink${i}Url`} maxlength="2048" value={draft.announcement?.links[i]?.url ?? ''} placeholder="https://" /></label></div>)}
               </fieldset>
                 </div></div>
-              </details>
-              {maySetIssue && <details class="ed-group" data-group="newsletter" data-group-default="closed" open>
+              </details>}
+              {maySetIssue && featureOn('newsletter') && <details class="ed-group" data-group="newsletter" data-group-default="closed" open>
                 <summary class="ed-group-summary"><span>Newsletter</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <label>Newsletter issue <span class="hint">where this story first appeared</span>

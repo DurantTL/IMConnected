@@ -2,6 +2,7 @@
 // (permissions.draftScope) in SQL, so entries, per-day totals and "n more" can't include anything they may not open.
 // Published stories, live events and the issues linked for non-administrators are public. Never select submitter
 // fields, notes or agent notes here.
+import { featureOn, hiddenKindSql } from './features';
 import { getDb } from './db';
 import { scopeSql } from './drafts';
 import { can, draftScope, type Actor } from './permissions';
@@ -68,6 +69,7 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
   const shown = (k: CalendarKind) => !q.hide.includes(k);
   const own = scopeSql(draftScope(actor));
   const andOwn = own.sql ? ` AND ${own.sql}` : '';
+  // Issue #296: a type that is turned off is left off the calendar too.
   const stopped = (r: Row) => Number(r.publish_fail_count) >= MAX_FAILURES;
   const admin = can(actor, 'issue.manage');
   // Events that have not happened yet: nothing before today.
@@ -77,7 +79,7 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
     scheduled: () => {
       // Moments, not days: the range is the organization's days' own start and end. Few rows (open drafts with a schedule).
       const rows = getDb()
-        .prepare(`SELECT d.id, d.title, d.publish_at, d.publish_fail_count, d.due_date FROM drafts d WHERE d.publish_at >= ? AND d.publish_at < ? AND +${OPEN_SQL}${andOwn} ORDER BY d.publish_at, d.id`)
+        .prepare(`SELECT d.id, d.title, d.publish_at, d.publish_fail_count, d.due_date FROM drafts d WHERE d.publish_at >= ? AND d.publish_at < ? AND +${OPEN_SQL}${andOwn}${hiddenKindSql('d.')} ORDER BY d.publish_at, d.id`)
         .all(dayStartMs(q.from), dayStartMs(q.to), ...own.args) as Row[];
       const out: Source = { rows: [], totals: new Map() };
       for (const r of rows) {
@@ -94,7 +96,7 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
     },
     due: () => [windowed(
       perDayRows('d.id AS id, d.title AS title, d.status AS status, d.publish_at AS publish_at, d.publish_fail_count AS publish_fail_count', 'd.due_date', 'd.title COLLATE NOCASE, d.id',
-        `FROM drafts d WHERE ${OPEN_SQL} AND d.due_date >= ? AND d.due_date < ?${andOwn}`, [q.from, q.to, ...own.args], q.perDay),
+        `FROM drafts d WHERE ${OPEN_SQL} AND d.due_date >= ? AND d.due_date < ?${andOwn}${hiddenKindSql('d.')}`, [q.from, q.to, ...own.args], q.perDay),
       (r) => ({
         type: isOverdue(String(r.day), String(r.status), now) ? 'overdue' : 'due',
         title: titleOf(r.title),
@@ -106,19 +108,20 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
       if (eventsFrom >= q.to) return [];
       const live = windowed(
         perDayRows('s.id AS id, s.title AS title, s.slug AS slug', EVENT_DATE('s'), 's.title COLLATE NOCASE, s.id',
-          `FROM stories s WHERE s.status = 'live' AND s.draft = 0 AND s.announcement IS NOT NULL AND ${EVENT_DATE('s')} >= ? AND ${EVENT_DATE('s')} < ?`, [eventsFrom, q.to], q.perDay),
+          `FROM stories s WHERE s.status = 'live' AND s.draft = 0 AND s.announcement IS NOT NULL AND ${EVENT_DATE('s')} >= ? AND ${EVENT_DATE('s')} < ?${hiddenKindSql('s.')}`, [eventsFrom, q.to], q.perDay),
         (r) => ({ type: 'event', title: titleOf(r.title), href: storyHref(r.slug), detail: '' }),
       );
       // An open draft of an event that is already live on the same date adds nothing, so it is left out.
       const drafts = windowed(
         perDayRows('d.id AS id, d.title AS title', EVENT_DATE('d'), 'd.title COLLATE NOCASE, d.id',
-          `FROM drafts d WHERE ${OPEN_SQL} AND d.announcement IS NOT NULL AND ${EVENT_DATE('d')} >= ? AND ${EVENT_DATE('d')} < ?${andOwn}
+          `FROM drafts d WHERE ${OPEN_SQL} AND d.announcement IS NOT NULL AND ${EVENT_DATE('d')} >= ? AND ${EVENT_DATE('d')} < ?${andOwn}${hiddenKindSql('d.')}
              AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.slug = d.slug AND s.status = 'live' AND s.draft = 0 AND ${EVENT_DATE('s')} = ${EVENT_DATE('d')})`, [eventsFrom, q.to, ...own.args], q.perDay),
         (r) => ({ type: 'draft-event', title: titleOf(r.title), href: draftHref(r.id), detail: '' }),
       );
       return [live, drafts];
     },
     issues: () => {
+      if (!featureOn('newsletter')) return [];
       // Administrators open Newsletter issues; everyone else the public issue page, which exists only once a story is live.
       const published = admin ? '' : " AND EXISTS (SELECT 1 FROM stories s WHERE s.newsletter_issue = i.number AND s.status = 'live' AND s.draft = 0)";
       return [windowed(
@@ -127,7 +130,7 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
       )];
     },
     published: () => [windowed(
-      perDayRows('s.id AS id, s.title AS title, s.slug AS slug', 's.date', 's.title COLLATE NOCASE, s.id', "FROM stories s WHERE s.status = 'live' AND s.draft = 0 AND s.date >= ? AND s.date < ?", [q.from, q.to], q.perDay),
+      perDayRows('s.id AS id, s.title AS title, s.slug AS slug', 's.date', 's.title COLLATE NOCASE, s.id', "FROM stories s WHERE s.status = 'live' AND s.draft = 0 AND s.date >= ? AND s.date < ?" + hiddenKindSql('s.'), [q.from, q.to], q.perDay),
       (r) => ({ type: 'published', title: titleOf(r.title), href: storyHref(r.slug), detail: '' }),
     )],
   };

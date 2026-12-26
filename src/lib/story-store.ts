@@ -1,3 +1,4 @@
+import { featureOn, kindOn } from './features';
 import { EditorError } from './messages';
 import { dayStartMs, zoneDay } from './organization';
 import type { StoryScope } from './permissions';
@@ -440,12 +441,12 @@ export function parsePublishedFilter(params: URLSearchParams): PublishedFilter {
   const pageRaw = /^\d{1,6}$/.test(one('page')) ? Number(one('page')) : 1;
   const kindRaw = one('kind');
   return {
-    kind: (PUBLISHED_KINDS as readonly string[]).includes(kindRaw) ? (kindRaw as PublishedKind) : 'all',
+    kind: (PUBLISHED_KINDS as readonly string[]).includes(kindRaw) && kindOn(kindRaw) ? (kindRaw as PublishedKind) : 'all',
     // Control characters would be noise in a LIKE; the length is capped before it reaches SQL.
     q: one('q').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, PUBLISHED_Q_MAX),
     section: sec ? sec.key : '',
     area,
-    issue: issueRaw === 'none' ? 'none' : /^\d{1,4}$/.test(issueRaw) && Number(issueRaw) > 0 ? Number(issueRaw) : null,
+    issue: !featureOn('newsletter') ? null : issueRaw === 'none' ? 'none' : /^\d{1,4}$/.test(issueRaw) && Number(issueRaw) > 0 ? Number(issueRaw) : null,
     year: /^\d{4}$/.test(one('year')) ? one('year') : '',
     featured: one('featured') === 'yes',
     openDraft: one('openDraft') === 'yes',

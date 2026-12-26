@@ -1,0 +1,93 @@
+---
+// Features on or off (issue #296). One plain form post, no JavaScript needed. What is off is hidden everywhere and
+// nothing is deleted. The features are listed in features-rules.ts; saving is in features-store.ts.
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../lib/permissions';
+import { featuresView, saveFeatures } from '../../lib/features-store';
+import { FEATURES, FEATURE_GROUPS, type FeatureKey } from '../../lib/features-rules';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+import { centralTime } from '../../lib/central-time';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'features.manage')) return new Response('Administrators only.', { status: 403 });
+
+let error = '', success = '';
+let typed: string[] | null = null;
+let conflict = false;
+let sentVersion = 0;
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 8 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else {
+    sentVersion = Number(form.get('version')) || 0;
+    typed = form.getAll('on').map(String);
+    if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+    else {
+      const saved = saveFeatures(typed, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
+      if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/features?n=${saved.status}`, 303);
+      if (saved.status === 'invalid') fail(400, saved.error);
+      else {
+        conflict = true;
+        fail(409, 'Someone else saved the features while you were choosing, so nothing was saved. Your ticks are still here, and each one that differs says what is saved now. Check, then save again.');
+      }
+    }
+  }
+}
+
+const view = featuresView();
+const version = !conflict && typed ? sentVersion : view.version;
+const ticked = (key: FeatureKey) => (typed ? typed.includes(key) : !view.off.includes(key));
+---
+<Admin title="Features" current="features">
+  <p class="admin-eyebrow">Site</p>
+  <h1>Features</h1>
+  <p>Turn on what your readers need. What’s off disappears, and nothing is deleted.</p>
+  {view.changedAt && <p class="admin-note">Last changed by {view.changedBy}, {centralTime(view.changedAt)}.</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  <form class="admin-card ft-form" method="post" action="/admin/features">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    {FEATURE_GROUPS.map((group) => {
+      const items = FEATURES.filter((f) => f.group === group);
+      return (
+        <details class="ft-group" open>
+          <summary><h2>{group}</h2> <span class="ft-count">{items.filter((f) => !view.off.includes(f.key)).length} of {items.length} on</span></summary>
+          {items.map((f) => (
+            <div class="ft-item" id={`feature-${f.key}`}>
+              <label>
+                <input type="checkbox" name="on" value={f.key} checked={ticked(f.key)} aria-describedby={`ft-${f.key}`} />
+                <span><strong>{f.label}</strong> <span class="ft-hint">{f.hint}</span></span>
+              </label>
+              <p class="admin-note" id={`ft-${f.key}`}>Off hides: {f.hides}</p>
+              {conflict && ticked(f.key) === view.off.includes(f.key) && <p class="ft-saved">Saved now: <strong>{view.off.includes(f.key) ? 'off' : 'on'}</strong></p>}
+            </div>
+          ))}
+        </details>
+      );
+    })}
+    <button type="submit">Save</button>
+  </form>
+</Admin>
+<style is:global>
+  .ft-form { max-width: 40rem; }
+  .ft-group { margin-bottom: 14px; min-width: 0; }
+  .ft-group summary { min-height: 44px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; cursor: pointer; }
+  .ft-group summary h2 { margin: 0; font-size: 1.1rem; }
+  .ft-count { color: var(--adm-muted); }
+  .ft-item { padding: 6px 0 10px; border-top: 1px solid var(--adm-line); }
+  .ft-form .ft-item > label { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+  .ft-form .ft-item input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0; }
+  .ft-item label strong { display: block; }
+  .ft-hint { color: var(--adm-muted); }
+  .ft-item .admin-note { margin: 0 0 0 34px; overflow-wrap: anywhere; }
+  .ft-saved { margin: 4px 0 0 34px; padding: 4px 10px; border-left: 4px solid var(--adm-line); }
+  .ft-form button { min-height: 44px; }
+</style>

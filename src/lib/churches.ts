@@ -2,6 +2,7 @@
 // it, and a story links only while the typed church is one of the entry's names (byline.ts). Nothing about an entry is public
 // unless it is visible AND has a live story linked that way. The submitter's church (the private contact detail) is a
 // different thing and is never read here.
+import { featureOn } from './features';
 import { inPlaceWords } from './organization';
 import { getDb } from './db';
 import { audit } from './auth/audit';
@@ -56,7 +57,7 @@ export const choosableChurches = (actor: Actor | null | undefined): Church[] => 
 
 /** The visible entries by id, for marking public stories. */
 export function publicChurchLinks(): Map<number, { slug: string; names: string[] }> {
-  return new Map(listVisibleChurches().map((c) => [c.id, { slug: c.slug, names: churchNames(c) }]));
+  return new Map((featureOn('churches') ? listVisibleChurches() : []).map((c) => [c.id, { slug: c.slug, names: churchNames(c) }]));
 }
 
 /** A visible entry by address. Whether it has a live story is the caller's question (getPublicChurch()). */
@@ -91,7 +92,7 @@ export function churchInUse(id: number): boolean {
  * stories, counts, hidden entries or who sent anything.
  */
 export function churchSuggestions(max = 1000): { name: string; detail?: string }[] {
-  const list = listVisibleChurches();
+  const list = featureOn('churches') ? listVisibleChurches() : [];
   const times = new Map<string, number>();
   for (const c of list) times.set(c.name, (times.get(c.name) ?? 0) + 1);
   const seen = new Set<string>();

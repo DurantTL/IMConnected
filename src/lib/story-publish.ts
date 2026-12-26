@@ -1,3 +1,4 @@
+import { kindOn } from './features';
 import { walkStoryBlocks, storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 // Publishing to the database (epic #25, step 4). Server-side only. There is no git and no GitHub call anywhere here.
 //
@@ -221,6 +222,7 @@ export interface DraftPublished {
  */
 export async function draftProblems(draft: Draft, photoCount: number): Promise<ErrorCode[]> {
   if (draft.modulesUnreadable) return ['modules_newer'];
+  if (!kindOn(draft.announcement?.kind)) return ['feature_off']; // issue #296
   let blocks: StoryBlock[];
   try { blocks = normalizeStoryBlocks(draft.storyBlocks ?? []); } catch { return ['blocks_bad']; }
   const out: ErrorCode[] = [];
@@ -432,6 +434,7 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
   tx(() => {
     const row = getStoryBySlug(slug, { includeUnpublished: true });
     if (!row) return;
+    if (!kindOn(row.announcement?.kind)) throw new EditorError('feature_off');
     if (!userMay(userId, 'story.edit', storyItem(slug, row.section))) throw new EditorError('not_allowed');
     const patch = compute(row);
     out = { title: row.title, changed: !!patch };
@@ -528,7 +531,10 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
       for (const { p } of planned) {
         // Say which story, and change nothing, before writeStory or the dashboard record would refuse without a name.
         const linked = getDraftBySlug(p.slug);
-        if (getStoryBySlug(p.slug, { includeUnpublished: true })?.modulesUnreadable || (linked && !isEditable(linked) && linked.modulesUnreadable)) throw new PublishError(ERRORS.modules_newer, p.ref);
+        const stored = getStoryBySlug(p.slug, { includeUnpublished: true });
+        if (stored?.modulesUnreadable || (linked && !isEditable(linked) && linked.modulesUnreadable)) throw new PublishError(ERRORS.modules_newer, p.ref);
+        // Issue #296: Studio never changes, or puts back on the site, an announcement or event whose type is off.
+        if (!kindOn(stored?.announcement?.kind) || !kindOn(linked?.announcement?.kind)) throw new PublishError(ERRORS.feature_off, p.ref);
       }
       for (const { p, stored } of planned) {
         // Resolve inheritance now, after all asynchronous file preparation, so an

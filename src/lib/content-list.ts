@@ -4,6 +4,7 @@
 // work when either side would have matched it in its own list, so the list is what the two lists show, put together.
 // The SQL text is built from constants; every value from a person is bound. No JSON is read per row outside the two type
 // expressions, and everything a row shows is read for the page's rows only.
+import { kindOn } from './features';
 import { getDb } from './db';
 import { can, draftScope, storyScope, type Actor } from './permissions';
 import { loadDraftItem, storyItem } from './draft-access';
@@ -59,7 +60,7 @@ export function parseContentFilter(params: URLSearchParams): ContentFilter {
   // The two lists' own parsers decide what a section, category, issue, year and the draft filters may be.
   const pub = parsePublishedFilter(params);
   const d = normalizeDraftFilter({ source: one('source'), assigned: one('assigned'), overdue: one('overdue'), work: one('work') }, 'all');
-  const type = (CONTENT_TYPES as readonly string[]).includes(one('type')) ? (one('type') as ContentType) : 'all';
+  const type = (CONTENT_TYPES as readonly string[]).includes(one('type')) && kindOn(one('type')) ? (one('type') as ContentType) : 'all';
   const status = (CONTENT_STATUSES as readonly string[]).includes(one('status')) ? (one('status') as ContentStatus) : 'all';
   const asked = CONTENT_SORTS.some((s) => s.value === one('sort')) ? (one('sort') as ContentSort) : '';
   return {

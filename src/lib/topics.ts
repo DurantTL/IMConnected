@@ -2,6 +2,7 @@
 // holds ids (stories.topics, series_id, series_part); a draft holds its own choice, or NULL for "whatever the story has".
 // Nothing about an entry is public unless it is not hidden AND a live story uses it. Topics can be merged: an id that was
 // merged away keeps meaning the target (topic_merges), and the old address redirects (profile_slugs).
+import { featureOn, hiddenKindSql } from './features';
 import { createHash } from 'node:crypto';
 import { getDb } from './db';
 import { audit } from './auth/audit';
@@ -66,9 +67,10 @@ export interface SeriesPlace extends PublicTag {
  * published; "Part 2 of 4" is the place in that order among live parts, never the typed number.
  */
 export function publicTagLinks(): { topics: Map<number, PublicTag>; series: Map<string, SeriesPlace> } {
+  if (!featureOn('topics')) return { topics: new Map(), series: new Map() }; // issue #296
   const topics = new Map(listTags('topic').filter((t) => !t.hidden).map((t) => [t.id, { slug: t.slug, name: t.name }]));
   const runs = new Map<number, { slug: string; title: string }[]>();
-  for (const r of getDb().prepare("SELECT slug, title, series_id FROM stories WHERE series_id > 0 AND status = 'live' AND draft = 0 ORDER BY series_id, series_part, date, published_at, slug").all() as { slug: string; title: string; series_id: number }[]) {
+  for (const r of getDb().prepare(`SELECT slug, title, series_id FROM stories WHERE series_id > 0 AND status = 'live' AND draft = 0${hiddenKindSql()} ORDER BY series_id, series_part, date, published_at, slug`).all() as { slug: string; title: string; series_id: number }[]) {
     let run = runs.get(Number(r.series_id));
     if (!run) runs.set(Number(r.series_id), (run = []));
     run.push({ slug: r.slug, title: r.title });

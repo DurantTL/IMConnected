@@ -1,4 +1,5 @@
 ---
+import { featureOn } from '../lib/features';
 // The whole story page.
 // The default slot is the rendered story body.
 import { renderAnnouncementDetails } from '../lib/announcement-render';
@@ -85,7 +86,8 @@ const keyPoints = (d.keyPoints ?? []).slice(0, 3); // issue #117: plain text, es
 const issue = d.newsletterIssue ?? null; // issue #98: shown for any story with an issue set (links to /issues/<n>/, issue #99)
 // Issue #116: the optional newsletter signup link (set by an administrator at /admin/navigation); none when unset or unreadable.
 let newsletterSignup = '';
-if (!Astro.isPrerendered) { try { newsletterSignup = readNavigation().newsletterSignup; } catch { /* the story still renders without the ask */ } }
+if (!Astro.isPrerendered) { try { newsletterSignup = featureOn('newsletter') ? readNavigation().newsletterSignup : ''; } catch { /* the story still renders without the ask */ } }
+const takesStories = featureOn('form'); // issue #296
 // Section accents (issue #196): an additional section's label takes its own color, not the article's. No attribute otherwise.
 const sectionAccents = !Astro.isPrerendered && (Astro.locals.appearance ??= readAppearance()).sectionAccents;
 const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits;
@@ -130,6 +132,7 @@ const corrections = d.corrections ?? [];
       {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>{organization().name} Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}
       {d.series && <p class="article-series">Part {d.series.part} of {d.series.total} in <a href={`/series/${d.series.slug}/`}>{d.series.name}</a></p>}
       <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>
+      {featureOn('listen') && (
       <div class="listen" data-listen role="group" aria-label="Listen" hidden>
         <button type="button" data-listen-start>Listen to this story</button>
         <button type="button" data-listen-pause hidden>Pause</button>
@@ -146,6 +149,7 @@ const corrections = d.corrections ?? [];
           </div>
         </details>
       </div>
+      )}
       </header>
 
       {keyPoints.length > 0 && (
@@ -262,14 +266,14 @@ const corrections = d.corrections ?? [];
           <p>{inPlaceWords('Stories from churches, schools and clubs across the conference, delivered to you.')}</p>
           <a class="btn accent" href={newsletterSignup}>Sign up for the newsletter</a>
         </div>
-        <div class="cta-half">
+        {takesStories && <div class="cta-half">
           <h2>{inPlaceWords('Share what’s happening at your church')}</h2>
           <p>{inPlaceWords('We’d love to hear what God is doing in your church, school or club.')}</p>
           <a class="btn" href="/submit/">Submit a Story</a>
-        </div>
+        </div>}
       </section>
     )}
-    {!newsletterSignup && (
+    {!newsletterSignup && takesStories && (
     <section class="cta" aria-label="Submit a story">
       <div>
         <h2>Have a story to share?</h2>

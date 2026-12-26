@@ -30,7 +30,7 @@ export function changeReview(id: number, expected: number, userId: number, actio
     const cur = getDraft(id);
     const actor = loadActor(userId), item = loadDraftItem(id);
     if (!cur || !item || !can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone');
-    if (!can(actor, `draft.${action}`, item)) return fail('forbidden', 'not_allowed');
+    if (!can(actor, `draft.${action}`, item)) return fail('forbidden', item.off ? 'feature_off' : 'not_allowed');
     if (!isEditable(cur)) return fail('locked', 'closed');
     if (cur.modulesUnreadable && (action === 'submit' || action === 'approve')) return fail('invalid', 'modules_newer');
     if (cur.updatedAt !== expected) return fail('conflict', 'conflict');

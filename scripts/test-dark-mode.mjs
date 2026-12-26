@@ -478,7 +478,9 @@ function release(ref) {
   return dir;
 }
 const looks = () => {
-  for (const el of document.querySelectorAll('.nd-scheme, #appearance')) el.remove();
+  // ...and issue #296's one new menu link and Settings group, Features.
+  for (const el of document.querySelectorAll('.nd-scheme, #appearance, li:has(> a[href="/admin/features"]), section[aria-labelledby="set-features"]')) el.remove();
+  for (const el of document.querySelectorAll('.rl-row')) if (el.querySelector('.rl-name')?.firstChild?.textContent.trim() === 'Features') el.remove(); // the new permission's row
   document.activeElement?.blur();
   return [...document.querySelectorAll('body, body *')].filter((el) => !el.closest('script, style, iframe')).map((el) => {
     const s = getComputedStyle(el);

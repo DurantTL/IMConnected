@@ -28,7 +28,7 @@ import { escapeHtml, restrictPreviewImages } from '../../../../../lib/markdown';
 import { usesPhotoSize, PHOTO_SIZE_CSS, PHOTO_SIZE_PREVIEW_CSS } from '../../../../../lib/photo-float';
 import { renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../../../../lib/story-media-render';
 import { audit } from '../../../../../lib/auth/audit';
-import { loadDraftItem } from '../../../../../lib/draft-access';
+import { draftKindOff, loadDraftItem } from '../../../../../lib/draft-access';
 import { lastChangeSentence } from '../../../../../lib/last-change';
 import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 import { can, decideDraft } from '../../../../../lib/permissions';
@@ -75,8 +75,10 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const allowed = draft && Object.hasOwn(ACTIONS, action) ? decideDraft(user, ACTIONS[action], loadDraftItem(draft.id)) : 'hidden';
   if (!draft || allowed === 'hidden') return jsonResponse(404, { ok: false, error: 'Not found.' });
   // Issue #179: a form page left open while the draft went to review gets a plain explanation, not a JSON error.
-  const locked = allowed === 'forbidden' && ACTIONS[action] === 'draft.edit' && lockedByReview(user, loadDraftItem(draft.id));
-  if (allowed === 'forbidden' && !locked) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
+  // Issue #296: its type is turned off. Said plainly, to someone who may open it.
+  const typeOff = allowed === 'forbidden' && draftKindOff(draft.id) !== null;
+  const locked = allowed === 'forbidden' && !typeOff && ACTIONS[action] === 'draft.edit' && lockedByReview(user, loadDraftItem(draft.id));
+  if (allowed === 'forbidden' && !locked && !typeOff) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
   // The editor's fetch (autosave, Save with JavaScript) sends `Accept: application/json` and keeps its JSON answers. A native
   // form post (no JavaScript) sends a browser Accept header with text/html and gets a redirect back to the editor. Anything
   // else (scripts and tests with no Accept or `*/*`) keeps JSON, as before.
@@ -87,6 +89,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const isJson = (action === 'save' && !nativeSave) || action === 'preview' || photosJson;
   // An unreadable form is a broken transfer, not a wrong draft: the editor tries it again.
   const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code], ...(code === 'form_unreadable' ? { retry: true } : {}) }) : back({ e: code }));
+
+  if (typeOff) return refuse('feature_off', 403);
 
   // Issue #182: "not saved" names who changed it last and when. Only reached by someone who may open the draft.
   const lastChange = () => lastChangeSentence(draft.id, user.id);

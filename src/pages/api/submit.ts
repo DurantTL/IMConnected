@@ -1,3 +1,4 @@
+import { featureOn, kindOn } from '../../lib/features';
 import type { APIRoute } from 'astro';
 import { organization } from '../../lib/organization';
 import { clientIp, originAllowed } from '../../lib/request';
@@ -74,6 +75,9 @@ async function notifyDiscord(text: string) {
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   if (!originAllowed(request)) return respond(request, 403, { ok: false, error: `Submissions must come from the ${organization().name} website.` });
 
+  // Issue #296: the form is turned off.
+  if (!featureOn('form')) return respond(request, 404, { ok: false, error: `${organization().name} is not taking submissions through the website right now.` });
+
   const ip = clientIp(request, clientAddress);
   if (rateLimited(ip)) return respond(request, 429, { ok: false, error: 'Too many submissions. Please try again later.' });
 
@@ -98,6 +102,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     console.warn('[submit] bot trap triggered', ip);
     return respond(request, 200, { ok: true }); // pretend success
   }
+
+  // Before anything is checked or stored: a type that is turned off is not accepted (issue #296).
+  const asked = String(fd.get('kind') || 'story');
+  if (!kindOn(asked)) return respond(request, 403, { ok: false, error: `${asked === 'event' ? 'Events' : 'Announcements'} can’t be sent in right now. ${asked === 'event' ? 'Your event' : 'Your announcement'} was not sent.` });
 
   try {
     const sub = parseSubmission(fd);

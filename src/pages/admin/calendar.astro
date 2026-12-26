@@ -1,4 +1,5 @@
 ---
+import { featureOn } from '../../lib/features';
 import { can } from '../../lib/permissions';
 // The editorial calendar (issue #186): a month, or one day behind "n more". Read only: no form and no action; every
 // control is an ordinary link built from the checked address. It works without JavaScript and needs none.
@@ -26,7 +27,9 @@ const data = loadCalendar(Astro.locals.user!, day
   ? { from: day, to: addDays(day, 1), perDay: DAY_PER_DAY, hide, now }
   : { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, perDay: MONTH_PER_DAY, hide, now });
 const total = [...data.days.values()].reduce((n, d) => n + d.total, 0);
-const allOff = hide.length === CALENDAR_KINDS.length;
+// Issue #296: kinds of entry for a feature that is turned off are not offered.
+const offered = CALENDAR_KINDS.filter((k) => (k === 'events' ? featureOn('events') : k === 'issues' ? featureOn('newsletter') : true));
+const allOff = offered.every((k) => hide.includes(k));
 
 const to = (changes: Partial<typeof view>) => calendarHref({ ...view, ...changes });
 const toggled = (k: CalendarKind) => to({ hide: CALENDAR_KINDS.filter((x) => (x === k ? !hide.includes(x) : hide.includes(x))) });
@@ -71,7 +74,7 @@ const moreHref = (d: string) => to({ day: d });
     <nav aria-label="Show or hide kinds of entry" class="cal-filters">
       <p aria-hidden="true">Show:</p>
       <ul>
-        {CALENDAR_KINDS.map((k) => (
+        {offered.map((k) => (
           <li>
             <a href={toggled(k)} class:list={['cal-filter', `cal-f-${k}`, { off: hide.includes(k) }]}>
               <span class="cal-tick" aria-hidden="true">{hide.includes(k) ? '' : '✓'}</span>
@@ -92,7 +95,7 @@ const moreHref = (d: string) => to({ day: d });
     ) : total === 0 && data.failed.length === 0 && (
       <p class="cal-empty">
         {day ? 'Nothing is on the calendar for this day.' : `Nothing is on the calendar for ${monthName(month)}.`}
-        {hide.length > 0 ? ' Some kinds of entry are turned off.' : ' Scheduled stories, due dates, events, newsletter issues and published stories show up here by themselves.'}
+        {hide.length > 0 ? ' Some kinds of entry are turned off.' : ` Scheduled stories, due dates, ${[featureOn('events') && 'events, ', featureOn('newsletter') && 'newsletter issues '].filter(Boolean).join('')}and published stories show up here by themselves.`}
       </p>
     )}
 
@@ -154,9 +157,9 @@ const moreHref = (d: string) => to({ day: d });
         <div class="cal-t-stopped"><dt>Schedule stopped</dt><dd>Publishing failed. Someone needs to open it and schedule it again.</dd></div>
         <div class="cal-t-due"><dt>Due</dt><dd>The day a draft should be finished.</dd></div>
         <div class="cal-t-overdue"><dt>Overdue</dt><dd>That day has passed and the draft is still open.</dd></div>
-        <div class="cal-t-event"><dt>Event</dt><dd>The day a published event happens. Only today and later.</dd></div>
-        <div class="cal-t-draft-event"><dt>Event, not published</dt><dd>An event still in a draft. Readers can’t see it yet.</dd></div>
-        <div class="cal-t-issue"><dt>Issue</dt><dd>The day a newsletter issue was sent.</dd></div>
+        {featureOn('events') && <><div class="cal-t-event"><dt>Event</dt><dd>The day a published event happens. Only today and later.</dd></div>
+        <div class="cal-t-draft-event"><dt>Event, not published</dt><dd>An event still in a draft. Readers can’t see it yet.</dd></div></>}
+        {featureOn('newsletter') && <div class="cal-t-issue"><dt>Issue</dt><dd>The day a newsletter issue was sent.</dd></div>}
         <div class="cal-t-published"><dt>Published</dt><dd>On the website, shown on the date printed on the story.</dd></div>
       </dl>
     </section>
