@@ -44,7 +44,7 @@ export interface StoryItem {
 }
 
 /** Actions that need no item. */
-export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit'] as const;
+export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit', 'services.manage'] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
 export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private', 'draft.submit', 'draft.withdraw', 'draft.request_changes', 'draft.approve', 'draft.assign', 'draft.note'] as const;
@@ -136,7 +136,8 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     // Author profiles (issue #184) and church and school entries (issue #185): Editors and administrators manage them; only
     // administrators link existing stories. Only an administrator takes a published correction down (issue #191).
     // Topics and series (issue #190) are managed by Editors and administrators too.
-    if (action === 'admin.manage' || action === 'author.link' || action === 'church.link' || action === 'correction.remove') return false;
+    // Keys for outside services (issue #247) are the administrators' only.
+    if (action === 'services.manage' || action === 'admin.manage' || action === 'author.link' || action === 'church.link' || action === 'correction.remove') return false;
     if (level === 'editor') return true;
     // My profile (issue #219): everyone, for the profile connected to their own login only (the routes take no other).
     // Approving, connecting and sending back are author.manage.

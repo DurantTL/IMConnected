@@ -2,6 +2,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { answerText, withDeadline } from './db/deadline.mjs';
 import { SITE } from './site';
+import { serviceValue } from './service-secrets';
 
 const RESEND_URL = 'https://api.resend.com/emails';
 const TOKEN_TTL_SECONDS = 14 * 24 * 60 * 60;
@@ -66,6 +67,26 @@ export function buildConfirmEmail(title: string, confirmUrl: string) {
   return { subject: 'Please confirm your IMConnected story', text, html };
 }
 
+type Env = Record<string, string | undefined>;
+
+/**
+ * The environment with Resend's key and sender filled in from Connections (issue #247) where the server does not set them.
+ * The server's own values always win, so an installation that sets them behaves as before.
+ */
+export function emailEnv(env: Env = process.env): Env {
+  return {
+    ...env,
+    RESEND_API_KEY: serviceValue('resend', 'api_key', env),
+    EMAIL_FROM: serviceValue('resend', 'from', env),
+    EMAIL_REPLY_TO: serviceValue('resend', 'reply_to', env),
+  };
+}
+
+/** Is there a key and a sender to send with? */
+export function emailConfigured(env: Env = process.env): boolean {
+  return !!serviceValue('resend', 'api_key', env) && !!serviceValue('resend', 'from', env);
+}
+
 export type SendResult = { sent: true } | { sent: false; reason: string };
 
 const SEND_BUDGET_MS = 8000; // for one message, a retry included
@@ -96,7 +117,8 @@ async function post(url: string, key: string, body: string, ms: number): Promise
  * accepted) is tried once more, after its Retry-After (1 s without one, 2 s at most) and only within the same 8 seconds, so
  * no caller can wait longer than before. A timeout, a 5xx or anything else is never sent again: it may have been accepted.
  */
-export async function postEmail(msg: { to: string; subject: string; text: string; html: string }, env = process.env): Promise<SendResult> {
+export async function postEmail(msg: { to: string; subject: string; text: string; html: string }, settings: Env = process.env): Promise<SendResult> {
+  const env = emailEnv(settings);
   if (!env.RESEND_API_KEY) return { sent: false, reason: 'email sending is not configured' };
   if (!env.EMAIL_FROM) return { sent: false, reason: 'sender address is not configured' };
   const end = Date.now() + SEND_BUDGET_MS;
@@ -127,8 +149,9 @@ const BATCH_MAX = 100; // Resend's limit per batch request
  * Sends one message per recipient through Resend's batch endpoint (POST <emails URL>/batch, a JSON array), 100 at a
  * time. A 429 is retried once after its retry-after (capped at 5 s). Never throws; never logs addresses.
  */
-export async function postEmailBatch(msgs: { to: string; subject: string; text: string; html: string }[], env = process.env): Promise<{ sent: number; failed: number }> {
+export async function postEmailBatch(msgs: { to: string; subject: string; text: string; html: string }[], settings: Env = process.env): Promise<{ sent: number; failed: number }> {
   if (!msgs.length) return { sent: 0, failed: 0 };
+  const env = emailEnv(settings);
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return { sent: 0, failed: msgs.length };
   const url = (env.EMAIL_API_URL || RESEND_URL).replace(/\/+$/, '') + '/batch';
   let sent = 0;
@@ -158,7 +181,8 @@ export async function postEmailBatch(msgs: { to: string; subject: string; text: 
 }
 
 /** Sends the confirmation email for a draft (kind 'pr': for the old pull-request path). Never throws; never logs the address. */
-export async function sendConfirmationEmail(opts: { to: string; title: string; id: number; kind?: 'draft' | 'pr' }, env = process.env): Promise<SendResult> {
+export async function sendConfirmationEmail(opts: { to: string; title: string; id: number; kind?: 'draft' | 'pr' }, settings: Env = process.env): Promise<SendResult> {
+  const env = emailEnv(settings);
   if (!env.RESEND_API_KEY) return { sent: false, reason: 'email sending is not configured' };
   if (!env.EMAIL_FROM) return { sent: false, reason: 'sender address is not configured' };
   const secret = confirmSecret(env);

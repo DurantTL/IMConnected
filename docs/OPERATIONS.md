@@ -54,6 +54,14 @@ The site serves the 50 newest published stories from the live database in two fo
 
 `/stories.json` is the public feed of live stories. IMConnected Studio's "Import from IMConnected" button reads the authenticated, CORS-enabled `GET /api/stories` (see [Story list for Studio](STUDIO-API.md#story-list-for-studio)), which additionally includes drafts still waiting for an editor, so no proxy header is needed. Both lists read the database and reflect story changes without a build. See [STUDIO-IMPORT.md](STUDIO-IMPORT.md) for the newsletter builder plan.
 
+### Service keys (Connections)
+
+Email settings can be set on the server (`RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_REPLY_TO`) as before, or entered by an administrator under **Connections** in the dashboard. The server's settings win, field by field, and the screen names the ones it sets; an existing installation changes nothing. A saved key takes effect at once, without a restart.
+
+- Saved keys are encrypted with a key made from `AUTH_SECRET`. **If `AUTH_SECRET` changes (or is lost on a new server), enter the keys again**; until then email that depended on them is not sent.
+- After restoring a backup, use the same `AUTH_SECRET`, or enter the keys again.
+- Rolling back to a release without Connections ignores saved keys. Set the server's variables first, or email stops.
+
 ### Nightly backups to Google Drive
 
 Epic #25 moves published stories into the database, so the data folder (`/data`, the Docker volume) becomes the only live copy of the stories, photos, drafts and editor accounts. The site backs itself up every night and uploads the copies to a Google Drive folder. (xCloud's own Google Drive backup only covers WordPress sites, so the site does the upload itself.) **Only the owner sets this up; nobody else should handle the Google key.**

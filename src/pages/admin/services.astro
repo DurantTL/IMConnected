@@ -1,0 +1,161 @@
+---
+// Connections (issue #247): the keys of outside services. Plain form posts, no JavaScript needed. A saved key is never
+// sent back: its field is always empty. Saving or removing needs a fresh second factor; values the server's environment
+// sets win and are only named here. All reading and writing is in service-secrets.ts.
+import Admin from '../../layouts/Admin.astro';
+import FreshField from '../../components/FreshField.astro';
+import { can } from '../../lib/permissions';
+import { planService, removeService, saveService, serviceDef, serviceView, serviceViews, STATUS_LABEL, type ServiceStatus } from '../../lib/service-secrets';
+import { isFresh, requireFresh } from '../../lib/auth/fresh';
+import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { centralTime } from '../../lib/central-time';
+import { clientIp } from '../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'services.manage')) return new Response('Administrators only.', { status: 403 });
+let session = Astro.locals.session!;
+const ip = clientIp(Astro.request, Astro.clientAddress);
+
+let error = '', success = '';
+/** The service a message is about, and the plain (never secret) text typed into its refused form. */
+let about = '';
+let typed: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 32 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    const def = serviceDef(text('service'));
+    const action = text('action');
+    const version = text('version');
+    if (!def || (action !== 'save' && action !== 'remove')) fail(400, 'That action is not recognized.');
+    else if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
+    else {
+      about = def.id;
+      const input: Record<string, string> = {};
+      for (const f of def.fields) if (form.has(`field_${f.id}`)) input[f.id] = text(`field_${f.id}`);
+      const keep = () => { for (const f of def.fields) if (!f.secret && f.id in input) typed[f.id] = input[f.id].slice(0, 400); };
+      const conflict = 'Someone else changed this connection, so nothing was saved. What is saved now is shown; make your change again.';
+      const current = serviceView(def);
+      // Everything that can be checked without a factor is checked first, so a refused form never uses up a code.
+      let ready = false;
+      if (current.version !== Number(version)) fail(409, conflict);
+      else if (action === 'save') {
+        const planned = planService(def, input);
+        if (!planned.ok) { keep(); fail(400, planned.error); }
+        else if (!planned.change) success = 'No changes to save.';
+        else ready = true;
+      } else if (!current.kept) success = 'Nothing is saved here to remove.';
+      else if (text('confirm') !== 'yes') fail(400, 'Tick the box to confirm the removal.');
+      else ready = true;
+      if (ready) {
+        const fresh = await requireFresh(user, session, form, ip, Astro.cookies);
+        if (!fresh.ok) {
+          if (fresh.expired) return Astro.redirect('/admin/login', 303);
+          keep();
+          fail(fresh.status, fresh.error);
+        } else {
+          session = fresh.session;
+          const out = action === 'save' ? saveService(def, input, Number(version), user.id, ip) : removeService(def, Number(version), user.id, ip);
+          if (out.result === 'conflict') fail(409, conflict);
+          else if (out.result === 'invalid') { keep(); fail(400, out.error); }
+          else success = out.result === 'removed' ? 'The saved settings were removed.' : out.result === 'unchanged' ? 'No changes to save.' : 'Saved.';
+        }
+      }
+    }
+  }
+}
+
+const services = serviceViews();
+const needFresh = !isFresh(session);
+const hasPk = hasPasskey(user.id) && passkeysEnabled();
+const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
+const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_set: 'warn', reenter: 'bad' };
+---
+<Admin title="Connections" current="services">
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Connections</h1><p class="admin-note">Keys for the services this site uses. A saved key is stored encrypted and is never shown again. Saving or removing needs your second step. A value set on the server wins over anything saved here.</p></div></div>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert" id="svc-error" tabindex="-1" autofocus>{error}</p>}
+
+  <ul class="svc-list">
+    {services.map((s) => (
+      <li><a href={`#svc-${s.def.id}`}>{s.def.label}</a><span class={`cms-badge ${badge[s.status]}`}>{STATUS_LABEL[s.status]}</span></li>
+    ))}
+  </ul>
+
+  {services.map((s) => {
+    const open = s.fields.filter((f) => f.source !== 'server');
+    const id = (name: string) => `svc-${s.def.id}-${name}`;
+    return (
+      <section class="admin-card svc" id={`svc-${s.def.id}`} aria-labelledby={id('title')}>
+        <h2 id={id('title')}>{s.def.label}</h2>
+        <p class="admin-note">{s.def.about}</p>
+        <p><span class={`cms-badge ${badge[s.status]}`} data-status={s.status}>{STATUS_LABEL[s.status]}</span></p>
+        {s.status === 'reenter' && <p class="admin-error">Something saved here can’t be read any more, for example after the server’s sign-in secret changed. Enter it again, or remove it.</p>}
+        {s.changedAt && <p class="admin-note" data-changed>Last changed by {s.changedBy} on {centralTime(s.changedAt)}.</p>}
+        {s.fields.filter((f) => f.source === 'server').map((f) => (
+          <p class="svc-server">
+            <strong>{f.def.label}:</strong> Set by the server (<code>{f.def.env}</code>){!f.def.secret && <>: <span class="svc-value">{f.value}</span></>}. {f.kept && 'What is saved here is not used.'}
+          </p>
+        ))}
+        {open.length > 0 && (
+          <form method="post" action="/admin/services" autocomplete="off" {...freshAttrs}>
+            <input type="hidden" name="action" value="save" />
+            <input type="hidden" name="service" value={s.def.id} />
+            <input type="hidden" name="version" value={s.version} />
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="assertion" value="" />
+            {open.map((f) => (
+              <>
+                <label for={id(f.def.id)}>{f.def.label}{!f.def.required && ' (optional)'}</label>
+                {f.def.secret ? (
+                  <input id={id(f.def.id)} name={`field_${f.def.id}`} type="password" autocomplete="new-password" spellcheck="false" maxlength={f.def.max} aria-describedby={id(`${f.def.id}-help`)} data-lpignore="true" data-1p-ignore />
+                ) : (
+                  <input id={id(f.def.id)} name={`field_${f.def.id}`} type="text" maxlength={f.def.max} spellcheck="false" autocapitalize="none" autocomplete="off" value={about === s.def.id && f.def.id in typed ? typed[f.def.id] : f.value} aria-describedby={id(`${f.def.id}-help`)} />
+                )}
+                <p class="admin-note" id={id(`${f.def.id}-help`)}>
+                  {f.def.secret && (f.source === 'saved' ? 'A key is saved. Leave this empty to keep it, or enter a new one to replace it. ' : f.source === 'reenter' ? 'Enter the key again. ' : '')}{f.def.help}
+                </p>
+              </>
+            ))}
+            {needFresh && <FreshField id={id('code')} hasPasskeys={hasPk} />}
+            <button type="submit">{open.some((f) => f.def.secret && f.kept) ? 'Replace' : 'Save'}</button>
+          </form>
+        )}
+        {s.kept && (
+          <form method="post" action="/admin/services" class="svc-remove" {...freshAttrs}>
+            <input type="hidden" name="action" value="remove" />
+            <input type="hidden" name="service" value={s.def.id} />
+            <input type="hidden" name="version" value={s.version} />
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="assertion" value="" />
+            <h3>Remove</h3>
+            <label class="svc-check"><input type="checkbox" name="confirm" value="yes" required /> Remove everything saved here for {s.def.label}</label>
+            {needFresh && <FreshField id={id('remove-code')} hasPasskeys={hasPk} />}
+            <button type="submit">Remove</button>
+          </form>
+        )}
+        {!needFresh && <p class="admin-note">Your recent two-step sign-in covers changes here for 10 minutes.</p>}
+      </section>
+    );
+  })}
+</Admin>
+<script>import '../../scripts/passkeys';</script>
+<style>
+  .svc-list{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px}
+  .svc-list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+  .svc-list a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+  .svc{min-width:0}
+  .svc input[type="text"],.svc input[type="password"]{min-height:44px;width:100%;max-width:520px}
+  .svc button{min-height:44px}
+  .svc-server,.svc-value{overflow-wrap:anywhere}
+  .svc-remove{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+  .svc-check{display:flex;align-items:center;gap:10px;min-height:44px}
+  .svc-check input{width:24px;height:24px;flex:none}
+</style>
