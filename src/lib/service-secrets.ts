@@ -1,0 +1,361 @@
+// Protected storage for the keys of outside services (issue #247, migration 060). This module is the ONLY reader and
+// writer of `service_secrets`. A saved key is encrypted with AES-256-GCM under a key derived from AUTH_SECRET (HKDF-SHA256,
+// its own label), with a new random nonce for every write and the service, field and format version bound as associated
+// data, so a value moved to another row or field does not open. It is write only: nothing here hands a saved secret to a
+// page or an API (serviceValue() is for the code that calls the service). A value that can't be opened (another
+// AUTH_SECRET, damaged or a newer format) is reported as "enter the key again", never thrown and never logged.
+// The server's environment wins over anything saved, so an existing installation behaves as before.
+//
+// Adding a service (issues #248, #276, #281, #284): add one entry to SERVICES. A field is `secret` (encrypted, never
+// shown) or plain (validated text, stored as configuration, shown in its form).
+import fs from 'node:fs';
+import path from 'node:path';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { getDb } from './db';
+import { dataDir } from './db/db-core.mjs';
+import { subkey } from './auth/secret';
+import { audit } from './auth/audit';
+import { markScrub, scrubWithRetry } from './db-scrub';
+
+export interface ServiceField {
+  id: string;
+  label: string;
+  /** Encrypted and write only. */
+  secret: boolean;
+  required: boolean;
+  /** Longest saved value, in characters. */
+  max: number;
+  pattern: RegExp;
+  /** Said when the pattern does not match. Never includes what was typed. */
+  rule: string;
+  /** Environment variable that wins over anything saved. */
+  env: string;
+  help?: string;
+}
+export interface ServiceDef {
+  id: string;
+  label: string;
+  about: string;
+  fields: readonly ServiceField[];
+}
+
+// A sender's name has none of the characters that give an address header another meaning (a comma would make two senders).
+const NAME = '[^\\p{Cs}<>",;:@()\\[\\]\\\\]{1,100}';
+const ADDRESS = '[^\\s@<>()\\[\\]\\\\,;:"]+@[^\\s@<>()\\[\\]\\\\,;:"]+\\.[^\\s@<>()\\[\\]\\\\,;:"]+';
+
+export const SERVICES: readonly ServiceDef[] = [
+  {
+    id: 'resend',
+    label: 'Resend (email)',
+    about: 'The service that sends the site’s email: invitations, review notices, confirmations and thank-you notes.',
+    fields: [
+      { id: 'api_key', label: 'API key', secret: true, required: true, max: 200, pattern: /^[\x21-\x7e]+$/, rule: 'The API key is one line with no spaces.', env: 'RESEND_API_KEY', help: 'From your Resend account.' },
+      { id: 'from', label: 'Sender address', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${ADDRESS}|${NAME}<${ADDRESS}>)$`, 'u'), rule: 'Enter the sender as name@example.org or Name <name@example.org>. The name can’t contain commas, colons, semicolons, quotes, brackets, @ or backslashes.', env: 'EMAIL_FROM', help: 'On a domain verified in Resend, for example IMConnected <stories@example.org>.' },
+      { id: 'reply_to', label: 'Reply-to address', secret: false, required: false, max: 200, pattern: new RegExp(`^${ADDRESS}$`), rule: 'Enter the reply-to as one address, name@example.org.', env: 'EMAIL_REPLY_TO', help: 'Where replies go. Left empty, the site’s contact address is used.' },
+    ],
+  },
+];
+
+export const serviceDef = (id: string): ServiceDef | undefined => SERVICES.find((s) => s.id === id);
+
+// ---------- encryption ----------
+
+const FORMAT = 1;
+const LABEL = 'service-secrets v1';
+const aad = (service: string, field: string) => Buffer.from(JSON.stringify(['service-secrets', FORMAT, service, field]));
+const B64 = /^[A-Za-z0-9_-]+$/;
+
+/** `v1.<nonce>.<tag>.<ciphertext>` (base64url), a new 96-bit nonce each time. Exported for tests. */
+export function sealSecret(service: string, field: string, plain: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', subkey(LABEL), iv, { authTagLength: 16 });
+  cipher.setAAD(aad(service, field));
+  const text = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  return [`v${FORMAT}`, iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), text.toString('base64url')].join('.');
+}
+
+/** The plain value, or null for anything that does not open: never throws. Exported for tests. */
+export function openSecret(service: string, field: string, stored: unknown): string | null {
+  try {
+    if (typeof stored !== 'string') return null;
+    const [version, iv, tag, text, ...rest] = stored.split('.');
+    if (rest.length || version !== `v${FORMAT}` || ![iv, tag, text].every((p) => !!p && B64.test(p))) return null;
+    const nonce = Buffer.from(iv, 'base64url');
+    const mac = Buffer.from(tag, 'base64url');
+    if (nonce.length !== 12 || mac.length !== 16) return null; // GCM would accept a shortened tag
+    const decipher = createDecipheriv('aes-256-gcm', subkey(LABEL), nonce, { authTagLength: 16 });
+    decipher.setAAD(aad(service, field));
+    decipher.setAuthTag(mac);
+    return Buffer.concat([decipher.update(Buffer.from(text, 'base64url')), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+// ---------- reading ----------
+
+interface Row {
+  version: number;
+  /** null when the stored JSON can't be read. */
+  config: Record<string, unknown> | null;
+  secrets: Record<string, unknown> | null;
+  updatedBy: number | null;
+  updatedAt: number;
+}
+
+const object = (text: unknown): Record<string, unknown> | null => {
+  try {
+    const v = JSON.parse(String(text));
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+};
+
+function storedRow(service: string): Row | undefined {
+  const r = getDb().prepare('SELECT config, secrets, version, updated_by, updated_at FROM service_secrets WHERE service = ?').get(service) as
+    | { config: string; secrets: string; version: number; updated_by: number | null; updated_at: number }
+    | undefined;
+  return r && { version: r.version, config: object(r.config), secrets: object(r.secrets), updatedBy: r.updated_by, updatedAt: r.updated_at };
+}
+
+const has = (o: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+const valid = (f: ServiceField, v: string) => v.length <= f.max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v) && f.pattern.test(v);
+
+/** What is saved for one field: nothing, a value that reads, or one that does not. */
+function stored(row: Row | undefined, service: string, f: ServiceField): { state: 'none' } | { state: 'bad' } | { state: 'ok'; value: string } {
+  if (!row) return { state: 'none' };
+  const box = f.secret ? row.secrets : row.config;
+  if (!box) return { state: 'bad' };
+  if (!has(box, f.id)) return { state: 'none' };
+  const value = f.secret ? openSecret(service, f.id, box[f.id]) : typeof box[f.id] === 'string' && valid(f, box[f.id] as string) ? (box[f.id] as string) : null;
+  return value === null ? { state: 'bad' } : { state: 'ok', value };
+}
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * One field's value for the code that uses the service: the environment first, then what was saved. undefined when
+ * neither has a usable one. Never throws and never logs.
+ */
+export function serviceValue(service: string, field: string, env: Env = process.env): string | undefined {
+  const f = serviceDef(service)?.fields.find((x) => x.id === field);
+  if (!f) return undefined;
+  if (env[f.env]) return env[f.env];
+  try {
+    // Never create a database just to look for a key.
+    if (!fs.existsSync(path.join(dataDir(), 'imconnected.db'))) return undefined;
+    const s = stored(storedRow(service), service, f);
+    return s.state === 'ok' ? s.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export type ServiceStatus = 'not_set' | 'saved' | 'server' | 'reenter';
+export const STATUS_LABEL: Record<ServiceStatus, string> = { not_set: 'Not set', saved: 'Saved', server: 'Set by the server', reenter: 'Enter the key again' };
+
+export interface FieldView {
+  def: ServiceField;
+  /** Where the value in use comes from. */
+  source: 'server' | 'saved' | 'reenter' | 'none';
+  /** Something is saved here, used or not. */
+  kept: boolean;
+  /** Plain fields only; never a secret. */
+  value: string;
+}
+export interface ServiceView {
+  def: ServiceDef;
+  status: ServiceStatus;
+  /** 0 when nothing was ever saved. */
+  version: number;
+  fields: FieldView[];
+  /** Anything saved at all, so it can be removed. */
+  kept: boolean;
+  changedBy: string | null;
+  changedAt: number | null;
+}
+
+/** For the Connections screen. Holds no secret. */
+export function serviceView(def: ServiceDef, env: Env = process.env): ServiceView {
+  const row = storedRow(def.id);
+  const fields = def.fields.map((f): FieldView => {
+    const s = stored(row, def.id, f);
+    const kept = s.state !== 'none';
+    if (env[f.env]) return { def: f, source: 'server', kept, value: f.secret ? '' : env[f.env]! };
+    if (s.state === 'ok') return { def: f, source: 'saved', kept, value: f.secret ? '' : s.value };
+    return { def: f, source: s.state === 'bad' ? 'reenter' : 'none', kept, value: '' };
+  });
+  const required = fields.filter((f) => f.def.required);
+  const status: ServiceStatus = fields.some((f) => f.source === 'reenter')
+    ? 'reenter'
+    : required.some((f) => f.source === 'none')
+      ? 'not_set'
+      : required.filter((f) => f.def.secret).every((f) => f.source === 'server')
+        ? 'server'
+        : 'saved';
+  const who = row?.updatedBy ? (getDb().prepare('SELECT name FROM users WHERE id = ?').get(row.updatedBy) as { name: string } | undefined)?.name : undefined;
+  return { def, status, version: row?.version ?? 0, fields, kept: fields.some((f) => f.kept), changedBy: row ? who || 'Someone who no longer has an account' : null, changedAt: row?.updatedAt ?? null };
+}
+
+export const serviceViews = (env: Env = process.env): ServiceView[] => SERVICES.map((d) => serviceView(d, env));
+
+// ---------- writing ----------
+
+interface Change {
+  config: Record<string, unknown>;
+  secrets: Record<string, unknown>;
+  /** Field names that change, for the audit entry. */
+  fields: string[];
+  /** A stored ciphertext goes away, so the file should not keep a copy of it. */
+  dropsSecret: boolean;
+}
+export type Planned = { ok: true; change: Change | null } | { ok: false; error: string };
+
+/**
+ * What a posted form would change, without writing. `input` holds the posted text by field id; a field that is absent is
+ * left alone, an empty secret keeps the saved one and an empty plain field clears it. Fields the server sets are ignored.
+ * Also run before asking for the second factor, so a refused form never uses up a code.
+ */
+export function planService(def: ServiceDef, input: Record<string, string>, env: Env = process.env): Planned {
+  const row = storedRow(def.id);
+  // Fields this release does not know are kept (a newer release may have saved them).
+  const config: Record<string, unknown> = { ...(row?.config ?? {}) };
+  const secrets: Record<string, unknown> = { ...(row?.secrets ?? {}) };
+  const changed: string[] = [];
+  let dropsSecret = false;
+  // Damaged stored data is replaced as a whole.
+  const unreadable = !!row && !row.secrets;
+  const missing: ServiceField[] = [];
+  for (const f of def.fields) {
+    if (env[f.env]) continue;
+    const before = stored(row, def.id, f);
+    const typed = has(input, f.id) ? input[f.id].trim() : undefined;
+    let present = before.state === 'ok';
+    if (typed && !valid(f, typed)) return { ok: false, error: typed.length > f.max ? `${f.label} is too long (${f.max} characters at most).` : f.rule };
+    if (typed) {
+      present = true;
+      if (f.secret) {
+        dropsSecret ||= unreadable || has(secrets, f.id);
+        secrets[f.id] = sealSecret(def.id, f.id, typed);
+        changed.push(f.id);
+      } else if (before.state !== 'ok' || before.value !== typed) {
+        config[f.id] = typed;
+        changed.push(f.id);
+      }
+    } else if (typed === '' && !f.secret && before.state !== 'none') {
+      present = false;
+      delete config[f.id];
+      changed.push(f.id);
+    }
+    if (f.required && !present) missing.push(f);
+  }
+  if (missing.length) {
+    const again = missing.some((f) => stored(row, def.id, f).state === 'bad');
+    return { ok: false, error: `${again ? 'Enter again' : 'Enter'}: ${missing.map((f) => f.label).join(', ')}.` };
+  }
+  return { ok: true, change: changed.length ? { config, secrets, fields: changed, dropsSecret } : null };
+}
+
+/**
+ * Replace the whole (small) table with `write` applied, inside the caller's transaction. SQLite can leave an old copy of a
+ * row in a page's unused part when it rearranges it; emptying the table overwrites its pages (`secure_delete` is on).
+ * Every column is written back, those a newer release added included.
+ */
+function writeRow(service: string, config: object, secrets: object, version: number, userId: number): void {
+  const db = getDb();
+  const all = db.prepare('SELECT * FROM service_secrets').all() as Record<string, string | number | null>[];
+  const mine = { ...all.find((r) => r.service === service), service, config: JSON.stringify(config), secrets: JSON.stringify(secrets), version, updated_by: userId, updated_at: Date.now() };
+  db.exec('DELETE FROM service_secrets');
+  for (const row of [...all.filter((r) => r.service !== service), mine]) {
+    const cols = Object.keys(row);
+    db.prepare(`INSERT INTO service_secrets (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...Object.values(row));
+  }
+}
+
+function transaction<T>(work: () => T): T {
+  const db = getDb();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = work();
+    db.exec('COMMIT');
+    return out;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+export type SaveResult = { result: 'saved' | 'unchanged' | 'conflict' } | { result: 'invalid'; error: string };
+
+/** Save a posted form, version-checked, with its audit entry (service and field names only). */
+export function saveService(def: ServiceDef, input: Record<string, string>, expected: number, userId: number, ip: string, env: Env = process.env): SaveResult {
+  let drops = false;
+  const out = transaction((): SaveResult => {
+    const version = storedRow(def.id)?.version ?? 0;
+    if (version !== expected) return { result: 'conflict' };
+    const planned = planService(def, input, env);
+    if (!planned.ok) return { result: 'invalid', error: planned.error };
+    const c = planned.change;
+    if (!c) return { result: 'unchanged' };
+    writeRow(def.id, c.config, c.secrets, version + 1, userId);
+    drops = c.dropsSecret;
+    if (drops) markScrub('service_keys_scrub_pending');
+    audit('service.update', { userId, target: `service:${def.id}`, detail: { service: def.id, fields: c.fields }, ip });
+    return { result: 'saved' };
+  });
+  if (drops) scrubWithRetry();
+  return out;
+}
+
+/** Remove everything saved for a service (the server's own settings are not touched). */
+export function removeService(def: ServiceDef, expected: number, userId: number, ip: string): { result: 'removed' | 'unchanged' | 'conflict' } {
+  const out = transaction((): { result: 'removed' | 'unchanged' | 'conflict' } => {
+    const row = storedRow(def.id);
+    if ((row?.version ?? 0) !== expected) return { result: 'conflict' };
+    const fields = def.fields.filter((f) => stored(row, def.id, f).state !== 'none').map((f) => f.id);
+    const empty = (o: Record<string, unknown> | null) => !!o && Object.keys(o).length === 0;
+    if (!row || (empty(row.config) && empty(row.secrets))) return { result: 'unchanged' };
+    writeRow(def.id, {}, {}, row.version + 1, userId);
+    markScrub('service_keys_scrub_pending');
+    audit('service.remove', { userId, target: `service:${def.id}`, detail: { service: def.id, fields }, ip });
+    return { result: 'removed' };
+  });
+  if (out.result === 'removed') scrubWithRetry();
+  return out;
+}
+
+// ---------- error text ----------
+
+/**
+ * Make error text from a service safe to keep or show: every secret this server knows (and any in `extra`), also as URL or
+ * base64 text, then anything that looks like a credential, is replaced. One line, 500 characters at most. Never throws.
+ */
+export function redactSecrets(text: unknown, extra: readonly string[] = [], env: Env = process.env): string {
+  let out: string;
+  try {
+    out = String(text instanceof Error ? text.message : (text ?? ''));
+  } catch {
+    return '';
+  }
+  const known = new Set<string>(extra);
+  for (const s of SERVICES) {
+    for (const f of s.fields) {
+      if (!f.secret) continue;
+      if (env[f.env]) known.add(env[f.env]!);
+      // The saved one too, even while the server's value wins.
+      const kept = serviceValue(s.id, f.id, {});
+      if (kept) known.add(kept);
+    }
+  }
+  const forms = [...known]
+    .filter((v) => v.length >= 4)
+    .flatMap((v) => [v, encodeURIComponent(v), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url')])
+    .sort((a, b) => b.length - a.length);
+  for (const form of forms) out = out.split(form).join('[redacted]');
+  return out
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 [redacted]')
+    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|secret|token)["']?\s*[=:]\s*["']?)(?!\[redacted\])[^\s"'&,;}]{4,}/gi, '$1[redacted]')
+    .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')
+    .slice(0, 500);
+}

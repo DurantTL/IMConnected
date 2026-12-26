@@ -27,15 +27,13 @@ subagents. The agents live in `.claude/agents/`.
   conversation's context stay in the main session.** Subagents start without
   it.
 
-**Fixes stay on Sonnet.** Opus reviews and coordinates; it does not write
-fixes. When the build fails, CI is red, or the reviewer reports a blocking
-finding, send the failure output and the reviewer's findings back to an
-**implementer** (resume the original builder when it is still available, so
-it keeps its context), not to an Opus implementer. If the same finding
-survives two Sonnet fix rounds, the main session takes the hard part itself
-(a small, targeted change or a precise plan for the implementer) rather than
-spawning an Opus builder. Unclear requirements don't escalate; they get the
-`needs-decision` label and a question to a human.
+**Sonnet builds, Opus reviews and fixes** (owner decision 2026-12-26). The
+implementer writes each issue on Sonnet. When the build fails, CI is red, or
+the reviewer reports a finding, Opus makes the fix: the main session for
+targeted changes, or one Opus agent with the reviewer's findings when the fix is large. The
+reviewer still only reports, and a fix that needs a second look is reviewed by
+someone other than its author. Unclear requirements get the `needs-decision`
+label and a question to a human.
 
 **Always verify.** Treat a subagent's "done" as a claim. Run the checks
 yourself before pushing: `npm run build` (the Astro build;
@@ -90,9 +88,9 @@ done, never whether it is reviewed or verified.
   nits go to the issue or PR as follow-up notes instead of starting another
   fix round. Accessibility, escaping and data-correctness findings are never
   deferred.
-- **Fixes still go to Sonnet.** Small edits the main session may make itself
-  (a few lines, no new logic). Reviewer findings beyond that go back to the
-  implementer.
+- **Fixes go to Opus.** Collect every finding and fix them in one pass. A
+  builder that stopped before finishing its issue continues on Sonnet; that is
+  building, not fixing.
 - **There are no story submission PRs any more.** Stories are submitted into the
   dashboard and published there by a person; they are never commits, so no PR
   or agent is involved in publishing a story.
