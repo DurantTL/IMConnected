@@ -83,6 +83,7 @@ export const GUIDES: Guide[] = [
     'Under “Change password”, type your current password and a new one.',
     'Under “Your devices”, sign out any device you don’t know.',
     'Under “Notifications”, tick the emails you want, choose how often, then press “Save”.',
+    'Under “Dark mode”, choose Device, Light or Dark, then press “Save”.',
   ]),
   g('profile', 'profile', 'Change how your name shows on the site', 'byline photo biography author about me', '/admin/profile', [
     'Fill in your name, title, a short bio and a photo.',

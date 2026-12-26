@@ -47,6 +47,8 @@ if (oauthCode) {
   else error = text;
 }
 let codes: string[] | null = null;
+// Issue #298: the color choice is saved by /api/admin/dashboard, which comes back here without a script.
+if (Astro.request.method === 'GET' && Astro.url.searchParams.get('look') === 'saved') message = 'Dark mode choice saved.';
 
 /** Sensitive actions need a fresh second factor (TOTP, recovery code or a passkey), under the sign-in rate limits. */
 async function fresh(form: FormData): Promise<boolean> {
@@ -487,6 +489,26 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
     )}
   </section>
 
+  {user.newDashboard && !Astro.locals.viewAs && (
+    <section class="admin-card" id="appearance" aria-labelledby="dm">
+      <h2 id="dm">Dark mode</h2>
+      <p class="admin-note">How the dashboard looks to you. The public site does not change.</p>
+      <form method="post" action="/api/admin/dashboard">
+        <input type="hidden" name="page_user" value={user.id} />
+        <fieldset class="look-choice">
+          <legend class="visually-hidden">Dark mode</legend>
+          {[['device', 'Device', 'Follow this phone or computer'], ['light', 'Light', 'Always light'], ['dark', 'Dark', 'Always dark']].map(([v, label, hint]) => (
+            <label class="notify-check"><input type="radio" name="scheme" value={v} checked={(user.colorScheme ?? 'device') === v} /> <span><strong>{label}</strong> <span class="admin-note">{hint}</span></span></label>
+          ))}
+        </fieldset>
+        <button type="submit">Save</button>
+      </form>
+    </section>
+  )}
+
   <form method="post" action="/api/admin/logout"><button type="submit" class="admin-link">Sign out</button></form>
 </Admin>
+<style>
+  .look-choice { border: 0; padding: 0; margin: 0; }
+</style>
 <script>import '../../scripts/passkeys';</script>

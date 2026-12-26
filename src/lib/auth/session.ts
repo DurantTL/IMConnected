@@ -22,6 +22,8 @@ export interface SessionUser {
   access: string;
   /** Issue #250: they chose the new dashboard. */
   newDashboard?: boolean;
+  /** Issue #298: 'device', 'light' or 'dark', for the new dashboard. */
+  colorScheme?: 'device' | 'light' | 'dark';
   /** A section editor's sections, read on every request. */
   sections?: string[];
   /** The role, its permissions and this person's extras (issue #244), read on every request. */

@@ -62,7 +62,7 @@ if (form) {
     statusEl.textContent = msg;
     statusEl.title = msg;
     statusEl.dataset.bad = bad ? 'true' : 'false'; // a problem is shown in full, a normal "Saved ..." may be cut short
-    statusEl.style.color = bad ? '#8a1f11' : '';
+    statusEl.style.color = bad ? 'var(--adm-bad-ink, #8a1f11)' : '';
     if (bad && /key point/i.test(msg)) revealEditorTarget(document.querySelector('.ed-key-points'));
   };
 
@@ -70,7 +70,7 @@ if (form) {
   // #182); the floating message beside it says what happened and what to do.
   const notSaved = () => {
     say('Not saved');
-    statusEl.style.color = '#8a1f11';
+    statusEl.style.color = 'var(--adm-bad-ink, #8a1f11)';
   };
 
   const revisionChoice = document.getElementById('draft-revision-choice') as HTMLSelectElement | null;
@@ -139,7 +139,7 @@ if (form) {
   const couldNotSave = () => {
     say('Could not save');
     statusEl.title = 'Could not save. Check your connection.';
-    statusEl.style.color = '#8a1f11';
+    statusEl.style.color = 'var(--adm-bad-ink, #8a1f11)';
   };
 
   /** What a refused save (or upload) means, said and done the same way for both. */
