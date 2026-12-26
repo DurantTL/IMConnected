@@ -27,7 +27,7 @@ export interface MediaKind {
   store: ReturnType<typeof uploadStore>;
   limits: { fileMB: number; freeReserveMB: number; atOncePerson: number; atOnce: number };
   type(file: string): string;
-  textFile?: { field: string; bytes: number };
+  textFile?: { field: string; bytes: number; read(bytes: Uint8Array): string };
   /** Check and keep what arrived: the editor's answer, and the module a plain form adds. */
   keep(read: Streamed, draftId: number, userId: number, temp: string): Promise<{ error: ErrorCode } | { answer: Record<string, unknown>; block: StoryBlock; bytes: number }>;
 }

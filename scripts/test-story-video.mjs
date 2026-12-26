@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import { cleanVideo } from '../src/lib/video-clean.mjs';
-import { cleanCaptions } from '../src/lib/captions.ts';
+import { cleanCaptions, captionsText } from '../src/lib/captions.ts';
 import { normalizeStoryBlocks, escapeStoryBlocks, unescapeStoryBlockPlainText, storyBlocksToMarkdown, storyBlockPhotos, mapStoryPhotos } from '../src/lib/story-blocks.ts';
 import { allowSlowUploads } from '../src/lib/slow-uploads.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
@@ -26,6 +26,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
 const { chromium } = require_('playwright');
 const PORT = Number(process.env.PORT || 31400);
+const STUDIO = 'synthetic-studio-token-0123456789abcdef';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-video-'));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-video-files-'));
 const shots = process.env.SHOTS ? path.resolve(process.env.SHOTS) : '';
@@ -185,6 +186,11 @@ for (const moovFirst of [true, false]) {
   const x = await clean(mp4({ extra }));
   check('timecode and metadata tracks are left out', x.ok && tracksOf(x.out).length === 1 && !x.out.includes('SECRET'), x.reason);
 }
+function edit(b, change) { change(b); return b; }
+{
+  const long = await clean(edit(mp4(), (b) => b.writeUInt32BE(0xffffffff, b.indexOf('mdhd') + 20)));
+  check('a length of "unknown" is stored as a second, not as a number too large to keep', long.ok && long.seconds === 1, `${long.seconds} ${long.reason}`);
+}
 const png64 = png(64, 36, 1);
 for (const [label, bytes, reason] of [
   ['text', Buffer.from('not a video at all '.repeat(200)), 'type'],
@@ -194,6 +200,8 @@ for (const [label, bytes, reason] of [
   ['HEVC', mp4({ codec: 'hvc1' }), 'hevc'],
   ['VP9', mp4({ codec: 'vp09' }), 'codec'],
   ['sound that is not AAC', mp4({ sound: true, soundCodec: 'ac-3' }), 'sound'],
+  ['MP3 sound in an MP4', edit(mp4({ sound: true }), (b) => { const at = b.indexOf(Buffer.from([0x40, 0x15, 0, 0, 0, 0, 1, 0xf4])); b[at] = 0x6b; }), 'sound'],
+  ['10-bit H.264, which many phones can\'t play', edit(mp4(), (b) => { b[b.indexOf('avcC') + 5] = 110; }), 'codec'],
   ['sound only', mp4({ video: false, sound: true }), 'novideo'],
   ['a fragmented file', mp4({ extra: [box('mvex', full('trex', Buffer.alloc(20)))] }), 'fragmented'],
   ['cut in the picture data', mp4({ moovFirst: true }).subarray(0, 20000), 'cut'],
@@ -227,9 +235,18 @@ for (const [label, bytes, reason] of [
     'a 15 MB moov': () => Buffer.concat([box('ftyp', Buffer.from('isom'), u32(0)), box('moov', Buffer.alloc(15 * MB)), box('mdat', Buffer.alloc(8))]),
     '100,000 empty boxes': () => Buffer.concat([box('ftyp', Buffer.from('isom'), u32(0)), Buffer.concat(Array.from({ length: 100000 }, () => box('free')))]),
   };
+  // Samples that really are there, so both passes run over all of them.
+  const real = (n, size) => {
+    const make = (at) => Buffer.concat([box('ftyp', Buffer.from('isom'), u32(0)), box('moov', full('mvhd', Buffer.alloc(96)), box('trak', full('tkhd', Buffer.alloc(80)), box('mdia', full('mdhd', Buffer.alloc(20)), full('hdlr', u32(0), Buffer.from('vide'), Buffer.alloc(13)), box('minf', box('stbl', full('stsd', u32(1), entry('avc1')), full('stts', u32(1), u32(n), u32(1)), full('stsc', u32(1), u32(1), u32(n), u32(1)), full('stsz', u32(size === 0 ? 0 : size), u32(n), ...(size === 0 ? [Buffer.alloc(n * 4)] : [])), full('stco', u32(1), u32(at)))))))]);
+    return Buffer.concat([make(make(0).length + 8), box('mdat', size ? Buffer.concat(Array.from({ length: n }, () => Buffer.concat([u32(size - 4), Buffer.from([0x65]), Buffer.alloc(size - 5)]))) : Buffer.alloc(8))]);
+  };
+  cases['half a million empty samples that are there'] = () => real(500000, 0);
+  cases['half a million tiny samples that are there'] = () => real(500000, 5);
   for (const [label, make] of Object.entries(cases)) {
     const from = temp(make()), to = from + '.out';
-    const worst = await longestStall(() => cleanVideo(from, to));
+    let done;
+    const worst = await longestStall(async () => { done = await cleanVideo(from, to); });
+    if (/that are there/.test(label)) check(`${label}: accepted, so the whole path was measured`, done.ok, done.reason);
     check(`${label}: longest stall ${worst.toFixed(0)} ms`, worst < 150);
     fs.rmSync(from); fs.rmSync(to, { force: true });
   }
@@ -240,6 +257,7 @@ const VTT = 'WEBVTT\nKind: captions\n\nSTYLE\n::cue { color: red }\n\nNOTE ' + S
 const vtt = cleanCaptions(VTT);
 check('captions: VTT keeps timed plain text, drops styles, notes, settings and tags, and escapes', vtt === 'WEBVTT\n\n00:00:00.500 --> 00:00:02.000\nHello there &amp; welcome\n\n00:00:03.000 --> 00:00:04.000\n&lt;script&gt;alert(1)&lt;/script&gt;\n', JSON.stringify(vtt));
 check('captions: cleaning twice changes nothing', cleanCaptions(vtt) === vtt);
+for (const [label, bytes] of [['Windows', Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nJos\u00e9 Mu\u00f1oz\n', 'latin1')], ['UTF-16', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nJosé Muñoz\n', 'utf16le')])], ['UTF-8', Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nJosé Muñoz\n')]]) check(`captions: accents survive a file saved as ${label}`, cleanCaptions(captionsText(bytes)).endsWith('\nJosé Muñoz\n'), captionsText(bytes));
 check('captions: SRT becomes VTT', cleanCaptions('1\r\n00:00:01,000 --> 00:00:02,500\r\n{\\an8}First <i>line</i>\r\nSecond\r\n') === 'WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nFirst line\nSecond\n');
 for (const [label, text] of [['no cue', 'just words'], ['a bad time', '00:00:xx --> 00:00:02.000\nx'], ['an end before its start', '00:00:05.000 --> 00:00:02.000\nx'], ['a very long line', `00:00:01.000 --> 00:00:02.000\n${'y'.repeat(600)}`], ['too many cues', '00:00:01.000 --> 00:00:02.000\nx\n\n'.repeat(2001)], ['too big', 'x'.repeat(300 * 1024)]]) {
   check(`captions refused: ${label}`, cleanCaptions(text) === null);
@@ -294,7 +312,7 @@ async function start(port, extra = {}, root = ROOT) {
   const base = `http://localhost:${port}`;
   const server = spawn(process.execPath, ['dist/server/entry.mjs'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
     HOST: '127.0.0.1', PORT: String(port), DATA_DIR: scratch, SITE_URL: base, AUTH_SECRET: 'synthetic-video-auth-' + 'x'.repeat(40),
-    RESEND_API_KEY: '', EMAIL_API_URL: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '', PUBLISH_TOKEN: '', AGENT_API_TOKEN: '', TURNSTILE_SECRET_KEY: '', ...extra } });
+    RESEND_API_KEY: '', EMAIL_API_URL: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '', PUBLISH_TOKEN: STUDIO, AGENT_API_TOKEN: '', TURNSTILE_SECRET_KEY: '', ...extra } });
   server.stdout.on('data', (d) => logs.push(String(d))); server.stderr.on('data', (d) => logs.push(String(d)));
   servers.push(server);
   for (let i = 0; i < 150; i++) { try { if ((await fetch(base + '/admin/login')).status === 200) return { base, server }; } catch { await new Promise((r) => setTimeout(r, 100)); } }
@@ -365,20 +383,20 @@ try {
     const answer = await r.json();
     check(`refused with a plain reason: ${label}`, r.status === 400 && pattern.test(answer.error) && !stored().some((f) => f.endsWith('.tmp')), answer.error);
   }
-  r = await upload(draft, Buffer.alloc(201 * 1024 * 1024));
-  check('201 MB is refused while arriving and nothing is kept', r.status === 413 && /200 MB/.test((await r.json()).error) && stored().length === 2);
+  r = await upload(draft, Buffer.alloc(96 * 1024 * 1024));
+  check('96 MB is refused while arriving and nothing is kept', r.status === 413 && /95 MB/.test((await r.json()).error) && stored().length === 2);
   {
-    // About 150 MB of picture: other requests keep being answered while it is received and cleaned.
-    const big = Buffer.concat([box('ftyp', Buffer.from('isom'), u32(0)), box('mdat', Buffer.alloc(150 * 1024 * 1024, 7))]);
-    const n150 = 1500, size = 100 * 1024;
+    // About 90 MB of picture: other requests keep being answered while it is received and cleaned.
+    const big = Buffer.concat([box('ftyp', Buffer.from('isom'), u32(0)), box('mdat', Buffer.alloc(90 * 1024 * 1024, 7))]);
+    const n90 = 900, size = 100 * 1024;
     big.fill(0, 24);
-    for (let i = 0; i < n150; i++) { big.writeUInt32BE(size - 4, 24 + i * size); big[28 + i * size] = 0x65; }
-    const moov = box('moov', full('mvhd', times(), u32(1000), u32(1000), Buffer.alloc(80)), box('trak', full('tkhd', times(), u32(1), u32(0), u32(1000), Buffer.alloc(16), matrix(0), u32(WIDTH * 65536), u32(HEIGHT * 65536)), box('mdia', full('mdhd', times(), u32(1500), u32(n150), u16(0x55c4), u16(0)), full('hdlr', u32(0), Buffer.from('vide'), Buffer.alloc(13)), box('minf', box('stbl', full('stsd', u32(1), entry('avc1')), full('stts', u32(1), u32(n150), u32(1)), full('stsc', u32(1), u32(1), u32(n150), u32(1)), full('stsz', u32(size), u32(n150)), full('stco', u32(1), u32(24)))))));
+    for (let i = 0; i < n90; i++) { big.writeUInt32BE(size - 4, 24 + i * size); big[28 + i * size] = 0x65; }
+    const moov = box('moov', full('mvhd', times(), u32(1000), u32(1000), Buffer.alloc(80)), box('trak', full('tkhd', times(), u32(1), u32(0), u32(1000), Buffer.alloc(16), matrix(0), u32(WIDTH * 65536), u32(HEIGHT * 65536)), box('mdia', full('mdhd', times(), u32(1500), u32(n90), u16(0x55c4), u16(0)), full('hdlr', u32(0), Buffer.from('vide'), Buffer.alloc(13)), box('minf', box('stbl', full('stsd', u32(1), entry('avc1')), full('stts', u32(1), u32(n90), u32(1)), full('stsc', u32(1), u32(1), u32(n90), u32(1)), full('stsz', u32(size), u32(n90)), full('stco', u32(1), u32(24)))))));
     const nearly = await newDraft();
-    // The form is made before timing: copying 150 MB into it would hold this test's own thread, not the server's.
+    // The form is made before timing: copying 90 MB into it would hold this test's own thread, not the server's.
     const form = new FormData();
     form.set('video', new Blob([big, moov]), 'big.mp4');
-    // The other requests are timed in a thread of their own: sending 150 MB keeps this one busy.
+    // The other requests are timed in a thread of their own: sending 90 MB keeps this one busy.
     const pinger = new Worker(`const { parentPort, workerData } = require('node:worker_threads'); let done = false, worst = 0; parentPort.on('message', () => { done = true; });
       (async () => { while (!done) { const t = performance.now(); await (await fetch(workerData)).arrayBuffer(); worst = Math.max(worst, performance.now() - t); await new Promise((s) => setTimeout(s, 10)); } parentPort.postMessage(worst); })();`, { eval: true, workerData: BASE + '/admin/login' });
     await new Promise((s) => setTimeout(s, 300));
@@ -387,7 +405,7 @@ try {
     const worst = await new Promise((s) => { pinger.once('message', s); pinger.postMessage('stop'); });
     await pinger.terminate();
     const got = await r.json();
-    check(`a 150 MB clip goes through the built server in ${((performance.now() - started) / 1000).toFixed(1)} s, and other requests keep being answered (slowest ${worst.toFixed(0)} ms)`, r.status === 200 && got.bytes > 149e6 && worst < 300, `${r.status} ${got.error ?? ''}`);
+    check(`a 90 MB clip goes through the built server in ${((performance.now() - started) / 1000).toFixed(1)} s, and other requests keep being answered (slowest ${worst.toFixed(0)} ms)`, r.status === 200 && got.bytes > 89e6 && worst < 300, `${r.status} ${got.error ?? ''}`);
     db.prepare('DELETE FROM draft_video WHERE draft_id=?').run(nearly);
     fs.rmSync(path.join(videoDir, got.file));
   }
@@ -572,12 +590,29 @@ try {
     r = await get('/admin/storage');
     let body = await r.text();
     for (let i = 0; i < 20 && body.includes('Still counting'); i++) { await new Promise((s) => setTimeout(s, 300)); body = await (await get('/admin/storage')).text(); }
-    check('Media storage shows photos, audio, video, uploads and what is left', r.status === 200 && ['Photos', 'Audio', 'Video and captions', 'Uploads', 'Free space', 'Videos', 'left', '200 MB'].every((w) => body.includes(w)), String(r.status));
+    check('Media storage shows photos, audio, video, uploads and what is left', r.status === 200 && ['Photos', 'Audio', 'Video and captions', 'Uploads', 'Free space', 'Videos', 'left', '95 MB'].every((w) => body.includes(w)), String(r.status));
     check('it is read only', !/<form[^>]*action="\/(?:api\/)?admin\/storage/.test(body));
     check('administrators only', (await get('/admin/storage', editor)).status === 403 && (await get('/admin/storage', writer)).status === 403 && (await get('/admin/storage', null)).status === 302);
     const modern = person('video-modern@example.invalid', 'admin');
     db.prepare('UPDATE users SET new_dashboard = 1 WHERE id = ?').run(modern.id);
     check('Settings lists it, its search and quick search find it, and Help explains it', (await (await get('/admin/settings', modern)).text()).includes('/admin/storage') && (await (await get('/admin/find?q=storage', modern)).text()).includes('/admin/storage') && (await (await get('/admin/help', modern)).text()).includes('/admin/storage'));
+  }
+
+  // ---- Studio over a story with clips ----
+  {
+    await publish(draft);
+    const before = clipsOf(row(draft).story_blocks), n = () => db.prepare('SELECT COUNT(*) n FROM draft_revisions WHERE draft_id=?').get(draft).n, had = n();
+    const story = db.prepare('SELECT * FROM stories WHERE slug=?').get(slug);
+    const answer = await fetch(BASE + '/api/publish', { method: 'POST', headers: { Authorization: `Bearer ${STUDIO}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ newsletter: { name: 'Synthetic', issueDate: story.date }, stories: [{ ref: 'a', title: story.title, section: story.section, area: story.area, author: story.author, date: story.date, body: 'Studio text, plain and synthetic, long enough to take.' }] }) });
+    const said = await answer.json();
+    const kept = db.prepare('SELECT payload FROM draft_revisions WHERE draft_id=? ORDER BY id DESC LIMIT 1').get(draft);
+    check('a Studio publish puts its text in place, and the clips stay in the draft\'s history', answer.status === 200 && said.stories[0].slug === slug && n() === had + 1 && clipsOf(JSON.stringify(JSON.parse(kept.payload).fields.storyBlocks)) === before && before.includes(first.file), JSON.stringify([answer.status, said, n(), had]).slice(0, 600));
+    await post('/api/admin/stories/edit', { slug });
+    // Studio sent no photos, so a poster is gone, as the answer says; the clips and their captions are not.
+    const filesOf = (json) => JSON.stringify(JSON.parse(json).filter((x) => x.type === 'clip').map((x) => [x.file, x.captions, x.label]));
+    const back = await post(`/api/admin/drafts/${draft}/revisions`, { version: row(draft).updated_at, revisionId: (await (await get(`/api/admin/drafts/${draft}/revisions`)).json()).revisions.find((x) => x.editor === 'Former editor or Studio').id });
+    check('...where a person can bring them back, and they still play', back.status === 200 && filesOf(row(draft).story_blocks) === filesOf(before) && (await get(`/api/admin/drafts/${draft}/video?file=${first.file}`)).status === 200, await back.text());
+    await publish(draft);
   }
 
   // ---- backup, sweep ----

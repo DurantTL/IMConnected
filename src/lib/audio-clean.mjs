@@ -288,6 +288,13 @@ export function layout(stbl, most = SAMPLES_MAX) {
   return { uniform, samples, sizes, stsc, places };
 }
 
+/** The length a media header states, or 0 when it says "unknown" or anything longer than a day (it is only shown). */
+export function secondsOf(mdhd, scale) {
+  const n = mdhd[0] === 1 ? Number(mdhd.readBigUInt64BE(24)) : mdhd.readUInt32BE(16);
+  const seconds = scale && !(mdhd[0] !== 1 && n === 0xffffffff) ? n / scale : 0;
+  return seconds <= 86_400 ? seconds : 0;
+}
+
 /** A sound track: its rebuilt boxes, and where its chunks are in the old file. `offsets` are filled in by the caller. */
 export function soundTrack(trak) {
   const mdia = children(need(trak, 'mdia'));
@@ -300,7 +307,7 @@ export function soundTrack(trak) {
   const mdhd = header(need(mdia, 'mdhd'), [24, 36]);
   const long = mdhd[0] === 1;
   const scale = mdhd.readUInt32BE(long ? 20 : 12);
-  const duration = long ? Number(mdhd.readBigUInt64BE(24)) : mdhd.readUInt32BE(16);
+  const seconds = secondsOf(mdhd, scale);
   mdhd.fill(0, mdhd.length - 2); // pre_defined
   const elst = one(children(one(trak, 'edts') ?? Buffer.alloc(0)), 'elst');
   const keep = (type, fn) => { const b = one(stbl, type); return b ? [box(type, fn(b))] : []; };
@@ -329,7 +336,7 @@ export function soundTrack(trak) {
             ...keep('stss', rows(4)),
           ))));
   };
-  return { build, places, seconds: scale ? duration / scale : 0 };
+  return { build, places, seconds };
 }
 
 /** The top-level boxes: the movie box (whole, at most `moovMax`) and where the sample data lies. Nothing else is read. */

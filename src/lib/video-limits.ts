@@ -1,6 +1,7 @@
 /** The limits on uploaded clips (issue #258), in one place. Pure: the editor uses it in the browser too. */
 export const VIDEO_LIMITS = {
-  fileMB: 200,
+  /** Under the 100 MB a request may carry through Cloudflare, the usual front of this site (docs/OPERATIONS.md). */
+  fileMB: 95,
   /** New clips one person may upload in 24 hours. */
   personDayMB: 600,
   /** Everything uploaded and still kept. */

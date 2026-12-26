@@ -24,7 +24,7 @@ export async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>
  * Read `request`'s body. The part named `fileField` is written to `to` (which must not exist). Returns what arrived, or why
  * not; on any refusal `to` is removed. A body over the limit is read to its end (and dropped), so the page can answer.
  */
-export async function readUpload(request: Request, fileField: string, to: string, maxFile: number, textFile?: { field: string; bytes: number }): Promise<Streamed | StreamRefusal> {
+export async function readUpload(request: Request, fileField: string, to: string, maxFile: number, textFile?: { field: string; bytes: number; read(bytes: Uint8Array): string }): Promise<Streamed | StreamRefusal> {
   // A small text file (captions, issue #258) is read like a text field, with room of its own.
   const fieldsMax = FIELDS_MAX + (textFile?.bytes ?? 0);
   const boundary = /^multipart\/form-data;.*?\bboundary=(?:"([^"]{1,200})"|([^\s;,]{1,200}))/i.exec(request.headers.get('content-type') ?? '');
@@ -51,7 +51,7 @@ export async function readUpload(request: Request, fileField: string, to: string
     }
     return null;
   };
-  const endPart = () => { if (sink !== 'skip' && sink !== 'file') fields.set(sink, Buffer.concat(chunks).toString('utf8')); chunks = []; sink = 'skip'; };
+  const endPart = () => { if (sink !== 'skip' && sink !== 'file') { const all = Buffer.concat(chunks); fields.set(sink, sink === textFile?.field ? textFile.read(all) : all.toString('utf8')); } chunks = []; sink = 'skip'; };
   try {
     await fs.mkdir(path.dirname(to), { recursive: true });
     for (;;) {

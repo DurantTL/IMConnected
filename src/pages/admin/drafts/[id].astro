@@ -583,7 +583,7 @@ const BAR_NAMES: Record<string, string> = {
             </form>
             <form class="ed-card ed-audio-plain" method="post" action={`/api/admin/drafts/${draft.id}/video`} enctype="multipart/form-data" aria-labelledby="ed-video-heading">
               <h2 id="ed-video-heading">Add a video</h2>
-              <p class="admin-note">MP4 (H.264), up to 200 MB. It is added at the end of the story. Save your other changes first. For anything longer than a few minutes, use YouTube or Vimeo.</p>
+              <p class="admin-note">MP4 (H.264), up to 95 MB. It is added at the end of the story. Save your other changes first. For anything longer than a few minutes, use YouTube or Vimeo.</p>
               <input type="hidden" name="version" value={draft.updatedAt} />
               <input type="hidden" name="page_user" value={Astro.locals.user!.id} />
               <label>Video<input type="file" name="video" accept=".mp4,video/mp4" required /></label>

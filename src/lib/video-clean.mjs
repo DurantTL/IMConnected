@@ -6,7 +6,7 @@
 // The movie box is written before the sample data, so it plays before it has all arrived. It reads in blocks and waits
 // between them, every step is linear, and every count, size and offset is bounded before it is used.
 import fs from 'node:fs/promises';
-import { Refused, refuse, reader, writer, u32, box, children, one, need, exact, header, table, layout, soundTrack, topBoxes, checkPlaces } from './audio-clean.mjs';
+import { Refused, refuse, reader, writer, u32, box, children, one, need, exact, header, table, layout, soundTrack, topBoxes, checkPlaces, secondsOf } from './audio-clean.mjs';
 
 const BLOCK = 256 * 1024;
 const MOOV_MAX = 16 * 1024 * 1024;
@@ -22,7 +22,8 @@ const full = (type, flags, ...parts) => box(type, u32(flags), ...parts);
 
 /** avcC as far as its own counts reach. */
 function avcc(b) {
-  if (exact(b, 7)[0] !== 1) refuse('codec');
+  // Baseline, Main, Extended and High: 8 bits and ordinary color. Many phones can't play the others.
+  if (exact(b, 7)[0] !== 1 || ![66, 77, 88, 100].includes(b[1])) refuse('codec');
   let at = 5;
   const sets = (count) => {
     for (let i = 0; i < count; i++) {
@@ -33,8 +34,8 @@ function avcc(b) {
   };
   at = 6; sets(b[5] & 0x1f);
   const pictures = exact(b, at + 1)[at]; at += 1; sets(pictures);
-  // The high profiles carry chroma and depth after the sets, and possibly further sets.
-  if ([100, 110, 122, 144].includes(b[1]) && at + 4 <= b.length) { const extra = b[at + 3]; at += 4; sets(extra); }
+  // High carries chroma and depth after the sets, and possibly further sets.
+  if (b[1] === 100 && at + 4 <= b.length) { const extra = b[at + 3]; at += 4; sets(extra); }
   return b.subarray(0, at);
 }
 
@@ -107,7 +108,7 @@ function pictureTrack(trak) {
 
   const mdhd = header(need(mdia, 'mdhd'), [24, 36]);
   const scale = mdhd.readUInt32BE(mdhd[0] === 1 ? 20 : 12);
-  const seconds = scale ? (mdhd[0] === 1 ? Number(mdhd.readBigUInt64BE(24)) : mdhd.readUInt32BE(16)) / scale : 0;
+  const seconds = secondsOf(mdhd, scale);
   mdhd.fill(0, mdhd.length - 2);
   const elst = one(children(one(trak, 'edts') ?? Buffer.alloc(0)), 'elst');
   const keep = (type, fn) => { const b = one(stbl, type); return b ? [box(type, fn(b))] : []; };
@@ -160,9 +161,23 @@ function pictureUnits(sample, lengthSize) {
   return kept.length === 1 ? kept[0] : Buffer.concat(kept, size);
 }
 
+/** Reading samples already in the block takes no real wait, so the server's other work is let in every few milliseconds. */
+function breather() {
+  let since = performance.now(), n = 0;
+  return () => {
+    if (++n % 32 || performance.now() - since < 10) return null;
+    return new Promise((next) => setImmediate(() => { since = performance.now(); next(); }));
+  };
+}
+
 async function exactly(input, at, n) {
   const b = (await input.view(at, n)).subarray(0, n);
   return b.length === n ? b : refuse('cut');
+}
+
+/** The sound track's own refusal of its format (MP3 in an MP4, say) is about the sound, not the picture. */
+function ofSound(work) {
+  try { return work(); } catch (err) { throw err instanceof Refused && err.reason === 'codec' ? new Refused('sound') : err; }
 }
 
 async function cleanMp4(input, output) {
@@ -185,7 +200,7 @@ async function cleanMp4(input, output) {
     if (handler === 'soun') {
       if (codec !== 'mp4a') otherSound = true;
       else if (!sound) {
-        sound = soundTrack(trak);
+        sound = ofSound(() => soundTrack(trak));
         const h = exact(need(trak, 'tkhd'), 24);
         soundId = h.readUInt32BE(h[0] === 1 ? 20 : 12);
       }
@@ -206,7 +221,7 @@ async function cleanMp4(input, output) {
   chunks.sort((a, b) => a.offset - b.offset);
 
   // First pass: what every picture sample will measure without its extra units.
-  const sizes = new Uint32Array(picture.samples);
+  const sizes = new Uint32Array(picture.samples), breathe = breather();
   for (const c of chunks) {
     if (c.track !== picture) { c.size = c.length; continue; }
     let at = c.offset, size = 0;
@@ -216,6 +231,7 @@ async function cleanMp4(input, output) {
       sizes[s] = pictureUnits(await exactly(input, at, n), picture.lengthSize).length;
       size += sizes[s];
       at += n;
+      const wait = breathe(); if (wait) await wait;
     }
     c.size = size;
   }
@@ -225,7 +241,7 @@ async function cleanMp4(input, output) {
   const scale = first.readUInt32BE(first[0] === 1 ? 20 : 12), movieLength = duration(first, 16, 24);
   const nextId = Math.max(picture.id, soundId) + 1; // only the tracks that are kept
   const mvhd = full('mvhd', 0, Buffer.alloc(8), u32(scale), u32(movieLength), u32(0x10000), u16(0x100), Buffer.alloc(10), matrix(0, 0, 0), Buffer.alloc(24), u32(nextId));
-  const rebuild = (offsets) => box('moov', mvhd, picture.build(sizes, offsets.picture), ...(sound ? [sound.build(offsets.sound)] : []));
+  const rebuild = (offsets) => box('moov', mvhd, picture.build(sizes, offsets.picture), ...(sound ? [ofSound(() => sound.build(offsets.sound))] : []));
   const offsets = { picture: new Array(picture.places.length).fill(0), sound: new Array(sound?.places.length ?? 0).fill(0) };
   const moovLength = rebuild(offsets).length;
   let next = ftyp.length + moovLength + 8, written = 0;
@@ -239,10 +255,16 @@ async function cleanMp4(input, output) {
   await output.write(rebuild(offsets));
   await output.write(Buffer.concat([u32(written + 8), Buffer.from('mdat')]));
 
-  // Second pass: copy, gathering small samples into one write.
-  let held = [], heldBytes = 0;
-  const flush = async () => { if (heldBytes) await output.write(held.length === 1 ? held[0] : Buffer.concat(held, heldBytes)); held = []; heldBytes = 0; };
-  const put = async (b) => { held.push(b); heldBytes += b.length; if (heldBytes >= BLOCK) await flush(); };
+  // Second pass: copy, gathering small samples into one write. They are copied into one block, so a few bytes kept of a
+  // large sample never hold the rest of it in memory.
+  const block = Buffer.allocUnsafe(BLOCK);
+  let held = 0;
+  const flush = async () => { if (held) await output.write(block.subarray(0, held)); held = 0; };
+  const put = async (b) => {
+    if (held + b.length > BLOCK) await flush();
+    if (b.length >= BLOCK) await output.write(b);
+    else { b.copy(block, held); held += b.length; }
+  };
   for (const c of chunks) {
     let at = c.offset;
     if (c.track === picture) {
@@ -252,6 +274,7 @@ async function cleanMp4(input, output) {
         if (out.length !== sizes[s]) refuse('cut'); // the file changed under us
         await put(out);
         at += n;
+        const wait = breathe(); if (wait) await wait;
       }
     } else for (let left = c.length; left;) {
       const n = Math.min(BLOCK, left);
@@ -267,7 +290,7 @@ async function cleanMp4(input, output) {
 /**
  * Write the cleaned copy of the clip at `from` to `to` (which must not exist).
  * Returns { ok: true, seconds, width, height, sound, bytes, sha256 } or { ok: false, reason } with reason 'type' (not an MP4),
- * 'mov', 'unreadable', 'cut', 'hevc', 'codec' (not H.264, or sound that is not AAC inside an AAC entry), 'sound' (not AAC),
+ * 'mov', 'unreadable', 'cut', 'hevc', 'codec' (not H.264 every phone can play), 'sound' (not AAC),
  * 'novideo' or 'fragmented'. Disk errors are thrown. `to` is removed on any failure.
  *
  * @returns {Promise<{ ok: true, seconds: number, width: number, height: number, sound: boolean, bytes: number, sha256: string } | { ok: false, reason: string }>}

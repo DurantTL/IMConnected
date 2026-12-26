@@ -7,10 +7,17 @@ const TIME = /^\s*(?:(\d{1,2}):)?([0-5]\d):([0-5]\d)[.,](\d{3})\s+-->\s+(?:(\d{1
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&nbsp;': ' ', '&quot;': '"', '&#39;': "'" };
 const stamp = (ms: number) => `${String(Math.floor(ms / 3600_000)).padStart(2, '0')}:${String(Math.floor(ms / 60_000) % 60).padStart(2, '0')}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
 
+/** The words of a captions file. Older subtitle programs save Windows or UTF-16 text; read as UTF-8, accents would be lost. */
+export function captionsText(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+
 /** The clean file, or null when it is not captions this site can use (too big, too many, or no timed line at all). */
 export function cleanCaptions(text: string): string | null {
   if (text.length > VIDEO_LIMITS.captionsKB * 1024) return null;
-  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F\uFFFD]/g, '').split('\n');
+  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, '').split('\n');
   const cues: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].includes('-->')) continue;

@@ -2,13 +2,14 @@
 // captions file, or (without JavaScript) both.
 import { adminVideoSrc, keepCaptions, keepClip, videoStore, videoType } from '../../../../../lib/video-files';
 import { VIDEO_LIMITS } from '../../../../../lib/video-limits';
+import { captionsText } from '../../../../../lib/captions';
 import { mediaRoutes } from '../../../../../lib/media-upload';
 
 export const prerender = false;
 
 const routes = mediaRoutes({
   name: 'video', store: videoStore, limits: VIDEO_LIMITS, type: videoType,
-  textFile: { field: 'captions', bytes: VIDEO_LIMITS.captionsKB * 1024 + 1 },
+  textFile: { field: 'captions', bytes: VIDEO_LIMITS.captionsKB * 1024 + 1, read: captionsText },
   async keep(read, draftId, userId, temp) {
     const text = read.fields.get('captions') ?? '';
     // Captions first: a bad captions file refuses the upload before a large clip is kept.
