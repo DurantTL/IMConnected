@@ -383,7 +383,8 @@ async function browser() {
     await look();
     if (width < 1024) { await page.locator('.nd-bar-more summary').click(); await look(); }
     else for (const url of ['/admin', '/admin/settings']) { await page.goto(BASE + url); await look(); }
-    const missing = PLACES.filter((x) => x !== '/admin/profile' && !seen.has(x));
+    // Content (#251) stands for the four earlier lists.
+    const missing = ['/admin/content', ...PLACES.filter((x) => x !== '/admin/profile' && !['/admin', '/admin/announcements', '/admin/events', '/admin/published'].includes(x))].filter((x) => !seen.has(x));
     check(`${width}px: every screen in the menu can be reached by a visible, named link`, missing.length === 0, missing.join());
     await page.context().close();
   }
