@@ -65,11 +65,11 @@ const mayCheck = waiting && open && can(actor, 'translation.check');
               </select>
             </label>
             <p><button type="submit" class="cms-btn secondary" name="op" value="make">Make the version</button></p>
+            <p class="hint">You get a copy of this story to translate. The site does not translate it for you.</p>
           </div>
         )}
         {on && open && versions.length > 0 && <p><button type="submit" class="cms-btn secondary" name="op" value="unlink">Unlink from the other versions</button></p>}
       </form>
-      {on && toMake.length > 0 && <p class="hint">You get a copy of this story to translate. The site does not translate it for you.</p>}
     </div>
   </details>
 )}

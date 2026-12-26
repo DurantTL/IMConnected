@@ -125,23 +125,24 @@ async function rules() {
       sections: new Map([['news', new Set(['churches'])], ['kids', new Set()]]),
       sectionCounts: new Map([['news', 41], ['news/churches', 2]]),
       pages: new Set(['about']), authors: new Map([['pat', 1]]), churches: new Map(), topics: new Map([['prayer', 21]]), series: new Map(),
-      groups: new Map([['north', 21]]), mergedTopics: new Set(['praying']), issues: new Set([3]), pageMedia: new Set(['1/' + 'b'.repeat(64) + '.jpg']), podcast: false, styleGuide: false,
+      groups: new Map([['north', 21]]), languages: new Map([['es', 21], ['zh-hans', 1]]), mergedTopics: new Set(['praying']), issues: new Set([3]), pageMedia: new Set(['1/' + 'b'.repeat(64) + '.jpg']), podcast: false, styleGuide: false,
     };
     const fine = ['/', '/stories/live-one/', '/stories/live-one', '/stories/live-one?x=1#top', 'https://stories.example.org/stories/live-one/', 'http://STORIES.example.org./stories/live-one',
       '//stories.example.org/stories/live-one', '/stories/caf%C3%A9/', '/stories/cafe%CC%81', '../stories/live-one', './', '#part', '?q=1', '', 'mailto:a@b.example', 'tel:+15550100',
       'https://elsewhere.example/stories/gone', '//elsewhere.example/x', 'ftp://stories.example.org/x', 'javascript:alert(1)', '/news/', '/news/churches/', '/news/page/3/', '/news/churches/page/1', '/kids', '/submit/index.html', '/404.html', '/stories/live-one.html', '/news.html', '/news/churches.html', '/pages/about.html', '/authors/pat.html', '/churches/could-not-be-read', '/oldsection/forwarded',
       '/rss.xml', '/stories.json', '/sitemap.xml', '/news-sitemap.xml', '/robots.txt', '/search?q=x', '/submit/', '/announcements', '/churches/?q=a', '/favicon.svg', '/pages/about/',
-      '/groups/', '/groups/north', '/groups/north/page/2/', '/authors/pat/', '/topics/prayer/page/2', '/topics/praying/', '/oldsection/', '/oldsection/churches', '/was-here', '/WAS-HERE/', '/to-outside',
+      '/language/es/', '/language/zh-hans', '/language/es/page/2', '/groups/', '/groups/north', '/groups/north/page/2/', '/authors/pat/', '/topics/prayer/page/2', '/topics/praying/', '/oldsection/', '/oldsection/churches', '/was-here', '/WAS-HERE/', '/to-outside',
       '/admin/nothing', '/api/agent/x', '/_astro/x.js', '/sitemaps/stories-9.xml', '/images/brand/nope.png', '/media/issues/3/x.jpg', '/images/stories/live-one/a.jpg', '/media/stories/live-one/a.jpg',
       '/media/stories/gone/a.jpg', '/images/stories/gone/a.jpg', '/media/stories/doc/' + 'a'.repeat(64) + '.pdf', '/page-media/1/' + 'b'.repeat(64) + '.jpg',
       '/a%2fb', '/a%5cb', '/a//b', '/%zz', '/' + 'a'.repeat(600), 'http://[bad', 'https://%/x', '/a%00b'];
     for (const href of fine) check(`fine or not judged: ${JSON.stringify(href).slice(0, 60)}`, L.deadEnd(k, href) === '', L.deadEnd(k, href));
-    const dead = ['/groups/south/', '/groups/north/page/3', '/groups/north/x', '/stories/gone/', '/stories/live-one/extra', '/stories', 'https://stories.example.org/stories/gone?utm=1', '/nothing', 'nothing', '/pages/nothing', '/pages', '/news/page/4', '/news/page/0', '/news/page/x',
+    const dead = ['/language/', '/language/fr/', '/language/zh-Hans/', '/language/es/page/3', '/groups/south/', '/groups/north/page/3', '/groups/north/x', '/stories/gone/', '/stories/live-one/extra', '/stories', 'https://stories.example.org/stories/gone?utm=1', '/nothing', 'nothing', '/pages/nothing', '/pages', '/news/page/4', '/news/page/0', '/news/page/x',
       '/news/nope', '/news/churches/page/2', '/authors/hidden/', '/authors/pat/page/2', '/authors', '/topics/prayer/page/3', '/topics/none', '/series/none', '/issues', '/issues/3',
       '/gonesection', '/to-nothing', '/podcast.xml', '/style-guide', '/media/stories/doc/' + 'c'.repeat(64) + '.pdf', '/media/podcast/x.jpg', '/media/other/a.jpg', '/page-media/2/' + 'b'.repeat(64) + '.jpg',
       '/%3Cscript%3E', '/stories/LIVE-ONE', '/stories/gone.html', '/nothing.html', '/oldsection/own-forward'];
     for (const href of dead) check(`dead: ${href.slice(0, 60)}`, L.deadEnd(k, href) !== '');
     check('a forward is offered for the address the site stops at', JSON.stringify([L.repair(k, '/oldsection/x'), L.repair(k, '/to-nothing'), L.repair(k, '/nothing'), L.repair(k, '/api/x')]) === JSON.stringify([{ from: '/news/x' }, { forward: 7 }, { from: '/nothing' }, {}]));
+    check('no language pages while that is off', L.deadEnd({ ...k, languages: null }, '/language/es/') !== '');
     const noGroups = { ...k, groups: null }, own = { ...noGroups, sections: new Map([...k.sections, ['groups', new Set()]]) };
     check('no conference pages: their addresses are dead, unless a section has them', L.deadEnd(noGroups, '/groups/') !== '' && L.deadEnd(noGroups, '/groups/north/') !== '' && L.deadEnd(own, '/groups/') === '' && L.deadEnd({ ...k, groups: new Map() }, '/groups/') !== '');
     check('a relative link is read from its own page', L.deadEnd(k, 'live-one', '/stories/x/') !== '' && L.deadEnd(k, '../live-one', '/stories/x/') === '' && L.deadEnd(k, '../pages/about', '/stories/x/') !== '');
