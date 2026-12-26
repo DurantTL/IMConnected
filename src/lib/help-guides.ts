@@ -121,6 +121,12 @@ export const GUIDES: Guide[] = [
     'Press the search button at the top, or Ctrl+K (Command+K on a Mac), and type part of a title, or the name of a screen or setting.',
     'Under Content, the search box looks in titles, churches, authors and text. “Filters” narrows the list.',
   ]),
+  g('email-newsletter', 'newsletters', 'Build an email newsletter from live stories', 'email newsletter edition blocks mailchimp constant contact html copy send preview phone', '/admin/newsletters', [
+    'Start an edition, then add live stories. “Add” also offers text, headings, buttons, pictures and more.',
+    'Choose a ready-made look under “Design”, and give the edition a subject line under “Send”.',
+    'Press “Save”, check the computer and phone previews, then use “Copy the HTML” and paste it into your email service.',
+    'Nothing is sent from here. Your email service fills the unsubscribe link and postal address.',
+  ]),
   g('studio', 'designs', 'Make a design for a story in Studio', 'studio design poster layout words photo shape phone template free canvas', '/admin/designs', [
     'Open the story, then press “Designs” and choose one of the starting ideas.',
     'Drag words and photos where you want them, or select one and use the fields. The arrow keys move it too.',

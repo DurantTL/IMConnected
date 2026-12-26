@@ -248,7 +248,7 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
                   : p.floor || isAdminRole
                     ? <input id={id} type="checkbox" checked disabled aria-describedby={note ? `${id}-note` : undefined} />
                     : p.scoped
-                      ? <select id={id} name={`perm_${p.key}`} aria-describedby={note ? `${id}-note` : undefined}><option value="">No</option>{SCOPES.filter((s) => s !== 'group' || groupsOn() || value(p.key) === 'group').map((s) => <option value={s} selected={value(p.key) === s}>{scopeLabel(s)}</option>)}</select>
+                      ? <select id={id} name={`perm_${p.key}`} aria-describedby={note ? `${id}-note` : undefined}><option value="">No</option>{(p.scopes ?? SCOPES).filter((s) => s !== 'group' || groupsOn() || value(p.key) === 'group').map((s) => <option value={s} selected={value(p.key) === s}>{scopeLabel(s)}</option>)}</select>
                       : <input id={id} type="checkbox" name={`perm_${p.key}`} value="all" checked={value(p.key) === 'all'} aria-describedby={note ? `${id}-note` : undefined} />}
               </div>
             );

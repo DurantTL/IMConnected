@@ -270,7 +270,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
       ) : (
         <>
         {rows.some(pickable) && <BulkBar action={BUTTONS[0].action} label={BUTTONS[0].label} noun="items" back={here} more={BUTTONS.slice(1).map(({ action, label, danger }) => ({ action, label, danger }))}
-          magazine={seesMagazine ? { month: nextMonth(), label: `Add to ${monthName(nextMonth())} magazine`, userId: user.id } : undefined} />}
+          newsletter magazine={seesMagazine ? { month: nextMonth(), label: `Add to ${monthName(nextMonth())} magazine`, userId: user.id } : undefined} />}
         <h2 class="visually-hidden" id="ct-list-h">Content, {first} to {last} of {total}</h2>
         <ul class="ct-list" aria-labelledby="ct-list-h" data-buttons={JSON.stringify(Object.fromEntries(BUTTONS.map((b) => [b.action, b.need])))}>
           {rows.map((r) => {
@@ -304,6 +304,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                   {r.open && r.dueDate && <span class="ct-meta">Due {fmtDay(r.dueDate)}{isOverdue(r.dueDate, 'new') && <> <span class="adm-badge rejected">Overdue</span></>}</span>}
                 </div>
                 <div class="ct-act">
+                  {r.slug && can(user, 'newsletter.edit') && kindOn(r.kind) && <a class="cms-btn secondary" href={`/admin/newsletters/add?story=${r.slug}`}>Copy to newsletter<span class="visually-hidden"> {title}</span></a>}
                   {r.action === 'edit' ? (
                     <form method="post" action="/api/admin/stories/edit">
                       <input type="hidden" name="slug" value={r.slug} />

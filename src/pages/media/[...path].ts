@@ -11,11 +11,14 @@ import { AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY } from '../../lib/story-blocks';
 import { DOCUMENT_KEY } from '../../lib/content-types';
 import { documentHeaders } from '../../lib/document-send';
 import { CLEAN_VERSION, etagMatches, openCleanPhoto } from '../../lib/clean-send';
+import { pictureMentioned } from '../../lib/newsletter-store';
 import { documentVisible, mediaPhotoVisible, PHOTO_CACHE_CONTROL } from '../../lib/photo-visibility';
 
 // GET /media/<path>: photos from DATA_DIR/media. Not under /admin, so the middleware returns immediately.
 //   stories/<slug>/<file>  only while that story is on the site (photo-visibility.ts); kept for minutes, then revalidated
 //   issues/<number>/<file> newsletter covers; a new cover is a new address, so these are kept for a year
+//   newsletters/<file>     pictures copied for email (issue #275), while an edition mentions them; a year, because a
+//                          sent email goes on asking for them whatever happens to the story they came from
 // Nothing else is served. Hidden, unknown and malformed addresses answer the same 404. Photos are sent without hidden
 // information (clean-send.ts); signed-in people see photos of unpublished stories through /api/admin/photos.
 export const prerender = false;
@@ -45,6 +48,13 @@ async function serve(request: Request, head: boolean): Promise<Response> {
     const sent = picture && await sendAudio(picture.file, request, { 'Content-Type': picture.type, 'Cache-Control': PHOTO_CACHE_CONTROL, ETag: `"${parts[1]}"` });
     return sent || notFound();
   }
+  // Not turned off with the feature: an email already sent still shows these.
+  if (parts.length === 2 && parts[0] === 'newsletters') {
+    let used: boolean;
+    try { used = pictureMentioned(parts[1]); } catch { return plain(503, 'Temporarily unavailable'); }
+    const found = used && resolveMediaFile(pathname.slice('/media/'.length));
+    return found ? photoResponse(request, head, found, parts[1], 'public, max-age=31536000, immutable') : notFound();
+  }
   const story = parts.length === 3 && parts[0] === 'stories';
   if (!story && !(parts.length === 3 && parts[0] === 'issues')) return notFound();
   if (!story && sitePathOff(`/media/${rel}`)) return notFound(); // newsletter covers while newsletter issues are off
@@ -68,11 +78,16 @@ async function serve(request: Request, head: boolean): Promise<Response> {
   }
   const found = resolveMediaFile(pathname.slice('/media/'.length));
   if (!found) return notFound();
+  return photoResponse(request, head, found, parts[2], story ? PHOTO_CACHE_CONTROL : 'public, max-age=31536000, immutable');
+}
+
+/** A picture, sent without hidden information. */
+async function photoResponse(request: Request, head: boolean, found: { file: string; type: string }, name: string, cache: string): Promise<Response> {
   const headers: Record<string, string> = {
     'Content-Type': found.type,
-    'Cache-Control': story ? PHOTO_CACHE_CONTROL : 'public, max-age=31536000, immutable',
+    'Cache-Control': cache,
     // Files are named by the hash of their content.
-    ETag: `"${CLEAN_VERSION}-${path.basename(parts[2])}"`,
+    ETag: `"${CLEAN_VERSION}-${path.basename(name)}"`,
     'X-Content-Type-Options': 'nosniff',
   };
   if (etagMatches(request.headers.get('if-none-match'), headers.ETag)) {

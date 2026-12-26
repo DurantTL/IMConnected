@@ -44,7 +44,7 @@ const barId = `bulk-live-${kind}`;
     <div class="adm-table-card"><p class="adm-empty">Nothing live yet.</p></div>
   ) : (
     <>
-    <BulkBar id={barId} ariaLabel={`Bulk actions for live ${words.many}`} action="unpublish" label="Unpublish selected" noun={words.many} back={back} more={[{ action: 'editstory', label: 'Edit fields' }]} />
+    <BulkBar id={barId} ariaLabel={`Bulk actions for live ${words.many}`} action="unpublish" label="Unpublish selected" noun={words.many} back={back} more={[{ action: 'editstory', label: 'Edit fields' }]} newsletter />
     <div class="adm-table-card">
     <table class="adm-table">
       <caption class="visually-hidden">{words.title}, {first} to {last} of {total}</caption>
@@ -78,6 +78,7 @@ const barId = `bulk-live-${kind}`;
             <td data-label="Published">{r.publishedAt ? <time datetime={iso(r.publishedAt)} title={fmtTime(r.publishedAt)}>{fmtDay(r.publishedAt)}</time> : '—'}</td>
             <td class="adm-cell-open adm-live-actions">
               <a class="cms-btn secondary" href={`${base}/stories/${r.slug}/`} rel="noopener">View on site<span class="visually-hidden"> {title}</span></a>
+              {can(Astro.locals.user, 'newsletter.edit') && <a class="cms-btn secondary" href={`/admin/newsletters/add?story=${r.slug}`}>Copy to newsletter<span class="visually-hidden"> {title}</span></a>}
               <form method="post" action="/api/admin/stories/edit">
                 <input type="hidden" name="slug" value={r.slug} />
                 <button class="cms-btn" type="submit">Edit<span class="visually-hidden"> {title}</span></button>

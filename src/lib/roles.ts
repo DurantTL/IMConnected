@@ -314,7 +314,7 @@ export function setExtra(actorId: number, targetId: number, key: string, change:
     // How far what is touched reaches: what is given; what an extra being cleared gave; else what the role gives them.
     const had = listExtras(targetId).find((e) => e.permission === key);
     const byRole = [...(rightsOf({ ...target, extras: [] }).get(key) ?? [])];
-    const reach = change?.effect === 'grant' ? scope : had?.effect === 'grant' && validScope(key, had.scope) ? had.scope : byRole[0] ?? (known.scoped ? 'sections' : 'all');
+    const reach = change?.effect === 'grant' ? scope : had?.effect === 'grant' && validScope(key, had.scope) ? had.scope : byRole[0] ?? (known.scoped ? known.scopes?.[0] ?? 'sections' : 'all');
     const touched: Actor = roleActor('touched', [[key, reach]], sectionKeys(sections), groups);
     if (!holdsAll(actor, next) || !holdsAll(actor, touched)) return fail(NOT_HELD + lackingWords(actor, next, touched), 403);
     // Sections nothing uses any more (an extra that ran out, a role edited since) must not come back with a new one.

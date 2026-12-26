@@ -79,6 +79,8 @@ export const GLOBAL_ACTIONS = [
   'magazine.view', 'magazine.manage', 'family.manage', 'family.settings',
   // Studio designs (issue #273): which drafts they may be used on is decided by the draft (design-store.ts).
   'design.use', 'design.manage',
+  // Email editions (issue #275): held for every edition, or for one's own groups (newsletterReach below).
+  'newsletter.edit',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -196,6 +198,17 @@ export function publishReach(actor: Actor | null | undefined): { sections: strin
   return { sections: scoped(h, 'stories.publish', 'sections') ? h.mine : [], groups: scoped(h, 'stories.publish', 'group') ? [...h.groups] : [] };
 }
 
+/**
+ * Which email editions (issue #275) this person may see and change: null = every one, else those of these groups. An
+ * empty list is none. An edition with no group is only for someone who holds the right everywhere.
+ */
+export function newsletterReach(actor: Actor | null | undefined): string[] | null {
+  const h = holder(actor);
+  if (!h || actionOff('newsletter.edit')) return [];
+  if (scoped(h, 'newsletter.edit', 'all')) return null;
+  return scoped(h, 'newsletter.edit', 'group') ? [...h.groups] : [];
+}
+
 /** Whose submitter details (contact.view) this person may see: every draft's, none, or those of `sections` and (own) their own. */
 export type ContactScope = 'all' | 'none' | { sections: string[]; groups: string[]; own: number | null };
 export function contactScope(actor: Actor | null | undefined): ContactScope {
@@ -300,6 +313,8 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     // My account and My profile (issue #219): everyone with a known role, for their own only (the routes take no other).
     if (action === 'account.manage' || action === 'profile.edit') return h.rights.size > 0;
     if (action === 'draft.create') return has(h, 'stories.write');
+    // A group scope with no group (or with groups off) reaches no edition at all.
+    if (action === 'newsletter.edit') return somewhere(h, 'newsletter.edit');
     // Lists, bulk actions and submission notices, each still checked per item.
     if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
     // Planning the magazine shows it, and so does editing other people's items anywhere (section editors, Communicators):
@@ -492,7 +507,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin(\/(home|settings|content|announcements|events|my-work|drafts|review|calendar|published|account|profile|profile\/photo))?$/,
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
-  /^\/admin\/designs(\/\d{1,12}|\/templates)?$/,
+  /^\/admin\/designs(\/\d{1,12}|\/templates)?$/, /^\/admin\/newsletters(\/\d{1,12})?$/,
   /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
   /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
   /^\/admin\/authors\/\d{1,12}\/photo$/,
@@ -544,6 +559,9 @@ const ROUTES: Route[] = [
   route(/^\/admin\/churches(\/.*)?$/, ['church.manage']),
   route(/^\/admin\/topics(\/.*)?$/, ['topic.manage']),
   route(/^\/(api\/)?admin\/pages(\/.*)?$/, ['page.manage']),
+  // Email editions (issue #275): which edition is the store's to decide (another group's answers 404).
+  route(/^\/admin\/newsletters(\/add|\/\d{1,12})?$/, ['newsletter.edit']),
+  route(/^\/api\/admin\/newsletters\/(\d{1,12}\/(save|export)|pictures|picture\/[0-9a-f]{64}\.(jpg|png))$/, ['newsletter.edit']),
   route(/^\/admin\/issues$/, ['issue.manage']),
   route(/^\/admin\/magazine\/sections$/, ['magazine.manage']),
   route(/^(\/api\/admin\/magazine\/place|\/admin\/magazine(\/text)?)$/, ['magazine.view', 'magazine.manage']),

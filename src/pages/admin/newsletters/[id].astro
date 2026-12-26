@@ -1,0 +1,281 @@
+---
+// The newsletter builder (issue #275). Without JavaScript every button saves the whole form; with it (scripts/newsletter.ts)
+// changes are made and previewed here and saved with one button. The preview is the generator's real output. Nothing is
+// sent, and no story or draft is changed.
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { MESSAGES, addStories, copyPicture, deleteEdition, duplicateEdition, emailContext, getEdition, groupChoices, offeredStories, picOf, saveEdition, slugFrom, slugsOf, storePicture, storyBlock, storyCards, type StoryCard } from '../../../lib/newsletter-store';
+import { BACKGROUNDS, FONTS, LIMITS, LOOKS, OFFERED, SHAPES, STYLES, TYPE_NAMES, applyOp, checkData, dataFromForm, nextId, readData, type EditionData } from '../../../lib/newsletter-data';
+import { byteSize, checklist, emailHtml, POSTAL_MARKER, UNSUBSCRIBE_MARKER } from '../../../lib/newsletter-email';
+import { blocksHtml, type PictureChoice } from '../../../lib/newsletter-fields';
+import { listLibrary } from '../../../lib/media-library';
+import { parseLibraryFilter } from '../../../lib/media-library-query';
+import { themeTokens } from '../../../lib/style-guide';
+import { readAppearance } from '../../../lib/appearance-store';
+import { readChrome } from '../../../lib/chrome-store';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { centralTime } from '../../../lib/central-time';
+import { clientIp } from '../../../lib/request';
+import globalCss from '../../../styles/global.css?raw';
+import '../../../styles/admin-newsletters.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const notFound = () => new Response('Not found.', { status: 404 });
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 0;
+let edition = getEdition(user, id);
+if (!edition) return notFound();
+const ip = clientIp(Astro.request, Astro.clientAddress);
+
+const SOCIAL = /(^|\.)(facebook\.com|instagram\.com|youtube\.com|x\.com|twitter\.com|tiktok\.com|vimeo\.com|linkedin\.com|threads\.net)$/;
+const social = (() => {
+  try {
+    return readChrome().footer.involvedLinks.flatMap((l) => { try { return SOCIAL.test(new URL(l.url).hostname) ? [{ label: l.label, url: l.url }] : []; } catch { return []; } }).slice(0, LIMITS.links);
+  } catch { return []; }
+})();
+
+let error = '';
+const warnings: string[] = [];
+// What the form holds after a save that did not happen: kept on the page, with the version it was opened at.
+let typed: { name: string; subject: string; preview: string; group: string; issue: string; status: string; data: EditionData; version: number } | null = null;
+
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 24 * 1024 * 1024);
+  if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The form could not be read. A picture may be larger than 10 MB.'; }
+  else if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else {
+    const action = String(form.get('do') ?? 'save');
+    const version = Number(form.get('version')) || 0;
+    const status = (kind: string) => (kind === 'hidden' ? 404 : kind === 'conflict' ? 409 : 400);
+    if (action === 'delete') {
+      const done = deleteEdition(user.id, id, version, ip);
+      if (done.ok) return Astro.redirect('/admin/newsletters?n=deleted', 303);
+      Astro.response.status = status(done.error); error = done.message;
+    } else if (action === 'duplicate' && edition.newer) {
+      const made = duplicateEdition(user.id, id, ip);
+      if (made.ok) return Astro.redirect(`/admin/newsletters/${made.value}?n=copied`, 303);
+      Astro.response.status = status(made.error); error = made.message;
+    } else if (edition.newer) { Astro.response.status = 400; error = MESSAGES.newer; }
+    else {
+      const read = (name: string, fallback: string) => { const v = form.get(name); return typeof v === 'string' ? v : fallback; };
+      const fields = { name: read('name', edition.name), subject: read('subject', edition.subject), preview: read('preview', edition.preview), group: read('group', edition.group), issue: read('issue', String(edition.issue ?? '')), status: action === 'done' ? 'done' : action === 'open' ? 'open' : edition.status };
+      const raw = dataFromForm(form, edition.data);
+      const checked = checkData(raw);
+      if (!checked.ok) {
+        Astro.response.status = 400; error = checked.error;
+        const { newer: _newer, ...data } = readData(JSON.stringify({ v: 1, ...(raw as object) }));
+        typed = { ...fields, data, version };
+      } else {
+        let data = checked.data;
+        // Pictures chosen on the way: a file, or a photo the site already holds.
+        for (const block of data.blocks) {
+          const file = form.get(`b${block.id}_file`);
+          const from = String(form.get(`b${block.id}_source`) ?? '');
+          const upload = file instanceof File && file.size > 0;
+          if (!upload && !from) continue;
+          const stored = upload ? storePicture(user.id, new Uint8Array(await file.arrayBuffer())) : copyPicture(user.id, user, from, can(user, 'media.use'));
+          if (stored.ok) block.pic = picOf(stored, upload ? 'upload' : from);
+          else warnings.push(`Block ${data.blocks.indexOf(block) + 1}: ${stored.message}`);
+        }
+        let added = 0;
+        if (action.startsWith('add-story:') || action === 'add-url') {
+          const slug = action === 'add-url' ? slugFrom(String(form.get('url') ?? '')) : action.slice('add-story:'.length);
+          if (!storyCards([slug])[slug]) warnings.push('That story was not found. Only a story that is on the site can be added.');
+          else if (data.blocks.length >= LIMITS.blocks) warnings.push(`An edition can have ${LIMITS.blocks} blocks.`);
+          else { added = nextId(data.blocks); data = { ...data, blocks: [...data.blocks, storyBlock(user.id, user, slug, added)] }; }
+        } else {
+          data = applyOp(data, action);
+          if (action.startsWith('add:')) added = data.blocks.at(-1)?.id ?? 0;
+          if (action === 'add:social' && added) data.blocks.at(-1)!.links = social;
+        }
+        const saved = saveEdition(user.id, id, version, { ...fields, data }, ip);
+        if (saved.ok && action === 'duplicate') {
+          const made = duplicateEdition(user.id, id, ip);
+          if (made.ok) return Astro.redirect(`/admin/newsletters/${made.value}?n=copied`, 303);
+        }
+        if (saved.ok && !warnings.length) {
+          const [what, arg] = action.split(':');
+          const at = added || (/^(up|down|copy|words|nopic)$/.test(what) ? Number(arg) : 0);
+          return Astro.redirect(`/admin/newsletters/${id}?n=saved${at ? `#b${at}` : ''}`, 303);
+        }
+        if (saved.ok) edition = getEdition(user, id)!;
+        else {
+          Astro.response.status = status(saved.error);
+          if (saved.error === 'hidden') return notFound();
+          const now = getEdition(user, id);
+          error = saved.error === 'conflict' && now ? `${now.updatedByName} saved this edition at ${centralTime(now.updatedAt)}. What you have here was not saved.` : saved.message;
+          typed = { ...fields, data, version };
+          if (now) edition = now;
+        }
+      }
+    }
+  }
+} else if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405 });
+
+const model = typed ?? { name: edition.name, subject: edition.subject, preview: edition.preview, group: edition.group, issue: String(edition.issue ?? ''), status: edition.status, data: edition.data, version: edition.version };
+const readOnly = edition.newer;
+const offered = offeredStories(model.group);
+const cards: Record<string, StoryCard | null> = { ...storyCards(slugsOf(model.data)), ...Object.fromEntries(offered.map((s) => [s.slug, s])) };
+const library: PictureChoice[] = can(user, 'media.use')
+  ? listLibrary(parseLibraryFilter(new URLSearchParams()), false).items.filter((i) => i.src).map((i) => ({ from: `library:${i.sha}`, src: i.src, label: `Library: ${i.caption || i.alt || i.storyTitle || 'photo'}`.slice(0, 80) }))
+  : [];
+const choices: PictureChoice[] = [...Object.values(cards).flatMap((c) => c?.photos ?? []), ...library];
+const PICTURES = '/api/admin/newsletters/picture/';
+const context = { ...emailContext({ group: model.group, data: model.data, updatedAt: edition.updatedAt }, PICTURES), stories: cards };
+const doc = { subject: model.subject, preview: model.preview, data: model.data };
+const exported = emailHtml(doc, { ...context, pictures: `${context.site}/media/newsletters/` });
+const size = byteSize(exported);
+const checks = checklist(doc, context, size);
+// The preview's links go nowhere: the frame may not open one, and stays where it is.
+const preview = emailHtml(doc, context).replace('<head>', '<head><base target="_blank">');
+const phone = Astro.url.searchParams.get('view') === 'phone';
+const list = blocksHtml(model.data, { pictures: PICTURES, stories: cards, choices, readOnly });
+const inEdition = new Set(slugsOf(model.data));
+const groups = groupChoices(user, model.group);
+const tokens = themeTokens(globalCss, readAppearance().theme, false);
+const colors = [...new Map([['#13294b', 'Navy'], [tokens['--brand'], 'Site color'], [tokens['--accent'], 'Accent']].flatMap(([value, name]) => (/^#[0-9a-f]{6}$/i.test(value ?? '') ? [[value!.toLowerCase(), name!] as const] : []))).entries()];
+const n = Astro.url.searchParams.get('n');
+const notice = n === 'saved' ? 'Saved.' : n === 'added' ? 'Added to the edition.' : n === 'copied' ? 'This is the copy.' : '';
+const confirm = Astro.url.searchParams.get('confirm') === 'delete';
+const json = JSON.stringify({
+  id, user: user.id, readOnly, data: model.data, cards, choices, social, pictures: PICTURES,
+  site: context.site, orgName: context.orgName, publisher: context.publisher, email: context.email, month: context.month,
+  groups: Object.fromEntries(groups.filter((g) => g.key).map((g) => [g.key, g.name])), dirty: !!typed,
+}).replace(/</g, '\\u003c');
+const s = model.data.settings;
+---
+<Admin title={edition.name} current="newsletters" wide>
+  <div class="nl-page">
+    <p class="admin-eyebrow"><a href="/admin/newsletters">Email newsletters</a></p>
+    <h1>{edition.name}</h1>
+    {notice && !error && <p class="admin-ok" role="status">{notice}</p>}
+    {error && <p class="admin-error" role="alert">{error} {typed && <a href={`/admin/newsletters/${id}`} target="_blank" rel="noopener">Open the newest version in a new tab</a>}</p>}
+    {warnings.length > 0 && <div class="admin-error" role="alert">{warnings.map((w) => <p>{w}</p>)}</div>}
+    {readOnly && <p class="admin-note nl-readonly" role="status">{MESSAGES.newer}</p>}
+    {confirm && (
+      <form method="post" action={`/admin/newsletters/${id}`} class="nl-confirm">
+        <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={edition.version} />
+        <h2>Delete “{edition.name}”?</h2>
+        <p>This cannot be undone. Emails already sent from it will lose their pictures.</p>
+        <button type="submit" name="do" value="delete" class="danger">Delete the edition</button>
+        <a class="nl-link" href={`/admin/newsletters/${id}`}>Keep it</a>
+      </form>
+    )}
+    <form method="post" action={`/admin/newsletters/${id}`} enctype="multipart/form-data" id="nl-form" data-builder>
+      <input type="hidden" name="page_user" value={user.id} />
+      <input type="hidden" name="version" value={model.version} />
+      {/* The first button of the form is what Enter presses: a plain save. */}
+      <button type="submit" name="do" value="save" class="nl-sr" tabindex="-1" disabled={readOnly}>Save</button>
+      <div class="nl-bar">
+        <button type="submit" name="do" value="save" disabled={readOnly} data-save>Save</button>
+        <button type="button" class="cms-btn secondary" data-undo hidden disabled>Undo</button>
+        <button type="button" class="cms-btn secondary" data-redo hidden disabled>Redo</button>
+        <span class="nl-status" data-status>{typed ? 'Not saved.' : `Saved ${centralTime(edition.updatedAt)} by ${edition.updatedByName}`}</span>
+      </div>
+      <p class="nl-sr" role="status" aria-live="polite" id="nl-live"></p>
+      <div class="nl-cols">
+        <div class="nl-tray">
+          <div class="nl-tabs" role="tablist" aria-label="Builder" hidden></div>
+          <section class="nl-panel" data-tab="Add">
+            <h2>Add</h2>
+            <div class="nl-add">
+              {OFFERED.map((t) => <button type="submit" name="do" value={`add:${t}`} class="cms-btn secondary" disabled={readOnly}>{TYPE_NAMES[t]}</button>)}
+            </div>
+            <h3>Stories</h3>
+            <div class="nl-filter" data-filter hidden>
+              <div class="nl-field"><label for="nl-find">Find a story</label><input id="nl-find" type="search" autocomplete="off" /></div>
+              {Object.keys(context.stories).length > 0 && offered.some((o) => o.groupName) && (
+                <div class="nl-field"><label for="nl-from">Stories from</label><select id="nl-from"><option value="">Everywhere</option>{[...new Map(offered.filter((o) => o.groupName).map((o) => [o.group, o.groupName]))].map(([k, v]) => <option value={k}>{v}</option>)}</select></div>
+              )}
+            </div>
+            {offered.length === 0 && <p class="admin-note">No story is on the site yet.</p>}
+            <ul class="nl-stories">
+              {offered.map((o) => (
+                <li data-story={o.slug} data-group={o.group} data-words={o.title.toLowerCase()}>
+                  {o.photos[0] ? <img src={o.photos[0].src} alt="" width="56" height="42" loading="lazy" /> : <span class="nl-nophoto" />}
+                  <span><strong>{o.title}</strong><small>{[o.groupName, o.date].filter(Boolean).join(' · ')}</small></span>
+                  <button type="submit" name="do" value={`add-story:${o.slug}`} class="cms-btn secondary" disabled={readOnly || inEdition.has(o.slug)}>{inEdition.has(o.slug) ? 'Added' : 'Add'}<span class="nl-sr"> {o.title}</span></button>
+                </li>
+              ))}
+            </ul>
+            <div class="nl-field"><label for="nl-url">Or add a story by its address</label><input id="nl-url" name="url" autocomplete="off" placeholder="/stories/…/" /></div>
+            <button type="submit" name="do" value="add-url" class="cms-btn secondary" disabled={readOnly}>Add that story</button>
+          </section>
+          <section class="nl-panel" data-tab="Design">
+            <h2>Design</h2>
+            <h3>Ready-made looks</h3>
+            <div class="nl-looks">
+              {LOOKS.map((l) => <button type="submit" name="do" value={`look:${l.key}`} class="nl-look" data-look={l.key} aria-pressed={s.look === l.key ? 'true' : 'false'} disabled={readOnly}><strong>{l.name}</strong><small>{l.note}</small></button>)}
+            </div>
+            <p class="nl-hint">Some inboxes swap in their own fonts. The layout stays the same.</p>
+            <fieldset class="nl-plain" disabled={readOnly}>
+              <input type="hidden" name="s_look" value={s.look} />
+              <div class="nl-field"><label for="s_style">Style</label><select id="s_style" name="s_style">{Object.entries(STYLES).map(([k, v]) => <option value={k} selected={s.style === k}>{v}</option>)}</select></div>
+              <div class="nl-field"><label for="s_font">Headline lettering</label><select id="s_font" name="s_font">{Object.entries(FONTS).map(([k, v]) => <option value={k} selected={s.font === k}>{v.label}</option>)}</select></div>
+              <div class="nl-field"><label for="s_color">Main color</label><input id="s_color" name="s_color" type="color" value={s.color} /></div>
+              <div class="nl-swatches">{colors.map(([value, name]) => <button type="submit" name="do" value={`site:${value}`} class="cms-btn secondary"><span class="nl-chip" style={`background:${value}`} aria-hidden="true"></span>{name}</button>)}</div>
+              <div class="nl-field"><label for="s_button">Words on story buttons</label><input id="s_button" name="s_button" maxlength={LIMITS.label} value={s.button} /></div>
+              <label class="nl-check"><input type="checkbox" name="s_lead" checked={s.lead} /> Make the first story large</label>
+              <label class="nl-check"><input type="checkbox" name="s_photos" checked={s.photos} /> Show photos</label>
+              <div class="nl-field"><label for="s_shape">Photo shape</label><select id="s_shape" name="s_shape">{Object.entries(SHAPES).map(([k, v]) => <option value={k} selected={s.shape === k}>{v}</option>)}</select><p class="nl-hint">Wide and square are cut when the copy is made, which needs JavaScript.</p></div>
+            </fieldset>
+          </section>
+          <section class="nl-panel" data-tab="Send">
+            <h2>Send</h2>
+            <fieldset class="nl-plain" disabled={readOnly}>
+              <div class="nl-field"><label for="nl-subject">Subject line</label><input id="nl-subject" name="subject" maxlength={LIMITS.subject} value={model.subject} /></div>
+              <div class="nl-field"><label for="nl-preview">Preview text</label><input id="nl-preview" name="preview" maxlength={LIMITS.preview} value={model.preview} /><p class="nl-hint">Shown beside the subject in most inboxes.</p></div>
+              <div class="nl-field"><label for="nl-name">Edition name (only your team sees it)</label><input id="nl-name" name="name" maxlength={LIMITS.name} value={model.name} required /></div>
+              {(groups.length > 1 || (groups[0] && groups[0].key !== '')) && (
+                <div class="nl-field"><label for="nl-group">Edition for</label><select id="nl-group" name="group">{groups.map((g) => <option value={g.key} selected={model.group === g.key}>{g.name}</option>)}</select></div>
+              )}
+              <div class="nl-field"><label for="nl-issue">Newsletter issue number (optional)</label><input id="nl-issue" name="issue" inputmode="numeric" maxlength="4" value={model.issue} /></div>
+            </fieldset>
+            <h3>Use it</h3>
+            <p class="nl-warn" role="note">Nothing is sent from here. Your email service must fill <code>{UNSUBSCRIBE_MARKER}</code> (the unsubscribe link) and <code>{POSTAL_MARKER}</code> with its own fields before you send.</p>
+            <p class="nl-hint">These use the saved edition. Size: {Math.max(1, Math.round(size / 1024))} KB.</p>
+            <div class="nl-use">
+              <button type="button" class="cms-btn" data-copy="html" hidden>Copy the HTML</button>
+              <button type="button" class="cms-btn secondary" data-copy="txt" hidden>Copy the plain text</button>
+              <a class="cms-btn secondary" href={`/api/admin/newsletters/${id}/export?as=html&download=1`} data-export>Download the HTML</a>
+              <a class="cms-btn secondary" href={`/api/admin/newsletters/${id}/export?as=txt&download=1`} data-export>Download the plain text</a>
+              <a class="nl-link" href={`/api/admin/newsletters/${id}/export?as=html`} target="_blank" rel="noopener" data-export>See the code</a>
+            </div>
+            <h3>This edition</h3>
+            <p>{model.status === 'done' ? 'Marked as done.' : 'Open.'}</p>
+            <div class="nl-use">
+              <button type="submit" name="do" value={model.status === 'done' ? 'open' : 'done'} class="cms-btn secondary" disabled={readOnly}>{model.status === 'done' ? 'Open it again' : 'Mark as done'}</button>
+              <button type="submit" name="do" value="duplicate" class="cms-btn secondary">Duplicate edition</button>
+              <a class="nl-link" href={`/admin/newsletters/${id}?confirm=delete`}>Delete edition…</a>
+            </div>
+          </section>
+        </div>
+        <section class="nl-mid" aria-labelledby="nl-in">
+          <h2 id="nl-in">In this edition</h2>
+          {model.data.blocks.length === 0 && <p class="admin-note" data-none>Add a story to get started.</p>}
+          <ol class="nl-blocks" id="nl-blocks" set:html={list} />
+        </section>
+        <section class="nl-preview" aria-labelledby="nl-pv">
+          <h2 id="nl-pv">Preview</h2>
+          <div class="nl-check-list" id="nl-checks">
+            <h3>Before you use it</h3>
+            {checks.length === 0 ? <p>Nothing to put right.</p> : <ul>{checks.map((c) => <li>{c.block ? <a href={`#b${c.block}`}>{c.text}</a> : c.text}</li>)}</ul>}
+          </div>
+          <p class="nl-views">
+            <a href={`/admin/newsletters/${id}`} data-view="computer" aria-current={phone ? undefined : 'true'}>Computer</a>
+            <a href={`/admin/newsletters/${id}?view=phone`} data-view="phone" aria-current={phone ? 'true' : undefined}>Phone</a>
+          </p>
+          <p class="nl-subject-line"><strong data-pv-subject>{model.subject || 'No subject yet'}</strong> <span data-pv-preview>{model.preview}</span></p>
+          <div class="nl-desk" data-desk>
+            <iframe id="nl-frame" class={phone ? 'nl-phone' : 'nl-computer'} title="Preview of the email" sandbox="allow-same-origin" srcdoc={preview}></iframe>
+          </div>
+        </section>
+      </div>
+    </form>
+  </div>
+  <script type="application/json" id="nl-data" set:html={json}></script>
+</Admin>
+<script>
+  import '../../../scripts/newsletter.ts';
+</script>
