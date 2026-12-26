@@ -416,6 +416,16 @@ async function serverChecks() {
   for (let i = 0; i < 100 && fs.existsSync(path.join(dataDir, 'media', 'newsletters', chosen)); i++) await sleep(200);
   check('an unused copy is swept, a used one is not', !fs.existsSync(path.join(dataDir, 'media', 'newsletters', chosen)) && fs.existsSync(path.join(dataDir, 'media', 'newsletters', storyPic.file)));
 
+  // A photo from the library: a live story's photo is one.
+  await post('editor', e.id, 'add:picture');
+  const libSha = one("SELECT p.sha256 AS h FROM story_photos p JOIN stories s ON s.id = p.story_id WHERE s.slug = 'synthetic-north'").h;
+  const lib = idOf('picture');
+  check('the builder offers library photos', (await get(`/admin/newsletters/${e.id}`, 'editor')).text.includes(`value="library:${libSha}"`));
+  r = await post('editor', e.id, 'save', { [`b${lib}_source`]: `library:${libSha}`, [`b${lib}_alt`]: 'A made-up hillside' });
+  const libPic = blocksOf(e.id).find((b) => b.id === lib)?.pic ?? {};
+  check('no JS: a library photo is copied for email', r.status === 303 && !!libPic.file && libPic.from === `library:${libSha}` && (await get(`/media/newsletters/${libPic.file}`)).status === 200, `${r.status} ${JSON.stringify(libPic)}`);
+  await post('editor', e.id, `remove:${lib}`);
+
   // Conflicts.
   section('conflicts, groups and the rest');
   const stale = formOf((await get(`/admin/newsletters/${e.id}`, 'editor')).text);
