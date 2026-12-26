@@ -5,7 +5,8 @@ export function authSecretOk(): boolean {
   return (process.env.AUTH_SECRET || '').length >= 32;
 }
 
-function subkey(purpose: string): Buffer {
+/** An HKDF-SHA256 subkey of AUTH_SECRET for one purpose (also used by service-secrets.ts, with its own label). */
+export function subkey(purpose: string): Buffer {
   const secret = process.env.AUTH_SECRET || '';
   if (secret.length < 32) throw new Error('AUTH_SECRET is missing or shorter than 32 characters.');
   return Buffer.from(hkdfSync('sha256', secret, 'imconnected', purpose, 32));
