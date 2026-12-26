@@ -226,6 +226,7 @@ export const GUIDES: Guide[] = [
     'Under “What you call one”, say what your groups are, such as conference, region or campus.',
     'Type a name under “Add one” and press “Add”.',
     'Press “Save” after you change a name. One that is in use can be retired with “Retire”, so it is not offered again.',
+    'One with a published story has its own page: press “View page”. To narrow section pages by it, tick “Let readers filter section pages” and press “Save”.',
   ]),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
     'Choose a front page design, show or hide each block, and move blocks up or down.',

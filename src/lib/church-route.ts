@@ -4,6 +4,7 @@
 import { asUnavailable, getPublicChurch } from './public-stories';
 import { PAGE_SIZE, pageCount } from './pagination';
 import { isUpcomingEvent, byEventDate, conferenceDay } from './event-spotlight';
+import type { PublicStory } from './stories';
 
 export const churchNotFound = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 
@@ -15,12 +16,18 @@ export async function churchPage(slug: string | undefined, n: number) {
     return asUnavailable(err);
   }
   if (!found) return churchNotFound();
+  const list = upcomingFirst(found.stories, n);
+  return list ? { church: found.church, ...list } : churchNotFound();
+}
+
+/** Page `n` of upcoming events (soonest first) and then everything else (newest first), or null past the last page. */
+export function upcomingFirst(found: PublicStory[], n: number) {
   const today = conferenceDay();
-  const upcoming = found.stories.filter((s) => isUpcomingEvent(s, today)).sort(byEventDate);
-  const rest = found.stories.filter((s) => !isUpcomingEvent(s, today));
+  const upcoming = found.filter((s) => isUpcomingEvent(s, today)).sort(byEventDate);
+  const rest = found.filter((s) => !isUpcomingEvent(s, today));
   const all = [...upcoming, ...rest];
   const pages = pageCount(all.length);
-  if (n > pages) return churchNotFound();
+  if (n > pages) return null;
   const shown = all.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE);
-  return { church: found.church, upcoming: shown.filter((s) => upcoming.includes(s)), stories: shown.filter((s) => !upcoming.includes(s)), page: n, pages };
+  return { upcoming: shown.filter((s) => upcoming.includes(s)), stories: shown.filter((s) => !upcoming.includes(s)), page: n, pages };
 }

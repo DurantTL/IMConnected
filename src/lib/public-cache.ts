@@ -3,8 +3,8 @@
 // and each entry expires after TTL_MS as a safety net. invalidateStories() clears everything; the story store's
 // write functions call it, so an edited, published or unpublished story shows on the next request.
 // No Astro or database imports here: story-store.ts imports this file.
-import { featuresOff, onFeaturesChanged } from './features';
-import { getSection, onSectionsChanged, sections } from './sections';
+import { featureOn, featuresOff, onFeaturesChanged } from './features';
+import { addressFree, getSection, onSectionsChanged, sections } from './sections';
 import { parseIssueNumber } from './issue-pages';
 import { validProfileSlug } from './byline';
 import { validPageSlug } from './page-address';
@@ -77,6 +77,11 @@ function cacheKeyFor(pathname: string): string | null {
   // /issues/<n> (issue #99): canonical numbers only, so random URLs never fill the cache.
   if (path.startsWith('/issues/')) return path.split('/').length === 3 && parseIssueNumber(path.slice(8)) !== null ? path : null;
   const parts = path.split('/');
+  // /groups/, /groups/<key>/ and /groups/<key>/page/<n>/ (issue #268), unless an added section has that address.
+  if (parts[1] === 'groups' && addressFree('groups')) {
+    const shape = parts.length === 2 || ((parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && validProfileSlug(parts[2]));
+    return shape && featureOn('groups') ? path : null;
+  }
   // /pages/<slug> (issue #189). Only 200 pages are kept, so unknown, unpublished and moved addresses never are.
   if (parts[1] === 'pages') return parts.length === 3 && validPageSlug(parts[2]) ? path : null;
   // /authors/<slug> (issue #184), /churches/<slug> (issue #185), /topics/<slug> and /series/<slug> (issue #190) and their /page/<n>/. Only 200 pages are kept, so hidden or unknown ones never are.
