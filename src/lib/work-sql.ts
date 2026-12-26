@@ -19,6 +19,12 @@ export const isOverdue = (dueDate: string | null, status: string, now: number = 
 
 export const OPEN_SQL = "d.status IN ('new', 'in_review')";
 
+/** The conference or group a draft is in (issue #267): its own choice, else its story's. '' = none. */
+export const DRAFT_GROUP_SQL = "COALESCE(d.group_key, (SELECT sg.group_key FROM stories sg WHERE sg.slug = d.slug), '')";
+/** As features.ts: the feature starts off, so it is on only when the saved row lists it as turned on (and not off). */
+const GROUPS_ON_SQL = `EXISTS (SELECT 1 FROM feature_settings fs WHERE fs.id = 1 AND CASE WHEN json_valid(fs.config) THEN
+  EXISTS (SELECT 1 FROM json_each(fs.config, '$.on') WHERE value = 'groups') AND NOT EXISTS (SELECT 1 FROM json_each(fs.config, '$.off') WHERE value = 'groups') ELSE 0 END)`;
+
 /** Failed attempts after which a scheduled publish stops until an editor reschedules. */
 export const MAX_FAILURES = 3;
 /** No publish is going to run: never scheduled, or stopped after MAX_FAILURES (draft-access's `scheduled`, negated). */
@@ -34,8 +40,10 @@ const holdsSql = (permission: string, scope: string): string => `(NOT EXISTS (SE
       OR EXISTS (SELECT 1 FROM user_permissions ug WHERE ug.user_id = au.id AND ug.permission = '${permission}' AND ug.effect = 'grant' AND ug.scope = '${scope}' AND (ug.ends_at IS NULL OR ug.ends_at > ${NOW_SQL}))))`;
 
 const IN_SECTION_SQL = `${KNOWN_SECTION_SQL} AND EXISTS (SELECT 1 FROM user_sections us WHERE us.user_id = au.id AND (us.section = d.section OR (us.section = 'columns' AND d.section = 'features')))`;
+const IN_GROUP_SQL = `${GROUPS_ON_SQL} AND EXISTS (SELECT 1 FROM user_groups ug JOIN site_groups g ON g.key = ug.group_key AND g.retired_at IS NULL AND g.removed_at IS NULL
+  WHERE ug.user_id = au.id AND ug.group_key = ${DRAFT_GROUP_SQL})`;
 const MINE_SQL = "(d.created_by = au.id AND d.source = 'editor')";
-const coversSql = (permission: string): string => `(${holdsSql(permission, 'all')} OR (${holdsSql(permission, 'sections')} AND ${IN_SECTION_SQL}) OR (${holdsSql(permission, 'own')} AND ${MINE_SQL}))`;
+const coversSql = (permission: string): string => `(${holdsSql(permission, 'all')} OR (${holdsSql(permission, 'sections')} AND ${IN_SECTION_SQL}) OR (${holdsSql(permission, 'group')} AND ${IN_GROUP_SQL}) OR (${holdsSql(permission, 'own')} AND ${MINE_SQL}))`;
 
 /** A writer's own draft that nothing is going to publish: never live and not scheduled. Every role has stories.write. */
 const FREE_OWN_SQL = `(${MINE_SQL} AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL

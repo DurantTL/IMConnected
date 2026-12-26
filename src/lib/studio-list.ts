@@ -1,3 +1,5 @@
+import { publicGroup, publicGroupNames } from './groups';
+import { loadDraftItem } from './draft-access';
 import { featureOn, kindOn } from './features';
 import { belongsToSection } from './site';
 // The story list IMConnected Studio imports from (GET /api/stories).
@@ -46,15 +48,17 @@ export interface StudioDraft extends Omit<FeedItem, 'id' | 'url'> {
 // served to signed-in editors by /api/admin/photos/<id>, so a draft's uploaded photos are left out.
 const publicPhoto = (p: DraftPhoto) => !!p.url && (/^\/(images|media)\/[A-Za-z0-9._\-/]+$/.test(p.url) || /^https:\/\//.test(p.url));
 
-function draftAsFeedSource(slugOrId: string, d: Draft, photos: DraftPhoto[]): FeedSource {
+function draftAsFeedSource(slugOrId: string, d: Draft, photos: DraftPhoto[], groups: Map<string, string>): FeedSource {
   // Only a lead photo that is public counts as the lead; a gallery photo is never promoted to lead.
   const lead = photos[0] && publicPhoto(photos[0]) ? photos[0] : undefined;
   const rest = lead ? photos.slice(1).filter(publicPhoto) : [];
   // A stored date that isn't a real calendar day (older drafts were saved with a loose check) must not break the whole list.
   const date = validDate(d.date) ? new Date(`${d.date}T00:00:00Z`) : new Date(d.createdAt);
+  const group = groups.size ? publicGroup(loadDraftItem(d.id)?.group, groups) : undefined; // issue #267
   return {
     id: slugOrId,
     data: {
+      ...(group ? { group } : {}),
       announcement: d.announcement,
       ...(d.contentType ? { contentType: d.contentType, ...(d.liveDetails ? { liveStream: d.liveDetails } : {}) } : {}),
       title: d.title || 'Untitled story',
@@ -124,10 +128,10 @@ export async function listPublishedForStudio(site: URL, opts: { limit: number; s
 
 export function listDraftsForStudio(site: URL, opts: { section?: string; limit?: number } = {}): StudioDraft[] {
   // Issue #296: drafts of a type that is off are not offered; an issue number is left out while issues are off.
-  const issues = featureOn('newsletter');
+  const issues = featureOn('newsletter'), groups = publicGroupNames();
   return listOpenDraftsNewestFirst(opts.limit ?? STUDIO_DRAFT_LIMIT, opts.section).filter(({ draft }) => kindOn(draft.announcement?.kind) && kindOn(draft.contentType)).map(({ draft, photos }) => {
     // A draft is not live: no `url`, and its `id` is the draft's own.
-    const { id: _slug, url: _url, ...item } = feedItem(draftAsFeedSource(String(draft.id), issues ? draft : { ...draft, newsletterIssue: null }, photos), site);
+    const { id: _slug, url: _url, ...item } = feedItem(draftAsFeedSource(String(draft.id), issues ? draft : { ...draft, newsletterIssue: null }, photos, groups), site);
     const flyer = draft.announcement ? studioDraftFlyer(draft.id) : null;
     return { ...item, ...(flyer ? { draftFlyer: flyer } : {}), excerpt: storyExcerpt(draft.body), id: draft.id, status: draft.status as 'new' | 'in_review', source: draft.source, uploadedAt: iso(draft.createdAt) };
   });

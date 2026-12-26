@@ -2,6 +2,7 @@
 // Roles screen's "What their menu shows", so the two can never say different things. It asks permissions.ts; it decides
 // nothing of its own.
 import { inPlaceWords } from './organization';
+import { groupSettings } from './groups';
 import { readGuide } from './style-guide-store';
 import { featureOn } from './features';
 import { can, mayReview, type Actor } from './permissions';
@@ -38,6 +39,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('google.manage'), 'google', '/admin/google', 'Google and sharing'),
       ...when(may('publishing.manage'), 'publishing-rules', '/admin/publishing-rules', 'Publishing rules'),
       ...when(may('sections.manage'), 'sections', '/admin/sections', 'Sections'),
+      ...when(may('groups.manage'), 'groups', '/admin/groups', may('groups.manage') ? groupSettings().plural : ''),
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),
       ...when(may('redirects.manage'), 'redirects', '/admin/redirects', 'Old links'),
       ...when(may('sitecheck.view'), 'site-check', '/admin/site-check', 'Site check'),

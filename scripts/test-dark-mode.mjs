@@ -483,6 +483,8 @@ const looks = () => {
   // ...and issue #296's one new menu link and Settings group, Features; issue #262 adds Search.
   for (const el of document.querySelectorAll('.nd-scheme, #appearance, li:has(> a[href="/admin/features"]), li:has(> a[href="/admin/search"]), section[aria-labelledby="set-search"], li:has(> a[href="/admin/style-guide"]), section[aria-labelledby="set-features"]')) el.remove();
   for (const el of document.querySelectorAll('.rl-row')) if (['Features', 'Reader search'].includes(el.querySelector('.rl-name')?.firstChild?.textContent.trim())) el.remove(); // the new permissions' rows
+  // Issue #267's built-in Communicator role: an older release on the same database lists it; here it is hidden while off.
+  for (const el of document.querySelectorAll('li:has(> a[href="/admin/roles?role=communicator"]), label:has(> input[value="communicator"]), input[value="communicator"]')) el.remove();
   document.activeElement?.blur();
   return [...document.querySelectorAll('body, body *')].filter((el) => !el.closest('script, style, iframe')).map((el) => {
     const s = getComputedStyle(el);

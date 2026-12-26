@@ -11,7 +11,7 @@ import { readFormLimited } from '../../lib/draft-http';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
 import { PERMISSION_GROUPS, PERMISSIONS, SCOPES, permission, type Grant } from '../../lib/permission-catalogue';
 import { can, holdsAll, homePath, viewingAs } from '../../lib/permissions';
-import { SCOPE_LABEL, grantsFromForm, rolePreview, switchable } from '../../lib/role-preview';
+import { scopeLabel, grantsFromForm, rolePreview, switchable } from '../../lib/role-preview';
 import { createRole, deleteRole, getRole, holdersWords, lackingWords, listRoles, renameRole, roleActor, roleUsesSections, setRolePermissions, type RoleResult } from '../../lib/roles';
 import { startViewing } from '../../lib/view-as';
 import { listEditors } from '../../lib/editors';
@@ -19,6 +19,7 @@ import { sections } from '../../lib/sections';
 import { getDb } from '../../lib/db';
 import { clientIp } from '../../lib/request';
 import { inPlaceWords } from '../../lib/organization';
+import { groupsOn, groupSettings } from '../../lib/groups';
 export const prerender = false;
 
 const user = Astro.locals.user!;
@@ -72,13 +73,13 @@ if (Astro.request.method === 'POST') {
         else if (action === 'save') out = setRolePermissions(user.id, roleId, version!, grantsFromForm(form), ip, form.has('shown') ? field(form, 'shown', 4000).split(',') : undefined);
         else out = deleteRole(user.id, roleId, version!, ip, form.has('listed') ? field(form, 'listed', 20000).split(',').filter(Boolean).map(Number) : undefined);
         if (!out.ok) fail(out.status, out.error);
-        else return Astro.redirect(action === 'delete' ? '/admin/roles?n=deleted' : `/admin/roles?role=${encodeURIComponent(out.id)}&n=${action === 'save' ? (out.sectionsCleared ? 'sections' : 'saved') : action === 'rename' ? 'renamed' : 'created'}`, 303);
+        else return Astro.redirect(action === 'delete' ? '/admin/roles?n=deleted' : `/admin/roles?role=${encodeURIComponent(out.id)}&n=${action === 'save' ? (out.sectionsCleared ? 'sections' : out.groupsCleared ? 'groups' : 'saved') : action === 'rename' ? 'renamed' : 'created'}`, 303);
       }
     }
   }
 }
 
-const NOTICES: Record<string, string> = { saved: 'Saved.', sections: 'Saved. This role now works in chosen sections, so choose them for each person who has it on the People screen.', renamed: 'Renamed.', created: 'Role created. Choose what it can do below.', deleted: 'Role deleted.' };
+const NOTICES: Record<string, string> = { saved: 'Saved.', sections: 'Saved. This role now works in chosen sections, so choose them for each person who has it on the People screen.', groups: `Saved. This role now works in chosen ${groupSettings().plural.toLowerCase()}, so choose them for each person who has it on the People screen.`, renamed: 'Renamed.', created: 'Role created. Choose what it can do below.', deleted: 'Role deleted.' };
 const n = q.get('n') ?? '';
 const notice = Astro.request.method === 'GET' && Object.hasOwn(NOTICES, n) ? NOTICES[n] : '';
 
@@ -247,7 +248,7 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
                   : p.floor || isAdminRole
                     ? <input id={id} type="checkbox" checked disabled aria-describedby={note ? `${id}-note` : undefined} />
                     : p.scoped
-                      ? <select id={id} name={`perm_${p.key}`} aria-describedby={note ? `${id}-note` : undefined}><option value="">No</option>{SCOPES.map((s) => <option value={s} selected={value(p.key) === s}>{SCOPE_LABEL[s]}</option>)}</select>
+                      ? <select id={id} name={`perm_${p.key}`} aria-describedby={note ? `${id}-note` : undefined}><option value="">No</option>{SCOPES.filter((s) => s !== 'group' || groupsOn() || value(p.key) === 'group').map((s) => <option value={s} selected={value(p.key) === s}>{scopeLabel(s)}</option>)}</select>
                       : <input id={id} type="checkbox" name={`perm_${p.key}`} value="all" checked={value(p.key) === 'all'} aria-describedby={note ? `${id}-note` : undefined} />}
               </div>
             );

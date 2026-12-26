@@ -14,7 +14,8 @@ import { activeSql, pausedSql, roleIdSql } from './actor-sql';
 import { NOT_THIS_DOMAIN, inviteMs, hasWayIn, invitationAllowed, leavesNoAdminWhoCanSignIn, methodAllowed, securitySettings } from './security-settings';
 import { addDays, dayStartMs, validDay } from './calendar-dates';
 import { chicagoDay } from './work-sql';
-import { getRole, hasSectionExtra, keepsSections, MOVED, lackingWords, listExtras, rightsMark, mayGiveRole, roleActor, roleUsesSections, storeUserRole, type Extra } from './roles';
+import { getRole, hasGroupExtra, hasSectionExtra, keepsGroups, keepsSections, MOVED, lackingWords, listExtras, rightsMark, mayGiveRole, roleActor, roleOffered, roleUsesGroups, roleUsesSections, storeUserRole, type Extra } from './roles';
+import { groupsOn, groupWord, listGroups } from './groups';
 import { LEGACY_SECTION_KEYS, canonicalSectionKey } from './site';
 import { retirements, sections } from './sections';
 import { SECTIONS_SQL, loadActor } from './draft-access';
@@ -34,6 +35,9 @@ export interface EditorRow {
   sections: string[];
   /** Kept assignments for sections a newer version added: they grant nothing here. */
   unknownSections: string[];
+  /** Does the role reach the person's conferences or groups (issue #267)? And which they have. */
+  usesGroups: boolean;
+  groups: string[];
   status: Status;
   totp: boolean;
   passkeys: number;
@@ -95,7 +99,7 @@ export function listEditors(filter?: PeopleFilter): EditorRow[] {
   const links = getDb().prepare('SELECT user_id, provider, email_at_link, created_at FROM oauth_accounts ORDER BY created_at').all() as { user_id: number; provider: 'google' | 'microsoft'; email_at_link: string; created_at: number }[];
   return rows.map((r) => ({
     links: links.filter((l) => l.user_id === r.id).map((l) => ({ provider: l.provider, createdAt: l.created_at, email: l.email_at_link })),
-    id: r.id, name: r.name, email: r.email, role: r.role_id_now, roleName: r.role_name ?? 'Unknown role', usesSections: roleUsesSections(r.role_id_now) || hasSectionExtra(r.id), sections: sectionKeys(r.sections), unknownSections: unknownOf(r.sections ? r.sections.split(',') : []), status: r.status,
+    id: r.id, name: r.name, email: r.email, role: r.role_id_now, roleName: r.role_name ?? 'Unknown role', usesSections: roleUsesSections(r.role_id_now) || hasSectionExtra(r.id), sections: sectionKeys(r.sections), unknownSections: unknownOf(r.sections ? r.sections.split(',') : []), usesGroups: roleUsesGroups(r.role_id_now) || hasGroupExtra(r.id), groups: storedGroups(r.id), status: r.status,
     totp: r.totp === 1, password: r.password === 1, extras: listExtras(r.id), passkeys: Number(r.passkeys), recoveryCodes: Number(r.recovery),
     lastSignIn: r.last_sign_in, inviteExpiresAt: r.invite_expires, everActive: r.activated_at !== null, pausedUntil: r.paused_until,
   }));
@@ -116,7 +120,7 @@ export type InviteResult =
   | { ok: true; userId: number; link: string; emailed: boolean; emailError?: string; resent: boolean }
   | { ok: false; error: string; field?: InviteField };
 /** Which field of the invite form an error belongs to. */
-export type InviteField = 'name' | 'email' | 'role' | 'sections';
+export type InviteField = 'name' | 'email' | 'role' | 'sections' | 'groups';
 
 const EMAIL_RE = /^[^\s@<>"',;:]+@[^\s@<>"',;:]+\.[^\s@<>"',;:]+$/;
 
@@ -142,12 +146,41 @@ export function checkSections(role: string, posted: readonly string[] = [], user
 /** Section editor and any custom role that reaches only the person's sections. */
 export const needsSections = (role: string): boolean => role === 'section' || (!!getRole(role) && roleUsesSections(role));
 
+/**
+ * The conferences or groups posted for a role (issue #267), the same way as sections. While the feature is off nothing is
+ * shown, so what the person has stays.
+ */
+export function checkGroups(role: string, posted: readonly string[] = [], userId?: number): { ok: true; groups: string[] } | { ok: false; error: string } {
+  const required = needsGroups(role);
+  if (!required && !(userId !== undefined && hasGroupExtra(userId))) return { ok: true, groups: userId !== undefined && keepsGroups(userId) ? storedGroups(userId) : [] };
+  if (!groupsOn()) return { ok: true, groups: userId !== undefined ? storedGroups(userId) : [] };
+  // A retired one they already have is offered too, so saving never drops it unseen; it gives nothing, so it can't be the only one.
+  const kept = userId === undefined ? [] : storedGroups(userId);
+  const all = listGroups(), current = all.filter((g) => !g.retired || kept.includes(g.key)).map((g) => g.key);
+  if (posted.some((k) => !current.includes(k))) return { ok: false, error: `Choose from the ${groupWord().toLowerCase()} list.` };
+  const picked = current.filter((k) => posted.includes(k));
+  return picked.some((k) => all.some((g) => g.key === k && !g.retired)) || !required ? { ok: true, groups: picked } : { ok: false, error: `Tick at least one ${groupWord().toLowerCase()} for a ${getRole(role)!.name}.` };
+}
+
+/** Any role that reaches only the person's conferences or groups. */
+export const needsGroups = (role: string): boolean => !!getRole(role) && roleUsesGroups(role);
+
+export const storedGroups = (userId: number): string[] => (getDb().prepare('SELECT group_key FROM user_groups WHERE user_id = ? ORDER BY group_key').all(userId) as { group_key: string }[]).map((r) => r.group_key);
+
+/** Replace a user's groups. Call inside the transaction that sets the role. */
+function writeGroups(userId: number, groups: readonly string[]): void {
+  const db = getDb();
+  db.prepare('DELETE FROM user_groups WHERE user_id = ?').run(userId);
+  const ins = db.prepare('INSERT INTO user_groups (user_id, group_key) VALUES (?, ?)');
+  for (const k of groups) ins.run(userId, k);
+}
+
 const roleIdOf = (userId: number): string => (getDb().prepare(`SELECT ${roleIdSql('u')} AS id FROM users u WHERE u.id = ?`).get(userId) as { id: string }).id;
 
 const NOT_ALLOWED = 'You don’t have permission to do that.';
 const NOT_HELD = 'You can only manage people, and give roles, that hold nothing you don’t hold yourself.';
 const notHeld = (actorId: number, ...targets: (Parameters<typeof lackingWords>[1])[]) => NOT_HELD + lackingWords(loadActor(actorId), ...targets);
-const roleAsActor = (role: string, picked: readonly string[] = []) => roleActor(role, getRole(role)?.grants ?? [], picked);
+const roleAsActor = (role: string, picked: readonly string[] = [], groups: readonly string[] = []) => roleActor(role, getRole(role)?.grants ?? [], picked, groups);
 
 /** Why this person may not manage that account, in words for the screen, or '' when they may (or it is their own). */
 export function whyNotManage(actorId: number, targetId: number): string {
@@ -188,6 +221,7 @@ function writeSections(userId: number, sections: readonly string[], stays: boole
   for (const k of sections) ins.run(userId, k);
 }
 
+const roleIdOfOr = (userId: number): string | null => (userExists(userId) ? roleIdOf(userId) : null);
 export const storedSections = (userId: number): string[] => sectionKeys((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
 /** Of stored or joined assignment keys, those this version has no section for. */
 const knownKeys = (): string[] => [...sections().map((s) => s.key), ...retirements().keys(), ...Object.keys(LEGACY_SECTION_KEYS)];
@@ -195,25 +229,27 @@ const unknownOf = (keys: readonly string[]) => { const known = knownKeys(); retu
 const storedUnknown = (userId: number): string[] => unknownOf((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
 
 /** Check invite fields without touching anything (the page calls this before asking for a fresh factor). */
-export function checkInviteInput(input: { email: string; name: string; role: string; sections?: string[] }): { ok: true; email: string; name: string; role: string; sections: string[] } | { ok: false; error: string; field: InviteField } {
+export function checkInviteInput(input: { email: string; name: string; role: string; sections?: string[]; groups?: string[] }): { ok: true; email: string; name: string; role: string; sections: string[]; groups: string[] } | { ok: false; error: string; field: InviteField } {
   const email = input.email.trim().toLowerCase();
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: 'Enter a valid email address.', field: 'email' };
   if (!invitationAllowed(email)) return { ok: false, error: NOT_THIS_DOMAIN, field: 'email' };
   if (!name) return { ok: false, error: 'Enter the person’s name.', field: 'name' };
-  if (!getRole(input.role)) return { ok: false, error: 'Choose a role.', field: 'role' };
+  if (!roleOffered(input.role)) return { ok: false, error: 'Choose a role.', field: 'role' };
   const picked = checkSections(input.role, input.sections);
   if (!picked.ok) return { ...picked, field: 'sections' };
-  return { ok: true, email, name, role: input.role, sections: picked.sections };
+  const groups = checkGroups(input.role, input.groups);
+  if (!groups.ok) return { ...groups, field: 'groups' };
+  return { ok: true, email, name, role: input.role, sections: picked.sections, groups: groups.groups };
 }
 
 export const userExists = (id: number): boolean => Number.isInteger(id) && id > 0 && getDb().prepare('SELECT 1 FROM users WHERE id = ?').get(id) !== undefined;
 
 /** Create an invited user (or re-invite one still waiting) and send or hand back the link. */
-export async function inviteEditor(actor: { id: number; name: string }, input: { email: string; name: string; role: string; sections?: string[] }, ip: string): Promise<InviteResult> {
+export async function inviteEditor(actor: { id: number; name: string }, input: { email: string; name: string; role: string; sections?: string[]; groups?: string[] }, ip: string): Promise<InviteResult> {
   const checked = checkInviteInput(input);
   if (!checked.ok) return checked;
-  const { email, name, role, sections } = checked;
+  const { email, name, role, sections, groups } = checked;
   const db = getDb();
   const now = Date.now();
   let userId = 0;
@@ -230,7 +266,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     if (may) return stop(may, 'role');
     if (existing && existing.status !== 'invited') return stop('That email already has an account.', 'email');
     if (!invitationAllowed(email)) return stop(NOT_THIS_DOMAIN, 'email');
-    const refused = (existing ? refusal(actor.id, existing.id) : null) ?? (mayGiveRole(loadActor(actor.id), role, sections) ? null : notHeld(actor.id, roleAsActor(role, sections)));
+    const refused = (existing ? refusal(actor.id, existing.id) : null) ?? (mayGiveRole(loadActor(actor.id), role, sections, groups) ? null : notHeld(actor.id, roleAsActor(role, sections, groups)));
     if (refused) return stop(refused, 'role');
     if (existing) {
       userId = existing.id;
@@ -242,6 +278,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     }
     storeUserRole(userId, role);
     writeSections(userId, sections, false);
+    writeGroups(userId, groups);
     if (!holdsAfter(actor.id, userId)) return stop(notHeld(actor.id, loadActor(userId)), 'role');
     token = replaceInvite(userId);
     db.exec('COMMIT');
@@ -250,7 +287,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     throw err;
   }
   const sent = await deliver(actor.name, email, token);
-  audit(resent ? 'admin.invite_resent' : 'admin.invite', { userId: actor.id, target: `user:${userId}`, ip, detail: { role, ...(sections.length ? { sections } : {}), emailed: sent.emailed } });
+  audit(resent ? 'admin.invite_resent' : 'admin.invite', { userId: actor.id, target: `user:${userId}`, ip, detail: { role, ...(sections.length ? { sections } : {}), ...(groups.length ? { groups } : {}), emailed: sent.emailed } });
   return { ok: true, userId, resent, ...sent };
 }
 
@@ -278,7 +315,7 @@ const otherActiveAdmins = (userId: number): number =>
  * Change a role, or disable/enable, in ONE transaction that also protects the last active admin:
  * the only active admin can be neither demoted nor disabled, whoever asks.
  */
-function change(actor: { id: number }, targetId: number, ip: string, apply: (t: { role: string; roleId: string; status: Status }) => { roleId?: string; status?: Status; sections?: string[]; action: string; detail?: Record<string, unknown> } | { error: string; status?: number }): ChangeResult {
+function change(actor: { id: number }, targetId: number, ip: string, apply: (t: { role: string; roleId: string; status: Status }) => { roleId?: string; status?: Status; sections?: string[]; groups?: string[]; action: string; detail?: Record<string, unknown> } | { error: string; status?: number }): ChangeResult {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -314,6 +351,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     const stays = (needsSections(t.roleId) || extra) && (needsSections(next.roleId ?? t.roleId) || extra);
     if (next.roleId) storeUserRole(targetId, next.roleId);
     if (next.sections) writeSections(targetId, next.sections, stays);
+    if (next.groups) writeGroups(targetId, next.groups);
     if (!holdsAfter(actor.id, targetId)) {
       const error = notHeld(actor.id, loadActor(targetId));
       db.exec('ROLLBACK');
@@ -329,10 +367,13 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
   }
 }
 
-export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string, posted: string[] = [], seen?: string): ChangeResult {
-  if (!getRole(level)) return { ok: false, error: 'Choose a role.', status: 400 };
+export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string, posted: string[] = [], seen?: string, postedGroups: string[] = []): ChangeResult {
+  if (!getRole(level) || (!roleOffered(level) && roleIdOfOr(targetId) !== level)) return { ok: false, error: 'Choose a role.', status: 400 };
   const picked = checkSections(level, posted, targetId);
   if (!picked.ok) return { ok: false, error: picked.error, status: 400 };
+  const inGroups = checkGroups(level, postedGroups, targetId);
+  if (!inGroups.ok) return { ok: false, error: inGroups.error, status: 400 };
+  const groups = inGroups.groups;
   // Sections only an extra of a later release needs stay as they are.
   const sections = !needsSections(level) && !hasSectionExtra(targetId) && keepsSections(targetId) ? storedSections(targetId) : picked.sections;
   return change(actor, targetId, ip, (t) => {
@@ -341,11 +382,14 @@ export function changeRole(actor: { id: number }, targetId: number, level: strin
     const held = storedUnknown(targetId);
     if (from === level) {
       // Same role: for a section editor this changes their sections.
-      const previous = storedSections(targetId);
-      if (!(needsSections(level) || hasSectionExtra(targetId)) || previous.join() === sections.join()) return { error: 'That person already has that role.' };
-      return { sections, action: 'admin.sections_changed', detail: { sections, previous, ...(held.length ? { unknownKept: held } : {}) } };
+      const previous = storedSections(targetId), before = storedGroups(targetId);
+      const sameSections = !(needsSections(level) || hasSectionExtra(targetId)) || previous.join() === sections.join();
+      const sameGroups = before.join() === [...groups].sort().join();
+      if (sameSections && sameGroups) return { error: 'That person already has that role.' };
+      if (sameSections) return { groups, action: 'admin.groups_changed', detail: { groups, previous: before } };
+      return { sections, groups, action: 'admin.sections_changed', detail: { sections, previous, ...(sameGroups ? {} : { groups }), ...(held.length ? { unknownKept: held } : {}) } };
     }
-    return { roleId: level, sections, action: 'admin.role_changed', detail: { from, to: level, ...(sections.length ? { sections } : {}), ...(held.length ? { unknownRemoved: held } : {}) } };
+    return { roleId: level, sections, groups, action: 'admin.role_changed', detail: { from, to: level, ...(sections.length ? { sections } : {}), ...(groups.length ? { groups } : {}), ...(held.length ? { unknownRemoved: held } : {}) } };
   });
 }
 

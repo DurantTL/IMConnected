@@ -30,6 +30,8 @@ export const ERRORS = {
   draft_gone: 'That draft no longer exists.',
   not_allowed: 'You don’t have permission to do that.',
   section_not_yours: 'You can only move this between the sections you look after. Nothing was changed.',
+  bad_group: 'That choice can’t be used: it is not in the list, or it has been retired.',
+  group_not_yours: 'You can only move your stories within your own groups.',
   feature_off: 'Its type (such as announcement, event, video or document) is turned off on this site, so it can’t be changed or published. An administrator can turn it on in Settings, under Features.',
   schedule_owner_not_allowed: 'The person who scheduled this may no longer publish it; schedule it again.',
   bad_date: 'The date is not valid.',

@@ -11,12 +11,12 @@ import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './dra
 import { forgetAuthors } from './publishing';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
-import { draftKindOff, loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
+import { draftKindOff, loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyGroup, storyItem } from './draft-access';
 import { activeSql, statusSql } from './actor-sql';
 import { viewingNow } from './view-context';
-import { MAX_FAILURES, NEEDS_OWNER_SQL, NOT_SCHEDULED_SQL, OPEN_SQL, chicagoDay } from './work-sql';
+import { DRAFT_GROUP_SQL, MAX_FAILURES, NEEDS_OWNER_SQL, NOT_SCHEDULED_SQL, OPEN_SQL, chicagoDay } from './work-sql';
 import { REVIEW_STATES, nextReviewState, readReviewState, writerMayEdit, type ReviewState } from './review-state';
-import { can, contactScope, publishSections, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
+import { can, contactScope, publishReach, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
@@ -41,6 +41,7 @@ import { ERRORS, EditorError, type ErrorCode } from './messages';
 import { checkStoryBlockLength, readStoredStoryBlocks, normalizeStoryBlocks, storyBlocksToMarkdown, OWN_PHOTO_ERROR, type PhotoCrop, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
 import { DEFAULT_STORY_DESIGN, isStoryDesign, storyDesignOrDefault, type StoryDesign } from './story-design';
 import { DEFAULT_PHOTO_LAYOUT, isPhotoLayout, photoLayoutOrDefault, type PhotoLayout } from './photo-layouts';
+import { groupAllowed, groupFilter, groupsOn, groupWord } from './groups';
 import { getTag, mayChooseTag, resolveTopics, nextPart, partTaken, type TagKind } from './topics';
 import { TOPICS_MAX, tagIds } from './topic-rules';
 
@@ -86,6 +87,8 @@ export interface DraftFields {
   church: string;
   /** The linked church or school entry (issue #185), with the same meaning as authorId. */
   churchId?: number;
+  /** The conference or group (issue #267), '' = none. Undefined: no choice, so the story's stands and a save keeps it. */
+  groupKey?: string;
   /** Topic ids (issue #190). undefined = no choice (kept on a save; a publish keeps the story's); [] = none. */
   topics?: number[];
   /** Story series (0 = none) and part number, with the same meaning. In a save, a null part means "not typed". */
@@ -171,6 +174,8 @@ export interface DraftListItem {
   kind: ContentKind;
   title: string;
   section: string;
+  /** Its conference or group (issue #267), '' = none. */
+  groupKey: string;
   additionalSections?: string[];
   slug: string | null;
   church: string;
@@ -234,6 +239,7 @@ function toDraft(r: Row): Draft {
     authorTitle: s(r.author_title),
     authorId: r.author_id == null ? undefined : n(r.author_id),
     churchId: r.church_id == null ? undefined : n(r.church_id),
+    groupKey: r.group_key == null ? undefined : s(r.group_key),
     church: s(r.church),
     topics: r.topics == null ? undefined : tagIds(r.topics),
     seriesId: r.series_id == null ? undefined : n(r.series_id),
@@ -357,6 +363,7 @@ export function createDraft(opts: NewDraft): number {
   writeDraftExtras(id, f.document, f.episode);
   if (f.authorId !== undefined) writeDraftAuthor(id, f.authorId);
   if (f.churchId !== undefined) writeDraftChurch(id, f.churchId);
+  if (f.groupKey !== undefined) writeDraftGroup(id, f.groupKey);
   if (f.newsletterIssue) writeDraftIssue(id, f.newsletterIssue);
   if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
   if (blocks !== undefined) getDb().prepare('UPDATE drafts SET story_blocks = ?, body = ? WHERE id = ?').run(JSON.stringify(blocks), blocks.length ? storyBlocksToMarkdown(blocks) : f.body, id);
@@ -409,6 +416,17 @@ export function writeDraftAuthor(id: number, authorId: number | null): void {
 /** The same for its church or school page. */
 export function writeDraftChurch(id: number, churchId: number | null): void {
   getDb().prepare('UPDATE drafts SET church_id = ? WHERE id = ?').run(churchId, id);
+}
+
+/** And its conference or group (issue #267): '' = none. */
+export function writeDraftGroup(id: number, group: string | null): void {
+  getDb().prepare('UPDATE drafts SET group_key = ? WHERE id = ?').run(group, id);
+}
+
+/** The group a draft is in now: its own choice, else its story's. '' = none. */
+export function draftGroup(id: number): string {
+  const r = getDb().prepare(`SELECT ${DRAFT_GROUP_SQL} AS g FROM drafts d WHERE d.id = ?`).get(id) as { g: string } | undefined;
+  return r?.g ?? '';
 }
 
 /** Sets a draft's topic choice: null = no choice. */
@@ -484,6 +502,8 @@ export interface DraftListFilter {
   status: StatusFilter;
   kind: ContentKind | 'all';
   section: string;
+  /** Issue #267: a conference or group key, `none`, or '' for any (only while the feature is on). */
+  group: string;
   source: DraftSource | '';
   /** The review step of open drafts (issue #179), or '' for no filter. */
   review: ReviewState | '';
@@ -519,6 +539,7 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   const sectionKey = sectionRaw ? (currentSectionKey(sectionRaw) as string) : '';
   const section = sectionKey && getSection(sectionKey) ? sectionKey : '';
   const source = DRAFT_SOURCES.includes(raw.source as DraftSource) ? (raw.source as DraftSource) : '';
+  const group = groupFilter(raw.group);
   const review = REVIEW_STATES.includes(raw.review as ReviewState) ? (raw.review as ReviewState) : '';
   const issueRaw = str(raw.issue).trim();
   const issue = !featureOn('newsletter') ? '' : issueRaw === 'none' ? 'none' : /^[1-9]\d{0,3}$/.test(issueRaw) ? issueRaw : '';
@@ -541,7 +562,7 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   const overdue = raw.overdue === 'yes' ? 'yes' : '';
   const work = WORK_GROUPS.includes(raw.work as WorkGroup) ? (raw.work as WorkGroup) : '';
   const check = raw.check === 'yes' ? 'yes' : '';
-  return { q, status, kind, section, source, review, assigned, overdue, work, check, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
+  return { q, status, kind, section, group, source, review, assigned, overdue, work, check, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
 }
 
 export const KIND_SQL = `CASE WHEN ${NOTICE_SQL('d.')} THEN json_extract(d.announcement,'$.kind') WHEN d.content_type IN (${CONTENT_TYPES.map((t) => `'${t}'`).join(', ')}) THEN d.content_type ELSE 'story' END`;
@@ -583,8 +604,7 @@ export function workWhere(group: WorkGroup, actor: Actor): { sql: string; args: 
  * drafts are not "waiting for me". Used by the My work group and by the new dashboard's Review (issue #250).
  */
 export function toCheckWhere(actor: Actor): { sql: string; args: (string | number)[] } {
-  const mine = publishSections(actor);
-  const publishes = mine === null ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
+  const publishes = assignReach(actor).where ?? { sql: '1', args: [] as string[] };
   return { sql: `(${OPEN_SQL} AND ${NOT_SCHEDULED_SQL} AND ${REVIEW_SQL} = 'submitted' AND d.created_by IS NOT ? AND ${publishes.sql}${hiddenKindSql('d.')})`, args: [actor.id, ...publishes.args] };
 }
 
@@ -596,9 +616,25 @@ export function badgeWhere(actor: Actor): { sql: string; args: number[] } {
   return { sql: `(d.assignee_id = ? OR (d.created_by = ? AND d.source = 'editor' AND ${REVIEW_SQL} = 'changes')) AND +${OPEN_SQL}${hiddenKindSql('d.')}`, args: [actor.id, actor.id] };
 }
 
-/** The sections a person may assign drafts in: null = every section, [] = none. */
-export function assignSections(actor: Actor | null | undefined): string[] | null {
-  return publishSections(actor);
+/** The drafts in these sections or groups, as conditions over `d`. */
+const placeSql = (sections: readonly string[], groups: readonly string[]): { sql: string[]; args: string[] } => ({
+  sql: [...(sections.length ? [`d.section IN (${sections.map(() => '?').join(', ')})`] : []), ...(groups.length ? [`${DRAFT_GROUP_SQL} IN (${groups.map(() => '?').join(', ')})`] : [])],
+  args: [...sections, ...groups],
+});
+
+/**
+ * Where a person may publish, and so assign drafts: `where` is null for every draft, else a condition over `d`; `here`
+ * answers the same for one item of a list, and `any` is false when that is nowhere.
+ */
+export function assignReach(actor: Actor | null | undefined): { any: boolean; where: { sql: string; args: string[] } | null; here: (item: { section: string; groupKey: string }) => boolean } {
+  const reach = publishReach(actor);
+  if (!reach) return { any: true, where: null, here: () => true };
+  const { sql, args } = placeSql(reach.sections, reach.groups);
+  return {
+    any: sql.length > 0,
+    where: { sql: sql.length ? `(${sql.join(' OR ')})` : '0', args },
+    here: (item) => reach.sections.includes(item.section) || (item.groupKey !== '' && reach.groups.includes(item.groupKey)),
+  };
 }
 
 /** SQL: may the viewer see the submitter's details of draft `d` (the submitter's church is one of them)? */
@@ -606,10 +642,9 @@ function contactSql(viewer: Actor | null): { sql: string; args: (string | number
   const scope = contactScope(viewer);
   if (scope === 'all') return { sql: '1', args: [] };
   if (scope === 'none') return { sql: '0', args: [] };
-  const parts: string[] = [];
-  if (scope.sections.length) parts.push(`d.section IN (${scope.sections.map(() => '?').join(', ')})`);
+  const { sql: parts, args } = placeSql(scope.sections, scope.groups);
   if (scope.own !== null) parts.push("(d.created_by = ? AND d.source = 'editor')");
-  return { sql: `(${parts.join(' OR ')})`, args: [...scope.sections, ...(scope.own !== null ? [scope.own] : [])] };
+  return { sql: `(${parts.join(' OR ')})`, args: [...args, ...(scope.own !== null ? [scope.own] : [])] };
 }
 
 /** The drafts list's conditions, bound values only; also the draft side of the Content list (issue #251). */
@@ -635,6 +670,10 @@ export function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor 
     where.push(sectionMembershipSql('d.', draftExtraSql('d')));
     args.push(f.section, f.section);
   }
+  if (f.group) {
+    where.push(`${DRAFT_GROUP_SQL} = ?`);
+    args.push(f.group === 'none' ? '' : f.group);
+  }
   if (f.source) {
     where.push('d.source = ?');
     args.push(f.source);
@@ -650,11 +689,11 @@ export function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor 
   } else if (f.assigned) {
     // Another person, or "needs a new owner": only among drafts the viewer may assign, so a filter never tells someone
     // who a draft they can merely open is assigned to. Someone who may assign nothing gets no filtering at all.
-    const sections = assignSections(viewer);
-    if (sections === null || sections.length) {
-      if (sections) {
-        where.push(`d.section IN (${sections.map(() => '?').join(', ')})`);
-        args.push(...sections);
+    const reach = assignReach(viewer);
+    if (reach.any) {
+      if (reach.where) {
+        where.push(reach.where.sql);
+        args.push(...reach.where.args);
       }
       if (f.assigned === 'needs_owner') where.push(NEEDS_OWNER_SQL);
       else {
@@ -719,7 +758,7 @@ export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }
   const page = Math.min(filter.page, pages);
   const rows = getDb()
     .prepare(
-      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, ${draftExtraSql('d')} AS extra_sections, d.slug, d.church, d.author, CASE WHEN ${contact.sql} THEN d.submitter_church END AS submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
+      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, ${draftExtraSql('d')} AS extra_sections, ${DRAFT_GROUP_SQL} AS group_in, d.slug, d.church, d.author, CASE WHEN ${contact.sql} THEN d.submitter_church END AS submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
          (SELECT name FROM users au WHERE au.id = d.assignee_id) AS assignee_name,
          ${NEEDS_OWNER_SQL} AS needs_owner,
          ${KIND_SQL} AS kind,
@@ -734,6 +773,7 @@ export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }
     kind: (CONTENT_KINDS as readonly unknown[]).includes(r.kind) ? (r.kind as ContentKind) : 'story',
     title: s(r.title),
     section: s(r.section),
+    groupKey: s(r.group_in),
     additionalSections: readAdditionalSections(r.additional_sections, r.extra_sections, s(r.section)),
     slug: sn(r.slug),
     church: s(r.submitter_church) || s(r.church),
@@ -854,9 +894,10 @@ export function scopeSql(scope: DraftScope): { sql: string; args: (string | numb
   if (scope === 'none') return { sql: '0', args: [] };
   // Their own never-live drafts, or with an "own" scope on other actions (issue #244) everything they started.
   const own = `d.created_by = ? AND d.source = 'editor'${scope.ownAll ? '' : ' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL'}`;
-  if (!scope.sections?.length) return { sql: own, args: [scope.own] };
-  // A section editor (issue #178): drafts whose primary section is theirs, or their own as a Contributor.
-  return { sql: `(d.section IN (${scope.sections.map(() => '?').join(', ')}) OR (${own}))`, args: [...scope.sections, scope.own] };
+  // A section editor (issue #178) or communicator (issue #267): drafts in their sections or groups, or their own.
+  const { sql: places, args } = placeSql(scope.sections ?? [], scope.groups ?? []);
+  if (!places.length) return { sql: own, args: [scope.own] };
+  return { sql: `(${places.join(' OR ')} OR (${own}))`, args: [...args, scope.own] };
 }
 
 /**
@@ -902,9 +943,14 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (cur.contentType === undefined && !f.contentType && !f.announcement) f = { ...f, contentType: undefined, liveDetails: undefined };
     // Issue #178: a change of primary section needs rights over the stored one (read above, inside this transaction) and the new one.
     if (!mayMoveDraft(actor, item!, f.section)) return fail('forbidden', 'section_not_yours') as SaveResult;
+    // Issue #267: so does a change of conference or group. One this person can't choose is refused, never dropped.
+    const group = f.groupKey === undefined || f.groupKey === item!.group ? null : f.groupKey;
+    if (group !== null && !groupAllowed(group, item!.group)) return fail('invalid', 'bad_group') as SaveResult;
+    if (group !== null && !mayMoveDraft(actor, item!, f.section, group)) return fail('forbidden', 'group_not_yours') as SaveResult;
+    const moved = { ...item!, section: f.section, group: group ?? item!.group };
     // Fields this person may not set keep their stored value, whatever was posted or restored.
-    if (!can(actor, 'draft.feature', item) || !can(actor, 'draft.feature', { ...item!, section: f.section })) f = { ...f, featured: cur.featured };
-    if (!can(actor, 'draft.set_issue', item) || !can(actor, 'draft.set_issue', { ...item!, section: f.section })) f = { ...f, newsletterIssue: undefined };
+    if (!can(actor, 'draft.feature', item) || !can(actor, 'draft.feature', moved)) f = { ...f, featured: cur.featured };
+    if (!can(actor, 'draft.set_issue', item) || !can(actor, 'draft.set_issue', moved)) f = { ...f, newsletterIssue: undefined };
     // A section editor changes only their own additional sections; the others stored stay.
     if (f.additionalSections !== undefined) {
       const stored = parseAdditionalSections(cur.additionalSections);
@@ -954,6 +1000,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     writeDraftExtras(id, f.document, f.episode);
     if (link !== null) writeDraftAuthor(id, link);
     if (church !== null) writeDraftChurch(id, church);
+    if (group !== null) writeDraftGroup(id, group);
     if (topics !== null) writeDraftTopics(id, topics);
     if (series !== null) writeDraftSeries(id, series.id, series.part);
     getDb().prepare('UPDATE drafts SET additional_sections = ?, extra_sections = ? WHERE id = ?').run(...splitAdditionalSections(parseAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
@@ -962,8 +1009,8 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     // Issue #178: a save by someone who may set Featured also puts the draft's value onto a linked story that is off the site
     // (setStoryFeatured does nothing when the row already matches or the story is live).
     if (cur.slug && can(actor, 'draft.feature', item)) setStoryFeatured(cur.slug, f.featured);
-    // Issue #179: an approval does not travel with a draft moved to another section.
-    if (f.section !== cur.section) {
+    // Issue #179: an approval does not travel with a draft moved to another section or group.
+    if (f.section !== cur.section || group !== null) {
       const state = getDraft(id)!.reviewState;
       const moved = nextReviewState(state, 'move', 'reviewer');
       if (moved.ok && moved.state !== state) setReviewState(id, moved.state);
@@ -1168,6 +1215,10 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     // Author profile (issue #184) and church page (issue #185): restoring is not choosing, so it bypasses the picker's rule. A
     // revision from before them keeps the current link; an entry deleted since is dropped.
     const { authorId: was, churchId: wasChurch, topics: wasTopics, seriesId: wasSeries, seriesPart: wasPart, ...rest } = fields as typeof fields & { authorId?: number | null; churchId?: number | null };
+    // A conference or group retired since (or the feature off) can't be restored: the draft keeps the one it has.
+    const was267 = rest.groupKey;
+    const keptGroup = was267 !== undefined && !groupAllowed(was267, draftGroup(id));
+    if (keptGroup) delete rest.groupKey;
     const saved = saveDraftInTransaction(id, expected, rest, alts, userId, fields.photoLayout, focus, true, captions);
     if (!saved.ok) return saved;
     // The snapshot holds the effective choice. Writing it only when it differs leaves a draft that follows its story alone.
@@ -1198,7 +1249,9 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     ordered.forEach((p, index) => position.run(index, id, p.id));
     const missing = removedReferences || markers.missing || snapshot.photos.some((p) => !byKey.has(p.key));
     audit('draft.revision_restore', { userId, target: `draft:${id}`, detail: { revisionId, missingMedia: missing } });
-    return { ok: true, updatedAt: saved.updatedAt, warnings: missing ? ['Some older photos are no longer available. Missing module references were removed; review inline markers and the first photo or flyer before publishing.'] : [], replacedKept: usedNewerFile };
+    const warnings = missing ? ['Some older photos are no longer available. Missing module references were removed; review inline markers and the first photo or flyer before publishing.'] : [];
+    if (keptGroup && groupsOn()) warnings.push(`The ${groupWord().toLowerCase()} this version had can’t be chosen any more, so the draft keeps the one it has now.`);
+    return { ok: true, updatedAt: saved.updatedAt, warnings, replacedKept: usedNewerFile };
   });
 }
 
@@ -1530,12 +1583,14 @@ export function markUnpublished(slug: string, userId: number): void {
  * Unpublish returns it to review with the edited section, category, featured flag and date instead of stale ones. Call inside
  * the transaction that wrote the story. Open drafts are never touched (the bulk edit refuses those stories).
  */
-export function syncPublishedDraftFields(slug: string, draftId: number | undefined, f: { section: string; area: string; column: string; additionalSections: string[]; featured?: boolean; date: string; announcement?: Announcement | null; clearsType?: boolean }): void {
+export function syncPublishedDraftFields(slug: string, draftId: number | undefined, f: { section: string; area: string; column: string; additionalSections: string[]; featured?: boolean; date: string; announcement?: Announcement | null; clearsType?: boolean; group?: string }): void {
   const now = Date.now();
   // `announcement` undefined keeps the closed draft's value; null or an object (a bulk content-type change, issue #154) replaces it.
   getDb()
     .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, extra_sections = ?, featured = COALESCE(?, featured), date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, content_type = CASE WHEN ? THEN '' ELSE content_type END, content_details = CASE WHEN ? THEN NULL ELSE content_details END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
     .run(f.section, f.area, '', ...splitAdditionalSections(f.additionalSections), f.featured === undefined ? null : f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), f.clearsType ? 1 : 0, f.clearsType ? 1 : 0, now, slug, draftId ?? -1);
+  // Issue #267: a changed conference or group is the story's; the closed draft follows it again.
+  if (f.group !== undefined) getDb().prepare("UPDATE drafts SET group_key = NULL WHERE status = 'published' AND (slug = ? OR id = ?)").run(slug, draftId ?? -1);
 }
 
 let lastCleanup = 0;
@@ -1559,18 +1614,18 @@ export function cleanupRejectedPhotos(now = Date.now(), force = false): number {
   return photos.length;
 }
 
-/** story.edit in every one of these sections (those that exist), or EditorError. */
-function requireStoryRights(userId: number, sections: (string | null | undefined)[], slug: string | null = null): void {
-  const createdBy = storyCreator(slug);
-  if (!sections.every((section) => section == null || userMay(userId, 'story.edit', { section, createdBy }))) throw new EditorError('not_allowed');
+/** story.edit in every one of these sections (those that exist), for the live story's group and the draft's, or EditorError. */
+function requireStoryRights(userId: number, sections: (string | null | undefined)[], slug: string | null = null, draftGroup?: string): void {
+  const createdBy = storyCreator(slug), groups = new Set([storyGroup(slug), ...(draftGroup === undefined ? [] : [draftGroup])]);
+  if (![...groups].every((group) => sections.every((section) => section == null || userMay(userId, 'story.edit', { section, group, createdBy })))) throw new EditorError('not_allowed');
 }
 
 /** Put a live story's current content into an existing draft (a draft linked to that slug) and reopen it. */
 export function reloadDraftFromStory(id: number, userId: number, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): void {
   const old = tx(() => {
     // Read inside the transaction: the draft's stored section and the live story's (issue #178).
-    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, d.slug, s.section AS live, s.featured AS featured FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { draft: string; kept: number; slug: string | null; live: string | null; featured: number | null } | undefined;
-    requireStoryRights(userId, [f.section, stored?.draft, stored?.live], stored?.slug ?? null);
+    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, d.slug, s.section AS live, s.featured AS featured, ' + DRAFT_GROUP_SQL + ' AS in_group FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { in_group: string; draft: string; kept: number; slug: string | null; live: string | null; featured: number | null } | undefined;
+    requireStoryRights(userId, [f.section, stored?.draft, stored?.live], stored?.slug ?? null, stored?.in_group);
     // Featured (issue #178): someone who may not set it never changes the draft's value, so an Editor's choice that is not
     // applied yet survives a reload (and is shown as a difference). Anyone else gets the story's value, read here.
     const may = userMay(userId, 'story.feature', storyItem(stored?.slug, f.section));
@@ -1594,6 +1649,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     writeDraftExtras(id, f.document ?? null, f.episode ?? null);
     writeDraftAuthor(id, f.authorId ?? null); // a reopened draft mirrors the story
     writeDraftChurch(id, f.churchId ?? null);
+    writeDraftGroup(id, f.groupKey ?? null); // issue #267: the same
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
     writeDraftSeries(id, null, null);
     getDb().prepare('UPDATE drafts SET search_title = NULL, search_description = NULL, focus_words = NULL WHERE id = ?').run(id); // the story's (issue #264)
@@ -1728,14 +1784,15 @@ export function listRecentPublished(limit: number, scope: StoryScope): { slug: s
   const mine = scope === 'all' ? [] : scope.sections;
   const own = scope === 'all' || scope.own === undefined ? [] : [scope.own];
   // By primary section or, for an "own" scope (issue #244), by who started it.
-  const inScope = [mine.length ? `s.section IN (${mine.map(() => '?').join(', ')})` : '', own.length ? "(d.created_by = ? AND d.source = 'editor')" : ''].filter(Boolean).join(' OR ') || '0';
+  const groups = scope === 'all' ? [] : scope.groups ?? [];
+  const inScope = [groups.length ? `s.group_key IN (${groups.map(() => '?').join(', ')})` : '', mine.length ? `s.section IN (${mine.map(() => '?').join(', ')})` : '', own.length ? "(d.created_by = ? AND d.source = 'editor')" : ''].filter(Boolean).join(' OR ') || '0';
   const rows = getDb()
     .prepare(
       `SELECT d.slug, ${scope === 'all' ? 'd.title' : 's.title'} AS title, d.published_at, d.published_via_studio, u.name AS by_name FROM drafts d LEFT JOIN users u ON u.id = d.published_by
        ${scope === 'all' ? '' : `JOIN stories s ON s.slug = d.slug AND (${inScope})`}
        WHERE d.slug IS NOT NULL AND d.published_commit IS NOT NULL AND d.unpublished_at IS NULL${hiddenKindSql('d.')} ORDER BY d.published_at DESC LIMIT ?`,
     )
-    .all(...mine, ...own, limit) as Row[];
+    .all(...groups, ...mine, ...own, limit) as Row[];
   return rows.map((r) => ({
     slug: s(r.slug),
     title: s(r.title),
@@ -1787,7 +1844,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           if (cur.storyBlocks?.length) recordDraftRevision(id, null, editorialSnapshot(id, cur));
           getDb()
             .prepare(
-              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, topics = NULL, series_id = NULL, series_part = NULL, search_title = NULL, search_description = NULL, focus_words = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
+              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, group_key = NULL, topics = NULL, series_id = NULL, series_part = NULL, search_title = NULL, search_description = NULL, focus_words = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
             )
             .run(now, fields.title, fields.dek, fields.section, fields.area, fields.author, fields.date, fields.photoCredit, fields.photoLayout, fields.body, liveKeyPoints, commit, now, now, id);
         } else {
@@ -1851,6 +1908,8 @@ export interface AgentDraftInput {
   keyPoints?: string[];
   /** Issue #124: ms since the epoch; undefined = not sent (keeps the stored one), null = clear. Advice only. */
   suggestedPublishAt?: number | null;
+  /** Issue #267: a conference or group key; '' = none. Undefined = not sent (keeps the stored one). */
+  group?: string;
   area: string;
   author: string;
   church: string;
@@ -1867,6 +1926,12 @@ export interface AgentDraftInput {
   payloadKey?: string;
   /** Keys the request sent; an update changes only these. Missing = all keys count as sent. */
   present?: ReadonlySet<string>;
+}
+
+/** The agent's group (issue #267), checked against the stored one: an unknown or retired key is a typed 400. */
+export function agentGroup(key: string, stored: string): string {
+  if (!groupAllowed(key, stored)) throw new AgentError('bad_group', 'That group is not one in use. GET /api/agent/sections lists them.');
+  return key;
 }
 
 interface ExistingAgentRow { id: number; status: string; updated_by: number | null; slug: string | null; published_commit: string | null; unpublished_at: number | null }
@@ -1937,6 +2002,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         }
         if (sent('area') && area && !isValidArea(section, area)) throw new AgentError('bad_area', section ? 'That area is not valid for this section.' : 'Send a section together with an area.');
         if (area !== current.area) set('area', area);
+        if (input.group !== undefined) set('group_key', agentGroup(input.group, current.groupKey ?? ''));
         if (input.photoLayout !== null) set('photo_layout', input.photoLayout);
         const notice = !!(input.announcement || input.announcementPatch);
         const type = input.contentType !== undefined ? input.contentType : notice ? '' : undefined;
@@ -1970,10 +2036,11 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         if (input.area && !input.section) throw new AgentError('bad_area', 'Send a section together with an area.');
         assertPhotoMarkers(input.body, input.photos?.length ?? 0);
         const announcement = input.announcement !== undefined ? input.announcement : input.announcementPatch ? mergeAgentAnnouncement(null, input.announcementPatch) : undefined;
+        const group = input.group === undefined ? undefined : agentGroup(input.group, '');
         id = createDraft({
           source: 'agent',
           status: 'new',
-          fields: { additionalSections: input.additionalSections, keyPoints: input.keyPoints, announcement, contentType: input.contentType, liveDetails, authorTitle: input.authorTitle ?? '', photoCredit: input.photoCredit ?? '', featured: input.featured === true, title: input.title, dek: input.dek, section: input.section, area: input.area, author: input.author, church: input.church, body: input.body, ...(input.photoLayout ? { photoLayout: input.photoLayout } : {}), ...(input.date ? { date: input.date } : {}) },
+          fields: { groupKey: group, additionalSections: input.additionalSections, keyPoints: input.keyPoints, announcement, contentType: input.contentType, liveDetails, authorTitle: input.authorTitle ?? '', photoCredit: input.photoCredit ?? '', featured: input.featured === true, title: input.title, dek: input.dek, section: input.section, area: input.area, author: input.author, church: input.church, body: input.body, ...(input.photoLayout ? { photoLayout: input.photoLayout } : {}), ...(input.date ? { date: input.date } : {}) },
           sourceUrl: input.sourceUrl,
           agentNote: input.note || null,
         });

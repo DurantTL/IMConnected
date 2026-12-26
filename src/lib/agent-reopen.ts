@@ -1,7 +1,8 @@
+import { featureOn } from './features';
 import { createHash } from 'node:crypto';
 import { EditorError, ERRORS } from './messages';
 import { getDb } from './db';
-import { mergeAgentAnnouncement, resolveAgentIssue, createDraft, getDraftBySlug, resetDraftFromStory, tx, writeUpload, removeUploadFiles } from './drafts';
+import { agentGroup, mergeAgentAnnouncement, resolveAgentIssue, createDraft, getDraftBySlug, resetDraftFromStory, tx, writeUpload, removeUploadFiles } from './drafts';
 import { loadStory, validSlug } from './story-publish';
 import { defaultArea, getSection, isValidArea, keepUnknownSections, currentPlace } from './sections';
 import { AgentError, checkSuggestionFuture, assertPhotoMarkers, AgentConflict, REQUEST_ID_RE, parseAgentStory, refusalDetails, refusalReason, refuseWhatIsOff, assertLiveType, mergeAgentLive } from './agent';
@@ -9,7 +10,7 @@ import { LIMITS } from './limits';
 import { audit } from './auth/audit';
 
 const hash = (v: string) => createHash('sha256').update(v).digest('hex');
-const FIELDS = ['title', 'dek', 'body', 'section', 'area', 'author', 'church', 'date', 'photoLayout', 'announcement', 'additionalSections', 'authorTitle', 'photoCredit', 'featured', 'newsletterIssue', 'keyPoints', 'suggestedPublishAt', 'contentType', 'liveStream'] as const;
+const FIELDS = ['title', 'dek', 'body', 'section', 'area', 'author', 'church', 'date', 'photoLayout', 'announcement', 'additionalSections', 'authorTitle', 'photoCredit', 'featured', 'newsletterIssue', 'keyPoints', 'suggestedPublishAt', 'contentType', 'liveStream', 'group'] as const;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 export interface ReopenRequest { slug: string; requestHash: string; payloadHash: string; changes: Record<string, unknown>; photos?: unknown[]; note?: string }
 /** RequestId is opaque; retry the identical JSON body. Receipts retain hashes only. */
@@ -19,7 +20,7 @@ export function parseAgentReopen(value: unknown, raw: string): ReopenRequest {
   if (!validSlug(value.slug)) throw new AgentError('bad_slug', 'Send the published story slug.');
   if (typeof value.requestId !== 'string' || !REQUEST_ID_RE.test(value.requestId)) throw new AgentError('bad_request_id', 'requestId must contain 8–128 letters, digits, underscores or hyphens.');
   const changes = value.changes === undefined ? {} : value.changes;
-  if (!object(changes) || Object.keys(changes).some((k) => !(FIELDS as readonly string[]).includes(k))) throw new AgentError('bad_field', 'changes must contain only supported editorial fields.');
+  if (!object(changes) || Object.keys(changes).some((k) => !(FIELDS as readonly string[]).includes(k) || (k === 'group' && !featureOn('groups')))) throw new AgentError('bad_field', 'changes must contain only supported editorial fields.');
   for (const [key, v] of Object.entries(changes)) if (key !== 'announcement' && key !== 'additionalSections' && key !== 'featured' && key !== 'newsletterIssue' && key !== 'keyPoints' && key !== 'liveStream' && !((key === 'suggestedPublishAt' || key === 'contentType') && v === null) && typeof v !== 'string') throw new AgentError('bad_field', `"${key}" must be text.`);
   if (value.photos !== undefined && !Array.isArray(value.photos)) throw new AgentError('photos_invalid', 'photos must be a list of new images to append.');
   if (value.note !== undefined && typeof value.note !== 'string') throw new AgentError('bad_field', 'note must be text.');
@@ -81,6 +82,7 @@ export function reopenAgentStory(input: ReopenRequest, ip: string): { id: number
         // Each parsed key has the corresponding DraftFields type; assign without widening that union.
         if (key === 'announcement') Object.assign(fields, { announcement: parsed.announcementPatch ? mergeAgentAnnouncement(story.fields.announcement ?? null, parsed.announcementPatch) : parsed.announcement ?? null });
         else if (key === 'newsletterIssue') Object.assign(fields, { newsletterIssue: resolveAgentIssue(parsed.newsletterIssue ?? null) });
+        else if (key === 'group') fields.groupKey = agentGroup(parsed.group ?? '', story.fields.groupKey ?? '');
         else if (key === 'keyPoints') Object.assign(fields, { keyPoints: parsed.keyPoints ?? [] });
         else if (key === 'suggestedPublishAt') continue; // not a story field: written to the draft row below
         else if (key === 'contentType' || key === 'liveStream') continue; // one type per item: settled below

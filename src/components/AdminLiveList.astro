@@ -8,6 +8,7 @@ import { listHref, pageWindow, type ListView } from '../lib/draft-list-ui';
 import { fmtTime, sectionLabel } from '../lib/admin-ui';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
+import { groupPrefixes } from '../lib/groups';
 import { storyScope } from '../lib/permissions';
 import { inZone } from '../lib/organization';
 
@@ -16,6 +17,7 @@ const { kind, view, back } = Astro.props;
 const isEvent = kind === 'event';
 const words = isEvent ? { one: 'Event', many: 'events', title: 'Live events' } : { one: 'Announcement', many: 'announcements', title: 'Live announcements' };
 const base = siteUrl();
+const inGroup = groupPrefixes();
 // Events: soonest upcoming first, then past, then undated. Announcements: newest published first (the published list's default).
 const f = parsePublishedFilter(new URLSearchParams({ kind, perPage: '25', page: String(view.filter.livePage), ...(isEvent ? { sort: 'event' } : {}) }));
 let items: PublishedRow[] = [];
@@ -67,7 +69,7 @@ const barId = `bulk-live-${kind}`;
             </td>
             <td class="adm-cell-story">
               <a class="adm-title" href={`${base}/stories/${r.slug}/`} rel="noopener">{title}</a>
-              <span class="adm-sub">{r.church ? `${r.church} · ` : ''}/stories/{r.slug}/</span>
+              <span class="adm-sub">{inGroup(r.groupKey)}{r.church ? `${r.church} · ` : ''}/stories/{r.slug}/</span>
               {(r.featured || r.openDraft) && <span class="adm-cell-stack">{r.featured && <span class="adm-badge featured">Featured</span>}{r.openDraft && <span class="adm-badge opendraft">Open draft</span>}</span>}
             </td>
             {isEvent && <td data-label="Event date">{r.eventDate ? <time datetime={r.eventDate}>{fmtYmd(r.eventDate)}</time> : 'No date'}</td>}

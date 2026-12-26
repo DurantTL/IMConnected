@@ -6,6 +6,7 @@ import { WORK_LABEL, cleanupRejectedPhotos, type WorkGroup } from '../../lib/dra
 import { listWork, myWorkGroups } from '../../lib/my-work';
 import { KIND_LABEL } from '../../lib/draft-list-ui';
 import { fmtDay, sectionLabel } from '../../lib/admin-ui';
+import { groupPrefixes } from '../../lib/groups';
 import { REVIEW_LABEL } from '../../lib/review-state';
 import { isOverdue } from '../../lib/work-sql';
 export const prerender = false;
@@ -21,6 +22,7 @@ const EMPTY: Record<WorkGroup, string> = {
   review: 'Nothing is waiting for your review.',
   mine: 'You have no drafts of your own in progress.',
 };
+const inGroup = groupPrefixes();
 ---
 <Admin title="My work" current="my-work">
   <div class="admin-page-head">
@@ -42,7 +44,7 @@ const EMPTY: Record<WorkGroup, string> = {
             <li>
               <a class="adm-title" href={`/admin/drafts/${d.id}`}>{d.title || 'Untitled story'}</a>
               <span class="mw-meta">
-                <span>{KIND_LABEL[d.kind]}</span>
+                <span>{inGroup(d.groupKey)}{KIND_LABEL[d.kind]}</span>
                 <span>{sectionLabel(d.section)}</span>
                 <span>{d.publishAt !== null ? (d.scheduleStopped ? 'Schedule stopped' : 'Scheduled') : REVIEW_LABEL[d.reviewState]}</span>
                 {d.dueDate ? <span>Due {fmtDay(d.dueDate)}</span> : <span>No due date</span>}

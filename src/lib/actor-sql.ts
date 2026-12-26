@@ -9,13 +9,20 @@ export const roleIdSql = (u: string): string =>
 /** user_sections of the user row `u`, joined, for the same query that reads the role (read fresh on every check). */
 export const SECTIONS_SQL = '(SELECT group_concat(us.section) FROM user_sections us WHERE us.user_id = u.id) AS sections';
 
+/** The conferences or groups of the user row `u` that are still in use (issue #267): a retired one gives nothing. */
+export const GROUPS_SQL = `(SELECT group_concat(ug.group_key) FROM user_groups ug JOIN site_groups g ON g.key = ug.group_key AND g.retired_at IS NULL AND g.removed_at IS NULL
+  WHERE ug.user_id = u.id) AS groups_held`;
+
+/** All of them, a retired one too: it comes back to life when the group is used again, so passing rights on counts it. */
+export const GROUPS_STORED_SQL = '(SELECT group_concat(ug.group_key) FROM user_groups ug WHERE ug.user_id = u.id) AS groups_stored';
+
 /** Select this from `users u`; give the row to actorFields(). Includes u.role, u.access and `sections`. */
-export const ACTOR_SQL = `u.role, u.access, u.new_dashboard, u.color_scheme, ${SECTIONS_SQL}, ${roleIdSql('u')} AS role_id_now,
+export const ACTOR_SQL = `u.role, u.access, u.new_dashboard, u.color_scheme, ${SECTIONS_SQL}, ${GROUPS_SQL}, ${GROUPS_STORED_SQL}, ${roleIdSql('u')} AS role_id_now,
   (SELECT ro.name FROM roles ro WHERE ro.id = ${roleIdSql('u')}) AS role_name,
   (SELECT json_group_array(json_array(rp.permission, rp.scope)) FROM role_permissions rp WHERE rp.role_id = ${roleIdSql('u')}) AS role_permissions,
   (SELECT json_group_array(json_array(up.permission, up.effect, up.scope, up.ends_at)) FROM user_permissions up WHERE up.user_id = u.id) AS extras`;
 
-export interface ActorRow { role: string; access: string | null; new_dashboard: number; color_scheme: string; sections: string | null; role_id_now: string; role_name: string | null; role_permissions: string | null; extras: string | null }
+export interface ActorRow { role: string; access: string | null; new_dashboard: number; color_scheme: string; sections: string | null; groups_held: string | null; groups_stored: string | null; role_id_now: string; role_name: string | null; role_permissions: string | null; extras: string | null }
 
 /** The color choices of the new dashboard (issue #298). */
 export const SCHEMES = ['device', 'light', 'dark'] as const;
@@ -31,6 +38,8 @@ export function actorFields(row: ActorRow) {
     newDashboard: row.new_dashboard === 1,
     // Issue #298: how it looks. Anything unknown is read as following the device.
     colorScheme: readScheme(row.color_scheme),
+    groups: row.groups_held ? row.groups_held.split(',') : [],
+    groupsStored: row.groups_stored ? row.groups_stored.split(',') : [],
     roleId: row.role_id_now,
     roleName: row.role_name,
     rolePermissions: row.role_name === null ? null : (JSON.parse(row.role_permissions ?? '[]') as [string, string][]),

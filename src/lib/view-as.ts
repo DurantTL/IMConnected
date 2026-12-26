@@ -7,6 +7,7 @@ import type { AstroCookies } from 'astro';
 import { signToken, verifyToken } from './auth/secret';
 import type { Session, SessionUser } from './auth/session';
 import { can, sectionsOf, viewingAs } from './permissions';
+import { currentGroups } from './groups';
 import { getRole } from './roles';
 
 export const VIEW_COOKIE = '__Host-imc_view';
@@ -102,7 +103,7 @@ export function readViewing(cookies: AstroCookies, user: SessionUser, session: S
   const role = typeof v.r === 'string' && v.r !== 'admin' ? getRole(v.r) : null;
   if (!role || typeof v.e !== 'number' || v.e <= Date.now() || !can(user, 'roles.manage')) { stopViewing(cookies); return 'ended'; }
   const picked = Array.isArray(v.x) ? v.x.filter((k): k is string => typeof k === 'string') : [];
-  const actor = viewingAs(user, role, picked);
+  const actor = viewingAs(user, role, picked, currentGroups().map((g) => g.key));
   const seen = { ...user, ...actor, role: 'editor' as const, access: 'contributor', sections: [...(actor.sections as string[])] } as SessionUser;
   return { user: seen, roleName: role.name, sections: sectionsOf(seen) };
 }

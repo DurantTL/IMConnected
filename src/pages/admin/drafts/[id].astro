@@ -44,7 +44,8 @@ import { presenceTiming } from '../../../lib/presence';
 import { loadActor, loadDraftItem } from '../../../lib/draft-access';
 import { getStoryBySlug } from '../../../lib/story-store';
 import { FEATURED_NOT_APPLIED } from '../../../lib/bulk-actions';
-import { can, extraChoices, sectionChoices } from '../../../lib/permissions';
+import { can, extraChoices, groupChoices, sectionChoices } from '../../../lib/permissions';
+import { groupOptions, groupsOn, groupWord } from '../../../lib/groups';
 import { fmtChicago, msToChicagoInput, errorTextFor, MAX_FAILURES } from '../../../lib/scheduled-publish';
 import { safeContentBack } from '../../../lib/admin-back';
 import { CONTENT_PATH } from '../../../lib/content-list';
@@ -76,6 +77,10 @@ const menu = draft && item ? sectionChoices(Astro.locals.user, item) : null;
 const SECTIONS = sections();
 const primaryOptions = SECTIONS.filter((s) => !menu || menu.includes(s.key) || s.key === draft?.section);
 const ownExtras = extraChoices(Astro.locals.user);
+// Issue #267: the draft's conference or group, and the ones this person may move it to. The stored one stays listed.
+const groupNow = draft && groupsOn() ? item!.group : '';
+const ownGroups = draft && item && groupsOn() ? groupChoices(Astro.locals.user, item) : null;
+const groupMenu = draft && groupsOn() ? groupOptions(groupNow).filter((g) => !ownGroups || ownGroups.includes(g.key) || g.key === groupNow) : [];
 const lockedExtra = (key: string) => !!ownExtras && !ownExtras.includes(key);
 const issues = maySetIssue ? listIssues() : [];
 const open = draft ? isEditable(draft) : false;
@@ -731,6 +736,14 @@ const BAR_NAMES: Record<string, string> = {
                   {primaryOptions.map((s) => <option value={s.key} selected={s.key === draft.section}>{s.label}</option>)}
                 </select>
               </label>{unknownSection && <p class="admin-note full">This draft is filed under “{unknownSection}”, a section this version of the site does not know. It stays there until you choose another section, and it cannot be published before that.</p>}
+              {groupsOn() && (
+                <label>{groupWord()}
+                  <select form="draft-form" name="group" id="f-group">
+                    {(!ownGroups || !groupNow) && <option value="" selected={!groupNow}>None</option>}
+                    {groupMenu.map((g) => <option value={g.key} selected={g.key === groupNow}>{g.name}{g.retired ? ' (retired)' : ''}</option>)}
+                  </select>
+                </label>
+              )}
               <fieldset class="full additional-sections"><legend>Additional sections</legend>
                 <input form="draft-form" type="hidden" name="additionalSectionsPresent" value="1" />
                 <p class="hint">Keep one primary section above. Add other sections where readers should also find this story; its category belongs to the primary section.</p>

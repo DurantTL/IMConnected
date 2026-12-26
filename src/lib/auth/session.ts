@@ -26,6 +26,8 @@ export interface SessionUser {
   colorScheme?: 'device' | 'light' | 'dark';
   /** A section editor's sections, read on every request. */
   sections?: string[];
+  /** Their conferences or groups still in use (issue #267). */
+  groups?: string[];
   /** The role, its permissions and this person's extras (issue #244), read on every request. */
   roleId?: string;
   roleName?: string | null;

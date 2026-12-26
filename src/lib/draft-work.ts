@@ -3,7 +3,7 @@
 // inside one transaction by permissions.ts and audited with ids only; note text never reaches the audit log or a log.
 import { getDb } from './db';
 import { audit } from './auth/audit';
-import { tx, fail, isEditable, assignSections, type DraftStatus, type Failure } from './drafts';
+import { tx, fail, isEditable, assignReach, type DraftStatus, type Failure } from './drafts';
 import { ACTIVE_USERS, loadActor, loadActors, loadDraftItem } from './draft-access';
 import { can, canBeAssigned, levelLabel, type Actor, type DraftItem } from './permissions';
 import { NEEDS_OWNER_SQL, isOverdue } from './work-sql';
@@ -56,14 +56,14 @@ export function assignablePeople(viewer: Actor, draftId: number): { id: number; 
 
 /** The people a list's "Assigned to" menu names: those assigned to a draft the viewer may assign. */
 export function assignedPeople(viewer: Actor): { id: number; name: string }[] {
-  const sections = assignSections(viewer);
-  if (sections && !sections.length) return [];
+  const { any, where } = assignReach(viewer);
+  if (!any) return [];
   return getDb()
     .prepare(
       `SELECT DISTINCT u.id, u.name FROM drafts d JOIN users u ON u.id = d.assignee_id
-       ${sections ? `WHERE d.section IN (${sections.map(() => '?').join(', ')})` : ''} ORDER BY lower(u.name), u.id`,
+       ${where ? `WHERE ${where.sql}` : ''} ORDER BY lower(u.name), u.id`,
     )
-    .all(...(sections ?? [])) as { id: number; name: string }[];
+    .all(...(where?.args ?? [])) as { id: number; name: string }[];
 }
 
 export type WorkResult = { ok: true } | (Failure & { hidden?: boolean });

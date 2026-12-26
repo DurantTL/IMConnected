@@ -63,6 +63,8 @@ export interface FeedItem {
   topics?: { name: string; url: string }[];
   /** Additive (issue #190): the story's place among the live parts of its series; omitted when it has none. */
   series?: { name: string; url: string; part: number; of: number };
+  /** Additive (issue #267): the item's conference or group; only while the feature is on and one is set. */
+  group?: { key: string; name: string };
   featured: boolean;
 }
 
@@ -98,6 +100,7 @@ export interface FeedSource {
     corrections?: { date: string; text: string }[];
     topics?: { slug: string; name: string }[];
     series?: { slug: string; name: string; part: number; total: number };
+    group?: { key: string; name: string };
     featured: boolean;
   };
 }
@@ -142,6 +145,7 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     ...(d.corrections?.length ? { corrections: d.corrections } : {}),
     ...(d.topics?.length ? { topics: d.topics.map((t) => ({ name: t.name, url: abs(`/topics/${t.slug}/`) })) } : {}),
     ...(d.series ? { series: { name: d.series.name, url: abs(`/series/${d.series.slug}/`), part: d.series.part, of: d.series.total } } : {}),
+    ...(d.group ? { group: d.group } : {}),
     featured: d.featured,
   };
 }

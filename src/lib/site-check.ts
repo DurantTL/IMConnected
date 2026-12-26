@@ -46,7 +46,7 @@ export type CheckKey = (typeof CHECKS)[number]['key'];
 
 /** Where a problem is, which also decides who can fix it. */
 type Place =
-  | { type: 'story'; slug: string; section: string; createdBy: number | null }
+  | { type: 'story'; slug: string; section: string; group: string; createdBy: number | null }
   | { type: 'page'; id: number }
   | { type: 'menu' }
   | { type: 'chrome' };
@@ -90,7 +90,7 @@ async function contentLinks(blocks: readonly StoryBlock[] | null, body: string, 
 }
 
 interface Row {
-  id: number; rev: number; slug: string; title: string; section: string; area: string | null; additional_sections: string; extra_sections: string;
+  id: number; rev: number; slug: string; title: string; section: string; group_key: string; area: string | null; additional_sections: string; extra_sections: string;
   author: string; author_id: number | null; church: string | null; church_id: number | null; topics: string; series_id: number | null;
   issue: number | null; featured: number; image_alt: string | null; photo_alts: string; body: string; story_blocks: string | null;
   announcement: string | null; document: string | null;
@@ -139,7 +139,7 @@ export async function scan(now = Date.now()): Promise<Scan> {
   const creators = new Map((db.prepare("SELECT slug, created_by FROM drafts WHERE source = 'editor' AND slug IS NOT NULL").all() as { slug: string; created_by: number | null }[]).map((r) => [r.slug, r.created_by]));
   const knownIssues = part(['links'], () => new Set((db.prepare('SELECT number FROM newsletter_issues').all() as { number: number }[]).map((r) => Number(r.number))), new Set<number>(), 'issues');
   // `+` keeps the walk on the id: by the status index every batch would sort all the stories again.
-  const readStories = db.prepare(`SELECT id, rev, slug, title, section, area, additional_sections, extra_sections, author, author_id, church, church_id, topics, series_id,
+  const readStories = db.prepare(`SELECT id, rev, slug, title, section, group_key, area, additional_sections, extra_sections, author, author_id, church, church_id, topics, series_id,
       newsletter_issue AS issue, featured, image_alt, photo_alts, body, story_blocks, announcement, document
     FROM stories WHERE id > ? AND +status = 'live' AND +draft = 0${hiddenKindSql()} ORDER BY id LIMIT ${BATCH}`);
   const readPhotos = part(['alt', 'large'], () => db.prepare('SELECT story_id, position, url, alt, bytes FROM story_photos WHERE story_id BETWEEN ? AND ? ORDER BY story_id, position'), null);
@@ -153,7 +153,7 @@ export async function scan(now = Date.now()): Promise<Scan> {
     after = rows[rows.length - 1].id;
     let from = performance.now();
     for (const s of rows) {
-      const at: Place = { type: 'story', slug: s.slug, section: s.section, createdBy: creators.get(s.slug) ?? null };
+      const at: Place = { type: 'story', slug: s.slug, section: s.section, group: s.group_key, createdBy: creators.get(s.slug) ?? null };
       const add = (check: Problem['check'], note: string) => problems.push({ check, at, title: s.title, note });
       const kind = jsonText(s.announcement, 'kind');
       const notice = kind === 'announcement' || kind === 'event';

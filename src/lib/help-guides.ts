@@ -8,7 +8,7 @@ import { featureOn } from './features';
 import { TYPE_FEATURE, readContentType } from './content-types';
 import { matcher } from './settings-map';
 import { inPlaceWords, zoneWords } from './organization';
-import { can, mayOpenInRoleView, mayReview, sectionsOf, type Action, type Actor } from './permissions';
+import { can, mayOpenInRoleView, mayReview, sectionsOf, groupsOf, type Action, type Actor } from './permissions';
 
 /** A permission, or: may review drafts, may turn some down, writes but can't publish or can publish what they write, may change or unpublish live stories. */
 export type Need = Action | 'review' | 'turn-down' | 'writer' | 'publish-own' | 'edit-live' | 'unpublish';
@@ -222,6 +222,11 @@ export const GUIDES: Guide[] = [
     'Press “Review changes”, read the list, then press “Save these changes”.',
     'To add a whole section, press “Add a section”, fill it in, press “Review the new section”, then “Add this section”.',
   ]),
+  g('groups', 'groups', 'Set up conferences or groups', 'conference region campus edition union team tag communicator', '/admin/groups', [
+    'Under “What you call one”, say what your groups are, such as conference, region or campus.',
+    'Type a name under “Add one” and press “Add”.',
+    'Press “Save” after you change a name. One that is in use can be retired with “Retire”, so it is not offered again.',
+  ]),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
     'Press “Preview” to look, then “Save layout”.',
@@ -279,7 +284,8 @@ export function guidesFor(actor: Actor, query: string, on: string, viewing = fal
   const open = openScreens(actor);
   // Could they do this somewhere: in a section of theirs, in any (an all-sections right), or with something they started.
   const own = { createdBy: actor.id, source: 'editor', status: 'new', everLive: false, scheduled: false, reviewState: 'draft' };
-  const somewhere = (action: Action, ...items: object[]) => [...sectionsOf(actor), 'news'].some((section) => items.some((item) => can(actor, action, { section, createdBy: null, ...item })));
+  const groups = [...groupsOf(actor), ''];
+  const somewhere = (action: Action, ...items: object[]) => [...sectionsOf(actor), 'news'].some((section) => groups.some((group) => items.some((item) => can(actor, action, { section, group, createdBy: null, ...item }))));
   const publishesOwn = can(actor, 'draft.create') && somewhere('draft.publish', own);
   const may = (need?: Need): boolean => {
     if (!need) return true;

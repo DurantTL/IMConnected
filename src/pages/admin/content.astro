@@ -1,4 +1,6 @@
 ---
+import GroupFilter from '../../components/GroupFilter.astro';
+import { groupPrefixes } from '../../lib/groups';
 import { CONTENT_TYPES as KINDS, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../../lib/content-types';
 import { featureOn, kindOn, kindOffNote } from '../../lib/features';
 // The new dashboard's Content list (issue #251): stories, announcements and events, drafts and published, one row for
@@ -10,7 +12,7 @@ import '../../styles/admin-content.css';
 import BulkBar from '../../components/BulkBar.astro';
 import SectionNote from '../../components/SectionNote.astro';
 import { CONTENT_PATH, CONTENT_SORTS, contentHref, contentYears, defaultSort, listContent, parseContentFilter, type ContentFilter, type ContentPage, type ContentRow, type ContentStatus, type ContentType } from '../../lib/content-list';
-import { DRAFT_SOURCES, PER_PAGE_CHOICES, SOURCE_LABEL, WORK_LABEL, DRAFT_QUERY_MAX, assignSections, cleanupRejectedPhotos } from '../../lib/drafts';
+import { DRAFT_SOURCES, PER_PAGE_CHOICES, SOURCE_LABEL, WORK_LABEL, DRAFT_QUERY_MAX, assignReach, cleanupRejectedPhotos } from '../../lib/drafts';
 import { assignedPeople } from '../../lib/draft-work';
 import { KIND_LABEL, pageWindow } from '../../lib/draft-list-ui';
 import { assigneeText, fmtDay, noticeText, sectionLabel } from '../../lib/admin-ui';
@@ -31,9 +33,9 @@ const notice = noticeText(q.get('n'));
 const error = errorText(q.get('e'));
 const seesLive = can(user, 'story.list');
 const seesBulk = can(user, 'bulk.use');
-const assignIn = assignSections(user);
-const assigns = assignIn === null || assignIn.length > 0;
-const mayAssignHere = (section: string) => assignIn === null || assignIn.includes(section);
+const assignIn = assignReach(user);
+const assigns = assignIn.any;
+const mayAssignHere = (section: string, groupKey: string) => assignIn.here({ section, groupKey });
 
 // What the person can't have is dropped from the address, as the lists do.
 const asked = parseContentFilter(q);
@@ -61,7 +63,7 @@ const pages = result?.pages ?? 1;
 /** A link to the same view with something changed; anything but the page goes back to page 1. */
 const href = (over: Partial<ContentFilter>) => contentHref({ ...f, page: 1, ...over });
 const here = contentHref(f);
-const CLEARED: Partial<ContentFilter> = { q: '', section: '', area: '', issue: '', year: '', source: '', featured: false, assigned: '', overdue: '', work: '', sort: '', perPage: 25 };
+const CLEARED: Partial<ContentFilter> = { q: '', section: '', area: '', group: '', issue: '', year: '', source: '', featured: false, assigned: '', overdue: '', work: '', sort: '', perPage: 25 };
 const clearHref = href(CLEARED);
 
 const TYPE_TABS: { key: ContentType; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'story', label: 'Stories' }, { key: 'announcement', label: 'Announcements' }, { key: 'event', label: 'Events' }, ...KINDS.map((t) => ({ key: t, label: TYPE_PLURAL[t] }))];
@@ -73,7 +75,8 @@ const STATUS_TABS: { key: ContentStatus; label: string }[] = [
 const sec = f.section ? getSection(f.section) : undefined;
 const issues = seesBulk && featureOn('newsletter') ? listIssues() : [];
 const assignees = assigns ? assignedPeople(user) : [];
-const inFilters = [f.section, f.area, f.issue, f.year, f.source, f.featured, f.assigned, f.overdue, f.work, f.sort, f.perPage !== 25].filter(Boolean).length;
+const inGroup = groupPrefixes();
+const inFilters = [f.section, f.area, f.group, f.issue, f.year, f.source, f.featured, f.assigned, f.overdue, f.work, f.sort, f.perPage !== 25].filter(Boolean).length;
 const narrowed = !!f.q || inFilters > 0;
 
 const first = total === 0 ? 0 : (f.page - 1) * f.perPage + 1;
@@ -182,6 +185,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                 {sec?.areas?.map((a) => <option value={a.key} selected={f.area === a.key}>{a.label}</option>)}
               </select>
             </label>
+            <GroupFilter value={f.group} />
             {seesBulk && featureOn('newsletter') && <label>Newsletter issue
               <select name="issue">
                 <option value="">Any issue</option>
@@ -260,7 +264,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
           {rows.map((r) => {
             const title = r.title || 'Untitled story';
             // Nobody assigned is the usual case, so it isn't said on every row (the filter finds them).
-            const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection)) : '';
+            const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection, r.draftGroup)) : '';
             return (
               <li class="ct-row" data-slug={r.slug ?? undefined} data-draft={r.draftId ?? undefined} data-kind={r.kind}>
                 <div class="ct-pick">
@@ -278,7 +282,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                 </div>
                 <div class="ct-main">
                   {titleLink(r) ? <a class="ct-title" href={titleLink(r)}>{title}</a> : <span class="ct-title">{title}</span>}
-                  <span class="ct-meta">{KIND_LABEL[r.kind]}{kindOffNote(r.kind)} · {sectionLabel(r.section, r.area)}</span>
+                  <span class="ct-meta">{inGroup(r.groupKey)}{KIND_LABEL[r.kind]}{kindOffNote(r.kind)} · {sectionLabel(r.section, r.area)}</span>
                   {r.waiting && <span class="ct-meta" data-waiting>Waiting draft: {r.waiting.title || 'Untitled story'}{r.waiting.kind !== r.kind && ` (${KIND_LABEL[r.waiting.kind]})`}</span>}
                 </div>
                 <div class="ct-state">

@@ -27,7 +27,8 @@ import { slugify } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
 import { getDb } from './db';
-import { loadActor, loadDraftItem, userMay, storyCreator, storyItem, storyKindOff } from './draft-access';
+import { loadActor, loadDraftItem, userMay, storyCreator, storyGroup, storyItem, storyKindOff } from './draft-access';
+import { groupAllowed } from './groups';
 import { can, mayMoveStory, mergeAdditional, withoutSection } from './permissions';
 import { invalidateStories } from './public-cache';
 import { recordNote, type PublicNote } from './story-notes';
@@ -35,7 +36,7 @@ import { conferenceDay } from './event-spotlight';
 import { mediaDir, resolveMediaFile } from './media';
 import { cleanImage, mustClean } from './photo-clean.mjs';
 import { canonicalSha, learnTwin, noteSent } from './photo-identity';
-import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, writeDraftAuthor, writeDraftChurch, writeDraftTopics, writeDraftSeries, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
+import { getDraftBySlug, markUnpublished, syncPublishedDraftFields, publishDraftRow, recordStudioPublish, writeDraftAuthor, writeDraftChurch, writeDraftGroup, writeDraftTopics, writeDraftSeries, isEditable, tx, uploadFile, removeUploadFiles, type Draft, type DraftFields, type DraftPhoto } from './drafts';
 import { photoLayoutOrDefault } from './photo-layouts';
 import { normalizeKeyPoints } from './key-points';
 import { getStoryBySlug, setStoryFeatured, storyExists, unpublishStory as hideStory, writeStory, type Story, type StoryInput, type StoryPhoto } from './story-store';
@@ -361,6 +362,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     date: draft.date, photoCredit: stored.sources.length && photoCredit ? photoCredit : undefined,
     authorId: draft.authorId, // issue #184: no choice on the draft keeps the story's link
     churchId: draft.churchId, // issue #185: the same
+    ...(draft.groupKey === undefined ? {} : { groupKey: draft.groupKey }), // issue #267: the same
     topics: draft.topics, seriesId: draft.seriesId, seriesPart: draft.seriesPart, // issue #190: the same
     ...photoFields(stored, alts, title),
     announcement: draft.announcement, ...(draft.contentType === undefined ? {} : { contentType: draft.contentType, liveDetails: draft.liveDetails ?? null }), photoLayout: draft.photoLayout, storyDesign: draft.storyDesign,
@@ -402,7 +404,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
         const actor = loadActor(userId);
         if (storyKindOff(slug)) throw new EditorError('feature_off'); // the live story it would replace is hidden, not theirs to lack
         if (!can(actor, 'story.edit', storyItem(slug, row.section))) throw new EditorError(scheduled ? 'schedule_owner_not_allowed' : 'not_allowed');
-        if (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', storyItem(slug, story.section))) {
+        if (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', { ...storyItem(slug, story.section), group: story.groupKey ?? storyGroup(slug) })) {
           featuredKept = story.featured !== (row.featured === 1);
           story.featured = row.featured === 1;
         }
@@ -413,6 +415,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       if (note) correctionId = recordNote(slug, note, conferenceDay(new Date(now)), now, userId); // the same transaction: both or neither
       writeDraftAuthor(draft.id, null); // the story now holds the choice; the draft follows it
       writeDraftChurch(draft.id, null);
+      writeDraftGroup(draft.id, null);
       writeDraftTopics(draft.id, null);
       writeDraftSeries(draft.id, null, null);
       db.prepare('UPDATE drafts SET search_title = NULL, search_description = NULL, focus_words = NULL WHERE id = ?').run(draft.id);
@@ -505,8 +508,13 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
     if (!patch) return;
     // Issue #178: a new primary section needs both; Featured only for those who may set it; other people's additional sections stay.
     const actor = loadActor(userId);
-    if (patch.section !== undefined && patch.section !== row.section && !mayMoveStory(actor, row.section, patch.section, storyCreator(slug))) throw new EditorError('section_not_yours');
-    if (patch.featured !== undefined && patch.featured !== row.featured && (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', storyItem(slug, patch.section ?? row.section)))) throw new EditorError('not_allowed');
+    // Issue #267: and so does a new conference or group, which must be one in use.
+    const from = { section: row.section, group: row.groupKey ?? '' };
+    const to = { section: patch.section ?? from.section, group: patch.groupKey ?? from.group };
+    if (!groupAllowed(to.group, from.group)) throw new EditorError('bad_group');
+    if (to.section !== from.section && !mayMoveStory(actor, from.section, to.section, storyCreator(slug), { from: from.group })) throw new EditorError('section_not_yours');
+    if (to.group !== from.group && !mayMoveStory(actor, from.section, to.section, storyCreator(slug), { from: from.group, to: to.group })) throw new EditorError('group_not_yours');
+    if (patch.featured !== undefined && patch.featured !== row.featured && (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', { ...storyItem(slug, to.section), group: to.group }))) throw new EditorError('not_allowed');
     if (patch.additionalSections) patch.additionalSections = mergeAdditional(actor, row.additionalSections ?? [], patch.additionalSections);
     const now = Date.now();
     // contentHash is cleared like every dashboard write; editedAt makes the one-time import leave the story alone.
@@ -515,7 +523,7 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
     const featured = next.featured !== row.featured ? next.featured : undefined;
     writeStory(next, now);
     // The closed draft linked to this story keeps the same metadata, so unpublishing and publishing again cannot revert the edit.
-    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined, clearsType: patch.contentType === '' });
+    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined, clearsType: patch.contentType === '', ...(to.group === from.group ? {} : { group: to.group }) });
   });
   const result = out as { title: string; changed: boolean } | null;
   if (result?.changed) invalidateStories();
@@ -540,7 +548,7 @@ export function loadStory(slug: string): LoadedStory | null {
   const alts = [s.imageAlt ?? '', ...s.photoAlts];
   return {
     fields: {
-      title: s.title, dek: s.dek ?? '', section: s.section, authorId: s.authorId, churchId: s.churchId, additionalSections: s.additionalSections, newsletterIssue: s.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(s.keyPoints), area: s.area ?? '', column: s.column ?? '', author: s.author, authorTitle: s.authorTitle ?? '',
+      title: s.title, dek: s.dek ?? '', section: s.section, authorId: s.authorId, churchId: s.churchId, groupKey: s.groupKey, additionalSections: s.additionalSections, newsletterIssue: s.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(s.keyPoints), area: s.area ?? '', column: s.column ?? '', author: s.author, authorTitle: s.authorTitle ?? '',
       church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, contentType: s.contentType, liveDetails: s.liveDetails ?? null, document: s.document ?? null, episode: s.episode ?? null, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
     },
     photos: sources.map((url, i) => {

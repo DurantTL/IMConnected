@@ -143,7 +143,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
       <header class="article-heading">
       <div class="article-categories">
         {section && <a class="kicker" href={`/${d.section}/`}>{section.label}</a>}
-        {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}{type && <><span class="kicker" aria-hidden="true"> · </span><span class="kicker type-label">{TYPE_BADGE[type]}</span></>}
+        {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}{d.group && <><span class="kicker" aria-hidden="true"> · </span><span class="kicker">{d.group.name}</span></>}{type && <><span class="kicker" aria-hidden="true"> · </span><span class="kicker type-label">{TYPE_BADGE[type]}</span></>}
         {inSectionOrder(d.additionalSections ?? []).filter((key) => key !== d.section).map((key, i) => <>{(section || i > 0) && <span class="kicker" aria-hidden="true"> · </span>}<a class="kicker" href={`/${key}/`} data-sec={sectionAccents ? key : undefined}>{getSection(key)?.label}</a></>)}
       </div>
       <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined}>{d.title}</h1>

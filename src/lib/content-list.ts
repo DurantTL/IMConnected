@@ -11,7 +11,7 @@ import { loadDraftItem, storyItem } from './draft-access';
 import { CONTENT_KINDS, DRAFT_SOURCES, KIND_SQL, PER_PAGE_CHOICES, REVIEW_SQL, WORK_GROUPS, draftWhere, normalizeDraftFilter, scopeSql, type ContentKind, type DraftSource, type WorkGroup } from './drafts';
 import { PUB_AT, PUB_KIND_SQL, parsePublishedFilter, publishedWhere, scopeCond } from './story-store';
 import { draftExtraSql } from './site';
-import { NEEDS_OWNER_SQL, MAX_FAILURES } from './work-sql';
+import { DRAFT_GROUP_SQL, NEEDS_OWNER_SQL, MAX_FAILURES } from './work-sql';
 import { readReviewState, type ReviewState } from './review-state';
 import { adminPhotoSrc, ownPhotoPath } from './admin-photo';
 
@@ -39,6 +39,8 @@ export interface ContentFilter {
   q: string;
   section: string;
   area: string;
+  /** Issue #267: a conference or group key, `none`, or ''. */
+  group: string;
   /** A newsletter issue number as digits, `none`, or ''. */
   issue: string;
   year: string;
@@ -64,7 +66,7 @@ export function parseContentFilter(params: URLSearchParams): ContentFilter {
   const status = (CONTENT_STATUSES as readonly string[]).includes(one('status')) ? (one('status') as ContentStatus) : 'all';
   const asked = CONTENT_SORTS.some((s) => s.value === one('sort')) ? (one('sort') as ContentSort) : '';
   return {
-    type, status, q: pub.q.trim(), section: pub.section, area: pub.area, issue: pub.issue === null ? '' : String(pub.issue), year: pub.year,
+    type, status, q: pub.q.trim(), section: pub.section, area: pub.area, group: pub.group, issue: pub.issue === null ? '' : String(pub.issue), year: pub.year,
     source: DRAFT_SOURCES.includes(d.source as DraftSource) ? d.source : '', featured: pub.featured, assigned: d.assigned, overdue: d.overdue,
     work: WORK_GROUPS.includes(d.work as WorkGroup) ? d.work : '', sort: asked === defaultSort(status) ? '' : asked,
     perPage: (PER_PAGE_CHOICES as readonly number[]).includes(pub.perPage) ? pub.perPage : 25, page: pub.page,
@@ -76,7 +78,7 @@ export function contentHref(f: ContentFilter): string {
   const p = new URLSearchParams();
   if (f.type !== 'all') p.set('type', f.type);
   if (f.status !== 'all') p.set('status', f.status);
-  for (const k of ['q', 'section', 'area', 'issue', 'year', 'source', 'assigned', 'overdue', 'work'] as const) if (f[k]) p.set(k, f[k]);
+  for (const k of ['q', 'section', 'area', 'group', 'issue', 'year', 'source', 'assigned', 'overdue', 'work'] as const) if (f[k]) p.set(k, f[k]);
   if (f.featured) p.set('featured', 'yes');
   if (f.sort && f.sort !== defaultSort(f.status)) p.set('sort', f.sort);
   if (f.perPage !== 25) p.set('perPage', String(f.perPage));
@@ -97,6 +99,10 @@ export interface ContentRow {
   area: string;
   /** The open draft's own section: who may see its assignee follows that, not the live story's. '' without one. */
   draftSection: string;
+  /** The open draft's group, which may differ from the live story's (issue #267). */
+  draftGroup: string;
+  /** Its conference or group (issue #267) as readers or the draft have it: the live story's, else the draft's. '' = none. */
+  groupKey: string;
   /** What a live story's open draft would change in the row: its headline and type, or null when the same. */
   waiting: { title: string; kind: ContentKind } | null;
   /** The person may open the draft and it is new or opened. */
@@ -140,7 +146,7 @@ function works(f: ContentFilter, viewer: Actor, now: number): Sql {
   const scope = draftScope(viewer);
 
   // The draft side: the drafts list's own conditions over every status, plus the three filters only this list has.
-  const dBase = draftWhere(normalizeDraftFilter({ status: 'all', kind: 'all', q: f.q, section: f.section, source: f.source, assigned: f.assigned, overdue: f.overdue, work: f.work, issue: f.issue }, 'all'), scope, viewer, now);
+  const dBase = draftWhere(normalizeDraftFilter({ status: 'all', kind: 'all', q: f.q, section: f.section, group: f.group, source: f.source, assigned: f.assigned, overdue: f.overdue, work: f.work, issue: f.issue }, 'all'), scope, viewer, now);
   const dParts = [dBase.sql ? dBase.sql.slice('WHERE '.length) : '1'];
   const dArgs = [...dBase.args];
   if (f.area) { dParts.push('d.section = ?', 'd.area = ?'); dArgs.push(f.section, f.area); }
@@ -149,7 +155,7 @@ function works(f: ContentFilter, viewer: Actor, now: number): Sql {
   const draftSide: Sql = { sql: dParts.map((p) => `(${p})`).join(' AND '), args: dArgs };
 
   // The story side: the Published list's conditions. A filter only drafts have can't be met by it.
-  const params = new URLSearchParams({ q: f.q, section: f.section, area: f.area, issue: f.issue, year: f.year, featured: f.featured ? 'yes' : '' });
+  const params = new URLSearchParams({ q: f.q, section: f.section, area: f.area, group: f.group, issue: f.issue, year: f.year, featured: f.featured ? 'yes' : '' });
   const sBase = publishedWhere(parsePublishedFilter(params), now, stories);
   const storySide: Sql = f.source || f.assigned || f.overdue || f.work ? { sql: '0', args: [] } : { sql: sBase.sql.slice('WHERE '.length), args: sBase.args };
 
@@ -258,11 +264,11 @@ function rowsFor(found: { src: number; sid: number | null; did: number | null; h
   const storyPhotos = new Map<number, Row>();
   const draftPhotos = new Map<number, Row>();
   if (sids.length) {
-    for (const r of db.prepare(`SELECT s.id, s.slug, s.title, s.section, s.area, ${PUB_KIND_SQL} AS kind, ${PUB_AT} AS pub_at FROM stories s LEFT JOIN drafts d ON d.slug = s.slug WHERE s.id IN (${marks(sids.length)})`).all(...sids) as Row[]) stories.set(Number(r.id), r);
+    for (const r of db.prepare(`SELECT s.id, s.slug, s.title, s.section, s.area, s.group_key, ${PUB_KIND_SQL} AS kind, ${PUB_AT} AS pub_at FROM stories s LEFT JOIN drafts d ON d.slug = s.slug WHERE s.id IN (${marks(sids.length)})`).all(...sids) as Row[]) stories.set(Number(r.id), r);
     for (const r of db.prepare(`SELECT story_id, path, url, alt, focal_x, focal_y FROM story_photos WHERE story_id IN (${marks(sids.length)}) ORDER BY story_id, position`).all(...sids) as Row[]) if (!storyPhotos.has(Number(r.story_id))) storyPhotos.set(Number(r.story_id), r);
   }
   if (dids.length) {
-    for (const r of db.prepare(`SELECT d.id, d.status, d.title, d.section, d.area, ${KIND_SQL} AS kind, ${draftExtraSql('d')} AS extra, d.publish_at, d.publish_error, d.publish_fail_count, d.published_at, d.review_state, d.review_version, d.updated_at, d.rejected_at, d.due_date, d.assignee_id,
+    for (const r of db.prepare(`SELECT d.id, d.status, d.title, d.section, d.area, ${KIND_SQL} AS kind, ${draftExtraSql('d')} AS extra, d.publish_at, d.publish_error, d.publish_fail_count, d.published_at, d.review_state, d.review_version, d.updated_at, d.rejected_at, d.due_date, d.assignee_id, ${DRAFT_GROUP_SQL} AS group_in,
         (SELECT name FROM users au WHERE au.id = d.assignee_id) AS assignee_name, ${NEEDS_OWNER_SQL} AS needs_owner FROM drafts d WHERE d.id IN (${marks(dids.length)})`).all(...dids) as Row[]) drafts.set(Number(r.id), r);
     for (const r of db.prepare(`SELECT id, draft_id, path, url, alt, focal_x, focal_y FROM draft_photos WHERE draft_id IN (${marks(dids.length)}) ORDER BY draft_id, position, id`).all(...dids) as Row[]) if (!draftPhotos.has(Number(r.draft_id))) draftPhotos.set(Number(r.draft_id), r);
   }
@@ -295,6 +301,8 @@ function rowsFor(found: { src: number; sid: number | null; did: number | null; h
       section: str(main.section),
       area: str(main.area),
       draftSection: open ? str(draft!.section) : '',
+      draftGroup: open ? str(draft!.group_in) : '',
+      groupKey: str(story ? story.group_key : draft!.group_in),
       waiting: story && open && (str(draft!.title) !== str(story.title) || kindOf(draft!.kind) !== kindOf(story.kind)) ? { title: str(draft!.title), kind: kindOf(draft!.kind) } : null,
       open,
       changesWaiting: !!story && Number(r.hopen) === 1,

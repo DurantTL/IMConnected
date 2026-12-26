@@ -148,6 +148,8 @@ export interface AgentStory {
   newsletterIssue?: { number: number; date: string; title: string; position: number | null } | null;
   /** Issue #117: undefined = not sent (keeps the stored list); [] = clear (also what null becomes). */
   keyPoints?: string[];
+  /** Issue #267: a group's key, '' for none; absent keeps the stored one (and always absent while the feature is off). */
+  group?: string;
   /** Issue #124: the agent's suggested publish time (ms since the epoch). undefined = not sent (keeps the stored one); null = clear. Advice only. */
   suggestedPublishAt?: number | null;
   area: string;
@@ -402,10 +404,15 @@ export function parseAgentStory(input: unknown): AgentStory {
   const newsletterIssue = o.newsletterIssue === undefined ? undefined : parseAgentIssue(o.newsletterIssue);
   let keyPoints: string[] | undefined;
   if (o.keyPoints !== undefined) { try { keyPoints = validateKeyPoints(o.keyPoints); } catch (e) { throw new AgentError('bad_key_points', (e as Error).message); } }
+  let group: string | undefined;
+  if (featureOn('groups') && o.group !== undefined) {
+    if (o.group !== null && typeof o.group !== 'string') throw new AgentError('bad_group', 'group must be the key of a group, or null.');
+    group = (o.group ?? '').trim();
+  }
   const suggestedPublishAt = o.suggestedPublishAt === undefined ? undefined : parseSuggestedPublishAt(o.suggestedPublishAt);
   const { contentType, livePatch } = parseContentType(o);
   const { requestId: _ignored, ...content } = o;
-  return { contentType, livePatch, additionalSections, newsletterIssue, keyPoints, suggestedPublishAt, announcement, announcementPatch, authorTitle, photoCredit, featured: o.featured as boolean | undefined, title, dek, body: escapeHtmlInMarkdown(bodyRaw), section, area, author, church, date, sourceUrl, note, photoLayout, photos, requestId, payloadKey: canonicalJson(content), present };
+  return { contentType, livePatch, additionalSections, newsletterIssue, keyPoints, group, suggestedPublishAt, announcement, announcementPatch, authorTitle, photoCredit, featured: o.featured as boolean | undefined, title, dek, body: escapeHtmlInMarkdown(bodyRaw), section, area, author, church, date, sourceUrl, note, photoLayout, photos, requestId, payloadKey: canonicalJson(content), present };
 }
 
 // ---- 60 requests per hour per token (the agent has one token, so one counter) ----

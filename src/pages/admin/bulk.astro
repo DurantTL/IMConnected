@@ -1,4 +1,5 @@
 ---
+import { groupOptions, groupsOn, groupWord } from '../../lib/groups';
 import { kindOn, offKinds } from '../../lib/features';
 import { typeProblem } from '../../lib/content-types';
 import { walkStoryBlocks } from '../../lib/story-blocks';
@@ -322,6 +323,17 @@ const pairOptions = offered.flatMap((s) => [
             <label for="e_date">New date</label>
             <input id="e_date" type="date" name="e_date" value={carried(['e_date'])[0]?.v ?? ''} />
           </fieldset>
+          {groupsOn() && (
+            <fieldset class="bulk-field">
+              <legend>{groupWord()}</legend>
+              <label><input type="checkbox" name="tick_group" value="1" checked={carried(['tick_group']).length > 0} /> Change the {groupWord().toLowerCase()}</label>
+              <label for="e_group">New {groupWord().toLowerCase()}</label>
+              <select id="e_group" name="e_group">
+                <option value="none" selected={carried(['e_group'])[0]?.v === 'none'}>None</option>
+                {groupOptions().map((g) => <option value={g.key} selected={carried(['e_group'])[0]?.v === g.key}>{g.name}</option>)}
+              </select>
+            </fieldset>
+          )}
           {offKinds().length < 2 && <fieldset class="bulk-field">
             <legend>Content type</legend>
             <label><input type="checkbox" name="tick_type" value="1" checked={carried(['tick_type']).length > 0} /> Change the content type</label>
