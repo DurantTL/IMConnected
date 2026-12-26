@@ -1,4 +1,4 @@
-import { isContentType, normalizeLive } from './content-types';
+import { isContentType, normalizeLive, parseEpisode } from './content-types';
 import { normalizeAdditionalSections, currentPlace } from './sections';
 import { normalizeAnnouncement } from './announcement';
 import { storyBlockPhotos } from './story-blocks';
@@ -107,7 +107,7 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   if (form.has('searchPresent')) {
     fields.searchTitle = line(form, 'searchTitle', SEARCH_DETAIL_LIMITS.title, 'The search title');
     fields.searchDescription = line(form, 'searchDescription', SEARCH_DETAIL_LIMITS.description, 'The search summary');
-    fields.focusWords = line(form, 'focusWords', SEARCH_DETAIL_LIMITS.focus, 'The focus words');
+    fields.focusWords = line(form, 'focusWords', SEARCH_DETAIL_LIMITS.focus, 'The list of search words');
   }
   // A type that is turned off can't be chosen, and posting it (an older tab) leaves what is stored (issue #296).
   if (form.has('announcementKind') && kindOn(String(form.get('announcementKind')))) {
@@ -126,6 +126,8 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
       fields.liveDetails = normalizeLive({ start: line(form, 'liveStart', 16, 'Start time'), end: line(form, 'liveEnd', 16, 'End time'), url: line(form, 'liveUrl', 2048, 'Watch link') }, (v) => parseStoryVideo(v)?.url ?? null);
     } catch (e) { throw new Error((e as Error).message); }
   }
+  // A podcast item's numbers (issue #310). A form without the marker keeps what is stored; empty boxes clear them.
+  if (form.has('episodePresent') && featureOn('podcastfeed')) fields.episode = parseEpisode(line(form, 'episodeSeason', 6, 'Season'), line(form, 'episodeNumber', 6, 'Episode number'), line(form, 'episodeLength', 8, 'Length'));
   const rawBlocks = form.get('storyBlocks');
   if (rawBlocks !== null) {
     if (typeof rawBlocks !== 'string') throw new Error('Story modules could not be read.');

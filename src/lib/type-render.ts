@@ -1,3 +1,4 @@
+import { audioSize } from './audio-limits';
 // What a public story page adds for a content type (issue #259). Server only. A page with no type gets none of it.
 import { escapeHtml } from './markdown';
 import { zoneDay, zoneParts, zoneShortWords } from './organization';
@@ -49,3 +50,10 @@ export const GALLERY_CSS = [
   '.type-gallery img{display:block;width:100%;height:auto;max-height:90vh;object-fit:contain}',
   '.type-gallery figcaption{margin-top:8px;overflow-wrap:anywhere}',
 ].join('');
+
+/** A document item's PDF (issue #310): two plain links, so both work without JavaScript. The address is the site's own. */
+export function renderDocument(link: { href: string; bytes: number }, title: string): string {
+  const href = escapeHtml(link.href), name = escapeHtml(title);
+  return `<div class="story-document"><p class="story-document-size">PDF, ${audioSize(link.bytes)}</p><p class="story-document-links"><a class="btn" href="${href}" aria-label="Open ${name} (PDF)">Open</a><a class="story-document-download" href="${href}?download" download aria-label="Download ${name} (PDF)">Download</a></p></div>`;
+}
+export const DOCUMENT_CSS = '.story-document{max-width:37rem;margin:0 auto 32px}.story-document-size{margin:0 0 8px}.story-document-links{display:flex;flex-wrap:wrap;gap:12px;margin:0}.story-document-links a{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px}.story-document-links .story-document-download{padding:0 16px;border:1px solid var(--field-line);border-radius:8px;text-decoration:none}@media print{.story-document{display:none}}';

@@ -1,4 +1,5 @@
-import { sitePathOff } from '../../lib/features';
+import { featureOn, sitePathOff } from '../../lib/features';
+import { PICTURE_FILE, podcastView } from '../../lib/podcast';
 import type { APIRoute } from 'astro';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,8 +8,10 @@ import { audioType } from '../../lib/audio-files';
 import { videoType } from '../../lib/video-files';
 import { sendAudio } from '../../lib/audio-send';
 import { AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY } from '../../lib/story-blocks';
+import { DOCUMENT_KEY } from '../../lib/content-types';
+import { documentHeaders } from '../../lib/document-send';
 import { CLEAN_VERSION, etagMatches, openCleanPhoto } from '../../lib/clean-send';
-import { mediaPhotoVisible, PHOTO_CACHE_CONTROL } from '../../lib/photo-visibility';
+import { documentVisible, mediaPhotoVisible, PHOTO_CACHE_CONTROL } from '../../lib/photo-visibility';
 
 // GET /media/<path>: photos from DATA_DIR/media. Not under /admin, so the middleware returns immediately.
 //   stories/<slug>/<file>  only while that story is on the site (photo-visibility.ts); kept for minutes, then revalidated
@@ -36,23 +39,31 @@ async function serve(request: Request, head: boolean): Promise<Response> {
   let rel: string;
   try { rel = decodeURIComponent(pathname.slice('/media/'.length)); } catch { return notFound(); }
   const parts = rel.split('/');
+  // The podcast feed's picture (issue #310): public by design, while the feed is on.
+  if (parts.length === 2 && parts[0] === 'podcast') {
+    const picture = featureOn('podcastfeed') && PICTURE_FILE.test(parts[1]) && podcastView().value.picture === parts[1] && resolveMediaFile(pathname.slice('/media/'.length));
+    const sent = picture && await sendAudio(picture.file, request, { 'Content-Type': picture.type, 'Cache-Control': PHOTO_CACHE_CONTROL, ETag: `"${parts[1]}"` });
+    return sent || notFound();
+  }
   const story = parts.length === 3 && parts[0] === 'stories';
   if (!story && !(parts.length === 3 && parts[0] === 'issues')) return notFound();
   if (!story && sitePathOff(`/media/${rel}`)) return notFound(); // newsletter covers while newsletter issues are off
   // A story's recording, clip or captions file (issues #257, #258): the hash name, and the story rule photos follow.
   const audio = story && AUDIO_KEY.test(parts[2]);
   const video = story && (VIDEO_KEY.test(parts[2]) || CAPTIONS_KEY.test(parts[2]));
+  const document = story && DOCUMENT_KEY.test(parts[2]); // a document item's PDF (issue #310); `?download` saves it
   if (story) {
     try {
-      if (!mediaPhotoVisible(parts[1], parts[2])) return notFound();
+      if (!(document ? documentVisible(parts[1], parts[2]) : mediaPhotoVisible(parts[1], parts[2]))) return notFound();
     } catch (err) {
       console.error('[photos] the database could not be read:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
       return plain(503, 'Temporarily unavailable');
     }
   }
-  if (audio || video) {
+  if (audio || video || document) {
     const file = storyMediaFile(parts[1], parts[2]);
-    const sent = file && await sendAudio(file, request, { 'Content-Type': (video ? videoType : audioType)(parts[2]), 'Cache-Control': PHOTO_CACHE_CONTROL, ETag: `"${parts[2]}"` });
+    const type = document ? documentHeaders(parts[1], new URL(request.url).searchParams.has('download')) : { 'Content-Type': (video ? videoType : audioType)(parts[2]) };
+    const sent = file && await sendAudio(file, request, { ...type, 'Cache-Control': PHOTO_CACHE_CONTROL, ETag: `"${parts[2]}"` });
     return sent || notFound();
   }
   const found = resolveMediaFile(pathname.slice('/media/'.length));

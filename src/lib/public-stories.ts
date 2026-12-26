@@ -71,6 +71,7 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       announcement: s.announcement,
       // Issue #259: present only for a typed item, so every other story reads exactly as before.
       ...(s.contentType ? { contentType: s.contentType, ...(s.liveDetails ? { liveStream: s.liveDetails } : {}) } : {}),
+      ...(s.contentType === 'document' && s.document ? { documentLink: { href: `/media/stories/${s.slug}/${s.document.file}`, bytes: s.document.bytes } } : {}),
       storyBlocks: s.storyBlocks && mapStoryPhotos(s.storyBlocks, (block) => {
         if (!block.url) return block;
         const sources = [...(s.image ? [s.image] : []), ...s.photos];

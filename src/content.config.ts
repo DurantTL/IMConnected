@@ -45,7 +45,7 @@ const stories = defineCollection({
     // The story page design (issue #193, src/lib/story-design.ts).
     storyDesign: z.enum(['standard', 'feature', 'photoEssay']).default('standard'),
     /** Issue #259: video, audio, gallery or live; absent is an ordinary story, announcement or event. */
-    contentType: z.enum(['video', 'audio', 'gallery', 'live']).optional(),
+    contentType: z.enum(['video', 'audio', 'gallery', 'live', 'document']).optional(),
     liveStream: z.object({ start: z.string().optional(), end: z.string().optional(), url: z.string().optional() }).optional(),
     dropCap: z.boolean().default(false),
     announcement: z.unknown().optional().transform((value) => normalizeAnnouncement(value)),

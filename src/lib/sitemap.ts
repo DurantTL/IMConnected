@@ -8,6 +8,7 @@ import { sections } from './sections';
 import { belongsToSection } from './site';
 import { groupByIssue, issueHref } from './issue-pages';
 import { organization } from './organization';
+import { cacheGeneration, TTL_MS } from './public-cache';
 import { conferenceDay } from './event-spotlight';
 import type { PublicStory } from './stories';
 import { urlEntry, splitEntries, urlSet, sitemapIndex, newsSet, type SitemapUrl, type NewsEntry } from './sitemap-xml';
@@ -33,6 +34,7 @@ function addresses(stories: PublicStory[]): { path: string; lastmod?: number }[]
       add(`/${section.key}/${area.key}/`, changed(members.filter((s) => s.data.section === section.key && s.data.area === area.key)));
     }
   }
+  add('/submit/');
   const notices = stories.filter((s) => s.data.announcement);
   if (notices.length) add('/announcements/', changed(notices));
   for (const s of stories) add(`/stories/${s.id}/`, changed([s]));
@@ -42,7 +44,7 @@ function addresses(stories: PublicStory[]): { path: string; lastmod?: number }[]
 
   const grouped = (kind: string, slugsOf: (s: PublicStory) => (string | undefined)[]) => {
     const found = new Map<string, PublicStory[]>();
-    for (const s of stories) for (const slug of slugsOf(s)) if (slug) found.set(slug, [...(found.get(slug) ?? []), s]);
+    for (const s of stories) for (const slug of slugsOf(s)) if (slug) { const list = found.get(slug); if (list) list.push(s); else found.set(slug, [s]); }
     for (const [slug, list] of [...found].sort((a, b) => a[0].localeCompare(b[0]))) add(`/${kind}/${slug}/`, changed(list));
     return found.size;
   };
@@ -58,8 +60,23 @@ function addresses(stories: PublicStory[]): { path: string; lastmod?: number }[]
   return out;
 }
 
-/** The sitemap's files. Throws StoriesUnavailable rather than list less than the site shows. */
-export async function sitemapParts(base: URL): Promise<string[][]> {
+let built: { generation: number; until: number; base: string; files: Promise<string[]> } | undefined;
+
+/**
+ * The sitemap's files, ready to send. A large site's list is far over the page cache's limit for one entry and takes a
+ * moment to build, so one copy is kept here for every address that needs it (the index, each part and an unknown part),
+ * until something on the site changes or it is as old as a cached page may be. Requests that arrive together share it.
+ */
+export function sitemapFiles(base: URL, now = Date.now()): Promise<string[]> {
+  if (built && built.generation === cacheGeneration() && built.until > now && built.base === base.href) return built.files;
+  const files = sitemapParts(base).then((parts) => parts.map(urlSet));
+  const mine = (built = { generation: cacheGeneration(), until: now + TTL_MS, base: base.href, files });
+  files.catch(() => { if (built === mine) built = undefined; }); // an unreadable database is asked again next time
+  return files;
+}
+
+/** Throws StoriesUnavailable rather than list less than the site shows. */
+async function sitemapParts(base: URL): Promise<string[][]> {
   const stories = await getPublicStories();
   try {
     const list: SitemapUrl[] = addresses(stories).map((a) => ({ loc: new URL(a.path, base).href, lastmod: a.lastmod }));
@@ -71,8 +88,8 @@ export async function sitemapParts(base: URL): Promise<string[][]> {
 
 /** /sitemap.xml: the list itself, or an index of /sitemaps/<n>.xml when it does not fit in one file. */
 export async function sitemapXml(base: URL): Promise<string> {
-  const parts = await sitemapParts(base);
-  return parts.length === 1 ? urlSet(parts[0]) : sitemapIndex(parts.map((_, i) => new URL(`/sitemaps/${i + 1}.xml`, base).href));
+  const files = await sitemapFiles(base);
+  return files.length === 1 ? files[0] : sitemapIndex(files.map((_, i) => new URL(`/sitemaps/${i + 1}.xml`, base).href));
 }
 
 export const NEWS_HOURS = 48;

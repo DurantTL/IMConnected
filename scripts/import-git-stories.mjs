@@ -138,6 +138,7 @@ function readStory(file) {
   const contentType = fm.contentType === undefined || fm.contentType === null ? undefined : String(fm.contentType);
   if (contentType !== undefined && !typesMod.isContentType(contentType)) throw new Error(`unknown contentType "${contentType.slice(0, 40)}"`);
   if (contentType && fm.announcement) throw new Error('a story has one type: contentType or announcement, not both');
+  if (contentType === 'document') throw new Error('a document and its PDF are added in the dashboard'); // issue #310
   const liveDetails = contentType === 'live' ? typesMod.normalizeLive(fm.liveStream, (v) => blockMod.parseStoryVideo(v)?.url ?? null) : null;
   // Same as the dashboard: every "<" becomes &lt; so no tag, comment or autolink can be stored.
   const storyBlocks = blockMod.escapeStoryBlocks(blockMod.normalizeStoryBlocks(fm.storyBlocks));

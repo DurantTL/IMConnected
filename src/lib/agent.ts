@@ -310,7 +310,7 @@ function parseContentType(o: Record<string, unknown>): { contentType?: ContentTy
   if (raw !== undefined) {
     if (raw === null || raw === '' || raw === 'story') contentType = '';
     else if (isContentType(raw)) contentType = raw;
-    else throw new AgentError('bad_content_type', 'contentType must be "video", "audio", "gallery", "live", "story" or null.');
+    else throw new AgentError('bad_content_type', 'contentType must be "video", "audio", "gallery", "live", "document", "story" or null.');
   }
   if (contentType && o.announcement) throw new AgentError('bad_content_type', 'An item has one type: send either contentType or announcement, not both.');
   let livePatch: Record<string, unknown> | null | undefined;

@@ -283,7 +283,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       const placement = settings.querySelector(':scope > details[data-group="placement"]');
       move(keypoints, settings, placement);
       placeAnnouncement();
-      placeLive();
+      placeTyped();
       const state = readGroupState();
       for (const name of ['byline', 'church']) {
         const group = settings.querySelector<HTMLElement>(`:scope > details[data-group="${name}"]`);
@@ -334,25 +334,28 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       hold();
     } else if (!wanted) { announcementMoved?.(); hold(); }
   }
-  // A live stream's start time and watch link (issue #259) come straight after Type in the same way.
-  let liveMoved: (() => void) | null = null;
-  function placeLive() {
+  // What one type alone has (a live stream's times, a document's PDF, an episode's numbers) comes straight after Type in the same way.
+  const TYPED = [['live', '[data-live-group]'], ['document', '[data-document-group]'], ['audio', '[data-episode-group]']] as const;
+  const moved = new Map<string, () => void>();
+  function placeTyped() {
     const settings = groups();
-    const group = root.querySelector<HTMLElement>('[data-live-group]');
-    if (!settings || !group) return;
-    const wanted = kind() === 'live';
-    const focused = document.activeElement as HTMLElement | null;
-    const hold = () => { if (focused && focused !== document.activeElement && group.contains(focused)) focused.focus({ preventScroll: true }); };
-    if (wanted && !liveMoved) {
-      const mark = document.createComment('');
-      group.before(mark);
-      settings.querySelector(':scope > [data-type-control]')!.after(group);
-      const closeAgain = openGroup(group);
-      liveMoved = () => { closeAgain(); mark.replaceWith(group); liveMoved = null; };
-      hold();
-    } else if (!wanted) { liveMoved?.(); hold(); }
+    for (const [type, selector] of TYPED) {
+      const group = root.querySelector<HTMLElement>(selector);
+      if (!settings || !group) continue;
+      const wanted = kind() === type;
+      const focused = document.activeElement as HTMLElement | null;
+      const hold = () => { if (focused && focused !== document.activeElement && group.contains(focused)) focused.focus({ preventScroll: true }); };
+      if (wanted && !moved.has(type)) {
+        const mark = document.createComment('');
+        group.before(mark);
+        settings.querySelector(':scope > [data-type-control]')!.after(group);
+        const closeAgain = openGroup(group);
+        moved.set(type, () => { closeAgain(); mark.replaceWith(group); moved.delete(type); });
+        hold();
+      } else if (!wanted) { moved.get(type)?.(); hold(); }
+    }
   }
-  form.addEventListener('input', () => { if (on) { placeAnnouncement(); placeLive(); } });
+  form.addEventListener('input', () => { if (on) { placeAnnouncement(); placeTyped(); } });
 
   // ---- what still blocks publishing, about a photo or a part of the story ----
   const blocks = () => { const state = editorBus.builder?.state(); return state?.modular ? walkStoryBlocks(state.blocks) : []; };
@@ -442,7 +445,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       } else {
         open = false;
         announcementMoved?.();
-        liveMoved?.();
+        for (const back of [...moved.values()]) back();
         for (const restore of restores.reverse()) restore();
         restores = [];
         delete page.dataset.phone;

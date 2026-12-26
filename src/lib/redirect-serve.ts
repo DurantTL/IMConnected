@@ -41,9 +41,12 @@ function answerFor(req: IncomingMessage): { status: 301 | 302; location: string 
 /** Around every answer the app renders. Anything found is returned untouched. */
 export function forwardMissing(req: IncomingMessage, response: Response): Response {
   const at = listening();
-  at.address = req.socket.localAddress ?? at.address;
-  at.port = req.socket.localPort ?? at.port;
-  at.encrypted = 'encrypted' in req.socket;
+  const socket = req.socket as typeof req.socket | null; // gone once a body that is too large was cut off
+  if (socket) {
+    at.address = socket.localAddress ?? at.address;
+    at.port = socket.localPort ?? at.port;
+    at.encrypted = 'encrypted' in socket;
+  }
   if (response.status !== 404) return response;
   const found = answerFor(req);
   if (!found) return response;

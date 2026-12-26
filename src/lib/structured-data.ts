@@ -13,15 +13,15 @@ export const jsonLd = (value: unknown): string => JSON.stringify(value).replace(
 const absolute = (path: string, site: URL | undefined) => new URL(path, site).href;
 const plain = (text: string) => text.replace(/&lt;/g, '<');
 
-/** A place that is only on a screen is not somewhere to go, so the story is not marked as an event there. */
-const ONLINE = /^\s*(online|virtual|zoom|livestream|live stream|https?:)/i;
+/** A place that is only on a screen, or not known yet, is not somewhere to go, so no event is described there. */
+const NOT_A_PLACE = /\b(online|virtual|virtually|zoom|webinar|live ?stream(?:s|ed|ing)?|facebook|youtube|google meet|microsoft teams|tba|tbd)\b|\b(?:details|location|place|venue) to (?:come|follow)\b|\bto be (announced|decided|determined|confirmed)\b|https?:|\bwww\./i;
 
 /** The Event for an event announcement with a date and a place, else null. */
 export function eventData(story: PublicStory, site: URL | undefined): Record<string, unknown> | null {
   const d = story.data;
   const a = d.announcement;
   const place = a?.location?.trim() ?? '';
-  if (a?.kind !== 'event' || !a.eventDate || !place || ONLINE.test(place)) return null;
+  if (a?.kind !== 'event' || !a.eventDate || !place || NOT_A_PLACE.test(place)) return null;
   return {
     '@context': 'https://schema.org',
     '@type': 'Event',

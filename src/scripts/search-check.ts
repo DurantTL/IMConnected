@@ -20,6 +20,8 @@ if (box && root) {
       searchTitle: field('searchTitle'), searchDescription: field('searchDescription'), focusWords: field('focusWords'),
       title: field('title'), dek: field('dek'), body: field('body'), blocks, fallback: box!.dataset.fallback ?? '',
       photoAlt: photo ? field(`photo_${photo.dataset.photoItem}_alt`) : null,
+      // A story has no link buttons of its own, whatever its hidden boxes still hold.
+      linkButton: ['announcement', 'event'].includes(field('announcementKind')) && [0, 1, 2].some((i) => field(`announcementLink${i}Url`).trim()),
     };
     const description = searchDescriptionOf(input);
     put('[data-search-title]', clipText(`${searchTitleOf(input) || 'Untitled'} | ${box!.dataset.site}`, 65));
