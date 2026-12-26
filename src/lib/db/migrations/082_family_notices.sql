@@ -60,13 +60,12 @@ INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('editor', 'family.manage', 'all');
 
 -- As in 080: a custom role that runs other people's accounts and held everything the Editor role does must go on being able
--- to give that role, so it gets what the Editor role gained here. Rights the Editor role was given in 078 to 082 are left out
--- of the comparison (080 dealt with the first three; 081 adds 'translation.check').
+-- to give that role, so it gets what the Editor role gained here. 080 and 081 have already given such roles their rights.
 INSERT OR IGNORE INTO role_permissions (role_id, permission, scope)
 SELECT m.role_id, g.permission, g.scope
 FROM role_permissions m JOIN roles r ON r.id = m.role_id AND r.builtin = 0
   JOIN role_permissions g ON g.role_id = 'editor' AND g.permission = 'family.manage'
 WHERE m.permission = 'people.manage' AND NOT EXISTS (
   SELECT 1 FROM role_permissions e
-  WHERE e.role_id = 'editor' AND e.permission NOT IN ('magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'translation.check')
+  WHERE e.role_id = 'editor' AND e.permission <> 'family.manage'
     AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = m.role_id AND h.permission = e.permission AND h.scope IN ('all', e.scope)));

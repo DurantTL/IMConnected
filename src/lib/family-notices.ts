@@ -20,6 +20,7 @@ import { loadActor } from './draft-access';
 import { can } from './permissions';
 import { mustClean } from './photo-clean.mjs';
 import { validIssueMonth } from './magazine';
+import { chicagoDay } from './work-sql';
 import { markScrub, scrubWithRetry } from './db-scrub';
 import {
   DEFAULT_SETTINGS, KEEP, KINDS, PER_PAGE, belowMinimum, isKind, readSettings,
@@ -317,13 +318,14 @@ export function magazineNotices(month: string): Notice[] {
  * rearranges it, so the small contacts table is emptied (`secure_delete` overwrites its pages) and the rest written back,
  * and the write-ahead log is emptied after the commit (db-scrub.ts, which keeps trying).
  */
+// A waiting notice planned for this month's magazine or a later one is still wanted ('' sorts before every month).
 export function expireFamilyData(now = Date.now()): { contacts: number; notices: number } {
   const out = tx(() => {
     const db = getDb();
     const held = () => Number((db.prepare('SELECT COUNT(*) AS n FROM family_notice_contacts').get() as { n: number }).n);
     const before = held();
-    const notices = Number(db.prepare("DELETE FROM family_notices WHERE (status IN ('rejected', 'removed') AND decided_at <= ?) OR (status = 'new' AND updated_at <= ?)")
-      .run(now - KEEP.declined * DAY_MS, now - KEEP.undecided * DAY_MS).changes);
+    const notices = Number(db.prepare("DELETE FROM family_notices WHERE (status IN ('rejected', 'removed') AND decided_at <= ?) OR (status = 'new' AND updated_at <= ? AND month < ?)")
+      .run(now - KEEP.declined * DAY_MS, now - KEEP.undecided * DAY_MS, chicagoDay(now).slice(0, 7)).changes);
     db.prepare('DELETE FROM family_notice_contacts WHERE notice_id IN (SELECT id FROM family_notices WHERE first_decided_at <= ?)').run(now - KEEP.contacts * DAY_MS);
     const contacts = before - held();
     if (contacts) {

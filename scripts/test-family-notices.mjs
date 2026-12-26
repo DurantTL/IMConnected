@@ -77,14 +77,18 @@ function upgrade() {
     if (id !== 'synthetic-copy') run("INSERT INTO role_permissions VALUES (?, 'people.manage', 'all')", id);
   };
   roleOf('synthetic-copy'); roleOf('synthetic-manager'); roleOf('synthetic-less', 'media.manage');
+  // Another that has since lost a right 080 gave the Editor role: it can't give that role, so it gains nothing.
+  const all82 = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations'));
   const tables = () => JSON.stringify([q('SELECT id, email, role, access, status, role_id FROM users'), q('SELECT id, title, updated_at FROM drafts'), q('SELECT slug, rev FROM stories'), q('SELECT * FROM homepage_layout'), q('SELECT * FROM feature_settings')]);
   const was = tables();
-  const applied = runMigrations(db, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
+  const early = runMigrations(db, all82.filter((m) => m.name < '082'));
+  roleOf('synthetic-nearly'); run("INSERT OR IGNORE INTO role_permissions SELECT 'synthetic-nearly', permission, scope FROM role_permissions WHERE role_id = 'editor' AND permission <> 'magazine.manage'");
+  const applied = [...early, ...runMigrations(db, all82)];
   check('082 applies on a database of the release before', applied.includes('082_family_notices.sql'), applied.join());
   check('...changes no account, draft, story, layout or feature', tables() === was);
   check('...seeds no notice', ['family_notices', 'family_notice_contacts', 'family_settings'].every((t) => q(`SELECT 1 FROM ${t}`).length === 0));
   const grants = (role) => q("SELECT permission p FROM role_permissions WHERE role_id = ? AND permission LIKE 'family.%' ORDER BY 1", role).map((r) => r.p).join();
-  check('...a custom role that managed people and held all an Editor did can still give that role; no other gains', grants('synthetic-manager') === 'family.manage' && grants('synthetic-less') === '' && grants('synthetic-copy') === '', ['synthetic-manager', 'synthetic-less', 'synthetic-copy'].map(grants).join(' | '));
+  check('...a custom role that managed people and held all an Editor did can still give that role; no other gains', grants('synthetic-manager') === 'family.manage' && ['synthetic-less', 'synthetic-copy', 'synthetic-nearly'].every((r) => grants(r) === ''), ['synthetic-manager', 'synthetic-less', 'synthetic-copy', 'synthetic-nearly'].map(grants).join(' | '));
   // An Editor role an administrator has narrowed: a role is compared with what the Editor role holds now.
   const narrow = openDatabase(path.join(scratch, 'narrow')), all = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations'));
   runMigrations(narrow, all.filter((m) => m.name < '082'));
@@ -211,7 +215,7 @@ const onDisk = (word) => ['', '-wal', '-shm'].map((x) => path.join(dataDir, one(
 async function retention() {
   const admin = PEOPLE.admin.id, now = Date.now(), ago = (d) => now - d * 86400000;
   const kept = add({ names: 'Synthetic Kept' }), declined = add({ names: 'Synthetic Declined' }), recent = add({ names: 'Synthetic Recent' });
-  const back = add({ names: 'Synthetic Sent Back' }), idle = add({ names: 'Synthetic Undecided' }, { photo: { bytes: PNG, ext: 'png' } }), fresh = add({ names: 'Synthetic Still Waiting' });
+  const back = add({ names: 'Synthetic Sent Back' }), idle = add({ names: 'Synthetic Undecided' }, { photo: { bytes: PNG, ext: 'png' } }), fresh = add({ names: 'Synthetic Still Waiting' }), planned = add({ names: 'Synthetic Planned' }), printed = add({ names: 'Synthetic Past Issue' });
   for (const [id, what] of [[kept, 'approve'], [declined, 'reject'], [recent, 'reject'], [back, 'approve']]) L.decide(id, status(id).v, what, admin, '', id === recent ? now : ago(200));
   const first = one('SELECT first_decided_at f FROM family_notices WHERE id = ?', kept).f;
   L.decide(kept, status(kept).v, 'remove', admin, '', ago(100)); L.decide(kept, status(kept).v, 'approve', admin, '', ago(90));
@@ -221,6 +225,9 @@ async function retention() {
   run('DELETE FROM publishing_rules');
   run('UPDATE family_notices SET created_at = ?1, updated_at = ?1 WHERE id = ?2', ago(181), idle);
   run('UPDATE family_notices SET created_at = ?1, updated_at = ?2 WHERE id = ?3', ago(400), ago(179), fresh);
+  const thisMonth = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit' }).format(now).slice(0, 7);
+  run('UPDATE family_notices SET created_at = ?1, updated_at = ?1, month = ?2 WHERE id = ?3', ago(200), thisMonth, planned);
+  run("UPDATE family_notices SET created_at = ?1, updated_at = ?1, month = '2020-01' WHERE id = ?2", ago(200), printed);
   // Addresses of their own, so they can be looked for in the files. Many rows, so that pages were rearranged.
   const mail = (id) => `zz-gone-${id}-notice@e2e-mail.com`;
   for (let i = 0; i < 300; i++) { const id = add({ names: `Synthetic Filler ${i}` }); if (i % 2) run('UPDATE family_notices SET created_at = ?1, updated_at = ?1 WHERE id = ?2', ago(190), id); run('UPDATE family_notice_contacts SET email = ? WHERE notice_id = ?', `zz-${i % 2 ? 'gone' : 'stay'}-filler-${i}@e2e-mail.com`, id); }
@@ -240,6 +247,7 @@ async function retention() {
   check('...also when it went back to waiting', !L.contactsOf(back) && status(back)?.s === 'new');
   check('after 30 days a declined notice goes', !status(declined) && !L.contactsOf(declined));
   check('a recent one and its sender stay', !!status(recent) && !!L.contactsOf(recent));
+  check('...not while it is planned for this month’s magazine; a past issue does not keep it', status(planned)?.s === 'new' && !!L.contactsOf(planned) && !status(printed), JSON.stringify([status(planned), status(printed)]));
   check('undecided for 180 days: gone with its sender', !status(idle) && !L.contactsOf(idle));
   check('changed 179 days ago: still there', !!status(fresh) && !!L.contactsOf(fresh));
   const folder = path.join(dataDir, 'uploads', 'family', String(idle));
