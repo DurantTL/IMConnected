@@ -14,7 +14,6 @@ export const POSITION_MAX = 999;
 /** A story's or draft's issue reference. `date` and `title` are filled in when it is read back (joined from newsletter_issues). */
 export interface NewsletterRef { number: number; position: number | null; date?: string; title?: string }
 
-export const todayIso = () => new Date().toISOString().slice(0, 10);
 export const validIssueNumber = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= ISSUE_MAX;
 export const validPosition = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= POSITION_MAX;
 /** A real calendar day that is not in the future (the America/Chicago day, like the site's other dates). */

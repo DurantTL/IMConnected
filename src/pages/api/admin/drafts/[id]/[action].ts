@@ -1,3 +1,4 @@
+import { organization } from '../../../../../lib/organization';
 import { storyBlockPhotos } from '../../../../../lib/story-blocks';
 import { renderAnnouncementDetails } from '../../../../../lib/announcement-render';
 import { renderInlinePhoto } from '../../../../../lib/story-media-render';
@@ -308,6 +309,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     const fromSuggestion = String(form.get('use_suggestion') ?? '') === '1';
     if (fromSuggestion && draft.suggestedPublishAt === null) return refuse('schedule_none');
     const typed = String(form.get('publish_at') ?? '');
+    // The page said which clock it meant (issue #255): after a change of the organization's zone, the same digits are another moment.
+    if (!fromSuggestion && form.has('zone') && form.get('zone') !== organization().timeZone) return refuse('schedule_zone');
     if (!fromSuggestion && isChicagoGap(typed)) return refuse('schedule_gap');
     const when = fromSuggestion ? draft.suggestedPublishAt : chicagoLocalToMs(typed);
     return done(scheduleDraft(draft.id, at, user.id, when, ip, fromSuggestion ? 'suggestion' : 'chosen'), 'scheduled');

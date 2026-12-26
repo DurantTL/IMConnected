@@ -1,5 +1,9 @@
 // Error messages for the drafts pages. Redirects carry only the CODE (?e=<code>); the page looks the
 // text up here, so a crafted link can never put its own words on an editor's screen.
+// This file is also sent to the browser, so the server gives it the organization's time zone in words (issue #255).
+let zone = () => 'Central Time';
+export const messageZone = (say: () => string) => { zone = say; };
+
 export const ERRORS = {
   generic: 'Something went wrong. Please try again.',
   page_conflict: 'Someone else changed this page, so nothing was saved. Open the latest version and make your change there.',
@@ -86,9 +90,10 @@ export const ERRORS = {
   not_live: 'This story is not on the site any more.',
   unpublish_failed: 'We could not unpublish right now. Please try again in a few minutes.',
   schedule_bad: 'Choose a date and time for publishing.',
-  schedule_past: 'That time has already passed. Choose a time in the future (Central Time).',
+  get schedule_past() { return `That time has already passed. Choose a time in the future (${zone()}).`; },
   schedule_far: 'Choose a time within the next year.',
   schedule_not_due: 'This draft is no longer scheduled for now.',
+  schedule_zone: 'The site’s time zone was changed after you opened this page. Check the time below, then schedule it.',
   schedule_gap: "That time doesn't exist on the day the clocks change; pick another time.",
   schedule_owner_inactive: 'The person who scheduled this can no longer sign in; schedule it again.',
   schedule_studio_overwrote: 'IMConnected Studio published over this story, so this draft was not published automatically and cannot be scheduled. Review it and publish it now, or reject it.',

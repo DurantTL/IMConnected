@@ -5,6 +5,7 @@
 // when a screen is added.
 import { newMenu } from './admin-menu';
 import { matcher } from './settings-map';
+import { inPlaceWords, zoneWords } from './organization';
 import { can, mayOpenInRoleView, mayReview, sectionsOf, type Action, type Actor } from './permissions';
 
 /** A permission, or: may review drafts, may turn some down, writes but can't publish or can publish what they write, may change or unpublish live stories. */
@@ -14,6 +15,7 @@ export interface Guide { id: string; title: string; words: string; screen: strin
 
 const g = (id: string, screen: string, title: string, words: string, href: string, steps: (string | Step)[], need?: Need): Guide => ({ id, screen, title, words, href, steps, need });
 
+// Written with the default words: guidesFor() says "church" and "Central Time" the organization's way.
 export const GUIDES: Guide[] = [
   g('write-story', 'content', 'Write a new story', 'new create add start article news draft preview check', '/admin/content', [
     'Press “New” and choose “Story”.',
@@ -127,6 +129,11 @@ export const GUIDES: Guide[] = [
     'Tick what it may do and press “Save changes”.',
     'Press “See the dashboard as this role” to check it. Nothing can be changed in that view.',
   ]),
+  g('organization', 'organization', 'Change the site’s name and time zone', 'organisation publisher tagline description contact email clock wording', '/admin/organization', [
+    'Change the name, tagline, description, publisher, contact email or time zone.',
+    'Say what one of your places is called, such as school, campus or region.',
+    'Press “Save”. Words you wrote yourself under Header and footer stay as they are.',
+  ]),
   g('menu', 'navigation', 'Change the links at the top of the website', 'menu navigation header link', '/admin/navigation', [
     'Change a link’s label or address, and tick its box to show it.',
     'Press “Save website menu”.',
@@ -183,16 +190,17 @@ export function guidesFor(actor: Actor, query: string, on: string, viewing = fal
     if (need === 'edit-live' || need === 'unpublish') return can(actor, 'story.list') && somewhere(need === 'unpublish' ? 'story.unpublish' : 'story.edit', {}, own);
     return can(actor, need);
   };
+  const say = (text: string) => inPlaceWords(text).replaceAll('Central Time', zoneWords());
   const match = query.trim() ? matcher(query) : null;
   const listed = GUIDES.filter((x) => open.has(x.screen) && may(x.need)).flatMap((x) => {
-    const rank = match ? match(x.title, x.words) : 0;
+    const rank = match ? match(say(x.title), `${x.title} ${x.words}`) : 0;
     return rank === null || (query.trim() && !match) ? [] : [{ guide: x, rank }];
   });
   listed.sort((a, b) => b.rank - a.rank || Number(b.guide.screen === on) - Number(a.guide.screen === on));
   return listed.map(({ guide }) => ({
     id: guide.id,
-    title: guide.title,
+    title: say(guide.title),
     href: viewing && !mayOpenInRoleView(guide.href.split(/[?#]/)[0]) ? null : guide.href,
-    steps: guide.steps.map((s) => (typeof s === 'string' ? { text: s } : s)).filter((s) => may(s.need) && (!s.screen || open.has(s.screen))).map((s) => s.text),
+    steps: guide.steps.map((s) => (typeof s === 'string' ? { text: s } : s)).filter((s) => may(s.need) && (!s.screen || open.has(s.screen))).map((s) => say(s.text)),
   }));
 }

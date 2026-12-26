@@ -6,7 +6,7 @@ import path from 'node:path';
 import { getDb } from '../db';
 import { dataDir } from '../db/db-core.mjs';
 import { audit } from '../auth/audit';
-import { SITE } from '../site';
+import { organization } from '../organization';
 import { SENDER_ADDRESS, SENDER_NAME, serviceValue } from '../service-secrets';
 import { adapter, adapters } from './adapters';
 import type { Env, Purpose } from './types';
@@ -105,7 +105,7 @@ export function senderFor(purpose: Purpose, env: Env, settings: EmailSettings, m
   }
   from ||= mailbox;
   if (!from) return null;
-  const replyTo = env.EMAIL_REPLY_TO || own.replyTo || general.replyTo || serviceValue('resend', 'reply_to', env) || SITE.contactEmail;
+  const replyTo = env.EMAIL_REPLY_TO || own.replyTo || general.replyTo || serviceValue('resend', 'reply_to', env) || organization().contactEmail;
   return { from, replyTo };
 }
 

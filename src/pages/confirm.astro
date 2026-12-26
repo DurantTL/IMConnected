@@ -1,18 +1,19 @@
 ---
 import Base from '../layouts/Base.astro';
-import { SITE } from '../lib/site';
+import { organizationFor } from '../lib/organization';
+const org = organizationFor(Astro.isPrerendered);
 ---
 <Base title="Confirm your story" noindex>
   <div class="wrap">
     <header class="page-head">
       <span class="kicker">One last step</span>
       <h1>Confirm your story submission</h1>
-      <p id="confirm-intro">Thank you for sending your story to {SITE.name}. Please confirm your email address so our editors know they can reach you.</p>
+      <p id="confirm-intro">Thank you for sending your story to {org.name}. Please confirm your email address so our editors know they can reach you.</p>
     </header>
     <div id="confirm-status" role="status" aria-live="polite"></div>
     <p id="confirm-actions" hidden><button class="btn accent" type="button" id="confirm-btn">Confirm</button></p>
     <noscript>
-      <p class="notice">This page needs JavaScript to confirm your submission. Please email <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a> and we will confirm it for you.</p>
+      <p class="notice">This page needs JavaScript to confirm your submission. Please email <a href={`mailto:${org.contactEmail}`}>{org.contactEmail}</a> and we will confirm it for you.</p>
     </noscript>
   </div>
 </Base>

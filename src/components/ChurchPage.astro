@@ -10,11 +10,12 @@ import { CHURCH_TYPES, placeLine, websiteHost } from '../lib/church-fields';
 import type { Church } from '../lib/churches';
 import type { PublicStory } from '../lib/stories';
 import '../styles/churches.css';
+import { inPlaceWords } from '../lib/organization';
 
 interface Props { church: Church; upcoming: PublicStory[]; stories: PublicStory[]; page: number; pages: number }
 const { church, upcoming, stories, page, pages } = Astro.props;
 const base = `/churches/${church.slug}/`;
-const type = CHURCH_TYPES[church.type];
+const type = inPlaceWords(CHURCH_TYPES[church.type]);
 const place = placeLine(church.city, church.state);
 const host = websiteHost(church.website);
 const title = page > 1 ? `${church.name} — page ${page}` : church.name;
@@ -48,7 +49,7 @@ const eventNote = (s: PublicStory) => {
       <p class="church-place">{[type, place].filter(Boolean).join(' · ')}</p>
       <div class="church-links">
         {host && <a class="church-link" href={church.website} rel="noopener"><span class="sr-only">Website: </span>{host}</a>}
-        <a class="church-link" href="/churches/">All churches and schools</a>
+        <a class="church-link" href="/churches/">{inPlaceWords('All churches and schools')}</a>
       </div>
     </header>
     {upcoming.length > 0 && (

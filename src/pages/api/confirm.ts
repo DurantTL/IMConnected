@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { organization } from '../../lib/organization';
 import { confirmSecret, verifyConfirmToken } from '../../lib/email';
 import { clientIp, originAllowed } from '../../lib/request';
 import { markEmailVerified } from '../../lib/drafts';
@@ -24,7 +25,7 @@ const json = (status: number, payload: { ok: boolean; error?: string }) =>
   new Response(JSON.stringify(payload), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  if (!originAllowed(request)) return json(403, { ok: false, error: 'This request must come from the IMConnected website.' });
+  if (!originAllowed(request)) return json(403, { ok: false, error: `This request must come from the ${organization().name} website.` });
   if (rateLimited(clientIp(request, clientAddress))) return json(429, { ok: false, error: 'Too many attempts. Please try again later.' });
 
   const secret = confirmSecret();

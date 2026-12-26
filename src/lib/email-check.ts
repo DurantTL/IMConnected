@@ -1,4 +1,5 @@
 // Email domain checks for the submit form: throwaway-domain blocklist, typo hints and a DNS lookup.
+import { inPlaceWords } from './organization.ts';
 import { resolveMx, resolve4, resolve6 } from 'node:dns/promises';
 import disposableList from './disposable-domains.txt?raw';
 
@@ -114,7 +115,7 @@ export async function checkEmail(email: string, resolver: Resolver = systemResol
     throw new EmailCheckError(`Did you mean @${suggestion}? Please check the spelling of your email address.`);
   }
   if (isDisposableDomain(domain)) {
-    throw new EmailCheckError("Please use a personal or church email address — temporary inboxes can't receive our confirmation.");
+    throw new EmailCheckError(inPlaceWords("Please use a personal or church email address — temporary inboxes can't receive our confirmation."));
   }
   if ((await domainCanReceiveMail(domain, resolver)) === 'missing') {
     throw new EmailCheckError("We couldn't find that email domain. Please check the spelling.");

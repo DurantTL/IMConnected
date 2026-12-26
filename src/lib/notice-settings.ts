@@ -5,7 +5,7 @@
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { mailDb } from './mail/settings';
-import { SITE } from './site';
+import { organization } from './organization';
 import { NOTICES, NOTICE_KEYS, isNoticeKind, type NoticeKind } from './notice-kinds';
 
 export interface KindSettings { off: boolean; excluded: string[]; open: string; close: string }
@@ -13,8 +13,8 @@ export type NoticeSettings = Record<NoticeKind, KindSettings>;
 
 export const WORDS_MAX = 600;
 export const PLACEHOLDERS: Record<string, { about: string; value: () => string }> = {
-  '{site}': { about: 'the name of the site', value: () => SITE.name },
-  '{contact}': { about: 'the site’s contact address', value: () => SITE.contactEmail },
+  '{site}': { about: 'the name of the site', value: () => organization().name },
+  '{contact}': { about: 'the site’s contact address', value: () => organization().contactEmail },
 };
 
 export type Words = { ok: true; value: string } | { ok: false; error: string };

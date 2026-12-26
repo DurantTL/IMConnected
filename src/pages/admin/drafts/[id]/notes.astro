@@ -12,6 +12,7 @@ import { errorText } from '../../../../lib/messages';
 import { fmtChicago } from '../../../../lib/scheduled-publish';
 import { readFormLimited } from '../../../../lib/draft-http';
 import { clientIp } from '../../../../lib/request';
+import { zoneWords } from '../../../../lib/organization';
 export const prerender = false;
 
 const user = Astro.locals.user!;
@@ -127,7 +128,7 @@ const unsaved = typed.trim() && (!draft || !mayNote) ? typed : '';
                 {people.map((p) => <option value={String(p.id)} selected={selected === String(p.id)}>{p.name} ({p.role})</option>)}
               </select>
             </label>
-            <label class="wk-field">Due date <span class="wk-hint">optional; Central Time</span>
+            <label class="wk-field">Due date <span class="wk-hint">optional; {zoneWords()}</span>
               <input type="date" name="due" value={dueValue} min="2000-01-01" max="2099-12-31" />
             </label>
             <p class="wk-hint">Assigning someone doesn’t give them any new access. Only people who can already work on this draft are listed.</p>

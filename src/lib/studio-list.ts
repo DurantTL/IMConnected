@@ -7,6 +7,7 @@ import { belongsToSection } from './site';
 // Items use feedItem() from src/lib/feed.ts, so a story has exactly the /stories.json fields. Drafts are the
 // same shape without `url` (they are not live) plus `id` (the draft id), `status` and `source`. Only whitelisted
 // fields are copied: submitter name, email, phone and church never leave the database through this list.
+import { dayStartMs, zoneDay } from './organization';
 import { feedItem, type FeedItem, type FeedSource } from './feed';
 import { listLiveFromDb, StoriesUnavailable } from './public-stories';
 import { getDb } from './db';
@@ -100,8 +101,11 @@ export async function listPublishedForStudio(site: URL, opts: { limit: number; s
     for (const r of rows) {
       sources.set(r.slug, r.source === 'git' ? 'site' : (r.source as DraftSource));
       let ms = Number(r.first_live ?? 0);
-      // A bare story date (adoption/import) is UTC midnight, which is the evening before in America/Chicago: show noon Chicago that day.
-      if (ms > 0 && ms % 86_400_000 === 0) ms += 18 * 3_600_000;
+      // A bare story date (adoption/import) is UTC midnight: show the middle of that day in the organization's time zone.
+      if (ms > 0 && ms % 86_400_000 === 0) {
+        const day = new Date(ms).toISOString().slice(0, 10), usual = ms + 18 * 3_600_000;
+        ms = zoneDay(usual) === day ? usual : dayStartMs(day) + 12 * 3_600_000;
+      }
       uploaded.set(r.slug, ms);
     }
     live = listLiveFromDb(); // read straight from the table, never the page cache: a change by another process shows at once

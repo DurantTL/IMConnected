@@ -6,6 +6,7 @@ import { defaultChrome, CHROME_LINK_LIMIT, type SiteChrome } from '../../lib/sit
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 import { deadPageLinks } from '../../lib/page-links';
+import { organization } from '../../lib/organization';
 export const prerender = false;
 const user = Astro.locals.user!;
 if (!can(user, 'chrome.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
@@ -53,7 +54,7 @@ if (Astro.request.method === 'POST') {
       // Staged, like the home page editor: the defaults are shown in the form and nothing is saved until Save.
       const current = readChromeForAdmin();
       if (current.state.version !== Number(version)) { Astro.response.status = 409; error = 'Someone else changed the header and footer. Review the current version below and apply your changes again.'; shown = { header: current.state.header, footer: current.state.footer }; }
-      else shown = defaultChrome();
+      else shown = defaultChrome(organization());
       state = current.state; broken = current.broken;
       if (!error) staged = 'The default header and footer are loaded below. Unsaved: press Save header and footer to apply them.';
     } else {

@@ -1,7 +1,7 @@
 // Issue #156: refresh the header and footer of a prerendered (or browser-cached) page from `GET /api/navigation`.
 // Only textContent and validated hrefs are written, never HTML. A part the configuration hides is removed; a part
 // the page does not have is left alone (a reload picks it up). Anything malformed leaves the page as rendered.
-import { SITE } from '../lib/site';
+import { DEFAULT_ORGANIZATION as BUILT } from '../lib/organization-rules';
 import { safeChromeUrl, splitIntro, STRIP_DEFAULT, type PublicChrome } from '../lib/site-chrome';
 
 const str = (v: unknown, max = 300): string | null => (typeof v === 'string' && v.length <= max && !/[\u0000-\u001f\u007f]/.test(v) ? v : null);
@@ -17,6 +17,8 @@ export function applyChrome(raw: unknown, doc: Document): void {
   const c = raw as PublicChrome;
   if (!c.header || !c.footer) return;
   const h = c.header, f = c.footer;
+  // The publisher when it is not the default one (issue #255).
+  const publisher = str(c.org?.publisher) ?? BUILT.publisher, publisherUrl = safeChromeUrl(c.org?.publisherUrl) ?? BUILT.publisherUrl;
   const gone = (name: string) => all(doc, `[data-chrome="${name}"]`).forEach((e) => e.remove());
 
   // Header
@@ -36,7 +38,7 @@ export function applyChrome(raw: unknown, doc: Document): void {
   else { const t = str(h.strip); if (t) all(doc, '[data-chrome-text="strip"]').forEach((p) => {
     // The default wording stays decoration beside the screen-reader publisher name; any other wording is ordinary visible text.
     const visible = doc.createElement('span'); visible.textContent = t;
-    if (t === STRIP_DEFAULT) { visible.setAttribute('aria-hidden', 'true'); const sr = doc.createElement('span'); sr.className = 'sr-only'; sr.textContent = SITE.publisher; p.replaceChildren(visible, sr); } else p.replaceChildren(visible);
+    if (t === STRIP_DEFAULT) { visible.setAttribute('aria-hidden', 'true'); const sr = doc.createElement('span'); sr.className = 'sr-only'; sr.textContent = publisher; p.replaceChildren(visible, sr); } else p.replaceChildren(visible);
   }); }
   if (h.edition === '') gone('edition');
   else { const t = str(h.edition); if (t) all(doc, '[data-chrome="edition"]').forEach((e) => { e.textContent = t; }); }
@@ -54,9 +56,9 @@ export function applyChrome(raw: unknown, doc: Document): void {
   }
   if (f.intro === '') gone('intro');
   else { const t = str(f.intro, 400); if (t) all(doc, '[data-chrome="intro"]').forEach((p) => {
-    const parts = splitIntro(t);
+    const parts = splitIntro(t, publisher);
     if (!parts) { p.textContent = t; return; }
-    const a = doc.createElement('a'); a.href = SITE.publisherUrl; a.textContent = parts[1]; p.replaceChildren(parts[0], a, parts[2]);
+    const a = doc.createElement('a'); a.href = publisherUrl; a.textContent = parts[1]; p.replaceChildren(parts[0], a, parts[2]);
   }); }
   if (f.sections === null) gone('sections');
   else { const t = str(f.sections?.heading); if (t) all(doc, '[data-chrome-text="sections-heading"]').forEach((e) => { e.textContent = t; }); }

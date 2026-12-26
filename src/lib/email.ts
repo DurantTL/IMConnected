@@ -1,7 +1,7 @@
 // The words of the site's emails and the signed confirm token. Sending is in src/lib/mail/ (issue #248): which service,
 // as whom, and what is safe to try again.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { SITE } from './site';
+import { organization } from './organization';
 import { configProblem, deliver, deliverBatch, type Mail, type SendResult } from './mail/send';
 import type { Purpose } from './mail/types';
 import { noticeSettings, withWords } from './notice-settings';
@@ -48,27 +48,28 @@ const escHtml = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 const oneLine = (v: string) => v.replace(/\s+/g, ' ').trim();
 
 export function buildConfirmEmail(title: string, confirmUrl: string) {
+  const org = organization();
   const t = oneLine(title);
   const text = [
-    `Thank you for sending "${t}" to ${SITE.name}.`,
+    `Thank you for sending "${t}" to ${org.name}.`,
     '',
     'Please confirm that this is your email address by opening the link below. Your story is already with our editors, and confirming simply helps us trust that we can reach you.',
     '',
     confirmUrl,
     '',
-    `If you didn't send a story, you can ignore this message. Questions? Reply to this email or write to ${SITE.contactEmail}.`,
+    `If you didn't send a story, you can ignore this message. Questions? Reply to this email or write to ${org.contactEmail}.`,
     '',
-    `The ${SITE.name} team`,
+    `The ${org.name} team`,
   ].join('\n');
   const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
-<p>Thank you for sending &ldquo;${escHtml(t)}&rdquo; to ${escHtml(SITE.name)}.</p>
+<p>Thank you for sending &ldquo;${escHtml(t)}&rdquo; to ${escHtml(org.name)}.</p>
 <p>Please confirm that this is your email address. Your story is already with our editors, and confirming simply helps us trust that we can reach you.</p>
 <p style="margin:28px 0"><a href="${escHtml(confirmUrl)}" style="background:#1f4e79;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:600">Confirm my story</a></p>
 <p style="font-size:14px;color:#555">Or paste this link into your browser:<br>${escHtml(confirmUrl)}</p>
-<p style="font-size:14px;color:#555">If you didn't send a story, you can ignore this message. Questions? Reply to this email or write to ${escHtml(SITE.contactEmail)}.</p>
-<p>The ${escHtml(SITE.name)} team</p>
+<p style="font-size:14px;color:#555">If you didn't send a story, you can ignore this message. Questions? Reply to this email or write to ${escHtml(org.contactEmail)}.</p>
+<p>The ${escHtml(org.name)} team</p>
 </body></html>`;
-  return { subject: 'Please confirm your IMConnected story', text, html };
+  return { subject: `Please confirm your ${org.name} story`, text, html };
 }
 
 type Env = Record<string, string | undefined>;
@@ -101,10 +102,11 @@ export async function sendConfirmationEmail(opts: { to: string; title: string; i
 
 /** The "new story" email to an editor: only the title and church (escaped in the HTML), plus a link. `fromAgent` says the AI agent sent it. */
 export function buildSubmissionNotice(title: string, church: string, link: string, fromAgent = false, kind: 'story' | 'announcement' | 'event' = 'story') {
+  const org = organization();
   const t = oneLine(title);
   const c = oneLine(church);
-  const what = fromAgent ? `A new story from the AI agent was added to ${SITE.name}.` : `A new ${kind} was submitted to ${SITE.name}.`;
-  const text = [what, '', `Title: ${t}`, ...(c ? [`Church: ${c}`] : []), '', `Open it in the dashboard: ${link}`, '', 'You get this email because "Email me when a story is submitted" is on in My account.'].join('\n');
+  const what = fromAgent ? `A new story from the AI agent was added to ${org.name}.` : `A new ${kind} was submitted to ${org.name}.`;
+  const text = [what, '', `Title: ${t}`, ...(c ? [`${organization().placeOne}: ${c}`] : []), '', `Open it in the dashboard: ${link}`, '', 'You get this email because "Email me when a story is submitted" is on in My account.'].join('\n');
   const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
 <p>${escHtml(what)}</p>
 <p><strong>${escHtml(t)}</strong>${c ? `<br>${escHtml(c)}` : ''}</p>
@@ -116,9 +118,10 @@ export function buildSubmissionNotice(title: string, church: string, link: strin
 
 /** One summary email for a bulk submit from the AI agent: only escaped titles and dashboard links, never contacts or story text. */
 export function buildBatchNotice(items: { id: number; title: string }[], site: string) {
+  const org = organization();
   const n = items.length;
   const shown = items.slice(0, 20);
-  const what = `${n} new draft${n === 1 ? '' : 's'} from the AI agent ${n === 1 ? 'was' : 'were'} added to ${SITE.name}.`;
+  const what = `${n} new draft${n === 1 ? '' : 's'} from the AI agent ${n === 1 ? 'was' : 'were'} added to ${org.name}.`;
   const link = (id: number) => `${site}/admin/drafts/${id}`;
   const text = [what, '', ...shown.map((i) => `- ${oneLine(i.title)}: ${link(i.id)}`), ...(n > shown.length ? [`...and ${n - shown.length} more.`] : []), '', 'You get this email because "Email me when a story is submitted" is on in My account.'].join('\n');
   const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
@@ -131,9 +134,10 @@ export function buildBatchNotice(items: { id: number; title: string }[], site: s
 
 /** The "your story is published" email to a form submitter: the escaped title, a thank-you and the story link. Nothing else. */
 export function buildPublishedEmail(title: string, storyUrl: string) {
+  const org = organization();
   const t = oneLine(title);
   const text = [
-    `Thank you for sharing "${t}" with ${SITE.name}.`,
+    `Thank you for sharing "${t}" with ${org.name}.`,
     '',
     'Good news: our editors have reviewed your story and it is now published. You can read it here:',
     '',
@@ -141,29 +145,30 @@ export function buildPublishedEmail(title: string, storyUrl: string) {
     '',
     'We are grateful you took the time to share it with the community. Please pass the link along to anyone who might enjoy it.',
     '',
-    `Questions? Reply to this email or write to ${SITE.contactEmail}.`,
+    `Questions? Reply to this email or write to ${org.contactEmail}.`,
     '',
-    `The ${SITE.name} team`,
+    `The ${org.name} team`,
   ].join('\n');
   const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
-<p>Thank you for sharing &ldquo;${escHtml(t)}&rdquo; with ${escHtml(SITE.name)}.</p>
+<p>Thank you for sharing &ldquo;${escHtml(t)}&rdquo; with ${escHtml(org.name)}.</p>
 <p>Good news: our editors have reviewed your story and it is now published.</p>
 <p style="margin:28px 0"><a href="${escHtml(storyUrl)}" style="background:#1f4e79;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:600">Read your story</a></p>
 <p style="font-size:14px;color:#555">Or paste this link into your browser:<br>${escHtml(storyUrl)}</p>
 <p>We are grateful you took the time to share it with the community. Please pass the link along to anyone who might enjoy it.</p>
-<p style="font-size:14px;color:#555">Questions? Reply to this email or write to ${escHtml(SITE.contactEmail)}.</p>
-<p>The ${escHtml(SITE.name)} team</p>
+<p style="font-size:14px;color:#555">Questions? Reply to this email or write to ${escHtml(org.contactEmail)}.</p>
+<p>The ${escHtml(org.name)} team</p>
 </body></html>`;
-  return { subject: `Your story is now on ${SITE.name}`, text, html };
+  return { subject: `Your story is now on ${org.name}`, text, html };
 }
 
 /** The invite email to a new editor: only the inviter's name, the site name and the link (all escaped in the HTML). */
 export function buildInviteEmail(inviterName: string, link: string, { days = 7, password = true }: { days?: number; password?: boolean } = {}) {
+  const org = organization();
   const lasts = `${days} day${days === 1 ? '' : 's'}`;
   const how = password ? 'choose a password' : 'sign in with your work account';
   const who = oneLine(inviterName) || 'An administrator';
   const text = [
-    `${who} invited you to help edit stories on ${SITE.name}.`,
+    `${who} invited you to help edit stories on ${org.name}.`,
     '',
     `Open the link below to ${how} and set up two-step sign-in. The link works for ${lasts}.`,
     '',
@@ -172,21 +177,22 @@ export function buildInviteEmail(inviterName: string, link: string, { days = 7, 
     `If you weren't expecting this, you can ignore this message.`,
   ].join('\n');
   const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
-<p>${escHtml(who)} invited you to help edit stories on ${escHtml(SITE.name)}.</p>
+<p>${escHtml(who)} invited you to help edit stories on ${escHtml(org.name)}.</p>
 <p>Open the link to ${how} and set up two-step sign-in. The link works for ${lasts}.</p>
 <p style="margin:28px 0"><a href="${escHtml(link)}" style="background:#1f4e79;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:600">Accept the invite</a></p>
 <p style="font-size:14px;color:#555">Or paste this link into your browser:<br>${escHtml(link)}</p>
 <p style="font-size:14px;color:#555">If you weren&rsquo;t expecting this, you can ignore this message.</p>
 </body></html>`;
-  return { subject: `You're invited to the ${SITE.name} editors`, text, html };
+  return { subject: `You're invited to the ${org.name} editors`, text, html };
 }
 
 /** The "no backup for a while" email to the administrators: hours, a short secret-free error and a link. */
 export function buildBackupAlert(hours: number | null, lastError: string | null, link: string) {
+  const org = organization();
   const when = hours === null ? 'There has not been a successful backup yet.' : `There has been no successful backup for about ${hours} hours.`;
   const err = lastError ? oneLine(lastError).slice(0, 300) : '';
   const text = [
-    `${when} Nightly backups protect the stories, photos and editor accounts of ${SITE.name}.`,
+    `${when} Nightly backups protect the stories, photos and editor accounts of ${org.name}.`,
     ...(err ? ['', `Last error: ${err}`] : []),
     '',
     `See the backup status: ${link}`,
@@ -194,12 +200,12 @@ export function buildBackupAlert(hours: number | null, lastError: string | null,
     'You get this email once a day while backups keep failing, because you are an administrator.',
   ].join('\n');
   const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
-<p>${escHtml(when)} Nightly backups protect the stories, photos and editor accounts of ${escHtml(SITE.name)}.</p>
+<p>${escHtml(when)} Nightly backups protect the stories, photos and editor accounts of ${escHtml(org.name)}.</p>
 ${err ? `<p>Last error: <code>${escHtml(err)}</code></p>` : ''}
 <p style="margin:28px 0"><a href="${escHtml(link)}" style="background:#1f4e79;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:600">See the backup status</a></p>
 <p style="font-size:14px;color:#555">You get this email once a day while backups keep failing, because you are an administrator.</p>
 </body></html>`;
-  return { subject: `${SITE.name}: backups need attention`, text, html };
+  return { subject: `${org.name}: backups need attention`, text, html };
 }
 
 export type WorkflowKind = 'review' | 'changes' | 'approved' | 'assigned';
@@ -263,6 +269,7 @@ export const SUMMARY_LINES = 30;
  * kind; each line is a title and a dashboard link, nothing else.
  */
 export function buildSummaryEmail(groups: { name: string; lines: { title: string; link: string }[] }[], daily: boolean, moreLink: string) {
+  const org = organization();
   const total = groups.reduce((n, g) => n + g.lines.length, 0);
   let left = SUMMARY_LINES;
   const shown = groups.flatMap((g) => {
@@ -272,7 +279,7 @@ export function buildSummaryEmail(groups: { name: string; lines: { title: string
   });
   const more = total - Math.min(total, SUMMARY_LINES);
   const count = `${total} notice${total === 1 ? '' : 's'}`;
-  const what = daily ? `Your daily summary from ${SITE.name}: ${count}.` : `Held for you: ${count} from ${SITE.name}.`;
+  const what = daily ? `Your daily summary from ${org.name}: ${count}.` : `Held for you: ${count} from ${org.name}.`;
   const why = 'You get this email because you chose a daily summary or quiet hours on My account.';
   const text = [what, '', ...shown.flatMap((g) => [g.name, ...g.lines.map((l) => `- ${l.title}: ${l.link}`), '']), ...(more ? [`...and ${more} more: ${moreLink}`, ''] : []), why].join('\n');
   const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
@@ -280,5 +287,5 @@ export function buildSummaryEmail(groups: { name: string; lines: { title: string
 ${shown.map((g) => `<h2 style="font-size:16px;margin:20px 0 8px">${escHtml(g.name)}</h2>\n<ul>${g.lines.map((l) => `<li style="overflow-wrap:anywhere;margin-bottom:8px"><a href="${escHtml(l.link)}">${escHtml(l.title)}</a></li>`).join('')}</ul>`).join('\n')}
 ${more ? `<p><a href="${escHtml(moreLink)}">&hellip;and ${more} more</a></p>\n` : ''}<p style="font-size:14px;color:#555">${escHtml(why)}</p>
 </body></html>`;
-  return { subject: `${SITE.name}: ${daily ? 'your daily summary' : 'notices held for you'} (${total})`, text, html };
+  return { subject: `${org.name}: ${daily ? 'your daily summary' : 'notices held for you'} (${total})`, text, html };
 }

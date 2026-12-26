@@ -1,6 +1,5 @@
 ---
 import '../styles/global.css';
-import { SITE } from '../lib/site';
 import { countOpenDrafts } from '../lib/drafts';
 import { countMyWork, countToCheck } from '../lib/my-work';
 import { waitingCount } from '../lib/my-profile';
@@ -14,6 +13,8 @@ import newCss from '../styles/admin-new.css?inline';
 // Issue #298: the dark set, sent by the server with the page so nothing flashes. Light sends none of it.
 import darkCss from '../styles/admin-dark.css?inline';
 import { getSection, inSectionOrder } from '../lib/sections';
+import { DEFAULT_ORGANIZATION } from '../lib/organization-rules';
+import { organization, inPlaceWords, zoneShortWords } from '../lib/organization';
 
 interface Props {
   title: string;
@@ -26,6 +27,12 @@ interface Props {
   trail?: string;
 }
 const { title, current, wide, compact, trail } = Astro.props;
+const org = organization();
+// For the dashboard's scripts, only where they differ from the built-in ones (issue #255).
+const marks = {
+  ...(org.timeZone === DEFAULT_ORGANIZATION.timeZone ? {} : { 'data-zone': org.timeZone, 'data-zone-short': zoneShortWords() }),
+  ...(org.placeOne === DEFAULT_ORGANIZATION.placeOne && org.placeMany === DEFAULT_ORGANIZATION.placeMany ? {} : { 'data-place-one': org.placeOne, 'data-place-many': org.placeMany }),
+};
 const user = Astro.locals.user;
 const signedIn = !!(user && Astro.locals.session?.mfaPassed);
 // Issue #250: the person's own choice. Sign-in pages always look the same.
@@ -60,6 +67,7 @@ const ICONS: Record<string, string> = {
   issues: 'M4 6h16v12H4zM4 7l8 6 8-6',
   pages: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4',
   navigation: 'M4 6h16M4 12h16M4 18h10',
+  organization: 'M4 21h16M6 21V4h9v17M15 9h3v12M9 8h3M9 12h3M9 16h3',
   sections: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   homepage: 'M4 5h16v5H4zM4 14h7v5H4zM14 14h6v5h-6z',
   'header-footer': 'M4 5h16v4H4zM4 15h16v4H4z',
@@ -86,12 +94,12 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
     <meta charset="utf-8" />
     <meta name="viewport" content={isNew ? 'width=device-width, initial-scale=1, viewport-fit=cover' : 'width=device-width, initial-scale=1'} />
     <meta name="robots" content="noindex, nofollow" />
-    <title>{title} | {SITE.name} editors</title>
+    <title>{title} | {org.name} editors</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     {isNew && <style is:inline set:html={newCss} />}
     {dark && <style is:inline data-dark={scheme} set:html={dark} />}
   </head>
-  <body class:list={['admin', { 'adm-compact': compact, 'adm-plain': !signedIn, nd: isNew }]}>
+  <body class:list={['admin', { 'adm-compact': compact, 'adm-plain': !signedIn, nd: isNew }]} {...marks}>
     {isNew ? (
       <NewShell groups={newMenu(user)} active={active} current={current} waiting={waiting} initials={initials} crumb={crumb} role={levelLabel(user)} wide={wide} compact={compact}>
         <slot />
@@ -100,8 +108,8 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
     <>
     <a class="skip" href="#main">Skip to content</a>
     <div class="adm-shell">
-      <aside class="adm-side" aria-label="IMConnected editor dashboard">
-        <a class="admin-brand" href="/admin"><span class="adm-tile" aria-hidden="true">I</span><span class="adm-brand-text"><strong>IMConnected</strong><span class="admin-brand-kicker">Editor dashboard</span></span></a>
+      <aside class="adm-side" aria-label={`${org.name} editor dashboard`}>
+        <a class="admin-brand" href="/admin"><span class="adm-tile" aria-hidden="true">{[...org.name][0]}</span><span class="adm-brand-text"><strong>{org.name}</strong><span class="admin-brand-kicker">Editor dashboard</span></span></a>
         {signedIn && (
           <details class="adm-menu" id="adm-menu" open>
             <summary><span>Menu</span></summary>

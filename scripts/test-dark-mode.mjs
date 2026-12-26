@@ -264,7 +264,7 @@ const screens = () => [
   '/admin', '/admin?q=zzzz-nothing', '/admin/announcements', '/admin/events', '/admin/published', '/admin/published?q=zzzz-nothing',
   '/admin/authors', `/admin/authors/${D.author}`, '/admin/churches', `/admin/churches/${D.church}`, '/admin/topics', `/admin/topics/${D.topic}`, '/admin/media', `/admin/media/${D.sha}`, `/admin/media/pick?draft=${D.story}`,
   '/admin/issues', '/admin/issues?issue=5', '/admin/pages', `/admin/pages/${D.page}`, '/admin/navigation', '/admin/sections', '/admin/sections/new', '/admin/sections/retire', '/admin/homepage', '/admin/backups',
-  '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/services/email', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit',
+  '/admin/organization', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/services/email', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit',
   '/admin/account', '/admin/profile', '/admin/settings', '/admin/find?q=password', '/admin/find?q=zzzz-nothing', '/admin/help',
   `/admin/drafts/${D.story}`, `/admin/drafts/${D.modules}`, `/admin/drafts/${D.story}/notes`, '/admin/drafts/999999', `/admin/drafts/${D.story}?e=conflict`, `/admin/drafts/${D.story}?n=saved`,
 ];

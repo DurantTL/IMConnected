@@ -1,9 +1,10 @@
 import type { PublicStory } from './stories';
+import { zoneDay } from './organization.ts';
+/** Today's day in the organization's time zone (issue #255). */
 export function conferenceDay(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
-  return ['year', 'month', 'day'].map((type) => parts.find((p) => p.type === type)!.value).join('-');
+  return zoneDay(now.getTime());
 }
-/** An event that has not passed by the America/Chicago day (one without a date counts until someone gives it one). */
+/** An event that has not passed by the organization's day (one without a date counts until someone gives it one). */
 export const isUpcomingEvent = (s: PublicStory, today = conferenceDay()): boolean =>
   s.data.announcement?.kind === 'event' && (!s.data.announcement.eventDate || s.data.announcement.eventDate >= today);
 /** Soonest first; events without a date last. */

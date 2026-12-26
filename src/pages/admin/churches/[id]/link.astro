@@ -8,6 +8,7 @@ import { placeLine } from '../../../../lib/church-fields';
 import { handleLinkPost, type LinkPostResult } from '../../../../lib/profile-link-page';
 import { can } from '../../../../lib/permissions';
 import '../../../../styles/admin-authors.css';
+import { inPlaceWords } from '../../../../lib/organization';
 export const prerender = false;
 const user = Astro.locals.user!;
 if (!can(user, 'church.link')) return new Response('You don’t have permission to open this page.', { status: 403 });
@@ -15,7 +16,7 @@ const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 
 
 let post: LinkPostResult | null = null;
 if (Astro.request.method === 'POST' && id) {
-  post = await handleLinkPost(churchLinks, user.id, id, Astro.request, Astro.clientAddress, 'No church page');
+  post = await handleLinkPost(churchLinks, user.id, id, Astro.request, Astro.clientAddress, inPlaceWords('No church page'));
   if (post.status) Astro.response.status = post.status;
 }
 const c = id ? getChurch(id) : null;
@@ -29,7 +30,7 @@ const preview = c ? churchLinks.preview(c) : null;
     <AdminProfileLinks
       action={`/admin/churches/${c.id}/link`} names={churchNames(c)} version={c.updatedAt} visible={c.visible} batches={churchLinks.batches(c.id)} post={post}
       preview={{ ...preview, sameName: preview.sameName.map((o) => ({ name: o.name, detail: placeLine(o.city, o.state) })) }}
-      words={{ eyebrow: 'Church or school', match: 'Stories whose church is typed exactly', changes: 'Linking changes only which page the story points to: never the text, the typed church, the date or the order.', hidden: 'This entry is hidden, so readers see nothing until it is shown.', noun: 'entry', other: 'church or school', choose: 'church page', sameName: 'Another entry uses one of these names', sameNameTick: 'tick only the stories from this place', none: 'No unlinked live stories have this church typed.', typedPrefix: 'Church:' }}
+      words={{ eyebrow: inPlaceWords('Church or school'), match: inPlaceWords('Stories whose church is typed exactly'), changes: inPlaceWords('Linking changes only which page the story points to: never the text, the typed church, the date or the order.'), hidden: 'This entry is hidden, so readers see nothing until it is shown.', noun: 'entry', other: inPlaceWords('church or school'), choose: inPlaceWords('church page'), sameName: 'Another entry uses one of these names', sameNameTick: 'tick only the stories from this place', none: inPlaceWords('No unlinked live stories have this church typed.'), typedPrefix: inPlaceWords('Church:') }}
     />
   )}
 </Admin>

@@ -1,13 +1,14 @@
+import { organization } from '../organization';
 import { Secret, TOTP } from 'otpauth';
 import QRCode from 'qrcode';
 import { getDb } from '../db';
 import { decryptSecret, encryptSecret } from './secret';
 
 const PERIOD = 30;
-const ISSUER = 'IMConnected';
+// The name an authenticator app shows: the organization's (issue #255). A colon would split the app's label.
 
 function totp(secretBase32: string, email: string): TOTP {
-  return new TOTP({ issuer: ISSUER, label: email, algorithm: 'SHA1', digits: 6, period: PERIOD, secret: Secret.fromBase32(secretBase32) });
+  return new TOTP({ issuer: organization().name.replaceAll(':', ' '), label: email, algorithm: 'SHA1', digits: 6, period: PERIOD, secret: Secret.fromBase32(secretBase32) });
 }
 
 interface Row {
