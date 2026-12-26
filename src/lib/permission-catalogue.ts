@@ -50,6 +50,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'navigation.manage', group: 'Site', label: 'Website menu' },
   { key: 'sections.manage', group: 'Site', label: 'Sections and categories' },
   { key: 'groups.manage', group: 'Site', label: 'Conferences and groups', hint: 'The list of groups that share this site, and what one is called' },
+  { key: 'language.manage', group: 'Site', label: 'Languages', hint: 'The site’s main language and the others stories may be written in' },
   { key: 'homepage.manage', group: 'Site', label: 'Home page layout' },
   { key: 'chrome.manage', group: 'Site', label: 'Header and footer' },
   { key: 'appearance.manage', group: 'Site', label: 'Appearance' },
@@ -97,7 +98,7 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view', 'translation.check')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
   communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS)] },

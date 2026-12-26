@@ -110,6 +110,8 @@ function seed() {
   D.foreign = draft('Synthetic foreign draft', { by: P.other.id });
   D.own = draft('Synthetic own draft', { by: P.probe.id, email: 'sam.sample@synthetic.invalid' });
   D.youth = draft('Synthetic youth draft', { by: P.other.id, section: 'youth' });
+  D.machine = draft('Synthetic machine translation', { by: P.probe.id });
+  run("UPDATE drafts SET machine_translated = 1, language = 'es' WHERE id = ?", D.machine);
   D.secret = draft('Synthetic hidden news draft', { by: P.other.id });
   run('INSERT INTO draft_notes (draft_id, author_id, body, created_at) VALUES (?, ?, ?, 1)', D.own, P.other.id, 'Synthetic note from someone else.');
   D.story = add("INSERT INTO stories (slug, title, dek, section, area, author, church, date, body, featured, draft, status, source, published_at, updated_at) VALUES ('synthetic-live', 'Synthetic live story', 'x', 'news', 'conference', 'Synthetic Author', 'Synthetic Church', '2026-01-02', 'Made up.', 0, 0, 'live', 'editor', 1, 1)");
@@ -151,6 +153,8 @@ const CASES = {
   'navigation.manage': [[], page(() => '/admin/navigation')],
   'sections.manage': [[], page(() => '/admin/sections')],
   'groups.manage': [[], page(() => '/admin/groups')],
+  'language.manage': [[], page(() => '/admin/languages')],
+  'translation.check': [[], page(() => `/admin/drafts/${D.machine}`, 'value="check"')],
   'redirects.manage': [[], page(() => '/admin/redirects')],
   'search.manage': [[], page(() => '/admin/search')],
   'google.manage': [[], page(() => '/admin/google')],
@@ -167,7 +171,7 @@ const BASE_GRANTS = { 'calendar.view': 'all', 'media.use': 'all' };
 
 async function switches() {
   // Conferences start off, and their screen with them (issue #267).
-  run("INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?1, 1) ON CONFLICT (id) DO UPDATE SET config = ?1, version = version + 1", JSON.stringify({ on: ['groups'] }));
+  run("INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?1, 1) ON CONFLICT (id) DO UPDATE SET config = ?1, version = version + 1", JSON.stringify({ on: ['groups', 'languages'] }));
   await new Promise((done) => setTimeout(done, 1300)); // the server reads the switches once a second
   check('every permission a role can hold has a case (writing your own drafts is always on; Connections is never offered)', PERMISSIONS.filter((p) => !p.floor && !p.adminOnly).every((p) => CASES[p.key]) && Object.keys(CASES).length === PERMISSIONS.filter((p) => !p.floor && !p.adminOnly).length);
   const created = await req('admin', 'POST', '/admin/roles', { action: 'create', name: 'Probe role', role: 'editor', page_user: String(P.admin.id) });

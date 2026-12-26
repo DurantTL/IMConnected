@@ -1,0 +1,75 @@
+---
+// The language of a draft and its other versions (issue #271), in the editor's Settings tab (the new editor's Details).
+// The language and the machine tick belong to the draft form; the buttons post a form of their own. With the feature off
+// only a machine translation still waiting for its check is shown, so it can be checked.
+import { can, type Actor } from '../lib/permissions';
+import { findLanguage, languageName } from '../lib/languages';
+import { draftTranslation, effective, languageChoices, languagesOn, translationBlocked } from '../lib/translations';
+import { versionsFor } from '../lib/translation-actions';
+import type { Draft } from '../lib/drafts';
+interface Props { draft: Draft; actor: Actor; editable: boolean; open: boolean; refused?: string }
+const { draft, actor, editable, open, refused } = Astro.props;
+const on = languagesOn();
+const state = draftTranslation(draft.id);
+const waiting = translationBlocked(draft.id);
+const mine = effective(state.language);
+const versions = on ? versionsFor(actor.id, draft) : [];
+const taken = new Set([mine, ...versions.filter((v) => v.state !== 'rejected').map((v) => v.language)]);
+const toMake = on && can(actor, 'draft.create') ? languageChoices('').filter((c) => !taken.has(c)) : [];
+const STATE = { live: 'Live', draft: 'Draft', rejected: 'Rejected', offline: 'Not on the site' } as const;
+const mayCheck = waiting && open && can(actor, 'translation.check');
+---
+{(on || waiting) && (
+  <details class="ed-group" data-group="language" data-group-default="closed" data-group-auto-open={waiting || refused || versions.length ? 'true' : undefined} open id="translation-card">
+    <summary class="ed-group-summary"><span>{on ? 'Languages' : 'Machine translation'}</span></summary>
+    <div class="ed-group-body tr-body">
+      {on && (
+        <label>Language of this story
+          <select form="draft-form" name="language" id="f-language" disabled={!editable}>
+            {languageChoices(mine).map((code) => <option value={code} selected={code === mine}>{languageName(code)}</option>)}
+          </select>
+        </label>
+      )}
+      {refused && <p class="admin-error" data-language-note>{refused}</p>}
+      {!refused && <p class="admin-error" data-language-note hidden></p>}
+      {on && (
+        <>
+          <input form="draft-form" type="hidden" name="machinePresent" value="1" disabled={!editable} />
+          <label class="ed-check"><input form="draft-form" type="checkbox" name="machineTranslated" value="1" checked={state.machine} disabled={!editable || (state.machine && !can(actor, 'translation.check'))} /> This was translated by a machine</label>
+        </>
+      )}
+      {waiting && <p class="admin-note" id="translation-waiting">This is a machine translation that nobody has checked, so it can’t be published or scheduled yet.{mayCheck ? ' Read it against the original, save your changes, then confirm below.' : ' Ask an editor to check it.'}</p>}
+      {state.machine && !waiting && state.checkedAt && <p class="admin-note" id="translation-checked">This machine translation has been checked.</p>}
+      {versions.length > 0 && (
+        <ul class="tr-versions" aria-label="Other versions">
+          {versions.map((v) => (
+            <li data-version={v.state}>
+              <span lang={findLanguage(v.language) ? v.language : undefined}>{findLanguage(v.language)?.own ?? v.language}</span>
+              <span class="tr-state">{STATE[v.state]}</span>
+              {v.draftId !== null
+                ? <a href={`/admin/drafts/${v.draftId}`}>{v.title || 'Untitled story'}</a>
+                : <a href={`/stories/${v.slug}/`}>{v.title || 'Untitled story'}</a>}
+            </li>
+          ))}
+        </ul>
+      )}
+      <form id="translation-form" method="post" action={`/api/admin/drafts/${draft.id}/translation`}>
+        <input type="hidden" name="version" value={draft.updatedAt} />
+        <input type="hidden" name="page_user" value={actor.id} />
+        {mayCheck && <p><button type="submit" class="cms-btn" name="op" value="check">I have checked this translation</button></p>}
+        {toMake.length > 0 && (
+          <div class="tr-make">
+            <label>Make a version in
+              <select name="new_language">
+                {toMake.map((code) => <option value={code}>{languageName(code)}</option>)}
+              </select>
+            </label>
+            <p><button type="submit" class="cms-btn secondary" name="op" value="make">Make the version</button></p>
+          </div>
+        )}
+        {on && open && versions.length > 0 && <p><button type="submit" class="cms-btn secondary" name="op" value="unlink">Unlink from the other versions</button></p>}
+      </form>
+      {on && toMake.length > 0 && <p class="hint">You get a copy of this story to translate. The site does not translate it for you.</p>}
+    </div>
+  </details>
+)}
