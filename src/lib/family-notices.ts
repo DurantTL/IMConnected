@@ -20,6 +20,7 @@ import { loadActor } from './draft-access';
 import { can } from './permissions';
 import { mustClean } from './photo-clean.mjs';
 import { validIssueMonth } from './magazine';
+import { markScrub, scrubWithRetry } from './db-scrub';
 import {
   DEFAULT_SETTINGS, KEEP, KINDS, PER_PAGE, belowMinimum, isKind, readSettings,
   type Clean, type Kind, type Sender, type Settings,
@@ -173,13 +174,16 @@ export function createNotice(c: Clean, contacts: NewContacts, photo: Photo | nul
   return id;
 }
 
-export type Write = { status: 'saved' | 'unchanged' | 'conflict' | 'missing' } | { status: 'refused'; error: string };
+export type Write = { status: 'saved' | 'unchanged' | 'conflict' | 'missing' } | { status: 'refused'; error: string; field?: string };
+const belowRules = (kind: Kind, s: Settings): string =>
+  `The rules start ${kind === 'birthday' ? 'birthdays at age' : 'anniversaries at'} ${kind === 'birthday' ? s.minBirthday : s.minAnniversary}. An administrator can change that under Family notice settings.`;
 const FIELD_COLUMNS = { names: 'names', years: 'years', born: 'born_on', date: 'date_on', place: 'place', text: 'body', group: 'group_key', church: 'church' } as const;
 
 /**
  * Version-checked. The kind never changes. `photo`: a new one, 'remove', or null to keep. While a second person is
  * required (publishing rules), changing what readers see takes an approved notice off the site until someone else
- * approves it again.
+ * approves it again. An approved notice's years can't be changed to a number that could not be approved; its other words
+ * can still be put right after the minimum was raised.
  */
 export function updateNotice(id: number, version: number, c: Clean, photo: Photo | 'remove' | null, userId: number, ip: string, now = Date.now()): Write & { waiting?: boolean } {
   const out = tx((): Write & { waiting?: boolean } => {
@@ -187,6 +191,7 @@ export function updateNotice(id: number, version: number, c: Clean, photo: Photo
     const n = getNotice(id);
     if (!n) return { status: 'missing' };
     if (n.version !== version) return { status: 'conflict' };
+    if (n.status === 'approved' && c.years !== n.years && belowMinimum(n.kind, c.years, familySettings())) return { status: 'refused', error: belowRules(n.kind, familySettings()), field: 'years' };
     const changed: string[] = Object.entries(FIELD_COLUMNS).filter(([f]) => (c[f as keyof Clean] ?? null) !== (n[f as keyof Notice] ?? null)).map(([f]) => f);
     let file = n.photoFile;
     if (photo === 'remove') file = '';
@@ -221,11 +226,11 @@ export function decide(id: number, version: number, what: Decision, userId: numb
     if (n.version !== version || !FROM[what].includes(n.status)) return { status: 'conflict' };
     if (what === 'approve') {
       const s = familySettings();
-      if (belowMinimum(n.kind, n.years, s)) return { status: 'refused', error: `The rules start ${n.kind === 'birthday' ? 'birthdays at age' : 'anniversaries at'} ${n.kind === 'birthday' ? s.minBirthday : s.minAnniversary}. An administrator can change that under Family notice settings.` };
+      if (belowMinimum(n.kind, n.years, s)) return { status: 'refused', error: belowRules(n.kind, s) };
       if (publishingRules().secondPerson && needsAnotherPerson(userId, n.authors, [], false)) return { status: 'refused', error: 'Another person has to approve this one, because only you have added or changed it. That is your publishing rule.' };
     }
     getDb().prepare(
-      `UPDATE family_notices SET status = ?, version = version + 1, updated_at = ?, decided_at = ?, decided_by = ?,
+      `UPDATE family_notices SET status = ?, version = version + 1, updated_at = ?, decided_at = ?, decided_by = ?, first_decided_at = COALESCE(first_decided_at, ?3),
          approved_at = ${what === 'approve' ? '?3' : 'approved_at'}, authors = ${what === 'approve' ? "'[]'" : 'authors'} WHERE id = ?`,
     ).run(TO[what], now, now, userId, id);
     audit(`family.${what}`, { userId, target: `family:${id}`, ip });
@@ -304,13 +309,34 @@ export function magazineNotices(month: string): Notice[] {
 
 // ---------- removal ----------
 
-/** The daily cleanup: contact details 180 days after a decision, rejected and taken-down notices after 30. */
+/**
+ * The daily cleanup, and the only place a notice or a sender's details are deleted. Details go 180 days after the first
+ * decision, also when the notice was sent back to wait since; a declined or taken-down notice 30 days after that; one
+ * nobody has decided on 180 days after its last change, details and photo with it (the files by the sweep).
+ * Details must not stay readable in the database files. SQLite can leave an old copy of a row in a page's unused part when it
+ * rearranges it, so the small contacts table is emptied (`secure_delete` overwrites its pages) and the rest written back,
+ * and the write-ahead log is emptied after the commit (db-scrub.ts, which keeps trying).
+ */
 export function expireFamilyData(now = Date.now()): { contacts: number; notices: number } {
   const out = tx(() => {
     const db = getDb();
-    const notices = db.prepare("DELETE FROM family_notices WHERE status IN ('rejected', 'removed') AND decided_at <= ?").run(now - KEEP.declined * DAY_MS);
-    const contacts = db.prepare('DELETE FROM family_notice_contacts WHERE notice_id IN (SELECT id FROM family_notices WHERE decided_at <= ?)').run(now - KEEP.contacts * DAY_MS);
-    return { contacts: Number(contacts.changes), notices: Number(notices.changes) };
+    const held = () => Number((db.prepare('SELECT COUNT(*) AS n FROM family_notice_contacts').get() as { n: number }).n);
+    const before = held();
+    const notices = Number(db.prepare("DELETE FROM family_notices WHERE (status IN ('rejected', 'removed') AND decided_at <= ?) OR (status = 'new' AND updated_at <= ?)")
+      .run(now - KEEP.declined * DAY_MS, now - KEEP.undecided * DAY_MS).changes);
+    db.prepare('DELETE FROM family_notice_contacts WHERE notice_id IN (SELECT id FROM family_notices WHERE first_decided_at <= ?)').run(now - KEEP.contacts * DAY_MS);
+    const contacts = before - held();
+    if (contacts) {
+      const rest = db.prepare('SELECT * FROM family_notice_contacts').all() as Record<string, string | number | null>[];
+      db.exec('DELETE FROM family_notice_contacts');
+      for (const row of rest) {
+        const cols = Object.keys(row);
+        db.prepare(`INSERT INTO family_notice_contacts (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...Object.values(row));
+      }
+    }
+    if (contacts || notices) markScrub('family_scrub_pending', now);
+    return { contacts, notices };
   });
+  if (out.contacts || out.notices) scrubWithRetry();
   return out;
 }

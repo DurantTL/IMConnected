@@ -34,7 +34,7 @@ function safeRun(): void {
   try {
     const n = runRetention();
     lastRun = Date.now();
-    if (scrubPending()) scrubWithRetry(); // a removed correction or key not yet cleared before a restart (issues #191, #247)
+    if (scrubPending()) scrubWithRetry(); // something removed but not yet cleared before a restart (issues #191, #247, #270)
     pruneLog(); // the list of recent emails: 30 days at most (issue #248)
     pruneMisses(); // searches that found nothing: 90 days at most (issue #262)
     pruneMissed(); // missed addresses: 90 days at most (issue #263)

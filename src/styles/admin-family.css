@@ -30,3 +30,6 @@
 .fam .admin-card button { margin-top: 0; }
 .fam .admin-card button.secondary { background: var(--adm-card, #fff); color: var(--adm-navy); border: 1px solid var(--adm-field); }
 .fam .admin-card button.danger { background: var(--adm-danger, var(--adm-coral)); color: var(--adm-on-fill, #fff); }
+.fam .family-errors a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+.fam .family-error { display: block; margin: 4px 0; font-size: .88rem; font-weight: 600; color: var(--adm-bad-ink, #8a1f12); }
+.fam [aria-invalid="true"] { border-color: var(--adm-bad-ink, #8a1f12); }

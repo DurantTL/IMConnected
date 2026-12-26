@@ -1,6 +1,7 @@
 // Tells the people who look after family notices that one arrived (issue #270): the kind and a link, never a name, the
 // words or a contact. A failure never fails the notice. Those who turned off the new-submission email, or are in their
-// quiet hours or daily summary for it, are not emailed; the dashboard shows what is waiting.
+// quiet hours or have a daily summary for it, get none, not later either (the queue of held notices holds drafts only):
+// Home, My work and the drafts list say how many are waiting (FamilyWaiting.astro).
 import { ACTIVE_USERS, loadActors } from './draft-access';
 import { can } from './permissions';
 import { buildFamilyNotice, emailConfigured, postEmailBatch } from './email';

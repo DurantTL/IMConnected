@@ -2,27 +2,31 @@
 // The fields of one kind of family notice in the dashboard (issue #270): adding one in the office and editing one.
 import { KIND_INFO, LIMITS, type Fields } from '../lib/family-rules';
 import { LIMITS as SITE_LIMITS } from '../lib/limits';
+import { organization } from '../lib/organization';
+import { placeWords } from '../lib/organization-rules';
+import type { FormErrors } from '../lib/family-form';
+import FamilyErrors from './FamilyErrors.astro';
 import { groupOptions, groupWord, groupsOn } from '../lib/groups';
 
-interface Props { values: Fields; hasPhoto?: boolean }
-const { values: v, hasPhoto = false } = Astro.props;
+interface Props { values: Fields; form: FormErrors; hasPhoto?: boolean }
+const { values: v, form, hasPhoto = false } = Astro.props;
 const info = KIND_INFO[v.kind];
 const groups = groupsOn() ? groupOptions(v.group) : [];
 ---
-<label class="fam-field">{info.names.label}<input name="names" value={v.names} maxlength={LIMITS.names} required /></label>
-{info.years && <label class="fam-field">{info.years.label}<input name="years" value={v.years} inputmode="numeric" maxlength="3" required /></label>}
+<div><label class="fam-field">{info.names.label}<input {...form.attrs('names')} name="names" value={v.names} maxlength={LIMITS.names} required /></label><FamilyErrors form={form} field="names" /></div>
+{info.years && <div><label class="fam-field">{info.years.label}<input {...form.attrs('years')} name="years" value={v.years} inputmode="numeric" maxlength="3" required /></label><FamilyErrors form={form} field="years" /></div>}
 <div class="fam-row">
-  {info.born && <label class="fam-field">{info.born}<input type="date" name="born" value={v.born} /></label>}
-  {info.date && <label class="fam-field">{info.date.label}<input type="date" name="date" value={v.date} required={info.date.required} /></label>}
+  {info.born && <div><label class="fam-field">{info.born}<input {...form.attrs('born')} type="date" name="born" value={v.born} /></label><FamilyErrors form={form} field="born" /></div>}
+  {info.date && <div><label class="fam-field">{info.date.label}<input {...form.attrs('date')} type="date" name="date" value={v.date} required={info.date.required} /></label><FamilyErrors form={form} field="date" /></div>}
 </div>
-{info.place && <label class="fam-field">{info.place}<input name="place" value={v.place} maxlength={LIMITS.place} /></label>}
-<label class="fam-field">{info.text.label}<textarea name="text" rows="8" maxlength={LIMITS.text} required={info.text.required}>{v.text}</textarea></label>
+{info.place && <div><label class="fam-field">{info.place}<input {...form.attrs('place')} name="place" value={v.place} maxlength={LIMITS.place} /></label><FamilyErrors form={form} field="place" /></div>}
+<div><label class="fam-field">{info.text.label}<textarea {...form.attrs('text')} name="text" rows="8" maxlength={LIMITS.text} required={info.text.required}>{v.text}</textarea></label><FamilyErrors form={form} field="text" /></div>
 <div class="fam-row">
-  <label class="fam-field">Church<input name="church" value={v.church} maxlength={LIMITS.church} /></label>
+  <div><label class="fam-field">{placeWords('Church', organization())}<input {...form.attrs('church')} name="church" value={v.church} maxlength={LIMITS.church} /></label><FamilyErrors form={form} field="church" /></div>
   {groups.length > 0 && (
-    <label class="fam-field">{groupWord()}<select name="group"><option value="">None</option>{groups.map((g) => <option value={g.key} selected={g.key === v.group}>{g.name}</option>)}</select></label>
+    <div><label class="fam-field">{groupWord()}<select {...form.attrs('group')} name="group"><option value="">None</option>{groups.map((g) => <option value={g.key} selected={g.key === v.group}>{g.name}</option>)}</select></label><FamilyErrors form={form} field="group" /></div>
   )}
 </div>
-<label class="fam-field">{hasPhoto ? 'Replace the photo' : 'Photo (optional)'}<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif" /></label>
-<p class="admin-note">One photo, at most {SITE_LIMITS.maxPhotoMB} MB.</p>
-<label class="fam-field">Describe the photo for people who can’t see it<input name="photoAlt" value={v.photoAlt} maxlength={LIMITS.photoAlt} /></label>
+<div><label class="fam-field">{hasPhoto ? 'Replace the photo' : 'Photo (optional)'}<input {...form.attrs('photo', form.id('photo-hint'))} type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif" /></label><FamilyErrors form={form} field="photo" /></div>
+<p class="admin-note" id={form.id('photo-hint')}>One photo, at most {SITE_LIMITS.maxPhotoMB} MB.</p>
+<div><label class="fam-field">Describe the photo for people who can’t see it<input {...form.attrs('photoAlt')} name="photoAlt" value={v.photoAlt} maxlength={LIMITS.photoAlt} /></label><FamilyErrors form={form} field="photoAlt" /></div>

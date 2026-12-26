@@ -9,6 +9,9 @@ import { CONSENT, CONSENT_GUARDIAN, EMPTY_FIELDS, KIND_INFO, LIMITS, isKind, off
 import { LIMITS as SITE_LIMITS } from '../../lib/limits';
 import { currentGroups, groupWord, groupsOn } from '../../lib/groups';
 import { organization } from '../../lib/organization';
+import { placeWords } from '../../lib/organization-rules';
+import { formErrors } from '../../lib/family-form';
+import FamilyErrors from '../../components/FamilyErrors.astro';
 
 export const prerender = false;
 
@@ -22,20 +25,24 @@ const sent = Astro.request.method === 'GET' && Astro.url.searchParams.get('sent'
 const settings = familySettings();
 const kinds = offeredKinds(settings);
 const asked = Astro.url.searchParams.get('kind');
-const kind = isKind(asked) && kinds.includes(asked) ? asked : null;
-if (asked !== null && !kind) return gone();
+// After sending, the address says only which kind it was, for the words of the thank-you.
+const thanks = sent && isKind(asked) ? asked : null;
+const kind = !sent && isKind(asked) && kinds.includes(asked) ? asked : null;
+if (asked !== null && !kind && !thanks) return gone();
 
 let outcome: Extract<Outcome, { sent: false }> | null = null;
 if (Astro.request.method === 'POST') {
   if (!kind) return gone();
   const result = await takeNotice(Astro.request, Astro.clientAddress, kind);
-  if (result.sent) return Astro.redirect('/family-notices/send/?sent=1', 303);
+  if (result.sent) return Astro.redirect(`/family-notices/send/?sent=1&kind=${kind}`, 303);
   outcome = result;
   Astro.response.status = result.status;
 }
 const info = kind ? KIND_INFO[kind] : null;
 const v = outcome?.typed.fields ?? { ...EMPTY_FIELDS };
 const who = outcome?.typed.sender ?? { name: '', email: '', phone: '', relation: '' };
+const form = formErrors(outcome?.errors ?? []);
+const say = (text: string) => placeWords(text, org);
 const groups = groupsOn() ? currentGroups() : [];
 const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
 ---
@@ -43,46 +50,51 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
   <div class="wrap family-form">
     <header class="page-head">
       <h1>{info ? `Send a notice: ${info.one.toLowerCase()}` : 'Send a family notice'}</h1>
-      <p>Births, weddings, anniversaries, birthdays, new members and obituaries. Someone at {org.name} reads each one before it appears.</p>
+      {kind === 'obituary' && <p>We are sorry for your loss. Someone at {org.name} reads each notice before it appears.</p>}
+      {!kind && !sent && <p>Births, weddings, anniversaries, birthdays, new members and obituaries. Someone at {org.name} reads each one before it appears.</p>}
     </header>
 
     {sent ? (
       <div class="notice ok" role="status">
-        <p><strong>Thank you. Your notice has been sent.</strong> It appears once someone here has read it.</p>
+        {thanks === 'obituary'
+          ? <p><strong>Thank you. We have your notice.</strong> We are sorry for your loss. Someone at {org.name} will read it with care before it appears.</p>
+          : <p><strong>Thank you. Your notice has been sent.</strong> It appears once someone at {org.name} has read it.</p>}
         <p><a href="/family-notices/send/">Send another notice</a></p>
       </div>
     ) : !kind ? (
       kinds.length === 0 ? <p>{org.name} isn’t taking family notices right now.</p> : (
         <nav aria-labelledby="family-what">
-          <h2 id="family-what">What would you like to announce?</h2>
+          <h2 id="family-what">What kind of notice is it?</h2>
           <ul class="family-choices">
             {kinds.map((k) => <li><a href={`/family-notices/send/?kind=${k}`}>{KIND_INFO[k].one}</a></li>)}
           </ul>
         </nav>
       )
     ) : (
-      <form class="form" method="post" action={`/family-notices/send/?kind=${kind}`} enctype="multipart/form-data">
+      <form class="form" data-family-kind={kind} method="post" action={`/family-notices/send/?kind=${kind}`} enctype="multipart/form-data">
         <p><a class="family-change" href="/family-notices/send/">Choose a different kind of notice</a></p>
         {outcome && (
           <div class="notice error" role="alert" id="family-errors" tabindex="-1" autofocus>
             <p><strong>Your notice was not sent.</strong></p>
-            <ul>{outcome.errors.map((e) => <li>{e}</li>)}</ul>
+            <FamilyErrors form={form} />
           </div>
         )}
         <div class="notice family-published">
-          <p><strong>What is published:</strong> the names, the facts and words below, the church and the photo. <strong>What is not:</strong> your name, email, phone number and how you know the family. Only the people who handle these notices see those.</p>
+          <p><strong>What is published:</strong> {say('the names, the facts and words below, the church and the photo.')} <strong>What is not:</strong> your name, email, phone number and how you know the family. Only the people who handle these notices see those.</p>
         </div>
 
         <fieldset>
           <legend>The notice</legend>
           <div class="field">
             <label for="names">{info!.names.label} *</label>
-            <input id="names" name="names" type="text" required maxlength={LIMITS.names} value={v.names} />
+            <input {...form.attrs('names')} name="names" type="text" required maxlength={LIMITS.names} value={v.names} />
+            <FamilyErrors form={form} field="names" />
           </div>
           {info!.years && (
             <div class="field">
               <label for="years">{info!.years.label} *</label>
-              <input id="years" name="years" type="text" inputmode="numeric" pattern="[0-9]{1,3}" required maxlength="3" value={v.years} aria-describedby={settings[info!.years.minimum] ? 'years-hint' : undefined} />
+              <input {...form.attrs('years', settings[info!.years.minimum] > 0 && 'years-hint')} name="years" type="text" inputmode="numeric" pattern="[0-9]{1,3}" required maxlength="3" value={v.years} />
+              <FamilyErrors form={form} field="years" />
               {settings[info!.years.minimum] > 0 && <span class="hint" id="years-hint">We share these from {settings[info!.years.minimum]} {kind === 'anniversary' ? 'years of marriage' : 'years of age'}.</span>}
             </div>
           )}
@@ -90,39 +102,45 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
             {info!.born && (
               <div class="field">
                 <label for="born">{info!.born}</label>
-                <input id="born" name="born" type="date" value={v.born} />
+                <input {...form.attrs('born')} name="born" type="date" value={v.born} />
+                <FamilyErrors form={form} field="born" />
               </div>
             )}
             {info!.date && (
               <div class="field">
                 <label for="date">{info!.date.label}{info!.date.required ? ' *' : ''}</label>
-                <input id="date" name="date" type="date" required={info!.date.required} value={v.date} />
+                <input {...form.attrs('date')} name="date" type="date" required={info!.date.required} value={v.date} />
+                <FamilyErrors form={form} field="date" />
               </div>
             )}
           </div>
           {info!.place && (
             <div class="field">
               <label for="place">{info!.place}</label>
-              <input id="place" name="place" type="text" maxlength={LIMITS.place} value={v.place} />
+              <input {...form.attrs('place')} name="place" type="text" maxlength={LIMITS.place} value={v.place} />
+              <FamilyErrors form={form} field="place" />
             </div>
           )}
           <div class="field">
             <label for="text">{info!.text.label}{info!.text.required ? ' *' : ''}</label>
-            <textarea id="text" name="text" required={info!.text.required} maxlength={LIMITS.text} aria-describedby={info!.text.hint ? 'text-hint' : undefined}>{v.text}</textarea>
+            <textarea {...form.attrs('text', !!info!.text.hint && 'text-hint')} name="text" required={info!.text.required} maxlength={LIMITS.text}>{v.text}</textarea>
+            <FamilyErrors form={form} field="text" />
             {info!.text.hint && <span class="hint" id="text-hint">{info!.text.hint}</span>}
           </div>
           <div class="row-2">
             <div class="field">
-              <label for="church">Church (optional)</label>
-              <input id="church" name="church" type="text" maxlength={LIMITS.church} value={v.church} />
+              <label for="church">{say('Church (optional)')}</label>
+              <input {...form.attrs('church')} name="church" type="text" maxlength={LIMITS.church} value={v.church} />
+              <FamilyErrors form={form} field="church" />
             </div>
             {groups.length > 0 && (
               <div class="field">
                 <label for="group">{groupWord()} (optional)</label>
-                <select id="group" name="group">
+                <select {...form.attrs('group')} name="group">
                   <option value="">Choose…</option>
                   {groups.map((g) => <option value={g.key} selected={g.key === v.group}>{g.name}</option>)}
                 </select>
+                <FamilyErrors form={form} field="group" />
               </div>
             )}
           </div>
@@ -132,12 +150,14 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
           <legend>A photo (optional)</legend>
           <div class="field">
             <label for="photo">One photo</label>
-            <input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif" />
-            <span class="hint">JPG, PNG, WebP or AVIF, at most {SITE_LIMITS.maxPhotoMB} MB. Where and when it was taken is removed.</span>
+            <input {...form.attrs('photo', 'photo-hint')} name="photo" type="file" accept="image/jpeg,image/png,image/webp,image/avif" />
+            <FamilyErrors form={form} field="photo" />
+            <span class="hint" id="photo-hint">JPG, PNG, WebP or AVIF, at most {SITE_LIMITS.maxPhotoMB} MB. Where and when it was taken is removed.</span>
           </div>
           <div class="field">
             <label for="photoAlt">Describe the photo for people who can’t see it (needed with a photo)</label>
-            <input id="photoAlt" name="photoAlt" type="text" maxlength={LIMITS.photoAlt} value={v.photoAlt} />
+            <input {...form.attrs('photoAlt')} name="photoAlt" type="text" maxlength={LIMITS.photoAlt} value={v.photoAlt} />
+            <FamilyErrors form={form} field="photoAlt" />
           </div>
         </fieldset>
 
@@ -146,21 +166,25 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
           <div class="row-2">
             <div class="field">
               <label for="senderName">Your name *</label>
-              <input id="senderName" name="senderName" type="text" required maxlength={LIMITS.sender} autocomplete="name" value={who.name} />
+              <input {...form.attrs('senderName')} name="senderName" type="text" required maxlength={LIMITS.sender} autocomplete="name" value={who.name} />
+              <FamilyErrors form={form} field="senderName" />
             </div>
             <div class="field">
               <label for="senderEmail">Your email *</label>
-              <input id="senderEmail" name="senderEmail" type="email" required maxlength={LIMITS.email} autocomplete="email" value={who.email} />
+              <input {...form.attrs('senderEmail')} name="senderEmail" type="email" required maxlength={LIMITS.email} autocomplete="email" value={who.email} />
+              <FamilyErrors form={form} field="senderEmail" />
             </div>
           </div>
           <div class="row-2">
             <div class="field">
               <label for="senderPhone">Your phone (optional)</label>
-              <input id="senderPhone" name="senderPhone" type="tel" maxlength={LIMITS.phone} autocomplete="tel" value={who.phone} />
+              <input {...form.attrs('senderPhone')} name="senderPhone" type="tel" maxlength={LIMITS.phone} autocomplete="tel" value={who.phone} />
+              <FamilyErrors form={form} field="senderPhone" />
             </div>
             <div class="field">
               <label for="senderRelation">How you know them (optional)</label>
-              <input id="senderRelation" name="senderRelation" type="text" maxlength={LIMITS.relation} value={who.relation} />
+              <input {...form.attrs('senderRelation')} name="senderRelation" type="text" maxlength={LIMITS.relation} value={who.relation} />
+              <FamilyErrors form={form} field="senderRelation" />
             </div>
           </div>
         </fieldset>
@@ -168,14 +192,16 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
         {kind !== 'birth' && (
           <label class="check"><input type="checkbox" name="minor" value="yes" checked={outcome?.typed.minor} /><span>This is about someone under 18.</span></label>
         )}
-        <label class="check"><input type="checkbox" name="permission" value="yes" required checked={outcome?.typed.permission} /><span>{CONSENT}</span></label>
-        <label class="check"><input type="checkbox" name="guardian" value="yes" required={kind === 'birth'} checked={outcome?.typed.guardian} /><span>{CONSENT_GUARDIAN}{kind === 'birth' ? '' : ' (Needed for anyone under 18.)'}</span></label>
+        <label class="check"><input type="checkbox" {...form.attrs('permission')} name="permission" value="yes" required checked={outcome?.typed.permission} /><span>{CONSENT}</span></label>
+        <FamilyErrors form={form} field="permission" />
+        <label class="check"><input type="checkbox" {...form.attrs('guardian')} name="guardian" value="yes" required={kind === 'birth'} checked={outcome?.typed.guardian} /><span>{CONSENT_GUARDIAN}{kind === 'birth' ? '' : ' (Needed for anyone under 18.)'}</span></label>
+        <FamilyErrors form={form} field="guardian" />
 
         <div class="hp" aria-hidden="true">
           <label for="website">Leave this field empty</label>
           <input id="website" name="website" type="text" tabindex="-1" autocomplete="off" />
         </div>
-        <input type="hidden" name="t" id="t" value="" />
+        <input type="hidden" name="t" id="t" value={outcome?.typed.opened ?? ''} />
 
         {turnstileSiteKey && (
           <Fragment>
@@ -191,9 +217,11 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
 </Base>
 
 <script>
-  // The time the form was opened: a program that fills it in at once is turned away. Without JavaScript it stays empty.
+  import '../../scripts/family-guardian.ts';
+  // The time the form was first opened: a program that fills it in at once is asked again. A refusal sends the first time
+  // back, so putting something right quickly doesn't count as quick. Without JavaScript it stays empty.
   const opened = document.getElementById('t') as HTMLInputElement | null;
-  if (opened) opened.value = String(Date.now());
+  if (opened && !opened.value) opened.value = String(Date.now());
 </script>
 
 <style>
@@ -207,4 +235,7 @@ const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
   .family-form .field textarea { min-height: 160px; }
   .family-form .field input[type='file'] { min-height: 44px; }
   .family-form .btn { min-height: 44px; }
+  .family-form :global(.family-errors a) { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+  .family-form :global(.family-error) { padding-left: 8px; border-left: 3px solid; font-size: 0.88rem; font-weight: 600; }
+  .family-form :global([aria-invalid='true']) { border: 2px solid var(--ink); }
 </style>
