@@ -313,7 +313,7 @@ export function mayMoveDraft(actor: Actor | null | undefined, item: DraftItem, t
 
 /** The same for a live story: both places, no exception. */
 export function mayMoveStory(actor: Actor | null | undefined, from: string, to: string, createdBy: number | null = null, group: { from?: string; to?: string } = {}): boolean {
-  return can(actor, 'story.edit', { section: from, group: group.from, createdBy }) && can(actor, 'story.edit', { section: to, group: group.to ?? group.from, createdBy });
+  return can(actor, 'story.edit', { section: from, group: group.from ?? '', createdBy }) && can(actor, 'story.edit', { section: to, group: group.to ?? group.from ?? '', createdBy });
 }
 
 /** Is this person's editing limited to their sections? */
