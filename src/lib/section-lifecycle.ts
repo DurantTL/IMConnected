@@ -19,7 +19,7 @@ import { isRailKey, type HomepageBlock } from './homepage-layout';
 export const SECTION_MAX = 12;
 /** Every address the site itself uses or may come to use: no section may take one. */
 export const RESERVED_SECTION_KEYS: readonly string[] = [...new Set([...RESERVED_AREA_KEYS, ...SECTION_KEYS, ...Object.keys(LEGACY_SECTION_KEYS),
-  '404', 'admin', 'announcements', 'api', 'authors', 'churches', 'confirm', 'images', 'issues', 'media', 'page-media', 'pages', 'rss', 'search', 'series', 'stories', 'submit', 'topics',
+  '404', 'admin', 'announcements', 'api', 'authors', 'churches', 'confirm', 'images', 'issues', 'media', 'page-media', 'pages', 'rss', 'search', 'series', 'stories', 'style-guide', 'submit', 'topics',
   'favicon', 'robots', 'sitemap', 'health', 'static', 'assets', 'well-known', 'astro', 'image', 'edit', 'retire', 'new', 'constructor', 'prototype'])];
 
 /** Why this word cannot be a new section's address, or null. A key is never used twice, retired ones included. */

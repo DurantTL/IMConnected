@@ -478,7 +478,9 @@ function release(ref) {
   return dir;
 }
 const looks = () => {
-  for (const el of document.querySelectorAll('.nd-scheme, #appearance')) el.remove();
+  // .nd-scheme and #appearance are dark mode's own; the Style guide menu entry and its permission's row in Roles are issue #260's.
+  for (const el of document.querySelectorAll('.rl-row')) if (/style guide/i.test(el.textContent)) el.remove();
+  for (const el of document.querySelectorAll('.nd-scheme, #appearance, li:has(> a[href="/admin/style-guide"])')) el.remove();
   document.activeElement?.blur();
   return [...document.querySelectorAll('body, body *')].filter((el) => !el.closest('script, style, iframe')).map((el) => {
     const s = getComputedStyle(el);

@@ -87,4 +87,5 @@ Who: **All** = everyone who may edit the draft. **Pub** = may publish it (Editor
 | "Not saved", signed out, someone else editing | Floating messages, unchanged, above the sheet. |
 | Stored modules from a newer version | The same small page as before (no panel): status, assignment, schedule, Reject, and the read-only story. |
 | Markdown story | Shown on the page; with `{{photo}}` lines or text the page can't type into, read only there, and a marker problem opens the classic text box. |
+| Wording suggestions (style guide on, with preferred wording) | At the end of Details. |
 | Announcement or event | Starts on Details; the flyer is the first photo in Photos. |

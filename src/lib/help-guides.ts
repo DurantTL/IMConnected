@@ -156,6 +156,15 @@ export const GUIDES: Guide[] = [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
     'Press “Preview” to look, then “Save layout”.',
   ]),
+  g('style-guide', 'style-guide', 'Make a style guide', 'brand voice wording words colors lettering logo copy print public link', '/admin/style-guide', [
+    'Tick “Use a style guide” and press “Save”. Colors and lettering fill themselves in.',
+    'Change the suggested words to yours, and add preferred wording under “Write this” and “Instead of”.',
+    'Press “Open the style guide” to read or print it, or “Save a copy” to send it to someone.',
+  ], 'guide.manage'),
+  g('read-guide', 'style-guide', 'Read the style guide', 'brand voice wording names dates photos logo colors how we write', '/admin/style-guide/read', [
+    'The whole guide is on one page. Use your browser’s Print to print it, or press “Save a copy”.',
+    'While you edit a draft, “Wording suggestions” lists words the guide would say differently. Nothing changes unless you press “Replace”.',
+  ]),
   g('header-footer', 'header-footer', 'Change the words at the top and bottom of every page', 'header footer contact masthead', '/admin/header-footer', [
     'Edit the words and links, or untick a part to hide it.',
     'Press “Save header and footer”.',

@@ -45,6 +45,8 @@ import { CONTENT_PATH } from '../../../lib/content-list';
 import '../../../styles/story-builder.css';
 import '../../../styles/admin-editor.css';
 import { organization, zoneWords } from '../../../lib/organization';
+import WordingAdvice from '../../../components/WordingAdvice.astro';
+import { readGuide } from '../../../lib/style-guide-store';
 export const prerender = false;
 
 // The way back to the Content list (issue #251): the view the person came from, or the plain list on the new dashboard.
@@ -53,6 +55,9 @@ const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 
 // Issue #177: a draft this person may not open is shown exactly like a missing one.
 const item = id === null ? null : loadDraftItem(id);
 const draft = id === null || !can(Astro.locals.user, 'draft.view', item) ? null : getDraft(id);
+// Issue #260: the style guide's preferred wording, only while the guide is on.
+const guide = readGuide();
+const wording = guide.on && guide.words.length ? guide.words : null;
 const may = (action: string) => !!draft && can(Astro.locals.user, action, item);
 const mayPublish = may('draft.publish'), mayFeature = may('draft.feature'), maySetIssue = may('draft.set_issue'), maySeePrivate = may('draft.private');
 if (!draft) {
@@ -574,6 +579,7 @@ const BAR_NAMES: Record<string, string> = {
           <form id="photo-form" method="post" action={`/api/admin/drafts/${draft.id}/photos`} enctype="multipart/form-data">
             <input type="hidden" name="version" value={draft.updatedAt} />
           </form>
+          {wording && <WordingAdvice words={wording} />}
         </div>
 
         <aside class="ed-sidebar" id="ed-sidebar" aria-label="Story sidebar">

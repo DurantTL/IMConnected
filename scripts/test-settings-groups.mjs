@@ -54,7 +54,7 @@ function customRole(id, grants) {
   run('INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES (?, ?, 0, 1, 1, 1)', id, `Synthetic ${id}`);
   for (const [p, s] of [['stories.write', 'all'], ...grants]) run('INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES (?, ?, ?)', id, p, s);
 }
-const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all'], ['organization.manage', 'all']];
+const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all'], ['organization.manage', 'all'], ['guide.manage', 'all']];
 function seed(dir, root) {
   db = openDatabase(dir);
   runMigrations(db, readMigrationsFromDir(path.join(root, 'src/lib/db/migrations')));
@@ -116,7 +116,7 @@ function fill() {
 // What the issue asks for, written here on its own: which screen is in which group.
 const GROUPS = [
   ['Your organization', ['/admin/organization', '/admin/sections', '/admin/navigation']],
-  ['Brand and style guide', ['/admin/appearance', '/admin/header-footer']],
+  ['Brand and style guide', ['/admin/appearance', '/admin/header-footer', '/admin/style-guide']],
   ['People and roles', ['/admin/editors', '/admin/roles', '/admin/notices', '/admin/security']],
   ['Publishing', ['/admin/homepage']],
   ['Features', []],

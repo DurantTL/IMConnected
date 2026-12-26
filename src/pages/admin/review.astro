@@ -25,6 +25,8 @@ import { keptWords } from '../../lib/review-kept';
 import { lastChangeSentence } from '../../lib/last-change';
 import { presenceTiming } from '../../lib/presence';
 import { organization, zoneWords } from '../../lib/organization';
+import WordingAdvice from '../../components/WordingAdvice.astro';
+import { readGuide } from '../../lib/style-guide-store';
 import { fmtChicago, errorTextFor, msToChicagoInput } from '../../lib/scheduled-publish';
 import { noticeText, sectionLabel, looksLikeEmail } from '../../lib/admin-ui';
 import { ERRORS, errorText, type ErrorCode } from '../../lib/messages';
@@ -65,6 +67,9 @@ const skipped = asked && at < 0 ? asked : null;
 if (at < 0) at = 0;
 const item = missing ? undefined : queue[at];
 const draft = item ? getDraft(item.id) : null;
+// Issue #260: the style guide's preferred wording, only while the guide is on.
+const guide = readGuide();
+const wording = guide.on && guide.words.length ? guide.words : null;
 const perm = draft ? loadDraftItem(draft.id) : null;
 const may = (action: string) => !!draft && !Astro.locals.viewAs && can(user, action, perm);
 const editable = !!draft && isEditable(draft) && may('draft.edit') && !draft.modulesUnreadable;
@@ -316,6 +321,8 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
                 )}
                 {next && <a class="rv-link" href={hrefOf(next.id)}>Skip</a>}
               </div>
+
+              {wording && <WordingAdvice words={wording} also={[draft.author, draft.church]} />}
 
               <section class="rv-checks" aria-labelledby="rv-checks-h">
                 <h3 id="rv-checks-h">Before publishing</h3>
