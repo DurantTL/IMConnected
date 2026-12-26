@@ -19,9 +19,9 @@ const Box = inEditor ? 'details' : 'section';
   <div class={inEditor ? undefined : 'rv-magazine'}>
   <style is:inline>
     .mag-choice label { display: block; font-weight: 700; margin-bottom: 8px; }
-    .mag-choice select { display: block; width: 100%; min-height: 44px; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+    .mag-choice select { display: block; width: 100%; min-height: 44px; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); }
     .mag-choice button { min-height: 44px; }
-    .rv-magazine section { background: var(--adm-card, #fff); border: 1px solid var(--adm-line, #dce6ea); border-radius: var(--adm-radius, 12px); padding: 16px; max-width: 30rem; }
+    .rv-magazine section { background: var(--adm-card); border: 1px solid var(--adm-line); border-radius: var(--adm-radius, 12px); padding: 16px; max-width: 30rem; }
     @media (width >= 1024px) { .rv-magazine { grid-column: 2; } }
   </style>
   <Box class={inEditor ? 'ed-group' : undefined} data-group={inEditor ? 'magazine' : undefined} data-group-default={inEditor ? 'closed' : undefined} open={inEditor ? true : undefined}>

@@ -10,7 +10,7 @@ const { action, value, keep = {} } = Astro.props;
   <form class="group-bar" method="get" action={action} style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:0 0 16px">
     <style is:inline>
       .group-bar label { font-weight: 700; }
-      .group-bar select { display: block; min-height: 44px; margin-top: 4px; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+      .group-bar select { display: block; min-height: 44px; margin-top: 4px; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); }
       .group-bar button { min-height: 44px; }
     </style>
     {Object.entries(keep).filter(([, v]) => v).map(([name, v]) => <input type="hidden" name={name} value={v} />)}
