@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import { sectionsFor } from '../lib/sections';
 import '../styles/story-search.css';
 import { organizationFor } from '../lib/organization';
+import { fromAcross } from '../lib/organization-rules';
 const shown = sectionsFor(Astro.isPrerendered);
 const org = organizationFor(Astro.isPrerendered); // built with the defaults; organization-static.ts rewrites them
 ---
@@ -11,7 +12,7 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
     <header class="page-head search-head">
       <span class="kicker">The story archive</span>
       <h1>Find a story.<br /><em>Stay connected.</em></h1>
-      <p>Explore news, voices and stories of faith from across Iowa and Missouri.</p>
+      <p>{fromAcross('Explore news, voices and stories of faith', org)}</p>
     </header>
     <section class="search-panel" aria-label="Search stories">
       <form class="search-form" id="search-form" role="search" action="/search/" method="get">

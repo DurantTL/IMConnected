@@ -1,5 +1,6 @@
 ---
-// Organization details (issue #255): the site's name, publisher, contact email, time zone and what a place is called.
+// Organization details (issues #255, #301): the site's name, publisher, contact email, time zone, the area served and
+// what a place and the organization are called.
 // One plain form post, no JavaScript needed. A new contact email needs a fresh second factor: replies may go to it. The rules are in organization-rules.ts, saving in organization-store.ts.
 import Admin from '../../layouts/Admin.astro';
 import { can } from '../../lib/permissions';
@@ -32,8 +33,10 @@ if (Astro.request.method === 'GET') {
   else {
     const read = (name: string) => String(form.get(name) ?? '').slice(0, 1000);
     sentVersion = Number(form.get('version')) || 0;
-    typed = Object.fromEntries(ORGANIZATION_FIELDS.map((f) => [f.key, read(f.key)]));
-    for (const f of ORGANIZATION_FIELDS) was[f.key] = read(`was_${f.key}`);
+    // A form opened before a field existed does not post it: it keeps what is saved.
+    const saved0 = organizationView().value;
+    typed = Object.fromEntries(ORGANIZATION_FIELDS.map((f) => [f.key, f.added && !form.has(f.key) ? saved0[f.key] : read(f.key)]));
+    for (const f of ORGANIZATION_FIELDS) was[f.key] = f.added && !form.has(f.key) ? saved0[f.key] : read(`was_${f.key}`);
     if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
     else {
       const ip = clientIp(Astro.request, Astro.clientAddress);
@@ -74,6 +77,8 @@ const HELP: Partial<Record<OrganizationKey, string>> = {
   timeZone: 'Decides what day it is, and the clock times shown. A scheduled publish keeps its moment, so its clock time changes; dates of events, stories and due dates stay as they are. Quiet hours and the daily summary follow the new zone.',
   placeOne: 'Used where the site says “Church”, for example “School” or “Campus”. Web addresses stay the same.',
   placeMany: 'For example “Schools” or “Campuses”.',
+  areaServed: 'Used in the home page’s count line, search, announcements and the header’s edition label. Leave empty to say no area. The tagline and description are changed above.',
+  orgWord: 'Used where the site’s own sentences name your organization, for example “union” or “school”. Text you or your editors typed is not changed. Section names, categories and any description you wrote have their own words, on the Sections screen.',
 };
 ---
 <Admin title="Organization" current="organization">
@@ -88,7 +93,7 @@ const HELP: Partial<Record<OrganizationKey, string>> = {
     <input type="hidden" name="page_user" value={user.id} />
     {ORGANIZATION_FIELDS.map((f) => {
       const described = [HELP[f.key] && `org-${f.key}-note`, conflict && shown(f.key) !== view.value[f.key] && `org-${f.key}-saved`, invalid === f.key && 'org-error'].filter(Boolean).join(' ') || undefined;
-      const attrs = { id: `org-${f.key}`, name: f.key, required: true, 'aria-describedby': described, 'aria-invalid': invalid === f.key ? 'true' as const : undefined };
+      const attrs = { id: `org-${f.key}`, name: f.key, required: !f.optional, 'aria-describedby': described, 'aria-invalid': invalid === f.key ? 'true' as const : undefined };
       return (
         <div class="org-field">
           <label for={`org-${f.key}`}>{f.label}</label>
@@ -98,7 +103,7 @@ const HELP: Partial<Record<OrganizationKey, string>> = {
             : f.key === 'description'
               ? <textarea {...attrs} rows="3" maxlength={f.max}>{shown(f.key)}</textarea>
               : <input {...attrs} type={f.key === 'contactEmail' ? 'email' : f.key === 'publisherUrl' ? 'url' : 'text'} maxlength={f.max} value={shown(f.key)} />}
-          {conflict && shown(f.key) !== view.value[f.key] && <p class="org-saved" id={`org-${f.key}-saved`}>Saved now: <strong>{view.value[f.key]}</strong></p>}
+          {conflict && shown(f.key) !== view.value[f.key] && <p class="org-saved" id={`org-${f.key}-saved`}>Saved now: <strong>{view.value[f.key] || '(empty)'}</strong></p>}
           {HELP[f.key] && <p class="admin-note" id={`org-${f.key}-note`}>{HELP[f.key]}</p>}
         </div>
       );

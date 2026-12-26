@@ -37,7 +37,9 @@ export function defaultChrome(org: Organization = DEFAULT_ORGANIZATION): SiteChr
     header: {
       showTopLine: true, topLineText: 'Faith in action. Close to home.', topLineLinkLabel: short, topLineLinkUrl: org.publisherUrl,
       showMastheadNote: true, mastheadNote: ['The stories.', 'The people.', 'Our community.'],
-      showStrip: true, stripText: short, edition: 'Iowa + Missouri',
+      showStrip: true, stripText: short,
+      // The area served; the default area keeps the shorter label the header always had.
+      edition: org.areaServed === d.areaServed ? 'Iowa + Missouri' : org.areaServed,
       showSearch: true, showSubmit: true, submitLabel: 'Submit a Story',
     },
     footer: {

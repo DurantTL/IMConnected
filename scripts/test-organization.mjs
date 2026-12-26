@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Organization details (issue #255), against the BUILT server: (1) with nothing saved every page, feed and email is what
+// Organization details (issues #255, #301), against the BUILT server: (1) with nothing saved every page, feed and email is what
 // the release before sends, byte for byte, (2) who may change them, refused values and conflicts, (3) every place follows
 // a changed value, hostile text included, (4) prerendered pages, (5) time zones either side of midnight and across
 // daylight saving, (6) a damaged row, (7) the release before on the newer database, (8) only known files read the
-// built-in values. Throwaway DATA_DIR, synthetic data only, a local mock of the email service, no network.
+// built-in values, (9) the area served and the organization's word, with no fixed "Iowa", "Missouri" or "conference" left. Throwaway DATA_DIR, synthetic data only, a local mock of the email service, no network.
 //   npm run build
 //   node scripts/test-organization.mjs        # from the repo root; PORT (default 18255, also PORT+1 and PORT+2)
 // BASE_REF (default origin/main) is the release compared with; BASE_ROOT uses an already built checkout.
@@ -92,8 +92,8 @@ async function req(who, method, url, fields, { base = BASE, origin } = {}) {
 const get = (url, who, o) => req(who, 'GET', url, undefined, o);
 const post = (url, fields, who = 'admin', o) => req(who, 'POST', url, fields, o);
 
-const DEFAULTS = { name: 'IMConnected', tagline: 'Stories of faith in action across Iowa and Missouri', description: 'News, features and stories from the churches, schools and ministries of the Iowa-Missouri Conference of Seventh-day Adventists.', publisher: 'Iowa-Missouri Conference of Seventh-day Adventists', publisherUrl: 'https://imsda.org', contactEmail: 'communication@imsda.org', timeZone: 'America/Chicago', placeOne: 'Church', placeMany: 'Churches' };
-const MADE_UP = { name: 'Lantern Weekly', tagline: 'Notes from the Northern Harbor District', description: 'Synthetic news from a made-up district of learning centers.', publisher: 'Northern Harbor District', publisherUrl: 'https://harbor.example.org', contactEmail: 'desk@harbor.example.org', timeZone: 'Pacific/Auckland', placeOne: 'Campus', placeMany: 'Campuses' };
+const DEFAULTS = { name: 'IMConnected', tagline: 'Stories of faith in action across Iowa and Missouri', description: 'News, features and stories from the churches, schools and ministries of the Iowa-Missouri Conference of Seventh-day Adventists.', publisher: 'Iowa-Missouri Conference of Seventh-day Adventists', publisherUrl: 'https://imsda.org', contactEmail: 'communication@imsda.org', timeZone: 'America/Chicago', placeOne: 'Church', placeMany: 'Churches', areaServed: 'Iowa and Missouri', orgWord: 'conference' };
+const MADE_UP = { name: 'Lantern Weekly', tagline: 'Notes from the Northern Harbor District', description: 'Synthetic news from a made-up district of learning centers.', publisher: 'Northern Harbor District', publisherUrl: 'https://harbor.example.org', contactEmail: 'desk@harbor.example.org', timeZone: 'Pacific/Auckland', placeOne: 'Campus', placeMany: 'Campuses', areaServed: 'Sample Coast and Isles', orgWord: 'union' };
 const version = () => one('SELECT version FROM organization_settings WHERE id = 1')?.version ?? 0;
 /** Save through the screen; `over` changes fields from what is saved now. */
 async function save(over, { who = 'admin', ver = version(), pageUser, was = true, origin } = {}) {
@@ -108,12 +108,22 @@ const titleOf = (html) => /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? '';
 const metaOf = (html, name) => new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)"`).exec(html)?.[1] ?? '';
 /** The markup without attribute values (quoted text there is inert) or structured data (parsed on its own below). */
 const bare = (html) => html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '').replace(/="[^"]*"/g, '=""');
+/**
+ * What is left of "Iowa", "Missouri" or "conference" once addresses, class names, keys and the organization's own section
+ * settings (the News category "Conference", edited at /admin/sections) are set aside.
+ */
+function leftover(html) {
+  let t = html.replace(/<style\b[\s\S]*?<\/style>/g, '').replace(/<script\b(?![^>]*ld\+json)[\s\S]*?<\/script>/g, '')
+    .replace(/conference-strip|\/news\/conference\/|value="conference"|data-[a-z-]+="conference"|>\s*Conference\s*</g, '');
+  const found = /Iowa|Missouri|Des Moines|\bconference\b/i.exec(t);
+  return found ? t.slice(Math.max(0, found.index - 120), found.index + 60) : '';
+}
 const textOf = (html) => html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 
 // ---------- the pages, feeds and emails compared and followed ----------
 const PUBLIC = ['/', '/news/', '/news/churches/', '/features/', '/stories/synthetic-story/', '/stories/synthetic-event/', '/announcements/', '/issues/', '/issues/1/', '/churches/', '/churches/synthetic-hill/', '/stories.json', '/rss.xml', '/api/navigation', '/api/churches', '/submit/', '/submit/thanks/', '/search/', '/confirm/', '/no-such-page/'];
 const PRERENDERED = ['/submit/', '/submit/thanks/', '/search/', '/confirm/', '/no-such-page/'];
-const DASHBOARD = ['/admin', '/admin/events', '/admin/announcements', '/admin/published?sort=event', '/admin/calendar', '/admin/my-work', '/admin/published', '/admin/editors', '/admin/churches', '/admin/account', '/admin/login'];
+const DASHBOARD = ['/admin/header-footer', '/admin/homepage', '/admin/settings', '/admin', '/admin/events', '/admin/announcements', '/admin/published?sort=event', '/admin/calendar', '/admin/my-work', '/admin/published', '/admin/editors', '/admin/churches', '/admin/account', '/admin/login'];
 
 function seed() {
   const now = Date.parse('2027-03-01T12:00:00Z');
@@ -220,8 +230,9 @@ try {
     ['an empty name', { name: '   ' }], ['a name too long', { name: 'x'.repeat(41) }], ['a newline', { tagline: 'one\ntwo' }], ['a control character', { publisher: 'a\u0007b' }], ['a right-to-left override', { name: 'ab\u202Ecd' }],
     ['an http address', { publisherUrl: 'http://example.org' }], ['a javascript address', { publisherUrl: 'javascript:alert(1)' }], ['an address with a password', { publisherUrl: 'https://a:b@example.org' }], ['an address with no dot', { publisherUrl: 'https://localhost' }],
     ['not an email', { contactEmail: 'a@b' }], ['two emails', { contactEmail: 'a@example.org,b@example.org' }], ['an email with a header', { contactEmail: 'a@example.org\nBcc: x@example.org' }],
-    ['a dashboard address', { publisherUrl: 'https://example.org/admin/x' }], ['an API address', { publisherUrl: 'https://example.org/api/about' }], ['an unknown time zone', { timeZone: 'Mars/Base' }], ['an empty place', { placeOne: '' }], ['a place too long', { placeMany: 'y'.repeat(31) }],
+    ['a dashboard address', { publisherUrl: 'https://example.org/admin/x' }], ['an API address', { publisherUrl: 'https://example.org/api/about' }], ['an unknown time zone', { timeZone: 'Mars/Base' }], ['an empty word for the organization', { orgWord: ' ' }], ['a word with markup', { orgWord: '<b>union</b>' }], ['a word with digits', { orgWord: 'union 2' }], ['a word too long', { orgWord: 'u'.repeat(31) }], ['an area too long', { areaServed: 'a'.repeat(41) }], ['an area with a newline', { areaServed: 'one\ntwo' }], ['an empty place', { placeOne: '' }], ['a place too long', { placeMany: 'y'.repeat(31) }],
   ]) { const res = await save(over); check('refused: ' + why, res.status === 400 && version() === 0 && /role="alert"/.test(res.text), String(res.status)); }
+  check('the two new details are labelled, the area not required', /id="org-areaServed"[^>]*>/.test((await get('/admin/organization', 'admin')).text) && !/<input[^>]*id="org-areaServed"[^>]*required/.test((await get('/admin/organization', 'admin')).text) && /<input[^>]*id="org-orgWord"[^>]*required/.test((await get('/admin/organization', 'admin')).text));
   r = await save({ name: 'Harbor News', tagline: '' });
   check('a refused save keeps what was typed and names the field', r.text.includes('value="Harbor News"') && /id="org-tagline"[^>]*aria-invalid="true"/.test(r.text));
 
@@ -256,18 +267,57 @@ try {
   check('with a code it is saved', jar.status === 303 && version() === v + 1 && JSON.parse(one('SELECT config FROM organization_settings WHERE id = 1').config).contactEmail === 'new-desk@harbor.example.org', String(jar.status));
   await save({ contactEmail: DEFAULTS.contactEmail });
 
+  section('the area served and the word, saved');
+  r = await save({ areaServed: '' });
+  check('the area may be saved empty, audited by its name only', r.loc === '/admin/organization?n=saved' && JSON.parse(one('SELECT config FROM organization_settings').config).areaServed === '' && JSON.parse(one("SELECT detail FROM audit_log WHERE action = 'organization.update' ORDER BY id DESC LIMIT 1").detail).fields.join() === 'areaServed', r.loc);
+  const older = { ...JSON.parse(one('SELECT config FROM organization_settings').config), version: String(version()), page_user: String(P.admin.id), tagline: 'From an older tab' };
+  delete older.areaServed; delete older.orgWord;
+  r = await post('/admin/organization', older);
+  check('a form opened before the fields existed keeps what is saved', r.status === 303 && JSON.parse(one('SELECT config FROM organization_settings').config).areaServed === '' && JSON.parse(one('SELECT config FROM organization_settings').config).orgWord === 'conference', String(r.status));
+  r = await save({ areaServed: 'Typed Area' }, { ver: 0, who: 'admin2', was: DEFAULTS });
+  check('a conflict says an empty saved area in words', r.status === 409 && /Saved now: <strong[^>]*>\(empty\)</.test(r.text) && r.text.includes('value="Typed Area"'), String(r.status));
+  await save({ areaServed: DEFAULTS.areaServed, tagline: DEFAULTS.tagline });
+
   section('every place follows, and hostile text');
   const before = (await get('/')).text; // primes the page cache
   await save(MADE_UP);
   const after = (await get('/')).text;
   check('the cached home page follows at once', before !== after && titleOf(after) === `${MADE_UP.name} — ${MADE_UP.tagline}`, titleOf(after));
-  const OLD_WORDS = /IMConnected(?! Studio)|Iowa-Missouri|communication@imsda\.org|imsda\.org|Stories of faith in action across/;
+  const OLD_WORDS = /IMConnected(?! Studio)|Iowa-Missouri|communication@imsda\.org|imsda\.org|Stories of faith in action across|Iowa \+ Missouri|Iowa and Missouri/;
   for (const url of PUBLIC.filter((u) => !u.startsWith('/api/'))) {
     const page = (await get(url)).text;
     const left = OLD_WORDS.exec(page.replace(/https:\/\/stories\.imadventist\.org/g, ''));
     check(`${url} says the new organization everywhere`, !left && page.includes(MADE_UP.name), left ? page.slice(left.index - 120, left.index + 80) : titleOf(page));
     if (url.endsWith('/') && url !== '/confirm/') check(`${url} has the new name in its title and meta tags`, titleOf(page).includes(MADE_UP.name) && metaOf(page, 'og:site_name') === MADE_UP.name && !OLD_WORDS.test(metaOf(page, 'description')), titleOf(page));
   }
+  for (const url of [...PUBLIC.filter((u) => u !== '/api/churches'), '/admin/header-footer', '/admin/homepage']) {
+    const page = (await get(url, url.startsWith('/admin') ? 'admin' : null)).text;
+    const left = leftover(url === '/api/navigation' ? JSON.stringify(JSON.parse(page).chrome) + (JSON.parse(page).sections ?? []).map((s) => s.blurb).join() : page);
+    check(`a union with an area: no fixed Iowa, Missouri or conference on ${url}`, !left, left);
+  }
+  const words = async (url, who) => textOf((await get(url, who)).text);
+  let t = await words('/');
+  check('the home page speaks of the union and the area', ['The union story magazine', 'From around our union', 'All union news', 'Across the Union'].every((w) => t.includes(w)) && /\d campus, school or club across Sample Coast and Isles/.test(t) && (await get('/')).text.includes('data-chrome="edition">Sample Coast and Isles<'), t.slice(0, 600));
+  check('search, announcements and the campus list say the area and the word', (await words('/search/')).includes('stories of faith from across Sample Coast and Isles.') && metaOf((await get('/announcements/')).text, 'description') === 'Community announcements, event invitations and flyers from across Sample Coast and Isles.' && metaOf((await get('/churches/')).text, 'description').endsWith('clubs across the union.'), metaOf((await get('/churches/')).text, 'description'));
+  t = await words('/admin/header-footer', 'admin');
+  check('section descriptions nobody wrote say it, on their pages and the built one', (await words('/news/')).includes('What’s happening in our union, campuses, schools and camp.') && metaOf((await get('/features/')).text, 'description').endsWith('from across the union.') && (await words('/search/')).includes('voices from across the union.'), metaOf((await get('/features/')).text, 'description'));
+  check('the header and footer screen says it', t.includes('Show the union strip') && t.includes('Union strip text') && t.includes('the union name in it links to the union site'));
+  check('the home page layout screen says it', (await words('/admin/homepage', 'admin')).includes('Across the Union'));
+
+  await save({ orgWord: 'magazine', areaServed: '' });
+  for (const url of PUBLIC.filter((u) => u !== '/api/churches')) {
+    const page = (await get(url)).text;
+    const left = leftover(url === '/api/navigation' ? JSON.stringify(JSON.parse(page).chrome) + (JSON.parse(page).sections ?? []).map((s) => s.blurb).join() : page);
+    const broken = /across\s*[.,<"]|from across\s*[.<"]|data-chrome="edition">\s*<|\s,\s|magazine story magazine/.exec(page.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ''));
+    check(`a magazine with no area reads cleanly on ${url}`, !left && !broken, left || broken?.input.slice(broken.index - 100, broken.index + 40));
+  }
+  t = await words('/');
+  check('no area: the count line, the header and the line over the headline', /\d campus, school or club(?! across)/.test(t) && t.includes('The story magazine') && t.includes('Across the Magazine') && !(await get('/')).text.includes('data-chrome="edition"') && !(await get('/search/')).text.includes('data-chrome="edition"'), t.slice(0, 600));
+  check('no area or another area: the submit form’s example names no town', (await get('/submit/')).text.includes('e.g. Local campus hosts community health fair') && !(await get('/submit/')).text.includes('Des Moines'));
+  check('no area: search and announcements', (await words('/search/')).includes('voices and stories of faith.') && metaOf((await get('/announcements/')).text, 'description') === 'Community announcements, event invitations and flyers.');
+  check('no area: the navigation API has an empty edition', JSON.parse((await get('/api/navigation')).text).chrome.header.edition === '');
+  await save(MADE_UP);
+
   const feed = JSON.parse((await get('/stories.json')).text), rss = (await get('/rss.xml')).text;
   check('feeds carry the name and keep their shape and version', feed.title === MADE_UP.name && feed.version === 1 && Object.keys(feed).join() === 'version,title,home,generated,stories' && rss.includes(`<title>${MADE_UP.name}</title>`) && rss.includes(MADE_UP.description), Object.keys(feed).join());
   const nav = JSON.parse((await get('/api/navigation')).text);
@@ -287,18 +337,32 @@ try {
   check('emails say the new organization', m.status === 200 && m.sent.length >= 3 && m.sent.every((x) => !OLD_WORDS.test(`${x.subject}${x.text}${x.html}`)) && m.sent.some((x) => x.subject === `Please confirm your ${MADE_UP.name} story`) && m.sent.some((x) => x.text.includes('Campus: Synthetic Hill')), JSON.stringify(m.sent.map((x) => x.subject)));
 
   // Saved header and footer words stay; default ones follow.
+  const headerForm = async () => {
   const chrome = await get('/admin/header-footer', 'admin');
   const fields = {};
   for (const x of chrome.text.matchAll(/<input[^>]*>/g)) { const n = /name="([^"]+)"/.exec(x[0])?.[1]; if (!n) continue; if (/type="checkbox"/.test(x[0])) { if (/\schecked/.test(x[0])) fields[n] = 'on'; } else fields[n] = (/value="([^"]*)"/.exec(x[0])?.[1] ?? '').replace(/&amp;/g, '&'); }
   for (const x of chrome.text.matchAll(/<textarea[^>]*name="([^"]+)"[^>]*>([^<]*)</g)) fields[x[1]] = x[2];
   for (const x of chrome.text.matchAll(/<select[^>]*name="([^"]+)"[\s\S]*?<\/select>/g)) fields[x[1]] = /<option value="([^"]*)" selected/.exec(x[0])?.[1] ?? /<option value="([^"]*)"/.exec(x[0])?.[1] ?? '';
-  fields.f_copyright = 'My own synthetic copyright';
-  fields.action = 'save'; fields.version = '0';
+  return { ...fields, action: 'save' };
+  };
+  const fields = { ...(await headerForm()), f_copyright: 'My own synthetic copyright', version: '0' };
   r = await post('/admin/header-footer', fields);
   check('(setup) a header and footer save with one own wording', r.status === 200 || r.status === 303, String(r.status));
   await save({ publisher: 'Southern Harbor District' });
   let home = (await get('/')).text;
   check('after another change the saved own words stay and the default words follow', home.includes('My own synthetic copyright') && home.includes('A publication of the') && home.includes('Southern Harbor District') && !home.includes('>Northern Harbor District</'), home.slice(home.indexOf('<footer'), home.indexOf('<footer') + 900));
+
+  // A label hidden by hand stays hidden, even when a save happens while the built-in one is empty too.
+  const edition = async () => JSON.parse((await get('/api/navigation')).text).chrome.header.edition;
+  await post('/admin/header-footer', { ...(await headerForm()), h_edition: '' });
+  const hidden = await edition();
+  await save({ areaServed: '' });
+  r = await post('/admin/header-footer', { ...(await headerForm()), f_copyright: 'Another synthetic copyright' });
+  await save({ areaServed: 'Ohio' });
+  check('an edition label hidden by hand stays hidden when the area comes back', hidden === '' && r.status < 400 && (await edition()) === '' && (await get('/')).text.includes('Another synthetic copyright'), `${r.status} ${hidden} ${await edition()}`);
+  await post('/admin/header-footer', { ...(await headerForm()), h_edition: 'Ohio' });
+  await save({ areaServed: 'Sample Coast' });
+  check('...and one put back as the area goes on following it', (await edition()) === 'Sample Coast', await edition());
 
   const HOSTILE = { name: `<x>"&' $1</script>`, tagline: '<img src=x onerror=alert(1)> {name}', description: '"><script>alert(2)</script>', publisher: '</script><b>Pub</b> $&', placeOne: '<i>Spot</i>', placeMany: '<i>Spots</i>' };
   r = await save(HOSTILE);
@@ -388,6 +452,21 @@ try {
     check(`${typed} is stored as the header and footer keep it`, ok, JSON.stringify(got));
   }
   check('a saved zone this runtime no longer lists may stay, a new one may not', Rules.normalizeOrganization({ ...DEFAULTS, timeZone: 'US/Central' }, 'US/Central').ok && !Rules.normalizeOrganization({ ...DEFAULTS, timeZone: 'US/Central' }, 'UTC').ok);
+  const O2 = (over) => ({ ...DEFAULTS, ...over });
+  const said = (word, text, over = {}) => Rules.placeWords(text, O2({ orgWord: word, ...over }));
+  for (const [word, text, want, over] of [
+    ['union', 'From around our conference', 'From around our union'], ['union', 'Across the Conference', 'Across the Union'], ['union', 'All conference news', 'All union news'], ['union', 'Conference strip text', 'Union strip text'],
+    ['school', 'Stories from churches, schools and clubs across the conference, delivered to you.', 'Stories from churches, schools and clubs across the school, delivered to you.'],
+    ['magazine', 'Show the conference strip', 'Show the magazine strip'], ['archdiocese', 'a conference and A conference', 'an archdiocese and An archdiocese'],
+    ['School District', 'the conference; the Conference; Conference news', 'the School District; the School District; School District news'],
+    ['Seventh-day Adventist union', 'From around our conference', 'From around our Seventh-day Adventist union'], ['community of churches', 'Across the Conference', 'Across the Community of Churches'],
+    ['union', 'a conference', 'a union'], ['hour', 'a conference', 'an hour'], ['SDA Union', 'a conference', 'an SDA Union'], ['US mission', 'a conference', 'a US mission'], ['alliance', 'A conference', 'An alliance'],
+    ['SDA Union', 'the conference', 'the SDA Union'], ['school', 'the conference church', 'the school SDA Church', { placeOne: 'SDA Church' }], ['conference', 'Across the Conference', 'Across the Conference'],
+  ]) check(`${word}: “${text}”`, said(word, text, over) === want, said(word, text, over));
+  check('places and the word together, one pass', said('union', 'churches across the conference', { placeOne: 'Conference Room', placeMany: 'Conference Rooms' }) === 'Conference Rooms across the union');
+  check('a magazine is not said twice', Rules.storyMagazine(O2({ orgWord: 'magazine' })) === 'The story magazine' && Rules.storyMagazine(O2({ orgWord: 'union' })) === 'The union story magazine' && Rules.storyMagazine(O2({})) === 'The conference story magazine');
+  check('an area ending in a full stop gets one full stop', Rules.fromAcross('Stories', O2({ areaServed: 'Washington, D.C.' })) === 'Stories from across Washington, D.C.' && Rules.fromAcross('Stories', O2({ areaServed: '' })) === 'Stories.');
+  check('a row from the release before reads with the new defaults', Rules.readOrganizationRow(JSON.stringify({ name: 'Old' })).areaServed === 'Iowa and Missouri' && Rules.readOrganizationRow(JSON.stringify({ name: 'Old' })).orgWord === 'conference' && Rules.readOrganizationRow(JSON.stringify({ areaServed: '' })).areaServed === '' && Rules.readOrganizationRow(JSON.stringify({ orgWord: '' })).orgWord === 'conference');
   await vite.close();
   const real = Date.now();
   run('UPDATE sessions SET created_at = ?, last_seen_at = ?, fresh_at = ?, expires_at = ?', real, real, real, real + 10 * 86_400_000);
@@ -433,6 +512,34 @@ try {
   const found = fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }).map((f) => `src/${f}`).filter((f) => /\.(ts|mjs|js|astro)$/.test(f) && !f.startsWith('src/content/'))
     .filter((f) => { const text = code(f); return /\bSITE\b[^;\n]*from\s+['"][^'"]*\/site(\.ts)?['"]|\bSITE\.|America\/Chicago/.test(text); });
   check('no other file does', found.every((f) => f in ALLOWED) && Object.keys(ALLOWED).every((f) => found.includes(f) || f === 'src/lib/site.ts'), found.join(' '));
+
+  section('no fixed Iowa, Missouri or conference in the site’s own sentences');
+  // Each allowed piece of text, by file, with why. A new sentence goes through placeWords()/inPlaceWords() (or fromAcross()).
+  const NAMED = {
+    'src/lib/site.ts': [/'Stories of faith in action across Iowa and Missouri'/, /'Iowa-Missouri Conference of Seventh-day Adventists'/, /the Iowa-Missouri Conference of Seventh-day Adventists\.'/, /areaServed: 'Iowa and Missouri'/, /orgWord: 'conference'/, // the defaults of the organization's own details
+      /What’s happening in our conference, churches, schools and camp\./, /regular voices from across the conference\./, /\{ key: 'conference', label: 'Conference' \}/], // section and category wording: the organization's own settings, /admin/sections
+    'src/lib/organization-rules.ts': [/\(\[Cc\]\)onference/, /'The conference story magazine'/, /\|onference/], // the word being replaced
+    'src/lib/site-chrome.ts': [/'Iowa \+ Missouri'/, /STRIP_DEFAULT = 'Iowa-Missouri Conference'/, /the conference strip'/, /'Conference strip text'/], // the default publisher's short forms; the two messages are said through inPlaceWords() on the screen
+    'src/lib/homepage-layout.ts': [/label: 'Across the Conference'/], // said through inPlaceWords() on the screen
+    'src/lib/organization-static.ts': [/\['Des Moines church hosts', /, /'Des Moines church hosts'/], 'src/pages/submit/index.astro': [/e\.g\. Des Moines church hosts/], // the example headline of the default area, and what replaces it
+    'src/lib/auth/password.ts': [/'iowamissouri'/], // a password that is refused
+    'src/lib/church-fields.ts': [/IA: 'Iowa', MO: 'Missouri'/], // state names
+    'src/lib/settings-map.ts': [/words: 'organisation [^']*'/, /'conference organisation organization footer'/, /'conference union school magazine wording'/], // words typed into settings search; never shown
+    'src/lib/home-featured.ts': [/t\.includes\('conference'\)/], // which church values are not counted: a rule on data, not wording
+    'src/pages/admin/header-footer.astro': [], 'src/styles/global.css': [/\.conference-strip/g], 'src/components/Header.astro': [/conference-strip/g],
+  };
+  // Whole-line comments first: one may hold "/*" (a path such as /media/*), which must not swallow the code after it.
+  const bare2 = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/^[ \t]*\/\/[^\n]*/gm, '').replace(/(^|[\s{(,;])\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '$1').replace(/([;,{})]\s*)\/\/ [^\n]*/g, '$1')
+    .replace(/(?:inPlaceWords|placeWords)\(\s*'(?:[^'\\\n]|\\.)*'/g, '');
+  const bad = [];
+  for (const f of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }).map((x) => `src/${x}`)) {
+    if (!/\.(ts|mjs|js|astro|css)$/.test(f) || f.startsWith('src/content/')) continue;
+    let t = bare2(f);
+    // Each allowed piece once, unless it is marked for all.
+    for (const re of NAMED[f] ?? []) t = t.replace(re, '');
+    for (const line of t.split('\n')) if (/iowa|missouri|des moines|\bconferences?\b/i.test(line)) bad.push(`${f}: ${line.trim().slice(0, 140)}`);
+  }
+  check('no other sentence names them', !bad.length, '\n  ' + bad.join('\n  '));
 
   if (SHOTS) {
     section('screenshots');

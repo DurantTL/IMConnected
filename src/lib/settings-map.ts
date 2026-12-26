@@ -54,6 +54,8 @@ export const SETTINGS: Setting[] = [
   s('organization', 'Contact email', '/admin/organization#org-contactEmail', 'address reply write to us'),
   s('organization', 'Time zone', '/admin/organization#org-timeZone', 'timezone clock central eastern schedule dates'),
   s('organization', 'What a place is called', '/admin/organization#org-placeOne', 'church churches school campus wording label'),
+  s('organization', 'Area served', '/admin/organization#org-areaServed', 'region territory states where count line edition'),
+  s('organization', 'What the organization is called', '/admin/organization#org-orgWord', 'conference union school magazine wording'),
   s('sections', 'Add a section', '/admin/sections/new', 'new section create'),
   s('navigation', 'Newsletter signup link', '/admin/navigation#newsletter-signup', 'subscribe sign up email list'),
   s('appearance', 'Color theme', '/admin/appearance', 'colour colours palette wheat cedar brick accent'),

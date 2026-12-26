@@ -18,6 +18,10 @@ export const SITE = {
   /** What one place, and several, are called in labels. */
   placeOne: 'Church',
   placeMany: 'Churches',
+  /** Where the organization's readers are, for the site's own sentences. May be saved empty (issue #301). */
+  areaServed: 'Iowa and Missouri',
+  /** What the site's own sentences call the organization: "union", "school" (issue #301). */
+  orgWord: 'conference',
 };
 
 /** The four sections the site is built with. Their keys never change and they cannot be retired. */
