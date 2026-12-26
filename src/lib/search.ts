@@ -151,6 +151,8 @@ export function matchesAll(text: string, terms: string[]): boolean {
 }
 
 export interface SearchableStory {
+  /** Transcripts of its recordings, already plain text. */
+  spoken?: string;
   slug: string;
   title: string;
   dek?: string;
@@ -178,7 +180,7 @@ export interface SearchHit {
 
 /** The result for one story: plain-text fields as JSON strings, and the snippet as escaped HTML with <mark>. */
 export function toHit(s: SearchableStory, terms: string[]): SearchHit {
-  const body = plainText(s.body);
+  const body = `${plainText(s.body)} ${s.spoken ?? ''}`.trim();
   const dek = cleanField(stripMediaMarkers(s.dek ?? ''));
   const rules = matchRules(terms);
   const has = (text: string) => wordsOf(text).some((w) => rules.some((r) => ruleHit(r, w.folded)));

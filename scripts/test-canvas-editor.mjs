@@ -1012,7 +1012,7 @@ try {
       const page = await open();
       page.on('dialog', (d) => d.accept());
       await canvas(page, id);
-      const names = { text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', pullquote: 'Pull quote', factbox: 'Fact box', timeline: 'Timeline', qa: 'Questions and answers', image: 'Photo', gallery: 'Photo gallery', flyer: 'Flyer', video: 'Video', button: 'Button', divider: 'Divider', section: 'Two columns' };
+      const names = { text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', pullquote: 'Pull quote', factbox: 'Fact box', timeline: 'Timeline', qa: 'Questions and answers', image: 'Photo', gallery: 'Photo gallery', flyer: 'Flyer', video: 'Video', audio: 'Audio', button: 'Button', divider: 'Divider', section: 'Two columns' };
       const menu = page.locator('[data-canvas-menu]');
       const addFromMenu = async (label) => {
         await page.locator('.cv-bar [data-command=add]').click();
@@ -1041,7 +1041,7 @@ try {
       if ((await F(page).locator('#article-body [data-unit]').last().innerText()).trim()) await page.keyboard.press('Enter');
       const count = (await blocks(page)).length;
       await page.keyboard.type('/');
-      check('“/” in an empty paragraph opens the same menu', await menu.isVisible() && await menu.locator('button').count() === 15);
+      check('“/” in an empty paragraph opens the same menu', await menu.isVisible() && await menu.locator('button').count() === 16); // Audio is the sixteenth (issue #257)
       await page.keyboard.press('Escape');
       check('Escape closes it and keeps the typed slash', await menu.isHidden() && (await F(page).locator('#article-body [data-unit]').allInnerTexts()).some((t) => t.trim() === '/'));
       await page.keyboard.press('Backspace');

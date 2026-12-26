@@ -11,6 +11,6 @@ export async function loadStoryView(slug: string) {
   const all = await getPublicStories();
   const author = story.data.authorPage ? visibleAuthor(story.data.authorPage) ?? undefined : undefined;
   const { related, tagged } = relatedStories(story, all);
-  const { html, used, usedPhotoIndices } = await renderStoryContent(story);
-  return { story, related, tagged, author, html, used, usedPhotoIndices, dropCapFits: startsWithPlainLetter(html) };
+  const { html, used, usedPhotoIndices, audioTop } = await renderStoryContent(story);
+  return { story, related, tagged, author, html, used, usedPhotoIndices, audioTop, dropCapFits: startsWithPlainLetter(html) };
 }

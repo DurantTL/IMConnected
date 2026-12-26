@@ -1,6 +1,6 @@
 // Version-one story modules. Pure validation and Markdown projection shared by the editor and server.
 // The Markdown body remains available to search, feeds and older consumers; the structured modules own layout.
-export const STORY_BLOCK_TYPES = ['text', 'heading', 'quote', 'list', 'image', 'gallery', 'flyer', 'video', 'button', 'divider', 'section', 'pullquote', 'factbox', 'timeline', 'qa'] as const;
+export const STORY_BLOCK_TYPES = ['text', 'heading', 'quote', 'list', 'image', 'gallery', 'flyer', 'video', 'button', 'divider', 'section', 'pullquote', 'factbox', 'timeline', 'qa', 'audio'] as const;
 export type StoryBlockType = (typeof STORY_BLOCK_TYPES)[number];
 export interface StoryPhotoRef {
   photoId?: number;
@@ -23,6 +23,23 @@ export const MAGAZINE_LIMITS = {
   entries: 20, entryLabel: 60, entryText: 600,
   pairs: 30, question: 300, answer: 3000,
 } as const;
+
+/** Audio modules (issue #257). A transcript has its own limits and is NOT part of the 20,000 characters or the Markdown body
+ *  (a long interview would not fit); the title and caption are. */
+/** Recordings marked for the top first, as a reader sees them (dashboard previews; the story page puts them under the headline). */
+export const audioFirst = <T extends { type: string; top?: boolean }>(blocks: T[]): T[] => [...blocks.filter((b) => b.type === 'audio' && b.top), ...blocks.filter((b) => !(b.type === 'audio' && b.top))];
+export const AUDIO_TEXT = { title: 200, caption: 300, transcript: 60_000, transcriptTotal: 80_000, link: 2048 } as const;
+/** An uploaded recording is named by the hash of its cleaned content (audio-files.ts); this is the only form of the key. */
+export const AUDIO_KEY = /^[0-9a-f]{64}\.(?:mp3|m4a)$/;
+/** An https address of an audio file on another site: a plain host name, no user or port. It is never fetched by the server. */
+export function isAudioLink(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > AUDIO_TEXT.link || !/^https:\/\//i.test(value) || /[\u0000-\u0020\u007f\\<>"']/.test(value)) return false;
+  try {
+    const u = new URL(value);
+    // Only a name with a dot: never an IP address, localhost or an internationalised host.
+    return u.protocol === 'https:' && !u.username && !u.password && !u.port && /^(?!\d+(?:\.\d+)*$)[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(u.hostname) && !u.hostname.split('.').some((p) => p.startsWith('xn--')) && /^https:\/\/[a-z0-9.-]+(?:[/?#]|$)/i.test(value);
+  } catch { return false; }
+}
 
 export interface StoryBlock extends StoryPhotoRef {
   id: string;
@@ -49,6 +66,15 @@ export interface StoryBlock extends StoryPhotoRef {
   width?: number;
   /** Image modules only (issue #220): how many whole lines below the top of the next paragraph a left or right photo starts; absent = at the top. */
   linesDown?: number;
+  /** Audio only: the uploaded recording (AUDIO_KEY), or an https link in `url`; `label` is its title. */
+  file?: string;
+  caption?: string;
+  transcript?: string;
+  /** Audio only: shown under the headline instead of at its place in the story. */
+  top?: boolean;
+  /** Audio only: length and size of an uploaded file, for the page. */
+  seconds?: number;
+  bytes?: number;
 }
 
 export const PHOTO_FITS = ['cover', 'contain'] as const;
@@ -246,7 +272,7 @@ export function normalizeStoryBlocks(input: unknown): StoryBlock[] {
   if (input === undefined || input === null) return [];
   if (!Array.isArray(input) || input.length > STORY_BLOCK_LIMIT) return error(`A story can have at most ${STORY_BLOCK_LIMIT} modules.`);
   const ids = new Set<string>();
-  let total = 0;
+  let total = 0, transcripts = 0;
   const parse = (values: unknown[], depth = 0): StoryBlock[] => values.map((raw) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return error('Every module must be an object.');
     const r = raw as Record<string, unknown>;
@@ -341,6 +367,25 @@ export function normalizeStoryBlocks(input: unknown): StoryBlock[] {
       if (b.url) { const video = parseStoryVideo(b.url); if (!video) return error('Use a supported HTTPS YouTube or Vimeo video URL.'); b.url = video.url; }
       total += b.label.length + b.url.length;
     }
+    if (b.type === 'audio') {
+      b.label = text(r.label, AUDIO_TEXT.title, 'Audio title');
+      b.caption = text(r.caption, AUDIO_TEXT.caption, 'Audio caption');
+      b.transcript = text(r.transcript, AUDIO_TEXT.transcript, 'Transcript');
+      b.url = text(r.url, AUDIO_TEXT.link, 'Audio link');
+      if (b.url && !isAudioLink(b.url)) return error('An audio link must be an https address of an audio file, without a user name or port.');
+      if (r.file !== undefined && r.file !== '') {
+        if (typeof r.file !== 'string' || !AUDIO_KEY.test(r.file) || b.url) return error('Choose one audio file or one link.');
+        b.file = r.file;
+        for (const key of ['seconds', 'bytes'] as const) if (Number.isSafeInteger(r[key]) && (r[key] as number) > 0) b[key] = r[key] as number;
+      }
+      if (r.top !== undefined && r.top !== false) {
+        if (r.top !== true || depth > 0) return error('Only a recording outside sections can be shown at the top.');
+        b.top = true;
+      }
+      total += b.label.length + b.caption.length + b.url.length;
+      transcripts += b.transcript.replace(/&lt;/g, '<').length;
+      if (transcripts > AUDIO_TEXT.transcriptTotal) return error(`Transcripts can hold up to ${AUDIO_TEXT.transcriptTotal.toLocaleString('en-US')} characters in one story.`);
+    }
     if (b.type === 'button') {
       b.label = text(r.label, 120, 'Button label');
       b.url = text(r.url, 2048, 'Button URL');
@@ -365,7 +410,7 @@ const lt = (v: string) => v.replace(/</g, '&lt;');
 /** Every plain-text field of one module, nested rows included: escaping and unescaping both go through here, so none can be missed. */
 function mapStoryText(b: StoryBlock, f: (v: string) => string): StoryBlock {
   const o: StoryBlock = { ...b };
-  for (const key of ['text', 'alt', 'label', 'heading', 'attribution'] as const) if (o[key] !== undefined) o[key] = f(o[key]!);
+  for (const key of ['text', 'alt', 'label', 'heading', 'attribution', 'caption', 'transcript'] as const) if (o[key] !== undefined) o[key] = f(o[key]!);
   if (o.items) o.items = o.items.map((item) => typeof item === 'string' ? f(item) : { question: f(item.question ?? ''), answer: f(item.answer ?? '') });
   if (o.entries) o.entries = o.entries.map((e) => ({ label: f(e.label ?? ''), text: f(e.text ?? '') }));
   if (o.photos) o.photos = o.photos.map((p) => ({ ...p, alt: f(p.alt ?? '') }));
@@ -381,7 +426,7 @@ export function escapeStoryBlocks(blocks: StoryBlock[]): StoryBlock[] {
 
 export function parseStoryBlocks(input: unknown): StoryBlock[] {
   if (typeof input !== 'string') return normalizeStoryBlocks(input);
-  if (input.length > 400_000) return error('The story modules are too large.');
+  if (input.length > 700_000) return error('The story modules are too large.');
   try { return normalizeStoryBlocks(JSON.parse(input)); } catch (e) {
     if (e instanceof SyntaxError) return error('The story modules could not be read.');
     throw e;
@@ -471,6 +516,9 @@ function projectBlocks(blocks: StoryBlock[], context: HeadingContext): string {
       case 'image': return ''; // an image has no text of its own: its description is an attribute, not a paragraph
       case 'button': return b.url ? `[${plainMarkdown(b.label || b.url)}](${b.url.replace(/\(/g, '%28').replace(/\)/g, '%29')})` : plainMarkdown(b.label || '');
       case 'divider': return '---';
+      // The title and caption are body text (search, excerpts, older releases). The transcript is not (AUDIO_TEXT).
+      case 'audio': return b.file || b.url ? [`**${plainLine(b.label || 'Audio recording')}**`, b.caption?.trim() ? plainLine(b.caption) : '',
+        b.url ? `[Listen to the audio](${b.url.replace(/\(/g, '%28').replace(/\)/g, '%29')})` : ''].filter(Boolean).join('\n\n') : '';
     }
   }).filter(Boolean).join('\n\n');
 }

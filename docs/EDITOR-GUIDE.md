@@ -465,6 +465,10 @@ Each line under "what is still needed" is a link: it opens the right tab and gro
 - Announcement flyers are always whole: they move up and down only, with no side or size.
 - When you move a photo out from between two paragraphs that a drag had split, they become one again. Paragraphs you kept apart yourself, or gave their own spacing, stay as they are.
 
+### Recordings (audio)
+
+Add the **Audio** module (Images & video) to play a recording in a story: upload an MP3 or M4A (up to 60 MB; hidden details such as the recorder, place and cover art are removed) or link to an audio file, then give it a title and a **transcript**. **Show at the top** puts it under the headline. Without JavaScript, the draft page has an **Add a recording** form. Simple pages do not take audio.
+
 ### Story design (Standard, Feature, Photo essay)
 
 The editor's **Settings** tab has a **Story design** group. It changes how the published story page looks; cards, lists, search and feeds are unaffected.

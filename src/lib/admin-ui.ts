@@ -38,6 +38,7 @@ export const NOTICES: Record<string, string> = {
   photos_markers: 'Photos updated. Some inline photo or gallery markers changed or could not be kept; review the inline photos.',
   photo_unchanged: 'The photo is already in that place.',
   photo_replaced: 'Photo replaced. Its alt text, caption, crop and place in the story were kept.',
+  audio_added: 'Recording added at the end of the story as an audio module.',
   review_submitted: 'Sent for review. You can read it but not change it until a reviewer sends it back or you withdraw it.',
   review_withdrawn: 'Withdrawn from review. You can edit it again.',
   page_saved: 'Saved. The page on the site has not changed.',

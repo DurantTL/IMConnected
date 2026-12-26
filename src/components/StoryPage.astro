@@ -9,8 +9,10 @@ import { getSection, areaLabel, inSectionOrder } from '../lib/sections';
 import StoryPhotos from './StoryPhotos.astro';
 import type { PublicStory } from '../lib/stories';
 import { photoLayoutOrDefault, planPhotos } from '../lib/photo-layouts';
-import { storyBlockPhotos, photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
+import { storyBlockPhotos, walkStoryBlocks, photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 import { INLINE_MEDIA_CSS } from '../lib/story-media-render';
+import { AUDIO_CSS } from '../lib/audio-render';
+import audioScript from '../scripts/story-audio.js?raw';
 import { usesPhotoSize, PHOTO_SIZE_CSS } from '../lib/photo-float';
 import { readNavigation } from '../lib/navigation-store';
 import { effectiveDesign } from '../lib/story-design';
@@ -37,6 +39,8 @@ interface Props {
   author?: Author;
   /** How a photo's pixel size is found (story designs). The new editor's canvas passes one for a draft's uploads. */
   sizeOf?: typeof mediaPhotoSize;
+  /** Recordings shown under the headline (issue #257), rendered. */
+  audioTop?: string;
 }
 const { story, related } = Astro.props;
 const sizeOf = Astro.props.sizeOf ?? mediaPhotoSize;
@@ -95,10 +99,12 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
 // Issue #191: "Updated" shows the latest public change; corrections are all listed, oldest first. Plain text.
 const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
 const corrections = d.corrections ?? [];
+const hasAudio = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url));
 ---
 <Base title={d.title} description={d.dek} image={d.image} type="article" current={d.section}>
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
   {usesPhotoSize(d.storyBlocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
+  {hasAudio && <style is:inline slot="head" set:html={AUDIO_CSS}></style>}
   <script type="application/ld+json" slot="head" set:html={JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
@@ -147,6 +153,7 @@ const corrections = d.corrections ?? [];
         </details>
       </div>
       </header>
+      {Astro.props.audioTop && <Fragment set:html={Astro.props.audioTop} />}
 
       {keyPoints.length > 0 && (
         <section class="key-points" aria-labelledby="key-points-title">
@@ -279,6 +286,7 @@ const corrections = d.corrections ?? [];
     </section>
     )}
   </div>
+  {hasAudio && <script is:inline set:html={audioScript}></script>}
 </Base>
 <script>
   import '../scripts/photo-viewer';
