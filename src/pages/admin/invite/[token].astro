@@ -47,7 +47,8 @@ if (!invite) {
     db.exec('BEGIN IMMEDIATE');
     try {
       // Both updates must hit exactly one row (unused and unexpired invite, user still 'invited'), or nothing is kept.
-      const used = db.prepare('UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').run(now, tokenHash, now);
+      // The settings are asked again here: they may have changed while the password was being prepared.
+      const used = !methodAllowed('password') || !invitationAllowed(invite.email) ? { changes: 0 } : db.prepare('UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').run(now, tokenHash, now);
       const activated = Number(used.changes) === 1
         ? db.prepare("UPDATE users SET status = 'active', name = ?, activated_at = COALESCE(activated_at, ?), updated_at = ? WHERE id = ? AND status = 'invited'").run(name, now, now, invite.user_id)
         : null;

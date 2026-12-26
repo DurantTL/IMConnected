@@ -85,8 +85,10 @@ export function readMigrationsFromDir(dir) {
  * challenges and all their sessions. Shared by scripts/reset-2fa.mjs and the admin Editors page.
  * The caller wraps it (and its audit entry) in a transaction. Their password stays; with no factor
  * left, the next sign-in is sent to enrollment (an editor with no password goes back to 'invited': see below). Returns what was removed.
+ * `passwordWorks` false: signing in with a password is turned off (issue #246), so a saved password is not a way in and the
+ * editor goes back to 'invited' as if they had none. The password stays stored.
  */
-export function resetTwoFactor(db, userId) {
+export function resetTwoFactor(db, userId, passwordWorks = true) {
   const t = db.prepare('DELETE FROM totp_credentials WHERE user_id = ?').run(userId);
   const k = db.prepare('DELETE FROM passkeys WHERE user_id = ?').run(userId);
   db.prepare('DELETE FROM webauthn_challenges WHERE user_id = ?').run(userId);
@@ -99,7 +101,7 @@ export function resetTwoFactor(db, userId) {
   // an administrator then uses "Resend invite", and accepting it through the link, Google or Microsoft works as for a new editor.
   let reinvite = false;
   const u = db.prepare('SELECT status FROM users WHERE id = ?').get(userId);
-  if (u && u.status === 'active' && !db.prepare('SELECT 1 FROM password_credentials WHERE user_id = ?').get(userId)) {
+  if (u && u.status === 'active' && (!passwordWorks || !db.prepare('SELECT 1 FROM password_credentials WHERE user_id = ?').get(userId))) {
     // activated_at is kept (set here too if an old row never had it) so "Revoke invite" later disables this account instead of deleting it.
     db.prepare("UPDATE users SET status = 'invited', activated_at = COALESCE(activated_at, created_at), updated_at = ? WHERE id = ? AND status = 'active'").run(Date.now(), userId);
     db.prepare('DELETE FROM invites WHERE user_id = ?').run(userId);

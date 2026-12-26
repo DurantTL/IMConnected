@@ -19,7 +19,7 @@ import { WORKFLOW_LABEL } from '../../lib/email';
 import SectionNote from '../../components/SectionNote.astro';
 import { getDb } from '../../lib/db';
 import { PROVIDER_LABEL, beginFlow, enabledProviders, isProvider, listLinks, otherFirstFactors, providerConfig, sessionBinding } from '../../lib/auth/oauth';
-import { idleMs, lifetimeMs, methodAllowed } from '../../lib/security-settings';
+import { idleMs, leavesNoAdminWhoCanSignIn, lifetimeMs, losesLastWayIn, methodAllowed } from '../../lib/security-settings';
 export const prerender = false;
 
 const user = Astro.locals.user!;
@@ -65,6 +65,10 @@ async function fresh(form: FormData): Promise<boolean> {
   }
   return true;
 }
+
+// With a sign-in method turned off, a passkey may be the only way in that works, for this person or for every administrator.
+const LAST_WAY_IN = 'You can’t remove that passkey: with the ways of signing in this site allows, it is the last one that works. Link a work account or add another passkey first.';
+const keepsWayIn = () => !losesLastWayIn(user.id, { passkey: 1 }) && !leavesNoAdminWhoCanSignIn(user.id, { passkey: 1 });
 
 if (Astro.request.method === 'POST') {
   const form = await readForm(Astro.request);
@@ -176,14 +180,22 @@ if (Astro.request.method === 'POST') {
       audit('auth.passkey_remove_refused', { userId: user.id, ip, detail: { reason: 'last_factor' } });
       error = 'You can’t remove your last second factor. Add an authenticator app or another passkey first.';
       Astro.response.status = 409;
+    } else if (!keepsWayIn()) {
+      audit('auth.passkey_remove_refused', { userId: user.id, ip, detail: { reason: 'last_way_in' } });
+      error = LAST_WAY_IN;
+      Astro.response.status = 409;
     } else if (await fresh(form)) {
-      const res = removePasskey(user.id, id);
+      const res = removePasskey(user.id, id, keepsWayIn);
       if (res === 'removed') {
         audit('auth.passkey_removed', { userId: user.id, ip });
         message = 'Passkey removed.';
       } else if (res === 'last_factor') {
         audit('auth.passkey_remove_refused', { userId: user.id, ip, detail: { reason: 'last_factor' } });
         error = 'You can’t remove your last second factor. Add an authenticator app or another passkey first.';
+        Astro.response.status = 409;
+      } else if (res === 'last_way_in') {
+        audit('auth.passkey_remove_refused', { userId: user.id, ip, detail: { reason: 'last_way_in' } });
+        error = LAST_WAY_IN;
         Astro.response.status = 409;
       } else error = 'That passkey was not found.';
     }
@@ -381,7 +393,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
   {(passkeyAdds || passkeyList.length > 0) && (
     <section class="admin-card" aria-labelledby="pk">
       <h2 id="pk">Passkeys</h2>
-      <p class="admin-note">A passkey signs you in without a password and also works as your second factor. Adding or removing one needs a fresh code or passkey.</p>
+      <p class="admin-note">{methodAllowed('passkey') ? 'A passkey signs you in without a password and also works as your second factor.' : 'Signing in with a passkey alone is turned off on this site. Your passkey still works as your second factor.'} Adding or removing one needs a fresh code or passkey.</p>
       <p class="admin-error" role="alert" data-passkey-error hidden></p>
       {passkeyList.length === 0 ? <p>No passkeys yet.</p> : (
         <ul class="session-list">

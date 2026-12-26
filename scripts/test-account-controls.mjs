@@ -128,7 +128,7 @@ async function google(identity, { between, who = { jar: {} }, from = '/admin/oau
   await between?.();
   return { begin, who, end: await req(who, 'GET', back.headers.get('location')) };
 }
-const link = (key) => run("INSERT INTO oauth_accounts (provider, provider_user_id, user_id, email_at_link, created_at) VALUES ('google', ?, ?, ?, ?)", `sub-${key}`, P[key].id, P[key].email, Date.now());
+const link = (key) => run("INSERT OR IGNORE INTO oauth_accounts (provider, provider_user_id, user_id, email_at_link, created_at) VALUES ('google', ?, ?, ?, ?)", `sub-${key}`, P[key].id, P[key].email, Date.now());
 let ipN = 0;
 const login = (key, password = PASSWORD) => req({ jar: {} }, 'POST', '/admin/login', { email: P[key].email, password }, { ip: `10.20.${++ipN}.1` });
 
@@ -285,6 +285,104 @@ async function methods() {
   check('passkey off: an existing one is still listed and still serves as the second step', (await req('writer', 'GET', '/admin/account')).text.includes('Synthetic key') && (await req('writer', 'POST', '/api/admin/passkeys/options')).status === 200);
   run("DELETE FROM passkeys WHERE id = 'synthetic-credential'");
   await reset();
+}
+
+/** The last way in that works can't be taken away, and someone left without one can be let back in. */
+async function waysIn() {
+  const OFF = ['google', 'microsoft', 'passkey'];
+  const off = async () => { resession('admin'); const a = await save({}, { methods: OFF }); const m = /name="mark" value="([^"]+)"/.exec(a.text)?.[1]; const b = m ? await save({}, { methods: OFF, extra: { confirm: '1', mark: m } }) : a; if (b.status !== 303) throw new Error(`could not turn passwords off: ${b.status} ${alertOf(b)}`); };
+  const key = (who, id) => run("INSERT INTO passkeys (id, user_id, public_key, counter, device_name, created_at) VALUES (?, ?, 'x', 0, 'Synthetic key', ?)", id, P[who].id, Date.now());
+  const has = (who, table) => !!one(`SELECT 1 FROM ${table} WHERE user_id = ?`, P[who].id);
+  const status = (who) => one('SELECT status FROM users WHERE id = ?', P[who].id).status;
+  const act = async (who, target, action, extra = {}) => editors(who, { action, id: String(P[target].id), seen: (await seen(who, P[target].id)) ?? '', ...extra });
+
+  // The forms can be confirmed with a passkey.
+  key('admin', 'synthetic-admin-key');
+  let r = await req({ token: newSession('admin', { fresh: HOUR }) }, 'GET', '/admin/security');
+  const forms = [...r.text.matchAll(/<form class="admin-card sec-form"[\s\S]*?<\/form>/g)].map((m) => m[0]);
+  check('both forms on the screen can be confirmed with a passkey', forms.length === 2 && forms.every((f) => f.includes('data-has-passkeys') && /name="assertion"/.test(f) && f.includes('leave empty to confirm with a passkey') && !/name="code"[^>]*required/.test(f)));
+
+  // My account: a passkey that is the last way in.
+  link('admin'); // so that turning passwords off is allowed
+  await off();
+  run('DELETE FROM oauth_accounts WHERE user_id = ?', P.admin.id);
+  resession('admin');
+  r = await req('admin', 'POST', '/admin/account', { action: 'passkey_remove', id: 'synthetic-admin-key' });
+  check('with passwords off, the passkey that is the last way in can’t be removed', r.status === 409 && has('admin', 'passkeys') && /last one that works/.test(alertOf(r)), `${r.status} ${alertOf(r)}`);
+  key('admin', 'synthetic-admin-key-2');
+  r = await req('admin', 'POST', '/admin/account', { action: 'passkey_remove', id: 'synthetic-admin-key-2' });
+  check('...a spare one is not refused: it only asks for the code this page always asks for', r.status === 401 && /not valid/.test(alertOf(r)), `${r.status} ${alertOf(r)}`);
+
+  // Another administrator, with only a password, can't take the last one who can sign in away.
+  resession('second');
+  for (const [action, extra] of [['reset2fa', {}], ['disable', {}], ['role', { role: 'editor' }], ['pause', { until: chicago(Date.now()) }]]) {
+    r = await act('second', 'admin', action, extra);
+    check(`...nor can another administrator: ${action}`, r.status === 409 && status('admin') === 'active' && has('admin', 'passkeys') && !one('SELECT paused_until p FROM users WHERE id = ?', P.admin.id).p, `${r.status} ${alertOf(r)}`);
+  }
+  run('DELETE FROM passkeys WHERE user_id = ?', P.admin.id);
+  link('admin');
+  r = await act('second', 'admin', 'oauth_unlink', { provider: 'google' });
+  check('...nor unlink their only work account', r.status === 409 && has('admin', 'oauth_accounts'), `${r.status} ${alertOf(r)}`);
+
+  // Someone with a saved password that doesn't work.
+  person('stuck');
+  link('stuck');
+  resession('admin');
+  r = await act('admin', 'stuck', 'reset2fa');
+  check('a reset while passwords are off puts someone with a saved password back to Invited', r.status === 200 && status('stuck') === 'invited' && has('stuck', 'password_credentials') && !has('stuck', 'oauth_accounts'), `${r.status} ${alertOf(r)}`);
+  r = await act('admin', 'stuck', 'resend');
+  check('...and they can be invited again', r.status === 200 && has('stuck', 'invites'), `${r.status} ${alertOf(r)}`);
+  let g = await google({ sub: 'sub-stuck', email: P.stuck.email });
+  check('...and accept with a work account', g.end?.loc === '/admin/2fa/setup' && status('stuck') === 'active', g.end?.loc);
+  person('back', { status: 'disabled' });
+  resession('admin');
+  r = await act('admin', 'back', 'enable');
+  check('enabling someone whose only way in is turned off puts them back to Invited', r.status === 200 && status('back') === 'invited', `${r.status} ${alertOf(r)}`);
+
+  // Nobody left who could sign in: the password is accepted again, and only then.
+  check('passwords stay off while an administrator can sign in', (await login('editor')).status === 403);
+  run('DELETE FROM oauth_accounts WHERE user_id = ?', P.admin.id);
+  r = await login('second');
+  check('when no administrator could sign in, passwords work again, still with the second step', r.status === 303 && r.loc === '/admin/2fa', `${r.status} ${alertOf(r)}`);
+  resession('admin');
+  r = await act('admin', 'second', 'disable');
+  check('...and administrators can still be managed', r.status === 200 && status('second') === 'disabled', `${r.status} ${alertOf(r)}`);
+  run("UPDATE users SET status = 'active' WHERE id = ?", P.second.id);
+  const s = spawnSync(process.execPath, ['scripts/reset-2fa.mjs', P.back.email], { cwd: ROOT, env: { ...process.env, DATA_DIR: dataDir }, encoding: 'utf8' });
+  check('the server script still works beside the settings', s.status === 0, s.stderr.slice(0, 200));
+
+  // A first step begun before a method is turned off can't be finished; ended sessions stay ended.
+  await reset();
+  link('admin');
+  await login('editor');
+  check('a first step is waiting', Number(one('SELECT COUNT(*) n FROM sessions WHERE mfa_passed = 0').n) > 0);
+  await off();
+  check('...and turning a method off ends it', Number(one('SELECT COUNT(*) n FROM sessions WHERE mfa_passed = 0').n) === 0);
+  run("UPDATE security_settings SET config = json_set(config, '$.methods.later', json('false'), '$.laterField', 7)");
+  await reset();
+  check('what a later release stored stays', config().methods.later === false && config().laterField === 7);
+  resession('admin');
+  await save({ idleHours: '1' });
+  const left = newSession('editor', { idle: 5 * HOUR });
+  resession('admin');
+  await save({ idleHours: '24' });
+  check('a longer idle time never brings back a sign-in that had ended', !alive(left) && (await req({ token: left }, 'GET', '/admin/account')).status === 302);
+  await reset();
+
+  // A pause changed by someone else.
+  person('leave');
+  const day = (n) => chicago(Date.now() + n * DAY);
+  resession('admin'); resession('second');
+  await act('admin', 'leave', 'pause', { until: day(3), seen_pause: '' });
+  const until = () => one('SELECT paused_until p FROM users WHERE id = ?', P.leave.id).p;
+  const old = String(until());
+  check('the page carries the pause it shows', (await req('admin', 'GET', '/admin/editors')).text.includes(`name="seen_pause" value="${old}"`));
+  await act('second', 'leave', 'pause', { until: day(20), seen_pause: old });
+  const longer = until();
+  r = await act('admin', 'leave', 'unpause', { seen_pause: old });
+  check('an old page can’t end a pause someone else made longer', r.status === 409 && until() === longer && longer > Number(old), `${r.status} ${alertOf(r)}`);
+  r = await act('admin', 'leave', 'unpause', { seen_pause: String(longer) });
+  check('...a current one can', r.status === 200 && !until(), `${r.status} ${alertOf(r)}`);
 }
 
 async function times() {
@@ -567,7 +665,7 @@ async function main() {
   const server = start(['dist/server/entry.mjs'], serverEnv(PORT), PORT);
   if (!(await server.ready()) || !(await oidc.ready())) throw new Error('the server did not start\n' + logs.join(''));
   await req('old', 'GET', '/admin/account'); // the first use of the database applies the migration
-  for (const [name, part] of [['rules', rules], ['defaults', defaults], ['validation', validation], ['methods', methods], ['times', times], ['invitations', invitations], ['signing out', signingOut], ['pausing', pausing], ['one place', onePlace], ['my account', myAccount], ['recovery', recovery], ['browser', browser], ['older image', olderImage]]) {
+  for (const [name, part] of [['rules', rules], ['defaults', defaults], ['validation', validation], ['methods', methods], ['times', times], ['invitations', invitations], ['signing out', signingOut], ['pausing', pausing], ['one place', onePlace], ['my account', myAccount], ['ways in', waysIn], ['recovery', recovery], ['browser', browser], ['older image', olderImage]]) {
     await part();
     section(name);
   }

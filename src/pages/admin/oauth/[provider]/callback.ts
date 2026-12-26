@@ -71,6 +71,9 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
   const result = validateClaims(cfg, claims, flow.nonce);
   if (!result.ok) return failed(`claims_${result.reason}`, linking ? me!.id : null, result.reason === 'unverified' ? 'unverified' : !linking && result.reason === 'tenant' ? 'no_account' : 'failed');
 
+  // Asked again: it may have been turned off while the provider was answering.
+  if (!methodAllowed(provider)) return failed('turned_off', linking ? me!.id : null, 'unavailable');
+
   const db = getDb();
 
   if (linking) {

@@ -46,12 +46,17 @@ export const NOT_THIS_DOMAIN = 'Invitations can’t go to that email domain. An 
 
 /** Which methods this server is set up for, whatever the settings say. */
 export const configuredMethods = (): Methods => ({ password: true, passkey: passkeysEnabled(), google: !!providerConfig('google'), microsoft: !!providerConfig('microsoft') });
+const restricted = (methods: Methods): boolean => METHODS.some((m) => !methods[m]);
+/** What is accepted now: the settings, with the password as the way back in when no active administrator could sign in. */
+function acceptedNow(methods: Methods, list?: Person[]): Methods {
+  return restricted(methods) ? acceptedMethods(methods, configuredMethods(), adminsWhoCanSignIn(list ?? people(), methods) > 0) : methods;
+}
 /** May this method be used to sign in (or be added) now? */
-export const methodAllowed = (method: Method): boolean => acceptedMethods(securitySettings().methods, configuredMethods())[method];
+export const methodAllowed = (method: Method): boolean => acceptedNow(securitySettings().methods)[method];
 /** Turned on and set up. */
 export const methodWorks = (method: Method): boolean => methodAllowed(method) && configuredMethods()[method];
 /** Is any method turned off? Only then do the stricter "can an administrator still sign in" checks matter. */
-export const methodsRestricted = (): boolean => METHODS.some((m) => !securitySettings().methods[m]);
+export const methodsRestricted = (): boolean => restricted(securitySettings().methods);
 
 interface Person extends Factors { id: number; name: string; admin: boolean; status: string; paused: boolean }
 function people(): Person[] {
@@ -67,20 +72,53 @@ function people(): Person[] {
   return rows.map((r) => ({ id: r.id, name: r.name, admin: r.role === 'admin', status: r.status, paused: r.paused === 1, password: r.password === 1, passkeys: Number(r.passkeys), totp: r.totp === 1, links: r.links ? r.links.split(',') : [] }));
 }
 
-/** Active, unpaused administrators (other than `except`) with a working first factor and a second one under these methods. */
-function adminsWhoCanSignIn(list: Person[], methods: Methods, except: number | null): number {
+/** Active, unpaused administrators with a working first factor and a second one under these methods. */
+function adminsWhoCanSignIn(list: Person[], methods: Methods): number {
   const configured = configuredMethods();
   const usable = usableMethods(methods, configured);
-  return list.filter((p) => p.admin && p.status === 'active' && !p.paused && p.id !== except && hasFirstFactor(p, usable) && hasSecondFactor(p, configured.passkey)).length;
+  return list.filter((p) => p.admin && p.status === 'active' && !p.paused && hasFirstFactor(p, usable) && hasSecondFactor(p, configured.passkey)).length;
 }
 
-/** With a method turned off: would taking `userId` away leave no administrator who can sign in? Call inside the transaction. */
-export const leavesNoAdminWhoCanSignIn = (userId: number): boolean => methodsRestricted() && adminsWhoCanSignIn(people(), securitySettings().methods, userId) === 0;
+/** What a change takes from one account. */
+export type Loss = { passkey: 1 } | { link: 'google' | 'microsoft' } | 'everything';
+const without = (p: Person, loss: Loss): Person[] =>
+  loss === 'everything' ? [] : 'passkey' in loss ? [{ ...p, passkeys: Math.max(0, p.passkeys - 1) }] : [{ ...p, links: p.links.filter((l) => l !== loss.link) }];
+
+/**
+ * With a method turned off: would this change to `userId` (by default losing the account as an administrator) take away the
+ * last administrator who can sign in? Call inside the transaction, before the change.
+ */
+export function leavesNoAdminWhoCanSignIn(userId: number, loss: Loss = 'everything'): boolean {
+  const { methods } = securitySettings();
+  if (!restricted(methods)) return false;
+  const list = people();
+  const accepted = acceptedNow(methods, list);
+  return adminsWhoCanSignIn(list, accepted) > 0 && adminsWhoCanSignIn(list.flatMap((p) => (p.id === userId ? without(p, loss) : [p])), accepted) === 0;
+}
+
+/** With a method turned off: does this take away the account's last way of signing in that works? */
+export function losesLastWayIn(userId: number, loss: Loss): boolean {
+  const { methods } = securitySettings();
+  if (!restricted(methods)) return false;
+  const list = people();
+  const usable = usableMethods(acceptedNow(methods, list), configuredMethods());
+  const p = list.find((x) => x.id === userId);
+  return !!p && hasFirstFactor(p, usable) && !without(p, loss).some((x) => hasFirstFactor(x, usable));
+}
+
+/** With a method turned off: has this account a way of signing in that works? null when every method is on (nothing to judge). */
+export function hasWayIn(userId: number): boolean | null {
+  const { methods } = securitySettings();
+  if (!restricted(methods)) return null;
+  const list = people();
+  const p = list.find((x) => x.id === userId);
+  return !!p && hasFirstFactor(p, usableMethods(acceptedNow(methods, list), configuredMethods()));
+}
 
 /** Accounts that have a first factor today and would have none with these methods (not disabled ones). */
 function lockedOut(list: Person[], before: Methods, after: Methods): Person[] {
   const configured = configuredMethods();
-  const was = usableMethods(acceptedMethods(before, configured), configured);
+  const was = usableMethods(acceptedNow(before, list), configured);
   const will = usableMethods(after, configured);
   return list.filter((p) => p.status === 'active' && hasFirstFactor(p, was) && !hasFirstFactor(p, will));
 }
@@ -143,7 +181,7 @@ function check(actorId: number, next: SecuritySettings, expected: number, confir
   ];
   if (fields.includes('methods')) {
     const list = people();
-    if (adminsWhoCanSignIn(list, next.methods, null) === 0) {
+    if (adminsWhoCanSignIn(list, next.methods) === 0) {
       return { ok: false, status: 409, error: 'Nothing was saved: no active administrator would have both a way to sign in and a second step. Set one of those methods up for an administrator first.' };
     }
     const out = lockedOut(list, before.methods, next.methods);
@@ -172,9 +210,17 @@ export function saveSecurity(actorId: number, next: SecuritySettings, expected: 
     // Fields a later release stored stay.
     const row = storedRow();
     const old = row ? parse(row.config) : null;
-    const config = { ...(old && typeof old === 'object' && !Array.isArray(old) ? old : {}), ...next };
+    const kept = (old && typeof old === 'object' && !Array.isArray(old) ? old : {}) as Record<string, unknown>;
+    const keptMethods = kept.methods && typeof kept.methods === 'object' && !Array.isArray(kept.methods) ? kept.methods : {};
+    const config = { ...kept, ...next, methods: { ...keptMethods, ...next.methods } };
+    // Sessions that had already ended under the old times go now, so a longer time never brings one back.
+    const was = readSecurity(old);
+    const now = Date.now();
+    db.prepare('DELETE FROM sessions WHERE expires_at <= ? OR created_at + ? <= ? OR last_seen_at + ? <= ?').run(now, was.lifetimeDays * DAY, now, was.idleHours * HOUR, now);
+    // A first step begun with a method that may now be off can't be finished: those people start again.
+    if (r.fields.includes('methods')) db.prepare('DELETE FROM sessions WHERE mfa_passed = 0').run();
     db.prepare('INSERT INTO security_settings (id, config, version, updated_by, updated_at) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET config = excluded.config, version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at')
-      .run(JSON.stringify(config), expected + 1, actorId, Date.now());
+      .run(JSON.stringify(config), expected + 1, actorId, now);
     audit('security.update', { userId: actorId, ip, detail: { fields: r.fields, version: expected + 1 } });
     db.exec('COMMIT');
     return { ok: true, changed: true };

@@ -51,7 +51,7 @@ On **People**:
 
 **My account** shows where you are signed in ("Your devices") and your last 20 sign-ins. Sign out any device you don't recognize, then change your password.
 
-Administrators have two more tools. **Sign-in and security** chooses the ways to sign in, how long a sign-in lasts, which email domains may be invited, and can sign everyone out; [SIGN-IN.md](SIGN-IN.md) explains each. On **People**, "Sign out everywhere" signs one person out, and "Pause account" stops someone signing in until a date (for leave, say). A pause ends by itself. If a paused person had work assigned or a publish scheduled, give it to someone else: the schedule will not run.
+Administrators have two more tools. **Sign-in and security** chooses the ways to sign in, how long a sign-in lasts, which email domains may be invited, and can sign everyone out; [SIGN-IN.md](SIGN-IN.md) explains each. On **People**, "Sign out everywhere" signs one person out, and "Pause account" stops someone signing in until a date (for leave, say). A pause ends by itself. If a paused person had work assigned or a publish scheduled, give it to someone else: a publish that comes due during the pause does not run, then or later.
 
 ## Sections and categories
 

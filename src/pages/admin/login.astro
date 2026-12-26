@@ -65,7 +65,11 @@ if (Astro.request.method === 'POST') {
         if (isAccountLocked(u.email)) return 'locked';
         reserved.push(...reserveAccountAttempt(u.email));
       });
-      if (res.status === 'ok') {
+      if (res.status === 'ok' && !methodAllowed('passkey')) { // turned off while the passkey was being checked
+        releaseAttempt(reserved);
+        passkeyError = error = OFF;
+        Astro.response.status = 403;
+      } else if (res.status === 'ok') {
         releaseAttempt(reserved);
         recordSuccess(res.email);
         clearOptionsRequests(ip);
@@ -74,18 +78,19 @@ if (Astro.request.method === 'POST') {
         setSessionCookie(Astro.cookies, token);
         audit('auth.login', { userId: res.userId, ip, detail: { method: 'passkey' } });
         return Astro.redirect(takeDestination(Astro.cookies, loadActor(res.userId)), 303);
-      }
-      audit(res.status === 'counter' ? 'auth.passkey_counter_rejected' : 'auth.passkey_failed', {
-        userId: res.userId ?? null,
-        ip,
-        detail: { reason: res.status, purpose: 'login' },
-      });
-      if (res.status === 'locked') {
-        passkeyError = LOCKED_MESSAGE;
-        Astro.response.status = 429;
       } else {
-        passkeyError = res.status === 'expired' ? 'That sign-in request expired. Please try again.' : 'That passkey could not be verified.';
-        Astro.response.status = 401;
+        audit(res.status === 'counter' ? 'auth.passkey_counter_rejected' : 'auth.passkey_failed', {
+          userId: res.userId ?? null,
+          ip,
+          detail: { reason: res.status, purpose: 'login' },
+        });
+        if (res.status === 'locked') {
+          passkeyError = LOCKED_MESSAGE;
+          Astro.response.status = 429;
+        } else {
+          passkeyError = res.status === 'expired' ? 'That sign-in request expired. Please try again.' : 'That passkey could not be verified.';
+          Astro.response.status = 401;
+        }
       }
     }
   } else if (!passwords) {
@@ -112,6 +117,10 @@ if (Astro.request.method === 'POST') {
       audit('auth.login_failed', { userId: user?.id ?? null, ip });
       error = BAD;
       Astro.response.status = 401;
+    } else if (!methodAllowed('password')) { // turned off while the password was being checked
+      releaseAttempt(attempt);
+      error = OFF;
+      Astro.response.status = 403;
     } else {
       releaseAttempt(attempt);
       if (existing) revokeSession(existing.session.id);

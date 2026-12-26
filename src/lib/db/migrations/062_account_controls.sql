@@ -15,3 +15,6 @@ CREATE TABLE security_settings (
 ALTER TABLE users ADD COLUMN paused_until INTEGER;
 
 INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES ('admin', 'security.manage', 'all');
+
+-- My account's recent sign-ins read one person's newest entries.
+CREATE INDEX audit_log_user_at ON audit_log(user_id, at);

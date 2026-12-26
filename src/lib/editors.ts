@@ -10,7 +10,7 @@ import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
 import { can, holdsAll, sectionKeys } from './permissions';
 import { activeSql, pausedSql, roleIdSql } from './actor-sql';
-import { NOT_THIS_DOMAIN, inviteMs, invitationAllowed, leavesNoAdminWhoCanSignIn, methodAllowed, securitySettings } from './security-settings';
+import { NOT_THIS_DOMAIN, inviteMs, hasWayIn, invitationAllowed, leavesNoAdminWhoCanSignIn, methodAllowed, securitySettings } from './security-settings';
 import { addDays, dayStartMs, validDay } from './calendar-dates';
 import { chicagoDay } from './work-sql';
 import { getRole, hasSectionExtra, keepsSections, MOVED, lackingWords, listExtras, rightsMark, mayGiveRole, roleActor, roleUsesSections, storeUserRole, type Extra } from './roles';
@@ -365,9 +365,15 @@ export function enableUser(actor: { id: number }, targetId: number, ip: string):
       'SELECT 1 FROM oauth_accounts WHERE user_id = ?',
       'SELECT 1 FROM passkeys WHERE user_id = ?',
     ].some((sql) => !!db.prepare(sql).get(targetId));
-    return hasFirstFactor ? { status: 'active', action: 'admin.enabled' } : { status: 'invited', action: 'admin.enabled', detail: { reinvite: true } };
+    // With a sign-in method turned off, only a way in that works counts. A link that doesn't is removed, so the new invite can
+    // be accepted with that provider later.
+    const works = hasWayIn(targetId);
+    if (works === false) db.prepare('DELETE FROM oauth_accounts WHERE user_id = ?').run(targetId);
+    return works ?? hasFirstFactor ? { status: 'active', action: 'admin.enabled' } : { status: 'invited', action: 'admin.enabled', detail: { reinvite: true } };
   });
 }
+
+const LAST_WAY_IN = 'You can’t do that: with the ways of signing in now turned on, this is the only administrator who can sign in. Turn another way on under Sign-in and security first.';
 
 /** Remove TOTP, passkeys, recovery codes, pending challenges and sessions (same code as scripts/reset-2fa.mjs). */
 export function resetUserTwoFactor(actor: { id: number }, targetId: number, ip: string): ChangeResult {
@@ -385,7 +391,11 @@ export function resetUserTwoFactor(actor: { id: number }, targetId: number, ip: 
       db.exec('ROLLBACK');
       return { ok: false, error: 'That person was not found.', status: 404 };
     }
-    const n = resetTwoFactor(db, targetId);
+    if (leavesNoAdminWhoCanSignIn(targetId)) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: LAST_WAY_IN, status: 409 };
+    }
+    const n = resetTwoFactor(db, targetId, methodAllowed('password'));
     audit('admin.reset_2fa', { userId: actor.id, target: `user:${targetId}`, ip, detail: n });
     db.exec('COMMIT');
     return { ok: true, reinvite: n.reinvite };
@@ -405,6 +415,10 @@ export function unlinkOauth(actor: { id: number }, targetId: number, provider: s
     if (refused) {
       db.exec('ROLLBACK');
       return { ok: false, error: refused, status: 403 };
+    }
+    if (leavesNoAdminWhoCanSignIn(targetId, { link: provider })) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: LAST_WAY_IN, status: 409 };
     }
     const gone = db.prepare('DELETE FROM oauth_accounts WHERE user_id = ? AND provider = ?').run(targetId, provider);
     if (Number(gone.changes) !== 1) {
@@ -427,9 +441,9 @@ export const PAUSE_MAX_DAYS = 366;
 /**
  * Pause an account until the end of `lastDay` (America/Chicago), end a pause (`lastDay` null), or sign the person out
  * everywhere ('signout'), in one transaction. Nothing has to run for a pause to end. Never your own account, and never the
- * last active administrator.
+ * last active administrator. `seenPause` is the running pause the page showed ('' = none): someone else's change is not undone.
  */
-export function accountControl(actor: { id: number }, targetId: number, what: { pause: string | null } | 'signout', ip: string, seen?: string): ChangeResult {
+export function accountControl(actor: { id: number }, targetId: number, what: { pause: string | null } | 'signout', ip: string, seen?: string, seenPause?: string): ChangeResult {
   if (actor.id === targetId) return { ok: false, error: what === 'signout' ? 'Use My account to sign out your own devices.' : 'You can’t pause your own account.', status: 400 };
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
@@ -438,11 +452,12 @@ export function accountControl(actor: { id: number }, targetId: number, what: { 
       db.exec('ROLLBACK');
       return { ok: false, error, status };
     };
-    const t = db.prepare(`SELECT u.role, u.status, ${pausedSql('u')} AS paused FROM users u WHERE u.id = ?`).get(targetId) as { role: string; status: Status; paused: number } | undefined;
+    const t = db.prepare(`SELECT u.role, u.status, ${pausedSql('u')} AS paused, u.paused_until AS until FROM users u WHERE u.id = ?`).get(targetId) as { role: string; status: Status; paused: number; until: number | null } | undefined;
     const refused = refusal(actor.id, t ? targetId : null);
     if (refused) return stop(refused, 403);
     if (!t) return stop('That person was not found.', 404);
     if (seen !== undefined && seen !== rightsMark(targetId)) return stop(MOVED, 409);
+    if (what !== 'signout' && seenPause !== undefined && seenPause !== (t.paused ? String(t.until) : '')) return stop('Someone else changed this pause since you opened the page, or it has ended. Nothing was changed. Check it below, then try again.', 409);
     const out = () => Number(db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId).changes);
     if (what === 'signout') {
       audit('admin.signed_out', { userId: actor.id, target: `user:${targetId}`, ip, detail: { sessions: out() } });

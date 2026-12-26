@@ -126,6 +126,7 @@ const unused = METHODS.filter((m) => !configured[m]);
     <input type="hidden" name="action" value="save" />
     <input type="hidden" name="version" value={view.version} />
     <input type="hidden" name="page_user" value={user.id} />
+    <input type="hidden" name="assertion" value="" />
 
     <fieldset>
       <legend>Ways to sign in</legend>
@@ -144,6 +145,7 @@ const unused = METHODS.filter((m) => !configured[m]);
           {lockout.names.map((name) => <li>{name}</li>)}
           {lockout.others > 0 && <li>{lockout.others} more you may not manage</li>}
         </ul>
+        <p class="admin-note">If you save anyway, let someone back in with “Reset two-step sign-in” on People, then send them a new invitation.</p>
         <input type="hidden" name="mark" value={lockout.mark} />
         <label class="notify-check"><input type="checkbox" name="confirm" value="1" /> Save anyway</label>
       </div>
@@ -160,7 +162,7 @@ const unused = METHODS.filter((m) => !configured[m]);
           <p class="admin-note" id={`sec-${k}-note`}>{LABEL[k][1]}</p>
         </div>
       ))}
-      <p class="admin-note">A shorter time applies to people already signed in, at their next click. A longer one starts at their next sign-in.</p>
+      <p class="admin-note">A shorter time applies to people already signed in, at their next click. A longer time without use, or before the second step is asked for again, also applies at once; a longer sign-in starts at their next one.</p>
     </fieldset>
 
     <fieldset>
@@ -170,7 +172,7 @@ const unused = METHODS.filter((m) => !configured[m]);
       <p class="admin-note" id="sec-domains-note">Leave empty to allow any address. Only these exact domains are allowed when an invitation is sent, sent again or accepted. Accounts that already work are not affected.</p>
     </fieldset>
 
-    {needsFresh && <FreshField id="sec-code" hasPk={hasPk} />}
+    {needsFresh && <FreshField id="sec-code" hasPasskeys={hasPk} />}
     <button type="submit">Save</button>
   </form>
 
@@ -179,9 +181,10 @@ const unused = METHODS.filter((m) => !configured[m]);
     <p class="admin-note">For a lost computer or a worry about an account. Everyone has to sign in again; nothing else changes. To sign out one person, use People.</p>
     <input type="hidden" name="action" value="signout_everyone" />
     <input type="hidden" name="page_user" value={user.id} />
+    <input type="hidden" name="assertion" value="" />
     <label class="notify-check"><input type="checkbox" name="keep" value="1" checked /> Keep me signed in on this device</label>
     <label class="notify-check"><input type="checkbox" name="confirm" value="1" required /> Yes, sign everyone out</label>
-    {needsFresh && <FreshField id="sec-all-code" hasPk={hasPk} />}
+    {needsFresh && <FreshField id="sec-all-code" hasPasskeys={hasPk} />}
     <button type="submit">Sign everyone out</button>
   </form>
 </Admin>
