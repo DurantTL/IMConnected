@@ -1,0 +1,14 @@
+---
+import FamilyList from '../../../../components/FamilyList.astro';
+import { familyView } from '../../../../lib/family-route';
+import { KIND_INFO, kindBySlug } from '../../../../lib/family-rules';
+import { parsePageNumber } from '../../../../lib/pagination';
+
+export const prerender = false;
+
+const n = parsePageNumber(Astro.params.n), kind = kindBySlug(Astro.params.kind ?? '');
+if (n === 1 && kind) return Astro.redirect(`/family-notices/${KIND_INFO[kind].slug}/`, 301);
+const view = familyView(Astro.params.kind ?? '', n);
+if (view instanceof Response) return view;
+---
+<FamilyList view={view} />

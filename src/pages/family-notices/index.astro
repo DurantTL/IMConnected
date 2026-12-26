@@ -1,0 +1,11 @@
+---
+import FamilyList from '../../components/FamilyList.astro';
+import { familyView } from '../../lib/family-route';
+
+// Rendered on the server (issue #270); the middleware caches the result until something changes.
+export const prerender = false;
+
+const view = familyView(null, 1);
+if (view instanceof Response) return view;
+---
+<FamilyList view={view} />

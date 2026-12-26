@@ -3,10 +3,11 @@
 // Plain form posts, no JavaScript. Rules and saving are in lib/notice-settings.ts; this page reads the form.
 import Admin from '../../layouts/Admin.astro';
 import { can } from '../../lib/permissions';
+import { featureOn } from '../../lib/features';
 import { NOTICES, NOTICE_KEYS, SUMMARY_HOUR, isNoticeKind, type NoticeKind } from '../../lib/notice-kinds';
 import { PLACEHOLDERS, WORDS_MAX, checkWords, noticeView, saveNotices, withWords, type Change } from '../../lib/notice-settings';
 import { methodAllowed, securitySettings } from '../../lib/security-settings';
-import { buildBackupAlert, buildConfirmEmail, buildInviteEmail, buildPublishedEmail, buildSubmissionNotice, buildSummaryEmail, buildWorkflowEmail } from '../../lib/email';
+import { buildBackupAlert, buildConfirmEmail, buildFamilyNotice, buildInviteEmail, buildPublishedEmail, buildSubmissionNotice, buildSummaryEmail, buildWorkflowEmail } from '../../lib/email';
 import { listRoles, roleActor } from '../../lib/roles';
 import { possibleKinds } from '../../lib/notice-prefs';
 import { sections } from '../../lib/sections';
@@ -22,7 +23,9 @@ if (!can(user, 'notices.manage')) return new Response('Administrators only.', { 
 const ip = clientIp(Astro.request, Astro.clientAddress);
 
 const asked = Astro.url.searchParams.get('kind');
-const kind: NoticeKind | null = isNoticeKind(asked) ? asked : null;
+// Issue #270: the family notice email is not mentioned while family notices are turned off.
+const offered = (k: NoticeKind) => k !== 'family' || featureOn('familynotices');
+const kind: NoticeKind | null = isNoticeKind(asked) && offered(asked) ? asked : null;
 if (asked !== null && !kind) return new Response('Not found', { status: 404 });
 
 const DONE: Record<string, string> = { saved: 'Saved.', unchanged: 'No changes to save.', restored: 'The standard words are back.' };
@@ -34,7 +37,8 @@ let preview = false;
 const roles = listRoles();
 // Could someone with this role, and nothing extra, get this kind at all? (Any section: which one is theirs doesn't matter here.)
 const reach = new Map(roles.map((r) => [r.id, possibleKinds(roleActor(r.id, r.grants, sections().map((s) => s.key)))]));
-const reaches = (id: string, k: NoticeKind) => reach.get(id)?.includes(k) ?? false;
+const family = new Set(roles.filter((r) => can(roleActor(r.id, r.grants, []), 'family.manage')).map((r) => r.id));
+const reaches = (id: string, k: NoticeKind) => (k === 'family' ? family.has(id) : reach.get(id)?.includes(k) ?? false);
 const CONFLICT = 'Someone else changed the email notices, so nothing was saved. What is saved now is shown; make your change again.';
 const back = (code: string) => Astro.redirect(`/admin/notices?${kind ? `kind=${kind}&` : ''}n=${code}`, 303);
 
@@ -101,6 +105,7 @@ function sample(k: NoticeKind) {
   if (k === 'backup') return buildBackupAlert(48, null, 'https://example.org/admin/backups');
   if (k === 'submission') return buildSubmissionNotice(title, `Example ${organization().placeOne}`, link);
   if (k === 'summary') return buildSummaryEmail([{ name: NOTICES.submission.name, lines: [{ title, link }] }, { name: NOTICES.review.name, lines: [{ title: 'A made-up school fair', link }] }], true, 'https://example.org/admin/my-work');
+  if (k === 'family') return buildFamilyNotice('Birth', 'https://example.org/admin/family-notices/1');
   if (k === 'confirm') return buildConfirmEmail(title, 'https://example.org/confirm/?t=example');
   if (k === 'published') return buildPublishedEmail(title, 'https://example.org/stories/example/');
   return buildWorkflowEmail(k, title, link);
@@ -165,7 +170,7 @@ const PURPOSE = { security: 'Invitations and security', editorial: 'Editorial no
         <section class="admin-card" aria-labelledby={`ntc-${purpose}`}>
           <h2 id={`ntc-${purpose}`}>{PURPOSE[purpose]}</h2>
           {purpose === 'security' && <p class="admin-note">Invitations, sign-in and account messages and backup warnings can’t be turned off, delayed or put in a summary by anyone.</p>}
-          {NOTICE_KEYS.filter((k) => NOTICES[k].purpose === purpose).map((k) => {
+          {NOTICE_KEYS.filter((k) => offered(k) && NOTICES[k].purpose === purpose).map((k) => {
             const n = NOTICES[k];
             return (
               <div class="ntc-kind" data-kind={k}>

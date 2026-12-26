@@ -2,6 +2,8 @@
 // no file is read (sizes are the ones stored). One scan of the whole site is made in small batches, kept in memory until
 // something on the site changes (cacheGeneration()) or for a minute, and shared by requests that arrive together. What
 // each person is shown is filtered from it with their own rights, so nothing they can't fix is listed or counted.
+import { familyPagesOn, publicCounts } from './family-notices';
+import { KIND_INFO } from './family-rules';
 import { groupPagesOn, listGroups } from './groups';
 import { getDb } from './db';
 import { cacheGeneration } from './public-cache';
@@ -225,6 +227,7 @@ export async function scan(now = Date.now()): Promise<Scan> {
     const listed = groupPagesOn() ? new Set(listGroups().map((g) => g.key)) : null;
     const known: Known = {
       hosts, unread, stories, sectionCounts, issues, pages: pageSlugs, pageMedia, topics, series: byAddress('series'),
+      family: familyPagesOn() ? new Map([...publicCounts()].map(([kind, n]) => [KIND_INFO[kind].slug, n])) : null,
       authors: shown.authors, churches: shown.churches, groups: listed && new Map([...groupCounts].filter(([key]) => listed.has(key))),
       mergedTopics: new Set(merged.filter((m) => topics.has(m.target)).map((m) => m.slug)),
       sections: new Map(defs.map((d) => [d.key, new Set((d.areas ?? []).map((a) => a.key))])),

@@ -5,6 +5,8 @@ import { getDb } from './db';
 import { GROUPS_SLUG, liveGroupKeys } from './groups';
 import { addressFree } from './sections';
 import { siteUrl } from './draft-http';
+import { FAMILY_SLUG, publicCounts } from './family-notices';
+import { KIND_INFO, kindBySlug } from './family-rules';
 import type { Navigation } from './site-navigation';
 import type { PublicChrome } from './site-chrome';
 
@@ -43,9 +45,18 @@ function groupOfLink(href: string): string | null {
   return m ? m[1] ?? '' : '/';
 }
 
+/** A family notices link (issue #270): '' for the list, a kind's address, '/' for another address under it that needs
+ *  notices, else null (the send page is there while the feature is on). */
+function familyOfLink(href: string): string | null {
+  const url = ownLink(href);
+  if (!url || !(url.pathname === `/${FAMILY_SLUG}` || url.pathname.startsWith(`/${FAMILY_SLUG}/`)) || !addressFree(FAMILY_SLUG)) return null;
+  const parts = url.pathname.split('/').filter(Boolean).slice(1);
+  return parts.length === 0 ? '' : parts[0] === 'send' ? null : kindBySlug(parts[0]) ? parts[0] : '/';
+}
+
 /** A test for "this link would be a dead end". When pages can't be read, nothing counts as dead. */
 export function deadPageLinks(): (href: string) => boolean {
-  let live: Set<string> | null | undefined, groups: Set<string> | null | undefined;
+  let live: Set<string> | null | undefined, groups: Set<string> | null | undefined, family: Set<string> | null | undefined;
   return (href) => {
     if (switchedOff(href)) return true;
     // Issue #268: a group's page, or the list of them, is there only while it has a live story.
@@ -55,6 +66,13 @@ export function deadPageLinks(): (href: string) => boolean {
         try { groups = liveGroupKeys(); } catch { groups = null; }
       }
       return groups !== null && !(group ? groups.has(group) : groups.size);
+    }
+    const notices = familyOfLink(href);
+    if (notices !== null) {
+      if (family === undefined) {
+        try { family = new Set([...publicCounts().keys()].map((k) => KIND_INFO[k].slug)); } catch { family = null; }
+      }
+      return family !== null && !(notices ? family.has(notices) : family.size);
     }
     const slug = pageOfLink(href);
     if (slug === null) return false;
