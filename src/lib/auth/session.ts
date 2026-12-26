@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { AstroCookies } from 'astro';
 import { getDb } from '../db';
-import { SECTIONS_SQL } from '../draft-access';
+import { ACTOR_SQL, actorFields, type ActorRow } from '../actor-sql';
 import { sectionKeys } from '../permissions';
 
 export const SESSION_COOKIE = '__Host-imc_session';
@@ -19,6 +19,11 @@ export interface SessionUser {
   access: string;
   /** A section editor's sections, read on every request. */
   sections?: string[];
+  /** The role, its permissions and this person's extras (issue #244), read on every request. */
+  roleId?: string;
+  roleName?: string | null;
+  rolePermissions?: [string, string][] | null;
+  extras?: [string, string, string, number | null][];
 }
 export interface Session {
   id: string; // SHA-256 of the token
@@ -56,11 +61,11 @@ export function readSession(token: string | undefined): { session: Session; user
   const row = db
     .prepare(
       `SELECT s.id, s.user_id, s.mfa_passed, s.expires_at, s.last_seen_at, s.fresh_at,
-              u.email, u.name, u.role, u.access, u.status, ${SECTIONS_SQL}
+              u.email, u.name, u.status, ${ACTOR_SQL}
          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
     )
     .get(id) as
-    | { id: string; user_id: number; mfa_passed: number; expires_at: number; last_seen_at: number; fresh_at: number; email: string; name: string; role: Role; access: string; status: string; sections: string | null }
+    | (ActorRow & { id: string; user_id: number; mfa_passed: number; expires_at: number; last_seen_at: number; fresh_at: number; email: string; name: string; role: Role; status: string })
     | undefined;
   if (!row) return null;
   const now = Date.now();
@@ -70,7 +75,7 @@ export function readSession(token: string | undefined): { session: Session; user
   }
   return {
     session: { id: row.id, userId: row.user_id, mfaPassed: row.mfa_passed === 1, expiresAt: row.expires_at, lastSeenAt: row.last_seen_at, freshAt: row.fresh_at },
-    user: { id: row.user_id, email: row.email, name: row.name, role: row.role, access: row.access, sections: sectionKeys(row.sections) },
+    user: { ...actorFields(row), id: row.user_id, email: row.email, name: row.name, role: row.role, sections: sectionKeys(row.sections) },
   };
 }
 

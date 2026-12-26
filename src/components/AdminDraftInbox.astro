@@ -69,7 +69,7 @@ const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_
 const recentPublished = showHome && seesLive ? listRecentPublished(5, liveScope) : [];
 const base = siteUrl();
 // Administrators are told when nightly backups are not set up (no email is sent for that).
-const backupsOff = Astro.locals.user?.role === 'admin' && !driveConfig().configured;
+const backupsOff = can(Astro.locals.user, 'backups.manage') && !driveConfig().configured;
 
 const pickable = (d: DraftListItem) => d.status === 'new' || d.status === 'in_review';
 const canBulk = seesBulk && result.items.some(pickable);

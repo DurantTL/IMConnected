@@ -3,10 +3,10 @@ import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, pa
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
-import { loadActor, loadDraftItem, userMay, userMayDraft } from './draft-access';
+import { loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
 import { MAX_FAILURES, NEEDS_OWNER_SQL, NOT_SCHEDULED_SQL, OPEN_SQL, chicagoDay } from './work-sql';
 import { REVIEW_STATES, nextReviewState, readReviewState, writerMayEdit, type ReviewState } from './review-state';
-import { can, effectiveLevel, sectionsOf, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
+import { can, publishSections, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
@@ -495,10 +495,9 @@ export function workWhere(group: WorkGroup, actor: Actor): { sql: string; args: 
   const mineSql = "(d.created_by = ? AND d.source = 'editor')";
   const changes = { sql: `(+${OPEN_SQL} AND ${REVIEW_SQL} = 'changes' AND (d.assignee_id = ? OR ${mineSql}))`, args: [me, me] };
   const assigned = { sql: `(d.assignee_id = ? AND ${OPEN_SQL})`, args: [me] };
-  const mine = sectionsOf(actor);
-  const level = effectiveLevel(actor);
+  const mine = publishSections(actor);
   // What they may publish: everything, their sections, or nothing. Their own drafts are not "waiting for me".
-  const publishes = level === 'admin' || level === 'editor' ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
+  const publishes = mine === null ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
   const review = { sql: `(${OPEN_SQL} AND ${NOT_SCHEDULED_SQL} AND ${REVIEW_SQL} = 'submitted' AND d.created_by IS NOT ? AND ${publishes.sql})`, args: [me, ...publishes.args] };
   const own = { sql: `(${OPEN_SQL} AND ${mineSql})`, args: [me] };
   const order = { changes, assigned, review, mine: own };
@@ -519,8 +518,7 @@ export function badgeWhere(actor: Actor): { sql: string; args: number[] } {
 
 /** The sections a person may assign drafts in: null = every section, [] = none. */
 export function assignSections(actor: Actor | null | undefined): string[] | null {
-  const level = effectiveLevel(actor);
-  return level === 'admin' || level === 'editor' ? null : sectionsOf(actor);
+  return publishSections(actor);
 }
 
 function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): { sql: string; args: (string | number)[] } {
@@ -754,7 +752,8 @@ export function lockedByReview(actor: Actor | null, item: DraftItem | null): boo
 export function scopeSql(scope: DraftScope): { sql: string; args: (string | number)[] } {
   if (scope === 'all') return { sql: '', args: [] };
   if (scope === 'none') return { sql: '0', args: [] };
-  const own = "d.created_by = ? AND d.source = 'editor' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL";
+  // Their own never-live drafts, or with an "own" scope on other actions (issue #244) everything they started.
+  const own = `d.created_by = ? AND d.source = 'editor'${scope.ownAll ? '' : ' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL'}`;
   if (!scope.sections?.length) return { sql: own, args: [scope.own] };
   // A section editor (issue #178): drafts whose primary section is theirs, or their own as a Contributor.
   return { sql: `(d.section IN (${scope.sections.map(() => '?').join(', ')}) OR (${own}))`, args: [...scope.sections, scope.own] };
@@ -1449,19 +1448,20 @@ export function cleanupRejectedPhotos(now = Date.now(), force = false): number {
 }
 
 /** story.edit in every one of these sections (those that exist), or EditorError. */
-function requireStoryRights(userId: number, sections: (string | null | undefined)[]): void {
-  if (!sections.every((section) => section == null || userMay(userId, 'story.edit', { section }))) throw new EditorError('not_allowed');
+function requireStoryRights(userId: number, sections: (string | null | undefined)[], slug: string | null = null): void {
+  const createdBy = storyCreator(slug);
+  if (!sections.every((section) => section == null || userMay(userId, 'story.edit', { section, createdBy }))) throw new EditorError('not_allowed');
 }
 
 /** Put a live story's current content into an existing draft (a draft linked to that slug) and reopen it. */
 export function reloadDraftFromStory(id: number, userId: number, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): void {
   const old = tx(() => {
     // Read inside the transaction: the draft's stored section and the live story's (issue #178).
-    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, s.section AS live, s.featured AS featured FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { draft: string; kept: number; live: string | null; featured: number | null } | undefined;
-    requireStoryRights(userId, [f.section, stored?.draft, stored?.live]);
+    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, d.slug, s.section AS live, s.featured AS featured FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { draft: string; kept: number; slug: string | null; live: string | null; featured: number | null } | undefined;
+    requireStoryRights(userId, [f.section, stored?.draft, stored?.live], stored?.slug ?? null);
     // Featured (issue #178): someone who may not set it never changes the draft's value, so an Editor's choice that is not
     // applied yet survives a reload (and is shown as a difference). Anyone else gets the story's value, read here.
-    const may = userMay(userId, 'story.feature', { section: f.section });
+    const may = userMay(userId, 'story.feature', storyItem(stored?.slug, f.section));
     const featured = !may && stored ? stored.kept === 1 : stored?.featured == null ? f.featured : stored.featured === 1;
     return resetDraftFromStory(id, userId, { ...f, featured }, photos);
   });
@@ -1509,7 +1509,7 @@ function remapStoryBlocks(id: number, input: StoryBlock[] | undefined): void {
 export function createDraftFromStory(userId: number, slug: string, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): number {
   return tx(() => {
     const live = getDb().prepare('SELECT section, featured FROM stories WHERE slug = ?').get(slug) as { section: string; featured: number } | undefined;
-    requireStoryRights(userId, [f.section, live?.section]);
+    requireStoryRights(userId, [f.section, live?.section], slug);
     // A new draft copies the story's Featured value as it is now.
     const id = createDraft({ source: 'editor', userId, fields: { ...f, featured: live ? live.featured === 1 : f.featured }, slug });
     replacePhotos(id, photos);
@@ -1609,13 +1609,16 @@ export function listRecentPublished(limit: number, scope: StoryScope): { slug: s
   if (scope === 'none') return [];
   // A section editor (issue #178): by the LIVE story's primary section, and the live title (a draft's may hold unpublished changes).
   const mine = scope === 'all' ? [] : scope.sections;
+  const own = scope === 'all' || scope.own === undefined ? [] : [scope.own];
+  // By primary section or, for an "own" scope (issue #244), by who started it.
+  const inScope = [mine.length ? `s.section IN (${mine.map(() => '?').join(', ')})` : '', own.length ? "(d.created_by = ? AND d.source = 'editor')" : ''].filter(Boolean).join(' OR ') || '0';
   const rows = getDb()
     .prepare(
       `SELECT d.slug, ${scope === 'all' ? 'd.title' : 's.title'} AS title, d.published_at, d.published_via_studio, u.name AS by_name FROM drafts d LEFT JOIN users u ON u.id = d.published_by
-       ${scope === 'all' ? '' : `JOIN stories s ON s.slug = d.slug AND s.section IN (${mine.map(() => '?').join(', ')})`}
+       ${scope === 'all' ? '' : `JOIN stories s ON s.slug = d.slug AND (${inScope})`}
        WHERE d.slug IS NOT NULL AND d.published_commit IS NOT NULL AND d.unpublished_at IS NULL ORDER BY d.published_at DESC LIMIT ?`,
     )
-    .all(...mine, limit) as Row[];
+    .all(...mine, ...own, limit) as Row[];
   return rows.map((r) => ({
     slug: s(r.slug),
     title: s(r.title),

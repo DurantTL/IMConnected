@@ -1,11 +1,12 @@
 ---
+import { can } from '../../lib/permissions';
 import Admin from '../../layouts/Admin.astro';
 import { getDb } from '../../lib/db';
 import { fmtTime } from '../../lib/admin-ui';
 export const prerender = false;
 
 // Administrators only (the middleware answers 403 first; this is the second check).
-if (Astro.locals.user?.role !== 'admin') {
+if (!can(Astro.locals.user, 'activity.view')) {
   return new Response('Administrators only.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 const PER_PAGE = 50;

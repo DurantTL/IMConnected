@@ -1,4 +1,5 @@
 ---
+import { can } from '../../../lib/permissions';
 // Administrator-only preview of the home page or one live story in an unsaved color theme (issue #196). It renders the
 // real public page. It saves nothing, writes no audit entry and never touches the public page cache: the middleware does
 // not cache /admin paths, hardens them (no-store, noindex), checks the role and the request's Origin before this runs.
@@ -11,7 +12,7 @@ import { readHomepageLayout } from '../../../lib/homepage-layout-store';
 import { normalizeTheme, type ThemeKey } from '../../../lib/themes';
 import { readFormLimited } from '../../../lib/draft-http';
 export const prerender = false;
-if (Astro.locals.user?.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+if (!can(Astro.locals.user, 'appearance.manage')) return new Response('Administrators only.', { status: 403 });
 // Only the Preview buttons (a POST) show a preview; opening the address goes back to the settings.
 if (Astro.request.method !== 'POST') return Astro.redirect('/admin/appearance', 303);
 

@@ -1,4 +1,5 @@
 ---
+import { can } from '../../lib/permissions';
 import Admin from '../../layouts/Admin.astro';
 import { readChromeForAdmin, saveChrome } from '../../lib/chrome-store';
 import { defaultChrome, CHROME_LINK_LIMIT, type SiteChrome } from '../../lib/site-chrome';
@@ -7,7 +8,7 @@ import { clientIp } from '../../lib/request';
 import { deadPageLinks } from '../../lib/page-links';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'chrome.manage')) return new Response('Administrators only.', { status: 403 });
 let { state, broken } = readChromeForAdmin();
 let error = '', success = '', staged = '';
 let shown: SiteChrome = { header: state.header, footer: state.footer };

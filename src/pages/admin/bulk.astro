@@ -1,4 +1,5 @@
 ---
+import { storyItem } from '../../lib/draft-access';
 // Bulk publish and unpublish (issue #88): a confirmation step and a result page, both server-rendered, so everything
 // works without JavaScript. Each item goes through the SAME functions as the single actions, one at a time; a failure
 // never rolls back the others. The middleware has already checked the session, 2FA state and Origin. Any signed-in
@@ -88,7 +89,7 @@ const mayOpen = (key: string) => {
   if (!limited) return true;
   if (draftBased(action)) return can(user, 'draft.view', loadDraftItem(Number(key)));
   const story = getStoryBySlug(key, { includeUnpublished: true });
-  return !!story && can(user, 'story.edit', { section: story.section });
+  return !!story && can(user, 'story.edit', storyItem(story.slug, story.section));
 };
 const HIDDEN_TITLE = 'An item you can’t open';
 // Titles come from the stored draft or story, never contact details.
@@ -137,7 +138,7 @@ const failed = items.filter((i) => i.ok === false);
 // the person must open the draft and review the changes first.
 const canRetry = (i: Item) => i.ok === false && i.code !== 'conflict' && i.title !== HIDDEN_TITLE;
 const retryable = items.filter(canRetry);
-const backupsOff = Astro.locals.user?.role === 'admin' && !driveConfig().configured;
+const backupsOff = can(Astro.locals.user, 'backups.manage') && !driveConfig().configured;
 const title = problem ? 'Bulk action' : done ? `${verb} result` : step === 'fields' ? 'Choose fields to edit' : `Confirm ${action === 'editstory' ? 'edit' : action}`;
 const carried = (keys: string[]) => (form && form !== 'too_big' ? keys.flatMap((k) => form.getAll(k).map((v) => ({ k, v: String(v) }))) : []);
 // A section editor is offered only their own sections, and no Featured (refused per item anyway).

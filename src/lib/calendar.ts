@@ -4,7 +4,7 @@
 // fields, notes or agent notes here.
 import { getDb } from './db';
 import { scopeSql } from './drafts';
-import { draftScope, effectiveLevel, type Actor } from './permissions';
+import { can, draftScope, type Actor } from './permissions';
 import { MAX_FAILURES, OPEN_SQL, chicagoDay, isOverdue } from './work-sql';
 import { CALENDAR_KINDS, addDays, clockTime, dayStartMs, shortDay, validDay, type CalendarKind } from './calendar-dates';
 
@@ -68,7 +68,7 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
   const own = scopeSql(draftScope(actor));
   const andOwn = own.sql ? ` AND ${own.sql}` : '';
   const stopped = (r: Row) => Number(r.publish_fail_count) >= MAX_FAILURES;
-  const admin = effectiveLevel(actor) === 'admin';
+  const admin = can(actor, 'issue.manage');
   // Events that have not happened yet: nothing before today.
   const eventsFrom = q.from > today ? q.from : today;
 

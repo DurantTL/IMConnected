@@ -33,7 +33,6 @@ if (signedIn) {
     /* the badge is a convenience */
   }
 }
-const isAdmin = user?.role === 'admin';
 const ICONS: Record<string, string> = {
   'my-work': 'M9 12l2 2 4-4M5 4h14v16H5z',
   calendar: 'M4 6h16v14H4zM4 10h16M8 4v4M16 4v4M8 14h2M14 14h2',
@@ -61,7 +60,7 @@ type Item = { key: string; href: string; label: string };
 const groups: { label: string; items: Item[] }[] = [
   { label: 'Stories', items: [
     { key: 'my-work', href: '/admin/my-work', label: 'My work' },
-    { key: 'calendar', href: '/admin/calendar', label: 'Calendar' },
+    ...(can(user, 'calendar.view') ? [{ key: 'calendar', href: '/admin/calendar', label: 'Calendar' }] : []),
     { key: 'drafts', href: '/admin', label: 'Stories' },
     { key: 'announcements', href: '/admin/announcements', label: 'Announcements' },
     { key: 'events', href: '/admin/events', label: 'Events' },
@@ -69,15 +68,19 @@ const groups: { label: string; items: Item[] }[] = [
     ...(can(user, 'author.manage') ? [{ key: 'authors', href: '/admin/authors', label: 'Authors' }] : []),
     ...(can(user, 'church.manage') ? [{ key: 'churches', href: '/admin/churches', label: 'Churches & schools' }] : []),
     ...(can(user, 'topic.manage') ? [{ key: 'topics', href: '/admin/topics', label: 'Topics & series' }] : []),
-    { key: 'media', href: '/admin/media', label: 'Photo library' },
+    ...(can(user, 'media.use') ? [{ key: 'media', href: '/admin/media', label: 'Photo library' }] : []),
   ] },
-  ...(isAdmin ? [{ label: 'Newsletter', items: [{ key: 'issues', href: '/admin/issues', label: 'Newsletter issues' }] }] : []),
+  ...(can(user, 'issue.manage') ? [{ label: 'Newsletter', items: [{ key: 'issues', href: '/admin/issues', label: 'Newsletter issues' }] }] : []),
   { label: 'Site', items: [
     ...(can(user, 'page.manage') ? [{ key: 'pages', href: '/admin/pages', label: 'Pages' }] : []),
-    ...(isAdmin ? [{ key: 'navigation', href: '/admin/navigation', label: 'Website menu' }, { key: 'sections', href: '/admin/sections', label: 'Sections' }, { key: 'homepage', href: '/admin/homepage', label: 'Home page layout' }, { key: 'backups', href: '/admin/backups', label: 'Backups' }] : []),
-    ...(isAdmin ? [{ key: 'header-footer', href: '/admin/header-footer', label: 'Header and footer' }, { key: 'appearance', href: '/admin/appearance', label: 'Appearance' },] : []),
-    ...(can(user, 'editors.view') ? [{ key: 'editors', href: '/admin/editors', label: 'Editors' }] : []),
-    ...(isAdmin ? [{ key: 'audit', href: '/admin/audit', label: 'Audit log' }] : []),
+    ...(can(user, 'navigation.manage') ? [{ key: 'navigation', href: '/admin/navigation', label: 'Website menu' }] : []),
+    ...(can(user, 'sections.manage') ? [{ key: 'sections', href: '/admin/sections', label: 'Sections' }] : []),
+    ...(can(user, 'homepage.manage') ? [{ key: 'homepage', href: '/admin/homepage', label: 'Home page layout' }] : []),
+    ...(can(user, 'backups.manage') ? [{ key: 'backups', href: '/admin/backups', label: 'Backups' }] : []),
+    ...(can(user, 'chrome.manage') ? [{ key: 'header-footer', href: '/admin/header-footer', label: 'Header and footer' }] : []),
+    ...(can(user, 'appearance.manage') ? [{ key: 'appearance', href: '/admin/appearance', label: 'Appearance' }] : []),
+    ...(can(user, 'editors.view') || can(user, 'people.manage') ? [{ key: 'editors', href: '/admin/editors', label: 'Editors' }] : []),
+    ...(can(user, 'activity.view') ? [{ key: 'audit', href: '/admin/audit', label: 'Audit log' }] : []),
     { key: 'account', href: '/admin/account', label: 'My account' },
   ] },
 ];

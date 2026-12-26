@@ -1,18 +1,39 @@
 // Loads what src/lib/permissions.ts needs to decide (issue #177). Separate from the rules, so they stay pure.
 import { getDb } from './db';
 import { MAX_FAILURES } from './work-sql';
-import { can, type Actor, type DraftItem } from './permissions';
+import { ACTOR_SQL, SECTIONS_SQL, actorFields, type ActorRow } from './actor-sql';
+import { can, type Actor, type DraftItem, type StoryItem } from './permissions';
 import { readReviewState } from './review-state';
 
 // Failed attempts after which a scheduled publish stops until an editor reschedules (re-exported by scheduled-publish.ts).
 export { MAX_FAILURES };
 
-/** user_sections of the user row `u`, joined, for the same query that reads the role (read fresh on every check). */
-export const SECTIONS_SQL = '(SELECT group_concat(us.section) FROM user_sections us WHERE us.user_id = u.id) AS sections';
+export { SECTIONS_SQL };
 
+type Row = ActorRow & { id: number; status: string };
+const toActor = (r: Row): Actor => ({ id: r.id, status: r.status, sections: r.sections, ...actorFields(r) });
+
+/** The person with their role, permissions, extras and sections, in one query. */
 export function loadActor(userId: number): Actor | null {
-  return (getDb().prepare(`SELECT u.id, u.role, u.access, u.status, ${SECTIONS_SQL} FROM users u WHERE u.id = ?`).get(userId) as unknown as Actor | undefined) ?? null;
+  const r = getDb().prepare(`SELECT u.id, u.status, ${ACTOR_SQL} FROM users u WHERE u.id = ?`).get(userId) as Row | undefined;
+  return r ? toActor(r) : null;
 }
+
+/** Every account (or only the active ones), each as loadActor() gives it, plus the columns asked for. */
+export function loadActors<T extends Record<string, unknown> = Record<never, never>>(where = "u.status = 'active'", columns = '', order = 'u.id'): (Actor & T)[] {
+  const rows = getDb().prepare(`SELECT u.id, u.status, ${ACTOR_SQL}${columns ? `, ${columns}` : ''} FROM users u WHERE ${where} ORDER BY ${order}`).all() as (Row & T)[];
+  return rows.map((r) => ({ ...r, ...toActor(r) }) as unknown as Actor & T);
+}
+
+/** Who started a live story in the dashboard (what an "own" scope means for it). */
+export function storyCreator(slug: string | null | undefined): number | null {
+  if (!slug) return null;
+  const r = getDb().prepare("SELECT created_by FROM drafts WHERE slug = ? AND source = 'editor'").get(slug) as { created_by: number | null } | undefined;
+  return r?.created_by ?? null;
+}
+
+/** What a decision about the live story at this address needs. */
+export const storyItem = (slug: string | null | undefined, section: string): StoryItem => ({ section, createdBy: storyCreator(slug) });
 
 export function loadDraftItem(draftId: number): DraftItem | null {
   const r = getDb()
@@ -32,4 +53,4 @@ export function loadDraftItem(draftId: number): DraftItem | null {
 
 /** For the shared mutation functions: may this user (read fresh from the database) do this to this draft? */
 export const userMayDraft = (userId: number, action: string, draftId: number): boolean => can(loadActor(userId), action, loadDraftItem(draftId));
-export const userMay = (userId: number, action: string, item?: { section: string }): boolean => can(loadActor(userId), action, item);
+export const userMay = (userId: number, action: string, item?: StoryItem): boolean => can(loadActor(userId), action, item);

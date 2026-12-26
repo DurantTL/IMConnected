@@ -1,16 +1,19 @@
 // Editor account management for administrators: list, invite, role, disable and re-enable, reset 2FA.
-// Every function here assumes the caller already checked the acting user is an admin and passed the
-// fresh-factor check (src/lib/auth/fresh.ts). Audit entries hold ids only, never emails.
+// Every function here assumes the caller already passed the fresh-factor check (src/lib/auth/fresh.ts). Each one asks
+// again whether the acting person may manage people, holds everything the other person holds and would get, and is not
+// changing their own rights (issue #244; an administrator may still step down). Audit entries hold ids only, never emails.
 import { createHash, randomBytes } from 'node:crypto';
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { allocateUserId, resetTwoFactor } from './db/db-core.mjs';
 import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
-import { effectiveLevel, sectionKeys, storedLevel, type Level } from './permissions';
+import { can, holdsAll, sectionKeys } from './permissions';
+import { roleIdSql } from './actor-sql';
+import { getRole, mayGiveRole, roleUsesSections, storeUserRole } from './roles';
 import { LEGACY_SECTION_KEYS, canonicalSectionKey } from './site';
 import { retirements, sections } from './sections';
-import { SECTIONS_SQL } from './draft-access';
+import { SECTIONS_SQL, loadActor } from './draft-access';
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export type Status = 'invited' | 'active' | 'disabled';
@@ -19,8 +22,11 @@ export interface EditorRow {
   id: number;
   name: string;
   email: string;
-  /** The effective role: Administrator, Editor or Contributor (issue #177). */
-  role: Level;
+  /** The role's id: one of the four built-in ones or a custom role (issues #177, #244), and its name. */
+  role: string;
+  roleName: string;
+  /** Does the role reach only the person's sections? */
+  usesSections: boolean;
   /** A section editor's sections (issue #178). */
   sections: string[];
   /** Kept assignments for sections a newer version added: they grant nothing here. */
@@ -40,7 +46,8 @@ export interface EditorRow {
 export function listEditors(): EditorRow[] {
   const rows = getDb()
     .prepare(
-      `SELECT u.id, u.name, u.email, u.role, u.access, u.status, ${SECTIONS_SQL},
+      `SELECT u.id, u.name, u.email, u.status, ${SECTIONS_SQL}, ${roleIdSql('u')} AS role_id_now,
+              (SELECT ro.name FROM roles ro WHERE ro.id = ${roleIdSql('u')}) AS role_name,
               EXISTS (SELECT 1 FROM totp_credentials t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp,
               (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkeys,
               (SELECT COUNT(*) FROM recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS recovery,
@@ -48,11 +55,11 @@ export function listEditors(): EditorRow[] {
               (SELECT MAX(i.expires_at) FROM invites i WHERE i.user_id = u.id AND i.used_at IS NULL AND i.expires_at > ?) AS invite_expires
          FROM users u ORDER BY (u.status = 'disabled'), u.role, lower(u.name)`,
     )
-    .all(Date.now()) as { id: number; name: string; email: string; role: string; access: string; sections: string | null; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null }[];
+    .all(Date.now()) as { id: number; name: string; email: string; role_id_now: string; role_name: string | null; sections: string | null; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null }[];
   const links = getDb().prepare('SELECT user_id, provider, email_at_link, created_at FROM oauth_accounts ORDER BY created_at').all() as { user_id: number; provider: 'google' | 'microsoft'; email_at_link: string; created_at: number }[];
   return rows.map((r) => ({
     links: links.filter((l) => l.user_id === r.id).map((l) => ({ provider: l.provider, createdAt: l.created_at, email: l.email_at_link })),
-    id: r.id, name: r.name, email: r.email, role: effectiveLevel({ id: r.id, role: r.role, access: r.access }) ?? 'contributor', sections: sectionKeys(r.sections), unknownSections: unknownOf(r.sections ? r.sections.split(',') : []), status: r.status,
+    id: r.id, name: r.name, email: r.email, role: r.role_id_now, roleName: r.role_name ?? 'Unknown role', usesSections: roleUsesSections(r.role_id_now), sections: sectionKeys(r.sections), unknownSections: unknownOf(r.sections ? r.sections.split(',') : []), status: r.status,
     totp: r.totp === 1, passkeys: Number(r.passkeys), recoveryCodes: Number(r.recovery),
     lastSignIn: r.last_sign_in, inviteExpiresAt: r.invite_expires, everActive: r.activated_at !== null,
   }));
@@ -88,10 +95,27 @@ async function deliver(actorName: string, to: string, token: string): Promise<{ 
  * site.ts; for any other role they are not used. Keys only, in site.ts order.
  */
 export function checkSections(role: string, posted: readonly string[] = []): { ok: true; sections: string[] } | { ok: false; error: string } {
-  if (role !== 'section') return { ok: true, sections: [] };
+  if (!needsSections(role)) return { ok: true, sections: [] };
   if (posted.some((k) => !sections().some((s) => s.key === canonicalSectionKey(k)))) return { ok: false, error: 'Choose sections from the list.' };
   const picked = sectionKeys(posted);
-  return picked.length ? { ok: true, sections: picked } : { ok: false, error: 'Tick at least one section for a Section editor.' };
+  return picked.length ? { ok: true, sections: picked } : { ok: false, error: `Tick at least one section for a ${getRole(role)?.name ?? 'Section editor'}.` };
+}
+
+/** Section editor and any custom role that reaches only the person's sections. */
+const needsSections = (role: string): boolean => role === 'section' || (!!getRole(role) && roleUsesSections(role));
+
+const roleIdOf = (userId: number): string => (getDb().prepare(`SELECT ${roleIdSql('u')} AS id FROM users u WHERE u.id = ?`).get(userId) as { id: string }).id;
+
+const NOT_ALLOWED = 'You don’t have permission to do that.';
+const NOT_HELD = 'You can only manage people, and give roles, that hold nothing you don’t hold yourself.';
+/** Why this person may not manage that account, or null. `actorId` may be the target only for an administrator. */
+function refusal(actorId: number, targetId: number | null): string | null {
+  const actor = loadActor(actorId);
+  if (!actor || !can(actor, 'people.manage')) return NOT_ALLOWED;
+  if (targetId === null) return null;
+  if (targetId === actorId) return actor.role === 'admin' ? null : 'You can’t change your own rights.';
+  const target = loadActor(targetId);
+  return !target || holdsAll(actor, target) ? null : NOT_HELD;
 }
 
 /**
@@ -115,15 +139,15 @@ const unknownOf = (keys: readonly string[]) => { const known = knownKeys(); retu
 const storedUnknown = (userId: number): string[] => unknownOf((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
 
 /** Check invite fields without touching anything (the page calls this before asking for a fresh factor). */
-export function checkInviteInput(input: { email: string; name: string; role: string; sections?: string[] }): { ok: true; email: string; name: string; role: Level; sections: string[] } | { ok: false; error: string; field: InviteField } {
+export function checkInviteInput(input: { email: string; name: string; role: string; sections?: string[] }): { ok: true; email: string; name: string; role: string; sections: string[] } | { ok: false; error: string; field: InviteField } {
   const email = input.email.trim().toLowerCase();
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: 'Enter a valid email address.', field: 'email' };
   if (!name) return { ok: false, error: 'Enter the person’s name.', field: 'name' };
-  if (!storedLevel(input.role)) return { ok: false, error: 'Choose a role.', field: 'role' };
+  if (!getRole(input.role)) return { ok: false, error: 'Choose a role.', field: 'role' };
   const picked = checkSections(input.role, input.sections);
   if (!picked.ok) return { ...picked, field: 'sections' };
-  return { ok: true, email, name, role: input.role as Level, sections: picked.sections };
+  return { ok: true, email, name, role: input.role, sections: picked.sections };
 }
 
 export const userExists = (id: number): boolean => Number.isInteger(id) && id > 0 && getDb().prepare('SELECT 1 FROM users WHERE id = ?').get(id) !== undefined;
@@ -133,7 +157,6 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
   const checked = checkInviteInput(input);
   if (!checked.ok) return checked;
   const { email, name, role, sections } = checked;
-  const stored = storedLevel(role)!;
   const db = getDb();
   const now = Date.now();
   let userId = 0;
@@ -142,18 +165,24 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
   db.exec('BEGIN IMMEDIATE');
   try {
     const existing = db.prepare('SELECT id, status FROM users WHERE email = ?').get(email) as { id: number; status: Status } | undefined;
-    if (existing && existing.status !== 'invited') {
+    const stop = (error: string, field: InviteField): InviteResult => {
       db.exec('ROLLBACK');
-      return { ok: false, error: 'That email already has an account.', field: 'email' };
-    }
+      return { ok: false, error, field };
+    };
+    const may = refusal(actor.id, null);
+    if (may) return stop(may, 'role');
+    if (existing && existing.status !== 'invited') return stop('That email already has an account.', 'email');
+    const refused = (existing ? refusal(actor.id, existing.id) : null) ?? (mayGiveRole(loadActor(actor.id), role, sections) ? null : NOT_HELD);
+    if (refused) return stop(refused, 'role');
     if (existing) {
       userId = existing.id;
       resent = true;
-      db.prepare('UPDATE users SET name = ?, role = ?, access = ?, updated_at = ? WHERE id = ?').run(name, stored.role, stored.access, now, userId);
+      db.prepare('UPDATE users SET name = ?, updated_at = ? WHERE id = ?').run(name, now, userId);
     } else {
       userId = allocateUserId(db); // ids are never reused, even after a revoked invite
-      db.prepare("INSERT INTO users (id, email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'invited', ?, ?)").run(userId, email, name, stored.role, stored.access, now, now);
+      db.prepare("INSERT INTO users (id, email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, 'editor', 'contributor', 'invited', ?, ?)").run(userId, email, name, now, now);
     }
+    storeUserRole(userId, role);
     writeSections(userId, sections, false);
     token = replaceInvite(userId);
     db.exec('COMMIT');
@@ -169,11 +198,13 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
 /** New 7-day invite for a user who has not accepted yet; the old link stops working. */
 export async function resendInvite(actor: { id: number; name: string }, targetId: number, ip: string): Promise<InviteResult> {
   const db = getDb();
-  const u = db.prepare("SELECT email, role, access FROM users WHERE id = ? AND status = 'invited'").get(targetId) as { email: string; role: string; access: string } | undefined;
+  const u = db.prepare("SELECT email FROM users WHERE id = ? AND status = 'invited'").get(targetId) as { email: string } | undefined;
   if (!u) return { ok: false, error: 'That person has already accepted, or does not exist.' };
+  const refused = refusal(actor.id, targetId);
+  if (refused) return { ok: false, error: refused };
   const token = replaceInvite(targetId);
   const sent = await deliver(actor.name, u.email, token);
-  audit('admin.invite_resent', { userId: actor.id, target: `user:${targetId}`, ip, detail: { role: effectiveLevel({ id: targetId, ...u }), emailed: sent.emailed } });
+  audit('admin.invite_resent', { userId: actor.id, target: `user:${targetId}`, ip, detail: { role: roleIdOf(targetId), emailed: sent.emailed } });
   return { ok: true, userId: targetId, resent: true, ...sent };
 }
 
@@ -183,11 +214,16 @@ export type ChangeResult = { ok: true; reinvite?: boolean; disabled?: boolean } 
  * Change a role, or disable/enable, in ONE transaction that also protects the last active admin:
  * the only active admin can be neither demoted nor disabled, whoever asks.
  */
-function change(actor: { id: number }, targetId: number, ip: string, apply: (t: { role: string; access: string; status: Status }) => { role?: string; access?: string; status?: Status; sections?: string[]; action: string; detail?: Record<string, unknown> } | { error: string; status?: number }): ChangeResult {
+function change(actor: { id: number }, targetId: number, ip: string, apply: (t: { role: string; roleId: string; status: Status }) => { roleId?: string; status?: Status; sections?: string[]; action: string; detail?: Record<string, unknown> } | { error: string; status?: number }): ChangeResult {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
-    const t = db.prepare('SELECT role, access, status FROM users WHERE id = ?').get(targetId) as { role: string; access: string; status: Status } | undefined;
+    const t = db.prepare(`SELECT u.role, u.status, ${roleIdSql('u')} AS roleId FROM users u WHERE u.id = ?`).get(targetId) as { role: string; roleId: string; status: Status } | undefined;
+    const refused = refusal(actor.id, t ? targetId : null);
+    if (refused) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: refused, status: 403 };
+    }
     if (!t) {
       db.exec('ROLLBACK');
       return { ok: false, error: 'That person was not found.', status: 404 };
@@ -197,8 +233,11 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
       db.exec('ROLLBACK');
       return { ok: false, error: next.error, status: next.status ?? 400 };
     }
-    const role = next.role ?? t.role;
-    const access = next.access ?? t.access;
+    if (next.roleId && !mayGiveRole(loadActor(actor.id), next.roleId, next.sections) && targetId !== actor.id) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: NOT_HELD, status: 403 };
+    }
+    const role = next.roleId ? (next.roleId === 'admin' ? 'admin' : 'editor') : t.role;
     const status = next.status ?? t.status;
     const losesAdmin = t.role === 'admin' && t.status === 'active' && !(role === 'admin' && status === 'active');
     if (losesAdmin) {
@@ -211,8 +250,10 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     }
     // activated_at is never cleared and is set whenever an account becomes active, so Revoke invite can never delete someone who worked here.
     const now = Date.now();
-    db.prepare("UPDATE users SET role = ?, access = ?, status = ?, updated_at = ?, activated_at = CASE WHEN ? = 'active' THEN COALESCE(activated_at, ?) ELSE activated_at END WHERE id = ?").run(role, access, status, now, status, now, targetId);
-    if (next.sections) writeSections(targetId, next.sections, t.role === 'editor' && t.access === 'section' && role === 'editor' && access === 'section');
+    db.prepare("UPDATE users SET status = ?, updated_at = ?, activated_at = CASE WHEN ? = 'active' THEN COALESCE(activated_at, ?) ELSE activated_at END WHERE id = ?").run(status, now, status, now, targetId);
+    const stays = needsSections(t.roleId) && needsSections(next.roleId ?? t.roleId);
+    if (next.roleId) storeUserRole(targetId, next.roleId);
+    if (next.sections) writeSections(targetId, next.sections, stays);
     if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId); // signed out at once
     audit(next.action, { userId: actor.id, target: `user:${targetId}`, ip, detail: next.detail });
     db.exec('COMMIT');
@@ -224,21 +265,20 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
 }
 
 export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string, posted: string[] = []): ChangeResult {
-  const stored = storedLevel(level);
-  if (!stored) return { ok: false, error: 'Choose a role.', status: 400 };
+  if (!getRole(level)) return { ok: false, error: 'Choose a role.', status: 400 };
   const picked = checkSections(level, posted);
   if (!picked.ok) return { ok: false, error: picked.error, status: 400 };
   const sections = picked.sections;
   return change(actor, targetId, ip, (t) => {
-    const from = effectiveLevel({ id: targetId, role: t.role, access: t.access });
+    const from = t.roleId;
     const held = storedUnknown(targetId);
     if (from === level) {
       // Same role: for a section editor this changes their sections.
       const previous = storedSections(targetId);
-      if (level !== 'section' || previous.join() === sections.join()) return { error: 'That person already has that role.' };
+      if (!needsSections(level) || previous.join() === sections.join()) return { error: 'That person already has that role.' };
       return { sections, action: 'admin.sections_changed', detail: { sections, previous, ...(held.length ? { unknownKept: held } : {}) } };
     }
-    return { ...stored, sections, action: 'admin.role_changed', detail: { from, to: level, ...(sections.length ? { sections } : {}), ...(held.length ? { unknownRemoved: held } : {}) } };
+    return { roleId: level, sections, action: 'admin.role_changed', detail: { from, to: level, ...(sections.length ? { sections } : {}), ...(held.length ? { unknownRemoved: held } : {}) } };
   });
 }
 
@@ -270,6 +310,11 @@ export function resetUserTwoFactor(actor: { id: number }, targetId: number, ip: 
   db.exec('BEGIN IMMEDIATE');
   try {
     const t = db.prepare('SELECT id FROM users WHERE id = ?').get(targetId);
+    const refused = refusal(actor.id, t ? targetId : null);
+    if (refused) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: refused, status: 403 };
+    }
     if (!t) {
       db.exec('ROLLBACK');
       return { ok: false, error: 'That person was not found.', status: 404 };
@@ -290,6 +335,11 @@ export function unlinkOauth(actor: { id: number }, targetId: number, provider: s
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
+    const refused = refusal(actor.id, targetId);
+    if (refused) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: refused, status: 403 };
+    }
     const gone = db.prepare('DELETE FROM oauth_accounts WHERE user_id = ? AND provider = ?').run(targetId, provider);
     if (Number(gone.changes) !== 1) {
       db.exec('ROLLBACK');
@@ -316,12 +366,17 @@ export function revokeInvite(actor: { id: number }, targetId: number, ip: string
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
-    const t = db.prepare("SELECT role, access, activated_at FROM users WHERE id = ? AND status = 'invited'").get(targetId) as { role: string; access: string; activated_at: number | null } | undefined;
+    const t = db.prepare("SELECT activated_at FROM users WHERE id = ? AND status = 'invited'").get(targetId) as { activated_at: number | null } | undefined;
+    const refused = refusal(actor.id, t ? targetId : null);
+    if (refused) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: refused, status: 403 };
+    }
     if (!t) {
       db.exec('ROLLBACK');
       return { ok: false, error: 'That person has already accepted, or does not exist.', status: 400 };
     }
-    const level = effectiveLevel({ id: targetId, role: t.role, access: t.access });
+    const level = roleIdOf(targetId);
     db.prepare('DELETE FROM invites WHERE user_id = ?').run(targetId);
     const disable = t.activated_at !== null;
     if (disable) {

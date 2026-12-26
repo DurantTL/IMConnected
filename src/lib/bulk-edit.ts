@@ -8,7 +8,7 @@ import { sections, getSection, isValidArea, normalizeAdditionalSections, parseAd
 import { validDate } from './storyfile';
 import { EditorError, ERRORS } from './messages';
 import { audit } from './auth/audit';
-import { loadActor, loadDraftItem, userMay } from './draft-access';
+import { loadActor, loadDraftItem, userMay, storyItem } from './draft-access';
 import { can, mayMoveDraft, mergeAdditional, type Actor } from './permissions';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 
@@ -221,7 +221,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
         return null;
       }
       const actor = loadActor(userId);
-      if (changes.featured !== undefined && !can(actor, 'story.feature', { section: story.section })) { refusal = FEATURED_REASON; return null; }
+      if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, story.section))) { refusal = FEATURED_REASON; return null; }
       const applied = applyEdit(story, changes, actor);
       if (!applied.ok) { refusal = applied.reason; return null; }
       changed = applied.changed;
