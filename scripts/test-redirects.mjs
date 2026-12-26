@@ -188,7 +188,9 @@ async function everything(port) {
   const out = new Map();
   for (const url of [...MISSING, ...FOUND]) for (const method of ['GET', 'HEAD']) {
     const r = await raw(url, { port, method });
-    const headers = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !['date', 'etag', 'last-modified', 'x-page-cache'].includes(k)));
+    // The new link preview tags (issue #264) are taken out of the text, so its length is checked by itself instead.
+    if (method === 'GET' && r.headers['content-length'] && Number(r.headers['content-length']) !== Buffer.byteLength(r.text)) check(`${url}: the stated length is the real one`, false, r.headers['content-length']);
+    const headers = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !(k === 'content-length' && /html/.test(r.headers['content-type'] ?? '')) && !['date', 'etag', 'last-modified', 'x-page-cache'].includes(k)));
     out.set(`${method} ${url}`, JSON.stringify([r.status, headers, same(r.text)]));
   }
   return out;

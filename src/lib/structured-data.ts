@@ -14,7 +14,7 @@ const absolute = (path: string, site: URL | undefined) => new URL(path, site).hr
 const plain = (text: string) => text.replace(/&lt;/g, '<');
 
 /** A place that is only on a screen, or not known yet, is not somewhere to go, so no event is described there. */
-const NOT_A_PLACE = /\b(online|virtual|virtually|zoom|webinar|live ?streams?|facebook|youtube|google meet|microsoft teams|tba|tbd)\b|\bto be (announced|decided|determined|confirmed)\b|https?:|\bwww\./i;
+const NOT_A_PLACE = /\b(online|virtual|virtually|zoom|webinar|live ?stream(?:s|ed|ing)?|facebook|youtube|google meet|microsoft teams|tba|tbd)\b|\b(?:details|location|place|venue) to (?:come|follow)\b|\bto be (announced|decided|determined|confirmed)\b|https?:|\bwww\./i;
 
 /** The Event for an event announcement with a date and a place, else null. */
 export function eventData(story: PublicStory, site: URL | undefined): Record<string, unknown> | null {

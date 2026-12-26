@@ -178,7 +178,7 @@ async function listings() {
   story('backdated-story', { date: day(30) });
   story('supper-event', { announcement: event });
   story('online-event', { announcement: { ...event, location: 'Zoom' } });
-  for (const [i, place] of ['Via Zoom', 'Facebook Live', 'To be announced', 'TBA', 'Hall and online at example.org'].entries()) story(`noplace-${i}`, { announcement: { ...event, location: place } });
+  for (const [i, place] of ['Via Zoom', 'Facebook Live', 'To be announced', 'TBA', 'Hall and online at example.org', 'Livestreamed from Synthetic Church', 'Details to come'].entries()) story(`noplace-${i}`, { announcement: { ...event, location: place } });
   story('onlineton', { announcement: { ...event, location: 'Onlineton Community Hall' } });
   story('plain-notice', { announcement: { kind: 'announcement', links: [] } });
   story('gone-story', { status: 'unpublished' });
@@ -235,7 +235,7 @@ async function listings() {
   check('Event: stored date and place, and no NewsArticle too', e?.startDate === '2099-03-09' && e.location.name === 'Synthetic Hall' && !ev.some((d) => d['@type'] === 'NewsArticle'), JSON.stringify(ev));
   r = await get('/stories/online-event/');
   check('an online-only event is not called an Event', !ldOf(r.text).some((d) => d['@type'] === 'Event') && ldOf(r.text).some((d) => d['@type'] === 'NewsArticle'));
-  for (let i = 0; i < 5; i++) check(`no place is made up from words that are not one (${i})`, !ldOf((await get(`/stories/noplace-${i}/`)).text).some((d) => d['@type'] === 'Event'));
+  for (let i = 0; i < 7; i++) check(`no place is made up from words that are not one (${i})`, !ldOf((await get(`/stories/noplace-${i}/`)).text).some((d) => d['@type'] === 'Event'));
   check('a hall is a place whatever its name', ldOf((await get('/stories/onlineton/')).text).some((d) => d['@type'] === 'Event' && d.location.name === 'Onlineton Community Hall'));
   // An uploaded video at the top of a story, as the editor stores it.
   const clip = `${'b'.repeat(64)}.mp4`;
@@ -283,6 +283,14 @@ async function fields() {
   const review = (await get(`/admin/review?draft=${seen}`, 'admin')).text;
   check('Review shows what search results and shared links will say', review.includes('Title: Sneaky &#60;b&#62; search title') || review.includes('Title: Sneaky &lt;b&gt; search title'), review.match(/Sneaky[^\n]*/)?.[0]);
   check('...and nothing about it when both are empty', !(await get(`/admin/review?draft=${draft('plain', 'Synthetic plain story')}`, 'admin')).text.includes('In search results and shared links'));
+
+  const lost = draft('lost', 'Synthetic story losing its search title');
+  await save(lost, {}, SEARCH);
+  await publish(lost);
+  await post('/api/admin/stories/edit', { slug: draftRow(lost).slug });
+  await save(lost, {}, { ...SEARCH, searchTitle: '' });
+  run("UPDATE drafts SET review_state = 'submitted' WHERE id = ?", lost); // sent for review
+  check('Review says when a live story’s search title would go', (await get(`/admin/review?draft=${lost}`, 'admin')).text.includes('Publishing removes the separate title this story has there now.'), draftRow(lost).status);
 
   section('other writers keep them');
   r = await req(null, 'POST', '/api/publish', undefined, { headers: { Authorization: `Bearer ${PUBLISH}` }, json: { newsletter: { name: 'Synthetic', issueDate: storyRow(slug).date }, stories: [{ ref: 'a', title: 'Synthetic writer story', section: 'news', area: 'churches', author: 'Pat Example', body: 'Studio rewrote the body with synthetic words.', photos: [] }] } });
