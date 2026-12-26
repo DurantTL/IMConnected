@@ -1,4 +1,6 @@
 import { draftExtraSql, sectionMembershipSql } from './site';
+import { inPlaceWords, organization, zoneDay } from './organization';
+import { DEFAULT_ORGANIZATION } from './organization-rules';
 import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, settleSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
@@ -276,7 +278,8 @@ export function tx<T>(fn: () => T): T {
   }
 }
 
-export const todayUtc = () => new Date().toISOString().slice(0, 10);
+/** The date a new draft starts with: the UTC day, as it always was, unless the organization chose a time zone (issue #255). */
+export const todayUtc = () => (organization().timeZone === DEFAULT_ORGANIZATION.timeZone ? new Date().toISOString().slice(0, 10) : zoneDay());
 
 export function emptyFields(over: Partial<DraftFields> = {}): DraftFields {
   return { title: '', dek: '', section: 'news', area: defaultArea('news'), column: '', author: '', authorTitle: '', church: '', date: todayUtc(), photoCredit: '', photoLayout: DEFAULT_PHOTO_LAYOUT, storyDesign: DEFAULT_STORY_DESIGN, dropCap: false, featured: false, body: '', announcement: null, ...over };
@@ -964,7 +967,7 @@ export function churchPickerState(actor: Actor | null | undefined, draft: Pick<D
   const linked = draftChurchId(draft as LinkedDraft);
   const c = linked > 0 ? getChurch(linked) : null;
   if (c && mayChooseChurch(actor, c)) {
-    const note = !sameByline(draft.church, churchNames(c)) ? `The church typed does not match “${c.name}”, so the story will not link to its page. Type it that way, or choose No church page.`
+    const note = !sameByline(draft.church, churchNames(c)) ? inPlaceWords('The church typed does not match “{name}”, so the story will not link to its page. Type it that way, or choose No church page.').replace('{name}', () => c.name)
       : c.visible ? '' : 'This entry is hidden, so readers see no link until it is shown.';
     return { offered: String(c.id), note };
   }
@@ -972,7 +975,7 @@ export function churchPickerState(actor: Actor | null | undefined, draft: Pick<D
   if (draft.churchId === 0) return { offered: '', note: '' };
   const matches = listChurches().filter((o) => mayChooseChurch(actor, o) && sameByline(draft.church, churchNames(o)));
   if (!matches.length) return { offered: '', note: '' };
-  return { offered: '', note: matches.length === 1 ? `The church typed matches “${matches[0].name}”. To link the story to its page, choose it under Church page.` : 'The church typed matches more than one entry. To link the story, choose the right one under Church page.' };
+  return { offered: '', note: matches.length === 1 ? inPlaceWords('The church typed matches “{name}”. To link the story to its page, choose it under Church page.').replace('{name}', () => matches[0].name) : inPlaceWords('The church typed matches more than one entry. To link the story, choose the right one under Church page.') };
 }
 
 // ---- topics and series (issue #190) ----

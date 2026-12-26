@@ -22,6 +22,7 @@ import { adminPhotoSrc } from '../../lib/admin-photo';
 import { keptWords } from '../../lib/review-kept';
 import { lastChangeSentence } from '../../lib/last-change';
 import { presenceTiming } from '../../lib/presence';
+import { organization, zoneWords } from '../../lib/organization';
 import { fmtChicago, errorTextFor, msToChicagoInput } from '../../lib/scheduled-publish';
 import { noticeText, sectionLabel, looksLikeEmail } from '../../lib/admin-ui';
 import { ERRORS, errorText, type ErrorCode } from '../../lib/messages';
@@ -288,7 +289,8 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
                     <summary class="cms-btn secondary">Schedule</summary>
                     {studioBlocked ? <p>{errorTextFor('schedule_studio_overwrote')}</p> : (
                       <>
-                        <label class="rv-field">Publish at (Central Time)<input type="datetime-local" name="publish_at" min={msToChicagoInput(Date.now())} value={again.publishAt || undefined} data-keep /></label>
+                        <input type="hidden" name="zone" value={organization().timeZone} />
+                        <label class="rv-field">Publish at ({zoneWords()})<input type="datetime-local" name="publish_at" min={msToChicagoInput(Date.now())} value={again.publishAt || undefined} data-keep /></label>
                         <button type="submit" class="cms-btn" formaction={`${api}/schedule`} formnovalidate>Schedule it</button>
                         {suggestion !== null && <><p>The AI agent suggests {fmtChicago(suggestion)}. It is only a suggestion.</p><button type="submit" class="cms-btn secondary" formaction={`${api}/schedule`} formnovalidate name="use_suggestion" value="1">Schedule for that time</button></>}
                       </>

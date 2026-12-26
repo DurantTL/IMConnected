@@ -1,7 +1,7 @@
 // RSS 2.0 feed of the newest stories. Rendered on the server from the stories table; the middleware caches the result.
 import type { APIRoute } from 'astro';
 import { getFeedItems } from '../lib/feed';
-import { SITE } from '../lib/site';
+import { organization } from '../lib/organization';
 import { getSection, inSectionOrder } from '../lib/sections';
 import { asUnavailable } from '../lib/public-stories';
 
@@ -44,9 +44,9 @@ export const GET: APIRoute = async ({ site }) => {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">',
     '  <channel>',
-    `    <title>${xml(SITE.name)}</title>`,
+    `    <title>${xml(organization().name)}</title>`,
     `    <link>${xml(base.href)}</link>`,
-    `    <description>${xml(SITE.description)}</description>`,
+    `    <description>${xml(organization().description)}</description>`,
     '    <language>en-us</language>',
     `    <atom:link href="${xml(new URL('/rss.xml', base).href)}" rel="self" type="application/rss+xml" />`,
     ...entries,

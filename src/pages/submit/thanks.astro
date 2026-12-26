@@ -1,5 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
+import { organizationFor } from '../../lib/organization';
+const org = organizationFor(Astro.isPrerendered);
 ---
 <Base title="Thank you" noindex>
   <div class="wrap">
@@ -8,7 +10,7 @@ import Base from '../../layouts/Base.astro';
       <h1>Thank you for sharing!</h1>
       <p>
         <span id="thanks-what">Your story</span> has been sent to our editors. We review every submission and may reach out by email with questions.
-        Once it’s approved, it will appear on IMConnected.
+        Once it’s approved, it will appear on {org.name}.
       </p>
     </header>
     <p><a class="btn" href="/">Back to stories</a> <a class="btn ghost" href="/submit/">Submit another</a></p>

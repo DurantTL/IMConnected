@@ -1,0 +1,118 @@
+---
+// Organization details (issue #255): the site's name, publisher, contact email, time zone and what a place is called.
+// One plain form post, no JavaScript needed. A new contact email needs a fresh second factor: replies may go to it. The rules are in organization-rules.ts, saving in organization-store.ts.
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../lib/permissions';
+import { organizationView, saveOrganization } from '../../lib/organization-store';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+import FreshField from '../../components/FreshField.astro';
+import { requireFresh } from '../../lib/auth/fresh';
+import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
+import { ORGANIZATION_FIELDS, normalizeOrganization, timeZones, type OrganizationKey } from '../../lib/organization-rules';
+import { centralTime } from '../../lib/central-time';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'organization.manage')) return new Response('Administrators only.', { status: 403 });
+
+let error = '', invalid = '', typed: Partial<Record<OrganizationKey, string>> | null = null;
+let conflict = false, askFactor = false;
+let sentVersion = 0;
+const was: Partial<Record<OrganizationKey, string>> = {};
+let success = '';
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else {
+    const read = (name: string) => String(form.get(name) ?? '').slice(0, 1000);
+    sentVersion = Number(form.get('version')) || 0;
+    typed = Object.fromEntries(ORGANIZATION_FIELDS.map((f) => [f.key, read(f.key)]));
+    for (const f of ORGANIZATION_FIELDS) was[f.key] = read(`was_${f.key}`);
+    if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+    else {
+      const ip = clientIp(Astro.request, Astro.clientAddress);
+      // Asked only once everything else would be accepted, so a refused form never uses up a code.
+      const at = organizationView(), planned = normalizeOrganization(typed, at.value.timeZone);
+      const fresh = planned.ok && at.version === sentVersion && planned.value.contactEmail !== at.value.contactEmail
+        ? await requireFresh(user, Astro.locals.session!, form, ip, Astro.cookies) : null;
+      if (fresh && !fresh.ok && fresh.expired) return Astro.redirect('/admin/login', 303);
+      const saved = fresh && !fresh.ok ? { status: 'factor' as const, code: fresh.status, error: fresh.error } : saveOrganization(typed, sentVersion, user.id, ip);
+      if (saved.status === 'factor') { askFactor = true; fail(saved.code, `Changing the contact email needs a second check. ${saved.error}`); }
+      else if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/organization?n=${saved.status}`, 303);
+      else if (saved.status === 'invalid') { fail(400, saved.error); invalid = saved.field ?? ''; }
+      else {
+        conflict = true;
+        fail(409, 'Someone else saved these details while you were editing, so nothing was saved. What is saved now is shown under each field that differs from yours. Check, then save again.');
+        // A field this person never touched takes the saved value, so saving again cannot undo someone else's change.
+        const now = organizationView().value;
+        for (const f of ORGANIZATION_FIELDS) { if (typed[f.key] === was[f.key]) typed[f.key] = now[f.key]; delete was[f.key]; }
+      }
+    }
+  }
+}
+
+const view = organizationView();
+// A refused value keeps the version the form was opened with; after a conflict it is the one now shown beside the text.
+const version = !conflict && typed ? sentVersion : view.version;
+const shown = (key: OrganizationKey): string => typed?.[key] ?? view.value[key];
+const hasPk = askFactor && hasPasskey(user.id) && passkeysEnabled();
+const zones = timeZones();
+if (!zones.includes(shown('timeZone'))) zones.unshift(shown('timeZone'));
+const HELP: Partial<Record<OrganizationKey, string>> = {
+  name: 'Shown in the header, page titles, feeds and emails.',
+  tagline: 'Shown with the name on the home page and in the footer.',
+  description: 'What search engines and shared links show for pages without their own summary.',
+  publisher: 'Who publishes the site. Shown in the header and at the bottom of every page.',
+  publisherUrl: 'Starts with https://',
+  contactEmail: 'Shown to readers, and where replies to the site’s emails go unless the email connection or the server sets another reply address. Changing it needs a second check.',
+  timeZone: 'Decides what day it is, and the clock times shown. A scheduled publish keeps its moment, so its clock time changes; dates of events, stories and due dates stay as they are. Quiet hours and the daily summary follow the new zone.',
+  placeOne: 'Used where the site says “Church”, for example “School” or “Campus”. Web addresses stay the same.',
+  placeMany: 'For example “Schools” or “Campuses”.',
+};
+---
+<Admin title="Organization" current="organization">
+  <p class="admin-eyebrow">Site</p>
+  <h1>Organization</h1>
+  <p>Who you are and the words you use. Wording you have written yourself on Header and footer or in the website menu is not changed.</p>
+  {view.changedAt && <p class="admin-note">Last changed by {view.changedBy}, {centralTime(view.changedAt)}.</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert" id="org-error">{error}</p>}
+  <form class="admin-card org-form" method="post" action="/admin/organization" data-fresh-form={askFactor ? '' : undefined} data-has-passkeys={hasPk ? '' : undefined}>
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    {ORGANIZATION_FIELDS.map((f) => {
+      const described = [HELP[f.key] && `org-${f.key}-note`, conflict && shown(f.key) !== view.value[f.key] && `org-${f.key}-saved`, invalid === f.key && 'org-error'].filter(Boolean).join(' ') || undefined;
+      const attrs = { id: `org-${f.key}`, name: f.key, required: true, 'aria-describedby': described, 'aria-invalid': invalid === f.key ? 'true' as const : undefined };
+      return (
+        <div class="org-field">
+          <label for={`org-${f.key}`}>{f.label}</label>
+          <input type="hidden" name={`was_${f.key}`} value={was[f.key] ?? view.value[f.key]} />
+          {f.key === 'timeZone'
+            ? <select {...attrs}>{zones.map((z) => <option value={z} selected={z === shown('timeZone')}>{z.replaceAll('_', ' ')}</option>)}</select>
+            : f.key === 'description'
+              ? <textarea {...attrs} rows="3" maxlength={f.max}>{shown(f.key)}</textarea>
+              : <input {...attrs} type={f.key === 'contactEmail' ? 'email' : f.key === 'publisherUrl' ? 'url' : 'text'} maxlength={f.max} value={shown(f.key)} />}
+          {conflict && shown(f.key) !== view.value[f.key] && <p class="org-saved" id={`org-${f.key}-saved`}>Saved now: <strong>{view.value[f.key]}</strong></p>}
+          {HELP[f.key] && <p class="admin-note" id={`org-${f.key}-note`}>{HELP[f.key]}</p>}
+        </div>
+      );
+    })}
+    {askFactor && <div class="org-field"><input type="hidden" name="assertion" value="" /><FreshField id="org-code" hasPasskeys={hasPk} /></div>}
+    <button type="submit">Save</button>
+  </form>
+</Admin>
+<script>import '../../scripts/passkeys';</script>
+<style is:global>
+  .org-form { max-width: 40rem; }
+  .org-field { margin-bottom: 14px; min-width: 0; }
+  .org-field label { display: block; font-weight: 700; }
+  .org-form input:not([type="hidden"]), .org-form select, .org-form textarea { width: 100%; max-width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: #fff; color: var(--adm-ink); }
+  .org-saved { margin: 4px 0; padding: 6px 10px; border-left: 4px solid var(--line); overflow-wrap: anywhere; }
+  .org-form button { min-height: 44px; }
+</style>

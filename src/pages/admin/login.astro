@@ -13,6 +13,7 @@ import { statusSql } from '../../lib/actor-sql';
 import { takeDestination } from '../../lib/sign-in-return';
 import { PROVIDER_LABEL, enabledProviders } from '../../lib/auth/oauth';
 import { methodAllowed, methodWorks } from '../../lib/security-settings';
+import { organization } from '../../lib/organization';
 export const prerender = false;
 
 // Step 1 of sign-in: email + password. Success starts a session with mfa_passed=0 and goes to /admin/2fa.
@@ -28,7 +29,7 @@ const OFF = 'Sign-in that way is turned off on this site.';
 // and map to fixed text here; nothing from the URL is ever printed.
 const providers = enabledProviders().filter(methodAllowed);
 const OAUTH_TEXT: Record<string, string> = {
-  no_account: "This account isn't set up for IMConnected. Ask an admin for an invite",
+  no_account: `This account isn't set up for ${organization().name}. Ask an admin for an invite`,
   unverified: 'That provider hasn’t verified this email address, so it can’t be used to sign in.',
   locked: LOCKED_MESSAGE,
   expired: 'That sign-in request expired. Please try again.',

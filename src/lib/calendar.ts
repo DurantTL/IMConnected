@@ -6,6 +6,7 @@ import { getDb } from './db';
 import { scopeSql } from './drafts';
 import { can, draftScope, type Actor } from './permissions';
 import { MAX_FAILURES, OPEN_SQL, chicagoDay, isOverdue } from './work-sql';
+import { zoneWords } from './organization';
 import { CALENDAR_KINDS, addDays, clockTime, dayStartMs, shortDay, validDay, type CalendarKind } from './calendar-dates';
 
 export type EntryType = 'scheduled' | 'stopped' | 'due' | 'overdue' | 'event' | 'draft-event' | 'issue' | 'published';
@@ -74,7 +75,7 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
 
   const sources: Record<CalendarKind, () => Source[]> = {
     scheduled: () => {
-      // Moments, not days: the range is the Central Time days' own start and end. Few rows (open drafts with a schedule).
+      // Moments, not days: the range is the organization's days' own start and end. Few rows (open drafts with a schedule).
       const rows = getDb()
         .prepare(`SELECT d.id, d.title, d.publish_at, d.publish_fail_count, d.due_date FROM drafts d WHERE d.publish_at >= ? AND d.publish_at < ? AND +${OPEN_SQL}${andOwn} ORDER BY d.publish_at, d.id`)
         .all(dayStartMs(q.from), dayStartMs(q.to), ...own.args) as Row[];
@@ -85,7 +86,7 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
         const n = (out.totals.get(day) ?? 0) + 1;
         out.totals.set(day, n);
         if (n > q.perDay) continue;
-        const bits = [stopped(r) ? `Was set for ${clockTime(at)}. It will not publish until rescheduled` : at <= now ? `Was set for ${clockTime(at)}; not published yet` : `${clockTime(at)} Central`];
+        const bits = [stopped(r) ? `Was set for ${clockTime(at)}. It will not publish until rescheduled` : at <= now ? `Was set for ${clockTime(at)}; not published yet` : `${clockTime(at)} ${zoneWords().replace(/ Time$/, '')}`];
         if (shown('due') && r.due_date && validDay(String(r.due_date))) bits.push(`also due ${shortDay(String(r.due_date))}`);
         out.rows.push({ day, entry: { type: stopped(r) ? 'stopped' : 'scheduled', title: titleOf(r.title), href: draftHref(r.id), detail: bits.join('; ') } });
       }

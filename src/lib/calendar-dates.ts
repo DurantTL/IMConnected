@@ -1,6 +1,9 @@
 // The editorial calendar's days and address (issue #186). Pure: no database, so tests can import it. A "day" is a
-// YYYY-MM-DD America/Chicago day; a "month" is YYYY-MM. `now` is always injectable.
+// YYYY-MM-DD day in the organization's time zone; a "month" is YYYY-MM. `now` is always injectable.
 import { chicagoDay } from './work-sql.ts';
+import { clockRepeats, dayStartMs, inZone, zoneAbbreviation } from './organization.ts';
+
+export { dayStartMs };
 
 export const CALENDAR_PATH = '/admin/calendar';
 /** In the order they appear within a day: what needs doing first. Also the only values `hide` accepts. */
@@ -40,21 +43,10 @@ export function monthWeeks(month: string): (string | null)[][] {
   return Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
 }
 
-/** When an America/Chicago day begins, in ms. Midnight there is UTC 05:00 or 06:00 and is never skipped or repeated. */
-export function dayStartMs(day: string): number {
-  const base = utc(day).getTime();
-  const five = base + 5 * 3_600_000;
-  return chicagoDay(five) === day && chicagoDay(five - 1) !== day ? five : base + 6 * 3_600_000;
-}
-
-const zoned = (ms: number, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', ...opts }).format(new Date(ms));
-/** "8:30 AM"; in the hour that happens twice each November, "1:30 AM CDT" or "CST". */
+/** "8:30 AM"; in the hour that happens twice when clocks go back, "1:30 AM CDT" or "CST". */
 export function clockTime(ms: number): string {
-  const wall = (t: number) => zoned(t, { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const time = zoned(ms, { hour: 'numeric', minute: '2-digit' });
-  if (wall(ms - 3_600_000) !== wall(ms) && wall(ms + 3_600_000) !== wall(ms)) return time;
-  const zone = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', timeZoneName: 'short' }).formatToParts(new Date(ms)).find((p) => p.type === 'timeZoneName')?.value;
-  return `${time} ${zone}`;
+  const time = inZone(ms, { hour: 'numeric', minute: '2-digit' });
+  return clockRepeats(ms) ? `${time} ${zoneAbbreviation(ms)}` : time;
 }
 
 const say = (day: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...opts }).format(utc(day));

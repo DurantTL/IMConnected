@@ -10,7 +10,7 @@ export interface SettingsGroup { id: string; label: string; keys: string[]; pers
 
 /** `keys` are adminMenu()'s. A group with nothing the person may open is left out, so an empty one is simply not there yet. */
 export const SETTINGS_GROUPS: SettingsGroup[] = [
-  { id: 'organization', label: 'Your organization', keys: ['sections', 'navigation'] },
+  { id: 'organization', label: 'Your organization', keys: ['organization', 'sections', 'navigation'] },
   { id: 'brand', label: 'Brand and style guide', keys: ['appearance', 'header-footer'] },
   { id: 'people', label: 'People and roles', keys: ['editors', 'roles', 'notices', 'security'] },
   { id: 'publishing', label: 'Publishing', keys: ['homepage'] },
@@ -24,6 +24,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 
 /** Each screen: what it is for, and the everyday words people might search for. */
 export const SCREENS: Record<string, { hint: string; words: string }> = {
+  organization: { hint: 'Name, publisher, contact email and time zone', words: 'organisation site name conference church school title rename about' },
   sections: { hint: 'Names, order and categories', words: 'rename reorder retire remove hide category categories areas topics of the site' },
   navigation: { hint: 'The links at the top of the website', words: 'navigation links header nav' },
   appearance: { hint: 'Colors of the public site', words: 'colour colours theme look style brand' },
@@ -45,6 +46,14 @@ const s = (screen: string, label: string, href: string, words: string, need?: Ac
 
 /** Single settings. `screen` ties each to that screen's permission; `need` when part of a screen needs more. */
 export const SETTINGS: Setting[] = [
+  s('organization', 'Site name', '/admin/organization#org-name', 'title brand rename website'),
+  s('organization', 'Tagline', '/admin/organization#org-tagline', 'slogan motto home page'),
+  s('organization', 'Description', '/admin/organization#org-description', 'about search engines summary'),
+  s('organization', 'Publisher', '/admin/organization#org-publisher', 'conference organisation organization footer'),
+  s('organization', 'Publisher web address', '/admin/organization#org-publisherUrl', 'website link url'),
+  s('organization', 'Contact email', '/admin/organization#org-contactEmail', 'address reply write to us'),
+  s('organization', 'Time zone', '/admin/organization#org-timeZone', 'timezone clock central eastern schedule dates'),
+  s('organization', 'What a place is called', '/admin/organization#org-placeOne', 'church churches school campus wording label'),
   s('sections', 'Add a section', '/admin/sections/new', 'new section create'),
   s('navigation', 'Newsletter signup link', '/admin/navigation#newsletter-signup', 'subscribe sign up email list'),
   s('appearance', 'Color theme', '/admin/appearance', 'colour colours palette wheat cedar brick accent'),

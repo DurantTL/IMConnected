@@ -1,5 +1,6 @@
 // What the Roles screen says a role gives (issue #245): the menu, made by the function the real menu uses, and the
 // permissions in words. Sections are all of them, so a right limited to sections shows as it would for someone who has one.
+import { inPlaceWords } from './organization';
 import { adminMenu } from './admin-menu';
 import { PERMISSIONS, type Grant, type Scope } from './permission-catalogue';
 import { rightsOf } from './permissions';
@@ -17,7 +18,7 @@ export function rolePreview(roleId: string, grants: readonly Grant[]): RolePrevi
     menu: adminMenu(actor).flatMap((g) => g.items.map((i) => i.label)),
     can: PERMISSIONS.filter((p) => rights.has(p.key)).map((p) => {
       const scopes = rights.get(p.key)!;
-      return !p.scoped || scopes.has('all') ? p.label : `${p.label} (${[...scopes].map((s) => SCOPE_LABEL[s].toLowerCase()).join(' and ')})`;
+      return !p.scoped || scopes.has('all') ? inPlaceWords(p.label) : `${inPlaceWords(p.label)} (${[...scopes].map((s) => SCOPE_LABEL[s].toLowerCase()).join(' and ')})`;
     }),
   };
 }

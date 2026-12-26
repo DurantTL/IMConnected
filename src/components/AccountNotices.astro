@@ -7,6 +7,7 @@ import { sections } from '../lib/sections';
 import { WORKFLOW_LABEL, type WorkflowKind } from '../lib/email';
 import { NOTICES, SUMMARY_HOUR, type NoticeKind } from '../lib/notice-kinds';
 import { accountKinds, chosenSections, clockValue, loadPrefs, openSections } from '../lib/notice-prefs';
+import { zoneWords, inPlaceWords } from '../lib/organization';
 
 interface Props { user: Actor; }
 const { user } = Astro.props;
@@ -38,14 +39,14 @@ const boxName = (k: NoticeKind) => (k === 'submission' ? 'notify' : NOTICES[k].c
       </div>
     ))}
     {stopped.length > 0 && <p class="admin-note" id="notices-stopped">Turned off by your organization, so you get no email about: {stopped.map((k) => NOTICES[k].name).join(', ')}.</p>}
-    <p class="admin-note">Untick a box to turn that email off. Once a day puts it in one summary, sent after {SUMMARY_HOUR}:00 a.m. Central Time.</p>
+    <p class="admin-note">Untick a box to turn that email off. Once a day puts it in one summary, sent after {SUMMARY_HOUR}:00 a.m. {zoneWords()}.</p>
     <fieldset aria-describedby="quiet-help">
       <legend>Quiet hours (optional)</legend>
       <label for="quiet_start">From</label>
       <input id="quiet_start" name="quiet_start" type="time" value={clockValue(prefs.quietStart)} />
       <label for="quiet_end">Until</label>
       <input id="quiet_end" name="quiet_end" type="time" value={clockValue(prefs.quietEnd)} />
-      <p class="admin-note" id="quiet-help">Central Time. It may run past midnight, such as 21:00 to 07:00. What arrives in that time is sent when it ends. Leave both empty for none.</p>
+      <p class="admin-note" id="quiet-help">{zoneWords()}. It may run past midnight, such as 21:00 to 07:00. What arrives in that time is sent when it ends. Leave both empty for none.</p>
     </fieldset>
     {offered.length > 1 && open.some((k) => NOTICES[k].bySection) && (
       <fieldset aria-describedby="sections-help">
@@ -55,7 +56,7 @@ const boxName = (k: NoticeKind) => (k === 'submission' ? 'notify' : NOTICES[k].c
         <p class="admin-note" id="sections-help">Tick sections to hear about new submissions and drafts sent for review only when their main section is one of them. Tick none for every section you can open. A message about your own draft, or one assigned to you, always comes.</p>
       </fieldset>
     )}
-    <p class="admin-note">Each email names only the story title, with a link to the draft{can(user, 'submission.notify') ? ' (a new submission sent right away also names the church)' : ''}. Contact details and notes stay in the dashboard. You are never emailed about your own action. Invitations and sign-in or account messages are always sent right away and can’t be turned off{can(user, 'backups.manage') ? ', and neither can backup warnings' : ''}.</p>
+    <p class="admin-note">Each email names only the story title, with a link to the draft{can(user, 'submission.notify') ? inPlaceWords(' (a new submission sent right away also names the church)') : ''}. Contact details and notes stay in the dashboard. You are never emailed about your own action. Invitations and sign-in or account messages are always sent right away and can’t be turned off{can(user, 'backups.manage') ? ', and neither can backup warnings' : ''}.</p>
     <button type="submit">Save</button>
   </form>
 </section>

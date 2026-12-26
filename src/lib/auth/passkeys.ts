@@ -1,3 +1,4 @@
+import { organization } from '../organization';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -24,7 +25,7 @@ export function relyingParty(): { id: string; origin: string; name: string } | n
   try {
     const u = new URL(process.env.SITE_URL || '');
     if (u.protocol !== 'https:' && u.hostname !== 'localhost') return null; // WebAuthn needs a secure context
-    return { id: u.hostname, origin: u.origin, name: 'IMConnected editors' };
+    return { id: u.hostname, origin: u.origin, name: `${organization().name} editors` };
   } catch {
     return null;
   }

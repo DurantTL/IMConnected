@@ -2,6 +2,7 @@
 // entries are ordinary buttons (Tab or the arrow keys reach them, Escape closes), announced politely. A suggestion button
 // fills the box and selects the entry; the menu fills only an empty box, so text naming two people or places is never
 // replaced. Typing never selects or removes an entry by itself. Without this script the menu does the same job.
+import { DEFAULT_ORGANIZATION, placeWords } from '../lib/organization-rules';
 import { sameByline } from '../lib/byline';
 
 /** What is said for each box; {name} is the chosen entry's name. Kept here, so a page never carries a sentence it is not showing. */
@@ -25,7 +26,12 @@ function setUp(box: HTMLElement): void {
   const input = document.getElementById(box.dataset.input!) as HTMLInputElement | null;
   const select = document.getElementById(`f-${kind}-profile`) as HTMLSelectElement | null;
   if (!input || !select || input.disabled) return;
-  const words = WORDS[kind as keyof typeof WORDS];
+  // The church box's words say a place the organization's way (issue #255); names are put in afterwards.
+  const { placeOne = DEFAULT_ORGANIZATION.placeOne, placeMany = DEFAULT_ORGANIZATION.placeMany } = document.body.dataset;
+  const said = WORDS[kind as keyof typeof WORDS];
+  const words = kind === 'church'
+    ? Object.fromEntries(Object.entries(said).map(([k, v]) => [k, placeWords(v, { ...DEFAULT_ORGANIZATION, placeOne, placeMany })])) as typeof said
+    : said;
   const named = (text: string, name: string) => text.split('{name}').join(name);
   const title = kind === 'author' ? document.querySelector<HTMLInputElement>('input[name="authorTitle"]') : null;
   const note = box.querySelector<HTMLElement>(`[data-${kind}-note]`)!;

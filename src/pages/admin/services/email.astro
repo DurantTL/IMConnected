@@ -19,7 +19,7 @@ import { readFormLimited } from '../../../lib/draft-http';
 import { takeSlot } from '../../../lib/rate-window';
 import { centralTime } from '../../../lib/central-time';
 import { clientIp } from '../../../lib/request';
-import { SITE } from '../../../lib/site';
+import { organization } from '../../../lib/organization';
 export const prerender = false;
 
 const TESTS_PER_HOUR = 5;
@@ -62,9 +62,9 @@ if (Astro.request.method === 'POST') {
         const out = await deliver({
           to: user.email,
           purpose: 'test',
-          subject: `${SITE.name}: test message`,
-          text: `This is a test message from ${SITE.name}. If you can read it, email is working.`,
-          html: `<!doctype html><html><body><p>This is a test message from ${SITE.name}. If you can read it, email is working.</p></body></html>`,
+          subject: `${organization().name}: test message`,
+          text: `This is a test message from ${organization().name}. If you can read it, email is working.`,
+          html: `<!doctype html><html><body><p>This is a test message from ${organization().name.replace(/&/g, '&amp;').replace(/</g, '&lt;')}. If you can read it, email is working.</p></body></html>`,
         });
         audit('email.test', { userId: user.id, target: 'email', detail: { sent: out.sent, service: out.service ?? null }, ip });
         if (out.sent) return Astro.redirect(`/admin/services/email?n=${out.backup ? 'tested-backup' : 'tested'}`, 303);

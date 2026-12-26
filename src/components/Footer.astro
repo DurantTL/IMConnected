@@ -1,14 +1,15 @@
 ---
 import BrandMark from './BrandMark.astro';
-import { SITE } from '../lib/site';
 import { sectionsFor } from '../lib/sections';
 import { readPublicChrome } from '../lib/chrome-store';
 import { chromeWithoutDeadLinks } from '../lib/page-links';
 import { defaultPublicChrome, splitIntro } from '../lib/site-chrome';
+import { organizationFor } from '../lib/organization';
 const year = new Date().getFullYear();
 // Issue #156: editable text, links and visibility; prerendered pages render the defaults and refresh from the API (see Header.astro).
 const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadLinks(readPublicChrome(Astro.request))).footer;
-const intro = chrome.intro ? splitIntro(chrome.intro) : null;
+const org = organizationFor(Astro.isPrerendered);
+const intro = chrome.intro ? splitIntro(chrome.intro, org.publisher) : null;
 ---
 <footer class="site-footer">
   <div class="wrap">
@@ -18,7 +19,7 @@ const intro = chrome.intro ? splitIntro(chrome.intro) : null;
         <a class="brand" href="/">
           <BrandMark />
         </a>
-        {chrome.intro && <p class="footer-intro" data-chrome="intro">{intro ? <>{intro[0]}<a href={SITE.publisherUrl}>{intro[1]}</a>{intro[2]}</> : chrome.intro}</p>}
+        {chrome.intro && <p class="footer-intro" data-chrome="intro">{intro ? <>{intro[0]}<a href={org.publisherUrl}>{intro[1]}</a>{intro[2]}</> : chrome.intro}</p>}
       </div>
       {chrome.sections && <div data-chrome="sections">
         <h2 data-chrome-text="sections-heading">{chrome.sections.heading}</h2>

@@ -2,7 +2,7 @@
 // Rendered on the server from the stories table; the middleware caches the result.
 import type { APIRoute } from 'astro';
 import { getFeedItems } from '../lib/feed';
-import { SITE } from '../lib/site';
+import { organization } from '../lib/organization';
 import { asUnavailable } from '../lib/public-stories';
 
 export const prerender = false;
@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ site }) => {
   }
   const body = {
     version: 1,
-    title: SITE.name,
+    title: organization().name,
     home: base.href,
     generated: new Date().toISOString(),
     stories,
