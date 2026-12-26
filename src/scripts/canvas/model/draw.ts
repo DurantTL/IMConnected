@@ -210,6 +210,7 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
     if (block.type === 'gallery') return 'Photo gallery: choose photos in its settings.';
     if (block.type === 'button') return 'Button: add a label and a link in its settings.';
     if (block.type === 'audio') return 'Audio: upload a recording or add a link in its settings.';
+    if (block.type === 'clip') return 'Video: upload a clip in its settings.';
     if (block.type === 'video') return 'Video: add a YouTube or Vimeo link in its settings.';
     return `${name}: add its words in its settings.`;
   }

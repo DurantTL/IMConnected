@@ -45,7 +45,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
   // Issue #244 named each administrator area; an Editor holds none of them (only the calendar, which everyone has).
-  const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'guide.manage', 'search.manage'];
+  const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'search.manage'];
   check('editors may do everything but what only administrators may', P.ACTIONS.every((a) => P.can(editor, a, own) === !ADMINS_ONLY.includes(a)), P.ACTIONS.filter((a) => !P.can(editor, a, own)).join());
   // Issue #244: roles are data. A role's screens open only with that screen's permission; the built-in proof and the
   // store's rules are in test-roles.mjs.
@@ -435,7 +435,8 @@ async function routeMatrix() {
     'admin/backups.astro': ['/admin/backups', adminOnly],
     'admin/security.astro': ['/admin/security', adminOnly],
     'admin/organization.astro': ['/admin/organization', adminOnly],
-    'admin/features.astro': ['/admin/features', adminOnly],
+    'admin/features.astro': ['/admin/features', adminOnly], 'admin/publishing-rules.astro': ['/admin/publishing-rules', adminOnly],
+    'admin/storage.astro': ['/admin/storage', adminOnly],
     'admin/search.astro': ['/admin/search', adminOnly],
     'admin/services.astro': ['/admin/services', adminOnly],
     // Style guide (issue #260): off here, so the reading page and the copy are there only for those who manage it.
@@ -508,6 +509,16 @@ async function routeMatrix() {
       ['POST', `/api/admin/drafts/${form.id}/audio`, emptyForm(), s(401, 404, 303, 303)],
       ['POST', `/api/admin/drafts/${live.id}/audio`, emptyForm(), s(401, 404, 303, 303)],
       ['POST', '/api/admin/drafts/99999999/audio', emptyForm(), s(401, 404, 404, 404)],
+    ],
+    // Issue #258: a draft's clips and captions files, by the same rules.
+    'api/admin/drafts/[id]/video.ts': [
+      ['GET', `/api/admin/drafts/${own.id}/video?file=${'a'.repeat(64)}.mp4`, null, all(401, 404)],
+      ['HEAD', `/api/admin/drafts/${own.id}/video?file=${'a'.repeat(64)}.mp4`, null, all(401, 404)],
+      ['POST', `/api/admin/drafts/${own.id}/video`, emptyForm(), all(401, 303)],
+      ['POST', `/api/admin/drafts/${other.id}/video`, emptyForm(), s(401, 404, 303, 303)],
+      ['POST', `/api/admin/drafts/${form.id}/video`, emptyForm(), s(401, 404, 303, 303)],
+      ['POST', `/api/admin/drafts/${live.id}/video`, emptyForm(), s(401, 404, 303, 303)],
+      ['POST', '/api/admin/drafts/99999999/video', emptyForm(), s(401, 404, 404, 404)],
     ],
     'api/admin/drafts/[id]/revisions.ts': [
       ['GET', `/api/admin/drafts/${own.id}/revisions`, null, all(401, 200)],
@@ -680,7 +691,7 @@ function guard(covered) {
   check('every file under src/pages/admin and src/pages/api/admin is in the test matrix', missing.length === 0 && stale.length === 0, `missing: ${missing.join()} stale: ${stale.join()}`);
   // A new HTTP method in a listed file must be added here with its cases. ALL is only allowed as a fixed refusal.
   const METHODS = {
-    'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST', 'api/admin/drafts/[id]/presence.ts': 'POST', 'api/admin/drafts/[id]/audio.ts': 'GET,HEAD,POST',
+    'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST', 'api/admin/drafts/[id]/presence.ts': 'POST', 'api/admin/drafts/[id]/audio.ts': 'GET,HEAD,POST', 'api/admin/drafts/[id]/video.ts': 'GET,HEAD,POST',
     'api/admin/photos/[id].ts': 'GET', 'admin/authors/[id]/photo.ts': 'GET', 'admin/profile/photo.ts': 'GET', 'admin/style-guide/copy.ts': 'GET', 'api/admin/profile/check.ts': 'POST', 'admin/authors/changes/[user]/photo.ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST', 'api/admin/dashboard.ts': 'ALL,POST', 'api/admin/find.ts': 'ALL,GET', 'api/admin/view-as/stop.ts': 'POST', 'api/admin/pages/[id]/[action].ts': 'GET,POST', 'api/admin/pages/[id]/presence.ts': 'POST', 'api/admin/pages/[id]/photos/[sha].ts': 'GET',
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',

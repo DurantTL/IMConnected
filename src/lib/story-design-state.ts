@@ -32,7 +32,7 @@ export async function draftDesignState(input: DesignStateInput): Promise<DesignS
     ? storyBlockPhotos(input.storyBlocks).some((b) => b.photoId === lead.id)
     : (await renderMediaMarkdown(input.body, input.photos.map((p) => ({ src: p.path ? `/api/admin/photos/${p.id}` : p.url ?? '', alt: p.alt ?? '' })), true)).used.has(0));
   const size = lead ? draftPhotoSize(lead, input.slug) : undefined;
-  const photo: OpenerPhoto = { present: !!lead, inline, ...size, zoom: lead?.zoom, fit: lead?.fit };
+  const photo: OpenerPhoto = { present: !!lead, inline, ...size, zoom: lead?.zoom, fit: lead?.fit, video: !!input.storyBlocks?.some((b) => b.type === 'clip' && b.top && b.file) };
   const problem = designProblem(input.announcement, photo);
   return { lead: lead?.id ?? null, announcement: input.announcement, photo, problem, note: designNoteText(input.chosen, problem, photo) };
 }

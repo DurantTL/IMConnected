@@ -126,7 +126,7 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     storyDesign: d.announcement ? 'standard' : storyDesignOrDefault(d.storyDesign),
     ...(leadCaption ? { imageCaption: leadCaption } : {}),
     photoCaptions: d.photos.map((_, i) => d.photoFocus?.[i + (d.image ? 1 : 0)]?.caption ?? ''),
-    ...(d.storyBlocks?.length ? { storyBlocks: mapStoryBlocks(mapStoryPhotos(escapeStoryBlocks(d.storyBlocks), (b) => b.url ? { ...b, url: abs(b.url) } : b), (b) => b.type === 'audio' && b.file ? { ...b, src: abs(`/media/stories/${story.id}/${b.file}`) } : b) } : {}),
+    ...(d.storyBlocks?.length ? { storyBlocks: mapStoryBlocks(mapStoryPhotos(escapeStoryBlocks(d.storyBlocks), (b) => b.url ? { ...b, url: abs(b.url) } : b), (b) => (b.type === 'audio' || b.type === 'clip') && b.file ? { ...b, src: abs(`/media/stories/${story.id}/${b.file}`), ...(b.captions ? { captionsSrc: abs(`/media/stories/${story.id}/${b.captions}`) } : {}) } : b) } : {}),
     ...(d.photoFocus?.some((p) => p.focalX !== 50 || p.focalY !== 50 || (p.zoom ?? 1) !== 1 || (p.fit ?? 'cover') !== 'cover') ? { photoFocus: d.photoFocus.map(({ caption: _caption, ...crop }) => crop) } : {}),
     ...(d.announcement ? { announcement: d.announcement } : {}),
     ...(d.updated ? { updated: d.updated } : {}),

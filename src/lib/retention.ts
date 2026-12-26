@@ -4,7 +4,8 @@ import { sweepCovers } from './issue-covers';
 import { sweepLibrary } from './library-sweep';
 import { sweepAuthorPhotos } from './authors';
 import { sweepPagePhotos } from './pages';
-import { sweepAudio } from './audio-sweep';
+import { sweepAudio } from './audio-files';
+import { videoStore } from './video-files';
 import { scrubPending, scrubWithRetry } from './db-scrub';
 import { expireReturnedPhotos } from './my-profile';
 import { pruneLog } from './mail/log';
@@ -43,6 +44,8 @@ function safeRun(): void {
     if (pagePhotos) console.log(`[retention] removed ${pagePhotos} unused page photos`);
     const recordings = sweepAudio(); // recordings nothing mentions (issue #257)
     if (recordings) console.log(`[retention] removed ${recordings} unused recordings`);
+    const clips = videoStore.sweep(); // video and captions files nothing mentions (issue #258)
+    if (clips) console.log(`[retention] removed ${clips} unused video files`);
     const orphans = sweepLibrary(); // library files a crash left behind (issue #183)
     if (orphans) console.log(`[retention] removed ${orphans} unused library files`);
     if (n.audit || n.sessions || n.challenges || n.invites) console.log(`[retention] removed ${n.audit} audit entries, ${n.sessions} sessions, ${n.challenges} challenges, ${n.invites} invites`);

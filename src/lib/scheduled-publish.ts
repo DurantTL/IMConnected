@@ -12,10 +12,12 @@
 //
 // Draft revisions: publish_at is NOT part of the editorial whitelist in draft-revisions.ts. Scheduling is an action, not
 // editorial state: restoring an older revision must never silently schedule, unschedule or reschedule a publish.
+import { draftRuleCodes } from './publishing';
+import { RULE_CODES } from './publishing-rules';
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { ERRORS, type ErrorCode } from './messages';
-import { getDraft, isEditable, takeVersion, tx, fail, type OpResult } from './drafts';
+import { getDraft, isEditable, takeVersion, tx, fail, type OpResult, listPhotos } from './drafts';
 import { publishDraftItem } from './bulk-actions';
 import { draftKindOff, MAX_FAILURES, userMayDraft } from './draft-access';
 import { statusSql } from './actor-sql';
@@ -92,6 +94,8 @@ export function scheduleDraft(id: number, expected: number, userId: number, publ
     if (!isEditable(cur)) return fail('locked', 'closed');
     if (cur.modulesUnreadable) return fail('invalid', 'modules_newer');
     if (cur.studioOverwroteAt !== null) return fail('invalid', 'schedule_studio_overwrote');
+    const [held] = draftRuleCodes(cur, listPhotos(id), userId); // issue #304
+    if (held) return fail('invalid', held);
     const v = takeVersion(id, expected, userId);
     if (v === null) return fail('conflict', 'conflict');
     getDb().prepare('UPDATE drafts SET publish_at = ?, publish_at_by = ?, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL WHERE id = ?').run(publishAt, userId, id);
@@ -121,7 +125,7 @@ export function unscheduleDraft(id: number, expected: number, userId: number, ip
 const DUE_SQL = `publish_at IS NOT NULL AND publish_at <= ? AND status IN ('new', 'in_review') AND publish_fail_count < ${MAX_FAILURES} AND (publish_claimed_at IS NULL OR publish_claimed_at < ?)`;
 
 /** Failures that are no use retrying: the scheduler stops at once (the failure count jumps to the limit) until an editor reschedules. */
-export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote', 'schedule_changed_not_allowed', 'feature_off']);
+export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote', 'schedule_changed_not_allowed', 'feature_off', ...RULE_CODES]);
 
 /**
  * Three tries, then an editor must look: every failed attempt is counted, whatever the reason (except the stop-at-once codes,

@@ -22,7 +22,7 @@ function transcripts(storyBlocks: string): string {
   const out: string[] = [];
   const walk = (list: unknown): void => {
     for (const b of Array.isArray(list) ? list : []) {
-      if (b?.type === 'audio' && typeof b.transcript === 'string') out.push(b.transcript);
+      if ((b?.type === 'audio' || b?.type === 'clip') && typeof b.transcript === 'string') out.push(b.transcript);
       if (b?.type === 'section' && Array.isArray(b.content)) b.content.forEach(walk);
     }
   };
@@ -48,7 +48,7 @@ export const REPAIR_BATCH = 50;
 const testFailSlug = process.env.STORY_SYNC_TEST === '1' ? process.env.SEARCH_TEST_FAIL_SLUG : undefined; // test hook, like story-sync's
 
 /** Raised when plainText() changes what a row holds: rows made before are thrown away once and indexed again. */
-export const INDEX_TEXT_VERSION = '3';
+export const INDEX_TEXT_VERSION = '4';
 
 /**
  * Stories indexed by an earlier version keep its text (their stamp still matches). Once per database, without a

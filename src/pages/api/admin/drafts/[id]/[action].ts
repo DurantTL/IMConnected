@@ -1,6 +1,9 @@
-import { audioFirst, storyBlockPhotos } from '../../../../../lib/story-blocks';
+import { publishingRules } from '../../../../../lib/publishing';
+import { audioFirst, storyBlockPhotos, walkStoryBlocks } from '../../../../../lib/story-blocks';
 import { adminAudioSrc } from '../../../../../lib/audio-files';
 import { AUDIO_CSS } from '../../../../../lib/audio-render';
+import { adminVideoSrc } from '../../../../../lib/video-files';
+import { CLIP_CSS } from '../../../../../lib/video-render';
 import { organization } from '../../../../../lib/organization';
 import { renderAnnouncementDetails } from '../../../../../lib/announcement-render';
 import { renderInlinePhoto } from '../../../../../lib/story-media-render';
@@ -141,7 +144,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     const bulletin = fields.announcement === undefined ? draft.announcement : fields.announcement;
     let usedPreviewPhotos = new Set<number>();
     let html: string;
-    if (fields.storyBlocks?.length) html = await renderStoryBlocksSafe(audioFirst(fields.storyBlocks), { preview: true, audioSrc: (file) => adminAudioSrc(draft.id, file), flyerPhotoId: bulletin ? draftPhotos[0]?.id : undefined, resolvePhoto: (photoId) => {
+    const lead = bulletin || !draftPhotos[0] ? undefined : draftPhotos[0]; // the poster of a clip shown instead of it
+    if (fields.storyBlocks?.length) html = await renderStoryBlocksSafe(audioFirst(fields.storyBlocks), { preview: true, audioSrc: (file) => adminAudioSrc(draft.id, file), videoSrc: (file) => adminVideoSrc(draft.id, file), mainPoster: lead && { url: adminPhotoSrc(lead), alt: previewAlts.get(lead.id) ?? lead.alt }, flyerPhotoId: bulletin ? draftPhotos[0]?.id : undefined, resolvePhoto: (photoId) => {
       const photo = draftPhotos.find((p) => p.id === photoId);
       if (!photo) return undefined;
       const point = { ...photo, ...focus.get(photoId) };
@@ -189,7 +193,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (photoSize) html = `<div class="prose">${html}</div>`;
     const byline = [fields.author, fields.authorTitle, fields.church].filter(Boolean).map(escapeHtml).join(' · ');
     const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(fields.title || 'Untitled story')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:; media-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}.by{font:600 .85rem system-ui,sans-serif;color:#555}img{max-width:100%;height:auto}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}${designNote ? DESIGN_NOTE_CSS : ''}${bodyClass ? DESIGN_PREVIEW_CSS : ''}</style></head><body${bodyClass ? ` class="${bodyClass}"` : ''}><article>${designNote}<h1>${escapeHtml(fields.title || 'Untitled')}</h1>${fields.dek ? `<p class="dek">${escapeHtml(fields.dek)}</p>` : ''}${byline ? `<p class="by">${byline}</p>` : ''}${openerHtml}${bodyClass ? `<div class="text">${html}</div>` : html || '<p><em>Nothing to preview yet.</em></p>'}${photosHtml}</article></body></html>`;
-    return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}${AUDIO_CSS}${photoSize ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : ''}</style></head>`) });
+    return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}${AUDIO_CSS}${walkStoryBlocks(fields.storyBlocks ?? []).some((b) => b.type === 'clip') ? CLIP_CSS : ''}${photoSize ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : ''}</style></head>`) });
   }
 
   // Issues #184 and #185: the author profile and church page menus as this person may now see them, and which of their
@@ -443,6 +447,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // Issue #191: a public note is only ever added from the confirmation screen, which shows it first. A choice posted here
   // is refused rather than dropped, so nothing is published without the note a person asked for.
   if (readNoteKind(form.get('publishNote')) !== 'none') return back({ e: 'note_confirm' });
+  // Issue #304, "ask before publishing": a press that has not been through a confirmation (an old tab) is shown one.
+  if (publishingRules().ask && form.get('confirmed') !== '1') return redirectTo(`/admin/drafts/${draft.id}/publish`);
   const out = await publishDraftItem(draft.id, at, user.id, ip);
   return out.ok ? finished({ n: out.featuredKept ? 'published_featured_kept' : 'published' }) : back({ e: out.code });
 };

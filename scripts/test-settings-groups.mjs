@@ -118,11 +118,11 @@ const GROUPS = [
   ['Your organization', ['/admin/organization', '/admin/sections', '/admin/navigation']],
   ['Brand and style guide', ['/admin/appearance', '/admin/header-footer', '/admin/style-guide']],
   ['People and roles', ['/admin/editors', '/admin/roles', '/admin/notices', '/admin/security']],
-  ['Publishing', ['/admin/homepage']],
+  ['Publishing', ['/admin/publishing-rules', '/admin/homepage']],
   ['Features', ['/admin/features']],
   ['Google and search', ['/admin/search']],
   ['Connections', ['/admin/services']],
-  ['Backups and upkeep', ['/admin/backups', '/admin/audit']],
+  ['Backups and upkeep', ['/admin/backups', '/admin/storage', '/admin/audit']],
   ['Just for you', ['/admin/account', '/admin/profile']],
 ];
 const SCREEN_URLS = GROUPS.flatMap((g) => g[1]);

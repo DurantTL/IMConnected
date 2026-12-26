@@ -1,10 +1,12 @@
 import { featureOn, hiddenKindSql, kindOn } from './features';
 import { draftExtraSql, sectionMembershipSql } from './site';
 import { usesAllowedAudio } from './audio-files';
+import { usesAllowedVideo } from './video-files';
 import { inPlaceWords, organization, zoneDay } from './organization';
 import { DEFAULT_ORGANIZATION } from './organization-rules';
 import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, settleSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
+import { forgetAuthors } from './publishing';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
 import { draftKindOff, loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
@@ -853,6 +855,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (storyBlockPhotos(blocks).some((b) => b.url)) return fail('invalid', 'block_image_url');
     try { checkStoryBlockLength(blocks); } catch { return fail('invalid', 'body_long'); }
     if (!usesAllowedAudio(blocks, id, cur.slug)) return fail('invalid', 'audio_gone') as SaveResult;
+    if (!usesAllowedVideo(blocks, id, cur.slug)) return fail('invalid', 'video_gone') as SaveResult;
     const ownedPhotos = listPhotos(id);
     if (storyBlockPhotos(blocks).some((b) => b.photoId !== undefined && !ownedPhotos.some((p) => p.id === b.photoId))) return fail('invalid', 'photo_gone');
     const body = blocks.length ? storyBlocksToMarkdown(blocks) : f.body;
@@ -1530,6 +1533,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     const old = replacePhotos(id, photos);
     remapStoryBlocks(id, f.storyBlocks);
     setReviewState(id, userId === null ? 'submitted' : 'draft'); // issue #179: a person's reopen starts at Draft, the agent's waits for review
+    forgetAuthors(id); // issue #304: it reads as the live story again, so nothing in it is anyone's change
     return old;
 }
 
@@ -1707,6 +1711,9 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
         const liveKeyPoints = keyPointsJson((getDb().prepare('SELECT key_points FROM stories WHERE slug = ?').get(st.slug) as { key_points: string } | undefined)?.key_points);
         if (cur) {
           id = cur.id;
+          // Studio sends plain text, which takes the place of a story built from modules. What it was (its recordings and
+          // clips too, whose files the history keeps) stays in the draft's history (issue #258).
+          if (cur.storyBlocks?.length) recordDraftRevision(id, null, editorialSnapshot(id, cur));
           getDb()
             .prepare(
               "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, topics = NULL, series_id = NULL, series_part = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
