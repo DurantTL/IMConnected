@@ -107,7 +107,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
       <p class="eyebrow">The conference story magazine</p>
       <h1 id="home-title">A connected community.<br /><em>A living faith.</em></h1>
     </div>
-    <p class="home-intro-note">{organization().tagline}.<br /><a class="intro-link" href="/news/">Discover what’s happening <span aria-hidden="true">→</span></a></p>
+    <p class="home-intro-note">{organization().tagline.replace(/[.!?]+$/, '')}.<br /><a class="intro-link" href="/news/">Discover what’s happening <span aria-hidden="true">→</span></a></p>
     {(statlineText || latest) && <div class="home-intro-meta">
       {statlineText && <p class="home-statline">{statlineText}</p>}
       {latest && <p class="latest-issue-line"><a href={issueHref(latest.number)}>Latest issue: No. {latest.number} · <time datetime={latest.date}>{sentOn}</time></a></p>}

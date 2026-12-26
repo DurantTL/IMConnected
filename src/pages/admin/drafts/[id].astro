@@ -824,6 +824,7 @@ const BAR_NAMES: Record<string, string> = {
             {studioBlocked && <p class="admin-error" role="status" id="schedule-studio-blocked">{errorTextFor('schedule_studio_overwrote')}</p>}
             {!studioBlocked && <form id="schedule-form" method="post" action={`/api/admin/drafts/${draft.id}/schedule`}>
               <input type="hidden" name="version" value={draft.updatedAt} />
+              <input type="hidden" name="zone" value={organization().timeZone} />
               <label class="ed-field">Publish at ({zoneWords()})
                 <input type="datetime-local" name="publish_at" required value={scheduledAt !== null ? msToChicagoInput(scheduledAt) : ''} min={msToChicagoInput(Date.now())} data-editor-local />
               </label>

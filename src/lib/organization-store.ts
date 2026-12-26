@@ -20,7 +20,7 @@ export type OrganizationSave =
 
 /** Version-checked. The audit entry names the fields that changed, never their values. */
 export function saveOrganization(input: Record<string, unknown>, expected: number, userId: number, ip: string): OrganizationSave {
-  const next = normalizeOrganization(input);
+  const next = normalizeOrganization(input, organizationView().value.timeZone);
   if (!next.ok) return { status: 'invalid', error: next.error, field: next.field };
   if (!Number.isSafeInteger(expected) || expected < 0) return { status: 'invalid', error: 'Reload the page before saving.' };
   const result = tx((): OrganizationSave => {

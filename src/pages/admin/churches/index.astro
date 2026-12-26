@@ -34,7 +34,7 @@ const deleted = Astro.url.searchParams.get('n') === 'rejected';
   {deleted && <p class="admin-ok" role="status">Entry deleted.</p>}
   <form method="post" action="/admin/churches" class="au-form">
     <label>{inPlaceWords('Name of the new church or school')} <span class="hint">The entry starts hidden.</span><input type="text" name="name" value={typed} maxlength={CHURCH_LIMITS.name} required autocomplete="off" /></label>
-    <label>Type<select name="type">{Object.entries(CHURCH_TYPES).map(([key, label]) => <option value={key} selected={typedType === key}>{label}</option>)}</select></label>
+    <label>Type<select name="type">{Object.entries(CHURCH_TYPES).map(([key, label]) => <option value={key} selected={typedType === key}>{inPlaceWords(label)}</option>)}</select></label>
     <div><button class="cms-btn" type="submit">Add entry</button></div>
   </form>
   <h2>Entries ({churches.length})</h2>

@@ -2,6 +2,7 @@
 // saved row is read and written by organization.ts. Every value is one line of plain text, stored raw and escaped where
 // it is shown.
 import { SITE } from './site.ts';
+import { navigationHref } from './site-navigation.ts';
 
 export type Organization = typeof SITE;
 export const DEFAULT_ORGANIZATION: Readonly<Organization> = SITE;
@@ -33,31 +34,40 @@ const EMAIL = /^[A-Za-z0-9._+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?
 // Control, line and invisible format characters (the joiners real text needs are kept).
 const HIDDEN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
-/** Why a value is refused, or '' when it is fine. `value` is already trimmed. */
-function problem(key: OrganizationKey, label: string, max: number, value: string): string {
+/** The address in the one form the header, footer and menu accept and store (their own rule), or null. */
+function publisherHref(value: string): string | null {
+  try {
+    const typed = value.replace(/^https:/i, 'https:'), href = navigationHref(typed);
+    if (!/^https:\/\//.test(typed) || !new URL(href).hostname.includes('.')) return null;
+    return /^https:\/\/[^/?#]+\/$/.test(href) && !typed.endsWith('/') ? href.slice(0, -1) : href;
+  } catch { return null; }
+}
+
+/** Why a value is refused, or '' when it is fine. `value` is already trimmed; `zone` is the saved time zone. */
+function problem(key: OrganizationKey, label: string, max: number, value: string, zone = ''): string {
   if (!value) return `${label} cannot be empty.`;
   if (!value.isWellFormed() || HIDDEN.test(value)) return `${label} must be one line of plain text.`;
   if (value.length > max) return `${label} must be at most ${max} characters.`;
   if (key === 'contactEmail' && !EMAIL.test(value)) return 'Contact email must be an email address like name@example.org.';
-  if (key === 'timeZone' && !timeZones().includes(value)) return 'Choose a time zone from the list.';
+  // A saved zone this runtime no longer lists (it renames some) may stay.
+  if (key === 'timeZone' && !timeZones().includes(value) && !(value === zone && usableZone(value))) return 'Choose a time zone from the list.';
   if (key === 'publisherUrl') {
-    let url: URL | null = null;
-    try { url = new URL(value); } catch { /* refused below */ }
-    if (!/^https:\/\//i.test(value) || /[\s"'<>`\\]/.test(value) || !url || url.username || url.password || !url.hostname.includes('.')) {
-      return 'Publisher web address must be a full address starting with https://, such as https://example.org.';
+    const href = publisherHref(value);
+    if (!href || href.length > max || value.includes('`')) {
+      return 'Publisher web address must be a full address starting with https://, such as https://example.org, and not one under /admin or /api.';
     }
   }
   return '';
 }
 
 /** Strict, for a save: every field, trimmed, or the first reason it is refused. */
-export function normalizeOrganization(input: Record<string, unknown>): { ok: true; value: Organization } | { ok: false; error: string; field: OrganizationKey } {
+export function normalizeOrganization(input: Record<string, unknown>, zone = ''): { ok: true; value: Organization } | { ok: false; error: string; field: OrganizationKey } {
   const value = {} as Organization;
   for (const f of ORGANIZATION_FIELDS) {
     const v = typeof input[f.key] === 'string' ? (input[f.key] as string).trim() : '';
-    const error = problem(f.key, f.label, f.max, v);
+    const error = problem(f.key, f.label, f.max, v, zone);
     if (error) return { ok: false, error, field: f.key };
-    value[f.key] = v;
+    value[f.key] = f.key === 'publisherUrl' ? publisherHref(v)! : v;
   }
   return { ok: true, value };
 }
@@ -72,7 +82,7 @@ export function readOrganizationRow(config: string | null | undefined): Organiza
   const out = { ...DEFAULT_ORGANIZATION };
   for (const f of ORGANIZATION_FIELDS) {
     const v = typeof raw[f.key] === 'string' ? (raw[f.key] as string).trim() : '';
-    if (v && (f.key === 'timeZone' ? usableZone(v) : !problem(f.key, f.label, f.max, v))) out[f.key] = v;
+    if (v && (f.key === 'timeZone' ? usableZone(v) : !problem(f.key, f.label, f.max, v))) out[f.key] = f.key === 'publisherUrl' ? publisherHref(v)! : v;
   }
   return out;
 }

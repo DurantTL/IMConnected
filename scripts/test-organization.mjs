@@ -16,6 +16,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
+import { TOTP, Secret } from 'otpauth';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 
 const ROOT = process.cwd();
@@ -219,7 +220,7 @@ try {
     ['an empty name', { name: '   ' }], ['a name too long', { name: 'x'.repeat(41) }], ['a newline', { tagline: 'one\ntwo' }], ['a control character', { publisher: 'a\u0007b' }], ['a right-to-left override', { name: 'ab\u202Ecd' }],
     ['an http address', { publisherUrl: 'http://example.org' }], ['a javascript address', { publisherUrl: 'javascript:alert(1)' }], ['an address with a password', { publisherUrl: 'https://a:b@example.org' }], ['an address with no dot', { publisherUrl: 'https://localhost' }],
     ['not an email', { contactEmail: 'a@b' }], ['two emails', { contactEmail: 'a@example.org,b@example.org' }], ['an email with a header', { contactEmail: 'a@example.org\nBcc: x@example.org' }],
-    ['an unknown time zone', { timeZone: 'Mars/Base' }], ['an empty place', { placeOne: '' }], ['a place too long', { placeMany: 'y'.repeat(31) }],
+    ['a dashboard address', { publisherUrl: 'https://example.org/admin/x' }], ['an API address', { publisherUrl: 'https://example.org/api/about' }], ['an unknown time zone', { timeZone: 'Mars/Base' }], ['an empty place', { placeOne: '' }], ['a place too long', { placeMany: 'y'.repeat(31) }],
   ]) { const res = await save(over); check('refused: ' + why, res.status === 400 && version() === 0 && /role="alert"/.test(res.text), String(res.status)); }
   r = await save({ name: 'Harbor News', tagline: '' });
   check('a refused save keeps what was typed and names the field', r.text.includes('value="Harbor News"') && /id="org-tagline"[^>]*aria-invalid="true"/.test(r.text));
@@ -229,6 +230,31 @@ try {
   r = await save({ name: 'Typed Name' }, { ver: 0, who: 'admin2', was: DEFAULTS });
   check('a stale save is a 409 that saves nothing, shows what is saved beside what was typed and keeps the other change', r.status === 409 && version() === 1 && r.text.includes('value="Typed Name"') && r.text.includes('value="First synthetic tagline"') && /Saved now: <strong[^>]*>IMConnected</.test(r.text) && r.text.includes('name="version" value="1"'), String(r.status));
   await save({ tagline: DEFAULTS.tagline });
+  const big = await post('/admin/organization', { version: String(version()), page_user: String(P.admin.id), name: 'x'.repeat(20_000) });
+  check('a form that is too large is refused in words', big.status === 400 && big.text.includes('too large'), String(big.status));
+
+  // Replies may go to the contact email, so a new one needs a fresh second factor; nothing else on the screen does.
+  const freshAt = (ms) => run('UPDATE sessions SET fresh_at = ? WHERE user_id = ?', ms, P.admin.id);
+  const SECRET_32 = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+  process.env.AUTH_SECRET = AUTH_SECRET;
+  const quick = await createServer({ configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+  const { encryptSecret } = await quick.ssrLoadModule('/src/lib/auth/secret.ts');
+  run('INSERT INTO totp_credentials (user_id, secret_enc, confirmed_at, created_at) VALUES (?, ?, 1, 1)', P.admin.id, encryptSecret(SECRET_32));
+  await quick.close();
+  freshAt(Date.now() - 3_600_000);
+  let v = version();
+  check('without a fresh factor the screen does not ask for one', !(await get('/admin/organization', 'admin')).text.includes('name="code"'));
+  check('other details save without it', (await save({ tagline: 'Second synthetic tagline' })).status === 303 && version() === v + 1);
+  await save({ tagline: DEFAULTS.tagline });
+  v = version();
+  r = await save({ contactEmail: 'new-desk@harbor.example.org', name: 'Kept Name' });
+  check('a new contact email asks for a code, saves nothing and keeps what was typed', r.status === 401 && version() === v && r.text.includes('name="code"') && r.text.includes('name="assertion"') && r.text.includes('value="new-desk@harbor.example.org"') && r.text.includes('value="Kept Name"'), String(r.status));
+  check('a wrong code is refused', (await save({ contactEmail: 'new-desk@harbor.example.org', code: '000000' })).status === 401 && version() === v);
+  const totp = new TOTP({ algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(SECRET_32) }).generate();
+  const jar = await fetch(`${BASE}/admin/organization`, { method: 'POST', redirect: 'manual', headers: { Cookie: `__Host-imc_session=${P.admin.token}`, Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ...DEFAULTS, contactEmail: 'new-desk@harbor.example.org', version: String(v), page_user: String(P.admin.id), code: totp }) });
+  P.admin.token = /__Host-imc_session=([^;]+)/.exec(jar.headers.getSetCookie().join())?.[1] ?? P.admin.token;
+  check('with a code it is saved', jar.status === 303 && version() === v + 1 && JSON.parse(one('SELECT config FROM organization_settings WHERE id = 1').config).contactEmail === 'new-desk@harbor.example.org', String(jar.status));
+  await save({ contactEmail: DEFAULTS.contactEmail });
 
   section('every place follows, and hostile text');
   const before = (await get('/')).text; // primes the page cache
@@ -249,7 +275,12 @@ try {
   const listing = (await get('/churches/')).text, form = (await get('/submit/')).text, search = (await get('/search/')).text;
   check('“Church” follows as a label; addresses stay', titleOf(listing).startsWith('Campuses and schools') && listing.includes('<h1') && textOf(listing).includes('Campuses and schools') && textOf(form).includes('Campus, school or club') && search.includes('A topic, campus or person') && listing.includes('href="/churches/synthetic-hill/"'), titleOf(listing));
   const entries = textOf((await get('/admin/churches', 'admin')).text), inbox = (await get('/admin', 'admin')).text;
+  check('the Type menu says it too', entries.includes('Campus School Club') || /<option value="church"[^>]*>Campus</.test((await get('/admin/churches', 'admin')).text));
   check('the dashboard says it too', entries.includes('Campuses and schools') && inbox.includes(`<strong>${MADE_UP.name}</strong>`) && inbox.includes('data-place-one="Campus"'), `${entries.slice(0, 200)} | ${/adm-brand-text.{0,80}/.exec(inbox)?.[0]} | ${/<body[^>]*>/.exec(inbox)?.[0]}`);
+  run('UPDATE users SET new_dashboard = 1 WHERE id = ?', P.admin.id);
+  const help = textOf((await get('/admin/help', 'admin')).text);
+  run('UPDATE users SET new_dashboard = 0 WHERE id = ?', P.admin.id);
+  check('Help says the new words and time zone', help.includes('Give a campus or school its own page') && help.includes('choose a day and time (New Zealand Time)') && !/Central Time|\bchurch/i.test(help), /.{40}(?:Central Time|church).{20}/i.exec(help)?.[0]);
   check('the home page counts places in their new word', /\d campus, school or club across/.test((await get('/')).text));
   check('the submit form counts today in the new zone', form.includes(`timeZone: '${MADE_UP.timeZone}'`));
   let m = await submit(BASE, 'Synthetic harbor story');
@@ -306,6 +337,9 @@ try {
   await post(`/api/admin/drafts/${id}/save`, { version: row().updated_at, title: 'Synthetic scheduled', dek: 'A synthetic summary.', section: 'news', area: 'churches', author: 'Pat Example', church: '', date: '2027-03-09', body: 'Synthetic story text to schedule.' });
   await post(`/api/admin/drafts/${id}/schedule`, { version: row().updated_at, publish_at: '2027-03-20T09:30' });
   check('(setup) a publish is scheduled for 9:30 in Chicago', row().publish_at === Date.parse('2027-03-20T14:30:00Z'), String(row().publish_at));
+  const zoned = await post(`/api/admin/drafts/${id}/schedule`, { version: row().updated_at, publish_at: '2027-03-21T09:30', zone: 'Pacific/Auckland' });
+  check('a time typed for another zone than today’s is refused, not moved', zoned.loc.includes('e=schedule_zone') && row().publish_at === Date.parse('2027-03-20T14:30:00Z'), zoned.loc);
+  check('the editor posts the zone it shows', (await get(`/admin/drafts/${id}`, 'admin')).text.includes('name="zone" value="America/Chicago"'));
   run("UPDATE drafts SET due_date = '2027-03-09' WHERE id = ?", id);
   await save({ timeZone: 'Pacific/Auckland' });
   check('after the change the schedule keeps its moment and stored days do not move', row().publish_at === Date.parse('2027-03-20T14:30:00Z') && row().due_date === '2027-03-09' && row().date === '2027-03-09');
@@ -341,6 +375,14 @@ try {
     for (let ms = at('2027-01-01T00:00:00Z'); ms < at('2028-01-01T00:00:00Z'); ms += 1_800_000) { const back = S.chicagoLocalToMs(S.msToChicagoInput(ms)); if (back === null || S.msToChicagoInput(back) !== S.msToChicagoInput(ms)) hours.push(new Date(ms).toISOString()); }
     check(`${z}: every half hour of 2027 reads back as the same clock time`, !hours.length, hours.slice(0, 3).join());
   }
+  const [Rules, Chrome] = [await load('organization-rules'), await load('site-chrome')];
+  for (const [typed, kept] of [['HTTPS://harbor.example.org', 'https://harbor.example.org'], ['https://Harbor.Example.org/About', 'https://harbor.example.org/About'], ['https://harbor.example.org/', 'https://harbor.example.org/']]) {
+    const got = Rules.normalizeOrganization({ ...DEFAULTS, publisherUrl: typed });
+    let ok = got.ok && got.value.publisherUrl === kept;
+    try { const d = Chrome.defaultChrome(got.value); ok &&= JSON.stringify(Chrome.normalizeChrome(d)) === JSON.stringify(d); } catch { ok = false; }
+    check(`${typed} is stored as the header and footer keep it`, ok, JSON.stringify(got));
+  }
+  check('a saved zone this runtime no longer lists may stay, a new one may not', Rules.normalizeOrganization({ ...DEFAULTS, timeZone: 'US/Central' }, 'US/Central').ok && !Rules.normalizeOrganization({ ...DEFAULTS, timeZone: 'US/Central' }, 'UTC').ok);
   await vite.close();
   const real = Date.now();
   run('UPDATE sessions SET created_at = ?, last_seen_at = ?, fresh_at = ?, expires_at = ?', real, real, real, real + 10 * 86_400_000);
