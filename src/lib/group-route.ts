@@ -9,11 +9,11 @@ import type { PublicStory } from './stories';
 
 const notFound = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 
-/** The live stories and the listed groups, in their order. */
-async function read(): Promise<{ stories: PublicStory[]; groups: Group[] }> {
+/** The live stories and the listed groups, in their order, and the site's word for them. */
+async function read(): Promise<{ stories: PublicStory[]; groups: Group[]; words: ReturnType<typeof groupSettings> }> {
   const stories = await getPublicStories();
   try {
-    return { stories, groups: listGroups() };
+    return { stories, groups: listGroups(), words: groupSettings() };
   } catch (err) {
     throw new StoriesUnavailable(err);
   }
@@ -22,11 +22,11 @@ async function read(): Promise<{ stories: PublicStory[]; groups: Group[] }> {
 /** /groups/: every group with a live story, with its count. */
 export async function groupIndex() {
   try {
-    const { stories, groups } = await read();
+    const { stories, groups, words } = await read();
     const counts = new Map<string, number>();
     for (const s of stories) if (s.data.group) counts.set(s.data.group.key, (counts.get(s.data.group.key) ?? 0) + 1);
     const entries = groups.filter((g) => counts.has(g.key)).map((g) => ({ key: g.key, name: g.name, count: counts.get(g.key)! }));
-    return entries.length ? { kind: 'index' as const, words: groupSettings(), entries } : notFound();
+    return entries.length ? { kind: 'index' as const, words, entries } : notFound();
   } catch (err) {
     return asUnavailable(err);
   }
@@ -35,11 +35,11 @@ export async function groupIndex() {
 /** /groups/<key>/ and its page `n`. */
 export async function groupPage(key: string | undefined, n: number) {
   try {
-    const { stories, groups } = await read();
+    const { stories, groups, words } = await read();
     const group = groups.find((g) => g.key === key);
     const list = group && upcomingFirst(stories.filter((s) => s.data.group?.key === key), n);
     if (!group || !list || !(list.upcoming.length + list.stories.length)) return notFound();
-    return { kind: 'group' as const, words: groupSettings(), group, ...list };
+    return { kind: 'group' as const, words, group, ...list };
   } catch (err) {
     return asUnavailable(err);
   }
