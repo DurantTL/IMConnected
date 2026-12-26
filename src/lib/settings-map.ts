@@ -17,7 +17,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'features', label: 'Features', keys: ['features'] },
   { id: 'search', label: 'Google and search', keys: ['google', 'search', 'redirects'] },
   { id: 'connections', label: 'Connections', keys: ['services'] },
-  { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'storage', 'audit'] },
+  { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'storage', 'site-check', 'audit'] },
   // A person's own things, apart from the organization's.
   { id: 'you', label: 'Just for you', keys: ['account', 'profile'], personal: true },
 ];
@@ -44,6 +44,7 @@ export const SCREENS: Record<string, { hint: string; words: string }> = {
   podcast: { hint: 'The feed for Apple Podcasts and Spotify', words: 'rss itunes spotify apple episodes show audio subscribe' },
   storage: { hint: 'How much room photos, audio and video take', words: 'media storage disk space full limit uploads files size' },
   redirects: { hint: 'Send old links to the right page', words: 'redirect redirects forward forwarding old address addresses url broken link 404 not found moved website import google search' },
+  'site-check': { hint: 'Things that could trip up a reader, with a button to fix each one', words: 'problems broken links missing photo description author large photos old featured events health' },
   backups: { hint: 'Copies kept in case something is lost', words: 'backup restore google drive' },
   audit: { hint: 'What was done, and by whom', words: 'activity history log who changed' },
   'style-guide': { hint: 'How your organization looks and sounds', words: 'brand styleguide writing voice wording words names dates photos social logo colors lettering' },

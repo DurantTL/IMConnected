@@ -43,6 +43,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('language.manage'), 'languages', '/admin/languages', 'Languages'),
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),
       ...when(may('redirects.manage'), 'redirects', '/admin/redirects', 'Old links'),
+      ...when(may('sitecheck.view'), 'site-check', '/admin/site-check', 'Site check'),
       ...when(may('backups.manage'), 'backups', '/admin/backups', 'Backups'),
       ...when(may('podcast.manage') && featureOn('podcastfeed'), 'podcast', '/admin/podcast', 'Podcast feed'),
       ...when(may('storage.view'), 'storage', '/admin/storage', 'Media storage'),

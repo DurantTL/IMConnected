@@ -57,6 +57,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'appearance.manage', group: 'Site', label: 'Appearance' },
   { key: 'backups.manage', group: 'Site', label: 'Backups' },
   { key: 'redirects.manage', group: 'Site', label: 'Old links', hint: 'Send old addresses to the right page, and see which addresses people could not find' },
+  { key: 'sitecheck.view', group: 'Site', label: 'Site check', hint: 'A list of things to fix on the live site. Each person sees only what they can fix' },
   { key: 'storage.view', group: 'Site', label: 'Media storage', hint: 'How much room photos, audio and video take', adminOnly: true },
   { key: 'guide.manage', group: 'Site', label: 'Style guide', hint: 'Turns the style guide on, writes it and its preferred wording, and may give it a public link. Everyone who signs in can read it while it is on', adminOnly: true },
   { key: 'podcast.manage', group: 'Site', label: 'Podcast feed', hint: 'The show’s title, picture and public contact address in the podcast feed', adminOnly: true },
@@ -99,7 +100,7 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view', 'translation.check')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view', 'translation.check', 'sitecheck.view')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
   communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS)] },
