@@ -11,7 +11,7 @@ export interface SettingsGroup { id: string; label: string; keys: string[]; pers
 /** `keys` are adminMenu()'s. A group with nothing the person may open is left out, so an empty one is simply not there yet. */
 export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'organization', label: 'Your organization', keys: ['organization', 'sections', 'navigation'] },
-  { id: 'brand', label: 'Brand and style guide', keys: ['appearance', 'header-footer'] },
+  { id: 'brand', label: 'Brand and style guide', keys: ['appearance', 'header-footer', 'style-guide'] },
   { id: 'people', label: 'People and roles', keys: ['editors', 'roles', 'notices', 'security'] },
   { id: 'publishing', label: 'Publishing', keys: ['homepage'] },
   { id: 'features', label: 'Features', keys: ['features'] },
@@ -38,6 +38,7 @@ export const SCREENS: Record<string, { hint: string; words: string }> = {
   services: { hint: 'Keys for email and other services', words: 'api key secret resend amazon ses smtp microsoft gmail integration' },
   backups: { hint: 'Copies kept in case something is lost', words: 'backup restore google drive' },
   audit: { hint: 'What was done, and by whom', words: 'activity history log who changed' },
+  'style-guide': { hint: 'How your organization looks and sounds', words: 'brand styleguide writing voice wording words names dates photos social logo colors lettering' },
   account: { hint: 'Sign-in, password and emails', words: 'me my account login signin' },
   profile: { hint: 'How your name shows on the site', words: 'me byline photo biography author name' },
 };
@@ -62,6 +63,10 @@ export const SETTINGS: Setting[] = [
   s('navigation', 'Newsletter signup link', '/admin/navigation#newsletter-signup', 'subscribe sign up email list', undefined, 'newsletter'),
   s('appearance', 'Color theme', '/admin/appearance', 'colour colours palette wheat cedar brick accent'),
   s('appearance', 'Section accent colors', '/admin/appearance#accents-note', 'colour colours labels'),
+  s('style-guide', 'Use a style guide', '/admin/style-guide#sg-on', 'turn on off brand', 'guide.manage'),
+  s('style-guide', 'Public link to the style guide', '/admin/style-guide#sg-public', 'share anyone designers volunteers', 'guide.manage'),
+  s('style-guide', 'Writing voice and rules', '/admin/style-guide#sg-voice', 'voice tone names titles dates numbers photos social logo ai', 'guide.manage'),
+  s('style-guide', 'Preferred wording', '/admin/style-guide#sg-words', 'write this instead of words terms suggestions spelling', 'guide.manage'),
   s('header-footer', 'Footer wording and links', '/admin/header-footer', 'footer bottom of every page copyright get involved statement'),
   s('header-footer', 'Contact email on the site', '/admin/header-footer', 'footer contact address'),
   s('header-footer', 'Top line and masthead note beside the logo', '/admin/header-footer', 'logo header banner tagline'),

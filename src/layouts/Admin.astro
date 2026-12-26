@@ -18,7 +18,7 @@ import { organization, inPlaceWords, zoneShortWords } from '../lib/organization'
 
 interface Props {
   title: string;
-  current?: 'notices' | 'home' | 'review' | 'settings' | 'content' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'organization' | 'features' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'audit' | 'find' | 'help';
+  current?: 'notices' | 'home' | 'review' | 'settings' | 'content' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'organization' | 'features' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'style-guide' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'audit' | 'find' | 'help';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -74,6 +74,7 @@ const ICONS: Record<string, string> = {
   'header-footer': 'M4 5h16v4H4zM4 15h16v4H4z',
   appearance: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.5-2.5h2c2.2 0 4-1.5 4-4 0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01',
   security: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
+  'style-guide': 'M5 4h11l3 3v13H5zM9 9h6M9 13h6M9 17h3',
   services: 'M9 7H6a5 5 0 000 10h3M15 7h3a5 5 0 010 10h-3M8 12h8',
   notices: 'M4 6h16v12H4zM4 7l8 6 8-6',
   backups: 'M4 7c0-2 16-2 16 0v10c0 2-16 2-16 0zM4 12c0 2 16 2 16 0',

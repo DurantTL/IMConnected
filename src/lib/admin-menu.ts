@@ -2,6 +2,7 @@
 // Roles screen's "What their menu shows", so the two can never say different things. It asks permissions.ts; it decides
 // nothing of its own.
 import { inPlaceWords } from './organization';
+import { readGuide } from './style-guide-store';
 import { featureOn } from './features';
 import { can, mayReview, type Actor } from './permissions';
 import { SETTINGS_GROUPS } from './settings-map';
@@ -12,6 +13,8 @@ export interface MenuGroup { label: string; items: MenuItem[] }
 export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
   const when = (allowed: boolean, key: string, href: string, label: string): MenuItem[] => (allowed ? [{ key, href, label }] : []);
   const may = (action: string) => can(actor, action);
+  // Issue #260: those who write the guide reach its settings; everyone else reads it, while it is on.
+  const guide = may('guide.manage') ? '/admin/style-guide' : readGuide().on && actor ? '/admin/style-guide/read' : '';
   return [
     { label: 'Stories', items: [
       { key: 'my-work', href: '/admin/my-work', label: 'My work' },
@@ -36,6 +39,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('backups.manage'), 'backups', '/admin/backups', 'Backups'),
       ...when(may('chrome.manage'), 'header-footer', '/admin/header-footer', 'Header and footer'),
       ...when(may('appearance.manage'), 'appearance', '/admin/appearance', 'Appearance'),
+      ...when(!!guide, 'style-guide', guide, 'Style guide'),
       ...when(may('security.manage'), 'security', '/admin/security', 'Sign-in and security'),
       ...when(may('services.manage'), 'services', '/admin/services', 'Connections'),
       ...when(may('notices.manage'), 'notices', '/admin/notices', 'Email notices'),

@@ -1,0 +1,38 @@
+---
+// Preferred wording in the editors (issue #260): a quiet list of words the style guide would write differently. It only
+// advises. Rendered only while the guide is on and holds wording, so otherwise no script is sent.
+import { getDb } from '../lib/db';
+import type { Pair } from '../lib/style-guide';
+import { can, type Actor } from '../lib/permissions';
+
+interface Props { words: Pair[]; actor: Actor; also?: string[] }
+// Names that are never corrected: those of the author and church pages anyone may see. Their other names only go to people
+// who look after those pages, as in the menus beside them.
+const names: string[] = [...(Astro.props.also ?? [])];
+for (const [table, permission] of [['authors', 'author.manage'], ['churches', 'church.manage']] as const) {
+  const all = can(Astro.props.actor, permission);
+  for (const row of getDb().prepare(`SELECT name, other_names FROM ${table} WHERE visible = 1`).all() as { name: string; other_names: string }[]) {
+    let other: unknown = [];
+    try { if (all) other = JSON.parse(row.other_names); } catch { /* none */ }
+    names.push(row.name, ...(Array.isArray(other) ? other.filter((n): n is string => typeof n === 'string') : []));
+  }
+}
+const data = JSON.stringify({ words: Astro.props.words, names }).replace(/</g, '\\u003c');
+---
+<section class="wg" id="wording" data-wording hidden aria-labelledby="wg-title">
+  <h3 id="wg-title">Wording suggestions <span data-wording-count></span></h3>
+  <p class="admin-note">From the <a href="/admin/style-guide/read" target="_blank" rel="noopener">style guide</a>. Only suggestions.</p>
+  <ul></ul>
+  <p class="admin-note" data-wording-more hidden></p>
+  <p class="sr-only" role="status" data-wording-live></p>
+</section>
+<script type="application/json" id="wording-data" set:html={data} is:inline></script>
+<script>import '../scripts/wording';</script>
+<style is:global>
+  .wg { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--adm-line); border-radius: var(--adm-radius); background: var(--adm-card); color: var(--adm-ink); min-width: 0; }
+  .wg h3 { margin: 0; font-size: 1rem; }
+  .wg ul { list-style: none; margin: 0; padding: 0; }
+  .wg li { padding: 8px 0; border-top: 1px solid var(--adm-line); overflow-wrap: anywhere; }
+  .wg li p { margin: 0 0 6px; }
+  .wg button { min-height: 44px; min-width: 44px; padding: 8px 14px; margin-right: 8px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); cursor: pointer; }
+</style>

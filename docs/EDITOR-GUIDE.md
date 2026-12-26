@@ -82,6 +82,15 @@ Administrators set who the site belongs to at **Organization** (Settings, then Y
 - A sender or reply address set on the server still wins over the contact email.
 - The logo picture and the site icon are not changed here.
 
+## Style guide
+
+Optional, and off until an administrator turns it on at **Style guide** (Settings, then Brand and style guide).
+
+- **What is in it.** The colors and lettering the site uses now, each with its measured contrast and plain advice, which fill themselves in; and written parts for logo use, voice, names and titles, dates and numbers, photos and social media. Each starts with a short suggestion you can change. Write plain text: a blank line starts a paragraph, and lines starting with "- " or "1. " make a list. An empty box is left out.
+- **Who sees it.** While it is on, everyone who signs in can read it (**Open the style guide**), print it, or **Save a copy**: one file that opens in any browser. "Anyone with the link can read the guide" also shows it at `/style-guide/`, without the wording list. Nothing links to that page by itself, and search engines are asked not to list it.
+- **Preferred wording.** Lines of "Write this / Instead of", with an optional reason. While you edit a draft (either editor, or Review), **Wording suggestions** lists the words found: under the story in the classic editor, under Details in the new editor, beside the checks in Review. **Show** takes you to the word. **Replace** changes that one word, and undo works; in Review, press **Save words** afterwards. Where changing it by itself is not safe (a story built from parts in Review, for example) there is only Show. Nothing is ever changed or blocked on its own. Words inside links, quotations and the names of people and churches that have a page are left alone.
+- **Your AI agent** can read the voice, names, dates, photo and wording rules while the guide is on. It can't change them.
+
 ## Features: turning parts on or off
 
 Administrators open **Features** (Settings, or the Site menu) and untick what the site does not need: announcements, events, the public submission form, Listen, churches and schools, topics and series, the editorial calendar and newsletter issues. Press **Save**; it applies at once.

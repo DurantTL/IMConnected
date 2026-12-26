@@ -289,6 +289,8 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
         if (group && state.settings?.[name] === undefined) restores.push(openGroup(group));
       }
     }
+    // The style guide's wording suggestions (issue #260) wait in Details, after what is filled in there.
+    if (settings) move(byId('wording'), byId('studio-panel-settings')!);
     rename(root.querySelector('[data-review-author]'), 'in Story settings', 'in Details');
     rename(root.querySelector('[data-announcement-group] fieldset > .admin-note'), 'in Story details', 'at the top of Details');
     set(settingsTab, 'textContent', 'Details');

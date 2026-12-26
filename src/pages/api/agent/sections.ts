@@ -7,6 +7,7 @@ import { LIMITS } from '../../../lib/limits';
 import { sections, requiresArea, visibleAreas } from '../../../lib/sections';
 import { KEY_POINT_LIMITS } from '../../../lib/key-points';
 import { IMAGE_TYPES } from '../../../lib/image-formats.mjs';
+import { readGuide } from '../../../lib/style-guide-store';
 
 // Lets the agent pick valid section and area keys. Same bearer token as POST /api/agent/stories; no CORS.
 export const prerender = false;
@@ -30,6 +31,8 @@ export const GET: APIRoute = ({ request }) => {
       semantics: 'Up to three short points shown in a "Key points" box above the story. Plain text, one line each: trimmed, empty entries dropped, never HTML or Markdown (shown literally, escaped). Omitted keeps the stored list; null or [] clears it. More than three, a point over the length limit, or a non-text entry is 400 bad_key_points. Read-back returns keyPoints (always a list).' },
     suggestedPublishAt: { field: 'suggestedPublishAt', type: 'ISO 8601 date-time with an offset, e.g. "2026-11-02T08:00:00-06:00" (or Z)', appliesTo: ['create', 'update of a new untouched draft', 'reopen changes.suggestedPublishAt', 'each batch item'],
       semantics: 'When you think editors should publish the story (not in the past, within a year). Editors see "AI agent suggests publishing at ..." with a one-click "Schedule for this time"; a person still schedules it, and nothing is ever published or scheduled by this field. Omitted keeps the stored suggestion; null clears it. An unreadable, offset-less, impossible or past time is 400 bad_publish_at. Read-back returns suggestedPublishAt as an ISO 8601 UTC string or null.' },
+    // How the organization writes (issue #260): read it from the endpoint while `on` is true.
+    styleGuide: { endpoint: '/api/agent/style-guide', method: 'GET', on: readGuide().on },
     photoFormats: Object.keys(IMAGE_TYPES),
     photoLayouts: [...PHOTO_LAYOUT_VALUES],
     photoMimeTypes: Object.values(IMAGE_TYPES),
