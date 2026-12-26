@@ -1,3 +1,4 @@
+import type { ContentType, LiveDetails } from './content-types';
 import { belongsToSection } from './site';
 import type { Announcement } from './announcement';
 import type { StoryBlock } from './story-blocks';
@@ -59,6 +60,9 @@ export interface PublicStory {
     dropCap?: boolean;
     storyBlocks?: StoryBlock[];
     announcement?: Announcement | null;
+    /** Issue #259: present only for a video, audio, gallery or live item. */
+    contentType?: ContentType;
+    liveStream?: LiveDetails;
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
     featured: boolean;
   };

@@ -490,3 +490,7 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
   .cv-page[data-phone] { width: auto; margin: 8px 0 0; border-width: 1px; border-color: var(--e-line); border-radius: var(--e-radius); }
   .cv-page[data-phone] .cv-frame { width: 100%; }
 }
+/* Issue #259: with more than three types the choice wraps into rows. */
+.ed-type .ed-seg.ed-seg-many { display: flex; flex-wrap: wrap; width: 100%; }
+.ed-type .ed-seg-many .ed-seg-opt { flex: 1 1 9em; box-shadow: -1px -1px 0 0 var(--e-line, #c9ced6); border: 0; }
+.ed-type-note { margin: 8px 0 0; }

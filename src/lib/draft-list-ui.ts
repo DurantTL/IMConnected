@@ -1,9 +1,11 @@
 // Small helpers for the drafts list page (issue #139): canonical URLs for the view and the page-number window.
+import { TYPE_BADGE, isContentType } from './content-types';
 import type { ContentKind, DraftListFilter, DraftSort } from './drafts';
 import { DRAFT_SORTS } from './drafts';
 
-export const KIND_PATH: Record<ContentKind, string> = { story: '/admin', announcement: '/admin/announcements', event: '/admin/events' };
-export const KIND_LABEL: Record<ContentKind, string> = { story: 'Story', announcement: 'Announcement', event: 'Event' };
+// A content type (issue #259) has no page of its own: its list is /admin with ?kind=.
+export const KIND_PATH: Record<ContentKind, string> = { story: '/admin', announcement: '/admin/announcements', event: '/admin/events', video: '/admin', audio: '/admin', gallery: '/admin', live: '/admin' };
+export const KIND_LABEL: Record<ContentKind, string> = { story: 'Story', announcement: 'Announcement', event: 'Event', ...TYPE_BADGE };
 export const sortLabel = (sort: DraftSort) => DRAFT_SORTS.find((s) => s.value === sort)?.label ?? 'Recently updated';
 
 export interface ListView {
@@ -25,7 +27,7 @@ export function listHref(view: ListView, over: Overrides = {}): string {
   const sortParam = asked === (f.status === 'scheduled' ? 'scheduled' : 'updated') ? '' : asked;
   const params = new URLSearchParams();
   let path = KIND_PATH.story;
-  if (f.kind === 'all') params.set('kind', 'all');
+  if (f.kind === 'all' || isContentType(f.kind)) params.set('kind', f.kind);
   else path = KIND_PATH[f.kind];
   if (f.q) params.set('q', f.q);
   if (f.status !== 'open') params.set('status', f.status);

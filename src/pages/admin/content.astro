@@ -1,4 +1,5 @@
 ---
+import { CONTENT_TYPES as KINDS, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../../lib/content-types';
 import { featureOn, kindOn, kindOffNote } from '../../lib/features';
 // The new dashboard's Content list (issue #251): stories, announcements and events, drafts and published, one row for
 // each work. Read only: tabs, search and filters are links and a GET form, a row's Edit is the Published list's own post,
@@ -63,7 +64,7 @@ const here = contentHref(f);
 const CLEARED: Partial<ContentFilter> = { q: '', section: '', area: '', issue: '', year: '', source: '', featured: false, assigned: '', overdue: '', work: '', sort: '', perPage: 25 };
 const clearHref = href(CLEARED);
 
-const TYPE_TABS: { key: ContentType; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'story', label: 'Stories' }, { key: 'announcement', label: 'Announcements' }, { key: 'event', label: 'Events' }];
+const TYPE_TABS: { key: ContentType; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'story', label: 'Stories' }, { key: 'announcement', label: 'Announcements' }, { key: 'event', label: 'Events' }, ...KINDS.map((t) => ({ key: t, label: TYPE_PLURAL[t] }))];
 const STATUS_TABS: { key: ContentStatus; label: string }[] = [
   { key: 'all', label: 'All' }, { key: 'review', label: 'Needs review' }, { key: 'drafts', label: 'Drafts' }, { key: 'scheduled', label: 'Scheduled' },
   ...(seesLive ? [{ key: 'published' as const, label: 'Published' }] : []), { key: 'rejected', label: 'Rejected' },
@@ -123,7 +124,7 @@ const BUTTONS = [
 const pickDraft = (r: ContentRow) => r.open && r.draftId !== null;
 const pickLive = (r: ContentRow) => unpublishes && r.slug !== null;
 const pickable = (r: ContentRow) => seesBulk && (pickDraft(r) || pickLive(r));
-const newKind = f.type === 'announcement' || f.type === 'event' ? f.type : 'story';
+const newKind = f.type === 'all' ? 'story' : f.type;
 const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? 'Nothing in your sections or among your own drafts yet.' : 'Nothing here yet.';
 ---
 <Admin title="Content" current="content" wide>
@@ -135,7 +136,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
       </div>
       {/* The new dashboard's frame has its own New button. */}
       {!user.newDashboard && can(user, 'draft.create') && (
-        <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {newKind}</button></form>
+        <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {isContentType(newKind) ? TYPE_LABEL[newKind].toLowerCase() : newKind}</button></form>
       )}
     </div>
     {notice && <p class="admin-ok" role="status">{notice}</p>}

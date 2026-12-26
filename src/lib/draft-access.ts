@@ -5,7 +5,7 @@ import { ACTOR_SQL, SECTIONS_SQL, activeSql, actorFields, statusSql, type ActorR
 import { can, type Actor, type DraftItem, type StoryItem } from './permissions';
 import { readReviewState } from './review-state';
 import { viewingNow } from './view-context';
-import { kindOn, offKinds } from './features';
+import { kindOn, offKinds, offTypes } from './features';
 
 // Failed attempts after which a scheduled publish stops until an editor reschedules (re-exported by scheduled-publish.ts).
 export { MAX_FAILURES };
@@ -43,15 +43,17 @@ export function storyCreator(slug: string | null | undefined): number | null {
 /** What a decision about the live story at this address needs. */
 export const storyItem = (slug: string | null | undefined, section: string): StoryItem => ({ section, createdBy: storyCreator(slug), ...(storyKindOff(slug) ? { off: true } : {}) });
 
-const KIND = "CASE WHEN json_valid(announcement) THEN json_extract(announcement, '$.kind') END AS kind";
+// The content type of issue #259 first, else the announcement's kind.
+const KIND = "COALESCE(NULLIF(content_type, ''), CASE WHEN json_valid(announcement) THEN json_extract(announcement, '$.kind') END) AS kind";
+const anyOff = () => offKinds().length > 0 || offTypes().length > 0;
 /** Is the live (or unpublished) story, or the draft, of a type that is turned off? */
 export function storyKindOff(slug: string | null | undefined): boolean {
-  if (!slug || !offKinds().length) return false;
+  if (!slug || !anyOff()) return false;
   const r = getDb().prepare(`SELECT ${KIND} FROM stories WHERE slug = ?`).get(slug) as { kind: string | null } | undefined;
   return !kindOn(r?.kind);
 }
 export function draftKindOff(draftId: number): string | null {
-  if (!offKinds().length) return null;
+  if (!anyOff()) return null;
   const r = getDb().prepare(`SELECT ${KIND} FROM drafts WHERE id = ?`).get(draftId) as { kind: string | null } | undefined;
   return kindOn(r?.kind) ? null : r!.kind;
 }

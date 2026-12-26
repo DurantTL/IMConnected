@@ -3,6 +3,7 @@ import { getDb } from './db';
 import type { DraftFields } from './drafts';
 import { normalizeStoryBlocks, photoFit, photoFitFill, type PhotoFit, type PhotoFitFill } from './story-blocks';
 import { normalizeAnnouncement } from './announcement';
+import { readContentType, readLiveDetails } from './content-types';
 import { normalizeRef } from './newsletter-issues';
 import { normalizeKeyPoints } from './key-points';
 import { storyDesignOrDefault } from './story-design';
@@ -19,6 +20,8 @@ export function editorialSnapshot(id: number, f: DraftFields): EditorialSnapshot
     keyPoints: normalizeKeyPoints(f.keyPoints),
     church: f.church, date: f.date, photoCredit: f.photoCredit, photoLayout: f.photoLayout, storyDesign: storyDesignOrDefault(f.storyDesign), dropCap: f.dropCap === true, featured: f.featured, body: f.body,
     storyBlocks: normalizeStoryBlocks(f.storyBlocks ?? []), announcement: normalizeAnnouncement(f.announcement),
+    // Issue #259. A revision saved before content types has no key, so restoring it keeps the type.
+    ...(f.contentType === undefined ? {} : { contentType: f.contentType, liveDetails: f.liveDetails ?? null }),
   };
   // Author profile (issue #184) and church page (issue #185): the choice in effect (the draft's, else its story's; 0 = none),
   // so restoring a revision that had no link removes a later one. A revision saved before them has no key, and restoring it
@@ -55,5 +58,9 @@ export function readDraftRevision(draftId: number, revisionId: number): Editoria
   snapshot.fields.keyPoints = normalizeKeyPoints(snapshot.fields.keyPoints); // an older revision has none: it restores to []
   snapshot.fields.storyDesign = storyDesignOrDefault(snapshot.fields.storyDesign); // a revision saved before designs was Standard
   snapshot.fields.dropCap = snapshot.fields.dropCap === true;
+  if (snapshot.fields.contentType !== undefined) {
+    snapshot.fields.contentType = readContentType(snapshot.fields.contentType);
+    snapshot.fields.liveDetails = readLiveDetails(snapshot.fields.liveDetails);
+  }
   return snapshot;
 }

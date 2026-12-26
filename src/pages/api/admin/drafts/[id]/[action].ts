@@ -1,4 +1,5 @@
-import { audioFirst, storyBlockPhotos, walkStoryBlocks } from '../../../../../lib/story-blocks';
+import { renderLive } from '../../../../../lib/type-render';
+import { audioFirst, mainFirst, storyBlockPhotos, walkStoryBlocks } from '../../../../../lib/story-blocks';
 import { adminAudioSrc } from '../../../../../lib/audio-files';
 import { AUDIO_CSS } from '../../../../../lib/audio-render';
 import { adminVideoSrc } from '../../../../../lib/video-files';
@@ -141,10 +142,11 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     const draftPhotos = listPhotos(draft.id);
     const bulletin = fields.announcement === undefined ? draft.announcement : fields.announcement;
+    const type = fields.contentType === undefined ? draft.contentType : fields.contentType; // issue #259
     let usedPreviewPhotos = new Set<number>();
     let html: string;
     const lead = bulletin || !draftPhotos[0] ? undefined : draftPhotos[0]; // the poster of a clip shown instead of it
-    if (fields.storyBlocks?.length) html = await renderStoryBlocksSafe(audioFirst(fields.storyBlocks), { preview: true, audioSrc: (file) => adminAudioSrc(draft.id, file), videoSrc: (file) => adminVideoSrc(draft.id, file), mainPoster: lead && { url: adminPhotoSrc(lead), alt: previewAlts.get(lead.id) ?? lead.alt }, flyerPhotoId: bulletin ? draftPhotos[0]?.id : undefined, resolvePhoto: (photoId) => {
+    if (fields.storyBlocks?.length) html = await renderStoryBlocksSafe(mainFirst(audioFirst(fields.storyBlocks), type ?? ''), { preview: true, audioSrc: (file) => adminAudioSrc(draft.id, file), videoSrc: (file) => adminVideoSrc(draft.id, file), mainPoster: lead && { url: adminPhotoSrc(lead), alt: previewAlts.get(lead.id) ?? lead.alt }, flyerPhotoId: bulletin ? draftPhotos[0]?.id : undefined, resolvePhoto: (photoId) => {
       const photo = draftPhotos.find((p) => p.id === photoId);
       if (!photo) return undefined;
       const point = { ...photo, ...focus.get(photoId) };
@@ -156,7 +158,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     const chosen = fields.storyDesign ?? draft.storyDesign;
     // The same rule, from the same function, as the editor's note and the story page, on the form as it stands.
-    const state = await draftDesignState({ chosen, announcement: !!bulletin, body: fields.body, storyBlocks: fields.storyBlocks, slug: draft.slug, photos: draftPhotos.map((p) => ({ ...p, ...focus.get(p.id) })) });
+    const state = await draftDesignState({ chosen, announcement: !!bulletin, typed: !!type, body: fields.body, storyBlocks: fields.storyBlocks, slug: draft.slug, photos: draftPhotos.map((p) => ({ ...p, ...focus.get(p.id) })) });
     const design = chosen === 'standard' || state.problem ? 'standard' : chosen;
     const problem = chosen === 'standard' ? null : state.problem;
     const opener = draftPhotos[0];
@@ -182,6 +184,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       if (first && !hasFirst) html = renderInlinePhoto({ src: adminPhotoSrc(first), alt: previewAlts.get(first.id) ?? first.alt, caption: previewCaptions.get(first.id) ?? first.caption }, true, true) + html;
       html = await renderAnnouncementDetails(bulletin, true) + html;
     }
+    if (type === 'live') html = renderLive(fields.liveDetails === undefined ? draft.liveDetails : fields.liveDetails, fields.title, true) + html;
     const ownHosts = [new URL(request.url).hostname];
     try { ownHosts.push(new URL(siteUrl()).hostname); } catch { /* a malformed SITE_URL must not break the preview: the request host alone is used */ }
     html = restrictPreviewImages(html, ownHosts);
@@ -249,7 +252,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     let design: Awaited<ReturnType<typeof draftDesignState>> | undefined;
     try {
       const now = getDraft(draft.id)!;
-      design = await draftDesignState({ chosen: now.storyDesign, announcement: !!now.announcement, body: now.body, storyBlocks: now.storyBlocks, photos: listPhotos(draft.id), slug: now.slug });
+      design = await draftDesignState({ chosen: now.storyDesign, announcement: !!now.announcement, typed: !!now.contentType, body: now.body, storyBlocks: now.storyBlocks, photos: listPhotos(draft.id), slug: now.slug });
     } catch { /* the note keeps what it last showed */ }
     // Each link menu's value and note for the draft as saved. A choice that was kept out is said in the note's place.
     const states = linkStates();

@@ -5,6 +5,7 @@
 // when a screen is added.
 import { newMenu } from './admin-menu';
 import { featureOn } from './features';
+import { TYPE_FEATURE, readContentType } from './content-types';
 import { matcher } from './settings-map';
 import { inPlaceWords, zoneWords } from './organization';
 import { can, mayOpenInRoleView, mayReview, sectionsOf, type Action, type Actor } from './permissions';
@@ -50,6 +51,27 @@ export const GUIDES: Guide[] = [
     'For a long video, choose “Add a link” and paste a YouTube or Vimeo address. For a short clip, choose “Upload a short clip”, pick an MP4 file and press “Upload video”.',
     'Choose a “Poster picture”, or play the video and press “Use this frame as the poster”. Add a captions file and a transcript if anyone speaks.',
     'Press “Save changes”.',
+  ], 'draft.create'),
+  // One per content type (issue #259), listed only while that type is on (asOn below).
+  g('type-video', 'content', 'Add a video item', 'video watch youtube vimeo clip sermon', '/admin/content', [
+    'Press “New” and choose “Video”.',
+    'Under “Modules”, open “Images & video”, press “Video” and paste a YouTube or Vimeo address, or upload a short clip.',
+    'The video is shown under the headline. Press “Publish” when it is ready.',
+  ], 'draft.create'),
+  g('type-audio', 'content', 'Add a podcast or audio item', 'podcast audio sermon interview episode recording listen', '/admin/content', [
+    'Press “New” and choose “Podcast or audio”.',
+    'Under “Modules”, open “Images & video”, press “Audio”, then upload a recording or paste a link to one.',
+    'The recording is shown under the headline. Press “Publish” when it is ready.',
+  ], 'draft.create'),
+  g('type-gallery', 'content', 'Add a photo gallery', 'gallery pictures photos album', '/admin/content', [
+    'Press “New” and choose “Photo gallery”.',
+    'Under “Add photos to this story”, choose at least two pictures and press “Upload”. Write a “Caption” under each.',
+    'The pictures are shown large, in their order. Press “Publish” when it is ready.',
+  ], 'draft.create'),
+  g('type-live', 'content', 'Announce a live stream', 'live stream livestream broadcast service watch time', '/admin/content', [
+    'Press “New” and choose “Live stream”.',
+    'In the story’s settings, open “Live stream” and fill in the “Start time” and the “Watch link” from YouTube or Vimeo. An “End time” is optional.',
+    'Readers see when it begins. Afterwards the same page plays the recording.',
   ], 'draft.create'),
   g('library', 'media', 'Put a photo in the photo library', 'upload picture image reuse save', '/admin/media#upload', [
     'Open “Add a photo to the library”.',
@@ -211,6 +233,8 @@ export interface ShownGuide { id: string; title: string; href: string | null; st
 function asOn(x: Guide): Guide[] {
   const events = featureOn('events'), announcements = featureOn('announcements');
   if (x.id === 'calendar' && !events) return [{ ...x, words: x.words.replace(' events', ''), steps: x.steps.map((s) => (typeof s === 'string' ? s.replace(' events and', ' and') : s)) }];
+  const type = x.id.startsWith('type-') ? readContentType(x.id.slice(5)) : '';
+  if (type) return featureOn(TYPE_FEATURE[type]) ? [x] : [];
   if (x.id !== 'add-event' || (events && announcements)) return [x];
   if (!events && !announcements) return [];
   return events

@@ -1,3 +1,4 @@
+import type { ContentType, LiveDetails } from './content-types';
 import type { Announcement } from './announcement';
 // Story feed data shared by /stories.json and /rss.xml.
 // URLs are absolute so the items work outside the site (email, feed readers).
@@ -49,6 +50,8 @@ export interface FeedItem {
   storyDesign: string;
   storyBlocks?: StoryBlock[];
   announcement?: Announcement | null;
+  contentType?: ContentType;
+  liveStream?: LiveDetails;
   photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy' }[];
   /** Additive (issue #191): YYYY-MM-DD of the latest public update; omitted when there is none. `date` never changes. */
   updated?: string;
@@ -85,6 +88,8 @@ export interface FeedSource {
     photoLayout?: string;
     storyDesign?: string;
     storyBlocks?: StoryBlock[];
+    contentType?: ContentType;
+    liveStream?: LiveDetails;
     announcement?: Announcement | null;
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
     updated?: string;
@@ -123,12 +128,14 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     photos: d.photos.map(abs),
     photoAlts: d.photos.map((_, i) => d.photoAlts[i] ?? ''),
     photoLayout: photoLayoutOrDefault(d.photoLayout),
-    storyDesign: d.announcement ? 'standard' : storyDesignOrDefault(d.storyDesign),
+    storyDesign: d.announcement || d.contentType ? 'standard' : storyDesignOrDefault(d.storyDesign),
     ...(leadCaption ? { imageCaption: leadCaption } : {}),
     photoCaptions: d.photos.map((_, i) => d.photoFocus?.[i + (d.image ? 1 : 0)]?.caption ?? ''),
     ...(d.storyBlocks?.length ? { storyBlocks: mapStoryBlocks(mapStoryPhotos(escapeStoryBlocks(d.storyBlocks), (b) => b.url ? { ...b, url: abs(b.url) } : b), (b) => (b.type === 'audio' || b.type === 'clip') && b.file ? { ...b, src: abs(`/media/stories/${story.id}/${b.file}`), ...(b.captions ? { captionsSrc: abs(`/media/stories/${story.id}/${b.captions}`) } : {}) } : b) } : {}),
     ...(d.photoFocus?.some((p) => p.focalX !== 50 || p.focalY !== 50 || (p.zoom ?? 1) !== 1 || (p.fit ?? 'cover') !== 'cover') ? { photoFocus: d.photoFocus.map(({ caption: _caption, ...crop }) => crop) } : {}),
     ...(d.announcement ? { announcement: d.announcement } : {}),
+    // Issue #259: additive, present only when set.
+    ...(d.contentType ? { contentType: d.contentType, ...(d.liveStream ? { liveStream: d.liveStream } : {}) } : {}),
     ...(d.updated ? { updated: d.updated } : {}),
     ...(d.corrections?.length ? { corrections: d.corrections } : {}),
     ...(d.topics?.length ? { topics: d.topics.map((t) => ({ name: t.name, url: abs(`/topics/${t.slug}/`) })) } : {}),

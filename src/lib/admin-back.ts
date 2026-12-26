@@ -3,6 +3,7 @@
 // sorted, paged view. The value comes from a form field, so it is NEVER trusted or echoed: it is only parsed into a
 // filter, and the address is rebuilt from that filter. The result is always one of the four fixed list paths plus a
 // canonical query of whitelisted values, so it can never be an absolute URL, another path or a protocol-relative value.
+import { isContentType } from './content-types';
 import { parsePublishedFilter, type PublishedFilter } from './story-store';
 import { normalizeDraftFilter, DRAFT_SORTS, type DraftListFilter } from './drafts';
 import { KIND_PATH, listHref, type ListView } from './draft-list-ui';
@@ -74,7 +75,7 @@ const DRAFT_KEYS = ['q', 'status', 'section', 'source', 'review', 'check', 'assi
 export function safeDraftBack(raw: unknown): string {
   const { ok, path, query } = splitBack(raw, DRAFT_PATHS);
   if (!ok) return KIND_PATH.story;
-  const preset = (Object.entries(KIND_PATH).find(([kind, p]) => kind !== 'story' && p === path)?.[0] ?? null) as DraftListFilter['kind'] | null;
+  const preset = (Object.entries(KIND_PATH).find(([kind, p]) => kind !== 'story' && !isContentType(kind) && p === path)?.[0] ?? null) as DraftListFilter['kind'] | null;
   const input = Object.fromEntries(DRAFT_KEYS.map((k) => [k, query.get(k)]));
   const filter = normalizeDraftFilter({ ...input, kind: preset ?? query.get('kind') }, 'story');
   const asked = input.sort;

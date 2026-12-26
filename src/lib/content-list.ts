@@ -8,7 +8,7 @@ import { kindOn } from './features';
 import { getDb } from './db';
 import { can, draftScope, storyScope, type Actor } from './permissions';
 import { loadDraftItem, storyItem } from './draft-access';
-import { DRAFT_SOURCES, KIND_SQL, PER_PAGE_CHOICES, REVIEW_SQL, WORK_GROUPS, draftWhere, normalizeDraftFilter, scopeSql, type ContentKind, type DraftSource, type WorkGroup } from './drafts';
+import { CONTENT_KINDS, DRAFT_SOURCES, KIND_SQL, PER_PAGE_CHOICES, REVIEW_SQL, WORK_GROUPS, draftWhere, normalizeDraftFilter, scopeSql, type ContentKind, type DraftSource, type WorkGroup } from './drafts';
 import { PUB_AT, PUB_KIND_SQL, parsePublishedFilter, publishedWhere, scopeCond } from './story-store';
 import { draftExtraSql } from './site';
 import { NEEDS_OWNER_SQL, MAX_FAILURES } from './work-sql';
@@ -17,7 +17,7 @@ import { adminPhotoSrc, ownPhotoPath } from './admin-photo';
 
 export const CONTENT_PATH = '/admin/content';
 
-export const CONTENT_TYPES = ['all', 'story', 'announcement', 'event'] as const;
+export const CONTENT_TYPES = ['all', 'story', 'announcement', 'event', 'video', 'audio', 'gallery', 'live'] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
 export const CONTENT_STATUSES = ['all', 'review', 'drafts', 'scheduled', 'published', 'rejected'] as const;
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];
@@ -188,7 +188,7 @@ function flagged(f: ContentFilter, viewer: Actor, now: number): Sql {
   const is = (kind: string) => `CASE WHEN src = 1 THEN dkind = '${kind}' ELSE (skind = '${kind}' OR (${open} AND dkind = '${kind}')) END`;
   return {
     sql: `SELECT src, sid, CASE WHEN v THEN did END AS did, COALESCE(dstatus IN ${OPEN}, 0) AS hopen, v, ${key} AS sk, COALESCE(sid, did) AS id,
-        ${is('story')} AS t_story, ${is('announcement')} AS t_announcement, ${is('event')} AS t_event, 1 AS t_all,
+        ${CONTENT_TYPES.slice(1).map((t) => `${is(t)} AS t_${t}`).join(', ')}, 1 AS t_all,
         CASE WHEN src = 1 THEN dstatus <> 'rejected' ELSE 1 END AS s_all,
         CASE WHEN ${open} THEN dpublish IS NULL AND review = 'submitted' ELSE 0 END AS s_review,
         CASE WHEN ${open} THEN dpublish IS NULL AND review <> 'submitted' ELSE 0 END AS s_drafts,
@@ -246,7 +246,7 @@ type Row = Record<string, unknown>;
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const marks = (n: number) => Array(n).fill('?').join(', ');
-const kindOf = (v: unknown): ContentKind => (v === 'announcement' || v === 'event' ? v : 'story');
+const kindOf = (v: unknown): ContentKind => ((CONTENT_KINDS as readonly unknown[]).includes(v) ? (v as ContentKind) : 'story');
 
 /** Everything the page's rows show, read for those rows only. A draft the person may not open is never read. */
 function rowsFor(found: { src: number; sid: number | null; did: number | null; hopen: number }[], viewer: Actor): ContentRow[] {

@@ -1,5 +1,6 @@
 import { featureOn, kindOn } from './features';
-import { storyBlockPhotos, mapStoryPhotos, type StoryBlock } from './story-blocks';
+import { storyBlockPhotos, mapStoryPhotos, mapStoryBlocks, walkStoryBlocks, type StoryBlock } from './story-blocks';
+import { isMainMedia } from './content-types';
 // Where the public pages get their stories (epic #25, step 4). Server-side only.
 //
 // One source: the stories table. The built content collection is NOT a fallback any more: after the one-time adoption
@@ -63,6 +64,8 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       storyDesign: s.storyDesign,
       dropCap: s.dropCap,
       announcement: s.announcement,
+      // Issue #259: present only for a typed item, so every other story reads exactly as before.
+      ...(s.contentType ? { contentType: s.contentType, ...(s.liveDetails ? { liveStream: s.liveDetails } : {}) } : {}),
       storyBlocks: s.storyBlocks && mapStoryPhotos(s.storyBlocks, (block) => {
         if (!block.url) return block;
         const sources = [...(s.image ? [s.image] : []), ...s.photos];
@@ -85,7 +88,7 @@ export function listLiveFromDb(): PublicStory[] {
   const corrections = allCorrections();
   for (let offset = 0; ; offset += LIST_MAX) {
     const page = listStories({ limit: LIST_MAX, offset });
-    for (const s of page) if (!s.draft && kindOn(s.announcement?.kind)) out.push(toPublicStory(s, links, corrections.get(s.id) ?? []));
+    for (const s of page) if (!s.draft && kindOn(s.announcement?.kind) && kindOn(s.contentType)) out.push(toPublicStory(s, links, corrections.get(s.id) ?? []));
     if (page.length < LIST_MAX) return out;
   }
 }
@@ -150,7 +153,7 @@ export async function getPublicStory(slug: string): Promise<PublicStory | undefi
   try {
     await ready();
     const s = getStoryBySlug(slug);
-    return s && !s.draft && kindOn(s.announcement?.kind) ? toPublicStory(s) : undefined;
+    return s && !s.draft && kindOn(s.announcement?.kind) && kindOn(s.contentType) ? toPublicStory(s) : undefined;
   } catch (err) {
     throw new StoriesUnavailable(err);
   }
@@ -213,18 +216,27 @@ export async function renderStoryBody(story: PublicStory): Promise<string> {
 
 export async function renderStoryContent(story: PublicStory): Promise<{ html: string; used: Set<string>; usedPhotoIndices?: Set<number>; /** Recordings shown under the headline (issue #257). */ audioTop?: string; /** A clip shown instead of the main photo (issue #258). */ videoTop?: string }> {
   if (story.data.storyBlocks?.length) {
+    // Issue #259: a video or audio item's own media stands under the headline, and only there.
+    const type = story.data.contentType ?? '';
+    const main = type ? walkStoryBlocks(story.data.storyBlocks).find((b) => isMainMedia(type, b)) : undefined;
+    const all = main ? mapStoryBlocks(story.data.storyBlocks, (b) => (b.id === main.id ? null : b)) : story.data.storyBlocks;
     const audioSrc = (file: string) => `/media/stories/${story.id}/${file}`;
     const videoSrc = audioSrc;
     const atTop = (b: StoryBlock) => b.type === 'audio' && !!b.top;
     const instead = (b: StoryBlock) => b.type === 'clip' && !!b.top && !!b.file && !story.data.announcement;
-    const blocks = story.data.storyBlocks.filter((b) => !atTop(b) && !instead(b));
-    const audioTop = story.data.storyBlocks.some(atTop) ? await renderStoryBlocksSafe(story.data.storyBlocks.filter(atTop), { audioSrc }) : '';
-    const videoTop = story.data.storyBlocks.some(instead) ? await renderStoryBlocksSafe(story.data.storyBlocks.filter(instead), { videoSrc, mainPoster: story.data.image ? { url: story.data.image, alt: story.data.imageAlt } : undefined }) : '';
+    const blocks = all.filter((b) => !atTop(b) && !instead(b));
+    const mainTop = main ? [main.type === 'video' ? main : { ...main, top: true }] : [];
+    const audioParts = [...mainTop.filter((b) => b.type === 'audio'), ...all.filter(atTop)];
+    const videoParts = [...mainTop.filter((b) => b.type !== 'audio'), ...all.filter(instead)];
+    const audioTop = audioParts.length ? await renderStoryBlocksSafe(audioParts, { audioSrc }) : '';
+    const videoHtml = videoParts.length ? await renderStoryBlocksSafe(videoParts, { videoSrc, mainPoster: story.data.image ? { url: story.data.image, alt: story.data.imageAlt } : undefined }) : '';
+    // A video item's linked video keeps the width of the words under it.
+    const videoTop = videoHtml && main?.type === 'video' ? `<div class="type-main">${videoHtml}</div>` : videoHtml;
     const photos = storyBlockPhotos(story.data.storyBlocks).filter((p) => p.url);
     const sources = [...(story.data.image ? [story.data.image] : []), ...story.data.photos];
     const resolveCaption = (b: StoryBlock) => { const i = b.photoIndex !== undefined && sources[b.photoIndex] === b.url ? b.photoIndex : sources.indexOf(b.url ?? ''); return i < 0 ? undefined : story.data.photoFocus?.[i]?.caption; };
     const indices = new Set(photos.filter((p) => p.photoIndex !== undefined).map((p) => p.photoIndex!));
-    if (videoTop && story.data.image) indices.add(0); // the clip stands where the main photo was
+    if (videoParts.some((b) => b.type === 'clip') && story.data.image) indices.add(0); // the clip stands where the main photo was
     return { ...(audioTop ? { audioTop } : {}), ...(videoTop ? { videoTop } : {}), html: await renderStoryBlocksSafe(blocks, { audioSrc, videoSrc, flyerUrl: story.data.announcement ? story.data.image : undefined, resolveCaption }), used: new Set(photos.filter((p) => p.photoIndex === undefined).map((p) => p.url!)), usedPhotoIndices: indices };
   }
   const d = story.data;

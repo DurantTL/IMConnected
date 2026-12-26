@@ -1,6 +1,7 @@
 // The story editor's shell: the top bar, the one movable sidebar with its tabs, the layout menu, the resize handle and the
 // preview dialog. Everything here is an enhancement: without JavaScript the page is the canvas followed by every sidebar
 // panel, and every form submits. The module builder (story-builder.ts) meets this file through editor-bus.ts.
+import { CONTENT_TYPES, TYPE_LABEL, TYPE_NOTE, TYPE_PLURAL, isContentType, typeListPath, typeProblem } from '../lib/content-types';
 import { designProblem, designNoteText } from '../lib/story-design';
 import { editorBus } from './editor-bus';
 import { keepInView, revealEditorTarget } from './editor-groups';
@@ -299,8 +300,17 @@ if (root && form && body && sidebar) {
   const announcementGroup = root.querySelector<HTMLElement>('[data-announcement-group]');
   const kindRadios = Array.from(form.querySelectorAll<HTMLInputElement>('input[type="radio"][name="announcementKind"]'));
   const currentKind = () => kindRadios.find((r) => r.checked)?.value ?? 'story';
-  const syncAnnouncementGroup = () => { if (announcementGroup && kindRadios.length) announcementGroup.hidden = currentKind() === 'story'; };
-  const KIND_BACK: Record<string, [string, string]> = { story: ['/admin', 'Stories'], announcement: ['/admin/announcements', 'Announcements'], event: ['/admin/events', 'Events'] };
+  const liveGroup = root.querySelector<HTMLElement>('[data-live-group]');
+  const typeNote = root.querySelector<HTMLElement>('[data-type-note]');
+  const isNotice = (kind: string) => kind === 'announcement' || kind === 'event';
+  const syncAnnouncementGroup = () => {
+    if (!kindRadios.length) return;
+    const kind = currentKind();
+    if (announcementGroup) announcementGroup.hidden = !isNotice(kind);
+    if (liveGroup) liveGroup.hidden = kind !== 'live';
+    if (typeNote) { typeNote.textContent = isContentType(kind) ? TYPE_NOTE[kind] : ''; typeNote.hidden = !isContentType(kind); }
+  };
+  const KIND_BACK: Record<string, [string, string]> = { story: ['/admin', 'Stories'], announcement: ['/admin/announcements', 'Announcements'], event: ['/admin/events', 'Events'], ...Object.fromEntries(CONTENT_TYPES.map((t) => [t, [typeListPath(t), TYPE_PLURAL[t]] as [string, string]])) };
   const syncKindBack = () => {
     const back = document.querySelector<HTMLAnchorElement>('[data-kind-back]');
     const [href, label] = KIND_BACK[currentKind()] ?? KIND_BACK.story;
@@ -311,14 +321,19 @@ if (root && form && body && sidebar) {
   root.addEventListener('input', (event) => {
     const radio = event.target as HTMLInputElement | null;
     if (!radio || radio.name !== 'announcementKind' || radio.type !== 'radio') return;
-    if (radio.value === 'story' && lastKind !== 'story') {
-      if (!window.confirm('Change this to a story? The event date, location, links and video will be cleared. You can bring them back from History' + (editorBus.panel?.active() ? '.' : ' in Settings.'))) {
+    const leavesNotice = isNotice(lastKind) && !isNotice(radio.value);
+    const liveFields = ['liveStart', 'liveEnd', 'liveUrl'];
+    const leavesLive = lastKind === 'live' && radio.value !== 'live' && liveFields.some((name) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value);
+    if (leavesNotice || leavesLive) {
+      const what = leavesNotice ? 'The event date, location, links and video will be cleared.' : 'The live stream times and watch link will be cleared.';
+      const to = radio.value === 'story' ? 'a story' : isContentType(radio.value) ? TYPE_LABEL[radio.value].toLowerCase() : radio.value;
+      if (!window.confirm(`Change this to ${to}? ${what} You can bring them back from History` + (editorBus.panel?.active() ? '.' : ' in Settings.'))) {
         kindRadios.forEach((r) => { r.checked = r.value === lastKind; });
         kindRadios.find((r) => r.checked)?.focus();
         event.stopImmediatePropagation();
         return;
       }
-      for (const name of ['eventDate', 'eventLocation', 'announcementVideo', ...[0, 1, 2].flatMap((i) => [`announcementLink${i}Label`, `announcementLink${i}Url`])]) {
+      for (const name of leavesNotice ? ['eventDate', 'eventLocation', 'announcementVideo', ...[0, 1, 2].flatMap((i) => [`announcementLink${i}Label`, `announcementLink${i}Url`])] : liveFields) {
         const field = form.elements.namedItem(name) as HTMLInputElement | null; if (field) field.value = '';
       }
     }
@@ -328,6 +343,11 @@ if (root && form && body && sidebar) {
       showTab('settings');
       const date = form.elements.namedItem('eventDate') as HTMLInputElement | null;
       if (date) { revealEditorTarget(date); date.focus(); }
+    }
+    if (radio.value === 'live') {
+      showTab('settings');
+      const start = form.elements.namedItem('liveStart') as HTMLInputElement | null;
+      if (start) { revealEditorTarget(start); start.focus(); }
     }
   }, true);
   syncAnnouncementGroup();
@@ -343,7 +363,7 @@ if (root && form && body && sidebar) {
     const zoom = data.lead ? document.querySelector<HTMLInputElement>(`input[name="photo_${data.lead}_zoom"]`) : null;
     const whole = data.lead ? document.querySelector<HTMLInputElement>(`input[type="checkbox"][name="photo_${data.lead}_fit"]`) : null;
     const photo = { present: !!data.lead, inline: data.inline === '1', width: number(data.width), height: number(data.height), zoom: number(zoom?.value ?? data.zoom), fit: whole ? (whole.checked ? 'contain' : 'cover') : data.fit };
-    const problem = designProblem(kindRadios.length ? currentKind() !== 'story' : data.announcement === '1', photo);
+    const problem = isContentType(currentKind()) ? 'type' : designProblem(kindRadios.length ? currentKind() !== 'story' : data.announcement === '1', photo);
     const chosen = document.querySelector<HTMLInputElement>('input[name="storyDesign"]:checked')?.value ?? 'standard';
     const text = designNoteText(chosen, problem, photo);
     if (note.textContent === text) return; // said only when it changes
@@ -374,6 +394,15 @@ if (root && form && body && sidebar) {
     if (panel?.hidden) showTab(panel.dataset.studioPanel!); // the sidebar tab that holds the field
     revealEditorTarget(field);
   }, true);
+  // Issue #259: the same rule as publishing, on the form as it stands.
+  const typeMissing = (kind: string, value: (name: string) => string): Record<string, boolean> => {
+    const type = isContentType(kind) ? kind : '';
+    let blocks: { type: string; file?: unknown; url?: unknown; content?: unknown[][] }[] = [];
+    try { blocks = JSON.parse(value('storyBlocks') || '[]'); } catch { /* keeps what was shown */ }
+    const all = (list: typeof blocks): typeof blocks => list.flatMap((b) => [b, ...((b.content ?? []) as (typeof blocks)[]).flatMap(all)]);
+    const missing = type ? typeProblem(type, { blocks: all(blocks), photos: document.querySelectorAll('[data-photo-item]').length, live: { start: value('liveStart'), url: value('liveUrl') } }) : null;
+    return Object.fromEntries(CONTENT_TYPES.map((t) => [`${t}_type_missing`, missing === `${t}_type_missing`]));
+  };
   form.addEventListener('input', () => {
     refreshCardSummaries();
     const value = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '').trim();
@@ -387,7 +416,7 @@ if (root && form && body && sidebar) {
     const sectionText = sectionSelect?.value ? [sectionSelect.selectedOptions[0]?.textContent, area].filter(Boolean).join(' · ') : '';
     const line = [sectionText, value('author'), value('date'), value('church')].filter(Boolean).join(' · ');
     for (const el of document.querySelectorAll('[data-details-text]')) el.textContent = line || 'Section, author and date are set in Story settings.';
-    const missing: Record<string, boolean> = { title: !value('title'), author: !value('author'), section: !value('section'), date: !value('date'), body: !bodyField.value.trim(), eventDate: value('announcementKind') === 'event' && !value('eventDate') };
+    const missing: Record<string, boolean> = { title: !value('title'), author: !value('author'), section: !value('section'), date: !value('date'), body: !bodyField.value.trim(), eventDate: value('announcementKind') === 'event' && !value('eventDate'), ...typeMissing(value('announcementKind'), value) };
     for (const li of document.querySelectorAll<HTMLElement>('[data-problem]')) li.hidden = !missing[li.dataset.problem!];
     const list = document.querySelector<HTMLElement>('.ed-problems'), ok = document.querySelector<HTMLElement>('.ed-ok');
     if (list && ok) { const any = Array.from(list.children).some((li) => !(li as HTMLElement).hidden); list.hidden = !any; ok.hidden = any; }

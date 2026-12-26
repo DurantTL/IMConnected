@@ -1,4 +1,5 @@
 ---
+import { CONTENT_TYPES, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../lib/content-types';
 import { featureOn, kindOn, kindOffNote } from '../lib/features';
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
@@ -51,7 +52,7 @@ const kind = f.kind;
 // "Default order" submits an empty sort, which means the default for the chosen status (soonest first for Scheduled).
 const defaultSort = f.status === 'scheduled' ? 'scheduled' : 'updated';
 const DEFAULT_SORT_NOTE = { updated: 'recently updated', scheduled: 'soonest scheduled' } as const;
-const queueTitle = kind === 'event' ? 'Events' : kind === 'announcement' ? 'Announcements' : kind === 'all' ? 'All drafts' : 'Stories';
+const queueTitle = isContentType(kind) ? TYPE_PLURAL[kind] : kind === 'event' ? 'Events' : kind === 'announcement' ? 'Announcements' : kind === 'all' ? 'All drafts' : 'Stories';
 const newKind = kind === 'all' ? 'story' : kind;
 const counts = countDraftsByStatus(kind, scope);
 // The Published card (issue #164): live items of this page's type; it opens the published list, it is not a draft status.
@@ -123,7 +124,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
       <SectionNote list="drafts" />
     </div>
     <div>
-      <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {newKind}</button></form>
+      <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {isContentType(newKind) ? TYPE_LABEL[newKind].toLowerCase() : newKind}</button></form>
     </div>
   </div>
 
@@ -208,7 +209,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
         <select name="kind">
           <option value="story" selected={kind === 'story'}>Stories</option>
           {kindOn('announcement') && <option value="announcement" selected={kind === 'announcement'}>Announcements</option>}
-          {kindOn('event') && <option value="event" selected={kind === 'event'}>Events</option>}
+          {kindOn('event') && <option value="event" selected={kind === 'event'}>Events</option>}{CONTENT_TYPES.filter((t) => kindOn(t)).map((t) => <option value={t} selected={kind === t}>{TYPE_PLURAL[t]}</option>)}
           <option value="all" selected={kind === 'all'}>All types</option>
         </select>
       </label>

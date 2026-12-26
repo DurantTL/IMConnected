@@ -1,3 +1,4 @@
+import { typeProblem } from './content-types';
 import { kindOn } from './features';
 import { walkStoryBlocks, mapStoryBlocks, AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY, storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 // Publishing to the database (epic #25, step 4). Server-side only. There is no git and no GitHub call anywhere here.
@@ -260,7 +261,7 @@ export interface DraftPublished {
  */
 export async function draftProblems(draft: Draft, photoCount: number): Promise<ErrorCode[]> {
   if (draft.modulesUnreadable) return ['modules_newer'];
-  if (!kindOn(draft.announcement?.kind)) return ['feature_off']; // issue #296
+  if (!kindOn(draft.announcement?.kind) || !kindOn(draft.contentType)) return ['feature_off']; // issues #296 and #259
   let blocks: StoryBlock[];
   try { blocks = normalizeStoryBlocks(draft.storyBlocks ?? []); } catch { return ['blocks_bad']; }
   const out: ErrorCode[] = [];
@@ -270,6 +271,9 @@ export async function draftProblems(draft: Draft, photoCount: number): Promise<E
   if (walkStoryBlocks(blocks).some((b) => ['button', 'video'].includes(b.type) && !b.url)) out.push('link_unsafe');
   if (walkStoryBlocks(blocks).some((b) => b.type === 'audio' && !b.file && !b.url)) out.push('audio_empty');
   if (walkStoryBlocks(blocks).some((b) => b.type === 'clip' && !b.file)) out.push('video_empty');
+  // Issue #259: a type is not published without its own media.
+  const missing = typeProblem(draft.contentType ?? '', { blocks: walkStoryBlocks(blocks), photos: photoCount, live: draft.liveDetails ?? null });
+  if (missing) out.push(missing);
   if (!title) out.push('title_required');
   if (title.length > LIMITS.title) out.push('title_long');
   if (!author) out.push('author_required');
@@ -351,7 +355,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     churchId: draft.churchId, // issue #185: the same
     topics: draft.topics, seriesId: draft.seriesId, seriesPart: draft.seriesPart, // issue #190: the same
     ...photoFields(stored, alts, title),
-    announcement: draft.announcement, photoLayout: draft.photoLayout, storyDesign: draft.storyDesign, dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
+    announcement: draft.announcement, ...(draft.contentType === undefined ? {} : { contentType: draft.contentType, liveDetails: draft.liveDetails ?? null }), photoLayout: draft.photoLayout, storyDesign: draft.storyDesign, dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
     status: 'live', source: draft.source, draftId: draft.id, publishedAt: now, publishedBy: userId, editedAt: now, photoRows: stored.rows,
   };
 
@@ -477,7 +481,7 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
   tx(() => {
     const row = getStoryBySlug(slug, { includeUnpublished: true });
     if (!row) return;
-    if (!kindOn(row.announcement?.kind)) throw new EditorError('feature_off');
+    if (!kindOn(row.announcement?.kind) || !kindOn(row.contentType)) throw new EditorError('feature_off');
     if (!userMay(userId, 'story.edit', storyItem(slug, row.section))) throw new EditorError('not_allowed');
     const patch = compute(row);
     out = { title: row.title, changed: !!patch };
@@ -494,7 +498,7 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
     const featured = next.featured !== row.featured ? next.featured : undefined;
     writeStory(next, now);
     // The closed draft linked to this story keeps the same metadata, so unpublishing and publishing again cannot revert the edit.
-    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined });
+    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined, clearsType: patch.contentType === '' });
   });
   const result = out as { title: string; changed: boolean } | null;
   if (result?.changed) invalidateStories();
@@ -520,7 +524,7 @@ export function loadStory(slug: string): LoadedStory | null {
   return {
     fields: {
       title: s.title, dek: s.dek ?? '', section: s.section, authorId: s.authorId, churchId: s.churchId, additionalSections: s.additionalSections, newsletterIssue: s.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(s.keyPoints), area: s.area ?? '', column: s.column ?? '', author: s.author, authorTitle: s.authorTitle ?? '',
-      church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
+      church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, contentType: s.contentType, liveDetails: s.liveDetails ?? null, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
     },
     photos: sources.map((url, i) => {
       const inline = storyBlockPhotos(storyBlocks ?? []).find((b) => b.url === url);

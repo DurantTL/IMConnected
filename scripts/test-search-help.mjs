@@ -172,7 +172,7 @@ async function run_() {
   check('a missing address is caught', /answers 404/.test(await broken('admin', '/admin/nowhere')));
   for (const g of GUIDES) { const why = await broken('admin', g.href); check(`guide ${g.id}: its address and #id exist`, !why, why); }
   const adminGuides = await checkGuides('admin');
-  check('an administrator is shown every guide but the writers-only one', adminGuides.length === GUIDES.length - 1 && !adminGuides.some((g) => g.id === 'submit'), `${adminGuides.length} of ${GUIDES.length}`);
+  check('an administrator is shown every guide but the writers-only one', adminGuides.length === GUIDES.filter((g) => !g.id.startsWith('type-')).length - 1 && !adminGuides.some((g) => g.id === 'submit' || g.id.startsWith('type-')), `${adminGuides.length} of ${GUIDES.length}`); // the content types start off (issue #259)
   const shown = new Map([['admin', adminGuides]]);
   for (const who of everyone.filter((k) => k !== 'admin')) shown.set(who, await checkGuides(who));
   const ids = (who) => shown.get(who).map((g) => g.id);

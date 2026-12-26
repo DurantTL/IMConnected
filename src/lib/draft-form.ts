@@ -1,10 +1,11 @@
+import { isContentType, normalizeLive } from './content-types';
 import { normalizeAdditionalSections, currentPlace } from './sections';
 import { normalizeAnnouncement } from './announcement';
 import { storyBlockPhotos } from './story-blocks';
 // Reads the editor form (save and preview) into draft fields, refusing oversized values instead of cutting them.
 import { FIELD_MAX, type DraftFields } from './drafts';
 import { clean } from './storyfile';
-import { OWN_PHOTO_ERROR, checkStoryBlockLength, parseStoryBlocks, storyBlocksToMarkdown, photoZoom, photoFit, photoFitFill, type PhotoCrop } from './story-blocks';
+import { OWN_PHOTO_ERROR, checkStoryBlockLength, parseStoryBlocks, parseStoryVideo, storyBlocksToMarkdown, photoZoom, photoFit, photoFitFill, type PhotoCrop } from './story-blocks';
 import { DEFAULT_PHOTO_LAYOUT } from './photo-layouts';
 import { isStoryDesign } from './story-design';
 import { validIssueNumber, validPosition } from './newsletter-issues';
@@ -100,11 +101,19 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   // A type that is turned off can't be chosen, and posting it (an older tab) leaves what is stored (issue #296).
   if (form.has('announcementKind') && kindOn(String(form.get('announcementKind')))) {
     const kind = line(form, 'announcementKind', 20, 'Content type');
-    if (kind === 'story') fields.announcement = null;
+    // Issue #259: a content type is one choice of the same control, so an item only ever has one.
+    fields.contentType = isContentType(kind) ? kind : '';
+    if (kind === 'story' || isContentType(kind)) fields.announcement = null;
     else {
       const links = [0, 1, 2].map((i) => ({ label: line(form, `announcementLink${i}Label`, 120, 'Link label'), url: line(form, `announcementLink${i}Url`, 2048, 'Link address') })).filter((p) => p.label || p.url);
       fields.announcement = normalizeAnnouncement({ kind, eventDate: line(form, 'eventDate', 10, 'Event date'), location: line(form, 'eventLocation', 200, 'Location'), videoUrl: line(form, 'announcementVideo', 2048, 'Video address'), links });
     }
+  }
+  // A live stream's details (issue #259). A form without the marker keeps what is stored.
+  if (fields.contentType === 'live' && form.has('livePresent')) {
+    try {
+      fields.liveDetails = normalizeLive({ start: line(form, 'liveStart', 16, 'Start time'), end: line(form, 'liveEnd', 16, 'End time'), url: line(form, 'liveUrl', 2048, 'Watch link') }, (v) => parseStoryVideo(v)?.url ?? null);
+    } catch (e) { throw new Error((e as Error).message); }
   }
   const rawBlocks = form.get('storyBlocks');
   if (rawBlocks !== null) {

@@ -2,6 +2,7 @@
 import { formatDate } from '../lib/site';
 import { getSection, areaLabel } from '../lib/sections';
 import { storyUrl, type PublicStory } from '../lib/stories';
+import { TYPE_BADGE } from '../lib/content-types';
 import { isFitWhole, photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 
 interface Props {
@@ -48,6 +49,7 @@ if (kickerMode === 'area') {
 const crop = d.photoFocus?.[0];
 const frameCrop = whole && !isFitWhole(crop) ? { ...(crop ?? { focalX: 50, focalY: 50 }), fit: 'contain' as const, fitFill: 'paper' as const } : crop;
 const kickerShown = showKicker && !!(kickerSection || kickerSub);
+const typeMark = d.contentType ? TYPE_BADGE[d.contentType] : ''; // issue #259
 ---
 <a class:list={['card', variant, { 'with-photo': !!d.image, 'without-photo': !d.image }]} href={storyUrl(story)} data-sec={d.section} data-reveal>
   {variant !== 'text' && d.image && (
@@ -56,7 +58,7 @@ const kickerShown = showKicker && !!(kickerSection || kickerSub);
     </div>
   )}
   <div class="card-copy">
-    {kickerShown && <span class="kicker">{kickerSection}{kickerSection && kickerSub && <span class="sep">/</span>}{kickerSub}</span>}
+    {kickerShown && <span class="kicker">{kickerSection}{kickerSection && kickerSub && <span class="sep">/</span>}{kickerSub}{typeMark && <><span class="sep">/</span>{typeMark}</>}</span>}{!kickerShown && typeMark && <span class="kicker">{typeMark}</span>}
     <Heading>{d.title}</Heading>
     {showDek && d.dek && <p class="dek">{d.dek}</p>}
     {note && <span class="card-note">{note}</span>}<span class="meta">{d.author}{d.church ? ` · ${d.church}` : ''} · {formatDate(d.date)}</span>

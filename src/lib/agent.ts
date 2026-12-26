@@ -2,6 +2,8 @@ import { featureOn, kindOn } from './features';
 import { validIssueDate, validIssueNumber, validPosition } from './newsletter-issues';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 import { photoMarkerIndex } from './story-media';
+import { isContentType, LiveDetailsError, normalizeLive, TYPE_LABEL, type ContentTypeValue, type LiveDetails } from './content-types';
+import { parseStoryVideo } from './story-blocks';
 // Validates a request from the AI agent (POST /api/agent/stories) into a story draft.
 // The agent's text gets the same treatment as a dashboard draft: control characters removed, every "<" in the
 // body written as &lt; (escapeHtmlInMarkdown), and nothing is ever fetched: photos must be data: images.
@@ -44,7 +46,7 @@ export class AgentConflict extends AgentError {
  */
 export function refuseWhatIsOff(kinds: readonly unknown[], issue: boolean): void {
   const kind = kinds.find((k) => !kindOn(k as string | null | undefined));
-  const message = kind ? `${kind === 'event' ? 'Events are' : 'Announcements are'} turned off on this site, so nothing was stored or changed.`
+  const message = kind ? `${isContentType(kind) ? `${TYPE_LABEL[kind]} items are` : kind === 'event' ? 'Events are' : 'Announcements are'} turned off on this site, so nothing was stored or changed.`
     : issue && !featureOn('newsletter') ? 'Newsletter issues are turned off on this site, so nothing was stored or changed. Send the request without newsletterIssue.' : '';
   if (message) throw new AgentConflict('feature_off', message, 403, { reason: 'feature_off', message });
 }
@@ -126,6 +128,10 @@ export interface AgentStory {
   announcement?: Announcement | null;
   /** A partial announcement object (see mergeAnnouncement); create needs `kind`, an update/reopen merges it into the stored one. */
   announcementPatch?: Record<string, unknown>;
+  /** The content type (issue #259): undefined = not sent; '' = none (an ordinary story). */
+  contentType?: ContentTypeValue;
+  /** A live stream's details as sent: a partial object merged into the stored ones (mergeAgentLive), or null to remove them. */
+  livePatch?: Record<string, unknown> | null;
   /** '' = not sent or cleared (see `present`). */
   authorTitle: string;
   photoCredit: string;
@@ -279,6 +285,45 @@ export function parseAgentIssue(v: unknown): { number: number; date: string; tit
   return { number: o.number, date: o.date, title, position: o.position === undefined ? null : (o.position as number | null) };
 }
 
+const watchUrl = (value: string) => parseStoryVideo(value)?.url ?? null;
+
+/** A live stream patch over the stored details, validated as a whole; only the keys sent change, "" or null clears one. */
+export function mergeAgentLive(current: LiveDetails | null | undefined, patch: Record<string, unknown> | null): LiveDetails | null {
+  if (patch === null) return null;
+  try {
+    return normalizeLive({ ...current, ...patch }, watchUrl);
+  } catch (e) {
+    throw new AgentError('bad_live_stream', e instanceof LiveDetailsError ? e.message : 'The live stream details are not valid.');
+  }
+}
+
+/** A live stream's details on anything that is not a live stream are refused. */
+export function assertLiveType(type: ContentTypeValue, live: LiveDetails | null): void {
+  if (live && type !== 'live') throw new AgentError('bad_live_stream', 'liveStream belongs to contentType "live".');
+}
+
+function parseContentType(o: Record<string, unknown>): { contentType?: ContentTypeValue; livePatch?: Record<string, unknown> | null } {
+  let contentType: ContentTypeValue | undefined;
+  const raw = o.contentType;
+  if (raw !== undefined) {
+    if (raw === null || raw === '' || raw === 'story') contentType = '';
+    else if (isContentType(raw)) contentType = raw;
+    else throw new AgentError('bad_content_type', 'contentType must be "video", "audio", "gallery", "live", "story" or null.');
+  }
+  if (contentType && o.announcement) throw new AgentError('bad_content_type', 'An item has one type: send either contentType or announcement, not both.');
+  let livePatch: Record<string, unknown> | null | undefined;
+  if (o.liveStream === null) livePatch = null;
+  else if (o.liveStream !== undefined) {
+    const v = o.liveStream;
+    if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some((k) => !['start', 'end', 'url'].includes(k))) throw new AgentError('bad_live_stream', 'liveStream must be an object with start, end and url, or null.');
+    const patch = v as Record<string, unknown>;
+    // Each value sent is checked now; the order of start and end is checked on the merged result.
+    for (const key of Object.keys(patch)) mergeAgentLive(null, { [key]: patch[key] });
+    livePatch = patch;
+  }
+  return { contentType, livePatch };
+}
+
 /** Throws AgentError (HTTP 400) with a stable `code`. */
 export function parseAgentStory(input: unknown): AgentStory {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AgentError('invalid_json', 'The request body must be a JSON object.');
@@ -358,8 +403,9 @@ export function parseAgentStory(input: unknown): AgentStory {
   let keyPoints: string[] | undefined;
   if (o.keyPoints !== undefined) { try { keyPoints = validateKeyPoints(o.keyPoints); } catch (e) { throw new AgentError('bad_key_points', (e as Error).message); } }
   const suggestedPublishAt = o.suggestedPublishAt === undefined ? undefined : parseSuggestedPublishAt(o.suggestedPublishAt);
+  const { contentType, livePatch } = parseContentType(o);
   const { requestId: _ignored, ...content } = o;
-  return { additionalSections, newsletterIssue, keyPoints, suggestedPublishAt, announcement, announcementPatch, authorTitle, photoCredit, featured: o.featured as boolean | undefined, title, dek, body: escapeHtmlInMarkdown(bodyRaw), section, area, author, church, date, sourceUrl, note, photoLayout, photos, requestId, payloadKey: canonicalJson(content), present };
+  return { contentType, livePatch, additionalSections, newsletterIssue, keyPoints, suggestedPublishAt, announcement, announcementPatch, authorTitle, photoCredit, featured: o.featured as boolean | undefined, title, dek, body: escapeHtmlInMarkdown(bodyRaw), section, area, author, church, date, sourceUrl, note, photoLayout, photos, requestId, payloadKey: canonicalJson(content), present };
 }
 
 // ---- 60 requests per hour per token (the agent has one token, so one counter) ----
