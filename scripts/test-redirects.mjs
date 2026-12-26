@@ -6,7 +6,7 @@
 // Throwaway DATA_DIR, synthetic data only, no network, no email.
 //   npm run build
 //   node scripts/test-redirects.mjs        # from the repo root; PORT (default 37100, also PORT+1)
-// BASE_REF (default origin/main) is the release compared with; BASE_ROOT uses an already built checkout.
+// BASE_REF (default c23c1da, the last commit before this) is the release compared with; BASE_ROOT uses an already built checkout.
 // Browser parts need playwright (PLAYWRIGHT_ROOT, CHROMIUM_PATH); SHOTS=<folder> saves screenshots.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -53,7 +53,7 @@ async function stop(port) {
 }
 function release() {
   if (process.env.BASE_ROOT) return process.env.BASE_ROOT;
-  const ref = process.env.BASE_REF || 'origin/main';
+  const ref = process.env.BASE_REF || 'c23c1da';
   const dir = path.join(scratch, 'release'); fs.mkdirSync(dir);
   execFileSync('sh', ['-c', 'git archive "$1" -o "$2/r.tar" && tar -x -f "$2/r.tar" -C "$2"', 'sh', ref, dir], { cwd: ROOT, stdio: 'ignore' });
   let m = ROOT; while (!fs.existsSync(path.join(m, 'node_modules/astro')) && path.dirname(m) !== m) m = path.dirname(m);
