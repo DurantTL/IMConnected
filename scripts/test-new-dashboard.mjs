@@ -318,6 +318,15 @@ async function unchanged() {
     for (const m of html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) all += await (await fetch(base + m[1])).text();
     return all.replace(/\s+/g, '').replace(/data-astro-cid-\w+/g, '');
   };
+  // Since dark mode (#298) a color is written as a token with the old value behind it. With no dark set sent, both
+  // spellings are the same color, so each var() of the dashboard's is read as what it stands for before comparing.
+  const colors = (sheet) => {
+    const set = Object.fromEntries([...(/body\.admin\{(--adm-navy:[^}]*)\}/.exec(sheet)?.[1] ?? '').matchAll(/(--adm-[\w-]+):([^;]+)/g)].map((m) => [m[1], m[2]]));
+    let out = sheet, was;
+    do { was = out; out = out.replace(/var\((--adm-[\w-]+)(?:,((?:[^()]|\([^()]*\))*))?\)/, (all, name, fallback) => set[name] ?? fallback ?? all.replace('var(', 'VAR(')); } while (out !== was);
+    // The build may then write a rule's declarations in another order.
+    return out.replace(/\{([^{}]*)\}/g, (all, body) => `{${body.split(';').filter(Boolean).sort().join(';')}}`);
+  };
   // Allowed differences: the one new form, the menu links #246 and #255 added, asset names and the space between tags.
   // The schedule form's one new hidden field (issue #255) says which zone the page showed.
   const normal = (s) => s.replace('<input type="hidden" name="zone" value="America/Chicago">', '').replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/organization" title="Organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
@@ -330,7 +339,7 @@ async function unchanged() {
       let i = 0; while (i < x.length && x[i] === y[i]) i++;
       check(`switched off, ${who} ${url} is the page it was`, a.status === b.status && x === y, `${a.status}/${b.status} ${JSON.stringify(x.slice(i - 80, i + 80))} | ${JSON.stringify(y.slice(i - 80, i + 80))}`);
       if (url === '/admin' || url === '/admin/my-work') {
-        const [c, d] = [await css(a.text, BASE), await css(b.text, OLD)];
+        const [c, d] = [colors(await css(a.text, BASE)), colors(await css(b.text, OLD))];
         let j = 0; while (j < c.length && c[j] === d[j]) j++;
         check(`switched off, ${who} ${url} is styled as it was`, c === d && !c.includes('body.nd'), `${c.length} ${d.length} ${c.slice(j - 80, j + 200)} | ${d.slice(j - 80, j + 100)}`);
       }

@@ -133,6 +133,8 @@ The Drafts, Announcements, Events and Published lists are still at their old add
 
 **Help** (beside Search) has short guides in plain words. Search them, or read the one for the screen you are on, which comes first. **Take me there** goes to the right screen. **Show me around** is a short tour of the menu, New, Review, Content and Help. It starts only when you press it, and Escape or **Skip the tour** ends it.
 
+**Dark mode.** On the new dashboard you can choose Device (follows your phone or computer; this is what you have until you choose), Light or Dark, under your name at the bottom of the menu or in **My account**. The choice is yours alone and follows your account. The story you are writing, previews and photos keep the website's own light colors.
+
 ## How review works
 
 Each open draft has a review step, shown at the top of the editor and in the lists:

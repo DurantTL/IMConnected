@@ -1,0 +1,52 @@
+/*
+ * The dark set of the new dashboard (issue #298), and the only place a dark value is written. layouts/Admin.astro puts it
+ * in the page only for someone on the new dashboard, inside @media screen (Dark) or screen and prefers-color-scheme: dark
+ * (Device); Light sends nothing. So print, the current dashboard and the public site keep their own colors.
+ * A new style uses a token. Its light value is the --adm-* token in Admin.astro, or a fallback written where it is used,
+ * var(--adm-name, #light), with the dark value of --adm-name here (scripts/test-dark-mode.mjs checks this).
+ * What shows the public site (canvas, previews, the drawn story, wireframes, swatches, photos) stays light on purpose.
+ */
+html:root { color-scheme: dark; }
+html body.admin.nd {
+  --adm-navy: #a9d8f0; --adm-navy-deep: #cfe9f7; --adm-navy-soft: #123e4b;
+  --adm-purple: #d6c2f4; --adm-purple-soft: #2e2247;
+  --adm-gold: #f0b323; --adm-gold-soft: #3b2f0e;
+  --adm-ink: #e9f3f5; --adm-muted: #a5bec8; --adm-line: #27495b; --adm-paper: #081c29; --adm-card: #0d2535;
+  --adm-field: #6f9a9c;
+  --adm-green: #86d3b1; --adm-green-soft: #10362a; --adm-coral: #ffab9b; --adm-coral-soft: #3f201b;
+  /* filled buttons and the side bar */
+  --adm-fill: #8ecbe8; --adm-fill-hover: #b6def1; --adm-on-fill: #05202c; --adm-on-gold: #05202c;
+  --adm-danger: #ffab9b; --adm-danger-hover: #ffc6bb;
+  --adm-side-bg: #05141e; --adm-on-side: #f2f7f9; --adm-on-side-muted: #c9dbe4;
+  --adm-dark-button: #8ecbe8;
+  /* words and lines that have a shade of their own */
+  --adm-bad: #ffab9b; --adm-bad-ink: #ffbcae; --adm-bad-line: #a8625a; --adm-bad-soft: #3f201b;
+  --adm-ok-ink: #9be0c1; --adm-ok-line: #3d7d63; --adm-ok-soft: #10362a;
+  --adm-warn-ink: #ffd57a; --adm-warn-line: #9c7b2a; --adm-note-bg: #33280f;
+  --adm-new-line: #7a62a8; --adm-flash: #3b2b5e;
+  --adm-well: #163245; --adm-teal: #2dd4bf; --adm-teal-ink: #9ee7dc; --adm-teal-soft: #123e4b;
+  --adm-cal-blue: #8cc9f5; --adm-step: #a9d8f0;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / .4);
+}
+/* Public pages shown in a frame keep their own light look, whatever surrounds them. */
+body.admin.nd iframe { color-scheme: light; }
+/* The story as readers see it, drawn inside the dashboard page on Review: the public light colors, in a frame. */
+body.admin.nd :is(.rv-text, .rv-announced) {
+  color-scheme: light; box-sizing: border-box; padding: 12px 16px; border: 1px solid var(--adm-field); border-radius: 8px; background: #F8F7F5; color: #0B3954;
+  --ink: #0B3954; --ink-2: #31566A; --ink-3: #486372; --line: #d2e4e6; --bg: #F8F7F5; --surface: #fff; --surface-2: #ECEAE5;
+  --brand: #087E8B; --brand-text: #0B3954; --brand-ink: #fff; --brand-soft: #E0F5F7; --accent: #2DD4BF; --accent-ink: #0B3954; --accent-soft: #E0F5F7; --focus: #087e8b; --field-line: #5E8784;
+}
+body.admin.nd :is(.rv-text, .rv-announced) :is(h1, h2, h3, h4, h5) { color: var(--ink); }
+body.admin.nd :is(.rv-text, .rv-announced) :focus-visible { outline-color: var(--focus); }
+/* Fields and outlined buttons: an edge that shows (3:1). Light keeps the hairlines it had. */
+/* The class is repeated to outrank each page's own field rules. */
+body.admin.nd.nd.nd :is(input:not([type=checkbox], [type=radio]), select, textarea) { border-color: var(--adm-field); }
+body.admin.nd :is(.ed-btn:not(.primary), .ed-icon-btn, .ed-toolbar button, .sb-controls button, .sb-start-writing button, .sb-library button, .sb-starters button, .sb-preview-tools button, .sb-focal-values button, .sb-zoom-controls button, .sb-properties button, .ph-replace button, .ed-photo .ops button) { border-color: var(--adm-field); }
+/* A field with no colors of its own, the hint inside it, and a button that waits. */
+:where(body.admin.nd) :where(input:not([type=checkbox], [type=radio], [type=color]), select, textarea) { background-color: var(--adm-card); color: var(--adm-ink); }
+body.admin.nd ::placeholder { color: var(--adm-muted); opacity: 1; }
+body.admin.nd.nd.nd :is(button, .cms-btn, .ed-btn):disabled { background: var(--adm-well); color: var(--adm-muted); border-color: var(--adm-line); opacity: 1; }
+body.admin.nd input[type=file]:disabled::file-selector-button { background: var(--adm-well); color: var(--adm-muted); }
+/* The little drawings of the photo layouts. */
+body.admin.nd .lay-mini i { background: var(--adm-field); opacity: .8; }
+body.admin.nd .ed-layout:has(input:checked) .lay-mini i { background: #4f93b5; opacity: 1; }

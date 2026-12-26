@@ -128,9 +128,12 @@ function sectionPairs(theme) {
 // Every stylesheet in src/styles except the dashboard's, by rule: admin-*.css and the story editor's story-builder.css
 // (a check below fails if a public file ever imports one of those).
 const ADMIN_STYLE = /^(admin-.*|story-builder)\.css$/;
+// Dashboard components: by name (the new frame's are listed one by one), and only while no public file imports them
+// (checked below).
+const ADMIN_COMPONENT = /^((Admin|Draft|Bulk|Calendar|LibraryGrid|FreshField|SectionChecks|SectionNote)|(New(Bar|Icon|Menu|Shell|User)\.astro$))/;
 const PUBLIC_STYLES = [...fs.readdirSync(path.join(ROOT, 'src/styles')).filter((f) => f.endsWith('.css') && !ADMIN_STYLE.test(f)).map((f) => `src/styles/${f}`),
   'src/layouts/Base.astro', 'src/lib/story-media-render.ts', 'src/lib/story-block-render.ts', 'src/lib/announcement-render.ts',
-  ...fs.readdirSync(path.join(ROOT, 'src/components')).filter((f) => f.endsWith('.astro') && !/^(Admin|Draft|Bulk|Calendar|LibraryGrid|PhotoTile|FreshField|SectionChecks|SectionNote)/.test(f)).map((f) => `src/components/${f}`),
+  ...fs.readdirSync(path.join(ROOT, 'src/components')).filter((f) => f.endsWith('.astro') && !ADMIN_COMPONENT.test(f)).map((f) => `src/components/${f}`),
   ...fs.readdirSync(path.join(ROOT, 'src/pages'), { recursive: true }).map(String).filter((f) => f.endsWith('.astro') && !f.startsWith('admin')).map((f) => `src/pages/${f}`),
   ...fs.readdirSync(path.join(ROOT, 'src/scripts')).filter((f) => /^(event-spotlight|listen|photo-carousel|photo-viewer|site-chrome-refresh|site-motion|story-video|view-transition)\./.test(f)).map((f) => `src/scripts/${f}`)];
 const NAMED = 'white|black|teal|aqua|cyan|navy|mint|red|green|blue|gold|orange|purple|gray|grey|silver|maroon|olive|lime|yellow|fuchsia';
@@ -428,6 +431,8 @@ try {
   check('every stylesheet that is not the dashboard\'s is inventoried, churches.css included', stylesheets.filter((f) => !ADMIN_STYLE.test(f)).every((f) => PUBLIC_STYLES.includes(`src/styles/${f}`)) && PUBLIC_STYLES.includes('src/styles/churches.css'));
   const borrowed = PUBLIC_STYLES.filter((f) => !f.endsWith('.css') && [...read(f).matchAll(/styles\/([\w-]+\.css)/g)].some((m) => ADMIN_STYLE.test(m[1])));
   check('no public file imports a stylesheet the rule counts as the dashboard\'s', !borrowed.length, borrowed.join());
+  const lent = PUBLIC_STYLES.filter((f) => f.endsWith('.astro') && [...read(f).matchAll(/from '[./]*\/(?:components\/)?(\w+\.astro)'/g)].some((m) => ADMIN_COMPONENT.test(m[1]) && fs.existsSync(path.join(ROOT, 'src/components', m[1]))));
+  check('no public file imports a component the rule counts as the dashboard\'s', !lent.length, lent.join());
   const planted = (file, extra) => unlisted(inventory, { [file]: colorLiterals(read(file) + extra) }).length;
   check('self-check: the inventory catches a planted accent (hex, unknown var fallback, rgb, named, inline, in churches.css)', planted('src/styles/global.css', '\n.x { color: #2DD4BF; }') === 1 && planted('src/styles/authors.css', '\n.x { color: var(--nope, #0a7b7b); }') === 1 && planted('src/styles/issue-covers.css', '\n.x { border-color: rgb(1 2 3); }') === 1 && planted('src/components/StoryCard.astro', '\n<span style="color:teal">x</span>') === 1 && planted('src/styles/churches.css', '\n.x { color: #abc123; }') === 1);
   check('self-check: a fallback behind a known token and a repeat of a listed color are not new', planted('src/styles/authors.css', '\n.x { color: var(--brand, #ff00aa); border: 1px solid var(--line, rgb(9 9 9)); }') === 0 && planted('src/styles/churches.css', '\n.x { color: #6b7c82; }') === 0);

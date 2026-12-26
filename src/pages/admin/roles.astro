@@ -270,8 +270,8 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
 
 <style is:global>
   .rl-chips { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-  .rl-chips a { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 44px; padding: 6px 14px; border: 1px solid var(--adm-field); border-radius: 999px; background: #fff; color: var(--adm-navy); font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
-  .rl-chips a[aria-current] { background: var(--adm-navy-deep); border-color: var(--adm-navy-deep); color: #fff; }
+  .rl-chips a { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 44px; padding: 6px 14px; border: 1px solid var(--adm-field); border-radius: 999px; background: var(--adm-card, #fff); color: var(--adm-navy); font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
+  .rl-chips a[aria-current] { background: var(--adm-fill, var(--adm-navy-deep)); border-color: var(--adm-navy-deep); color: var(--adm-on-fill, #fff); }
   .rl-count { font-weight: 400; font-size: .8rem; }
   .admin-main .rl-add { margin-bottom: 24px; padding-block: 8px; }
   :is(.rl-add > summary, .rl-tools summary)::before { content: ''; flex: none; width: 8px; height: 8px; margin: 0 12px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
@@ -280,7 +280,7 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
   .rl-add summary, .rl-tools summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
   .rl-tools { display: grid; gap: 4px; margin: 8px 0; }
   .rl-tools p { margin: 0; }
-  .rl-link { display: inline-flex; align-items: center; min-height: 44px; color: #8a2f25; font-weight: 700; }
+  .rl-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--adm-bad-ink, #8a2f25); font-weight: 700; }
   .rl-view { margin: 12px 0; display: grid; gap: 6px; justify-items: start; }
   .admin-card .rl-view button { margin-top: 0; }
   .rl-view p { margin: 0; }
@@ -294,7 +294,7 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
   .admin-card :is(.rl-row label, .rl-name) { display: grid; gap: 2px; align-content: center; flex: 1 1 200px; min-width: 0; min-height: 44px; margin: 0; }
   .rl-name { font-weight: 700; }
   .rl-row small { font-weight: 400; color: var(--adm-muted); }
-  .rl-row select { min-height: 44px; padding: 8px 10px; font: inherit; border: 1px solid var(--adm-field); border-radius: 10px; background: #fff; max-width: 100%; }
+  .rl-row select { min-height: 44px; padding: 8px 10px; font: inherit; border: 1px solid var(--adm-field); border-radius: 10px; background: var(--adm-card, #fff); max-width: 100%; }
   .rl-fixed { font-size: .85rem; font-weight: 700; color: var(--adm-muted); }
   .rl-preview { margin: 16px 0; padding: 12px 16px; border-radius: 10px; background: var(--adm-navy-soft); overflow-wrap: anywhere; }
   .rl-preview h3 { margin: 0 0 4px; font-size: .95rem; }
@@ -302,8 +302,8 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
   .rl-preview ul { margin: 0; padding-left: 1.2em; }
   .rl-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 16px; }
   .admin-card .rl-actions button, .rl-actions .cms-btn { margin: 0; }
-  .admin-card .cms-btn.secondary { background: #fff; color: var(--adm-navy); border: 1px solid var(--adm-field); }
-  .admin-card .cms-btn.danger { background: var(--adm-coral); color: #fff; }
+  .admin-card .cms-btn.secondary { background: var(--adm-card, #fff); color: var(--adm-navy); border: 1px solid var(--adm-field); }
+  .admin-card .cms-btn.danger { background: var(--adm-danger, var(--adm-coral)); color: var(--adm-on-fill, #fff); }
 </style>
 <script>import '../../scripts/passkeys';</script>
 <script>import '../../scripts/role-preview';</script>

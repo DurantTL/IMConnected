@@ -92,6 +92,7 @@ export const GUIDES: Guide[] = [
     'Under “Change password”, type your current password, a new one twice, and a code from your authenticator app (a recovery code or passkey works too). If you sign in with Google or Microsoft and have no password, it says “Set a password”.',
     'Under “Your devices”, sign out any device you don’t know.',
     'Under “Notifications”, tick the emails you want, choose how often, then press “Save”.',
+    'Under “Dark mode”, choose Device, Light or Dark, then press “Save”.',
   ]),
   g('profile', 'profile', 'Change how your name shows on the site', 'byline photo biography author about me', '/admin/profile', [
     'Fill in your name, title, a short bio and a photo.',

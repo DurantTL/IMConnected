@@ -32,6 +32,8 @@ export interface Actor {
   roleName?: string | null;
   /** Issue #250: they chose the new dashboard. It changes where they start and how it looks, never what they may do. */
   newDashboard?: boolean;
+  /** Issue #298: the new dashboard's color choice; how it looks, nothing else. */
+  colorScheme?: 'device' | 'light' | 'dark';
   /** The role's (permission, scope) rows; null = the role is not known, which grants nothing; absent = built in. */
   rolePermissions?: readonly (readonly [string, string])[] | null;
   /** This person's own (permission, 'grant' | 'remove', scope, end time or null) rows. */
@@ -392,7 +394,7 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
   const roleBySection = [...theirs.values()].some((s) => s.has('sections'));
   const held = sectionKeys(viewer.sections);
   const within = roleBySection ? sectionKeys([...picked]).filter((k) => !bound || held.includes(k)) : bound ? held : [];
-  return { id: viewer.id, status: viewer.status, newDashboard: viewer.newDashboard, role: 'editor', access: 'contributor', sections: within, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
+  return { id: viewer.id, status: viewer.status, newDashboard: viewer.newDashboard, colorScheme: viewer.colorScheme, role: 'editor', access: 'contributor', sections: within, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
 }
 
 /**

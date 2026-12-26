@@ -81,6 +81,7 @@ export const SETTINGS: Setting[] = [
   s('services', 'Send a test email', '/admin/services/email#mail-test', 'try check email'),
   s('backups', 'Whether backups are on', '/admin/backups#backup-state', 'last backup status'),
   s('account', 'Password', '/admin/account#password', 'my change set new reset'),
+  s('account', 'Dark mode', '/admin/account#appearance', 'light dark theme night appearance device screen'),
   s('account', 'Recovery codes', '/admin/account#rc', 'lost phone authenticator two step factor 2fa mfa'),
   s('account', 'Passkeys', '/admin/account#pk', 'fingerprint face security key'),
   s('account', 'Your devices', '/admin/account#sess', 'sessions signed in sign out signout logout log'),

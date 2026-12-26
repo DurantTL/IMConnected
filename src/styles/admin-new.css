@@ -1,9 +1,9 @@
 /*
  * The new dashboard (issue #250). Sent only to someone who has switched (layouts/Admin.astro puts it in the page as text),
- * on top of the dashboard's own styles, so every rule starts with body.nd. Light only for now: colors come from tokens so
- * a dark set (#253) can replace them. No motion, so nothing to turn off for reduced motion.
+ * on top of the dashboard's own styles, so every rule starts with body.nd. Colors come from tokens;
+ * admin-dark.css (issue #298) holds the dark set. No motion, so nothing to turn off for reduced motion.
  */
-body.nd { --nd-surface: var(--adm-card); --nd-tint: var(--adm-navy-soft); --nd-side: var(--adm-navy); --nd-on-side: #fff; --nd-bar-h: 64px; --nd-safe-b: env(safe-area-inset-bottom, 0px); }
+body.nd { --nd-surface: var(--adm-card); --nd-tint: var(--adm-navy-soft); --nd-side: var(--adm-side-bg, var(--adm-navy)); --nd-on-side: var(--adm-on-side, #fff); --nd-bar-h: 64px; --nd-safe-b: env(safe-area-inset-bottom, 0px); }
 body.nd { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
 
 /* ---------- menu ---------- */
@@ -17,6 +17,12 @@ body.nd .nd-nav .nav-count { margin-left: auto; }
 body.nd .adm-group a[aria-current='true'] { background: rgb(255 255 255 / .1); }
 body.nd .adm-user button { padding: 8px 12px; }
 body.nd .adm-user .adm-site-link { display: flex; }
+/* The color choice (issue #298). */
+body.nd .adm-user .nd-scheme { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+body.nd .adm-user .nd-scheme-said { grid-column: 1 / -1; margin: 0; font-size: .82rem; color: var(--adm-on-side, #f2f7f9); }
+body.nd .adm-user .nd-scheme-said:empty { display: none; }
+body.nd .adm-user .nd-scheme button { padding: 8px 2px; font-size: .82rem; }
+body.nd .adm-user .nd-scheme button[aria-pressed='true'] { background: rgb(255 255 255 / .14); border-color: var(--adm-gold); box-shadow: inset 0 -3px 0 var(--adm-gold); }
 
 /* ---------- top bar and "New" ---------- */
 body.nd .adm-top { position: relative; }
@@ -24,7 +30,7 @@ body.nd .nd-top-brand { display: none; min-width: 44px; min-height: 44px; place-
 body.nd .nd-pop > summary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; cursor: pointer; list-style: none; font-weight: 700; }
 body.nd .nd-pop > summary::-webkit-details-marker { display: none; }
 body.nd .nd-new { position: relative; flex: none; }
-body.nd .nd-new > summary { padding: 8px 16px; border-radius: var(--adm-field-radius); background: var(--adm-navy-deep); color: #fff; }
+body.nd .nd-new > summary { padding: 8px 16px; border-radius: var(--adm-field-radius); background: var(--adm-fill, var(--adm-navy-deep)); color: var(--adm-on-fill, #fff); }
 body.nd .nd-new .nd-sheet { position: absolute; z-index: 60; top: calc(100% + 6px); right: 0; width: min(300px, 86vw); }
 body.nd .nd-sheet { background: var(--nd-surface); border: 1px solid var(--adm-line); border-radius: var(--adm-radius); padding: 8px; box-shadow: 0 14px 40px rgb(0 44 69 / .22); }
 body.nd .nd-start { display: grid; gap: 2px; }
@@ -89,6 +95,7 @@ body.nd .nd-bar { display: none; }
   body.nd.adm-compact .adm-side .adm-group a, body.nd.adm-compact .adm-side .adm-site-link { justify-content: center; padding: 8px 0; }
   body.nd.adm-compact .adm-side .nav-count { position: absolute; top: 2px; right: 2px; min-width: 1.4em; padding: 0 5px; font-size: .68rem; margin: 0; }
   body.nd.adm-compact .adm-side .adm-who { justify-content: center; padding: 0; }
+  body.nd.adm-compact .adm-side .adm-user .nd-scheme { display: none; }
   /* The rail has no room for these words: a letter-sized arrow button, named by its title and hidden text. */
   body.nd.adm-compact .adm-side .adm-user button { width: 100%; min-width: 0; padding: 8px 0; min-height: 44px; font-size: 1.1rem; }
   body.nd.adm-compact .adm-side .adm-user button::after { content: '⇄'; }
@@ -187,3 +194,5 @@ body.nd .nd-tabs ul a[aria-current] { border-bottom-color: var(--adm-navy); back
   body.nd .nd-tool span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media print { body.nd .nd-bar, body.nd .nd-new, body.nd .nd-tool, body.nd .nd-tour, body.nd .nd-tabs { display: none !important; } }
+/* The Dark mode card on My account. */
+body.nd .look-choice { border: 0; padding: 0; margin: 0; }
