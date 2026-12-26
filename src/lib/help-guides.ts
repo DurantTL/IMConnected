@@ -121,6 +121,12 @@ export const GUIDES: Guide[] = [
     'Press the search button at the top, or Ctrl+K (Command+K on a Mac), and type part of a title, or the name of a screen or setting.',
     'Under Content, the search box looks in titles, churches, authors and text. “Filters” narrows the list.',
   ]),
+  g('studio', 'designs', 'Make a design for a story in Studio', 'studio design poster layout words photo shape phone template free canvas', '/admin/designs', [
+    'Open the story, then press “Designs” and choose one of the starting ideas.',
+    'Drag words and photos where you want them, or select one and use the fields. The arrow keys move it too.',
+    'Choose another size at the top to arrange it for phones or social posts. Each size keeps its own places.',
+    'Press “Save design”. A design never changes the story.',
+  ]),
   g('calendar', 'calendar', 'See what is coming up', 'calendar dates schedule due events month', '/admin/calendar', [
     'The calendar shows one month: what will publish, what is due, events and published stories.',
     'The links beside “Show” turn each kind on and off.',

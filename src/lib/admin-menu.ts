@@ -28,6 +28,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('church.manage'), 'churches', '/admin/churches', inPlaceWords('Churches & schools')),
       ...when(may('topic.manage'), 'topics', '/admin/topics', 'Topics & series'),
       ...when(may('media.use'), 'media', '/admin/media', 'Photo library'),
+      ...when(may('design.use'), 'designs', '/admin/designs', 'Studio'),
     ] },
     { label: 'Newsletter', items: [
       ...when(may('magazine.view'), 'magazine', '/admin/magazine', 'Magazine'),
@@ -69,7 +70,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
 // The same destinations, grouped. Every permission question is answered by adminMenu() above, so the two menus and what
 // "See the dashboard as this role" shows can't disagree; only Review is added, for people who can review.
 
-export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'magazine' | 'newsletter' | 'settings';
+export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'designs' | 'magazine' | 'newsletter' | 'settings';
 export interface NewGroup { key: NewKey; label: string; href: string; items: MenuItem[] }
 
 /** The Review screen (issue #252): what is waiting for this person, oldest first. */
@@ -93,6 +94,7 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
     { key: 'content' as const, label: 'Content', href: '/admin/content', items: pick(CONTENT_ITEMS) },
     ...single('calendar', 'Calendar', 'calendar'),
     ...single('photos', 'Photos', 'media'),
+    ...single('designs', 'Studio', 'designs'),
     ...single('magazine', 'Magazine', 'magazine'),
     ...single('newsletter', 'Newsletter', 'issues'),
     ...(settings.length ? [{ key: 'settings' as const, label: 'Settings', href: '/admin/settings', items: settings }] : []),
@@ -107,6 +109,7 @@ export function newGroupOf(current: string | undefined, reviewing: boolean): New
   if (current === 'home' || current === 'my-work') return 'home';
   if (CONTENT_KEYS.includes(current)) return 'content';
   if (current === 'media') return 'photos';
+  if (current === 'designs') return 'designs';
   if (current === 'issues') return 'newsletter';
   if (current === 'magazine') return 'magazine';
   if (current === 'calendar') return 'calendar';

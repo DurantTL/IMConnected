@@ -20,7 +20,7 @@ import { organization, inPlaceWords, zoneShortWords } from '../lib/organization'
 
 interface Props {
   title: string;
-  current?: 'notices' | 'home' | 'review' | 'settings' | 'content' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'organization' | 'features' | 'search' | 'google' | 'publishing-rules' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'style-guide' | 'issues' | 'magazine' | 'magazine-sections' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'podcast' | 'storage' | 'redirects' | 'site-check' | 'audit' | 'find' | 'help';
+  current?: 'notices' | 'home' | 'review' | 'settings' | 'content' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'organization' | 'features' | 'search' | 'google' | 'publishing-rules' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'style-guide' | 'issues' | 'magazine' | 'magazine-sections' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'designs' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'podcast' | 'storage' | 'redirects' | 'site-check' | 'audit' | 'find' | 'help';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -65,6 +65,7 @@ const ICONS: Record<string, string> = {
   churches: 'M12 2v6M9.5 4.5h5M5 21V11l7-4 7 4v10M3 21h18M10 21v-5h4v5',
   topics: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
   media: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
+  designs: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
   published: 'M4 12l5 5L20 6',
   issues: 'M4 6h16v12H4zM4 7l8 6 8-6',
   magazine: 'M4 5h7a1 1 0 011 1v13a2 2 0 00-2-1H4zM20 5h-7a1 1 0 00-1 1v13a2 2 0 012-1h6z',

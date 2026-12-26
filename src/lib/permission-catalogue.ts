@@ -47,6 +47,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'translation.check', group: 'Content', label: 'Check machine translations', hint: 'Say that a translation made by a machine has been read, so it can be published' },
   { key: 'stories.issue', group: 'Newsletter and social', label: 'Put stories in a newsletter issue', scoped: true },
   { key: 'issue.manage', group: 'Newsletter and social', label: 'Newsletter issues' },
+  { key: 'design.use', group: 'Content', label: 'Use Studio', hint: 'Make designs for a story they may edit, and save layouts as templates' },
+  { key: 'design.manage', group: 'Content', label: 'Manage design templates', hint: 'Rename and delete the saved templates' },
   { key: 'magazine.view', group: 'Newsletter and social', label: 'See the magazine', hint: 'What is in each month’s issue. Anyone who edits other people’s stories sees it already' },
   { key: 'magazine.manage', group: 'Newsletter and social', label: 'Plan the magazine', hint: 'Themes, deadlines, sections and order' },
   { key: 'page.manage', group: 'Site', label: 'Pages such as About' },
@@ -96,13 +98,13 @@ export const BUILTIN_ROLE_IDS = ['admin', 'editor', 'section', 'contributor', 'c
 export type BuiltinRoleId = (typeof BUILTIN_ROLE_IDS)[number];
 
 const at = (scope: Scope, ...keys: string[]): Grant[] => keys.map((k) => [k, permission(k)?.scoped ? scope : 'all'] as const);
-const CONTRIBUTOR: Grant[] = at('all', ...FLOOR, 'calendar.view', 'media.use');
+const CONTRIBUTOR: Grant[] = at('all', ...FLOOR, 'calendar.view', 'media.use', 'design.use');
 const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'];
 
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
   communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS)] },
