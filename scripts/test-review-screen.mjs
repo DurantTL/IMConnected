@@ -406,6 +406,30 @@ async function browser() {
     await np.getByRole('button', { name: 'Reject draft' }).click();
     await np.waitForURL(/done=/);
     check('without JavaScript: reject', row(D.b4).status === 'rejected');
+    // Every action, pressed with and without JavaScript.
+    const when = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Chicago', dateStyle: 'short', timeStyle: 'short' }).format(Date.now() + 3 * DAY).replace(' ', 'T');
+    const press = {
+      'save words': [async (g) => g.getByRole('button', { name: 'Save words' }).click(), (r) => r.title === 'Synthetic pressed'],
+      publish: [async (g) => { await g.locator('[data-confirm="publish"] summary').click(); await g.getByRole('button', { name: 'Yes, publish now' }).click(); }, (r) => r.status === 'published'],
+      schedule: [async (g) => { await g.locator('[data-confirm="schedule"] summary').click(); await g.locator('input[name="publish_at"]').fill(when); await g.getByRole('button', { name: 'Schedule it' }).click(); }, (r) => r.publish_at !== null],
+      'ask for changes': [async (g) => { await g.locator('[data-confirm="changes"] summary').click(); await g.locator('textarea[name="review_note"]').fill('Made-up note.'); await g.getByRole('button', { name: 'Send it back' }).click(); }, (r) => r.review_state === 'changes'],
+      approve: [async (g) => g.getByRole('button', { name: 'Approve' }).click(), (r) => r.review_state === 'approved'],
+      reject: [async (g) => { await g.locator('[data-confirm="reject"] summary').click(); await g.getByRole('button', { name: 'Reject draft' }).click(); }, (r) => r.status === 'rejected'],
+    };
+    for (const js of [true, false]) {
+      const ctx = await open('admin', 1280, { javaScriptEnabled: js });
+      const pg = await ctx.newPage();
+      pg.on('pageerror', (e) => errors.push(e.message));
+      for (const [name, [act, done]] of Object.entries(press)) {
+        const id = draft(`Synthetic press ${name}`);
+        await pg.goto(`${BASE}/admin/review?draft=${id}`);
+        await pg.locator('#rv-title').fill('Synthetic pressed');
+        await act(pg);
+        for (let i = 0; i < 40 && !(done(row(id)) && row(id).title === 'Synthetic pressed'); i++) await sleep(150);
+        check(`${js ? 'with' : 'without'} JavaScript: ${name}, keeping the typed words`, done(row(id)) && row(id).title === 'Synthetic pressed', JSON.stringify([row(id).status, row(id).review_state, row(id).title, pg.url()]));
+      }
+      await ctx.close();
+    }
     // Nothing left.
     run("UPDATE drafts SET review_state = 'draft' WHERE status IN ('new', 'in_review')");
     for (const width of [390, 1280]) {
