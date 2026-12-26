@@ -33,6 +33,7 @@ import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 import { can, decideDraft } from '../../../../../lib/permissions';
 import { clientIp } from '../../../../../lib/request';
 import { jsonResponse, readFormLimited, redirectTo, siteUrl } from '../../../../../lib/draft-http';
+import { forgetWords, keepWords } from '../../../../../lib/review-kept';
 
 export const prerender = false;
 
@@ -53,10 +54,13 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const ip = clientIp(request, clientAddress);
   const id = intParam(params.id);
   const action = params.action ?? '';
+  // Issue #252: a post from the Review screen (`back=review`, the only value) comes back to it.
+  let fromReview = false;
+  let page = `/admin/drafts/${id}`;
   // Issue #182: asked before the draft is looked at, so the answer says nothing about it.
   const mixedUp = () => (/application\/json/i.test(request.headers.get('accept') ?? '')
     ? jsonResponse(409, { ok: false, reason: 'other_user', error: OTHER_USER })
-    : redirectTo(id !== null && Object.hasOwn(ACTIONS, action) ? `/admin/drafts/${id}` : '/admin', { e: 'other_user' }));
+    : redirectTo(id !== null && Object.hasOwn(ACTIONS, action) ? page : '/admin', { e: 'other_user' }));
   if (otherUser(request.headers.get('x-page-user'), user.id)) return mixedUp();
   const draft = id === null ? null : getDraft(id);
   // A draft this person may not open answers exactly like a missing one, before anything else is read.
@@ -65,7 +69,6 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // Issue #179: a form page left open while the draft went to review gets a plain explanation, not a JSON error.
   const locked = allowed === 'forbidden' && ACTIONS[action] === 'draft.edit' && lockedByReview(user, loadDraftItem(draft.id));
   if (allowed === 'forbidden' && !locked) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
-  const page = `/admin/drafts/${draft.id}`;
   // The editor's fetch (autosave, Save with JavaScript) sends `Accept: application/json` and keeps its JSON answers. A native
   // form post (no JavaScript) sends a browser Accept header with text/html and gets a redirect back to the editor. Anything
   // else (scripts and tests with no Accept or `*/*`) keeps JSON, as before.
@@ -85,6 +88,10 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const form = await readFormLimited(request, maxBytes);
   if (form === 'too_big') return refuse('too_big', 413);
   if (!form) return refuse('form_unreadable');
+  fromReview = form.get('back') === 'review';
+  if (fromReview) page = `/admin/review?draft=${draft.id}`;
+  /** A step that finished the draft: the editor, or the Review screen's next one (which says what happened to this one). */
+  const finished = (params: Record<string, string>) => redirectTo(fromReview ? `/admin/review?done=${draft.id}` : page, params);
   if (otherUser(form.get('page_user'), user.id)) return mixedUp();
   const version = intParam(form.get('version'));
 
@@ -188,12 +195,21 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (!can(user, 'draft.feature', item)) form.delete('featured');
     try {
       parsed = readDraftFields(form);
+      // Issue #252: a form that holds only some of the fields (`partial=1`, the Review screen) leaves the others as they
+      // are stored. Without this an absent field would be read as emptied or unticked.
+      if (form.get('partial') === '1') {
+        const f = parsed.fields;
+        for (const name of ['title', 'dek', 'author', 'authorTitle', 'church', 'date', 'photoCredit', 'body', 'featured'] as const) if (!form.has(name)) Object.assign(f, { [name]: draft[name] });
+        if (!form.has('section')) Object.assign(f, { section: draft.section, area: draft.area });
+      }
     } catch (err) {
+      if (fromReview) keepWords(user.id, draft.id, form);
       // The text of a field problem is free-form, so a redirect carries only a fixed code. Every plain form post (Save,
       // Submit, Approve, Request changes) is answered with a page, never JSON.
       return isJson ? jsonResponse(400, { ok: false, error: (err as Error).message }) : redirectTo(page, { e: 'save_invalid' });
     }
     const r = saveDraft(draft.id, version, parsed.fields, parsed.photoAlts, user.id, parsed.layout, parsed.photoFocus, parsed.photoCaptions);
+    if (fromReview && !isJson) r.ok ? forgetWords(user.id, draft.id) : keepWords(user.id, draft.id, form);
     if (!r.ok && !isJson) return redirectTo(page, { e: r.code });
     if (!r.ok) return refusedJson(r);
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
@@ -227,7 +243,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.
   if (version === null) return refuse('stale_page');
-  const done = (r: OpResult, code: string) => (r.ok ? redirectTo(page, { n: code, ...lost() }) : redirectTo(page, { e: r.code, ...lost() }));
+  const done = (r: OpResult, code: string) => (r.ok ? finished({ n: code, ...lost() }) : redirectTo(page, { e: r.code, ...lost() }));
 
   // ---- "Choose from library" (issue #183) ----
   if (action === 'library') {
@@ -243,10 +259,19 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     return redirectTo(`/admin/media/pick?draft=${draft.id}`);
   }
 
+  // Issue #252: on the Review screen one form holds the words and the buttons, so publishing, scheduling or rejecting saves
+  // what was typed first (the steps below do the same for their own forms). Without it a plain post would lose the words.
+  let at = version;
+  if (fromReview && form.has('title') && (action === 'publish' || action === 'schedule' || action === 'reject')) {
+    if (!can(user, 'draft.edit', loadDraftItem(draft.id))) return refuse('not_allowed');
+    const saved = saveFields();
+    if (saved instanceof Response) return saved;
+    at = saved.updatedAt;
+  }
+
   // ---- review (issue #179) ----
   if (action === 'withdraw') return done(changeReview(draft.id, version, user.id, 'withdraw', ip), 'review_withdrawn');
   if (SAVES_FIRST.has(action)) {
-    let at = version;
     // `title` marks a post of the editor form itself (the script saves first and posts only the version).
     if (form.has('title')) {
       if (!can(user, 'draft.edit', loadDraftItem(draft.id))) return refuse('not_allowed');
@@ -266,7 +291,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
 
   if (action === 'reject') {
     const note = String(form.get('note') ?? '').slice(0, 500).trim();
-    return done(rejectDraftItem(draft.id, version, user.id, note, ip), 'rejected');
+    return done(rejectDraftItem(draft.id, at, user.id, note, ip), 'rejected');
   }
 
   // Scheduled publishing (issue #124): a person's version-checked action; the server only carries it out later. The time is
@@ -277,10 +302,14 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (fromSuggestion && draft.suggestedPublishAt === null) return refuse('schedule_none');
     const typed = String(form.get('publish_at') ?? '');
     if (!fromSuggestion && isChicagoGap(typed)) return refuse('schedule_gap');
-    const at = fromSuggestion ? draft.suggestedPublishAt : chicagoLocalToMs(typed);
-    return done(scheduleDraft(draft.id, version, user.id, at, ip, fromSuggestion ? 'suggestion' : 'chosen'), 'scheduled');
+    const when = fromSuggestion ? draft.suggestedPublishAt : chicagoLocalToMs(typed);
+    return done(scheduleDraft(draft.id, at, user.id, when, ip, fromSuggestion ? 'suggestion' : 'chosen'), 'scheduled');
   }
-  if (action === 'unschedule') return done(unscheduleDraft(draft.id, version, user.id, ip), 'unscheduled');
+  if (action === 'unschedule') {
+    const r = unscheduleDraft(draft.id, version, user.id, ip);
+    // Undoing a schedule comes back to that draft, not the next one.
+    return redirectTo(page, r.ok ? { n: 'unscheduled' } : { e: r.code });
+  }
 
   if (action === 'restore') {
     const r = restoreDraft(draft.id, version, user.id);
@@ -392,6 +421,6 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // Issue #191: a public note is only ever added from the confirmation screen, which shows it first. A choice posted here
   // is refused rather than dropped, so nothing is published without the note a person asked for.
   if (readNoteKind(form.get('publishNote')) !== 'none') return redirectTo(page, { e: 'note_confirm' });
-  const out = await publishDraftItem(draft.id, version ?? -1, user.id, ip);
-  return out.ok ? redirectTo(page, { n: out.featuredKept ? 'published_featured_kept' : 'published' }) : redirectTo(page, { e: out.code });
+  const out = await publishDraftItem(draft.id, at, user.id, ip);
+  return out.ok ? finished({ n: out.featuredKept ? 'published_featured_kept' : 'published' }) : redirectTo(page, { e: out.code });
 };

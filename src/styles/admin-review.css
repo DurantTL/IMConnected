@@ -1,0 +1,58 @@
+/* The Review screen (issue #252): the queue, the draft, and its checks and actions. Three columns when there is room. */
+.rv-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+.rv-head h1, .rv-head p { margin: 0; }
+.rv-head a, .rv-link, .rv-close-queue { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; margin-right: 12px; font-weight: 700; }
+.rv-said, .rv-kept, .rv-empty { background: var(--adm-card, #fff); border: 1px solid var(--adm-line, #dce6ea); border-radius: var(--adm-radius, 12px); padding: 12px 16px; margin: 0 0 16px; overflow-wrap: anywhere; }
+.rv-said p, .rv-said form { margin: 4px 0; }
+.rv-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.rv-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
+.rv-queue ul { list-style: none; margin: 0; padding: 0; }
+.rv-queue li a { display: grid; gap: 2px; min-height: 44px; padding: 10px 12px; border-left: 4px solid transparent; border-bottom: 1px solid var(--adm-line, #dce6ea); color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.rv-queue li a[aria-current] { border-left-color: var(--adm-navy, #003b5c); background: var(--adm-navy-soft, #e8f0f4); }
+.rv-queue span { font-size: .85rem; color: var(--adm-muted, #536872); }
+.rv-paper, .rv-side { min-width: 0; background: var(--adm-card, #fff); border: 1px solid var(--adm-line, #dce6ea); border-radius: var(--adm-radius, 12px); padding: 16px; overflow-wrap: anywhere; }
+.rv-title { margin: 0 0 4px; }
+.rv-title:focus-visible, .rv-empty h2:focus-visible { outline: 3px solid var(--adm-navy, #003b5c); outline-offset: 4px; }
+.rv-photo { display: block; margin: 0 0 14px; }
+.rv-photo img, .rv-text img { display: block; max-width: 100%; height: auto; border-radius: 8px; }
+.rv-alt, .rv-by { font-size: .88rem; color: var(--adm-muted, #536872); margin: 4px 0; }
+.rv-field { display: block; font-weight: 700; margin: 12px 0; }
+.rv textarea, .rv input[type='text'], .rv input[type='datetime-local'] { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin-top: 4px; padding: 10px 12px; font: inherit; font-weight: 400; color: var(--adm-ink, #243640); background: var(--adm-card, #fff); border: 1px solid var(--adm-field, #6f8591); border-radius: var(--adm-field-radius, 10px); resize: vertical; }
+.rv textarea.rv-headline { font-size: 1.45rem; font-weight: 700; line-height: 1.25; }
+.rv textarea.rv-dek, p.rv-dek { font-size: 1.1rem; }
+.rv-text { margin: 16px 0; line-height: 1.65; }
+.rv-words summary, .rv-confirm summary { min-height: 44px; cursor: pointer; }
+.rv-words summary { line-height: 44px; font-weight: 700; }
+.rv-jump { display: flex; flex-wrap: wrap; margin: 0 0 8px; }
+.rv-main { display: grid; gap: 10px; }
+.rv-main .cms-btn { width: 100%; box-sizing: border-box; min-height: 44px; margin: 0; justify-content: center; text-align: center; }
+.rv-confirm summary { display: flex; align-items: center; list-style: none; }
+.rv-confirm summary::-webkit-details-marker { display: none; }
+.rv-confirm[open] { border: 1px solid var(--adm-line, #dce6ea); border-radius: var(--adm-radius, 12px); padding: 8px; }
+.rv-status:empty { display: none; }
+.rv-status { margin: 0; font-weight: 700; }
+.rv-checks ul { padding-left: 20px; margin: 6px 0; }
+.rv-checks li.rv-bad { list-style: none; margin-left: -20px; }
+.rv-bad { color: var(--adm-bad, #a3341f); font-weight: 700; }
+.rv-bad a { display: inline-block; min-height: 44px; padding: 10px 0; box-sizing: border-box; color: inherit; }
+.rv-tips { color: var(--adm-muted, #536872); }
+.rv-pre { white-space: pre-wrap; }
+.rv-dock { position: fixed; z-index: 40; left: 12px; bottom: 76px; max-width: min(600px, calc(100vw - 24px)); pointer-events: none; }
+.rv-dock > * { pointer-events: auto; }
+.rv-dock [hidden] { display: none; }
+.rv-presence { margin: 0; padding: 8px 14px; font-weight: 700; color: #fff; background: var(--adm-navy, #003b5c); border-radius: 10px; }
+
+/* Under 1024px the queue is one press away (a link to it shows it). */
+@media (width < 1024px) {
+  .rv-queue:not(:target) { display: none; }
+}
+@media (width >= 1024px) {
+  .rv-grid { grid-template-columns: 240px minmax(0, 1fr); }
+  .rv-queue { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  .rv-open-queue, .rv-close-queue { display: none !important; }
+  .rv-dock { bottom: 16px; }
+}
+@media (width >= 1280px) {
+  .rv-form { grid-template-columns: minmax(0, 1fr) 280px; }
+  .rv-jump { display: none; }
+}

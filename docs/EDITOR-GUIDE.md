@@ -91,7 +91,7 @@ On a story page: a thin line at the top of the window shows how far through the 
 At the bottom of the menu, choose **Try the new dashboard**. It is your own choice: nobody else's screen changes, and it follows your account to your phone. **Back to the current dashboard** is in the same place. Nothing about your drafts or what you may do changes either way.
 
 - **Home** shows what needs you first (a scheduled publish that failed, changes asked for), the next draft to check (the one waiting longest), what is scheduled in the next 7 days, upcoming events, your unfinished drafts and My work.
-- **The menu** is Home, Review, Content, Calendar, Photos, Newsletter and Settings. You see only what you can open. **Review** is the drafts list showing what is waiting for you; **Content** is one list of everything (below). **Settings** is one page listing the settings screens you may open.
+- **The menu** is Home, Review, Content, Calendar, Photos, Newsletter and Settings. You see only what you can open. **Review** shows what is waiting for you, one draft at a time (below); **Content** is one list of everything (below). **Settings** is one page listing the settings screens you may open.
 - **New** starts a story, announcement or event, and leads to Pages and the photo library if you may use them.
 - **On a phone or tablet**, or in a zoomed-in window, there is a bar along the bottom: Home, Review, New, Content and More. More holds the whole menu. If you don't review, Photos or Calendar takes Review's place. In the story editor the bar is a small row at the top, so it never covers your text.
 
@@ -105,6 +105,17 @@ Stories, announcements and events, drafts and published, are in one list, one li
 - **Ticking** several lines and choosing an action takes you to the same confirmation page as before. Where the ticked lines are a mix, each button says how many it fits (for example "Publish drafts (2 of 3)"), and the next page names what was left out.
 
 The Drafts, Announcements, Events and Published lists are still at their old addresses.
+
+### Review: one draft after another
+
+**Review** (also **Start reviewing** on Home) shows the draft that has waited longest, with the rest in a list beside it. On a phone, **Queue** shows that list.
+
+- **Fix words here:** headline, summary, a missing photo description, and the text under **Change the words**. **Save words** saves them. Stories built from modules, and photos, section and author, are changed in the full editor (**Open the full editor**).
+- **Before publishing** lists what is missing, in plain words. Each line takes you to it.
+- **Publishing takes two presses:** **Publish**, then **Yes, publish now**. What you typed is saved first. For a story already on the site this publishes without a note; to add **Updated** or **Correction**, use the full editor.
+- **Schedule**, **Ask for changes** (with a note), **Approve** and **Reject** work as in the editor. After one, the next draft opens and a line says what happened, with a link. **Skip** moves on and does nothing.
+- **Undo** is offered only after scheduling (it removes the publish time). A rejected draft is restored from its own page. Nothing else can be taken back from here.
+- **If someone else is on the same draft**, their name shows. If they save or finish it first, nothing of theirs is overwritten: you are told who it was, and what you typed is shown so you can copy it.
 
 ## How review works
 

@@ -1,0 +1,337 @@
+---
+// Review one draft after another (issue #252): the queue beside the draft, words fixed in place, the publish checks, and
+// the next one once this one is done. This page only reads. Every button posts to the routes the editor uses
+// (/api/admin/drafts/<id>/...), with the same version check and rules; `back=review` brings the person here again.
+import Admin from '../../layouts/Admin.astro';
+import '../../styles/admin-review.css';
+import { getDb } from '../../lib/db';
+import { FIELD_MAX, SOURCE_LABEL, getDraft, isEditable, listDraftsPage, listPhotos, type DraftListItem } from '../../lib/drafts';
+import { loadDraftItem } from '../../lib/draft-access';
+import { can, draftScope, mayReview } from '../../lib/permissions';
+import { KIND_LABEL } from '../../lib/draft-list-ui';
+import { draftProblems } from '../../lib/story-publish';
+import { getStoryBySlug } from '../../lib/story-store';
+import { paragraphLines, renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../lib/story-media-render';
+import { galleryMarker, isMediaMarkerLine, parsePhotoMarker } from '../../lib/story-media';
+import { renderStoryBlocksSafe } from '../../lib/story-block-render';
+import { storyBlockPhotos } from '../../lib/story-blocks';
+import { usesPhotoSize, PHOTO_SIZE_CSS, PHOTO_SIZE_PREVIEW_CSS } from '../../lib/photo-float';
+import { renderAnnouncementDetails } from '../../lib/announcement-render';
+import { restrictPreviewImages } from '../../lib/markdown';
+import { adminPhotoSrc } from '../../lib/admin-photo';
+import { keptWords } from '../../lib/review-kept';
+import { lastChangeSentence } from '../../lib/last-change';
+import { presenceTiming } from '../../lib/presence';
+import { fmtChicago, errorTextFor, msToChicagoInput } from '../../lib/scheduled-publish';
+import { noticeText, sectionLabel, looksLikeEmail } from '../../lib/admin-ui';
+import { ERRORS, errorText, type ErrorCode } from '../../lib/messages';
+import { REVIEW_LABEL, REVIEW_NOTE_MAX } from '../../lib/review-state';
+import { siteUrl } from '../../lib/draft-http';
+import { driveConfig } from '../../lib/db/gdrive.mjs';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!mayReview(user)) return new Response(ERRORS.not_allowed, { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+getDb();
+const scope = draftScope(user);
+const q = Astro.url.searchParams;
+const idOf = (name: string) => { const v = q.get(name) ?? ''; return /^\d{1,12}$/.test(v) ? Number(v) : null; };
+
+// The queue: what "Needs your check" lists for this person, oldest first, through the same scoped query.
+const queue: DraftListItem[] = [];
+let total = 0;
+for (let page = 1; page <= 10; page++) {
+  const got = listDraftsPage({ check: 'yes', kind: 'all', sort: 'created_asc', perPage: '100', page: String(page) }, scope, user);
+  total = got.total;
+  queue.push(...got.items);
+  if (queue.length >= total || !got.items.length) break;
+}
+
+/** A draft this person may open, or null: a hidden one looks exactly like a missing one. */
+const viewable = (id: number | null) => (id === null || !can(user, 'draft.view', loadDraftItem(id)) ? null : getDraft(id));
+const asked = q.has('draft') ? viewable(idOf('draft')) : null;
+const missing = q.has('draft') && !asked;
+if (missing) Astro.response.status = 404;
+const done = viewable(idOf('done'));
+
+// After an action the next one is the first that arrived after the finished one, else the oldest.
+const after = done ? queue.find((i) => i.createdAt > done.createdAt || (i.createdAt === done.createdAt && i.id > done.id)) : undefined;
+let at = asked ? queue.findIndex((i) => i.id === asked.id) : after ? queue.indexOf(after) : 0;
+// Asked for one that is not waiting any more: say so and show the oldest that is.
+const skipped = asked && at < 0 ? asked : null;
+if (at < 0) at = 0;
+const item = missing ? undefined : queue[at];
+const draft = item ? getDraft(item.id) : null;
+const perm = draft ? loadDraftItem(draft.id) : null;
+const may = (action: string) => !!draft && !Astro.locals.viewAs && can(user, action, perm);
+const editable = !!draft && isEditable(draft) && may('draft.edit') && !draft.modulesUnreadable;
+const modular = !!draft?.storyBlocks?.length;
+const photos = draft ? listPhotos(draft.id) : [];
+const next = queue.length > 1 ? queue[(at + 1) % queue.length] : undefined;
+const prev = queue.length > 1 ? queue[(at - 1 + queue.length) % queue.length] : undefined;
+const hrefOf = (id: number) => `/admin/review?draft=${id}`;
+
+// What the last action did, checked against the draft as it stands now, so a made-up address says nothing.
+const n = q.get('n');
+let said: { text: string; href?: string; link?: string; undo?: boolean; note?: string } | null = null;
+if (done) {
+  const title = `“${done.title || 'Untitled story'}”`;
+  const editorLink = { href: `/admin/drafts/${done.id}`, link: 'Open it' };
+  if (n?.startsWith('published') && done.status === 'published' && done.slug) said = { text: `${title} was published.${n === 'published_featured_kept' ? ` ${noticeText(n)}` : ''}`, href: `${siteUrl()}/stories/${done.slug}/`, link: 'View it on the site' };
+  else if (n === 'scheduled' && done.publishAt !== null) said = { text: `${title} is scheduled for ${fmtChicago(done.publishAt)}.`, ...editorLink, undo: can(user, 'draft.unschedule', loadDraftItem(done.id)) && !Astro.locals.viewAs };
+  else if (n === 'rejected' && done.status === 'rejected') said = { text: `${title} was rejected.`, ...editorLink, note: 'Rejecting can’t be undone from here. Open it to restore it.' };
+  else if (n?.startsWith('review_changes') && done.reviewState === 'changes') said = { text: `${title} was sent back with your note. ${n === 'review_changes_unscheduled' ? noticeText(n) : ''}`, ...editorLink };
+  else if (n === 'review_approved' && done.reviewState === 'approved') said = { text: `${title} is approved. It is not published yet.`, ...editorLink };
+}
+const notice = item && !done ? noticeText(n) : '';
+// Here the typed words are shown again below, so the editor's advice about the Back button is not needed.
+const error = q.get('e') === 'conflict' ? 'Someone else changed this draft, so nothing was saved or published.' : errorText(q.get('e'));
+// Someone else changed or finished it: who and when.
+const about = skipped ?? (q.get('e') === 'conflict' ? asked : null);
+const changedBy = about ? lastChangeSentence(about.id, user.id) : '';
+// What was typed when the save before this was refused.
+const kept = asked && q.has('e') ? keptWords(user.id, asked.id) : undefined;
+
+const originalOk = (url: string | null) => !!url && /^https?:\/\//i.test(url);
+const private_ = may('draft.private');
+const hasSubmitter = !!draft && private_ && draft.source !== 'editor' && draft.source !== 'agent';
+
+// The draft as the preview draws it: the same renderers, photos only through the dashboard's own address.
+let bodyHtml = '', announcementHtml = '';
+let used = new Set<number>();
+if (draft) {
+  const forRender = (p: (typeof photos)[number]) => ({ url: adminPhotoSrc(p), src: adminPhotoSrc(p), alt: p.alt, caption: p.caption, focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill });
+  if (modular) {
+    const ids = new Set(storyBlockPhotos(draft.storyBlocks!).map((b) => b.photoId));
+    used = new Set(photos.flatMap((p, i) => (ids.has(p.id) ? [i] : [])));
+    bodyHtml = await renderStoryBlocksSafe(draft.storyBlocks!, { preview: true, flyerPhotoId: draft.announcement ? photos[0]?.id : undefined, resolvePhoto: (id) => { const p = photos.find((x) => x.id === id); return p ? forRender(p) : undefined; } });
+  } else {
+    const r = await renderMediaMarkdown(draft.body, photos.map((p) => ({ ...p, ...forRender(p) })), true, draft.announcement ? 0 : undefined);
+    bodyHtml = r.html;
+    used = r.used;
+  }
+  const hosts = [Astro.url.hostname];
+  try { hosts.push(new URL(siteUrl()).hostname); } catch { /* a malformed SITE_URL: the request host alone */ }
+  bodyHtml = restrictPreviewImages(bodyHtml, hosts);
+  if (usesPhotoSize(draft.storyBlocks)) bodyHtml = `<div class="prose">${bodyHtml}</div>`;
+  if (draft.announcement) announcementHtml = restrictPreviewImages(await renderAnnouncementDetails(draft.announcement, true), hosts);
+}
+const shownPhotos = photos.map((p, i) => ({ p, i })).filter(({ i }) => !used.has(i));
+const srcOf = (p: (typeof photos)[number]) => (p.path || (p.url && /^https:\/\//.test(p.url)) || (p.url && /^\/(images|media)\//.test(p.url)) ? adminPhotoSrc(p) : '');
+
+// The publish checks, in plain words, each leading to where it is fixed.
+const problems: { text: string; href: string }[] = [];
+if (draft) {
+  const editor = (hash: string) => `/admin/drafts/${draft.id}${hash}`;
+  const words = (hash: string) => (editable && !(modular && hash === '#rv-words') ? hash : editor(''));
+  const where: Partial<Record<ErrorCode, string>> = {
+    title_required: words('#rv-title'), title_long: words('#rv-title'), dek_long: words('#rv-dek'), body_required: words('#rv-words'), body_long: words('#rv-words'), link_unsafe: words('#rv-words'),
+  };
+  for (const code of await draftProblems(draft, photos.length)) problems.push({ text: ERRORS[code], href: where[code] ?? editor('#settings') });
+  if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'The event has no date.', href: editor('#settings') });
+  for (const p of photos) if (!p.alt.trim()) problems.push({ text: 'A photo has no description for people who can’t see it.', href: editable ? `#rv-alt-${p.id}` : editor('#photos') });
+  const bad = modular ? 0 : [...paragraphLines(draft.body).values()].filter((l) => isMediaMarkerLine(l) && !parsePhotoMarker(l.trim(), photos.length) && !galleryMarker(l.trim(), photos.length)).length;
+  if (bad) problems.push({ text: 'A photo line in the text does not match a photo.', href: words('#rv-words') });
+}
+const bodyProblem = problems.some((p) => p.href === '#rv-words');
+const story = draft?.slug ? getStoryBySlug(draft.slug, { includeUnpublished: true }) : undefined;
+const live = !!story && story.status === 'live' && !story.draft;
+const featuredDiffers = !!draft && !!story && story.featured !== draft.featured;
+const backupsOff = can(user, 'backups.manage') && !driveConfig().configured;
+const api = draft ? `/api/admin/drafts/${draft.id}` : '';
+const studioBlocked = !!draft && draft.studioOverwroteAt !== null;
+const suggestion = draft && draft.suggestedPublishAt !== null && draft.suggestedPublishAt > Date.now() ? draft.suggestedPublishAt : null;
+const awaiting = !!draft && draft.reviewState === 'submitted';
+const eyebrow = draft ? [draft.announcement ? (draft.announcement.kind === 'event' ? 'Event' : 'Announcement') : '', sectionLabel(draft.section, draft.area)].filter(Boolean).join(' · ') : '';
+const from = (i: DraftListItem) => `${KIND_LABEL[i.kind]} · from ${SOURCE_LABEL[i.source]}`;
+const home = user.newDashboard ? '/admin/home' : '/admin';
+---
+<Admin title="Review" current="review" trail={draft?.title || undefined} wide>
+  {draft && <style is:inline set:html={INLINE_MEDIA_CSS + (usesPhotoSize(draft.storyBlocks) ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : '')}></style>}
+  <div class="rv editor-studio" data-user={user.id}>
+    <div class="rv-head">
+      <h1>Review</h1>
+      {item && <p class="rv-pos">{at + 1} of {total}</p>}
+      {next && <p class="rv-steps"><a href={hrefOf(prev!.id)}>Previous</a> <a href={hrefOf(next.id)}>Skip to the next</a></p>}
+      {queue.length > 0 && <a class="rv-open-queue" href="#rv-queue">Queue ({total})</a>}
+    </div>
+
+    {said && (
+      <div class="rv-said" role="status" data-done={done!.id}>
+        <p>{said.text} {said.href && <a href={said.href}>{said.link}</a>}</p>
+        {said.note && <p>{said.note}</p>}
+        {said.undo && (
+          <form method="post" action={`/api/admin/drafts/${done!.id}/unschedule`}>
+            <input type="hidden" name="version" value={done!.updatedAt} />
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="back" value="review" />
+            <button type="submit" class="cms-btn secondary">Undo: remove the publish time</button>
+          </form>
+        )}
+      </div>
+    )}
+    {notice && <p class="rv-said" role="status">{notice}</p>}
+    {missing && (
+      <div class="admin-error" role="alert"><p tabindex="-1" autofocus>Draft not found.</p><p><a href="/admin/review">Go to the drafts to check</a></p></div>
+    )}
+    {(error || skipped) && (
+      <div class="admin-error" role="alert" tabindex="-1" autofocus>
+        {skipped && <p>“{skipped.title || 'Untitled story'}” is no longer waiting for a check, so here is {item ? 'the next one' : 'where you are'}. {changedBy}</p>}
+        {error && !skipped && <p>{error} {changedBy}</p>}
+        {error && skipped && <p>{error}</p>}
+      </div>
+    )}
+    {kept && (
+      <section class="rv-kept" aria-labelledby="rv-kept-h">
+        <h2 id="rv-kept-h">What you typed, not saved</h2>
+        <p>Copy anything you still want before you leave this page.</p>
+        <label>Headline<textarea readonly rows="2">{kept.title}</textarea></label>
+        <label>Summary<textarea readonly rows="3">{kept.dek}</textarea></label>
+        {kept.body !== null && <label>Text<textarea readonly rows="8">{kept.body}</textarea></label>}
+        {kept.alts.map(([, text]) => <label>Photo description<textarea readonly rows="2">{text}</textarea></label>)}
+      </section>
+    )}
+
+    {!queue.length && !missing ? (
+      <div class="rv-empty">
+        <h2 tabindex="-1" autofocus={said && !error ? true : undefined}>All checked</h2>
+        <p>Every draft waiting for you has been published, scheduled, sent back or rejected.</p>
+        <p><a class="cms-btn" href={home}>Back to Home</a></p>
+      </div>
+    ) : (
+      <div class="rv-grid">
+        <nav class="rv-queue" id="rv-queue" aria-label="Drafts to check">
+          <a class="rv-close-queue" href="#main">Close the queue</a>
+          <ul>
+            {queue.map((i) => (
+              <li><a href={hrefOf(i.id)} aria-current={i.id === item?.id ? 'true' : undefined} data-queue={i.id}><strong>{i.title || 'Untitled story'}</strong><span>{from(i)}</span></a></li>
+            ))}
+          </ul>
+        </nav>
+
+        {draft && item && (
+          <form class="rv-form" id="rv-form" method="post" action={`${api}/save`} autocomplete="off" data-draft={draft.id}>
+            <input type="hidden" name="version" value={draft.updatedAt} />
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="back" value="review" />
+            <input type="hidden" name="partial" value="1" />
+            {/* Enter in a box presses the form's first button. With no Save words there, that would be Publish: this one, switched off, stops it. */}
+            {!editable && <button type="submit" disabled hidden></button>}
+            <article class="rv-paper" data-shown={draft.id}>
+              <h2 class="rv-title" tabindex="-1" autofocus={(said || notice) && !error && !skipped ? true : undefined}>{draft.title || 'Untitled story'}</h2>
+              <p class="admin-note">{[eyebrow, from(item)].filter(Boolean).join(' · ')}</p>
+              <p class="rv-jump"><a class="rv-link" href="#rv-checks-h">{problems.length ? `${problems.length} to fix before publishing` : 'Checks'}</a> <a class="rv-link" href="#rv-main">Publish and other choices</a></p>
+              {shownPhotos.map(({ p, i }) => (
+                <figure class="rv-photo">
+                  {srcOf(p) ? <img src={srcOf(p)} alt={p.alt || `Photo ${i + 1}, no description yet`} loading={i ? 'lazy' : undefined} /> : <p class="admin-note">Photo {i + 1} has no picture to show.</p>}
+                  {p.caption && <figcaption>{p.caption}</figcaption>}
+                  {p.alt.trim() ? <p class="rv-alt">Description: {p.alt}</p> : editable ? <label>Describe photo {i + 1} for people who can’t see it<input type="text" id={`rv-alt-${p.id}`} name={`photo_${p.id}_alt`} maxlength="300" data-word /></label> : <p class="rv-alt">No description yet.</p>}
+                </figure>
+              ))}
+              {used.size > 0 && editable && photos.filter((p, i) => used.has(i) && !p.alt.trim()).map((p) => <label class="rv-photo">Describe a photo in the text for people who can’t see it<input type="text" id={`rv-alt-${p.id}`} name={`photo_${p.id}_alt`} maxlength="300" data-word /></label>)}
+              {editable ? (
+                <>
+                  <label class="rv-field">Headline<textarea class="rv-headline" id="rv-title" name="title" rows="2" maxlength={FIELD_MAX.title} data-word>{draft.title}</textarea></label>
+                  <label class="rv-field">Summary<textarea class="rv-dek" id="rv-dek" name="dek" rows="3" maxlength={FIELD_MAX.dek} data-word>{draft.dek}</textarea></label>
+                </>
+              ) : draft.dek && <p class="rv-dek">{draft.dek}</p>}
+              <p class="rv-by">{[draft.author, draft.authorTitle, draft.church, draft.date].filter(Boolean).join(' · ') || 'No author or date yet.'}</p>
+              {draft.keyPoints?.length ? <div class="rv-points"><h3>Key points</h3><ul>{draft.keyPoints.map((k) => <li>{k}</li>)}</ul></div> : null}
+              {announcementHtml && <div set:html={announcementHtml} />}
+              <div class="rv-text" set:html={bodyHtml || '<p><em>No text yet.</em></p>'} />
+              {draft.photoCredit && <p class="admin-note">Photo credit: {draft.photoCredit}</p>}
+              {editable && !modular && (
+                <details id="rv-words" class="rv-words" open={bodyProblem || !draft.body.trim() ? true : undefined}>
+                  <summary>Change the words</summary>
+                  <label class="rv-field">Story text<textarea name="body" rows="14" maxlength={FIELD_MAX.body} data-word>{draft.body}</textarea></label>
+                  <p class="admin-note">Leave lines like {'{{photo 1}}'} and the symbols around links as they are.</p>
+                </details>
+              )}
+              {modular && <p class="admin-note">This story is built from modules, so its text is changed in the full editor.</p>}
+              {draft.modulesUnreadable && <p class="admin-error">{ERRORS.modules_newer}</p>}
+              <p><a class="rv-link" href={`/admin/drafts/${draft.id}`}>Open the full editor</a> (photos, section, author and everything else)</p>
+            </article>
+
+            <aside class="rv-side" aria-label="Checks and actions">
+              <div class="rv-main" id="rv-main">
+                {editable && <button type="submit" class="cms-btn secondary" data-save formnovalidate>Save words</button>}
+                <p class="rv-status" role="status" id="rv-status"></p>
+                {may('draft.publish') && isEditable(draft) && (
+                  <details class="rv-confirm" data-confirm="publish">
+                    <summary class="cms-btn">{live ? 'Publish changes' : 'Publish'}</summary>
+                    <p>{live ? 'This story is already live. Publishing overwrites it at once, with no public note.' : 'This puts it on the live site at once.'}</p>
+                    {live && <p><a class="rv-link" href={`/admin/drafts/${draft.id}#review`}>Add an “Updated” or “Correction” note from the full editor</a></p>}
+                    <button type="submit" class="cms-btn" formaction={`${api}/publish`} formnovalidate>Yes, publish now</button>
+                  </details>
+                )}
+                {may('draft.schedule') && isEditable(draft) && (
+                  <details class="rv-confirm" data-confirm="schedule">
+                    <summary class="cms-btn secondary">Schedule</summary>
+                    {studioBlocked ? <p>{errorTextFor('schedule_studio_overwrote')}</p> : (
+                      <>
+                        <label class="rv-field">Publish at (Central Time)<input type="datetime-local" name="publish_at" min={msToChicagoInput(Date.now())} data-keep /></label>
+                        <button type="submit" class="cms-btn" formaction={`${api}/schedule`} formnovalidate>Schedule it</button>
+                        {suggestion !== null && <><p>The AI agent suggests {fmtChicago(suggestion)}. It is only a suggestion.</p><button type="submit" class="cms-btn secondary" formaction={`${api}/schedule`} formnovalidate name="use_suggestion" value="1">Schedule for that time</button></>}
+                      </>
+                    )}
+                  </details>
+                )}
+                {awaiting && may('draft.request_changes') && (
+                  <details class="rv-confirm" data-confirm="changes">
+                    <summary class="cms-btn secondary">Ask for changes</summary>
+                    <label class="rv-field">What needs to change?<textarea name="review_note" rows="4" maxlength={REVIEW_NOTE_MAX} data-keep></textarea></label>
+                    <button type="submit" class="cms-btn" formaction={`${api}/changes`} formnovalidate>Send it back</button>
+                  </details>
+                )}
+                {awaiting && may('draft.approve') && <button type="submit" class="cms-btn secondary" formaction={`${api}/approve`} formnovalidate data-approve>Approve</button>}
+                {may('draft.reject') && isEditable(draft) && (
+                  <details class="rv-confirm" data-confirm="reject">
+                    <summary class="cms-btn secondary">Reject</summary>
+                    <label class="rv-field">Note for editors (optional, never published)<textarea name="note" rows="3" maxlength="500" data-keep></textarea></label>
+                    <button type="submit" class="cms-btn danger" formaction={`${api}/reject`} formnovalidate>Reject draft</button>
+                  </details>
+                )}
+                {next && <a class="rv-link" href={hrefOf(next.id)}>Skip</a>}
+              </div>
+
+              <section class="rv-checks" aria-labelledby="rv-checks-h">
+                <h3 id="rv-checks-h">Before publishing</h3>
+                {problems.length ? <ul>{problems.map((p) => <li class="rv-bad"><a href={p.href}>{p.text}</a></li>)}</ul> : <p>No problems found.</p>}
+                <ul class="rv-tips"><li>Check the headline, names and facts.</li><li>Confirm permission to use the story and photos.</li></ul>
+                {draft.reviewState !== 'draft' && <p>Review: <strong>{REVIEW_LABEL[draft.reviewState]}</strong></p>}
+                {featuredDiffers && <p class="admin-note">{may('draft.feature') ? `Publishing turns “Featured” ${draft.featured ? 'on' : 'off'} for this story.` : 'The story keeps its own “Featured” setting: an Editor or administrator changes that.'}</p>}
+                {studioBlocked && <p class="admin-note">IMConnected Studio published over this story. Check it before you publish.</p>}
+                {backupsOff && <p class="admin-note">Backups to Google Drive are not set up, so this server holds the only copy. <a href="/admin/backups">Set up backups</a></p>}
+              </section>
+
+              {draft.agentNote && <section><h3>AI agent’s note</h3><p class="rv-pre">{draft.agentNote}</p>{private_ && originalOk(draft.sourceUrl) && <p><a href={draft.sourceUrl!} rel="noopener noreferrer" target="_blank">View original post</a></p>}</section>}
+              {hasSubmitter && (
+                <section>
+                  <h3>Sent in by</h3>
+                  <p>{[draft.submitterName, draft.submitterChurch].filter(Boolean).join(', ') || 'No name given'}</p>
+                  {draft.submitterEmail && <p>{looksLikeEmail(draft.submitterEmail) ? <a href={`mailto:${draft.submitterEmail}`}>{draft.submitterEmail}</a> : draft.submitterEmail} {draft.emailVerified ? '(verified)' : '(not verified)'}</p>}
+                  {draft.submitterPhone && <p>{draft.submitterPhone}</p>}
+                  <p class="admin-note">For editors only; never published.</p>
+                </section>
+              )}
+            </aside>
+          </form>
+        )}
+      </div>
+    )}
+
+    {draft && !Astro.locals.viewAs && (
+      <div id="ed-dock" class="rv-dock" data-presence={`${api}/presence`} data-beat={presenceTiming(process.env).beat}>
+        <div id="signed-out" class="admin-error" role="alert" hidden>
+          <p><span data-signed-out-text></span> <strong data-signed-out-still></strong> <span data-signed-out-next></span></p>
+          <p><a href="/admin/account" target="_blank" rel="noopener" data-sign-in-again>Sign in again in a new tab</a></p>
+        </div>
+        <p id="presence-note" class="rv-presence" aria-hidden="true" hidden></p>
+      </div>
+    )}
+    <p id="presence-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+  </div>
+</Admin>
+<script>
+  import '../../scripts/review';
+</script>
