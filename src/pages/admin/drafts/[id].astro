@@ -1,5 +1,5 @@
 ---
-import { hasBareImage, publishingRules, secondPersonNeeded, soleIfEdited, secondPersonText, awaitsSecondPerson } from '../../../lib/publishing';
+import { textHasBareImage, publishingRules, secondPersonNeeded, soleIfEdited, secondPersonText, awaitsSecondPerson } from '../../../lib/publishing';
 import { featureOn, kindOn } from '../../../lib/features';
 import { adminPhotoSrc } from '../../../lib/admin-photo';
 import { countStoryBlocks, walkStoryBlocks } from '../../../lib/story-blocks';
@@ -169,7 +169,7 @@ if (draft && editable) {
   const noAlt = photos.filter((p) => !p.alt.trim()).length;
   if (rules.summary && !draft.dek.trim() && !(draft.announcement && rules.noticesExempt)) problems.push({ text: 'Summary is missing', panel: 'details', href: '#f-dek', key: 'summary' });
   if (rules.transcript && recordingWithoutTranscript) problems.push({ text: 'A recording has no transcript', panel: 'content', href: '#story-builder', key: 'transcript' });
-  if (rules.photoAlt && hasBareImage(isModular ? storyBlocksToMarkdown(draft.storyBlocks!) : draft.body)) problems.push({ text: 'A picture in the text has no description', panel: 'content', href: '#story-builder', kind: 'image' });
+  if (rules.photoAlt && textHasBareImage(draft)) problems.push({ text: 'A picture in the text has no description', panel: 'content', href: '#story-builder', kind: 'image' });
   if (noAlt) problems.push({ text: `${noAlt} ${noAlt === 1 ? 'photo has' : 'photos have'} no description`, panel: 'photos', href: '#photos', kind: 'alt' });
   // Only a live marker counts: lines in code blocks, escaped examples and the like are left out, exactly as the renderer treats them.
   const badMarkers = isModular ? 0 : [...paragraphLines(draft.body).values()].filter((line) => isMediaMarkerLine(line) && !parsePhotoMarker(line.trim(), photos.length) && !galleryMarker(line.trim(), photos.length)).length;

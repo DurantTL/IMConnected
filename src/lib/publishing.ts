@@ -33,14 +33,20 @@ export function publishingRules(): PublishingRules {
 export function hasBareImage(markdown: string): boolean {
   if (!markdown.includes('![')) return false;
   interface Node { type: string; alt?: string | null; children?: Node[] }
-  const look = (n: Node): boolean => ((n.type === 'image' || n.type === 'imageReference') && !n.alt?.trim()) || !!n.children?.some(look);
-  return look(markdownToMdast(markdown, {}) as Node);
+  const left: Node[] = [markdownToMdast(markdown, {}) as Node]; // a list, not recursion: quotes can be nested thousands deep
+  for (let n = left.pop(); n; n = left.pop()) {
+    if ((n.type === 'image' || n.type === 'imageReference') && !n.alt?.trim()) return true;
+    for (const child of n.children ?? []) left.push(child);
+  }
+  return false;
 }
+/** The same for a story: its modules when it is built from them, otherwise its text. */
+export const textHasBareImage = (s: { body: string; storyBlocks?: RuleContent['blocks'] }): boolean => hasBareImage(s.storyBlocks?.length ? storyBlocksToMarkdown(s.storyBlocks) : s.body);
 
 /** `body` is the text as stored; a story built from modules is looked at through them. */
 export function contentProblems(c: Omit<RuleContent, 'bareImage'> & { body: string }): RuleCode[] {
   const rules = publishingRules();
-  return contentRuleCodes(rules, { ...c, bareImage: rules.photoAlt && hasBareImage(c.blocks?.length ? storyBlocksToMarkdown(c.blocks) : c.body) });
+  return contentRuleCodes(rules, { ...c, bareImage: rules.photoAlt && textHasBareImage({ body: c.body, storyBlocks: c.blocks }) });
 }
 
 /**
@@ -92,11 +98,13 @@ export function soleAuthorName(userId: number, viewer: number | null): string {
   return (getDb().prepare('SELECT name FROM users WHERE id = ?').get(userId) as { name: string } | undefined)?.name ?? 'one person';
 }
 /** `author` is whoever is held: the viewer, or (for a schedule that stopped) the one person who changed the draft. */
-export function secondPersonText(draftId: number, viewer: number, author: number | null = ids('draft_authors', draftId)[0] ?? null): string {
-  const who = author === null ? 'one person' : soleAuthorName(author, viewer);
+export function secondPersonText(draftId: number, viewer: number, author?: number): string {
+  const stopped = author === undefined; // a schedule that stopped: approving is not possible while it is kept
+  author ??= ids('draft_authors', draftId)[0];
+  const who = author === undefined ? 'one person' : soleAuthorName(author, viewer);
   const item = loadDraftItem(draftId);
   const help = loadActors().some((a) => a.id !== author && can(a, 'draft.publish', item))
-    ? 'Ask another editor to approve it.'
+    ? stopped ? 'Ask another editor to read it, then schedule it again or publish it.' : 'Ask another editor to approve it.'
     : 'Nobody else can open and approve this draft right now: an administrator can give someone that right, or turn this rule off under Settings, Publishing.';
   return `A second person has to approve this: only ${who} ${who === 'you' ? 'have' : 'has'} changed it. ${help}`;
 }

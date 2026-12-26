@@ -493,6 +493,13 @@ async function required() {
   check('the editor and Review say so', (await get(`/admin/drafts/${id}`, 'e2')).text.includes('A picture in the text has no description') && (await get(`/admin/review?draft=${id}`, 'e2')).text.includes(bare));
   id = withBody(BODY, JSON.stringify([{ type: 'text', id: 'p1', text: `${BODY}\n\n![ ](https://example.org/x.jpg)` }]));
   check('so is one in a text module', code(await publish('e2', id)) === 'image_alt_required');
+  r = await get(`/admin/drafts/${id}`, 'e2');
+  check('the editor opens it and says so', r.status === 200 && r.text.includes('A picture in the text has no description'), String(r.status));
+  r = await get(`/admin/drafts/${withBody(BODY, JSON.stringify([{ type: 'text', id: 'p1', text: BODY }]))}`, 'e2');
+  check('a story built from modules without pictures opens as usual', r.status === 200 && !r.text.includes('A picture in the text has no description'), String(r.status));
+  id = withBody(`${'>'.repeat(9000)} ![](https://example.org/x.jpg)`);
+  r = await get(`/admin/drafts/${id}`, 'e2');
+  check('text nested thousands deep still opens', r.status === 200, String(r.status));
   id = withBody(`${BODY}\n\n![A made-up lantern](https://example.org/x.jpg)\n\n\`![](x)\` and \\![](https://example.org/y)`);
   r = await publish('e2', id);
   check('described, in code or escaped, it publishes', published(id), code(r));
