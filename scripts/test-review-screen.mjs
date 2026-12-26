@@ -435,7 +435,6 @@ async function browser() {
     await p.unroute('**/save');
     await p.getByRole('button', { name: 'Save words' }).click();
     for (let i = 0; i < 40 && row(D.b6).title !== 'Synthetic first and more again'; i++) await sleep(100);
-    // A slow redraw doesn't hold the buttons.
     await p.locator('.rv-status', { hasText: /^Saved\.$/ }).waitFor();
     // Pressed twice while the page is on its way: one post.
     let posts = 0;
