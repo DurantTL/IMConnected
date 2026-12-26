@@ -1,5 +1,9 @@
 // Error messages for the drafts pages. Redirects carry only the CODE (?e=<code>); the page looks the
 // text up here, so a crafted link can never put its own words on an editor's screen.
+// This file is also sent to the browser, so the server gives it the organization's time zone in words (issue #255).
+let zone = () => 'Central Time';
+export const messageZone = (say: () => string) => { zone = say; };
+
 export const ERRORS = {
   generic: 'Something went wrong. Please try again.',
   page_conflict: 'Someone else changed this page, so nothing was saved. Open the latest version and make your change there.',
@@ -86,7 +90,7 @@ export const ERRORS = {
   not_live: 'This story is not on the site any more.',
   unpublish_failed: 'We could not unpublish right now. Please try again in a few minutes.',
   schedule_bad: 'Choose a date and time for publishing.',
-  schedule_past: 'That time has already passed. Choose a time in the future (Central Time).',
+  get schedule_past() { return `That time has already passed. Choose a time in the future (${zone()}).`; },
   schedule_far: 'Choose a time within the next year.',
   schedule_not_due: 'This draft is no longer scheduled for now.',
   schedule_gap: "That time doesn't exist on the day the clocks change; pick another time.",

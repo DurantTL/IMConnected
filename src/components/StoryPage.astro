@@ -4,7 +4,8 @@
 import { renderAnnouncementDetails } from '../lib/announcement-render';
 import Base from '../layouts/Base.astro';
 import StoryCard from './StoryCard.astro';
-import { formatDate, SITE } from '../lib/site';
+import { formatDate } from '../lib/site';
+import { organization, inPlaceWords } from '../lib/organization';
 import { getSection, areaLabel, inSectionOrder } from '../lib/sections';
 import StoryPhotos from './StoryPhotos.astro';
 import type { PublicStory } from '../lib/stories';
@@ -106,7 +107,7 @@ const corrections = d.corrections ?? [];
     datePublished: d.date.toISOString(),
     dateModified: d.updated,
     author: { '@type': 'Person', name: d.author, url: d.authorPage ? new URL(`/authors/${d.authorPage}/`, Astro.site).href : undefined },
-    publisher: { '@type': 'Organization', name: SITE.publisher, url: SITE.publisherUrl },
+    publisher: { '@type': 'Organization', name: organization().publisher, url: organization().publisherUrl },
     sourceOrganization: d.churchPage ? { '@type': 'Organization', name: d.church, url: new URL(`/churches/${d.churchPage}/`, Astro.site).href } : undefined,
     image: d.image ? new URL(d.image, Astro.site).href : undefined,
   }).replace(/</g, '\\u003c')} />
@@ -126,7 +127,7 @@ const corrections = d.corrections ?? [];
         {d.church && <span>{d.churchPage ? <a class="byline-church" href={`/churches/${d.churchPage}/`}>{d.church}</a> : d.church}</span>}
         <time datetime={d.date.toISOString()}>{formatDate(d.date)}</time>{d.updated && <span class="byline-updated">Updated <time datetime={d.updated}>{day(d.updated)}</time></span>}
       </div>
-      {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>IMConnected Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}
+      {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>{organization().name} Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}
       {d.series && <p class="article-series">Part {d.series.part} of {d.series.total} in <a href={`/series/${d.series.slug}/`}>{d.series.name}</a></p>}
       <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>
       <div class="listen" data-listen role="group" aria-label="Listen" hidden>
@@ -257,13 +258,13 @@ const corrections = d.corrections ?? [];
     {newsletterSignup && (
       <section class="cta cta-pair newsletter-ask" aria-label="Newsletter and story submissions">
         <div class="cta-half">
-          <h2>Get IMConnected in your inbox</h2>
-          <p>Stories from churches, schools and clubs across the conference, delivered to you.</p>
+          <h2>Get {organization().name} in your inbox</h2>
+          <p>{inPlaceWords('Stories from churches, schools and clubs across the conference, delivered to you.')}</p>
           <a class="btn accent" href={newsletterSignup}>Sign up for the newsletter</a>
         </div>
         <div class="cta-half">
-          <h2>Share what’s happening at your church</h2>
-          <p>We’d love to hear what God is doing in your church, school or club.</p>
+          <h2>{inPlaceWords('Share what’s happening at your church')}</h2>
+          <p>{inPlaceWords('We’d love to hear what God is doing in your church, school or club.')}</p>
           <a class="btn" href="/submit/">Submit a Story</a>
         </div>
       </section>
@@ -272,7 +273,7 @@ const corrections = d.corrections ?? [];
     <section class="cta" aria-label="Submit a story">
       <div>
         <h2>Have a story to share?</h2>
-        <p>We’d love to hear what God is doing in your church, school or club.</p>
+        <p>{inPlaceWords('We’d love to hear what God is doing in your church, school or club.')}</p>
       </div>
       <a class="btn accent" href="/submit/">Submit a Story</a>
     </section>

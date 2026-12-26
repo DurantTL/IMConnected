@@ -3,7 +3,8 @@ import StoryCard from '../components/StoryCard.astro';
 import FeaturedPanel from '../components/FeaturedPanel.astro';
 import EventSpotlight from '../components/EventSpotlight.astro';
 import { upcomingEvents, conferenceDay } from '../lib/event-spotlight';
-import { SITE, formatDate } from '../lib/site';
+import { formatDate } from '../lib/site';
+import { organization } from '../lib/organization';
 import { sections, getSection, hasDefaultName, visibleAreas } from '../lib/sections';
 import { homepageStories, HOMEPAGE_RECENT_DAYS, type getPublicStories } from '../lib/public-stories';
 import { archiveRail, ARCHIVE_LINK, ARCHIVE_LINK_LABEL } from '../lib/archive-rail';
@@ -95,7 +96,7 @@ const leadCandidate = !!lead?.data.image && at('hero') >= 0;
 const panelPriority = !!panel?.data.image && spotlight.length === 0 && topOnly('featured', ['intro', 'spotlight', 'topics']) && !(leadCandidate && at('hero') < at('featured') && topOnly('hero', ['intro', 'spotlight', 'topics']));
 const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro', 'spotlight', 'topics', 'featured']);
 ---
-{srTitle && <h1 class="sr-only">{SITE.name}</h1>}
+{srTitle && <h1 class="sr-only">{organization().name}</h1>}
 {groups.map((g) => g.kind === 'spotlight' ? <EventSpotlight events={spotlight} /> : (
 <div class="wrap magazine-home">
   {g.keys.map((key) => (
@@ -106,7 +107,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
       <p class="eyebrow">The conference story magazine</p>
       <h1 id="home-title">A connected community.<br /><em>A living faith.</em></h1>
     </div>
-    <p class="home-intro-note">{SITE.tagline}.<br /><a class="intro-link" href="/news/">Discover what’s happening <span aria-hidden="true">→</span></a></p>
+    <p class="home-intro-note">{organization().tagline}.<br /><a class="intro-link" href="/news/">Discover what’s happening <span aria-hidden="true">→</span></a></p>
     {(statlineText || latest) && <div class="home-intro-meta">
       {statlineText && <p class="home-statline">{statlineText}</p>}
       {latest && <p class="latest-issue-line"><a href={issueHref(latest.number)}>Latest issue: No. {latest.number} · <time datetime={latest.date}>{sentOn}</time></a></p>}
@@ -180,7 +181,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
   {key === 'archive' && archive.length > 0 && (
     <section class="block archive-rail" aria-labelledby="archive-title">
       <div class="block-head">
-        <div><p class="eyebrow">Past issues</p><h2 id="archive-title">From the archive</h2><p>Stories from past issues of IMConnected</p></div>
+        <div><p class="eyebrow">Past issues</p><h2 id="archive-title">From the archive</h2><p>Stories from past issues of {organization().name}</p></div>
         <a class="more" href={ARCHIVE_LINK}>{ARCHIVE_LINK_LABEL} →</a>
       </div>
       <div class="grid cols-4">{archive.map((s) => <StoryCard story={s} hideArea />)}</div>

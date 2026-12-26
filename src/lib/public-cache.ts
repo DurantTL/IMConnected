@@ -7,6 +7,7 @@ import { getSection, onSectionsChanged, sections } from './sections';
 import { parseIssueNumber } from './issue-pages';
 import { validProfileSlug } from './byline';
 import { validPageSlug } from './page-address';
+import { onOrganizationChanged, organization } from './organization';
 
 export const MAX_ENTRIES = 300;
 export const TTL_MS = 10 * 60 * 1000;
@@ -46,6 +47,7 @@ export function cacheSet(key: string, page: CachedPage, now = Date.now()): void 
 
 export const cacheSize = () => cache.size;
 onSectionsChanged(invalidateStories);
+onOrganizationChanged(invalidateStories);
 
 const PAGE_NUMBER = /^[1-9]\d{0,5}$/;
 /** First path segment of the public profile, topic and series pages: /authors/<slug>/, /topics/<slug>/ and so on. */
@@ -59,8 +61,9 @@ const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/;
  */
 export function publicCacheKey(pathname: string): string | null {
   const key = cacheKeyFor(pathname);
-  // Issue #187: every server-rendered public page shows section names, so notice here when another process changed them.
-  if (key) sections();
+  // Issues #187 and #255: every server-rendered public page shows section names and the organization's, so notice here
+  // when another process changed them.
+  if (key) { sections(); organization(); }
   return key;
 }
 

@@ -1,6 +1,6 @@
 ---
 import BrandMark from './BrandMark.astro';
-import { SITE } from '../lib/site';
+import { organizationFor } from '../lib/organization';
 import { sectionsFor } from '../lib/sections';
 import { defaultNavigation, currentNavigation } from '../lib/site-navigation';
 import { readNavigation } from '../lib/navigation-store';
@@ -11,6 +11,7 @@ const { current } = Astro.props as { current?: string };
 let items = defaultNavigation(sectionsFor(Astro.isPrerendered));
 // Prerendered submission/search/error pages never open the database during a build.
 if (!Astro.isPrerendered) { try { items = withoutDeadLinks(readNavigation().items); } catch { /* retain safe default links if settings are temporarily unavailable */ } }
+const org = organizationFor(Astro.isPrerendered);
 const active = currentNavigation(items, Astro.url, current);
 // Issue #156: editable text, links and visibility; prerendered pages render the defaults and refresh from the API.
 // Links to pages that are not on the site are left out (issue #189).
@@ -21,7 +22,7 @@ const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadL
   <div class="masthead-band"><div class="wrap">
     <div class="bar">
       {chrome.mastheadNote && <p class="masthead-note" data-chrome="note">{chrome.mastheadNote[0]}<br />{chrome.mastheadNote[1]}<br /><strong>{chrome.mastheadNote[2]}</strong></p>}
-      <a class="brand" href="/" aria-label={`${SITE.name} home`}>
+      <a class="brand" href="/" aria-label={`${org.name} home`}>
         <BrandMark />
       </a>
       <div class="masthead-actions">
@@ -36,7 +37,7 @@ const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadL
       </div>
     </div>
   </div></div>
-  {chrome.strip && <div class="conference-strip" data-chrome="strip"><div class="wrap">{chrome.strip === STRIP_DEFAULT ? <p data-chrome-text="strip"><span aria-hidden="true">{chrome.strip}</span><span class="sr-only">{SITE.publisher}</span></p> : <p data-chrome-text="strip"><span>{chrome.strip}</span></p>}</div></div>}
+  {chrome.strip && <div class="conference-strip" data-chrome="strip"><div class="wrap">{chrome.strip === STRIP_DEFAULT ? <p data-chrome-text="strip"><span aria-hidden="true">{chrome.strip}</span><span class="sr-only">{org.publisher}</span></p> : <p data-chrome-text="strip"><span>{chrome.strip}</span></p>}</div></div>}
   <div class="wrap">
     <div class="section-nav-row"><nav class="nav" aria-label="Sections" data-navigation-items>
       {items.filter((i) => i.visible).map((i) => <a href={i.href} aria-current={active === i.id ? 'page' : undefined}>{i.label}</a>)}

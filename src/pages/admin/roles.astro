@@ -1,4 +1,5 @@
 ---
+import { inPlaceWords } from '../../lib/organization';
 // Roles (issue #245): what each kind of person can do. Every rule is permissions.ts's and every write roles.ts's; this
 // page only reads the form and says what came back. Saving needs a fresh second step, like the People screen.
 import Admin from '../../layouts/Admin.astro';
@@ -239,8 +240,8 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
             return (
               <div class="rl-row">
                 {p.adminOnly
-                  ? <p class="rl-name">{p.label}{note && <small>{note}</small>}</p>
-                  : <label for={id}>{p.label}{note && <small id={`${id}-note`}>{note}</small>}</label>}
+                  ? <p class="rl-name">{inPlaceWords(p.label)}{note && <small>{note}</small>}</p>
+                  : <label for={id}>{inPlaceWords(p.label)}{note && <small id={`${id}-note`}>{note}</small>}</label>}
                 {p.adminOnly
                   ? <span class="rl-fixed">{isAdminRole ? 'On' : 'Administrators only'}</span>
                   : p.floor || isAdminRole

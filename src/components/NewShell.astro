@@ -3,6 +3,7 @@
 // page works inside either without changes of its own. It keeps the current frame's class names, so page styles and
 // scripts find what they expect. No styles here: styles/admin-new.css, sent by the layout.
 import type { NewGroup } from '../lib/admin-menu';
+import { organization } from '../lib/organization';
 import NewMenu from './NewMenu.astro';
 import NewStart from './NewStart.astro';
 import NewIcon from './NewIcon.astro';
@@ -15,14 +16,15 @@ import AdminSignOutForget from './AdminSignOutForget.astro';
 interface Props { groups: NewGroup[]; active?: string; current?: string; waiting: Record<string, number>; initials: string; crumb: string; role: string; wide?: boolean; compact?: boolean }
 const { groups, active, current, waiting, initials, crumb, role, wide, compact } = Astro.props;
 const user = Astro.locals.user!;
+const org = organization();
 const bar = { groups, active, current, waiting, initials };
 ---
 <a class="skip" href="#main">Skip to content</a>
 {/* In the story and page editors the bar is an ordinary row at the top, so it never covers the editor's own bars. */}
 {compact && <NewBar {...bar} />}
 <div class="adm-shell">
-  <aside class="adm-side" aria-label="IMConnected editor dashboard">
-    <a class="admin-brand" href="/admin/home"><span class="adm-tile" aria-hidden="true">I</span><span class="adm-brand-text"><strong>IMConnected</strong><span class="admin-brand-kicker">Editor dashboard</span></span></a>
+  <aside class="adm-side" aria-label={`${org.name} editor dashboard`}>
+    <a class="admin-brand" href="/admin/home"><span class="adm-tile" aria-hidden="true">{[...org.name][0]}</span><span class="adm-brand-text"><strong>{org.name}</strong><span class="admin-brand-kicker">Editor dashboard</span></span></a>
     <div class="adm-panel">
       <nav aria-label="Editor navigation"><NewMenu groups={groups} active={active} current={current} waiting={waiting} /></nav>
       <NewUser initials={initials} />
@@ -30,7 +32,7 @@ const bar = { groups, active, current, waiting, initials };
   </aside>
   <div class="adm-col">
     <header class="adm-top">
-      <a class="nd-top-brand" href="/admin/home"><span class="adm-tile" aria-hidden="true">I</span><span class="visually-hidden">IMConnected Home</span></a>
+      <a class="nd-top-brand" href="/admin/home"><span class="adm-tile" aria-hidden="true">{[...org.name][0]}</span><span class="visually-hidden">{org.name} Home</span></a>
       <p class="adm-trail"><span class="adm-trail-root">Editor dashboard</span><span class="adm-trail-sep" aria-hidden="true">/</span><span class="adm-trail-here">{crumb}</span></p>
       <a class="admin-public-link" href="/">View website <span aria-hidden="true">→</span></a>
       <span class="adm-role">{role}</span>

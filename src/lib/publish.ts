@@ -1,4 +1,5 @@
 // Validates a Studio publish request and turns it into stories ready to write to the database (story-publish.ts).
+import { organization } from './organization';
 import { getSection, isValidArea, normalizeAdditionalSections, currentPlace } from './sections';
 import { LIMITS } from './limits';
 import { slugify, textToMarkdown } from './submission';
@@ -100,7 +101,7 @@ export function prepareStudioPublish(input: unknown) {
     const nl = (body.newsletter ?? {}) as Record<string, unknown>;
     const issueDate = nl.issueDate;
     if (!validDate(issueDate)) throw new PublishError('newsletter.issueDate must be a date like 2026-10-19.');
-    const name = clean(nl.name).replace(/\s+/g, ' ').trim().slice(0, PUBLISH_LIMITS.name) || 'IMConnected';
+    const name = clean(nl.name).replace(/\s+/g, ' ').trim().slice(0, PUBLISH_LIMITS.name) || organization().name.slice(0, PUBLISH_LIMITS.name);
 
     const list = body.stories;
     if (!Array.isArray(list) || list.length < 1) throw new PublishError('Send at least one story.');

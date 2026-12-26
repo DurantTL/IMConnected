@@ -1,6 +1,6 @@
 // Editable header and footer (issue #156). Plain text only: every value is stored raw and escaped on output
 // (Astro, or textContent in the browser), never HTML or Markdown. Safe to import in the browser.
-import { SITE } from './site';
+import { DEFAULT_ORGANIZATION, type Organization } from './organization-rules.ts';
 import { navigationHref } from './site-navigation';
 
 export const CHROME_LINK_LIMIT = 8;
@@ -22,26 +22,49 @@ export interface FooterChrome {
 export interface SiteChrome { header: HeaderChrome; footer: FooterChrome }
 export interface SiteChromeState extends SiteChrome { version: number }
 
-/** Defaults reproduce the header and footer as they were fixed in code. */
-export function defaultChrome(): SiteChrome {
+/**
+ * Defaults reproduce the header and footer as they were fixed in code. The words that name the organization follow its
+ * details (issue #255); for the default organization they are exactly the earlier ones.
+ */
+export function defaultChrome(org: Organization = DEFAULT_ORGANIZATION): SiteChrome {
+  const d = DEFAULT_ORGANIZATION;
+  // The short name over the header: the earlier one while the publisher is the default, else the publisher's (or, when
+  // that is too long for the label, the site's).
+  const short = org.publisher === d.publisher ? STRIP_DEFAULT : org.publisher.length <= LIMITS.label ? org.publisher : org.name;
+  const host = () => { try { return new URL(org.publisherUrl).hostname; } catch { return ''; } };
+  const webLabel = org.publisherUrl === d.publisherUrl ? 'imsda.org' : host().length && host().length <= LIMITS.label ? host() : 'Our website';
   return {
     header: {
-      showTopLine: true, topLineText: 'Faith in action. Close to home.', topLineLinkLabel: 'Iowa-Missouri Conference', topLineLinkUrl: SITE.publisherUrl,
+      showTopLine: true, topLineText: 'Faith in action. Close to home.', topLineLinkLabel: short, topLineLinkUrl: org.publisherUrl,
       showMastheadNote: true, mastheadNote: ['The stories.', 'The people.', 'Our community.'],
-      showStrip: true, stripText: STRIP_DEFAULT, edition: 'Iowa + Missouri',
+      showStrip: true, stripText: short, edition: 'Iowa + Missouri',
       showSearch: true, showSubmit: true, submitLabel: 'Submit a Story',
     },
     footer: {
       statementLine1: 'Connected by community.', statementLine2: 'Inspired by faith.',
       showStatementButton: true, statementButtonLabel: 'Share your story', statementButtonUrl: '/submit/',
-      intro: `${SITE.tagline}. A publication of the ${SITE.publisher}.`,
+      intro: `${org.tagline.replace(/[.!?]+$/, '')}. A publication of the ${org.publisher}.`,
       showSections: true, sectionsHeading: 'Sections',
       involvedHeading: 'Get involved',
-      involvedLinks: [{ label: 'Submit a story', url: '/submit/' }, { label: 'Search stories', url: '/search/' }, { label: 'imsda.org', url: SITE.publisherUrl }],
-      contactEmail: SITE.contactEmail, contactAfter: 2,
-      copyright: SITE.publisher, showEditorLink: true,
+      involvedLinks: [{ label: 'Submit a story', url: '/submit/' }, { label: 'Search stories', url: '/search/' }, { label: webLabel, url: org.publisherUrl }],
+      contactEmail: org.contactEmail, contactAfter: 2,
+      copyright: org.publisher, showEditorLink: true,
     },
   };
+}
+
+/**
+ * Wording that is still the built-in one follows the organization; anything an administrator wrote stays. `from` is the
+ * organization the built-in wording was written for, `to` the one to write it for. Saved configurations keep the default
+ * organization's built-in wording, so it goes on following.
+ */
+export function followOrganization(c: SiteChrome, from: Organization, to: Organization): SiteChrome {
+  const a = defaultChrome(from), b = defaultChrome(to);
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y);
+  const part = <T extends object>(mine: T, was: T, now: T): T =>
+    Object.fromEntries(Object.entries(mine).map(([k, v]) => [k, same(v, was[k as keyof T]) ? now[k as keyof T] : v])) as T;
+  const links = c.footer.involvedLinks.map((l) => { const i = a.footer.involvedLinks.findIndex((x) => same(x, l)); return i < 0 ? l : b.footer.involvedLinks[i]; });
+  return { header: part(c.header, a.header, b.header), footer: { ...part(c.footer, a.footer, b.footer), involvedLinks: links } };
 }
 
 const LIMITS = { short: 80, line: 120, label: 40, intro: 240, heading: 40, copyright: 120, email: 254 };
@@ -127,6 +150,8 @@ export function changedChromeFields(a: SiteChrome, b: SiteChrome): string[] {
 /** What visitors see: hidden parts are null, so no renderer can leave an empty wrapper. Shared by the server markup and `GET /api/navigation`. */
 export interface PublicChrome {
   version: number;
+  /** Only when the publisher is not the default (issue #255): for the browser's refresh of the footer link and strip. */
+  org?: { publisher: string; publisherUrl: string };
   header: {
     topLine: { text: string; link: ChromeLink | null } | null; // link null: it points at a page that is not on the site
     mastheadNote: [string, string, string] | null;
@@ -139,12 +164,13 @@ export interface PublicChrome {
     copyright: string; editor: boolean;
   };
 }
-export function publicChrome(c: SiteChromeState): PublicChrome {
+export function publicChrome(c: SiteChromeState, org: Organization = DEFAULT_ORGANIZATION): PublicChrome {
   const h = c.header, f = c.footer;
   const links = f.involvedLinks.slice();
   if (f.contactEmail) links.splice(Math.min(f.contactAfter, links.length), 0, { label: f.contactEmail, url: `mailto:${f.contactEmail}`, contact: true });
   return {
     version: c.version,
+    ...(org.publisher === DEFAULT_ORGANIZATION.publisher && org.publisherUrl === DEFAULT_ORGANIZATION.publisherUrl ? {} : { org: { publisher: org.publisher, publisherUrl: org.publisherUrl } }),
     header: {
       topLine: h.showTopLine ? { text: h.topLineText, link: { label: h.topLineLinkLabel, url: h.topLineLinkUrl } } : null,
       mastheadNote: h.showMastheadNote ? h.mastheadNote : null,
@@ -158,10 +184,10 @@ export function publicChrome(c: SiteChromeState): PublicChrome {
     },
   };
 }
-export const defaultPublicChrome = (): PublicChrome => publicChrome({ version: 0, ...defaultChrome() });
+export const defaultPublicChrome = (org: Organization = DEFAULT_ORGANIZATION): PublicChrome => publicChrome({ version: 0, ...defaultChrome(org) }, org);
 
 /** The footer intro links the publisher's name when it appears in the sentence: [before, name, after]. */
-export function splitIntro(intro: string): [string, string, string] | null {
-  const i = intro.indexOf(SITE.publisher);
-  return i < 0 ? null : [intro.slice(0, i), SITE.publisher, intro.slice(i + SITE.publisher.length)];
+export function splitIntro(intro: string, publisher: string = DEFAULT_ORGANIZATION.publisher): [string, string, string] | null {
+  const i = intro.indexOf(publisher);
+  return i < 0 ? null : [intro.slice(0, i), publisher, intro.slice(i + publisher.length)];
 }

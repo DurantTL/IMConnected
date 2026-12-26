@@ -1,4 +1,5 @@
 import { draftExtraSql, sectionMembershipSql } from './site';
+import { inPlaceWords } from './organization';
 import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, settleSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
@@ -964,7 +965,7 @@ export function churchPickerState(actor: Actor | null | undefined, draft: Pick<D
   const linked = draftChurchId(draft as LinkedDraft);
   const c = linked > 0 ? getChurch(linked) : null;
   if (c && mayChooseChurch(actor, c)) {
-    const note = !sameByline(draft.church, churchNames(c)) ? `The church typed does not match “${c.name}”, so the story will not link to its page. Type it that way, or choose No church page.`
+    const note = !sameByline(draft.church, churchNames(c)) ? inPlaceWords('The church typed does not match “{name}”, so the story will not link to its page. Type it that way, or choose No church page.').replace('{name}', () => c.name)
       : c.visible ? '' : 'This entry is hidden, so readers see no link until it is shown.';
     return { offered: String(c.id), note };
   }
@@ -972,7 +973,7 @@ export function churchPickerState(actor: Actor | null | undefined, draft: Pick<D
   if (draft.churchId === 0) return { offered: '', note: '' };
   const matches = listChurches().filter((o) => mayChooseChurch(actor, o) && sameByline(draft.church, churchNames(o)));
   if (!matches.length) return { offered: '', note: '' };
-  return { offered: '', note: matches.length === 1 ? `The church typed matches “${matches[0].name}”. To link the story to its page, choose it under Church page.` : 'The church typed matches more than one entry. To link the story, choose the right one under Church page.' };
+  return { offered: '', note: matches.length === 1 ? inPlaceWords('The church typed matches “{name}”. To link the story to its page, choose it under Church page.').replace('{name}', () => matches[0].name) : inPlaceWords('The church typed matches more than one entry. To link the story, choose the right one under Church page.') };
 }
 
 // ---- topics and series (issue #190) ----

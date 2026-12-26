@@ -1,10 +1,12 @@
 ---
+import { organizationFor } from '../lib/organization';
 import Base from '../layouts/Base.astro';
 import { sectionsFor } from '../lib/sections';
 import '../styles/story-search.css';
 const shown = sectionsFor(Astro.isPrerendered);
+const org = organizationFor(Astro.isPrerendered); // built with the defaults; organization-static.ts rewrites them
 ---
-<Base title="Search" description="Search IMConnected stories" current="search">
+<Base title="Search" description={`Search ${org.name} stories`} current="search">
   <div class="wrap story-search">
     <header class="page-head search-head">
       <span class="kicker">The story archive</span>
@@ -63,6 +65,7 @@ const shown = sectionsFor(Astro.isPrerendered);
   const input = document.getElementById('search-q') as HTMLInputElement;
   const select = document.getElementById('search-section') as HTMLSelectElement;
   const statusEl = document.getElementById('search-status')!;
+  const idle = statusEl.textContent!; // the page's own words, which the server may have rewritten (issue #255)
   const list = document.getElementById('search-results')!;
   const clearButton = document.getElementById('search-clear') as HTMLButtonElement;
   const clearSectionButton = document.getElementById('search-clear-section') as HTMLButtonElement;
@@ -179,7 +182,7 @@ const shown = sectionsFor(Astro.isPrerendered);
   function showExplore() {
     stopSearch();
     activeQuery = '';
-    statusEl.textContent = 'Search by a topic, church or person, or explore a section below.';
+    statusEl.textContent = idle;
     explore.hidden = false;
     updateClearButton();
   }

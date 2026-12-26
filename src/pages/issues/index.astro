@@ -1,4 +1,5 @@
 ---
+import { organization } from '../../lib/organization';
 import Base from '../../layouts/Base.astro';
 import StoryCard from '../../components/StoryCard.astro';
 import { asUnavailable, getPublicStories } from '../../lib/public-stories';
@@ -24,14 +25,15 @@ if (read.failed) Astro.response.headers.set('Cache-Control', 'no-store');
 const covers = new Map((read.value ?? []).filter((i) => i.coverFile).map((i) => [i.number, i]));
 // The first cover on the page loads at once, the rest as they come into view.
 const firstCover = issues.find((g) => covers.has(g.number))?.number;
+const { name } = organization();
 const sent = (date: string) => formatDate(new Date(`${date}T00:00:00.000Z`));
 ---
-<Base title="IMConnected Issues" description="Browse IMConnected stories by the newsletter issue they first appeared in, newest issue first." current="issues">
+<Base title={`${name} Issues`} description={`Browse ${name} stories by the newsletter issue they first appeared in, newest issue first.`} current="issues">
   <div class="wrap issues-page">
     <header class="page-head">
-      <span class="kicker">IMConnected</span>
+      <span class="kicker">{name}</span>
       <h1>Issues</h1>
-      <p>Stories from every IMConnected newsletter, grouped by the issue they first appeared in and shown in the order we sent them.</p>
+      <p>Stories from every {name} newsletter, grouped by the issue they first appeared in and shown in the order we sent them.</p>
     </header>
     {issues.length ? (
       <div class="issue-blocks">

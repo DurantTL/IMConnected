@@ -1,4 +1,5 @@
 ---
+import { inPlaceWords } from '../lib/organization';
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
 import { sections } from '../lib/sections';
@@ -193,7 +194,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
     {f.check && <input type="hidden" name="check" value={f.check} />}
     <div class="adm-search-grid">
       <label class="adm-search-q">Search
-        <input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder="Title, church, author or text" autocomplete="off" />
+        <input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder={inPlaceWords('Title, church, author or text')} autocomplete="off" />
       </label>
       <label>Section
         <select name="section">

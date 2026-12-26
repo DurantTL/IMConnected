@@ -1,9 +1,11 @@
 ---
 import Base from '../../layouts/Base.astro';
-import { SITE } from '../../lib/site';
+import { organizationFor } from '../../lib/organization';
 import { sectionsFor, requiresArea, visibleAreas } from '../../lib/sections';
 import { LIMITS } from '../../lib/limits';
 
+// Built with the default details (issue #255): the server rewrites them as it sends the page (organization-static.ts).
+const org = organizationFor(Astro.isPrerendered);
 // Built with the default sections; the script below refreshes the menus, and /api/submit checks the current ones.
 const submittable = sectionsFor(Astro.isPrerendered).filter((s) => s.submittable);
 const turnstileSiteKey = import.meta.env.PUBLIC_TURNSTILE_SITE_KEY || '';
@@ -12,7 +14,7 @@ const areaMap = Object.fromEntries(submittable.map((s) => [s.key, { required: re
 const grouped = submittable.filter((s) => s.areas?.length);
 const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
 ---
-<Base title="Submit a Story" description="Share news, stories, announcements and events from your church, school or club with IMConnected.">
+<Base title="Submit a Story" description={`Share news, stories, announcements and events from your church, school or club with ${org.name}.`}>
   <div class="wrap">
     <header class="page-head">
       <span class="kicker">Share your story</span>
@@ -146,7 +148,7 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
         <input type="checkbox" name="consent" value="yes" required />
         <span>
           I confirm this story is accurate to the best of my knowledge, I have permission to share any photos and the names of
-          people mentioned (including parent or guardian permission for minors), and I understand {SITE.name} may edit it before publishing.
+          people mentioned (including parent or guardian permission for minors), and I understand {org.name} may edit it before publishing.
         </span>
       </label>
 
@@ -159,7 +161,7 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
       {turnstileSiteKey && (
         <>
           <div class="cf-turnstile" data-sitekey={turnstileSiteKey} data-theme="auto" data-appearance="always"></div>
-          <noscript><p class="hint">The security check needs JavaScript. If you can't turn it on, please email your story to {SITE.contactEmail}.</p></noscript>
+          <noscript><p class="hint">The security check needs JavaScript. If you can't turn it on, please email your story to {org.contactEmail}.</p></noscript>
           <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
         </>
       )}

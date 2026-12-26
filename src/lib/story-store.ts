@@ -1,4 +1,5 @@
 import { EditorError } from './messages';
+import { dayStartMs, zoneDay } from './organization';
 import type { StoryScope } from './permissions';
 import { sectionMembershipSql } from './site';
 import { sections, getSection, keepUnknownSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, currentSectionKey, settleSections } from './sections';
@@ -100,7 +101,7 @@ export interface StoryInput {
 export interface Story extends StoryInput {
   id: number;
   updatedAt: number;
-  /** The America/Chicago day of the latest publish with a public note (issue #191). Read only: writeStory never changes it. */
+  /** The day, in the organization's time zone, of the latest publish with a public note (issue #191). Read only: writeStory never changes it. */
   publicUpdatedOn?: string;
 }
 
@@ -395,7 +396,7 @@ export interface PublishedFilter {
   year: string;
   featured: boolean;
   openDraft: boolean;
-  /** Edited (dashboard or Studio change) since the first day of the current America/Chicago month. */
+  /** Edited (dashboard or Studio change) since the first day of the current month. */
   editedThisMonth: boolean;
   sort: PublishedSort;
   perPage: number;
@@ -422,22 +423,10 @@ export interface PublishedRow {
   eventDate: string | null;
 }
 
-/** Wall clock in America/Chicago for an instant. */
-function chicagoParts(ms: number) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-  return { y: Number(p.year), mo: Number(p.month), d: Number(p.day), h: Number(p.hour) % 24, mi: Number(p.minute) };
-}
-
-/** The current America/Chicago year and the instant (ms) the current Chicago month began. */
+/** The current year and the instant (ms) the current month began, in the organization's time zone. */
 export function chicagoMonthStart(now = Date.now()): { year: string; startMs: number } {
-  const { y, mo } = chicagoParts(now);
-  const wall = Date.UTC(y, mo - 1, 1, 0, 0);
-  let guess = wall;
-  for (let i = 0; i < 2; i++) {
-    const p = chicagoParts(guess);
-    guess -= Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi) - wall;
-  }
-  return { year: String(y), startMs: guess };
+  const month = zoneDay(now).slice(0, 7);
+  return { year: month.slice(0, 4), startMs: dayStartMs(`${month}-01`) };
 }
 
 /** Turn query-string parameters into a filter. Anything unknown or malformed falls back to its default. */
@@ -496,7 +485,7 @@ const ORDER: Record<Exclude<PublishedSort, 'event'>, string> = {
 
 /**
  * ORDER BY text and its bound values. `event` (issue #168): upcoming first, soonest at the top, then past events newest
- * first, then those without a date. The text is constant; today (the America/Chicago day, YYYY-MM-DD) is the only bound
+ * first, then those without a date. The text is constant; today (the organization's day, YYYY-MM-DD) is the only bound
  * value, passed three times.
  */
 function orderFor(sort: PublishedSort, now: number): { sql: string; args: string[] } {

@@ -1,4 +1,5 @@
 ---
+import { inZone, inPlaceWords } from '../../lib/organization';
 // The new dashboard's Content list (issue #251): stories, announcements and events, drafts and published, one row for
 // each work. Read only: tabs, search and filters are links and a GET form, a row's Edit is the Published list's own post,
 // and ticked rows go to the existing /admin/bulk confirmation pages. What is in the list comes from lib/content-list.ts.
@@ -77,7 +78,7 @@ const first = total === 0 ? 0 : (f.page - 1) * f.perPage + 1;
 const last = Math.min(total, f.page * f.perPage);
 const base = siteUrl();
 
-const chicagoDate = (ms: number) => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' });
+const chicagoDate = (ms: number) => inZone(ms, { month: 'short', day: 'numeric', year: 'numeric' });
 const REVIEW_WORDS = { draft: 'Draft', submitted: 'Needs review', changes: 'Changes requested', approved: 'Approved' } as const;
 /** The status in words. */
 function words(r: ContentRow): string {
@@ -153,7 +154,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
         {f.status !== 'all' && <input type="hidden" name="status" value={f.status} />}
         {f.work && <input type="hidden" name="work" value={f.work} />}
         <div class="ct-bar">
-          <label class="ct-q"><span class="visually-hidden">Search</span><input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder="Search titles, churches, authors and text" autocomplete="off" /></label>
+          <label class="ct-q"><span class="visually-hidden">Search</span><input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder={inPlaceWords('Search titles, churches, authors and text')} autocomplete="off" /></label>
           <button class="cms-btn" type="submit">Search</button>
         </div>
         <details open={inFilters > 0}>

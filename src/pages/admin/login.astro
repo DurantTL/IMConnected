@@ -1,4 +1,5 @@
 ---
+import { organization } from '../../lib/organization';
 import Admin from '../../layouts/Admin.astro';
 import { SESSION_COOKIE, createSession, revokeSession, readSession, setSessionCookie } from '../../lib/auth/session';
 import { dummyVerify, verifyPassword } from '../../lib/auth/password';
@@ -28,7 +29,7 @@ const OFF = 'Sign-in that way is turned off on this site.';
 // and map to fixed text here; nothing from the URL is ever printed.
 const providers = enabledProviders().filter(methodAllowed);
 const OAUTH_TEXT: Record<string, string> = {
-  no_account: "This account isn't set up for IMConnected. Ask an admin for an invite",
+  no_account: `This account isn't set up for ${organization().name}. Ask an admin for an invite`,
   unverified: 'That provider hasn’t verified this email address, so it can’t be used to sign in.',
   locked: LOCKED_MESSAGE,
   expired: 'That sign-in request expired. Please try again.',

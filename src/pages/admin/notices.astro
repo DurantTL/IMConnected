@@ -1,4 +1,5 @@
 ---
+import { organization, zoneWords } from '../../lib/organization';
 // Email notices (issue #249): which emails the site sends, which roles may get each, and the opening and closing words.
 // Plain form posts, no JavaScript. Rules and saving are in lib/notice-settings.ts; this page reads the form.
 import Admin from '../../layouts/Admin.astro';
@@ -98,7 +99,7 @@ function sample(k: NoticeKind) {
   const title = 'A made-up story about a community garden';
   if (k === 'invite') return buildInviteEmail('A made-up administrator', 'https://example.org/admin/invite/example', { days: securitySettings().inviteDays, password: methodAllowed('password') });
   if (k === 'backup') return buildBackupAlert(48, null, 'https://example.org/admin/backups');
-  if (k === 'submission') return buildSubmissionNotice(title, 'Example Church', link);
+  if (k === 'submission') return buildSubmissionNotice(title, `Example ${organization().placeOne}`, link);
   if (k === 'summary') return buildSummaryEmail([{ name: NOTICES.submission.name, lines: [{ title, link }] }, { name: NOTICES.review.name, lines: [{ title: 'A made-up school fair', link }] }], true, 'https://example.org/admin/my-work');
   if (k === 'confirm') return buildConfirmEmail(title, 'https://example.org/confirm/?t=example');
   if (k === 'published') return buildPublishedEmail(title, 'https://example.org/stories/example/');
@@ -159,7 +160,7 @@ const PURPOSE = { security: 'Invitations and security', editorial: 'Editorial no
       <input type="hidden" name="action" value="switches" />
       <input type="hidden" name="version" value={version} />
       <input type="hidden" name="page_user" value={user.id} />
-      <p class="admin-note">Turning a role on never gives anyone more than their permissions allow: a message still goes only to someone who may open what it is about. Each person chooses right away, once a day or off on My account; the daily summary goes after {SUMMARY_HOUR}:00 a.m. Central Time.</p>
+      <p class="admin-note">Turning a role on never gives anyone more than their permissions allow: a message still goes only to someone who may open what it is about. Each person chooses right away, once a day or off on My account; the daily summary goes after {SUMMARY_HOUR}:00 a.m. {zoneWords()}.</p>
       {(['security', 'editorial', 'people'] as const).map((purpose) => (
         <section class="admin-card" aria-labelledby={`ntc-${purpose}`}>
           <h2 id={`ntc-${purpose}`}>{PURPOSE[purpose]}</h2>

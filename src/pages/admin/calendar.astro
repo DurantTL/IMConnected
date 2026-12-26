@@ -1,4 +1,5 @@
 ---
+import { zoneWords } from '../../lib/organization';
 import { can } from '../../lib/permissions';
 // The editorial calendar (issue #186): a month, or one day behind "n more". Read only: no form and no action; every
 // control is an ordinary link built from the checked address. It works without JavaScript and needs none.
@@ -53,7 +54,7 @@ const moreHref = (d: string) => to({ day: d });
     <header class="admin-page-head">
       <div>
         <h1>Calendar</h1>
-        <p class="admin-note">Read only: open an entry to work on it. Days and times are Central Time.</p>
+        <p class="admin-note">Read only: open an entry to work on it. Days and times are {zoneWords()}.</p>
       </div>
     </header>
 

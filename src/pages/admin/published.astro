@@ -1,4 +1,5 @@
 ---
+import { inZone, inPlaceWords } from '../../lib/organization';
 import Admin from '../../layouts/Admin.astro';
 import '../../styles/admin-published.css';
 import { listStoriesPage, parsePublishedFilter, publishedCounts, publishedFacets, publishedKindCounts, publishedSectionCounts, PUBLISHED_PER_PAGE, type PublishedFilter, type PublishedRow } from '../../lib/story-store';
@@ -95,7 +96,7 @@ const to = Math.min(total, page * f.perPage);
 // Page numbers: first, last, and two either side of the current page.
 const nums: (number | null)[] = [];
 for (let n = 1; n <= pages; n++) if (n === 1 || n === pages || Math.abs(n - page) <= 2) { if (nums.length && nums[nums.length - 1] !== null && n - (nums[nums.length - 1] as number) > 1) nums.push(null); nums.push(n); }
-const fmtDay = (ms: number) => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: 'short', day: 'numeric' });
+const fmtDay = (ms: number) => inZone(ms, { year: 'numeric', month: 'short', day: 'numeric' });
 const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }) : d; };
 ---
 <Admin title={KIND_TITLE[f.kind]} current="published" wide>
@@ -124,7 +125,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
     </nav>
     <form class="adm-search" method="get" action="/admin/published" role="search">
       {f.kind !== 'all' && <input type="hidden" name="kind" value={f.kind} />}
-      <label class="adm-q">Search<input type="search" name="q" value={f.q} maxlength="200" placeholder="Title, church, author or text" /></label>
+      <label class="adm-q">Search<input type="search" name="q" value={f.q} maxlength="200" placeholder={inPlaceWords('Title, church, author or text')} /></label>
       <label>Section
         <select name="section">
           <option value="">All sections</option>

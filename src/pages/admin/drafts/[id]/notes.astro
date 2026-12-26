@@ -1,4 +1,5 @@
 ---
+import { zoneWords } from '../../../../lib/organization';
 // Assignment, due date and private notes of one draft (issue #180). Its own page so it works without JavaScript, never
 // disturbs unsaved text in the story editor, and can hand back what was typed when something is refused.
 import Admin from '../../../../layouts/Admin.astro';
@@ -127,7 +128,7 @@ const unsaved = typed.trim() && (!draft || !mayNote) ? typed : '';
                 {people.map((p) => <option value={String(p.id)} selected={selected === String(p.id)}>{p.name} ({p.role})</option>)}
               </select>
             </label>
-            <label class="wk-field">Due date <span class="wk-hint">optional; Central Time</span>
+            <label class="wk-field">Due date <span class="wk-hint">optional; {zoneWords()}</span>
               <input type="date" name="due" value={dueValue} min="2000-01-01" max="2099-12-31" />
             </label>
             <p class="wk-hint">Assigning someone doesn’t give them any new access. Only people who can already work on this draft are listed.</p>

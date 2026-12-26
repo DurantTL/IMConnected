@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { organization } from '../../lib/organization';
 import { clientIp, originAllowed } from '../../lib/request';
 import { checkEmail, EmailCheckError } from '../../lib/email-check';
 import { verifyTurnstile } from '../../lib/turnstile';
@@ -71,7 +72,7 @@ async function notifyDiscord(text: string) {
 }
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  if (!originAllowed(request)) return respond(request, 403, { ok: false, error: 'Submissions must come from the IMConnected website.' });
+  if (!originAllowed(request)) return respond(request, 403, { ok: false, error: `Submissions must come from the ${organization().name} website.` });
 
   const ip = clientIp(request, clientAddress);
   if (rateLimited(ip)) return respond(request, 429, { ok: false, error: 'Too many submissions. Please try again later.' });
@@ -157,7 +158,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     void notifyEditorsOfSubmission({ id: draftId, title: sub.title, church: sub.church, kind: sub.kind })
       .then((n) => console.log(`[submit] draft #${draftId}: editor notifications sent ${n.sent}, failed ${n.failed}`))
       .catch(() => console.warn(`[submit] draft #${draftId}: editor notifications failed`));
-    void notifyDiscord(`📰 **New IMConnected ${sub.kind} submission**\n**${discordEsc(sub.title)}**\n${discordEsc(sub.church)} · ${discordEsc(section ?? '')}\n${siteUrl()}/admin/drafts/${draftId}`).catch(() => {});
+    void notifyDiscord(`📰 **New ${discordEsc(organization().name)} ${sub.kind} submission**\n**${discordEsc(sub.title)}**\n${discordEsc(sub.church)} · ${discordEsc(section ?? '')}\n${siteUrl()}/admin/drafts/${draftId}`).catch(() => {});
     return respond(request, 200, { ok: true }, sub.kind);
   } catch (err) {
     if (err instanceof ValidationError || err instanceof EmailCheckError) return respond(request, 400, { ok: false, error: err.message });

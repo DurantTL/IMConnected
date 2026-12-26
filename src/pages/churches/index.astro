@@ -1,4 +1,5 @@
 ---
+import { inPlaceWords } from '../../lib/organization';
 // /churches/ (issue #185): visible entries that have a live story, by state, with a plain GET search. The plain page is cached;
 // a search never is (src/middleware.ts).
 import Base from '../../layouts/Base.astro';
@@ -31,16 +32,16 @@ const groups = [...new Set(found.map((c) => (stateName(c.state) ? c.state : ''))
   .sort((a, b) => rank(a).localeCompare(rank(b), 'en'))
   .map((code) => ({ code, label: stateName(code) || 'Other places', entries: found.filter((c) => (stateName(c.state) ? c.state : '') === code) }));
 ---
-<Base title="Churches and schools" description="Find stories and upcoming events from churches, schools and clubs across the conference." noindex={!!words.length || !all.length}>
+<Base title={inPlaceWords('Churches and schools')} description={inPlaceWords('Find stories and upcoming events from churches, schools and clubs across the conference.')} noindex={!!words.length || !all.length}>
   <div class="wrap churches-page">
     <header class="page-head">
-      <h1>Churches and schools</h1>
-      <p>Stories and upcoming events, by church, school and club.</p>
+      <h1>{inPlaceWords('Churches and schools')}</h1>
+      <p>{inPlaceWords('Stories and upcoming events, by church, school and club.')}</p>
     </header>
     {all.length === 0 ? (
       <div class="church-empty">
-        <p>No churches or schools are listed yet. You can still read the latest church news, or tell us what is happening at yours.</p>
-        <div class="church-links"><a class="church-link" href="/news/churches/">Church news</a><a class="church-link" href="/submit/">Submit a story</a></div>
+        <p>{inPlaceWords('No churches or schools are listed yet. You can still read the latest church news, or tell us what is happening at yours.')}</p>
+        <div class="church-links"><a class="church-link" href="/news/churches/">{inPlaceWords('Church news')}</a><a class="church-link" href="/submit/">Submit a story</a></div>
       </div>
     ) : (
       <>
@@ -53,7 +54,7 @@ const groups = [...new Set(found.map((c) => (stateName(c.state) ? c.state : ''))
           <section class="church-block" aria-labelledby={`state-${g.code || 'other'}`}>
             <h2 id={`state-${g.code || 'other'}`}>{g.label}</h2>
             <ul class="church-list">
-              {g.entries.map((c) => <li><a href={`/churches/${c.slug}/`}><strong>{c.name}</strong><span>{[CHURCH_TYPES[c.type], c.city].filter(Boolean).join(' · ')}</span></a></li>)}
+              {g.entries.map((c) => <li><a href={`/churches/${c.slug}/`}><strong>{c.name}</strong><span>{[inPlaceWords(CHURCH_TYPES[c.type]), c.city].filter(Boolean).join(' · ')}</span></a></li>)}
             </ul>
           </section>
         ))}

@@ -19,36 +19,34 @@ import { getDraft, isEditable, takeVersion, tx, fail, type OpResult } from './dr
 import { publishDraftItem } from './bulk-actions';
 import { MAX_FAILURES, userMayDraft } from './draft-access';
 import { statusSql } from './actor-sql';
+import { inZone, zoneParts, zoneWords } from './organization';
+import { messageZone } from './messages';
 
 export const SCHEDULE_ZONE = 'America/Chicago';
 export { MAX_FAILURES };
+messageZone(zoneWords); // the words for the zone in "that time has already passed"
 export const CLAIM_STALE_MS = 5 * 60_000;
 const MAX_AHEAD_MS = 366 * 24 * 3600_000;
 
-// ---------- America/Chicago time ----------
+// ---------- the organization's time zone (issue #255) ----------
 
-const partsOf = (ms: number) => {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: SCHEDULE_ZONE, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-  return { y: Number(p.year), mo: Number(p.month), d: Number(p.day), h: Number(p.hour) % 24, mi: Number(p.minute) };
-};
-
-/** "2026-11-02T08:30" (a datetime-local value, Central Time) to ms, or null when it is malformed or does not exist (the spring-forward gap). */
+/** "2026-11-02T08:30" (a datetime-local value, in that zone) to ms, or null when it is malformed or does not exist (the spring-forward gap). */
 export function chicagoLocalToMs(value: string): number | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
   if (!m) return null;
   const [y, mo, d, h, mi] = m.slice(1).map(Number);
   const wall = Date.UTC(y, mo - 1, d, h, mi);
-  // Find the UTC instant whose Chicago wall clock reads this time; two passes settle the daylight-saving offset.
+  const reads = (ms: number) => { const p = zoneParts(ms); return Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi); };
+  // Find the UTC instant whose clock reads this time; two passes settle the daylight-saving offset. Far east of UTC the
+  // two passes can step over a change, so the offsets a day either side are tried too.
   let guess = wall;
-  for (let i = 0; i < 2; i++) {
-    const p = partsOf(guess);
-    guess -= Date.UTC(p.y, p.mo - 1, p.d, p.h, p.mi) - wall;
-  }
-  const back = partsOf(guess);
-  return back.y === y && back.mo === mo && back.d === d && back.h === h && back.mi === mi ? guess : null;
+  for (let i = 0; i < 2; i++) guess -= reads(guess) - wall;
+  const tries = [guess, ...[-36, 36].map((hours) => wall - (reads(wall + hours * 3_600_000) - (wall + hours * 3_600_000)))];
+  const found = tries.find((ms) => { const p = zoneParts(ms); return p.y === y && p.mo === mo && p.d === d && p.h === h && p.mi === mi; });
+  return found ?? null;
 }
 
-/** A well-formed Central Time that does not exist (the hour skipped when the clocks spring forward). */
+/** A well-formed time that does not exist (the hour skipped when the clocks spring forward). */
 export function isChicagoGap(value: string): boolean {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value.trim());
   if (!m) return false;
@@ -59,16 +57,16 @@ export function isChicagoGap(value: string): boolean {
   return chicagoLocalToMs(value) === null;
 }
 
-/** The value for a datetime-local input, in Central Time. */
+/** The value for a datetime-local input, in the organization's time zone. */
 export function msToChicagoInput(ms: number): string {
-  const p = partsOf(ms);
+  const p = zoneParts(ms);
   const z = (n: number, w = 2) => String(n).padStart(w, '0');
   return `${z(p.y, 4)}-${z(p.mo)}-${z(p.d)}T${z(p.h)}:${z(p.mi)}`;
 }
 
-/** "Mon, Nov 2, 2026, 8:30 AM CST" (always Central Time, CDT or CST as it applies, never the viewer's own zone). */
+/** "Mon, Nov 2, 2026, 8:30 AM CST" (always the organization's time zone, never the viewer's own). */
 export function fmtChicago(ms: number): string {
-  return new Intl.DateTimeFormat('en-US', { timeZone: SCHEDULE_ZONE, weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(new Date(ms));
+  return inZone(ms, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
 }
 
 // ---------- a person's actions ----------
