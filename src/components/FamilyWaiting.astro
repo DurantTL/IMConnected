@@ -1,0 +1,9 @@
+---
+// "Family notices waiting (3)" where a person lands (issue #270): Home, My work and the drafts list. The email about a new
+// notice does not reach someone in quiet hours or with a daily summary, so it is said here too. Nothing when none waits.
+import { can } from '../lib/permissions';
+import { counts } from '../lib/family-notices';
+
+const waiting = can(Astro.locals.user, 'family.manage') ? counts().new : 0;
+---
+{waiting > 0 && <p id="family-waiting"><a class="cms-btn secondary" style="min-height:44px" href="/admin/family-notices?status=new">Family notices waiting ({waiting})</a></p>}

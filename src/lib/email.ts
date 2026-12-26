@@ -116,6 +116,20 @@ export function buildSubmissionNotice(title: string, church: string, link: strin
   return { subject: fromAgent ? `New story from the AI agent: ${t}` : `New ${kind} submission: ${t}`, text, html };
 }
 
+/** A family notice is waiting (issue #270): the kind and a link only. */
+export function buildFamilyNotice(kindName: string, link: string) {
+  const org = organization();
+  const what = `A new family notice (${kindName.toLowerCase()}) is waiting in ${org.name}.`;
+  const why = 'You get this email because you look after family notices and “Email me when a story is submitted” is on in My account.';
+  const text = [what, '', `Open it in the dashboard: ${link}`, '', why.replace(/[“”]/g, '"')].join('\n');
+  const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
+<p>${escHtml(what)}</p>
+<p style="margin:28px 0"><a href="${escHtml(link)}" style="background:#1f4e79;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;display:inline-block;font-weight:600">Open in the dashboard</a></p>
+<p style="font-size:14px;color:#555">${escHtml(why)}</p>
+</body></html>`;
+  return { subject: `New family notice: ${kindName.toLowerCase()}`, text, html };
+}
+
 /** One summary email for a bulk submit from the AI agent: only escaped titles and dashboard links, never contacts or story text. */
 export function buildBatchNotice(items: { id: number; title: string }[], site: string) {
   const org = organization();

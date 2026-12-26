@@ -1,7 +1,7 @@
 import { featureOn, kindOn } from '../../lib/features';
 import type { APIRoute } from 'astro';
 import { organization } from '../../lib/organization';
-import { clientIp, originAllowed } from '../../lib/request';
+import { clientIp, originAllowed, sentTooQuickly } from '../../lib/request';
 import { checkEmail, EmailCheckError } from '../../lib/email-check';
 import { verifyTurnstile } from '../../lib/turnstile';
 import { sendConfirmationEmail } from '../../lib/email';
@@ -97,8 +97,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
 
   // Bot traps: hidden field filled in, or form sent faster than a human could type
-  const started = Number(fd.get('t') || 0);
-  if (String(fd.get('website') || '') !== '' || (started && Date.now() - started < 4000)) {
+  if (String(fd.get('website') || '') !== '' || sentTooQuickly(fd.get('t'))) {
     console.warn('[submit] bot trap triggered', ip);
     return respond(request, 200, { ok: true }); // pretend success
   }

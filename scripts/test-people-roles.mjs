@@ -164,6 +164,7 @@ const CASES = {
   'sitecheck.view': [[], page(() => '/admin/site-check')],
   'magazine.view': [[], page(() => '/admin/magazine')],
   'magazine.manage': [[], page(() => '/admin/magazine/sections')],
+  'family.manage': [[], page(() => '/admin/family-notices')],
   'homepage.manage': [[], page(() => '/admin/homepage')],
   'chrome.manage': [[], page(() => '/admin/header-footer')],
   'appearance.manage': [[], page(() => '/admin/appearance')],
@@ -177,7 +178,7 @@ const BASE_GRANTS = { 'calendar.view': 'all', 'media.use': 'all', 'design.use': 
 
 async function switches() {
   // Conferences and the magazine start off, and their screens with them (issues #267, #269).
-  run("INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?1, 1) ON CONFLICT (id) DO UPDATE SET config = ?1, version = version + 1", JSON.stringify({ on: ['groups', 'magazine', 'languages', 'designs'] }));
+  run("INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?1, 1) ON CONFLICT (id) DO UPDATE SET config = ?1, version = version + 1", JSON.stringify({ on: ['groups', 'magazine', 'familynotices', 'languages', 'designs'] }));
   await new Promise((done) => setTimeout(done, 1300)); // the server reads the switches once a second
   run("INSERT INTO design_templates (name, version, data, created_at, updated_at) VALUES ('Synthetic template', 1, '{\"v\":1,\"idea\":\"\",\"bg\":{\"color\":\"#ffffff\",\"photo\":false,\"key\":\"\",\"z\":1,\"px\":50,\"py\":50,\"dim\":0,\"dimColor\":\"#000000\"},\"layers\":[]}', 1, 1)");
   check('every permission a role can hold has a case (writing your own drafts is always on; Connections is never offered)', PERMISSIONS.filter((p) => !p.floor && !p.adminOnly).every((p) => CASES[p.key]) && Object.keys(CASES).length === PERMISSIONS.filter((p) => !p.floor && !p.adminOnly).length);

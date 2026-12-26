@@ -20,7 +20,7 @@ import { organization, inPlaceWords, zoneShortWords } from '../lib/organization'
 
 interface Props {
   title: string;
-  current?: 'notices' | 'home' | 'review' | 'settings' | 'content' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'organization' | 'features' | 'search' | 'google' | 'publishing-rules' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'style-guide' | 'issues' | 'magazine' | 'magazine-sections' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'designs' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'podcast' | 'storage' | 'redirects' | 'site-check' | 'audit' | 'find' | 'help';
+  current?: 'notices' | 'home' | 'review' | 'settings' | 'content' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'organization' | 'features' | 'search' | 'google' | 'publishing-rules' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'style-guide' | 'issues' | 'magazine' | 'magazine-sections' | 'family-notices' | 'family-settings' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'designs' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'podcast' | 'storage' | 'redirects' | 'site-check' | 'audit' | 'find' | 'help';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -70,6 +70,8 @@ const ICONS: Record<string, string> = {
   issues: 'M4 6h16v12H4zM4 7l8 6 8-6',
   magazine: 'M4 5h7a1 1 0 011 1v13a2 2 0 00-2-1H4zM20 5h-7a1 1 0 00-1 1v13a2 2 0 012-1h6z',
   'magazine-sections': 'M4 6h16M4 12h16M4 18h10',
+  'family-notices': 'M12 20s-7-4.5-7-10a4 4 0 017-2.5A4 4 0 0119 10c0 5.500-7 10-7 10z',
+  'family-settings': 'M4 7h16M4 17h16M9 4v6M15 14v6',
   pages: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4',
   navigation: 'M4 6h16M4 12h16M4 18h10',
   organization: 'M4 21h16M6 21V4h9v17M15 9h3v12M9 8h3M9 12h3M9 16h3',

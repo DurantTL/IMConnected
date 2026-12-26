@@ -434,6 +434,19 @@ The buttons under **Show** turn each kind off and on. **Previous**, **Today** an
 
 What you see follows your role. Contributors see their own drafts, and section editors their sections' drafts and their own. Everyone sees published stories and events. Administrators see every newsletter issue and are taken to Newsletter issues; others see an issue once it has a story on the website, and are taken to its public page.
 
+## Family notices
+
+Only when **Family notices** is on (Features). Families send obituaries, weddings, anniversaries, birthdays, births and new members at `/family-notices/send/`, with a tick saying they have the family's permission.
+
+- **Family notices** (`/admin/family-notices`): everything sent in, by status and kind. **Add a notice** types one in for someone who came to the office.
+- Open one to edit it. **Approve and put on the website** is the only way it shows; **Don't use it** and **Take off the website** remove it. A saved change to an approved notice shows at once (under "a second person approves", it waits to be approved again).
+- **Who sent it** (name, email, phone) is shown only to people who may see contact details, only on that screen. It is deleted 180 days after the first decision; a notice set aside or taken down is deleted after 30 days, and one nobody has decided on 180 days after its last change (not while it is planned for this month's magazine or a later one). Backups already made keep it until they are rotated out.
+- **Family notices waiting (n)** on Home, My work and the drafts list opens what is waiting. The email about a new notice is not sent, then or later, to anyone in quiet hours or with a daily summary, so look there.
+- An approved birthday or anniversary can't be changed to fewer years than the rules allow.
+- **Magazine issue** puts it in a month (Magazine also has a **Family notices** tab). Approved ones follow the stories in the text you copy for layout, with their dates, church and the photo's file name and description.
+- **Family notice settings** (administrators): which kinds can be sent, the starting years for anniversaries and birthdays, and whether search engines may list the pages (off by default).
+- The home page has a **Family notices** block, hidden until you show it on Home page layout. Search engines are asked not to quote it while they may not list the pages.
+
 ## Magazine (print planning)
 
 For planning a monthly printed magazine from the same stories. It is off until an administrator turns on **Monthly magazine** under **Features**. Readers never see any of it.

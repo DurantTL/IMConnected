@@ -5,6 +5,10 @@ import { currentSectionKey, sections } from './sections.ts';
 /** The fixed blocks, in today's page order. Rails (`rail-<id>`) are the only repeatable blocks. */
 export const FIXED_BLOCKS = ['intro', 'spotlight', 'featured', 'hero', 'latest_issue', 'topics', 'community', 'archive', 'cta'] as const;
 export type FixedBlockKey = typeof FIXED_BLOCKS[number];
+/** Blocks a feature adds (issue #270). Never added to a layout by itself, so a saved or default layout renders as before. */
+export const OPTIONAL_BLOCKS = ['notices'] as const;
+export type OptionalBlockKey = typeof OPTIONAL_BLOCKS[number];
+const known = (key: string) => (FIXED_BLOCKS as readonly string[]).includes(key) || (OPTIONAL_BLOCKS as readonly string[]).includes(key);
 export interface HomepageBlock { key: string; visible: boolean; section?: string }
 export interface HomepageLayout { version: number; blocks: HomepageBlock[]; design: HomepageDesign }
 
@@ -29,7 +33,7 @@ export const RAIL_KEY = /^rail-[a-z0-9]{1,16}$/;
 export const isRailKey = (key: string) => RAIL_KEY.test(key);
 
 /** Admin-facing names and one-line descriptions of the fixed blocks. */
-export const BLOCK_INFO: Record<FixedBlockKey, { label: string; note: string }> = {
+export const BLOCK_INFO: Record<FixedBlockKey | OptionalBlockKey, { label: string; note: string }> = {
   intro: { label: 'Introduction', note: 'The page title, tagline and story count.' },
   spotlight: { label: 'Event spotlight', note: 'Upcoming events and announcements (shown only when there are some).' },
   featured: { label: 'Featured story panel', note: 'The newest featured story. When hidden, that story can appear in the top stories and rails instead.' },
@@ -39,6 +43,7 @@ export const BLOCK_INFO: Record<FixedBlockKey, { label: string; note: string }> 
   community: { label: 'Across the Conference', note: 'The News areas side by side.' },
   archive: { label: 'From the archive', note: 'Older stories (shown only when there are enough).' },
   cta: { label: 'Submit a story', note: 'The call to action at the end of the page.' },
+  notices: { label: 'Family notices', note: 'The three newest approved family notices (shown only when there are some). Search engines are asked not to quote it unless “Let search engines list family notices” is on.' },
 };
 
 /** Home page copy for a rail's “more” link; any other section gets a generic one. */
@@ -99,7 +104,7 @@ export function keepUnknownBlocks(stored: unknown, next: readonly HomepageBlock[
 
 /** Strict: for saving. Refuses anything unknown, repeated, over the rail limit, or with an invalid section. Missing fixed blocks are added. */
 export function normalizeHomepageBlocks(value: unknown): HomepageBlock[] {
-  if (!Array.isArray(value) || value.length > FIXED_BLOCKS.length + RAIL_LIMIT) throw new Error('The home page layout could not be read.');
+  if (!Array.isArray(value) || value.length > FIXED_BLOCKS.length + OPTIONAL_BLOCKS.length + RAIL_LIMIT) throw new Error('The home page layout could not be read.');
   const seen = new Set<string>(), railSections = new Set<string>(); let rails = 0;
   const blocks = value.map((raw): HomepageBlock => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Each home page block needs a key.');
@@ -115,7 +120,7 @@ export function normalizeHomepageBlocks(value: unknown): HomepageBlock[] {
       railSections.add(section);
       return { key: r.key, visible: r.visible, section };
     }
-    if (!(FIXED_BLOCKS as readonly string[]).includes(r.key)) throw new Error('Each home page block must be known and appear once.');
+    if (!known(r.key)) throw new Error('Each home page block must be known and appear once.');
     return { key: r.key, visible: r.visible };
   });
   const full = fillMissing(blocks);
@@ -135,7 +140,7 @@ export function readableHomepageBlocks(value: unknown): HomepageBlock[] {
       const section = currentSectionKey(r.section);
       if (typeof section !== 'string' || !sections().some((s) => s.key === section) || rails >= RAIL_LIMIT || railSections.has(section)) continue; // one rail per section: a later repeat is dropped
       railSections.add(section); rails++; seen.add(r.key); kept.push({ key: r.key, visible: r.visible, section });
-    } else if ((FIXED_BLOCKS as readonly string[]).includes(r.key)) { seen.add(r.key); kept.push({ key: r.key, visible: r.visible }); }
+    } else if (known(r.key)) { seen.add(r.key); kept.push({ key: r.key, visible: r.visible }); }
   }
   const full = fillMissing(kept);
   return full.some((b) => b.visible) ? full : defaultBlocks();

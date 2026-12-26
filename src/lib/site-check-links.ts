@@ -31,6 +31,8 @@ export interface Known {
   series: ReadonlyMap<string, number>;
   /** Live stories under each conference or group (issue #268), by key; null while there are no such pages. */
   groups: ReadonlyMap<string, number> | null;
+  /** Approved family notices (issue #270) by the kind's address; null while there are no such pages. */
+  family: ReadonlyMap<string, number> | null;
   /** Live stories in each language, by the language's address (issue #271); null while there are no such pages. */
   languages: ReadonlyMap<string, number> | null;
   /** Old topic addresses that redirect to a topic with a page. */
@@ -77,6 +79,16 @@ function answers(k: Known, path: string, from: LinkFrom, moves: number): Answer 
     return yes(k.stories.has(slug) || from === 'text');
   }
   if (first === 'issues') return yes(parts.length === 2 && NUMBER.test(second) && k.issues.has(Number(second)));
+  if (first === 'family-notices' && k.family) {
+    if (second === 'photo') return 'unknown';
+    if (parts.length === 1) return yes(k.family.size);
+    if (second === 'send') return yes(parts.length === 2);
+    const all = [...k.family.values()].reduce((a, b) => a + b, 0);
+    if (second === 'page') return yes(parts.length === 3 && NUMBER.test(parts[2]) && Number(parts[2]) <= pageCount(all));
+    const count = k.family.get(second) ?? 0;
+    if (parts.length === 2) return yes(count);
+    return yes(count && parts.length === 4 && parts[2] === 'page' && NUMBER.test(parts[3]) && Number(parts[3]) <= pageCount(count));
+  }
   const listed = first === 'authors' ? k.authors : first === 'churches' ? k.churches : first === 'topics' ? k.topics : first === 'series' ? k.series : first === 'groups' ? k.groups : first === 'language' ? k.languages : null;
   if (listed) {
     if (first === 'groups' && parts.length === 1) return yes(listed.size);

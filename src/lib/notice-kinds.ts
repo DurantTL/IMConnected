@@ -1,7 +1,7 @@
 // The one table of the site's emails (issue #249): what each is called, why it is sent (which sender and hourly limit),
 // who may get it anyway, and what an organization or a person may change. Pure: no database, no imports.
 
-export const NOTICE_KEYS = ['invite', 'backup', 'submission', 'review', 'changes', 'approved', 'assigned', 'summary', 'confirm', 'published'] as const;
+export const NOTICE_KEYS = ['invite', 'backup', 'submission', 'review', 'changes', 'approved', 'assigned', 'family', 'summary', 'confirm', 'published'] as const;
 export type NoticeKind = (typeof NOTICE_KEYS)[number];
 
 export interface NoticeInfo {
@@ -19,7 +19,7 @@ export interface NoticeInfo {
   /** Does "only my sections" apply? Only to the messages that go to many people about a draft. */
   bySection: boolean;
   /** The permission a recipient needs anyway, whatever any setting says. */
-  needs: 'submission.notify' | 'draft.publish' | 'draft.view' | 'backups.manage' | null;
+  needs: 'submission.notify' | 'draft.publish' | 'draft.view' | 'backups.manage' | 'family.manage' | null;
   /** Who can get it, in words. */
   who: string;
 }
@@ -36,6 +36,7 @@ export const NOTICES: Readonly<Record<NoticeKind, NoticeInfo>> = {
   changes: { ...staff, name: 'Changes requested', about: 'An editor asked the writer for changes.', column: 'notify_changes', bySection: false, needs: 'draft.view', who: 'The person who started the draft.' },
   approved: { ...staff, name: 'Approved', about: 'A writer’s draft was approved.', column: 'notify_approved', bySection: false, needs: 'draft.view', who: 'The person who started the draft.' },
   assigned: { ...staff, name: 'Assigned to you', about: 'A draft was assigned to someone.', column: 'notify_assigned', bySection: false, needs: 'draft.view', who: 'The person it is assigned to.' },
+  family: { ...staff, personal: false, name: 'New family notices', about: 'A family sent a notice from the website. The email says which kind and links to it: no names or contact details.', column: null, bySection: false, needs: 'family.manage', who: 'People who look after family notices and have the new-submission email on. Nobody in quiet hours or with a daily summary: Home and My work show what is waiting.' },
   summary: { purpose: 'editorial', orgCanStop: false, byRole: false, personal: false, column: null, bySection: false, needs: null, name: 'Daily summary and held messages', about: 'One message listing several notices, for people who chose once a day or set quiet hours.', who: 'Whoever chose it on My account.' },
   confirm: { ...submitter, name: 'Address confirmation', about: 'Asks someone who used the public form to confirm their email address. Without it, no thank-you message is sent either.', who: 'The person who sent the form.' },
   published: { ...submitter, name: 'Your story is published', about: 'A thank-you with the link, once, to someone whose address is confirmed.', who: 'The person who sent the form.' },

@@ -4,6 +4,7 @@ import { sweepCovers } from './issue-covers';
 import { sweepLibrary } from './library-sweep';
 import { sweepAuthorPhotos } from './authors';
 import { sweepPagePhotos } from './pages';
+import { expireFamilyData, sweepFamilyPhotos } from './family-notices';
 import { sweepAudio } from './audio-files';
 import { videoStore } from './video-files';
 import { documentStore } from './document-files';
@@ -33,7 +34,7 @@ function safeRun(): void {
   try {
     const n = runRetention();
     lastRun = Date.now();
-    if (scrubPending()) scrubWithRetry(); // a removed correction or key not yet cleared before a restart (issues #191, #247)
+    if (scrubPending()) scrubWithRetry(); // something removed but not yet cleared before a restart (issues #191, #247, #270)
     pruneLog(); // the list of recent emails: 30 days at most (issue #248)
     pruneMisses(); // searches that found nothing: 90 days at most (issue #262)
     pruneMissed(); // missed addresses: 90 days at most (issue #263)
@@ -45,6 +46,10 @@ function safeRun(): void {
     if (portraits) console.log(`[retention] removed ${portraits} old profile photos`);
     const pagePhotos = sweepPagePhotos(); // page photos no copy or version uses (issue #189)
     if (pagePhotos) console.log(`[retention] removed ${pagePhotos} unused page photos`);
+    const family = expireFamilyData(); // family notices and senders' details past their time (issue #270)
+    if (family.contacts || family.notices) console.log(`[retention] removed ${family.contacts} family notice contacts and ${family.notices} family notices`);
+    const familyPhotos = sweepFamilyPhotos(); // family notice photos nothing names
+    if (familyPhotos) console.log(`[retention] removed ${familyPhotos} unused family notice photos`);
     const recordings = sweepAudio(); // recordings nothing mentions (issue #257)
     if (recordings) console.log(`[retention] removed ${recordings} unused recordings`);
     const clips = videoStore.sweep(); // video and captions files nothing mentions (issue #258)

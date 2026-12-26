@@ -49,6 +49,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'issue.manage', group: 'Newsletter and social', label: 'Newsletter issues' },
   { key: 'design.use', group: 'Content', label: 'Use Studio', hint: 'Make designs for a story they may edit, and save layouts as templates' },
   { key: 'design.manage', group: 'Content', label: 'Manage design templates', hint: 'Rename and delete the saved templates' },
+  { key: 'family.manage', group: 'Content', label: 'Family notices', hint: 'Read, approve and take down notices sent by families. Who sent one is shown only to those who may also see contact details' },
+  { key: 'family.settings', group: 'Site', label: 'Family notice settings', hint: 'Which notices families can send, the youngest age and fewest years, and search engines', adminOnly: true },
   { key: 'magazine.view', group: 'Newsletter and social', label: 'See the magazine', hint: 'What is in each month’s issue. Anyone who edits other people’s stories sees it already' },
   { key: 'magazine.manage', group: 'Newsletter and social', label: 'Plan the magazine', hint: 'Themes, deadlines, sections and order' },
   { key: 'page.manage', group: 'Site', label: 'Pages such as About' },
@@ -104,7 +106,7 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
   communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS)] },

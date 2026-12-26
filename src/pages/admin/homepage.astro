@@ -69,6 +69,13 @@ if (Astro.request.method === 'POST') {
     }
   } catch (e) { fail(400, e instanceof Error ? e.message : 'The layout could not be saved.'); staged = submitted && blocks.length > 0; }
 }
+// Issue #270: the family notices block is offered, hidden, only while the feature is on. While it is off the stored one
+// is left out of the form and kept by the save (keepUnknownBlocks).
+if (!featureOn('familynotices')) blocks = blocks.filter((b) => b.key !== 'notices');
+else if (!blocks.some((b) => b.key === 'notices')) {
+  const at = blocks.findIndex((b) => b.key === 'cta');
+  blocks = blocks.toSpliced(at < 0 ? blocks.length : at, 0, { key: 'notices', visible: false });
+}
 const railCount = blocks.filter((b) => isRailKey(b.key)).length;
 const offeredSections = sections();
 const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) && b.section === s.key));

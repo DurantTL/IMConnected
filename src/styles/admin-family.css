@@ -1,0 +1,35 @@
+/* Family notices in the dashboard (issue #270). Everything is under .fam so nothing else changes. */
+.fam { max-width: 46rem; }
+.fam-row { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.fam-row > * { flex: 1 1 14rem; min-width: 0; }
+.fam-field { display: block; margin: 12px 0 4px; font-weight: 700; }
+.fam-field :is(input, select, textarea), .fam-line select { display: block; width: 100%; box-sizing: border-box; min-height: 44px; margin-top: 4px; padding: 10px 12px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+.fam-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; }
+.fam-check input { width: 1.25rem; height: 1.25rem; flex: none; }
+.fam button, .fam .cms-btn { min-height: 44px; }
+.fam-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0; }
+.fam-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.fam-links a, .fam-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; justify-content: center; font-weight: 700; }
+.fam-links a { padding: 0 14px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); text-decoration: none; }
+.fam-links a[aria-current="page"] { background: var(--adm-fill, var(--adm-navy)); color: var(--adm-on-fill, #fff); }
+.fam-list { list-style: none; margin: 16px 0; padding: 0; }
+.fam-list > li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 0; border-top: 1px solid var(--adm-line); overflow-wrap: anywhere; }
+.fam-what { flex: 1 1 16rem; min-width: 0; }
+.fam-what p { margin: 2px 0; }
+.fam-title { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.fam-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.fam-line label { font-weight: 700; }
+.fam-photo { display: block; max-width: 100%; max-height: 320px; height: auto; object-fit: contain; margin: 8px 0; }
+.fam dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; overflow-wrap: anywhere; }
+.fam dt { font-weight: 700; }
+.fam dd { margin: 0; }
+@media (max-width: 420px) { .fam dl { grid-template-columns: minmax(0, 1fr); } }
+.fam .admin-card { margin: 0 0 20px; }
+.fam .admin-card :is(input[type="checkbox"]) { width: 1.25rem; min-height: 0; padding: 0; }
+.fam .admin-card .fam-check { margin: 0; }
+.fam .admin-card button { margin-top: 0; }
+.fam .admin-card button.secondary { background: var(--adm-card, #fff); color: var(--adm-navy); border: 1px solid var(--adm-field); }
+.fam .admin-card button.danger { background: var(--adm-danger, var(--adm-coral)); color: var(--adm-on-fill, #fff); }
+.fam .family-errors a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
+.fam .family-error { display: block; margin: 4px 0; font-size: .88rem; font-weight: 600; color: var(--adm-bad-ink, #8a1f12); }
+.fam [aria-invalid="true"] { border-color: var(--adm-bad-ink, #8a1f12); }

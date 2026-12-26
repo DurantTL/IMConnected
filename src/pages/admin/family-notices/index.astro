@@ -1,0 +1,64 @@
+---
+// Family notices (issue #270): what has come in, by status and kind, 25 a page. No contact details here or anywhere but
+// a notice's own screen.
+import '../../../styles/admin-family.css';
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { STATUSES, STATUS_WORDS, counts, familyPagesOn, familySettings, listNotices, publicCounts, type Status } from '../../../lib/family-notices';
+import { KINDS, KIND_INFO, belowMinimum, isKind } from '../../../lib/family-rules';
+import { centralTime } from '../../../lib/central-time';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'family.manage')) return new Response(null, { status: 404 });
+const q = Astro.url.searchParams;
+const status = (STATUSES as string[]).includes(q.get('status') ?? '') ? (q.get('status') as Status) : '';
+const kindAsked = q.get('kind');
+const kind = isKind(kindAsked) ? kindAsked : '';
+const asked = /^[1-9]\d{0,5}$/.test(q.get('page') ?? '') ? Number(q.get('page')) : 1;
+const list = listNotices({ status, kind, page: asked });
+const byStatus = counts();
+const settings = familySettings();
+const href = (s: string, k: string) => { const p = new URLSearchParams(); if (s) p.set('status', s); if (k) p.set('kind', k); const t = p.toString(); return `/admin/family-notices${t ? `?${t}` : ''}`; };
+const onSite = familyPagesOn() && publicCounts().size > 0;
+const total = Object.values(byStatus).reduce((a, b) => a + b, 0);
+---
+<Admin title="Family notices" current="family-notices">
+  <div class="fam">
+    <h1>Family notices</h1>
+    <p class="admin-note">Sent in from the website or added by the office. Nothing appears to readers until someone approves it.</p>
+    <p class="fam-actions">
+      <a class="cms-btn" href="/admin/family-notices/new">Add a notice</a>
+      {can(user, 'family.settings') && <a class="cms-btn secondary" href="/admin/family-notices/settings">Family notice settings</a>}
+      {onSite && <a class="fam-link" href="/family-notices/">View on the website</a>}
+    </p>
+    <ul class="fam-links" aria-label="By status">
+      <li><a href={href('', kind)} aria-current={status === '' ? 'page' : undefined}>All ({total})</a></li>
+      {STATUSES.map((s) => <li><a href={href(s, kind)} aria-current={status === s ? 'page' : undefined}>{STATUS_WORDS[s]} ({byStatus[s]})</a></li>)}
+    </ul>
+    <form class="fam-line" method="get" action="/admin/family-notices">
+      {status && <input type="hidden" name="status" value={status} />}
+      <label class="fam-field">Kind<select name="kind"><option value="">Every kind</option>{KINDS.map((k) => <option value={k} selected={k === kind}>{KIND_INFO[k].many}</option>)}</select></label>
+      <button type="submit" class="cms-btn secondary">Show</button>
+    </form>
+    {list.items.length === 0 ? <p>No notices here yet.</p> : (
+      <ul class="fam-list">
+        {list.items.map((n) => (
+          <li>
+            <div class="fam-what">
+              <a class="fam-title" href={`/admin/family-notices/${n.id}`}>{n.names}</a>
+              <p class="admin-note">{[KIND_INFO[n.kind].one, STATUS_WORDS[n.status], n.status === 'new' && belowMinimum(n.kind, n.years, settings) ? 'Below the minimum' : '', `${n.source === 'form' ? 'Sent' : 'Added'} ${centralTime(n.createdAt)}`].filter(Boolean).join(' · ')}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    )}
+    {list.pages > 1 && (
+      <nav class="fam-actions" aria-label="Pages">
+        {list.page > 1 && <a class="cms-btn secondary" href={`${href(status, kind)}${status || kind ? '&' : '?'}page=${list.page - 1}`}>Previous</a>}
+        <span>Page {list.page} of {list.pages}</span>
+        {list.page < list.pages && <a class="cms-btn secondary" href={`${href(status, kind)}${status || kind ? '&' : '?'}page=${list.page + 1}`}>Next</a>}
+      </nav>
+    )}
+  </div>
+</Admin>

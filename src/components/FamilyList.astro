@@ -1,0 +1,63 @@
+---
+// The public list of family notices (issue #270): plain cards, whole photos, names as headings, no comments. Text is
+// shown as typed (escaped by Astro), never as HTML or Markdown.
+import Base from '../layouts/Base.astro';
+import Pagination from './Pagination.astro';
+import { KIND_INFO, factLines } from '../lib/family-rules';
+import { publicPhotoHref, type FamilyView } from '../lib/family-route';
+import { pageHref } from '../lib/pagination';
+import { formatDate } from '../lib/site';
+import { organization } from '../lib/organization';
+
+interface Props { view: FamilyView }
+const { view } = Astro.props;
+const base = view.kind ? `/family-notices/${KIND_INFO[view.kind].slug}/` : '/family-notices/';
+const name = view.kind ? KIND_INFO[view.kind].many : 'Family notices';
+const title = view.page > 1 ? `${name}, page ${view.page}` : name;
+const description = `Family notices shared with ${organization().name}.`;
+const day = (d: string) => formatDate(new Date(`${d}T00:00:00Z`));
+---
+<Base title={title} description={description} noindex={!view.index}>
+  <Fragment slot="head">
+    {view.page > 1 && <link rel="prev" href={new URL(pageHref(base, view.page - 1), Astro.site)} />}
+    {view.page < view.pages && <link rel="next" href={new URL(pageHref(base, view.page + 1), Astro.site)} />}
+  </Fragment>
+  <div class="wrap family-page">
+    <header class="page-head">
+      <h1>{name}</h1>
+      <p>{description}</p>
+    </header>
+    <nav class="family-kinds" aria-label="Kinds of notice">
+      <a href="/family-notices/" aria-current={view.kind === null ? 'page' : undefined}>All</a>
+      {view.kinds.map((k) => <a href={`/family-notices/${k.slug}/`} aria-current={view.kind && KIND_INFO[view.kind].slug === k.slug ? 'page' : undefined}>{k.label}</a>)}
+      <a class="family-send" href="/family-notices/send/">Send a notice</a>
+    </nav>
+    <ul class="family-list">
+      {view.notices.map((n) => (
+        <li class="family-card">
+          {n.photoFile && <img src={publicPhotoHref(n)} alt={n.photoAlt} loading="lazy" decoding="async" />}
+          <p class="family-kind">{KIND_INFO[n.kind].one}</p>
+          <h2>{n.names}</h2>
+          {factLines(n, day).map((line) => <p class="family-fact">{line}</p>)}
+          {n.text && n.text.split(/\n{2,}/).map((p) => <p class="family-text">{p}</p>)}
+          {[n.church, view.groups.get(n.group)].filter(Boolean).length > 0 && <p class="family-fact">{[n.church, view.groups.get(n.group)].filter(Boolean).join(' · ')}</p>}
+        </li>
+      ))}
+    </ul>
+    <Pagination base={base} page={view.page} pages={view.pages} />
+  </div>
+</Base>
+
+<style>
+  .family-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+  .family-kinds a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 14px; border: 1px solid var(--field-line); border-radius: 8px; font-weight: 600; text-decoration: none; }
+  .family-kinds a[aria-current='page'] { background: var(--brand-soft); border-color: var(--brand); }
+  .family-kinds .family-send { margin-left: auto; }
+  .family-list { list-style: none; margin: 0 0 32px; padding: 0; display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); align-items: start; }
+  .family-card { min-width: 0; border-top: 2px solid var(--brand); padding-top: 12px; overflow-wrap: anywhere; }
+  .family-card img { display: block; width: 100%; height: auto; max-height: 480px; object-fit: contain; margin-bottom: 12px; }
+  .family-card h2 { margin: 0 0 6px; font-family: var(--serif); font-size: 1.35rem; line-height: 1.25; }
+  .family-kind { margin: 0 0 4px; font-size: 0.82rem; font-weight: 700; color: var(--brand-text); }
+  .family-fact { margin: 0 0 6px; color: var(--ink-2); }
+  .family-text { margin: 0 0 10px; white-space: pre-line; }
+</style>

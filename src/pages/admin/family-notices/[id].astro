@@ -1,0 +1,151 @@
+---
+// One family notice (issue #270): edit it, approve it, set it aside or take it down, and say which magazine issue it goes
+// in. Every press is version-checked. Who sent it is shown here alone, to those permissions.ts allows.
+import '../../../styles/admin-family.css';
+import Admin from '../../../layouts/Admin.astro';
+import FamilyFields from '../../../components/FamilyFields.astro';
+import FamilyErrors from '../../../components/FamilyErrors.astro';
+import { formErrors } from '../../../lib/family-form';
+import { placeWords } from '../../../lib/organization-rules';
+import { organization } from '../../../lib/organization';
+import { can, mayContactNotice } from '../../../lib/permissions';
+import { STATUS_WORDS, contactsOf, decide, familySettings, getNotice, setMonth, updateNotice, type Decision, type Write } from '../../../lib/family-notices';
+import { KEEP, KIND_INFO, PHOTO_AGAIN, belowMinimum, checkNotice, readFields, type FieldError, type Fields } from '../../../lib/family-rules';
+import { MAX_FORM_BYTES } from '../../../lib/family-submit';
+import { readPhoto } from '../../../lib/family-upload';
+import { comingMonths, magazineOn, monthName } from '../../../lib/magazine';
+import { groupAllowed } from '../../../lib/groups';
+import { conferenceDay } from '../../../lib/event-spotlight';
+import { centralTime } from '../../../lib/central-time';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'family.manage')) return new Response(null, { status: 404 });
+const id = Number(/^[1-9]\d{0,11}$/.exec(Astro.params.id ?? '')?.[0] ?? 0);
+if (!id || !getNotice(id)) return new Response(null, { status: 404 });
+const act = !Astro.locals.viewAs;
+const here = `/admin/family-notices/${id}`;
+
+const DONE: Record<string, string> = {
+  added: 'Added. It is waiting to be approved.', saved: 'Saved.', unchanged: 'No changes to save.', approve: 'Approved. It is on the website now.',
+  reject: 'Set aside. It is not on the website.', remove: 'Taken off the website.', month: 'Magazine issue saved.',
+  waiting: 'Saved. Your publishing rules need another person to approve it again, so it is off the website until then.',
+};
+let errors: FieldError[] = [];
+let typed: Fields | null = null;
+let conflict = false;
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, ...list: (FieldError | string)[]) => { Astro.response.status = status; errors = list.map((e) => (typeof e === 'string' ? { field: '', text: e } : { ...e, text: placeWords(e.text, organization()) })); };
+  const form = await readFormLimited(Astro.request, MAX_FORM_BYTES);
+  if (!form || form === 'too_big') fail(form ? 413 : 400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    const action = String(form.get('do') ?? ''), version = Number(form.get('version') ?? -1);
+    const done = (result: Write, ok: string) => {
+      if (result.status === 'saved') return ok;
+      if (result.status === 'unchanged') return 'unchanged';
+      if (result.status === 'refused') fail(400, { field: result.field ?? '', text: result.error });
+      else { conflict = true; fail(409, 'Someone else changed this notice, so nothing was saved. What is saved now is shown below.'); }
+      return '';
+    };
+    let go = '';
+    if (action === 'approve' || action === 'reject' || action === 'remove') go = done(decide(id, version, action as Decision, user.id, ip), action);
+    else if (action === 'month') go = done(setMonth(id, String(form.get('was') ?? ''), String(form.get('month') ?? ''), user.id, ip), 'month');
+    else if (action === 'save') {
+      const current = getNotice(id)!;
+      typed = readFields(form, current.kind);
+      const checked = checkNotice(typed, conferenceDay());
+      const list: FieldError[] = checked.ok ? [] : [...checked.errors];
+      if (checked.ok && !groupAllowed(checked.value.group, current.group)) list.push({ field: 'group', text: 'Choose from the list.' });
+      const photo = await readPhoto(form, typed.photoAlt);
+      if (!photo.ok) list.push(photo.error);
+      if (checked.ok && photo.ok && !list.length) {
+        const change = photo.photo ?? (form.get('removePhoto') === 'yes' ? 'remove' : null);
+        const keeps = change === null ? !!current.photoFile : change !== 'remove';
+        if (keeps && !checked.value.photoAlt) fail(400, { field: 'photoAlt', text: 'Describe the photo, for people who can’t see it.' });
+        else {
+          const result = updateNotice(id, version, checked.value, change, user.id, ip);
+          go = done(result, result.status === 'saved' && result.waiting ? 'waiting' : 'saved');
+        }
+      } else fail(400, ...list);
+      if (errors.length && !conflict && photo.ok && photo.photo) errors = [...errors, PHOTO_AGAIN];
+    } else fail(400, 'That action is not recognized.');
+    if (go) return Astro.redirect(`${here}?n=${go}`, 303);
+  }
+}
+
+const n = getNotice(id);
+if (!n) return new Response(null, { status: 404 });
+const info = KIND_INFO[n.kind];
+const noted = Astro.url.searchParams.get('n') ?? '';
+const success = Astro.request.method === 'GET' && Object.hasOwn(DONE, noted) ? DONE[noted] : '';
+// A refused save keeps what was typed; after someone else's change what is saved now is shown.
+const values: Fields = !conflict && typed ? typed : { kind: n.kind, names: n.names, years: n.years === null ? '' : String(n.years), born: n.born, date: n.date, place: n.place, text: n.text, group: n.group, church: n.church, photoAlt: n.photoAlt };
+const seesContacts = mayContactNotice(user, n.group);
+const contacts = seesContacts ? contactsOf(id) : null;
+const below = belowMinimum(n.kind, n.years, familySettings());
+const months = [...new Set([...comingMonths(6), ...(n.month ? [n.month] : [])])].sort();
+const form = formErrors(errors, 'fam-');
+---
+<Admin title={`${info.one}: ${n.names}`} current="family-notices">
+  <div class="fam">
+    <p><a class="fam-link" href="/admin/family-notices">Back to Family notices</a></p>
+    <h1>{n.names}</h1>
+    <p class="admin-note">{info.one} · <strong>{STATUS_WORDS[n.status]}</strong> · {n.source === 'form' ? 'sent from the website' : 'added by the office'} {centralTime(n.createdAt)}</p>
+    {success && <p class="admin-ok" role="status">{success}</p>}
+    {errors.length > 0 && <div class="admin-error" role="alert"><FamilyErrors form={form} /></div>}
+    {below && n.status !== 'approved' && <p class="admin-note">This is below the minimum set for {info.many.toLowerCase()}, so it can’t be approved.</p>}
+
+    {act && (
+      <div class="fam-actions">
+        {n.status !== 'approved' && (
+          <form method="post" action={here}><input type="hidden" name="version" value={n.version} /><input type="hidden" name="page_user" value={user.id} /><button type="submit" class="cms-btn" name="do" value="approve">Approve and put on the website</button></form>
+        )}
+        {n.status === 'new' && (
+          <form method="post" action={here}><input type="hidden" name="version" value={n.version} /><input type="hidden" name="page_user" value={user.id} /><button type="submit" class="cms-btn secondary" name="do" value="reject">Don’t use it</button></form>
+        )}
+        {n.status === 'approved' && (
+          <form method="post" action={here}><input type="hidden" name="version" value={n.version} /><input type="hidden" name="page_user" value={user.id} /><button type="submit" class="cms-btn danger" name="do" value="remove">Take off the website</button></form>
+        )}
+      </div>
+    )}
+    {n.status === 'new' && <p class="admin-note">If nobody decides on it, it will be deleted {KEEP.undecided} days after its last change.</p>}
+    {(n.status === 'rejected' || n.status === 'removed') && <p class="admin-note">It will be deleted {KEEP.declined} days after it was set aside or taken down.</p>}
+
+    <section aria-labelledby="fam-who">
+      <h2 id="fam-who">Who sent it</h2>
+      {!seesContacts ? <p>Who sent it is shown only to people who may see contact details.</p> : !contacts ? <p>Their details have been deleted, as they are {KEEP.contacts} days after the first decision about a notice.</p> : (
+        <dl>
+          <dt>Name</dt><dd>{contacts.name}</dd>
+          <dt>Email</dt><dd>{contacts.email}</dd>
+          {contacts.phone && <Fragment><dt>Phone</dt><dd>{contacts.phone}</dd></Fragment>}
+          {contacts.relation && <Fragment><dt>Relation</dt><dd>{contacts.relation}</dd></Fragment>}
+          <dt>Permission</dt><dd>{contacts.permission === 'guardian' ? 'Parent or guardian, or their permission' : 'The family’s permission'}, {centralTime(contacts.permittedAt)}</dd>
+        </dl>
+      )}
+    </section>
+
+    {magazineOn() && can(user, 'magazine.view') && act && (
+      <form method="post" action={here} class="fam-line">
+        <input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="was" value={n.month} />
+        <label class="fam-field">Magazine issue<select name="month"><option value="">Website only</option>{months.map((m) => <option value={m} selected={m === n.month}>{monthName(m)}</option>)}</select></label>
+        <button type="submit" class="cms-btn secondary" name="do" value="month">Save issue</button>
+      </form>
+    )}
+
+    <h2>The notice</h2>
+    {n.photoFile && <img class="fam-photo" src={`/api/admin/family-notices/${n.id}/photo?v=${n.version}`} alt={n.photoAlt} />}
+    <form method="post" action={here} enctype="multipart/form-data">
+      <input type="hidden" name="version" value={n.version} />
+      <input type="hidden" name="page_user" value={user.id} />
+      <FamilyFields values={values} form={form} hasPhoto={!!n.photoFile} />
+      {n.photoFile && <label class="fam-check"><input type="checkbox" name="removePhoto" value="yes" />Remove the photo</label>}
+      {act && <p class="fam-actions"><button type="submit" class="cms-btn" name="do" value="save">Save changes</button></p>}
+    </form>
+  </div>
+</Admin>

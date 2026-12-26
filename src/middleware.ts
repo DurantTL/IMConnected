@@ -4,7 +4,7 @@ import { getSection } from './lib/sections';
 import { adminPathOff, sitePathOff } from './lib/features';
 import { defineMiddleware } from 'astro:middleware';
 import { getDb } from './lib/db';
-import { mayReachPath, isAdminOnlyPath } from './lib/permissions';
+import { mayReachPath, isAdminOnlyPath, isHiddenPath } from './lib/permissions';
 import { ensureRetention } from './lib/retention';
 import { authSecretOk } from './lib/auth/secret';
 import { cachedPage, publicCacheKey, PUBLIC_CACHE_CONTROL } from './lib/public-cache';
@@ -241,6 +241,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (found.session.mfaPassed && adminPathOff(path)) return kind === 'api' ? json(404, 'Not found.') : harden(new Response(null, { status: 404 }));
   // The first layer (issues #177, #244): permissions.ts says which permission each address needs; the routes check again.
   if (found.session.mfaPassed && !mayReachPath(user, path, request.method)) {
+    if (isHiddenPath(path)) return kind === 'api' ? json(404, 'Not found.') : harden(new Response(null, { status: 404 }));
     const admins = found.user.role !== 'admin' && isAdminOnlyPath(path);
     const message = admins ? 'Administrators only.' : 'You don’t have permission to open this page.';
     if (kind === 'api') return json(403, message);

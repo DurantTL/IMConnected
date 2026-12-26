@@ -1,0 +1,11 @@
+---
+// A family notice form's problems (issue #270): the list at the top, each a link to its field; or, with `field`, what is
+// said beside that field.
+import type { FormErrors } from '../lib/family-form';
+
+interface Props { form: FormErrors; field?: string }
+const { form, field } = Astro.props;
+---
+{field === undefined ? (
+  <ul class="family-errors">{form.list.map((e) => <li>{e.field ? <a href={`#${form.id(e.field)}`}>{e.text}</a> : e.text}</li>)}</ul>
+) : form.said(field) && <span class="family-error" id={`${form.id(field)}-error`}>{form.said(field)}</span>}

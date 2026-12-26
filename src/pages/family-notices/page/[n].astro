@@ -1,0 +1,13 @@
+---
+import FamilyList from '../../../components/FamilyList.astro';
+import { familyView } from '../../../lib/family-route';
+import { parsePageNumber } from '../../../lib/pagination';
+
+export const prerender = false;
+
+const n = parsePageNumber(Astro.params.n);
+if (n === 1) return Astro.redirect('/family-notices/', 301);
+const view = familyView(null, n);
+if (view instanceof Response) return view;
+---
+<FamilyList view={view} />

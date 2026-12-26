@@ -23,6 +23,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       { key: 'drafts', href: '/admin', label: 'Stories' },
       ...when(featureOn('announcements'), 'announcements', '/admin/announcements', 'Announcements'),
       ...when(featureOn('events'), 'events', '/admin/events', 'Events'),
+      ...when(may('family.manage'), 'family-notices', '/admin/family-notices', 'Family notices'),
       ...when(may('story.list'), 'published', '/admin/published', 'Published'),
       ...when(may('author.manage'), 'authors', '/admin/authors', 'Authors'),
       ...when(may('church.manage'), 'churches', '/admin/churches', inPlaceWords('Churches & schools')),
@@ -46,6 +47,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('groups.manage'), 'groups', '/admin/groups', may('groups.manage') ? groupSettings().plural : ''),
       ...when(may('language.manage'), 'languages', '/admin/languages', 'Languages'),
       ...when(may('magazine.manage'), 'magazine-sections', '/admin/magazine/sections', 'Magazine sections'),
+      ...when(may('family.settings'), 'family-settings', '/admin/family-notices/settings', 'Family notice settings'),
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),
       ...when(may('redirects.manage'), 'redirects', '/admin/redirects', 'Old links'),
       ...when(may('sitecheck.view'), 'site-check', '/admin/site-check', 'Site check'),
@@ -78,7 +80,7 @@ export const REVIEW_HREF = '/admin/review';
 
 // The new dashboard's one list (issue #251) stands for the four current ones, which keep their addresses and still
 // highlight Content when opened.
-const CONTENT_ITEMS = ['pages', 'authors', 'churches', 'topics'];
+const CONTENT_ITEMS = ['pages', 'family-notices', 'authors', 'churches', 'topics'];
 const CONTENT_KEYS = ['content', 'drafts', 'announcements', 'events', 'published', ...CONTENT_ITEMS];
 
 export function newMenu(actor: Actor | null | undefined): NewGroup[] {
