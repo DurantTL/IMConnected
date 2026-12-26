@@ -8,7 +8,7 @@
 // plus extras of their own (a permission given or removed, optionally until a date, checked at the time of the decision).
 // Story and draft permissions have a scope: everything, the person's sections (the item's PRIMARY section; additional
 // sections never grant anything), or their own. Fixed rules no role changes: administrators hold everything; writing
-// your own drafts, the calendar and the photo library belong to every role; someone who may not publish a draft edits it
+// your own drafts belongs to every role; someone who may not publish a draft edits it
 // only where the review state machine lets a writer; a role, permission or scope that is not recognised grants nothing.
 import { BUILTIN_ROLES, BUILTIN_ROLE_IDS, FLOOR, PERMISSIONS, grantable, permission, validScope, type Scope } from './permission-catalogue.ts';
 import { writerMayEdit } from './review-state.ts';

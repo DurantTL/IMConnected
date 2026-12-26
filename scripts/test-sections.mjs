@@ -182,6 +182,8 @@ const withoutCanvas = (s) => tied(s).replace(/<div class="cv-page" data-canvas-r
   .replace(/<div class="cv" id="canvas-editor"[\s\S]*?<div class="cv-menu"[^>]*><\/div>\s*<\/div>/g, '').replace(/ data-classic-words(="[^"]*")?/g, '');
 const normalize = (s) => withoutCanvas(s).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '')
   .replace(/<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>/g, '').replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js')
+  // Issue #247 added one menu link, Connections; nothing else may differ.
+  .replace(/<li><a href="\/admin\/services" title="Connections"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   .replace(/data-astro-cid-\w+(="true")?/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/<li>\s*<\/li>/g, '').replace(/\s+/g, ' ');
 
 const PUBLIC = ['/', '/news/', '/news/camp/', '/features/', '/youth/', '/youth/pathfinders/', '/kids/', '/stories/sample-camp/', '/stories/sample-event/', '/announcements/', '/issues/', '/issues/1/', '/churches/', '/submit/', '/search/', '/confirm/', '/not-a-page/'];

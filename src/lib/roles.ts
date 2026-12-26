@@ -183,7 +183,9 @@ export function deleteRole(actorId: number, roleId: string, version: number, ip:
     if ('ok' in found) return found;
     if (found.role.builtin || isBuiltinRole(roleId)) return fail('Only roles you made can be deleted.', 403);
     const people = peopleWith(roleId);
-    for (const id of people) storeUserRole(id, 'contributor');
+    // Their sections go with the role, so nothing given later applies to sections nobody chose.
+    const sections = getDb().prepare('DELETE FROM user_sections WHERE user_id = ?');
+    for (const id of people) { storeUserRole(id, 'contributor'); sections.run(id); }
     if (!holdsAllOf(found.actor, people)) return fail(NOT_HELD, 403);
     getDb().prepare('DELETE FROM roles WHERE id = ?').run(roleId);
     audit('role.delete', { userId: actorId, target: `role:${roleId}`, ip, detail: { movedToContributor: people } });
