@@ -93,7 +93,7 @@ At the bottom of the menu, choose **Try the new dashboard**. It is your own choi
 - **Home** shows what needs you first (a scheduled publish that failed, changes asked for), the next draft to check (the one waiting longest), what is scheduled in the next 7 days, upcoming events, your unfinished drafts and My work.
 - **The menu** is Home, Review, Content, Calendar, Photos, Newsletter and Settings. You see only what you can open. **Review** is the drafts list showing what is waiting for you; **Content** is the lists you know. **Settings** is one page listing the settings screens you may open.
 - **New** starts a story, announcement or event, and leads to Pages and the photo library if you may use them.
-- **On a phone** there is a bar along the bottom: Home, Review, New, Content and More. More holds the whole menu. If you don't review, Photos or Calendar takes Review's place. In the story editor the bar is a small row at the top, so it never covers your text.
+- **On a phone or tablet**, or in a zoomed-in window, there is a bar along the bottom: Home, Review, New, Content and More. More holds the whole menu. If you don't review, Photos or Calendar takes Review's place. In the story editor the bar is a small row at the top, so it never covers your text.
 
 ## How review works
 

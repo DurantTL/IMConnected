@@ -1,5 +1,6 @@
 ---
-// The phone's bar (issue #250): Home, Review, New, Content and More. Under 768px only. Where someone has no Review, the
+// The phone's bar (issue #250): Home, Review, New, Content and More. Under 1024px only, so a tablet or a zoomed-in
+// window reaches every screen too. Where someone has no Review, the
 // photo library or the calendar takes its place.
 import type { NewGroup } from '../lib/admin-menu';
 import NewMenu from './NewMenu.astro';
@@ -12,7 +13,7 @@ const { groups, active, current, waiting, initials } = Astro.props as { groups: 
 const find = (key: string) => groups.find((g) => g.key === key);
 const second = find('review') ?? find('photos') ?? find('calendar');
 const inBar = [find('home'), second, find('content')].filter(Boolean).map((g) => g!.key) as string[];
-const link = (g: NewGroup) => ({ href: g.href, 'aria-current': g.key === active ? ('page' as const) : undefined });
+const link = (g: NewGroup) => ({ href: g.href, 'aria-current': g.key === active ? (g.items.some((i) => i.key === current) ? ('true' as const) : ('page' as const)) : undefined });
 ---
 <nav class="nd-bar" aria-label="Quick menu">
   <ul>
