@@ -4,7 +4,7 @@
 // parsed parts, both when it is stored and when it is read. It only chooses where to go: two-step sign-in, the
 // middleware's rules and each page's own permission checks all still apply.
 import type { AstroCookies } from 'astro';
-import { safeContentBack, safeDraftBack, safePublishedBack } from './admin-back';
+import { safeContentBack, safeDraftBack, safeMagazineBack, safePublishedBack } from './admin-back';
 import { calendarHref, readCalendarView } from './calendar-dates';
 import { homePath, mayReachPath, type Actor } from './permissions';
 
@@ -14,7 +14,7 @@ const MAX = 1000;
 
 const LISTS = ['/admin', '/admin/announcements', '/admin/events'];
 const PLAIN = ['/admin/home', '/admin/settings', '/admin/my-work', '/admin/style-guide/read', '/admin/account', '/admin/editors', '/admin/roles', '/admin/pages', '/admin/profile'];
-const SITE_PAGES = ['/admin/audit', '/admin/backups', '/admin/services', '/admin/services/email', '/admin/security', '/admin/organization', '/admin/features', '/admin/search', '/admin/google', '/admin/publishing-rules', '/admin/storage', '/admin/redirects', '/admin/style-guide', '/admin/podcast', '/admin/notices', '/admin/navigation', '/admin/sections', '/admin/groups', '/admin/homepage', '/admin/header-footer', '/admin/issues'];
+const SITE_PAGES = ['/admin/audit', '/admin/backups', '/admin/services', '/admin/services/email', '/admin/security', '/admin/organization', '/admin/features', '/admin/search', '/admin/google', '/admin/publishing-rules', '/admin/storage', '/admin/redirects', '/admin/style-guide', '/admin/podcast', '/admin/notices', '/admin/navigation', '/admin/sections', '/admin/groups', '/admin/homepage', '/admin/header-footer', '/admin/issues', '/admin/magazine/sections'];
 
 /** The canonical dashboard address for a path and query, or null for anything that is not one of the listed pages. */
 export function safeDestination(raw: unknown): string | null {
@@ -30,6 +30,7 @@ export function safeDestination(raw: unknown): string | null {
   if (path === '/admin/calendar') return query ? calendarHref(readCalendarView(new URLSearchParams(query))) : path;
   if (LISTS.includes(path)) return safeDraftBack(query ? `${path}?${query}` : path);
   if (path === '/admin/content') return safeContentBack(query ? `${path}?${query}` : path);
+  if (path === '/admin/magazine') return safeMagazineBack(query ? `${path}?${query}` : path);
   if (path === '/admin/published') return safePublishedBack(query ? `${path}?${query}` : path);
   if (path === '/admin/issues') {
     const issue = new URLSearchParams(query).get('issue') ?? '';

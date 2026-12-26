@@ -17,6 +17,8 @@ export const sectionLabel = (key: string, area?: string) => {
 export const NOTICES: Record<string, string> = {
   saved: 'Changes saved.',
   saved_choice_dropped: 'Your other changes were saved.',
+  magazine_saved: 'Magazine choice saved.',
+  magazine_added: 'Added to the magazine.',
   work_saved: 'Saved.',
   work_handed_back: 'You handed this back. Nobody is assigned now.',
   note_added: 'Note added.',

@@ -29,7 +29,10 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('topic.manage'), 'topics', '/admin/topics', 'Topics & series'),
       ...when(may('media.use'), 'media', '/admin/media', 'Photo library'),
     ] },
-    { label: 'Newsletter', items: when(may('issue.manage'), 'issues', '/admin/issues', 'Newsletter issues') },
+    { label: 'Newsletter', items: [
+      ...when(may('magazine.view'), 'magazine', '/admin/magazine', 'Magazine'),
+      ...when(may('issue.manage'), 'issues', '/admin/issues', 'Newsletter issues'),
+    ] },
     { label: 'Site', items: [
       ...when(may('page.manage'), 'pages', '/admin/pages', 'Pages'),
       ...when(may('navigation.manage'), 'navigation', '/admin/navigation', 'Website menu'),
@@ -40,6 +43,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('publishing.manage'), 'publishing-rules', '/admin/publishing-rules', 'Publishing rules'),
       ...when(may('sections.manage'), 'sections', '/admin/sections', 'Sections'),
       ...when(may('groups.manage'), 'groups', '/admin/groups', may('groups.manage') ? groupSettings().plural : ''),
+      ...when(may('magazine.manage'), 'magazine-sections', '/admin/magazine/sections', 'Magazine sections'),
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),
       ...when(may('redirects.manage'), 'redirects', '/admin/redirects', 'Old links'),
       ...when(may('backups.manage'), 'backups', '/admin/backups', 'Backups'),
@@ -63,7 +67,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
 // The same destinations, grouped. Every permission question is answered by adminMenu() above, so the two menus and what
 // "See the dashboard as this role" shows can't disagree; only Review is added, for people who can review.
 
-export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'newsletter' | 'settings';
+export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'magazine' | 'newsletter' | 'settings';
 export interface NewGroup { key: NewKey; label: string; href: string; items: MenuItem[] }
 
 /** The Review screen (issue #252): what is waiting for this person, oldest first. */
@@ -87,6 +91,7 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
     { key: 'content' as const, label: 'Content', href: '/admin/content', items: pick(CONTENT_ITEMS) },
     ...single('calendar', 'Calendar', 'calendar'),
     ...single('photos', 'Photos', 'media'),
+    ...single('magazine', 'Magazine', 'magazine'),
     ...single('newsletter', 'Newsletter', 'issues'),
     ...(settings.length ? [{ key: 'settings' as const, label: 'Settings', href: '/admin/settings', items: settings }] : []),
   ];
@@ -101,6 +106,7 @@ export function newGroupOf(current: string | undefined, reviewing: boolean): New
   if (CONTENT_KEYS.includes(current)) return 'content';
   if (current === 'media') return 'photos';
   if (current === 'issues') return 'newsletter';
+  if (current === 'magazine') return 'magazine';
   if (current === 'calendar') return 'calendar';
   return 'settings';
 }

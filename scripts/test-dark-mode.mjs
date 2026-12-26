@@ -505,6 +505,8 @@ async function unchanged() {
     for (const url of screens().filter((u) => !/find|audit|editors|account|help|pick/.test(u))) {
       const [x, y] = [await a.go(url), await b.go(url)];
       if (x.status() !== y.status() || (who !== 'current' && y.url().replace(OLD, '') !== a.url().replace(BASE, ''))) continue;
+      // The release before counts permissions seeded since as ones it doesn't know, and says so (issue #269 added two).
+      await b.evaluate(() => document.querySelectorAll('[data-unknown]').forEach((e) => e.remove()));
       const [m, n] = [await a.evaluate(looks), await b.evaluate(looks)];
       // Everything that was there still looks the same, as many times. A later release may add to a screen, so what is
       // new is not compared; a changed color leaves one of the earlier ones missing.

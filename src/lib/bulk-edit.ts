@@ -14,6 +14,8 @@ import { audit } from './auth/audit';
 import { loadActor, loadDraftItem, userMay, storyItem, storyGroup } from './draft-access';
 import { can, mayMoveDraft, mergeAdditional, type Actor } from './permissions';
 import { normalizeAnnouncement, type Announcement } from './announcement';
+import { getStoryBySlug } from './story-store';
+import { magazineOn, monthName, place as placeInMagazine, sectionOptions, validIssueMonth } from './magazine';
 
 /** What the editor ticked. A key that is absent is never touched. */
 export interface EditChanges {
@@ -30,12 +32,14 @@ export interface EditChanges {
   eventDate?: string;
   /** Conference or group (issue #267); '' = none. */
   group?: string;
+  /** Issue #269: the magazine month ('' takes it out) and section. Planning information, so it is written by magazine.ts and never through a save. */
+  magazine?: { month: string; section?: string };
 }
 
 export type EditResult = { ok: true; title: string; slug?: string; changed: string[] } | { ok: false; reason: string; code?: 'conflict' };
 
 /** Every form field the edit step uses; the confirmation and retry forms carry them forward. */
-export const EDIT_FORM_KEYS = ['tick_section', 'e_section', 'tick_area', 'e_area', 'tick_add', 'e_add', 'tick_remove', 'e_remove', 'tick_featured', 'e_featured', 'tick_date', 'e_date', 'tick_type', 'e_type', 'e_event_date', 'tick_group', 'e_group'];
+export const EDIT_FORM_KEYS = ['tick_section', 'e_section', 'tick_area', 'e_area', 'tick_add', 'e_add', 'tick_remove', 'e_remove', 'tick_featured', 'e_featured', 'tick_date', 'e_date', 'tick_type', 'e_type', 'e_event_date', 'tick_group', 'e_group', 'tick_magazine', 'e_magazine_month', 'e_magazine_section'];
 
 const allAreas = () => sections().flatMap((s) => (s.areas ?? []).map((a) => ({ section: s, key: a.key, label: a.label })));
 const sectionLabelOf = (key: string) => getSection(key)?.label ?? key;
@@ -96,6 +100,12 @@ export function parseEditChanges(form: FormData): { changes: EditChanges; error?
     if (!featureOn('groups') || !v || !groupAllowed(key)) return fail(ERRORS.bad_group);
     changes.group = key;
   }
+  if (ticked('magazine')) {
+    const month = text('e_magazine_month') === 'none' ? '' : text('e_magazine_month');
+    const section = text('e_magazine_section');
+    if (!magazineOn() || (text('e_magazine_month') !== 'none' && !validIssueMonth(month)) || (section && !sectionOptions().some((s) => s.key === section))) return fail(ERRORS.magazine_bad);
+    changes.magazine = { month, ...(section ? { section } : {}) };
+  }
   if (Object.keys(changes).length === 0) return fail('Tick at least one field to change.');
   return { changes };
 }
@@ -115,6 +125,10 @@ export function describeChanges(c: EditChanges): string[] {
   if (c.contentType) {
     const label = { story: 'Story (any event date, location, links and video are cleared)', announcement: 'Announcement', event: c.eventDate ? `Event (items without an event date get ${c.eventDate}; an existing event date is kept)` : 'Event (an item with no event date is skipped, with a reason)' }[c.contentType];
     out.push(`Content type: ${label}`);
+  }
+  if (c.magazine) {
+    const name = c.magazine.section && sectionOptions().find((s) => s.key === c.magazine!.section)?.name;
+    out.push(c.magazine.month ? `Magazine: the ${monthName(c.magazine.month)} issue${name ? `, in ${name}` : ''}` : 'Magazine: taken out of the issue');
   }
   if (c.group !== undefined) out.push(`${groupWord()}: ${c.group ? groupNames().get(c.group) ?? c.group : 'None'}`);
   return out;
@@ -187,9 +201,30 @@ const writeFailed = (err: unknown) => {
   return { ok: false as const, reason: ERRORS.generic };
 };
 
+/** The magazine field on its own, or after the other changes went through. Its own checks, in magazine.ts. */
+function withMagazine(result: EditResult, work: string, changes: EditChanges, userId: number, ip: string): EditResult {
+  if (!result.ok || !changes.magazine) return result;
+  const placed = placeInMagazine(userId, work, changes.magazine, ip);
+  if (placed === 'saved') return { ...result, changed: [...result.changed, 'magazine'] };
+  if (placed === 'unchanged') return result;
+  const why = placed === 'hidden' ? CANNOT_OPEN : ERRORS[placed === 'bad' ? 'magazine_bad' : 'not_allowed'];
+  return { ok: false, reason: result.changed.length ? `The other changes were saved, but the magazine choice was not: ${why}` : why };
+}
+const onlyMagazine = (c: EditChanges) => !!c.magazine && Object.keys(c).length === 1;
+
 /** Edit the ticked fields of one new or in-review draft through the editor's own version-checked save (it records a revision). */
 export function editDraftItem(draftId: number, version: number, changes: EditChanges, userId: number, ip: string): EditResult {
   if (!userMay(userId, 'bulk.use')) return { ok: false, reason: ERRORS.not_allowed };
+  // Only the magazine: nothing of the draft is read or written, so no version is compared.
+  if (onlyMagazine(changes)) {
+    const seen = can(loadActor(userId), 'draft.view', loadDraftItem(draftId)) ? getDraft(draftId) : null;
+    if (!seen) return { ok: false, reason: CANNOT_OPEN };
+    return withMagazine({ ok: true, title: seen.title || 'Untitled story', changed: [] }, `d:${draftId}`, changes, userId, ip);
+  }
+  return withMagazine(editDraftContent(draftId, version, changes, userId, ip), `d:${draftId}`, changes, userId, ip);
+}
+
+function editDraftContent(draftId: number, version: number, changes: EditChanges, userId: number, ip: string): EditResult {
   const actor = loadActor(userId), item = loadDraftItem(draftId);
   if (!can(actor, 'draft.view', item)) return { ok: false, reason: CANNOT_OPEN };
   const draft = getDraft(draftId);
@@ -230,6 +265,16 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
 export function editStoryItem(slug: string, changes: EditChanges, userId: number, ip: string): EditResult {
   if (!userMay(userId, 'bulk.use')) return { ok: false, reason: ERRORS.not_allowed };
   if (!validSlug(slug)) return { ok: false, reason: ERRORS.slug_bad };
+  // Only the magazine: an open draft is no reason to refuse, because the story is not touched.
+  if (onlyMagazine(changes)) {
+    const story = getStoryBySlug(slug, { includeUnpublished: true });
+    if (!story || !can(loadActor(userId), 'story.edit', storyItem(slug, story.section))) return { ok: false, reason: CANNOT_OPEN };
+    return withMagazine({ ok: true, title: story.title, slug, changed: [] }, `s:${slug}`, changes, userId, ip);
+  }
+  return withMagazine(editStoryContent(slug, changes, userId, ip), `s:${slug}`, changes, userId, ip);
+}
+
+function editStoryContent(slug: string, changes: EditChanges, userId: number, ip: string): EditResult {
   let changed: string[] = [];
   let refusal = '';
   try {

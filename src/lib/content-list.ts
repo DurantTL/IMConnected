@@ -13,6 +13,7 @@ import { PUB_AT, PUB_KIND_SQL, parsePublishedFilter, publishedWhere, scopeCond }
 import { draftExtraSql } from './site';
 import { DRAFT_GROUP_SQL, NEEDS_OWNER_SQL, MAX_FAILURES } from './work-sql';
 import { readReviewState, type ReviewState } from './review-state';
+import { monthFilter, monthSql } from './magazine';
 import { adminPhotoSrc, ownPhotoPath } from './admin-photo';
 
 export const CONTENT_PATH = '/admin/content';
@@ -44,6 +45,8 @@ export interface ContentFilter {
   /** A newsletter issue number as digits, `none`, or ''. */
   issue: string;
   year: string;
+  /** Issue #269: a magazine month, `none` (in no month), or ''. */
+  mag: string;
   source: DraftSource | '';
   featured: boolean;
   assigned: string;
@@ -66,7 +69,7 @@ export function parseContentFilter(params: URLSearchParams): ContentFilter {
   const status = (CONTENT_STATUSES as readonly string[]).includes(one('status')) ? (one('status') as ContentStatus) : 'all';
   const asked = CONTENT_SORTS.some((s) => s.value === one('sort')) ? (one('sort') as ContentSort) : '';
   return {
-    type, status, q: pub.q.trim(), section: pub.section, area: pub.area, group: pub.group, issue: pub.issue === null ? '' : String(pub.issue), year: pub.year,
+    type, status, q: pub.q.trim(), section: pub.section, area: pub.area, group: pub.group, issue: pub.issue === null ? '' : String(pub.issue), year: pub.year, mag: monthFilter(one('mag')),
     source: DRAFT_SOURCES.includes(d.source as DraftSource) ? d.source : '', featured: pub.featured, assigned: d.assigned, overdue: d.overdue,
     work: WORK_GROUPS.includes(d.work as WorkGroup) ? d.work : '', sort: asked === defaultSort(status) ? '' : asked,
     perPage: (PER_PAGE_CHOICES as readonly number[]).includes(pub.perPage) ? pub.perPage : 25, page: pub.page,
@@ -78,7 +81,7 @@ export function contentHref(f: ContentFilter): string {
   const p = new URLSearchParams();
   if (f.type !== 'all') p.set('type', f.type);
   if (f.status !== 'all') p.set('status', f.status);
-  for (const k of ['q', 'section', 'area', 'group', 'issue', 'year', 'source', 'assigned', 'overdue', 'work'] as const) if (f[k]) p.set(k, f[k]);
+  for (const k of ['q', 'section', 'area', 'group', 'issue', 'year', 'mag', 'source', 'assigned', 'overdue', 'work'] as const) if (f[k]) p.set(k, f[k]);
   if (f.featured) p.set('featured', 'yes');
   if (f.sort && f.sort !== defaultSort(f.status)) p.set('sort', f.sort);
   if (f.perPage !== 25) p.set('perPage', String(f.perPage));
@@ -150,12 +153,20 @@ function works(f: ContentFilter, viewer: Actor, now: number): Sql {
   if (f.area) { dParts.push('d.section = ?', 'd.area = ?'); dArgs.push(f.section, f.area); }
   if (f.year) { dParts.push('substr(d.date, 1, 4) = ?'); dArgs.push(f.year); }
   if (f.featured) dParts.push('0');
+  // Which month of the magazine a work is in, asked of the work from either side.
+  const inMonth = f.mag && can(viewer, 'magazine.view') ? f.mag : '';
+  if (inMonth) { const c = monthSql(inMonth, 'd.slug', 'd.id'); dParts.push(c.sql); dArgs.push(...c.args); }
   const draftSide: Sql = { sql: dParts.map((p) => `(${p})`).join(' AND '), args: dArgs };
 
   // The story side: the Published list's conditions. A filter only drafts have can't be met by it.
   const params = new URLSearchParams({ q: f.q, section: f.section, area: f.area, group: f.group, issue: f.issue, year: f.year, featured: f.featured ? 'yes' : '' });
   const sBase = publishedWhere(parsePublishedFilter(params), now, stories);
   const storySide: Sql = f.source || f.assigned || f.overdue || f.work ? { sql: '0', args: [] } : { sql: sBase.sql.slice('WHERE '.length), args: sBase.args };
+  if (inMonth && storySide.sql !== '0') {
+    const c = monthSql(inMonth, 's.slug', '(SELECT id FROM drafts WHERE slug = s.slug)');
+    storySide.sql = `${storySide.sql} AND ${c.sql}`;
+    storySide.args = [...storySide.args, ...c.args];
+  }
 
   const mine = scopeCond(stories);
   const live: Sql = { sql: `s.status = 'live' AND s.draft = 0${mine.sql ? ` AND ${mine.sql}` : ''}`, args: mine.args };

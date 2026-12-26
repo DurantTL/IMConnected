@@ -14,7 +14,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'brand', label: 'Brand and style guide', keys: ['appearance', 'header-footer', 'style-guide'] },
   { id: 'people', label: 'People and roles', keys: ['editors', 'roles', 'notices', 'security'] },
   { id: 'publishing', label: 'Publishing', keys: ['publishing-rules', 'homepage', 'podcast'] },
-  { id: 'features', label: 'Features', keys: ['features'] },
+  { id: 'features', label: 'Features', keys: ['features', 'magazine-sections'] },
   { id: 'search', label: 'Google and search', keys: ['google', 'search', 'redirects'] },
   { id: 'connections', label: 'Connections', keys: ['services'] },
   { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'storage', 'audit'] },
@@ -26,6 +26,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 export const SCREENS: Record<string, { hint: string; words: string }> = {
   'publishing-rules': { hint: 'What has to happen before readers see a story', words: 'publish rules second person approve approval required summary description alt transcript confirm ask before two editors' },
   features: { hint: 'Which parts of the site are on', words: 'turn on off switch hide disable enable modules parts announcements events public submit form listen churches schools topics series calendar newsletter issues' },
+  'magazine-sections': { hint: 'The sections of the print magazine', words: 'monthly print magazine sections order cover story back page' },
   google: { hint: 'AI crawlers, sitemaps and Google Search Console', words: 'google sharing seo sitemap robots crawler ai training search console' },
   search: { hint: 'Typing mistakes, words that mean the same and searches that found nothing', words: 'reader search typo spelling synonyms first result pinned found nothing' },
   organization: { hint: 'Name, publisher, contact email and time zone', words: 'organisation site name conference church school title rename about' },

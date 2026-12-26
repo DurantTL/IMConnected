@@ -1,0 +1,93 @@
+---
+// The print magazine's sections (issue #269): the organization's own ordered list. One plain form post, no JavaScript
+// needed; every button saves the typed names and then does its one thing. The rules and saving are in magazine.ts.
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { COMMON_SECTIONS, MAGAZINE_LIMITS, listSections, saveSections, sectionUse, version, type SectionsChange } from '../../../lib/magazine';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'magazine.manage')) return new Response('You don’t have permission to do that.', { status: 403 });
+
+let error = '', success = '', form: FormData | null = null, sentVersion = 0;
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const got = await readFormLimited(Astro.request, 64 * 1024);
+  if (!got || got === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(got.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const read = (name: string) => String(got.get(name) ?? '').slice(0, 300);
+    sentVersion = Number(got.get('version'));
+    const [verb, key = ''] = read('do').split(':');
+    const action: SectionsChange['action'] = verb === 'add' ? { do: 'add', name: read('new_name') }
+      : verb === 'up' || verb === 'down' || verb === 'hide' || verb === 'show' || verb === 'remove' ? { do: verb, key }
+      : verb === 'common' ? { do: 'common' } : { do: 'save' };
+    const names = new Map(listSections().filter((s) => got.has(`name_${s.key}`)).map((s) => [s.key, read(`name_${s.key}`)]));
+    const saved = saveSections({ names, action }, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
+    if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/magazine/sections?n=${saved.status}`, 303);
+    if (saved.status === 'invalid') { fail(400, saved.error); form = got; }
+    else if (saved.status === 'refused') fail(403, 'You don’t have permission to do that.');
+    else fail(409, 'Someone else saved this list while you were editing, so nothing was saved. What is saved now is shown below: make your change again.');
+  }
+}
+
+const list = listSections();
+const use = sectionUse();
+const typed = (name: string, saved: string) => (form ? String(form.get(name) ?? saved) : saved);
+const current = form ? sentVersion : version('sections');
+---
+<Admin title="Magazine sections" current="magazine-sections">
+  <p class="admin-eyebrow">Magazine</p>
+  <h1>Magazine sections</h1>
+  <p>The sections of the print magazine, in the order they are printed. The website’s own sections are separate.</p>
+  <p><a href="/admin/magazine">Back to the magazine</a></p>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  <form class="admin-card magsec-form" method="post" action="/admin/magazine/sections">
+    <input type="hidden" name="version" value={current} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <button class="visually-hidden" type="submit" name="do" value="save" tabindex="-1" aria-hidden="true">Save</button>
+    <ul>
+      {list.map((s, i) => (
+        <li data-section-key={s.key}>
+          <label>Name<span class="visually-hidden"> of {s.name}</span><input name={`name_${s.key}`} value={typed(`name_${s.key}`, s.name)} maxlength={MAGAZINE_LIMITS.name} required /></label>
+          <p class="admin-note">{use.get(s.key) ?? 0} {use.get(s.key) === 1 ? 'item' : 'items'}{s.hidden ? ' · Hidden: not offered for new choices' : ''}</p>
+          <div class="magsec-actions">
+            {i > 0 && <button type="submit" class="cms-btn secondary" name="do" value={`up:${s.key}`}>Move up<span class="visually-hidden">: {s.name}</span></button>}
+            {i < list.length - 1 && <button type="submit" class="cms-btn secondary" name="do" value={`down:${s.key}`}>Move down<span class="visually-hidden">: {s.name}</span></button>}
+            <button type="submit" class="cms-btn secondary" name="do" value={`${s.hidden ? 'show' : 'hide'}:${s.key}`}>{s.hidden ? 'Use again' : 'Hide'}<span class="visually-hidden">: {s.name}</span></button>
+            {!use.has(s.key) && <button type="submit" class="cms-btn danger" name="do" value={`remove:${s.key}`}>Remove<span class="visually-hidden">: {s.name}</span></button>}
+          </div>
+        </li>
+      ))}
+    </ul>
+    {!list.length && (
+      <Fragment>
+        <p>No sections yet. Add your own below, or start with these: {COMMON_SECTIONS.join(', ')}.</p>
+        <button type="submit" name="do" value="common" class="cms-btn secondary">Start with a common set</button>
+      </Fragment>
+    )}
+    {list.length > 0 && <button type="submit" name="do" value="save" class="cms-btn">Save</button>}
+    <fieldset>
+      <legend>Add a section</legend>
+      <label>New section<input name="new_name" value={typed('new_name', '')} maxlength={MAGAZINE_LIMITS.name} /></label>
+      <button type="submit" name="do" value="add" class="cms-btn secondary">Add</button>
+    </fieldset>
+  </form>
+</Admin>
+<style is:global>
+  .magsec-form { max-width: 40rem; }
+  .magsec-form label { display: block; font-weight: 700; }
+  .magsec-form input:not([type="hidden"]) { display: block; width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+  .magsec-form ul { list-style: none; margin: 0 0 16px; padding: 0; }
+  .magsec-form li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .magsec-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .magsec-form button { min-height: 44px; }
+  .magsec-form fieldset { margin-top: 24px; border: 1px solid var(--line); border-radius: 8px; }
+</style>
