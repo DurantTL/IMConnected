@@ -3,7 +3,7 @@
 import Admin from '../../../layouts/Admin.astro';
 import { can } from '../../../lib/permissions';
 import { getDraft } from '../../../lib/drafts';
-import { DESIGN_MESSAGES, createDesign, designAccess, designStory, listAllDesigns, listDesigns, listTemplates, photoLookup, startingDesign, storyChoices } from '../../../lib/design-store';
+import { DESIGN_MESSAGES, createDesign, designAccess, designStory, getDesign, listAllDesigns, listDesigns, listTemplates, photoLookup, startingDesign, storyChoices } from '../../../lib/design-store';
 import { DESIGN_LIMITS, IDEAS, type Design, type IdeaKey } from '../../../lib/design-data';
 import { fromTemplate, makeIdea } from '../../../lib/design-ideas';
 import { renderDesign } from '../../../lib/design-render';
@@ -45,13 +45,14 @@ const draft = draftId && access !== 'hidden' ? getDraft(draftId) : null;
 const designs = draft ? listDesigns(draftId) : [];
 const story = draft ? designStory(draftId) : null;
 const lookup = draft ? photoLookup(draftId) : () => null;
-const thumb = (design: Design, id: string, words = story!, photo = lookup) => renderDesign(design, 'wide', { id, photo, story: words });
+const thumb = (design: Design, id: string, words = story!, photo = lookup) => renderDesign(design, 'wide', { id, photo, story: words, lazy: true });
 const ideas = access === 'write' ? (Object.keys(IDEAS) as IdeaKey[]) : [];
 const templates = access === 'write' ? listTemplates() : [];
 const all = draft ? null : listAllDesigns(user, Number(Astro.url.searchParams.get('page') ?? '1'));
 const choices = draft ? [] : storyChoices(user);
-// The thumbnails of the full list: each draft's photos are looked up once.
-const rows = all ? all.items.map((row) => { const found = listDesigns(row.draftId).find((d) => d.id === row.id)!; return { row, html: renderDesign(found.design, 'wide', { id: `list${row.id}`, photo: photoLookup(row.draftId), story: designStory(row.draftId) }) }; }) : [];
+// The thumbnails of the full list. They are drawn with the photos themselves: few on a page, each asked for only when it
+// is near the screen, and a photo that several designs use has one address, so the browser fetches it once.
+const rows = all ? all.items.map((row) => { const found = getDesign(row.id)!; return { row, html: renderDesign(found.design, 'wide', { id: `list${row.id}`, photo: photoLookup(row.draftId), story: designStory(row.draftId), lazy: true }) }; }) : [];
 ---
 <Admin title="Studio" current="designs">
   <p class="admin-eyebrow">Studio</p>

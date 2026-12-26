@@ -7,7 +7,7 @@ import { can } from '../../../lib/permissions';
 import { getDraft } from '../../../lib/drafts';
 import { DESIGN_MESSAGES, deleteDesign, designAccess, designPhotos, designStory, getDesign, listTemplates, photoLookup, saveDesign, saveTemplate, type DesignError } from '../../../lib/design-store';
 import { DESIGN_LIMITS, EDITOR_SIZES, IDEAS, SHAPES, SIZES, parseDesign, type Design, type IdeaKey, type SizeKey } from '../../../lib/design-data';
-import { BG_FIELDS, addLayer, copyLayer, fieldValue, layerFields, moveLayer, removeLayer, setField, type Field } from '../../../lib/design-edit';
+import { FULL, NO_PHOTOS, addLayer, bgFields, copyLayer, currentKeys, fieldValue, fillBackground, layerFields, moveLayer, removeLayer, setField, type Field } from '../../../lib/design-edit';
 import { fromTemplate, makeIdea } from '../../../lib/design-ideas';
 import { designWords, layerName, renderDesign } from '../../../lib/design-render';
 import { OTHER_USER, otherUser } from '../../../lib/page-user';
@@ -70,7 +70,8 @@ if (Astro.request.method === 'POST') {
       const read = parseDesign(String(sent ?? ''));
       if (!read.ok) refuse('invalid', read.error);
       else {
-        const next = read.design;
+        const next = currentKeys(read.design, aliases);
+        let full = false, noPhoto = false;
         name = String(form.get('name') ?? stored.name).slice(0, 200);
         if (!form.has('data')) {
           const at = EDITOR_SIZES.includes(String(form.get('size')) as SizeKey) ? (String(form.get('size')) as SizeKey) : size;
@@ -80,13 +81,15 @@ if (Astro.request.method === 'POST') {
               if (values.length) setField(next, at, target, field, String(values[values.length - 1]));
             }
           };
-          apply('bg', 'bg', BG_FIELDS);
+          const had = next.bg.photo;
+          apply('bg', 'bg', bgFields(next, photoChoices));
+          if (next.bg.photo && !had) { fillBackground(next, photoChoices); noPhoto = !photoChoices.length; }
           for (const layer of [...next.layers]) apply(layer.id, `l${layer.id}`, layerFields(layer, photoChoices));
-          if (verb === 'add') addLayer(next, arg, story.key);
+          if (verb === 'add') full = !addLayer(next, arg, story.key);
           else if (verb === 'remove') removeLayer(next, Number(arg));
           else if (verb === 'up') moveLayer(next, Number(arg), 1);
           else if (verb === 'down') moveLayer(next, Number(arg), -1);
-          else if (verb === 'copy') copyLayer(next, Number(arg));
+          else if (verb === 'copy') full = !copyLayer(next, Number(arg));
         }
         design = next;
         if (verb === 'idea') {
@@ -96,13 +99,15 @@ if (Astro.request.method === 'POST') {
           const template = listTemplates().find((t) => String(t.id) === String(form.get('template')));
           if (template) design = fromTemplate(template.design, story, story.key);
         }
-        if (verb === 'template') {
-          const done = saveTemplate(user.id, id, String(form.get('template_name') ?? ''), design);
+        if (full) refuse('limit', `${FULL} Nothing was saved: what you changed is still on this page.`);
+        else if (verb === 'template') {
+          // The plain form's page is gone afterwards, so what was changed on it is saved in the same step.
+          const done = saveTemplate(user.id, id, String(form.get('template_name') ?? ''), design, form.has('data') ? undefined : { version: posted, name });
           if (done.ok) return wantsJson ? jsonResponse(200, { ok: true, id: done.value, message: 'Template saved.' }) : back('template');
           refuse(done.error, done.message);
         } else {
           const done = saveDesign(user.id, id, posted, name, design);
-          if (done.ok) return wantsJson ? jsonResponse(200, { ok: true, version: done.value, message: 'Design saved.' }) : back('saved');
+          if (done.ok) return wantsJson ? jsonResponse(200, { ok: true, version: done.value, message: 'Design saved.' }) : back(noPhoto ? 'nophoto' : 'saved');
           refuse(done.error, done.message);
         }
       }
@@ -112,7 +117,7 @@ if (Astro.request.method === 'POST') {
   }
 } else if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405 });
 
-const notice = { saved: 'Design saved.', template: 'Template saved.' }[Astro.url.searchParams.get('n') ?? ''] ?? '';
+const notice = { saved: 'Design saved.', template: 'Design and template saved.', nophoto: `Design saved. ${NO_PHOTOS}` }[Astro.url.searchParams.get('n') ?? ''] ?? '';
 const draft = getDraft(stored.draftId)!;
 const editable = access === 'write' && !stored.newer;
 const lookup = photoLookup(stored.draftId);
@@ -124,21 +129,24 @@ const state = editable ? JSON.stringify({ design, version, size, name, story, ph
 const value = (target: number | 'bg', key: string) => fieldValue(design, size, target, key);
 ---
 <Admin title={`Studio: ${stored.name}`} current="designs" wide>
-  <p class="admin-eyebrow">Studio</p>
-  <h1>Studio</h1>
-  <p class="ds-links">
-    <a href={`/admin/drafts/${draft.id}`}>Story: {draft.title || 'Untitled story'}</a>
-    <a href={`/admin/designs?draft=${draft.id}`}>This story’s designs</a>
-  </p>
+  <div class="ds-head">
+    <h1>Studio</h1>
+    <p class="ds-links">
+      <a class="ds-story" href={`/admin/drafts/${draft.id}`} title={draft.title}>Story: {draft.title || 'Untitled story'}</a>
+      <a href={`/admin/designs?draft=${draft.id}`}>This story’s designs</a>
+    </p>
+  </div>
   {notice && <p class="admin-ok" role="status">{notice}</p>}
   {error && <p class="admin-error" role="alert">{error} {conflict && <a href={`/admin/designs/${id}?size=${size}`} target="_blank" rel="noopener">Open the latest version</a>}</p>}
   {stored.newer && <p class="admin-error" id="ds-newer">{DESIGN_MESSAGES.newer}</p>}
   {!editable && !stored.newer && <p class="admin-note" id="ds-read-only">You can look at this design, but not change it.</p>}
   {gone > 0 && <p class="admin-error" id="ds-gone">{gone === 1 ? 'A photo used here is not in the story any more.' : `${gone} photos used here are not in the story any more.`} A plain box holds its place.</p>}
-  <nav class="ds-sizes" aria-label="Size">
-    {EDITOR_SIZES.map((key) => <a class="ds-chip" href={`/admin/designs/${id}?size=${key}`} data-size-choice={key} aria-current={key === size ? 'true' : undefined}>{SIZES[key].label}</a>)}
-  </nav>
-  <div class="ds-editor" data-design-editor data-size={size}>
+  <div class="ds-editor" data-design-editor data-size={size} style={`--ds-ratio:${SIZES[size].w / SIZES[size].h}`}>
+    <div class="ds-sizerow">
+      <nav class="ds-sizes" aria-label="Size">
+        {EDITOR_SIZES.map((key) => <a class="ds-chip" href={`/admin/designs/${id}?size=${key}`} data-size-choice={key} aria-current={key === size ? 'true' : undefined}>{SIZES[key].label}</a>)}
+      </nav>
+    </div>
     <div class="ds-stage">
       <div id="ds-cv" set:html={canvas} />
       <p class="visually-hidden">The design says: {designWords(design) || 'nothing yet'}</p>
@@ -172,9 +180,10 @@ const value = (target: number | 'bg', key: string) => fieldValue(design, size, t
             </Fragment>
           )}
         </fieldset>
-        {[{ target: 'bg' as const, prefix: 'bg', title: 'Background', fields: BG_FIELDS, at: -1 }, ...design.layers.map((l, at) => ({ target: l.id, prefix: `l${l.id}`, title: `${at + 1}. ${layerName(l)}`, fields: layerFields(l, photoChoices), at }))].map((block) => (
+        {[{ target: 'bg' as const, prefix: 'bg', title: 'Background', fields: bgFields(design, photoChoices), at: -1 }, ...design.layers.map((l, at) => ({ target: l.id, prefix: `l${l.id}`, title: `${at + 1}. ${layerName(l)}`, fields: layerFields(l, photoChoices), at }))].map((block) => (
           <details class="ds-block" data-block={block.prefix}>
             <summary>{block.title}</summary>
+            {block.at < 0 && design.bg.photo && !photos.length && <p class="admin-note">{NO_PHOTOS}</p>}
             {block.fields.map((f) => f.kind === 'check' ? (
               <label class="ds-check"><input type="hidden" name={`${block.prefix}.${f.key}`} value="0" /><input type="checkbox" name={`${block.prefix}.${f.key}`} value="1" checked={value(block.target, f.key) === '1'} /> {f.label}</label>
             ) : (
