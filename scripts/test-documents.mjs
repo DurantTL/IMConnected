@@ -228,6 +228,14 @@ function units() {
     check(`left as it is: ${label}`, reason(file).why === 'accepted' && cleanPdf(file).equals(file));
   }
   for (const tail of [' ', '\0\0\0', '\x1a', ' \r\n']) { const file = Buffer.concat([Buffer.from(pdf().toString('latin1').trimEnd(), 'latin1'), Buffer.from(tail)]); check(`harmless padding after the end is fine (${JSON.stringify(tail)})`, reason(file).why === 'accepted', reason(file).why); }
+  // Every way of writing an object's header that some program reads, in a string, a hex-free stream and a comment.
+  const long = 'x'.repeat(1100);
+  for (const head of ['5 0 obj', '5 0obj', '5 0 %1\nobj', '5 0 %x1\nobj', '5 0%12\nobj', `5 0 %${long}\nobj`, `5 %${long}\n0 obj`, '5 0. obj', '5. 0 obj', '5 +0 obj', '5 -0 obj', '5\x000\f\tobj', '5 0 %a\r\r%b\r\n obj']) {
+    for (const [where, extra] of [['a string', `(${head}<<>>)`], ['a stream', stream('', Buffer.from(`${head}<<>>`, 'latin1'))]]) {
+      const got = reason(pdf({ extra: [extra] }));
+      check(`no header hides in ${where}: ${JSON.stringify(head).slice(0, 30)}`, got.why === 'damaged', got.why);
+    }
+  }
   const big = pdf({ extra: [stream('', randomBytes(14 * 1024 * 1024))] });
   const ok = reason(big);
   check(`an ordinary 14 MB file is cleaned quickly (${ok.ms.toFixed(0)} ms)`, ok.why === 'accepted' && ok.ms < 1500, ok.why);

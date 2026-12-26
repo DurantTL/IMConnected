@@ -35,26 +35,25 @@ const digit = (c) => c >= 48 && c <= 57;
 const OBJ = /(?<=[0-9\0\t\n\f\r ])obj(?![^\0\t\n\f\r ()<>[\]{}/%])/g;
 
 /**
- * Is there an "N G obj" header in here? A reader could be sent to it, so none may hide in a string, comment or stream. The
- * word alone is ordinary text and turns up in pictures by chance, so what stands before it counts too.
+ * Could a reader sent into this text find an "N G obj" header? None may hide in a string, comment or stream. The word alone
+ * is ordinary text and turns up in pictures by chance; right after a number (programs take "+0" and "0." for one) or a
+ * comment it is refused, however the rest is written. One pass: every search only moves forward.
  */
 function holdsObject(text) {
-  const comments = text.includes('%');
+  const last = { '%': -1, '\n': -1, '\r': -1 };
+  const next = { '%': -2, '\n': -2, '\r': -2 };
+  const before = (c, at) => {
+    if (next[c] === -2) next[c] = text.indexOf(c);
+    while (next[c] >= 0 && next[c] <= at) { last[c] = next[c]; next[c] = text.indexOf(c, next[c] + 1); }
+    return last[c];
+  };
   OBJ.lastIndex = 0;
   for (let m = OBJ.exec(text); m; m = OBJ.exec(text)) {
     let j = m.index - 1;
-    const back = (is) => { const from = j; while (j >= 0 && from - j < 1000 && is(text.charCodeAt(j))) j--; if (from - j >= 1000) refuse('complex'); return j < from; };
-    // What stands before may be a number, or a comment that ends the line above it.
-    const leads = () => {
-      if (j >= 0 && digit(text.charCodeAt(j))) return true;
-      if (!comments) return false;
-      const line = text.slice(Math.max(0, j - 1000), j + 1);
-      return line.includes('%', Math.max(line.lastIndexOf('\n'), line.lastIndexOf('\r')) + 1);
-    };
-    back(space);
-    if (!leads()) continue;
-    if (!back(digit)) return true; // a comment stands between
-    if (back(space) && leads()) return true;
+    while (j >= 0 && space(text.charCodeAt(j))) j--;
+    if (j < 0) continue;
+    if (/[0-9+.-]/.test(text[j])) return true;
+    if (before('%', j) > Math.max(before('\n', j), before('\r', j))) return true;
   }
   return false;
 }
