@@ -2,6 +2,10 @@
 // no file is read (sizes are the ones stored). One scan of the whole site is made in small batches, kept in memory until
 // something on the site changes (cacheGeneration()) or for a minute, and shared by requests that arrive together. What
 // each person is shown is filtered from it with their own rights, so nothing they can't fix is listed or counted.
+import { languageSlug } from './languages';
+import { languagePagesOn } from './language-route';
+import { languagesOn, mainLanguage } from './translations';
+import { languageLinks } from './public-languages';
 import { groupPagesOn, listGroups } from './groups';
 import { getDb } from './db';
 import { cacheGeneration } from './public-cache';
@@ -91,7 +95,7 @@ async function contentLinks(blocks: readonly StoryBlock[] | null, body: string, 
 }
 
 interface Row {
-  id: number; rev: number; slug: string; title: string; section: string; group_key: string; area: string | null; additional_sections: string; extra_sections: string;
+  id: number; rev: number; slug: string; title: string; section: string; group_key: string; language: string; area: string | null; additional_sections: string; extra_sections: string;
   author: string; author_id: number | null; church: string | null; church_id: number | null; topics: string; series_id: number | null;
   issue: number | null; featured: number; image_alt: string | null; photo_alts: string; body: string; story_blocks: string | null;
   announcement: string | null; document: string | null;
@@ -136,12 +140,20 @@ export async function scan(now = Date.now()): Promise<Scan> {
   const defs = sections();
   const profiles = { authors: part(['links'], publicLinks, new Map() as ReturnType<typeof publicLinks>, 'authors'), churches: part(['links'], publicChurchLinks, new Map() as ReturnType<typeof publicChurchLinks>, 'churches') };
   const shown = { authors: new Map<string, number>(), churches: new Map<string, number>() };
-  const groupCounts = new Map<string, number>();
+  const groupCounts = new Map<string, number>(), languageCounts = new Map<string, number>();
+  const main = mainLanguage();
+  // Issue #271: a list shows a story once however many languages it has, so its versions fill one place, not several.
+  const versions = languagesOn() ? languageLinks().bySlug : null, counted = new Set<string>();
+  const countOnce = <K,>(map: Map<K, number>, list: string, key: K, slug: string) => {
+    const set = versions?.get(slug)?.set;
+    if (set) { const seen = `${list} ${String(key)} ${set}`; if (counted.has(seen)) return; counted.add(seen); }
+    count(map, key);
+  };
   const tagCounts = { topic: new Map<number, number>(), series: new Map<number, number>() };
   const creators = new Map((db.prepare("SELECT slug, created_by FROM drafts WHERE source = 'editor' AND slug IS NOT NULL").all() as { slug: string; created_by: number | null }[]).map((r) => [r.slug, r.created_by]));
   const knownIssues = part(['links'], () => new Set((db.prepare('SELECT number FROM newsletter_issues').all() as { number: number }[]).map((r) => Number(r.number))), new Set<number>(), 'issues');
   // `+` keeps the walk on the id: by the status index every batch would sort all the stories again.
-  const readStories = db.prepare(`SELECT id, rev, slug, title, section, group_key, area, additional_sections, extra_sections, author, author_id, church, church_id, topics, series_id,
+  const readStories = db.prepare(`SELECT id, rev, slug, title, section, group_key, language, area, additional_sections, extra_sections, author, author_id, church, church_id, topics, series_id,
       newsletter_issue AS issue, featured, image_alt, photo_alts, body, story_blocks, announcement, document
     FROM stories WHERE id > ? AND +status = 'live' AND +draft = 0${hiddenKindSql()} ORDER BY id LIMIT ${BATCH}`);
   const readPhotos = part(['alt', 'large'], () => db.prepare('SELECT story_id, position, url, alt, bytes FROM story_photos WHERE story_id BETWEEN ? AND ? ORDER BY story_id, position'), null);
@@ -155,7 +167,8 @@ export async function scan(now = Date.now()): Promise<Scan> {
     after = rows[rows.length - 1].id;
     let from = performance.now();
     for (const s of rows) {
-      if (s.group_key) groupCounts.set(s.group_key, (groupCounts.get(s.group_key) ?? 0) + 1);
+      languageCounts.set(languageSlug(s.language || main), (languageCounts.get(languageSlug(s.language || main)) ?? 0) + 1);
+      if (s.group_key) countOnce(groupCounts, 'group', s.group_key, s.slug);
       const at: Place = { type: 'story', slug: s.slug, section: s.section, group: s.group_key, createdBy: creators.get(s.slug) ?? null };
       const add = (check: Problem['check'], note: string) => problems.push({ check, at, title: s.title, note });
       const kind = jsonText(s.announcement, 'kind');
@@ -164,14 +177,14 @@ export async function scan(now = Date.now()): Promise<Scan> {
 
       stories.set(s.slug, jsonText(s.document, 'file'));
       const data = { section: s.section, additionalSections: readAdditionalSections(s.additional_sections, s.extra_sections, s.section) };
-      for (const def of defs) if (belongsToSection(data, def.key)) count(sectionCounts, def.key);
-      if (s.area) count(sectionCounts, `${s.section}/${s.area}`);
+      for (const def of defs) if (belongsToSection(data, def.key)) countOnce(sectionCounts, 'section', def.key, s.slug);
+      if (s.area) countOnce(sectionCounts, 'section', `${s.section}/${s.area}`, s.slug);
       const author = s.author_id ? profiles.authors.get(Number(s.author_id)) : undefined;
-      if (author && sameByline(s.author, author.names)) count(shown.authors, author.slug);
+      if (author && sameByline(s.author, author.names)) countOnce(shown.authors, 'author', author.slug, s.slug);
       const church = s.church_id ? profiles.churches.get(Number(s.church_id)) : undefined;
-      if (church && sameByline(s.church ?? '', church.names)) count(shown.churches, church.slug);
-      if (s.topics !== '[]') for (const id of tagIds(s.topics)) count(tagCounts.topic, id);
-      if (s.series_id) count(tagCounts.series, Number(s.series_id));
+      if (church && sameByline(s.church ?? '', church.names)) countOnce(shown.churches, 'church', church.slug, s.slug);
+      if (s.topics !== '[]') for (const id of tagIds(s.topics)) countOnce(tagCounts.topic, 'topic', id, s.slug);
+      if (s.series_id) countOnce(tagCounts.series, 'series', Number(s.series_id), s.slug);
       if (s.issue !== null && knownIssues.has(Number(s.issue))) issues.add(Number(s.issue));
 
       const mine = photos.get(s.id) ?? [];
@@ -225,7 +238,7 @@ export async function scan(now = Date.now()): Promise<Scan> {
     const listed = groupPagesOn() ? new Set(listGroups().map((g) => g.key)) : null;
     const known: Known = {
       hosts, unread, stories, sectionCounts, issues, pages: pageSlugs, pageMedia, topics, series: byAddress('series'),
-      authors: shown.authors, churches: shown.churches, groups: listed && new Map([...groupCounts].filter(([key]) => listed.has(key))),
+      authors: shown.authors, churches: shown.churches, groups: listed && new Map([...groupCounts].filter(([key]) => listed.has(key))), languages: languagePagesOn() ? languageCounts : null,
       mergedTopics: new Set(merged.filter((m) => topics.has(m.target)).map((m) => m.slug)),
       sections: new Map(defs.map((d) => [d.key, new Set((d.areas ?? []).map((a) => a.key))])),
       off: sitePathOff, moved: movedSectionPath,

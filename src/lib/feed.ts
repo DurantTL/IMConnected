@@ -1,3 +1,4 @@
+import { oneOfEach } from './one-per-story';
 import { organization } from './organization';
 import type { ContentType, LiveDetails } from './content-types';
 import type { Announcement } from './announcement';
@@ -65,6 +66,10 @@ export interface FeedItem {
   series?: { name: string; url: string; part: number; of: number };
   /** Additive (issue #267): the item's conference or group; only while the feature is on and one is set. */
   group?: { key: string; name: string };
+  /** Additive (issue #271): the story's language code; only for a story that is not in the main language or has other versions. */
+  language?: string;
+  /** Additive (issue #271): the other live versions of this story. */
+  translations?: { language: string; url: string }[];
   featured: boolean;
 }
 
@@ -101,8 +106,17 @@ export interface FeedSource {
     topics?: { slug: string; name: string }[];
     series?: { slug: string; name: string; part: number; total: number };
     group?: { key: string; name: string };
+    lang?: string;
+    translations?: { slug: string; code: string }[];
     featured: boolean;
   };
+}
+
+/** Issue #271: nothing at all for a story in the main language with no other version. */
+function languageFields(id: string, d: FeedSource['data'], abs: (path: string) => string): Pick<FeedItem, 'language' | 'translations'> {
+  const language = d.lang ?? d.translations?.find((t) => t.slug === id)?.code;
+  const others = d.translations?.filter((t) => t.slug !== id) ?? [];
+  return { ...(language ? { language } : {}), ...(others.length ? { translations: others.map((t) => ({ language: t.code, url: abs(storyUrl({ id: t.slug })) })) } : {}) };
 }
 
 export function feedItem(story: FeedSource, site: URL): FeedItem {
@@ -146,11 +160,14 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     ...(d.topics?.length ? { topics: d.topics.map((t) => ({ name: t.name, url: abs(`/topics/${t.slug}/`) })) } : {}),
     ...(d.series ? { series: { name: d.series.name, url: abs(`/series/${d.series.slug}/`), part: d.series.part, of: d.series.total } } : {}),
     ...(d.group ? { group: d.group } : {}),
+    ...languageFields(story.id, d, abs),
     featured: d.featured,
   };
 }
 
-export async function getFeedItems(site: URL): Promise<FeedItem[]> {
-  const stories = await getPublicStories();
+/** `onePerStory`: a story with versions in several languages appears once (RSS). The JSON feed keeps every version. */
+export async function getFeedItems(site: URL, onePerStory = false): Promise<FeedItem[]> {
+  const all = await getPublicStories();
+  const stories = onePerStory ? oneOfEach(all, () => true) : all;
   return stories.slice(0, FEED_LIMIT).map((s) => feedItem(s, site));
 }

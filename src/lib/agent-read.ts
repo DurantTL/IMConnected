@@ -2,11 +2,19 @@
 // Never included: submitter contacts, the agent's private note, editor/reject notes, revision history, upload
 // paths or URLs, photo bytes, module JSON, and any draft whose source is not `agent`.
 import { groupsOn } from './groups';
+import { draftTranslation, effective, languagesOn, mainLanguage, versionsOf } from './translations';
 import { loadDraftItem } from './draft-access';
 import { getSection } from './sections';
 import { getDb } from './db';
 import { getDraft, listPhotos, type Draft } from './drafts';
 import { siteUrl } from './draft-http';
+
+/** Issue #271: what the agent may see about a draft's language. It can read the check, never set or clear it. */
+function translationRead(id: number, slug: string | null) {
+  const t = draftTranslation(id), main = mainLanguage();
+  const others = versionsOf(t.set).filter((v) => v.draftId !== id && v.state === 'live' && v.slug !== slug);
+  return { language: effective(t.language), translationOf: (others.find((v) => v.language === main) ?? others[0])?.slug ?? null, machineTranslated: t.machine, translationChecked: t.checked };
+}
 
 export function agentDraftView(draft: Draft, editorTouched: boolean) {
   return {
@@ -27,6 +35,7 @@ export function agentDraftView(draft: Draft, editorTouched: boolean) {
     additionalSections: (draft.additionalSections ?? []).filter((k) => getSection(k)), // what may be sent back; others are kept when omitted
     keyPoints: draft.keyPoints ?? [],
     ...(groupsOn() ? { group: loadDraftItem(draft.id)?.group || null } : {}), // issue #267
+    ...(languagesOn() ? translationRead(draft.id, draft.slug) : {}), // issue #271
     /** Issue #124: the agent's own suggestion, echoed back as ISO 8601 (UTC), or null. It is never a schedule: only a person schedules. */
     suggestedPublishAt: draft.suggestedPublishAt == null ? null : new Date(draft.suggestedPublishAt).toISOString(),
     newsletterIssue: draft.newsletterIssue?.date === undefined ? null : { number: draft.newsletterIssue.number, date: draft.newsletterIssue.date, title: draft.newsletterIssue.title ?? '', position: draft.newsletterIssue.position },

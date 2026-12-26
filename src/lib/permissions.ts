@@ -75,7 +75,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'translation.check', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
   'magazine.view', 'magazine.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
@@ -486,7 +486,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/authors\/\d{1,12}\/photo$/,
   /^\/admin\/topics\/series\/\d{1,12}$/,
   /^\/admin\/magazine(\/sections|\/text)?$/,
-  /^\/admin\/(issues|navigation|sections|groups|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
+  /^\/admin\/(issues|navigation|sections|groups|languages|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
 
@@ -535,6 +535,7 @@ const ROUTES: Route[] = [
   route(/^\/admin\/navigation$/, ['navigation.manage']),
   route(/^\/admin\/sections(\/.*)?$/, ['sections.manage']),
   route(/^\/admin\/groups$/, ['groups.manage']),
+  route(/^\/admin\/languages$/, ['language.manage']),
   route(/^\/admin\/appearance(\/preview)?$/, ['appearance.manage']),
   route(/^\/admin\/homepage(\/preview)?$/, ['homepage.manage']),
   route(/^\/admin\/header-footer$/, ['chrome.manage']),

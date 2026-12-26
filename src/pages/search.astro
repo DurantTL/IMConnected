@@ -117,7 +117,7 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
   document.addEventListener('imc:sections', (event) => nameSections((event as CustomEvent<Named[]>).detail));
 
   interface PageHit { slug: string; title: string; snippet: string }
-  interface Hit { slug: string; url: string; title: string; section: string; date: string; author: string; church?: string; snippet: string }
+  interface Hit { slug: string; url: string; title: string; section: string; date: string; author: string; church?: string; snippet: string; language?: string; languageName?: string }
 
   function snippetNode(snippet: string): HTMLElement {
     const p = document.createElement('p');
@@ -146,7 +146,15 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
     meta.className = 'meta';
     const when = new Date(`${h.date}T00:00:00Z`).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
     meta.textContent = [Object.hasOwn(sectionLabels, h.section) ? sectionLabels[h.section] : 'Stories', when, `By ${h.author}${h.church ? `, ${h.church}` : ''}`].join(' · ');
-    li.append(a, meta, snippetNode(h.snippet));
+    const text = snippetNode(h.snippet);
+    // Issue #271: a result in another language is labelled, and its own words are marked as that language.
+    if (h.language) {
+      const name = document.createElement('span');
+      name.lang = title.lang = text.lang = h.language;
+      name.textContent = h.languageName ?? h.language;
+      meta.append(' · ', name);
+    }
+    li.append(a, meta, text);
     return li;
   }
 

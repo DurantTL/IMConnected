@@ -50,6 +50,12 @@ Nothing in the menu leads to these pages until you add one under **Website menu*
 
 To let readers narrow a section to one conference, tick **Let readers filter section pages** and press **Save**. It is off until you do.
 
+## Stories in more than one language
+
+Off until an administrator turns on **Languages** under **Features**. Then choose the site's main language and the others under **Settings, Your organization, Languages**. Menus, buttons and emails are not translated.
+
+In a story's editor, **Languages** says what language it is in and shows its other versions. To translate one, choose a language under **Make a version in** and press **Make the version**: you get a copy to translate, publish it as usual, and readers of either story see **Read this in**. A translation made by a machine (tick **This was translated by a machine**; the AI agent's translations are marked for you) cannot be published until an editor presses **I have checked this translation**. [More](LANGUAGES.md).
+
 ## Roles and People
 
 The four roles above come with the site. An administrator, or anyone given **Roles**, can also make their own at **People, Roles** (`/admin/roles`).

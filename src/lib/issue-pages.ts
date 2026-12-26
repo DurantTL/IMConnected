@@ -2,6 +2,7 @@
 // Pure array and string work, shared by the two routes and the page cache key. The issue's own date and title travel with each
 // public story (newsletterIssue.date / .title, joined from newsletter_issues), so no extra database read is needed here.
 import type { PublicStory } from './stories';
+import { oneOfEach } from './one-per-story';
 import type { Section } from './site';
 import { sections } from './sections';
 
@@ -24,8 +25,11 @@ export interface IssueGroup {
   stories: PublicStory[];
 }
 
-/** Group live stories by issue number, newest issue (highest number) first. Issues with no story do not appear at all. */
-export function groupByIssue(stories: PublicStory[]): IssueGroup[] {
+/**
+ * Group live stories by issue number, newest issue (highest number) first. Issues with no story do not appear at all. A story
+ * in several languages is listed once per issue, by a version that is in that issue; `everyVersion` keeps them all.
+ */
+export function groupByIssue(stories: PublicStory[], everyVersion = false): IssueGroup[] {
   const groups = new Map<number, IssueGroup>();
   for (const s of stories) {
     const ref = s.data.newsletterIssue;
@@ -35,7 +39,7 @@ export function groupByIssue(stories: PublicStory[]): IssueGroup[] {
     groups.set(ref.number, g);
   }
   const pos = (s: PublicStory) => s.data.newsletterIssue?.position ?? Infinity;
-  for (const g of groups.values()) g.stories = g.stories.map((s, i) => ({ s, i })).sort((a, b) => pos(a.s) - pos(b.s) || a.i - b.i).map((x) => x.s);
+  for (const g of groups.values()) g.stories = (everyVersion ? g.stories : oneOfEach(g.stories, () => true)).map((s, i) => ({ s, i })).sort((a, b) => pos(a.s) - pos(b.s) || a.i - b.i).map((x) => x.s);
   return [...groups.values()].sort((a, b) => b.number - a.number);
 }
 

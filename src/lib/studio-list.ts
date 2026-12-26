@@ -1,4 +1,5 @@
 import { publicGroup, publicGroupNames } from './groups';
+import { draftTranslation, languagesOn, mainLanguage } from './translations';
 import { loadDraftItem } from './draft-access';
 import { featureOn, kindOn } from './features';
 import { belongsToSection } from './site';
@@ -55,10 +56,12 @@ function draftAsFeedSource(slugOrId: string, d: Draft, photos: DraftPhoto[], gro
   // A stored date that isn't a real calendar day (older drafts were saved with a loose check) must not break the whole list.
   const date = validDate(d.date) ? new Date(`${d.date}T00:00:00Z`) : new Date(d.createdAt);
   const group = groups.size ? publicGroup(loadDraftItem(d.id)?.group, groups) : undefined; // issue #267
+  const written = languagesOn() ? draftTranslation(d.id).language : null; // issue #271
   return {
     id: slugOrId,
     data: {
       ...(group ? { group } : {}),
+      ...(written && written !== mainLanguage() ? { lang: written } : {}),
       announcement: d.announcement,
       ...(d.contentType ? { contentType: d.contentType, ...(d.liveDetails ? { liveStream: d.liveDetails } : {}) } : {}),
       title: d.title || 'Untitled story',

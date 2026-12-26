@@ -241,7 +241,7 @@ if (form) {
       const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(noun === 'page' ? { timeZone: zone() } : {}) }) + (noun === 'page' ? ` ${zoneShort()}` : '');
       // Issues #184 and #185: a choice that was kept out is announced by its field's own note. When that note is out of
       // sight (another tab, a closed group) the save status says it instead.
-      const refused = ['author', 'church', 'topics', 'series', 'newsletter'].filter((kind) => data[kind]?.refused);
+      const refused = ['author', 'church', 'topics', 'series', 'newsletter', 'language'].filter((kind) => data[kind]?.refused);
       if (refused.length) kept.push(...refused);
       const unseen = refused.filter((kind) => !document.querySelector(`[data-${kind}-note]`)?.getClientRects().length).map((kind) => String(data[kind].note));
       say([`Last saved ${t} by ${data.savedBy}${unseen.length ? '.' : ''}`, ...unseen].join(' '), unseen.length > 0);
@@ -688,7 +688,7 @@ if (form) {
   });
 
   // Photo, publish, reject, restore and withdraw are ordinary form posts; save pending edits first.
-  for (const other of document.querySelectorAll<HTMLFormElement>('#photo-form, #document-form, #publish-form, #reject-form, #schedule-form, #suggest-form, #unschedule-form, #magazine-form')) {
+  for (const other of document.querySelectorAll<HTMLFormElement>('#photo-form, #document-form, #publish-form, #reject-form, #schedule-form, #suggest-form, #unschedule-form, #translation-form, #magazine-form')) {
     let resubmitting = false;
     other.addEventListener('submit', (e) => {
       if (resubmitting) return;

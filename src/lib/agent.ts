@@ -1,4 +1,5 @@
 import { featureOn, kindOn } from './features';
+import { isLanguageCode } from './languages';
 import { validIssueDate, validIssueNumber, validPosition } from './newsletter-issues';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 import { photoMarkerIndex } from './story-media';
@@ -150,6 +151,10 @@ export interface AgentStory {
   keyPoints?: string[];
   /** Issue #267: a group's key, '' for none; absent keeps the stored one (and always absent while the feature is off). */
   group?: string;
+  /** Issue #271: a language code, '' for the main one; absent keeps the stored one (and always absent while the feature is off). */
+  language?: string;
+  /** Issue #271: the slug of the live story this is a version of, '' for none; absent keeps what is stored. */
+  translationOf?: string;
   /** Issue #124: the agent's suggested publish time (ms since the epoch). undefined = not sent (keeps the stored one); null = clear. Advice only. */
   suggestedPublishAt?: number | null;
   area: string;
@@ -409,10 +414,21 @@ export function parseAgentStory(input: unknown): AgentStory {
     if (o.group !== null && typeof o.group !== 'string') throw new AgentError('bad_group', 'group must be the key of a group, or null.');
     group = (o.group ?? '').trim();
   }
+  let language: string | undefined, translationOf: string | undefined;
+  if (featureOn('languages') && o.language !== undefined) {
+    if (o.language !== null && typeof o.language !== 'string') throw new AgentError('bad_language', 'language must be a language code, or null.');
+    language = (o.language ?? '').trim();
+    if (language && !isLanguageCode(language)) throw new AgentError('bad_language', 'language must be a code listed by GET /api/agent/sections.');
+  }
+  if (featureOn('languages') && o.translationOf !== undefined) {
+    if (o.translationOf !== null && typeof o.translationOf !== 'string') throw new AgentError('bad_translation_of', 'translationOf must be the slug of a published story, or null.');
+    translationOf = (o.translationOf ?? '').trim();
+    if (translationOf && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(translationOf)) throw new AgentError('bad_translation_of', 'translationOf must be the slug of a published story.');
+  }
   const suggestedPublishAt = o.suggestedPublishAt === undefined ? undefined : parseSuggestedPublishAt(o.suggestedPublishAt);
   const { contentType, livePatch } = parseContentType(o);
   const { requestId: _ignored, ...content } = o;
-  return { contentType, livePatch, additionalSections, newsletterIssue, keyPoints, group, suggestedPublishAt, announcement, announcementPatch, authorTitle, photoCredit, featured: o.featured as boolean | undefined, title, dek, body: escapeHtmlInMarkdown(bodyRaw), section, area, author, church, date, sourceUrl, note, photoLayout, photos, requestId, payloadKey: canonicalJson(content), present };
+  return { contentType, livePatch, additionalSections, newsletterIssue, keyPoints, group, language, translationOf, suggestedPublishAt, announcement, announcementPatch, authorTitle, photoCredit, featured: o.featured as boolean | undefined, title, dek, body: escapeHtmlInMarkdown(bodyRaw), section, area, author, church, date, sourceUrl, note, photoLayout, photos, requestId, payloadKey: canonicalJson(content), present };
 }
 
 // ---- 60 requests per hour per token (the agent has one token, so one counter) ----

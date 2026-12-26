@@ -43,6 +43,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('publishing.manage'), 'publishing-rules', '/admin/publishing-rules', 'Publishing rules'),
       ...when(may('sections.manage'), 'sections', '/admin/sections', 'Sections'),
       ...when(may('groups.manage'), 'groups', '/admin/groups', may('groups.manage') ? groupSettings().plural : ''),
+      ...when(may('language.manage'), 'languages', '/admin/languages', 'Languages'),
       ...when(may('magazine.manage'), 'magazine-sections', '/admin/magazine/sections', 'Magazine sections'),
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),
       ...when(may('redirects.manage'), 'redirects', '/admin/redirects', 'Old links'),

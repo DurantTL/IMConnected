@@ -12,7 +12,7 @@ import { getRole, hasGroupExtra, hasSectionExtra, listRoles, mayGiveRole, MOVED,
 import { loadActor } from '../../lib/draft-access';
 import { securitySettings } from '../../lib/security-settings';
 import { PERMISSIONS, SCOPES, grantable, permission, type Scope } from '../../lib/permission-catalogue';
-import { scopeLabel } from '../../lib/role-preview';
+import { scopeLabel, listedPermissions } from '../../lib/role-preview';
 import { groupNames, groupsOn, groupWord } from '../../lib/groups';
 import GroupChecks from '../../components/GroupChecks.astro';
 import { addDays, dayStartMs, fullDay, validDay } from '../../lib/calendar-dates';
@@ -217,7 +217,7 @@ const names = groupNames();
 const giveable = (id: string) => mayGiveRole(me, id, allSections().map((s) => s.key), [...names.keys()]);
 const filtered = !!listQuery;
 const today = chicagoDay(Date.now());
-const extraOptions = PERMISSIONS.filter((p) => grantable(p.key) && !p.floor);
+const extraOptions = listedPermissions().filter((p) => grantable(p.key) && !p.floor);
 const extraText = (e: EditorRow['extras'][number]) => {
   const p = permission(e.permission);
   const reach = e.effect === 'grant' && p?.scoped ? `, ${(SCOPES as readonly string[]).includes(e.scope) ? scopeLabel(e.scope as Scope).toLowerCase() : e.scope}` : '';

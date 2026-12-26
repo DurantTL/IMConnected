@@ -64,6 +64,7 @@ Who: **All** = everyone who may edit the draft. **Pub** = may publish it (Editor
 | Author, author profile, author title, date, photo credit | Settings | Details | All |
 | Church, church page | Settings | Details | All |
 | Topics, series and part | Settings | Details | All |
+| Language of the story, "This was translated by a machine", other versions, "Make the version", "I have checked this translation", "Unlink from the other versions" (issue #271, only when on) | Settings, "Languages" | Details, the same group | All; the check: Editors and administrators |
 | Newsletter issue and position | Settings | Details | Pub |
 | Magazine issue and section (issue #269, only when on; its own form) | Settings, "Magazine" | Details, the same group | Those who see the magazine |
 | Submitter's name, email, phone, church; AI agent's note and original post | Settings, "Submitter & notes" / "AI agent" | Details, the same group | Pub |

@@ -10,6 +10,9 @@ import { isMainMedia } from './content-types';
 // pages answer 503 (StoriesUnavailable / unavailableResponse) instead of showing stale built content.
 // Photo addresses on these pages are the row's /media copy when we hold the file, else the photo's own address.
 import type { PublicStory } from './stories';
+import { oneOfEach } from './one-per-story';
+import { effective, languagesOn } from './translations';
+import { languageLinks, type LanguageLinks } from './public-languages';
 import { getStoryBySlug, listStories, LIST_MAX, type Story } from './story-store';
 import { allCorrections, listCorrections, type Correction } from './story-notes';
 import { bylineSlug, publicLinks, visibleAuthor, type Author } from './authors';
@@ -30,7 +33,18 @@ function photoUrl(s: Story, index: number, original: string): string {
 }
 
 /** The visible authors and churches a story may link to, and the group names (read once for a whole list, issue #268). */
-const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks(), groups: publicGroupNames(), groupPages: addressFree(GROUPS_SLUG) });
+// Issue #271: with languages off nothing is read and nothing is added to a story.
+const profileTargets = (languages = languagesOn() ? languageLinks() : null) => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks(), groups: publicGroupNames(), groupPages: addressFree(GROUPS_SLUG), languages });
+
+function versionData(s: Story, languages: LanguageLinks | null) {
+  if (!languages) return {};
+  const code = effective(s.language ?? '', languages.main);
+  const v = languages.bySlug.get(s.slug);
+  return {
+    ...(code === languages.main ? {} : { lang: code }),
+    ...(v ? { translations: v.translations, versionSet: v.set, versionRank: v.rank } : {}),
+  };
+}
 
 export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets(), corrections: Correction[] = listCorrections(s.id)): PublicStory {
   const lead = s.image ? 1 : 0;
@@ -81,6 +95,7 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       }),
       photoFocus: s.photoRows.map((p) => ({ focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom ?? 1, fit: p.fit ?? 'cover', fitFill: p.fitFill ?? 'blur', caption: p.caption ?? '' })),
       featured: s.featured,
+      ...versionData(s, links.languages),
       // Issue #191: present only for a story with a public note, so every other story reads exactly as before.
       ...(s.publicUpdatedOn ? { updated: s.publicUpdatedOn } : {}),
       ...(corrections.length ? { corrections: corrections.map(({ date, text }) => ({ date, text })) } : {}),
@@ -160,7 +175,9 @@ export async function getPublicStory(slug: string): Promise<PublicStory | undefi
   try {
     await ready();
     const s = getStoryBySlug(slug);
-    return s && !s.draft && kindOn(s.announcement?.kind) && kindOn(s.contentType) ? toPublicStory(s) : undefined;
+    if (!s || s.draft || !kindOn(s.announcement?.kind) || !kindOn(s.contentType)) return undefined;
+    // One story asks only about its own set.
+    return toPublicStory(s, profileTargets(languagesOn() ? languageLinks([s.translationSet || `s:${s.id}`]) : null));
   } catch (err) {
     throw new StoriesUnavailable(err);
   }
@@ -175,7 +192,7 @@ export async function getPublicAuthor(slug: string | undefined): Promise<{ autho
   try {
     const author = visibleAuthor(slug);
     if (!author) return null;
-    const stories = all.filter((s) => s.data.authorPage === author.slug);
+    const stories = oneOfEach(all, (s) => s.data.authorPage === author.slug);
     return stories.length ? { author, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
@@ -191,7 +208,7 @@ export async function getPublicChurch(slug: string | undefined): Promise<{ churc
   try {
     const church = visibleChurch(slug);
     if (!church) return null;
-    const stories = all.filter((s) => s.data.churchPage === church.slug);
+    const stories = oneOfEach(all, (s) => s.data.churchPage === church.slug);
     return stories.length ? { church, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
@@ -208,8 +225,8 @@ export async function getPublicTag(kind: TagKind, slug: string | undefined): Pro
     const tag = visibleTag(kind, slug);
     if (!tag) return null;
     const stories = kind === 'topic'
-      ? all.filter((s) => s.data.topics?.some((t) => t.slug === tag.slug))
-      : all.filter((s) => s.data.series?.slug === tag.slug).sort((a, b) => a.data.series!.part - b.data.series!.part);
+      ? oneOfEach(all, (s) => !!s.data.topics?.some((t) => t.slug === tag.slug))
+      : oneOfEach(all, (s) => s.data.series?.slug === tag.slug).sort((a, b) => a.data.series!.part - b.data.series!.part);
     return stories.length ? { tag, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
@@ -263,7 +280,8 @@ export async function renderStoryContent(story: PublicStory): Promise<{ html: st
  */
 export const HOMEPAGE_RECENT_DAYS = 90;
 
-/** The home page pool: stories dated in the last HOMEPAGE_RECENT_DAYS days (inclusive) or featured. Keeps the input order. */
+/** The home page pool: stories dated in the last HOMEPAGE_RECENT_DAYS days (inclusive) or featured. Keeps the input order, and every
+ * version of a story: each block reduces what it shows with oneOfEach(), after its own filter. */
 export function homepageStories<T extends PublicStory>(stories: T[], today = conferenceDay()): T[] {
   const [y, m, d] = today.split('-').map(Number);
   const cutoff = new Date(Date.UTC(y, m - 1, d - HOMEPAGE_RECENT_DAYS)).toISOString().slice(0, 10);

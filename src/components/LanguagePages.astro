@@ -1,0 +1,38 @@
+---
+// Every live story in one language (issue #271), newest first, PAGE_SIZE a page.
+import Base from '../layouts/Base.astro';
+import StoryCard from './StoryCard.astro';
+import Pagination from './Pagination.astro';
+import { pageHref } from '../lib/pagination';
+import { languagePath } from '../lib/languages';
+import type { LanguageView } from '../lib/language-route';
+
+interface Props { view: LanguageView }
+const { language, stories, page, pages } = Astro.props.view;
+const base = languagePath(language.code);
+const name = language.own;
+const described = language.own === language.english ? name : `${name} (${language.english})`;
+const title = page > 1 ? `${name} — page ${page}` : name;
+const description = `Stories in ${described}.`;
+const url = new URL(pageHref(base, page), Astro.site).href;
+---
+<Base title={title} description={description} lang={language.code}>
+  <Fragment slot="head">
+    {page > 1 && <link rel="prev" href={new URL(pageHref(base, page - 1), Astro.site)} />}
+    {page < pages && <link rel="next" href={new URL(pageHref(base, page + 1), Astro.site)} />}
+    <script type="application/ld+json" set:html={JSON.stringify({
+      '@context': 'https://schema.org', '@type': 'CollectionPage', url, name, description, inLanguage: language.code,
+    }).replace(/</g, '\\u003c')} />
+  </Fragment>
+  <div class="wrap">
+    <header class="page-head">
+      <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/" style="display:inline-flex;align-items:center;min-width:44px;min-height:44px">Home</a><span aria-hidden="true">/</span><span aria-current="page" lang={language.code}>{name}</span></nav>
+      <h1 lang={language.code}>{name}</h1>
+      <p>{description}</p>
+    </header>
+    <div class="grid sec-grid">
+      {stories.map((s) => <StoryCard story={s} heading="h2" languageName={false} />)}
+    </div>
+    <Pagination base={base} page={page} pages={pages} />
+  </div>
+</Base>

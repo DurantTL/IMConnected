@@ -57,6 +57,10 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   // whether the person may choose it is decided on save.
   const group = form.get('group');
   if (featureOn('groups') && group !== null) fields.groupKey = line(form, 'group', 60, 'The choice');
+  // Issue #271: the language (a code; saveDraft stores '' for the main one) and the tick for a machine translation.
+  const language = form.get('language');
+  if (featureOn('languages') && language !== null) fields.language = line(form, 'language', 20, 'The language');
+  if (featureOn('languages') && form.has('machinePresent')) fields.machineTranslated = form.get('machineTranslated') === '1';
   // Topics and series (issue #190): like the menus above, the page sends what it showed (…Was), and only a change counts.
   // A form without these fields (an older page) keeps what the draft has.
   const topicsWas = featureOn('topics') ? form.get('topicsWas') : null;
