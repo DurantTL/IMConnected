@@ -4,8 +4,9 @@
 // counts as on there); the rest is one notice_prefs row. No row means everything as before. Also the queue of notices
 // waiting for the summary or the end of quiet hours: ids only, never a title, name, address or text.
 import { getDb } from './db';
+import { loadActor } from './draft-access';
 import { audit } from './auth/audit';
-import { can, mayReview, type Actor } from './permissions';
+import { can, draftScope, mayReview, type Actor } from './permissions';
 import { currentSectionKey, sections as allSections } from './sections';
 import { NOTICES, PERSONAL_KEYS, SUMMARY_HOUR, isNoticeKind, type NoticeKind } from './notice-kinds';
 import { noticeSettings, orgAllows, type NoticeSettings } from './notice-settings';
@@ -94,9 +95,21 @@ export function chosenSections(prefs: Pick<Prefs, 'sections'>): string[] {
   return allSections().map((s) => s.key as string).filter((k) => chosen.has(k));
 }
 
+/** The sections whose drafts this person can open as an editor: the only ones "only my sections" may offer or count. */
+export function openSections(actor: Actor | null): string[] {
+  const scope = draftScope(actor);
+  if (scope === 'none') return [];
+  return allSections().map((s) => s.key as string).filter((k) => scope === 'all' || (scope.sections ?? []).includes(k));
+}
+
 export function sectionWanted(userId: number, kind: NoticeKind, draftSection: string, prefs = loadPrefs(userId)): boolean {
   if (!NOTICES[kind].bySection) return true;
-  const chosen = chosenSections(prefs);
+  let chosen = chosenSections(prefs);
+  // Sections they can no longer open don't count, or someone moved to another section would hear nothing.
+  if (chosen.length) {
+    const open = openSections(loadActor(userId));
+    chosen = chosen.filter((k) => open.includes(k));
+  }
   return !chosen.length || chosen.includes(draftSection);
 }
 
@@ -178,7 +191,7 @@ export function saveNoticeForm(user: Actor, form: FormData, ip: string): Saved {
       }
       let sections = before.sections;
       if (form.has('sections_shown')) {
-        const current = allSections().map((s) => s.key as string);
+        const current = openSections(user);
         const ticked = new Set(form.getAll('section'));
         // A key this release doesn't know is kept; one that was offered is as the boxes say.
         sections = [...current.filter((k) => ticked.has(k)), ...before.sections.filter((k) => !current.includes(currentSectionKey(k)))];

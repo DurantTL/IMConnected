@@ -7,7 +7,9 @@ import { NOTICES, NOTICE_KEYS, SUMMARY_HOUR, isNoticeKind, type NoticeKind } fro
 import { PLACEHOLDERS, WORDS_MAX, checkWords, noticeView, saveNotices, withWords, type Change } from '../../lib/notice-settings';
 import { methodAllowed, securitySettings } from '../../lib/security-settings';
 import { buildBackupAlert, buildConfirmEmail, buildInviteEmail, buildPublishedEmail, buildSubmissionNotice, buildSummaryEmail, buildWorkflowEmail } from '../../lib/email';
-import { listRoles } from '../../lib/roles';
+import { listRoles, roleActor } from '../../lib/roles';
+import { possibleKinds } from '../../lib/notice-prefs';
+import { sections } from '../../lib/sections';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
 import { readFormLimited } from '../../lib/draft-http';
 import { centralTime } from '../../lib/central-time';
@@ -26,8 +28,12 @@ const DONE: Record<string, string> = { saved: 'Saved.', unchanged: 'No changes t
 const n = Astro.url.searchParams.get('n') ?? '';
 let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
 let typed: { open: string; close: string } | null = null;
+let kept: { open: string; close: string } | null = null; // typed words after a conflict, shown beside what is saved
 let preview = false;
 const roles = listRoles();
+// Could someone with this role, and nothing extra, get this kind at all? (Any section: which one is theirs doesn't matter here.)
+const reach = new Map(roles.map((r) => [r.id, possibleKinds(roleActor(r.id, r.grants, sections().map((s) => s.key)))]));
+const reaches = (id: string, k: NoticeKind) => reach.get(id)?.includes(k) ?? false;
 const CONFLICT = 'Someone else changed the email notices, so nothing was saved. What is saved now is shown; make your change again.';
 const back = (code: string) => Astro.redirect(`/admin/notices?${kind ? `kind=${kind}&` : ''}n=${code}`, 303);
 
@@ -75,7 +81,7 @@ if (Astro.request.method === 'POST') {
       } else fail(400, 'That action is not recognized.');
       if (changes) {
         const out = saveNotices(changes, Number(version), user.id, ip);
-        if (out === 'conflict') fail(409, CONFLICT);
+        if (out === 'conflict') { fail(409, CONFLICT); kept = action === 'words' ? typed : null; typed = null; }
         else return back(action === 'restore' && out === 'saved' ? 'restored' : out);
       }
     }
@@ -120,6 +126,13 @@ const PURPOSE = { security: 'Invitations and security', editorial: 'Editorial no
         <form method="post" action={`/admin/notices?kind=${kind}`}>
           <input type="hidden" name="version" value={version} />
           <input type="hidden" name="page_user" value={user.id} />
+          {kept && (kept.open || kept.close) && (
+            <div class="ntc-kept" role="group" aria-label="What you typed, not saved">
+              <p><strong>What you typed is here to copy. It is not saved.</strong> The boxes below hold what is saved now.</p>
+              {kept.open && <><p class="admin-note">Opening words</p><pre tabindex="0" role="group" aria-label="Your opening words">{kept.open}</pre></>}
+              {kept.close && <><p class="admin-note">Closing words</p><pre tabindex="0" role="group" aria-label="Your closing words">{kept.close}</pre></>}
+            </div>
+          )}
           <label for="ntc-open">Opening words</label>
           <textarea id="ntc-open" name="open" rows="4" aria-describedby="ntc-rules">{words.open}</textarea>
           <label for="ntc-close">Closing words</label>
@@ -170,7 +183,7 @@ const PURPOSE = { security: 'Invitations and security', editorial: 'Editorial no
                     {roles.map((r) => (
                       <>
                         <input type="hidden" name={`roles_${k}`} value={r.id} />
-                        <label class="notify-check"><input type="checkbox" name={`role_${k}`} value={r.id} checked={!settings[k].excluded.includes(r.id)} /> {r.name}</label>
+                        <label class="notify-check"><input type="checkbox" name={`role_${k}`} value={r.id} checked={!settings[k].excluded.includes(r.id)} /> {r.name}{!reaches(r.id, k) && <span class="admin-note"> (can’t get it with this role’s permissions)</span>}</label>
                       </>
                     ))}
                   </fieldset>
@@ -192,6 +205,7 @@ const PURPOSE = { security: 'Invitations and security', editorial: 'Editorial no
   .ntc fieldset{border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:4px 12px;min-width:0;display:flex;flex-wrap:wrap;gap:0 20px}
   .ntc legend{font-weight:700}
   .ntc .notify-check{min-height:44px}
+  .ntc-kept{border:1px solid var(--line);border-radius:8px;padding:4px 12px;margin-bottom:12px}
   .ntc-always{font-weight:700;margin:4px 0}
   .ntc-words-link,.ntc-back{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
   .ntc textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px}

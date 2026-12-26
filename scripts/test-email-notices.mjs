@@ -47,7 +47,7 @@ function startMail() {
     const mode = mailMode;
     if (mode === 'hang') return;
     if (mailDelay) await sleep(mailDelay);
-    res.writeHead(mode === 'fail' ? 500 : 200, { 'Content-Type': 'application/json' });
+    res.writeHead(mode === 'fail' ? 500 : mode === 'refuse' ? 401 : 200, { 'Content-Type': 'application/json' });
     res.end('{"id":"mock"}');
   });
   return new Promise((r) => mailServer.listen(MAIL_PORT, r));
@@ -89,11 +89,12 @@ function people() {
   person('writer', 'contributor');
 }
 
+let RETRY_UNIT = '150'; // one "minute" between tries, in ms
 const serverEnv = (port, extra = {}) => ({
   ...process.env, EMAIL_CONFIRM_SECRET: 'z'.repeat(40), HOST: '127.0.0.1', PORT: String(port), DATA_DIR: scratch, SITE_URL: BASE, AUTH_SECRET: 'synthetic-notices-' + 's'.repeat(40), TRUST_PROXY: 'true',
   AGENT_API_TOKEN: 'made-up-agent-token-' + 'w'.repeat(24), GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', NO_PROXY: 'localhost,127.0.0.1', NODE_ENV: 'production',
   RESEND_API_KEY: 'mock-resend-key', EMAIL_FROM: 'IMConnected <noreply@example.test>', EMAIL_API_URL: `http://localhost:${MAIL_PORT}/emails`,
-  NOTICE_CHECK_MS: '300', NOTICE_START_DELAY_MS: '0', ...extra,
+  NOTICE_CHECK_MS: '300', NOTICE_START_DELAY_MS: '0', NOTICE_RETRY_MINUTE_MS: RETRY_UNIT, ...extra,
 });
 async function startServer(dir = ROOT, port = PORT) {
   const clockArgs = NOW ? ['--require', path.join(ROOT, 'scripts/test-clock-preload.cjs')] : [];
@@ -309,6 +310,18 @@ async function screen() {
   r = await req('admin', 'GET', '/admin/notices?kind=review');
   check('a damaged row reads as the defaults', r.status === 200 && !r.text.includes('evil.invalid'));
   await setOrg({});
+  await setOrg({ exclude: { review: ['editor', 'admin'] } });
+  run("UPDATE notice_settings SET config = json_set(config, '$.kinds.review.excluded', json('[\"admin\",\"editor\"]'))");
+  let version = settingsVersion();
+  await setOrg({ exclude: { review: ['editor', 'admin'] } });
+  run("UPDATE notice_settings SET config = json_set(config, '$.kinds.review.excluded', json('[\"editor\",\"admin\"]'))");
+  await setOrg({ exclude: { review: ['editor', 'admin'] } });
+  check('the same roles in another order are not a change', settingsVersion() === version);
+  await setOrg({});
+  r = await req('admin', 'GET', '/admin/notices');
+  const kindBlock = (k) => r.text.split(`data-kind="${k}"`)[1].split('data-kind=')[0];
+  const cannot = (k, role) => new RegExp(`value="${role}"[^>]*>[^<]*<span class="admin-note"[^>]*> \\(can’t get it`).test(kindBlock(k));
+  check('a role that can’t get a message anyway says so', cannot('review', 'contributor') && cannot('submission', 'contributor') && !cannot('changes', 'contributor') && !['admin', 'editor', 'section_editor'].some((x) => cannot('review', x)), kindBlock('review').slice(0, 1500));
   section('the screen');
 }
 
@@ -345,11 +358,17 @@ async function organization() {
   check('the message opens and closes with them, placeholders filled', !!m && m.text.startsWith('Hello <team> & "all"\nfrom IMConnected\n\n') && /\n\nWrite to [^{\n]+@[^{\n]+$/.test(m.text), m?.text);
   check('...escaped in the page version', !!m && m.html.includes('Hello &lt;team&gt; &amp; &quot;all&quot;<br>from IMConnected') && !m.html.includes('<team>'));
   check('...with the message’s own words and link unchanged', !!m && m.text.includes('A draft was sent for review.') && m.text.includes(`${BASE}/admin/drafts/`) && m.subject === 'Ready for review: Synthetic worded');
-  for (const [why, open] of [['a web address', 'See http://example.invalid'], ['www', 'see www.example.invalid now'], ['a bare domain', 'visit example.org today'], ['wide letters', 'visit ｅｘａｍｐｌｅ．ｏｒｇ'], ['an email address', 'write a@b'], ['a mail link', 'mailto:x'], ['an unknown placeholder', 'Hi {name}'], ['a number address', 'at 10.0.0.1'], ['a control character', 'a\u0007b'], ['too long', 'x'.repeat(601)]]) {
+  for (const [why, open] of [['a web address', 'See http://example.invalid'], ['www', 'see www.example.invalid now'], ['a bare domain', 'visit example.org today'], ['wide letters', 'visit ｅｘａｍｐｌｅ．ｏｒｇ'], ['an email address', 'write a@b'], ['a mail link', 'mailto:x'], ['an unknown placeholder', 'Hi {name}'], ['a placeholder made into a web address', 'visit {site}.org'], ['a contact address made longer', 'write {contact}.co'], ['letters joined to a placeholder', 'write x{contact}'], ['two placeholders joined', '{site}{contact}'], ['a path after a placeholder', '{site}/join'],
+    ['a filler hidden in a web address', 'visit example\u115F.org'], ['a hidden mark in a web address', 'visit exam\uFE0Fple.\uFE0Forg'], ['a number address', 'at 10.0.0.1'], ['a control character', 'a\u0007b'], ['too long', 'x'.repeat(601)]]) {
     const version = settingsVersion();
     r = await words('review', open, '');
     check(`words with ${why} are refused, kept on screen and not stored`, r.status === 400 && settingsVersion() === version && r.text.includes('Opening words:'), `${r.status}`);
   }
+  r = await words('review', 'From {site}. Questions? Write to {contact}, or call. ({site})', '');
+  check('placeholders with ordinary punctuation are accepted', r.status === 303, `${r.status} ${/id="ntc-error"[^<]*/.exec(r.text)?.[0]}`);
+  r = await words('review', 'My typed <b>opening</b>', 'My typed closing', 'words', 'admin', { version: '1' });
+  check('a stale save of words shows what is saved in the boxes', r.status === 409 && /<textarea id="ntc-open"[^>]*>From \{site\}\. Questions/.test(r.text) && /<textarea id="ntc-close"[^>]*><\/textarea>/.test(r.text), String(r.status));
+  check('...with the typed words beside them, escaped and marked not saved', r.text.includes('It is not saved.') && r.text.includes('My typed &lt;b&gt;opening&lt;/b&gt;') && r.text.includes('My typed closing') && !config().kinds.review.open.includes('typed'));
   r = await words('review', 'y'.repeat(600), 'Bring a friend. We start at 9:30, i.e. early.'.replace('i.e. ', ''));
   check('600 characters and an ordinary sentence are accepted whole', r.status === 303 && config().kinds.review.open.length === 600);
   const version = settingsVersion(), stored = JSON.stringify(config()), audits = one('SELECT COUNT(*) n FROM audit_log').n, mark = mails.length;
@@ -371,6 +390,7 @@ async function organization() {
 async function personal() {
   let r = await req('editor', 'GET', '/admin/account');
   check('My account offers timing, quiet hours and sections', r.text.includes('name="when_review"') && r.text.includes('name="quiet_start"') && r.text.includes('name="section"') && r.text.includes('can’t be turned off'));
+  check('...every section for someone who opens them all, none to choose for an editor of one', ['news', 'youth', 'features', 'kids'].every((k) => r.text.includes(`name="section" value="${k}"`)) && !(await req('newsed', 'GET', '/admin/account')).text.includes('name="section"'));
   check('...a writer has no review or submission row', !/name="when_(review|submission)"|name="section"/.test((await req('writer', 'GET', '/admin/account')).text));
   r = await req('editor', 'POST', '/admin/account', prefs('editor', { daily: ['review'], version: '5' }));
   check('a stale page is refused and nothing saved', r.status === 409 && !one('SELECT 1 FROM notice_prefs'));
@@ -514,6 +534,39 @@ async function waiting() {
   check('a summary due inside quiet hours waits for them to end', got.length === 0, to(got));
   got = await at('2027-11-11T14:01:00Z');
   check('...then goes', got.length === 1 && got[0].subject === 'IMConnected: your daily summary (1)', `${to(got)} ${got[0]?.subject}`);
+
+  // Held, taken back, looked at (dropped), then sent for review again: that is news. One server throughout: 09:00.
+  run('DELETE FROM notice_queue');
+  await at('2027-11-12T15:00:00Z');
+  await save('editor', { quiet: ['08:00', '10:00'] });
+  const again = draft({ title: 'Synthetic taken back' });
+  await caused(() => act('writer', again, 'submit'));
+  await act('writer', again, 'withdraw');
+  check('taken back while it waits: still in the queue', queue().length === 1);
+  got = await caused(() => save('editor', {}));
+  check('...looked at when quiet hours end: nothing is sent and the row goes', got.length === 0 && queue().length === 0, to(got));
+  got = await caused(() => act('writer', again, 'submit'));
+  check('...sent for review again: they are told', got.some((x) => who(x.to) === 'editor'), to(got));
+
+  // Their own action is never told to them later.
+  await save('editor', { quiet: ['08:00', '10:00'] });
+  const own = draft({ by: 'admin' });
+  got = await caused(() => assign('admin', own, 'editor'));
+  check('assigned in quiet hours: waits', got.length === 0 && queue().length === 1);
+  await assign('admin', own, 'admin');
+  await assign('editor', own, 'editor');
+  got = await caused(() => save('editor', {}));
+  check('...then they took it themselves: never told of it', !got.some((x) => who(x.to) === 'editor') && queue().length === 0, to(got));
+
+  // One person's row that can't be written never costs anyone the message.
+  await save('editor', { daily: ['submission', 'review'] });
+  run(`CREATE TRIGGER broken_queue BEFORE INSERT ON notice_queue WHEN NEW.user_id = ${PEOPLE.editor.id} BEGIN SELECT RAISE(ABORT, 'synthetic'); END`);
+  got = await caused(() => agentStory('Synthetic unqueued story'));
+  check('a notice that can’t be kept is sent now, to everyone', to(got) === 'admin editor newsed', to(got));
+  const unkept = draft();
+  got = await caused(() => act('writer', unkept, 'submit'));
+  check('...for review too', to(got) === 'admin editor newsed', to(got));
+  run('DROP TRIGGER broken_queue');
   await save('editor', {});
   section('summary and quiet hours');
 }
@@ -572,10 +625,32 @@ async function once() {
   mark = mails.length;
   await startServer();
   await settle(2500);
+  await sleep(1500);
+  const limitedRows = one("SELECT COUNT(*) n FROM email_log WHERE result = 'limited'").n;
+  check('...and it is not tried (or logged) at every check', limitedRows >= 1 && limitedRows <= 4, String(limitedRows));
   check('at the hourly limit one goes and the other waits, not lost', mails.length - mark === 1 && queue().length === 1 && queue()[0].claimed_at === null, `${mails.length - mark} ${JSON.stringify(queue())}`);
   run('DELETE FROM email_settings');
   await settle(2000);
   check('...and goes when the limit allows', mails.length - mark === 2 && queue().length === 0);
+
+  // A certain refusal (a wrong key, say): tried again later, a few times only.
+  await stopServers();
+  RETRY_UNIT = '10';
+  hold('crowd5');
+  mailMode = 'refuse';
+  mark = mails.length;
+  await startServer();
+  for (let i = 0; i < 100 && mails.length === mark; i++) await sleep(20);
+  await sleep(60);
+  mailMode = 'ok';
+  await settle(1500);
+  check('certainly refused, then the service works again: it still arrives, once', queue().length === 0 && mails.length - mark >= 2 && mails.length - mark <= 3, `${mails.length - mark} ${queue().length}`);
+  hold('crowd6');
+  mailMode = 'refuse';
+  mark = mails.length;
+  await settle(3500);
+  mailMode = 'ok';
+  check('refused every time: four tries, then dropped', mails.length - mark === 4 && queue().length === 0, `${mails.length - mark} ${queue().length}`);
 
   hold('crowd4', 8 * 86400_000);
   mark = mails.length;

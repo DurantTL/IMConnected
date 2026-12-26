@@ -28,9 +28,15 @@ export function notifyRecipients(draftIds: number[]): { userId: number; email: s
 function sendNow(people: ReturnType<typeof notifyRecipients>, env: NodeJS.ProcessEnv): ReturnType<typeof notifyRecipients> {
   if (!emailConfigured(env)) return people;
   return people.filter((p) => {
-    if (!waits(p.userId, 'submission')) return true;
-    for (const id of p.draftIds) enqueue(p.userId, 'submission', id);
-    return false;
+    try {
+      if (!waits(p.userId, 'submission')) return true;
+      for (const id of p.draftIds) enqueue(p.userId, 'submission', id);
+      return false;
+    } catch {
+      // Told now rather than never.
+      console.error(`[notify] a notice for user ${p.userId} could not be kept for later`);
+      return true;
+    }
   });
 }
 

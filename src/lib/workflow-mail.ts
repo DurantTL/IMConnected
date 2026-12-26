@@ -58,6 +58,18 @@ export const forgetReviewMail = (draftId: number): void => cooldown.forget(`revi
 /** The assignee handed it back, so being assigned it again is news to them. */
 export const forgetAssignedMail = (draftId: number, userId: number): void => cooldown.drop(keyOf('assigned', draftId, userId));
 
+/** A notice that waited and was no longer true when its time came was never told, so the same thing later is news. */
+export const forgetHeld = (kind: string, draftId: number, userId: number): void => cooldown.drop(keyOf(kind as WorkflowKind, draftId, userId));
+
+/** What someone does themselves is never told to them later: their own waiting copy goes. */
+function dropOwn(kind: WorkflowKind, draftId: number, actorId: number): void {
+  try {
+    if (Number(getDb().prepare('DELETE FROM notice_queue WHERE user_id = ? AND kind = ? AND draft_id = ? AND claimed_at IS NULL').run(actorId, kind, draftId).changes)) forgetHeld(kind, draftId, actorId);
+  } catch {
+    console.error(`[workflow-mail] a waiting ${kind} notice for draft ${draftId} could not be removed`); // the others are still told
+  }
+}
+
 interface Message { kind: WorkflowKind; draftId: number; userId: number; actorId: number; env: NodeJS.ProcessEnv }
 // "Sent for review" can reach many people, so a message that concerns one person goes ahead of it.
 const personal: Message[] = [];
@@ -114,7 +126,11 @@ async function sendOne({ kind, draftId, userId, actorId, env }: Message): Promis
   // Decided again right before the message: rights, settings and the draft may have changed while others were sent.
   const who = workflowRecipient(kind, draftId, userId, actorId);
   if (!who) return;
-  if (waits(userId, kind)) return hold(kind, draftId, userId); // their choice changed while others were sent
+  try {
+    if (waits(userId, kind)) return hold(kind, draftId, userId); // their choice changed while others were sent
+  } catch {
+    // It can't be kept for later, so it goes now.
+  }
   if (!firstTime(kind, draftId, userId)) return;
   lastSend = Date.now();
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
@@ -135,7 +151,13 @@ function firstTime(kind: WorkflowKind, draftId: number, userId: number): boolean
 
 /** Keep it for their daily summary or the end of their quiet hours, under the same cooldown. */
 function hold(kind: WorkflowKind, draftId: number, userId: number): void {
-  if (firstTime(kind, draftId, userId)) enqueue(userId, kind, draftId);
+  if (!firstTime(kind, draftId, userId)) return;
+  try {
+    enqueue(userId, kind, draftId);
+  } catch (err) {
+    forgetHeld(kind, draftId, userId);
+    throw err;
+  }
 }
 
 async function drain(): Promise<void> {
@@ -165,10 +187,20 @@ async function drain(): Promise<void> {
 export function sendWorkflowMail(kind: WorkflowKind, draftId: number, actorId: number, assigneeId: number | null = null, env = process.env): void {
   if (!emailConfigured(env)) return;
   try {
+    dropOwn(kind, draftId, actorId);
     // Chosen now, at the time of the action; each is checked again as their message goes out.
     const all = candidates(kind, draftId, assigneeId).filter((id) => workflowRecipient(kind, draftId, id, actorId) !== null);
-    const ids = all.filter((id) => !waits(id, kind));
-    for (const id of all) if (!ids.includes(id)) hold(kind, draftId, id);
+    // One person's row that can't be read or written never stops the others: they are emailed now instead.
+    const ids = all.filter((id) => {
+      try {
+        if (!waits(id, kind)) return true;
+        hold(kind, draftId, id);
+        return false;
+      } catch {
+        console.error(`[workflow-mail] ${kind} email for draft ${draftId} to user ${id} could not be kept for later`);
+        return true;
+      }
+    });
     if (!ids.length) return;
     const queue = kind === 'review' ? reviews : personal;
     if (queue.length + ids.length > MAX_WAITING) {

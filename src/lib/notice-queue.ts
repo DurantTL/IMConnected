@@ -11,7 +11,7 @@ import { buildSubmissionNotice, buildSummaryEmail, buildWorkflowEmail, emailConf
 import { dressed, orgAllows } from './notice-settings';
 import { beforeSummary, inQuietHours, loadPrefs, sectionWanted, summaryDayFor } from './notice-prefs';
 import { NOTICES, NOTICE_KEYS, isNoticeKind, type NoticeKind } from './notice-kinds';
-import { workflowRecipient } from './workflow-mail';
+import { forgetHeld, workflowRecipient } from './workflow-mail';
 
 /** A row this old is dropped whatever happened to it. */
 export const KEEP_MS = 7 * 24 * 3600_000;
@@ -55,7 +55,7 @@ const done = (rows: QueueRow[]): void => {
   for (const r of rows) drop.run(r.id);
 };
 
-/** Nothing was tried (the hourly limit): put them back. A newer waiting copy of the same notice replaces the old one. */
+/** Nothing was taken (the hourly limit, or a certain refusal): put them back. A newer waiting copy of the same notice replaces the old one. */
 function release(userId: number, taken: Claim): void {
   const db = getDb();
   const back = db.prepare('UPDATE OR IGNORE notice_queue SET claimed_at = NULL WHERE id = ?');
@@ -102,6 +102,8 @@ function single(n: Due, link: string) {
 /** The one message for what was claimed, judged now; null when nothing is left to say. Sends nothing. */
 function messageFor(userId: number, taken: Claim, env: NodeJS.ProcessEnv) {
   const due = taken.rows.flatMap((r) => (isNoticeKind(r.kind) ? judge(userId, r.kind, r.draft_id) ?? [] : []));
+  // What is no longer true was never told, so if it becomes true again it is news.
+  for (const r of taken.rows) if (!due.some((n) => n.kind === r.kind && n.draftId === r.draft_id)) forgetHeld(r.kind, r.draft_id, userId);
   if (!due.length) return null;
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
   const link = (id: number) => `${site}/admin/drafts/${id}`;
@@ -116,7 +118,15 @@ function messageFor(userId: number, taken: Claim, env: NodeJS.ProcessEnv) {
   return { to: due[0].to, ...mail };
 }
 
-async function sendFor(userId: number, taken: Claim, env: NodeJS.ProcessEnv): Promise<boolean> {
+/** Waits between tries after the service certainly took nothing; after the last one the rows are dropped. */
+const RETRY_MIN = [10, 60, 180];
+const tries = new Map<number, { count: number; next: number }>();
+/** At the hourly limit nobody is tried again before this. */
+let roomAt = 0;
+const minutes = (n: number, env: NodeJS.ProcessEnv): number => n * (Number(env.NOTICE_RETRY_MINUTE_MS) || 60_000);
+
+type Sent = 'nothing' | 'tried' | 'limited';
+async function sendFor(userId: number, taken: Claim, env: NodeJS.ProcessEnv): Promise<Sent> {
   let message: ReturnType<typeof messageFor>;
   try {
     message = messageFor(userId, taken, env);
@@ -126,13 +136,25 @@ async function sendFor(userId: number, taken: Claim, env: NodeJS.ProcessEnv): Pr
   }
   if (!message) {
     done(taken.rows);
-    return false;
+    tries.delete(userId);
+    return 'nothing';
   }
   const res = await postEmail({ purpose: 'editorial', ...message }, env);
-  if (!res.sent && res.limited) release(userId, taken);
-  else done(taken.rows);
   if (!res.sent) console.error(`[notices] held email to user ${userId} was not sent: ${res.reason}`);
-  return true;
+  if (!res.sent && res.limited) {
+    release(userId, taken);
+    roomAt = Date.now() + minutes(10, env);
+    return 'limited';
+  }
+  const count = tries.get(userId)?.count ?? 0;
+  if (!res.sent && res.refused && count < RETRY_MIN.length) {
+    release(userId, taken);
+    tries.set(userId, { count: count + 1, next: Date.now() + minutes(RETRY_MIN[count], env) });
+  } else {
+    done(taken.rows);
+    tries.delete(userId);
+  }
+  return 'tried';
 }
 
 let running = false;
@@ -145,12 +167,15 @@ export async function noticeTick(env = process.env): Promise<void> {
     if (!mailDb()) return;
     const db = getDb();
     db.prepare('DELETE FROM notice_queue WHERE created_at < ?').run(Date.now() - KEEP_MS);
-    if (!emailConfigured(env)) return;
+    if (!emailConfigured(env) || Date.now() < roomAt) return;
     const people = db.prepare('SELECT DISTINCT user_id FROM notice_queue WHERE claimed_at IS NULL ORDER BY user_id').all() as { user_id: number }[];
     for (const { user_id: userId } of people) {
       try {
+        if (Date.now() < (tries.get(userId)?.next ?? 0)) continue;
         const taken = claim(userId, Date.now());
-        if (taken && (await sendFor(userId, taken, env))) await sleep(GAP_MS);
+        const out = taken ? await sendFor(userId, taken, env) : 'nothing';
+        if (out === 'limited') break;
+        if (out === 'tried') await sleep(GAP_MS);
       } catch {
         console.error(`[notices] held email to user ${userId} failed unexpectedly`);
       }

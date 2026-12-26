@@ -25,8 +25,12 @@ export function checkWords(raw: string): Words {
   if ([...value].length > WORDS_MAX) return { ok: false, error: `Keep it to ${WORDS_MAX} characters or fewer. It is ${[...value].length}.` };
   if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value.replace(/[\n\u200C\u200D]/g, ''))) return { ok: false, error: 'Use plain text: it holds an invisible or control character.' };
   // Seen the way an email program might read it: wide letters and other kinds of dot made ordinary, joiners gone.
-  let seen = value.normalize('NFKC').replace(/[\u3002\uFF61]/g, '.').replace(/[\u200C\u200D]/g, '');
-  for (const token of Object.keys(PLACEHOLDERS)) seen = seen.replaceAll(token, ' ');
+  let seen = value.normalize('NFKC').replace(/[\u3002\uFF61]/g, '.').replace(/\p{Default_Ignorable_Code_Point}/gu, '');
+  // What a placeholder becomes must stand alone: "{site}.org" would make a web address out of the site's name.
+  if (/[\p{L}\p{M}\p{N}@._%+/:{}-]\{(?:site|contact)\}|\{(?:site|contact)\}(?:[\p{L}\p{M}\p{N}@_/{}-]|[.:][\p{L}\p{N}/])/u.test(seen)) {
+    return { ok: false, error: 'Put a space before and after a placeholder (a comma or a full stop may follow it).' };
+  }
+  for (const token of Object.keys(PLACEHOLDERS)) seen = seen.replaceAll(token, 'x');
   if (/[{}]/.test(seen)) return { ok: false, error: `The only placeholders are ${Object.keys(PLACEHOLDERS).join(' and ')}.` };
   if (/\b[a-z][a-z0-9+.-]*:(?=\S)|\bwww\.|@|[\p{L}\p{M}\p{N}]\.\p{L}[\p{L}\p{M}]|\d{1,3}(?:\.\d{1,3}){3}/iu.test(seen)) {
     return { ok: false, error: 'Links, web addresses and email addresses can’t be used here. (Check for a missing space after a full stop.)' };
@@ -83,6 +87,9 @@ export function noticeView() {
   return { settings: readNoticeSettings(row ? parse(row.config) : null), version: row?.version ?? 0, changedBy: row ? who || 'Someone who no longer has an account' : null, changedAt: row?.updated_at ?? null };
 }
 
+/** For comparing: a list of roles is the same whatever its order. */
+const canonical = (v: unknown): string => JSON.stringify(Array.isArray(v) ? [...v].sort() : v);
+
 export interface Change { kind: NoticeKind; set: Partial<KindSettings> }
 export type NoticeSave = 'saved' | 'unchanged' | 'conflict';
 
@@ -101,7 +108,7 @@ export function saveNotices(changes: Change[], expected: number, userId: number,
       for (const { kind, set } of changes) {
         if (!isNoticeKind(kind)) continue;
         const next = { ...object(kinds[kind]), ...set };
-        for (const f of Object.keys(set) as (keyof KindSettings)[]) if (JSON.stringify(before[kind][f]) !== JSON.stringify(set[f])) fields.push(`${kind}.${f}`);
+        for (const f of Object.keys(set) as (keyof KindSettings)[]) if (canonical(before[kind][f]) !== canonical(set[f])) fields.push(`${kind}.${f}`);
         kinds[kind] = next;
       }
       out = fields.length ? 'saved' : 'unchanged';

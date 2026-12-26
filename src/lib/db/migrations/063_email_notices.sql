@@ -1,6 +1,6 @@
 -- Issue #249: what the organization and each person chose about emails, and the notices waiting for a daily summary or
 -- the end of quiet hours. All additive: a release without these tables ignores them and sends as before.
-INSERT INTO role_permissions (role_id, permission, scope) VALUES ('admin', 'notices.manage', 'all');
+INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES ('admin', 'notices.manage', 'all');
 
 -- One version-checked row: which kinds send, which roles may get each, and the opening and closing words.
 CREATE TABLE notice_settings (

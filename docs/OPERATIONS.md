@@ -89,7 +89,7 @@ Email settings can be set on the server (`RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_
 
 **Site, then Email notices** (`/admin/notices`, administrators only) chooses which emails are sent, which roles may get each, and optional opening and closing words. With nothing changed, the messages are exactly what they were. Invitations and backup warnings can't be turned off, and no role choice gives anyone a message they could not get before. People choose right away, once a day or off, quiet hours and "only my sections" on My account.
 
-- **Daily summaries and quiet hours** are sent by a timer in the running server, once a minute (`NOTICE_CHECK_MS`, first check after `NOTICE_START_DELAY_MS`, default 20 seconds). The summary goes after 7:00 a.m. Central Time, or when the person's quiet hours end. If the server is off at that time it goes when the server is back.
+- **Daily summaries and quiet hours** are sent by a timer in the running server, once a minute (`NOTICE_CHECK_MS`, first check after `NOTICE_START_DELAY_MS`, default 20 seconds). The summary goes after 7:00 a.m. Central Time, or when the person's quiet hours end. If the server is off at that time it goes when the server is back. At the hourly limit everyone still waiting is tried again after 10 minutes. When the email service certainly took nothing (a wrong key, say) the message is tried again after 10 minutes, 1 hour and 3 hours, then dropped; one it may have taken is never sent again.
 - What waits is kept as ids only (person, kind of message, draft, time), is judged again when sent, and is deleted after a week. A message the email service may have taken is never sent again. One stopped by the hourly limit waits for a later check.
 
 ### Nightly backups to Google Drive

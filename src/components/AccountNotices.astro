@@ -6,7 +6,7 @@ import { can, type Actor } from '../lib/permissions';
 import { sections } from '../lib/sections';
 import { WORKFLOW_LABEL, type WorkflowKind } from '../lib/email';
 import { NOTICES, SUMMARY_HOUR, type NoticeKind } from '../lib/notice-kinds';
-import { accountKinds, chosenSections, clockValue, loadPrefs } from '../lib/notice-prefs';
+import { accountKinds, chosenSections, clockValue, loadPrefs, openSections } from '../lib/notice-prefs';
 
 interface Props { user: Actor; }
 const { user } = Astro.props;
@@ -14,6 +14,7 @@ const { open, stopped } = accountKinds(user);
 const prefs = loadPrefs(user.id);
 const stored = getDb().prepare('SELECT notify_submissions, notify_review, notify_changes, notify_approved, notify_assigned FROM users WHERE id = ?').get(user.id) as Record<string, number>;
 const mine = chosenSections(prefs);
+const offered = openSections(user);
 const label = (k: NoticeKind) => (k === 'submission' ? 'Email me when a story is submitted' : WORKFLOW_LABEL[k as WorkflowKind]);
 const boxName = (k: NoticeKind) => (k === 'submission' ? 'notify' : NOTICES[k].column!);
 ---
@@ -46,11 +47,11 @@ const boxName = (k: NoticeKind) => (k === 'submission' ? 'notify' : NOTICES[k].c
       <input id="quiet_end" name="quiet_end" type="time" value={clockValue(prefs.quietEnd)} />
       <p class="admin-note" id="quiet-help">Central Time. It may run past midnight, such as 21:00 to 07:00. What arrives in that time is sent when it ends. Leave both empty for none.</p>
     </fieldset>
-    {open.some((k) => NOTICES[k].bySection) && (
+    {offered.length > 1 && open.some((k) => NOTICES[k].bySection) && (
       <fieldset aria-describedby="sections-help">
         <legend>Only my sections (optional)</legend>
         <input type="hidden" name="sections_shown" value="1" />
-        {sections().map((s) => <label class="notify-check"><input type="checkbox" name="section" value={s.key} checked={mine.includes(s.key)} /> {s.label}</label>)}
+        {sections().filter((s) => offered.includes(s.key)).map((s) => <label class="notify-check"><input type="checkbox" name="section" value={s.key} checked={mine.includes(s.key)} /> {s.label}</label>)}
         <p class="admin-note" id="sections-help">Tick sections to hear about new submissions and drafts sent for review only when their main section is one of them. Tick none for every section you can open. A message about your own draft, or one assigned to you, always comes.</p>
       </fieldset>
     )}

@@ -272,7 +272,7 @@ export function buildSummaryEmail(groups: { name: string; lines: { title: string
   });
   const more = total - Math.min(total, SUMMARY_LINES);
   const count = `${total} notice${total === 1 ? '' : 's'}`;
-  const what = daily ? `Your daily summary from ${SITE.name}: ${count}.` : `While your quiet hours were on: ${count} from ${SITE.name}.`;
+  const what = daily ? `Your daily summary from ${SITE.name}: ${count}.` : `Held for you: ${count} from ${SITE.name}.`;
   const why = 'You get this email because you chose a daily summary or quiet hours on My account.';
   const text = [what, '', ...shown.flatMap((g) => [g.name, ...g.lines.map((l) => `- ${l.title}: ${l.link}`), '']), ...(more ? [`...and ${more} more: ${moreLink}`, ''] : []), why].join('\n');
   const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
