@@ -15,25 +15,25 @@ import { cleanField, ftsQuery, MAX_RESULTS, plainText, toHit, type SearchHit } f
 
 interface IndexRow { id: number; slug: string; title: string; dek: string | null; author: string; church: string | null; body: string; updated_at: number }
 
-/** The text searched and quoted: the body, then any recording's transcript (issue #257), which the body does not hold. */
-function withTranscripts(body: string, storyBlocks: string): string {
-  if (!storyBlocks.includes('"transcript"')) return body;
-  const out = [body];
+/** The words of a story's recordings (issue #257), as plain text: they are not Markdown, so they are never read as it. */
+function transcripts(storyBlocks: string): string {
+  if (!storyBlocks.includes('"transcript"')) return '';
+  const out: string[] = [];
   const walk = (list: unknown): void => {
     for (const b of Array.isArray(list) ? list : []) {
       if (b?.type === 'audio' && typeof b.transcript === 'string') out.push(b.transcript);
       if (b?.type === 'section' && Array.isArray(b.content)) b.content.forEach(walk);
     }
   };
-  try { walk(JSON.parse(storyBlocks)); } catch { /* the body alone */ }
-  return out.join('\n\n');
+  try { walk(JSON.parse(storyBlocks)); } catch { /* none to read */ }
+  return cleanField(out.join(' ').replace(/&lt;/g, '<'));
 }
 
 function writeRow(db: DatabaseSync, r: IndexRow): void {
   const blocks = (db.prepare('SELECT story_blocks FROM stories WHERE id = ?').get(r.id) as { story_blocks: string } | undefined)?.story_blocks ?? '';
   db.prepare('DELETE FROM stories_fts WHERE rowid = ?').run(r.id);
   db.prepare('INSERT INTO stories_fts (rowid, title, dek, author, church, body, stamp) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(r.id, cleanField(r.title), cleanField(stripMediaMarkers(r.dek ?? '')), cleanField(r.author), cleanField(r.church), plainText(withTranscripts(r.body, blocks)), r.updated_at);
+    .run(r.id, cleanField(r.title), cleanField(stripMediaMarkers(r.dek ?? '')), cleanField(r.author), cleanField(r.church), `${plainText(r.body)} ${transcripts(blocks)}`.trim(), r.updated_at);
 }
 
 /** Index one story. Call it inside the transaction that wrote the story. */
@@ -131,5 +131,5 @@ export function searchIndex(db: DatabaseSync, terms: string[], section?: string)
      WHERE stories_fts MATCH ? AND s.status = 'live' AND s.draft = 0 ${section ? 'AND ' + sectionMembershipSql('s.') : ''}
      ORDER BY bm25(stories_fts, 10, 4, 3, 2, 1), s.date DESC, s.slug ASC LIMIT ?`,
   ).all(...args) as unknown as { slug: string; title: string; dek: string | null; section: string; date: string; author: string; church: string | null; body: string; story_blocks: string }[];
-  return rows.map((r) => toHit({ slug: r.slug, title: r.title, dek: r.dek ?? undefined, section: r.section, date: r.date, author: r.author, church: r.church ?? undefined, body: withTranscripts(r.body, r.story_blocks) }, terms));
+  return rows.map((r) => toHit({ slug: r.slug, title: r.title, dek: r.dek ?? undefined, section: r.section, date: r.date, author: r.author, church: r.church ?? undefined, body: r.body, spoken: transcripts(r.story_blocks) }, terms));
 }

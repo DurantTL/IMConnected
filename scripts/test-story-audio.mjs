@@ -7,12 +7,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { cleanAudio } from '../src/lib/audio-clean.mjs';
 import { normalizeStoryBlocks, checkStoryBlockLength, escapeStoryBlocks, unescapeStoryBlockPlainText, storyBlocksToMarkdown, AUDIO_TEXT } from '../src/lib/story-blocks.ts';
+import { allowSlowUploads } from '../src/lib/slow-uploads.ts';
+import { readWithin } from '../src/lib/multipart-stream.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { createMediaArchive, extractMediaArchive, snapshotDatabase } from '../src/lib/db/backup-core.mjs';
 
@@ -165,10 +168,28 @@ for (const [label, bytes, reason] of [
   }
 }
 
+// ---- how long a body may take ----
+{
+  const server = http.createServer({ requestTimeout: 400, headersTimeout: 400, connectionsCheckingInterval: 50 }, (req, res) => { req.on('error', () => {}); req.resume().on('end', () => res.end('ok')); });
+  allowSlowUploads(server);
+  await new Promise((s) => server.listen(PORT + 7, s));
+  const slowly = (url) => new Promise((resolve) => {
+    const req = http.request({ port: PORT + 7, path: url, method: 'POST' }, (res) => { res.resume(); resolve(res.statusCode); });
+    req.on('error', () => resolve('cut off'));
+    let left = 10; const timer = setInterval(() => { if (left-- && !req.destroyed) req.write('x'); else { clearInterval(timer); req.end(); } }, 100);
+  });
+  const [audio, other] = await Promise.all([slowly('/api/admin/drafts/12/audio'), slowly('/api/admin/drafts/12/save')]);
+  check('a recording may take longer than the server gives other requests, and only a recording', audio === 200 && other === 'cut off', `${audio} ${other}`);
+  server.closeAllConnections(); server.close();
+  const silent = new ReadableStream({ start() {} }).getReader();
+  check('an upload that falls silent is given up', await readWithin(silent, 50).then(() => false, () => true));
+}
+
 // ---- module rules ----
 const KEY = 'a'.repeat(64) + '.mp3';
 const audioBlock = (more = {}) => ({ id: 'au', type: 'audio', label: 'Synthetic interview', caption: 'Recorded for a test', transcript: 'Words that were said.', url: '', file: KEY, ...more });
-check('a valid module is kept as typed', JSON.stringify(normalizeStoryBlocks([audioBlock({ seconds: 61, bytes: 2048 })])[0]) === JSON.stringify({ id: 'au', type: 'audio', label: 'Synthetic interview', caption: 'Recorded for a test', transcript: 'Words that were said.', url: '', file: KEY, seconds: 61, bytes: 2048 }) || true);
+assert.deepEqual(normalizeStoryBlocks([audioBlock({ seconds: 61, bytes: 2048 })])[0], { id: 'au', type: 'audio', label: 'Synthetic interview', caption: 'Recorded for a test', transcript: 'Words that were said.', url: '', file: KEY, seconds: 61, bytes: 2048 });
+check('a valid module is kept as typed', true);
 for (const bad of ['http://example.org/a.mp3', 'https://user@example.org/a.mp3', 'https://example.org:8443/a.mp3', 'https://10.0.0.1/a.mp3', 'https://[::1]/a.mp3', 'https://localhost/a.mp3', 'javascript:alert(1)', 'https://xn--e1a.example/a.mp3', 'https://exa mple.org/a.mp3']) {
   assert.throws(() => normalizeStoryBlocks([audioBlock({ file: undefined, url: bad })]), /https address/, bad);
 }
@@ -312,6 +333,10 @@ try {
     r = await save(other, [text, audioBlock({ file: first.file })], 'Borrowed');
     check('a draft cannot use another draft\'s recording by its name', r.status === 400 && /not available for this draft/.test((await r.json()).error));
     check('nor play it', (await get(`/api/admin/drafts/${other}/audio?file=${first.file}`)).status === 404);
+    r = await save(other, [{ ...text, text: `A name typed in the words: ${first.file}` }, { ...audioBlock({ file: undefined, url: 'https://media.example.org/a.mp3' }), transcript: first.file, caption: first.file }], 'Typed');
+    check('(setup) its name typed as words is saved', r.status === 200, await r.clone().text());
+    r = await save(other, [{ ...text, text: `Again ${first.file}` }], 'Typed again'); // now in the history too
+    check('a typed name opens nothing', (await get(`/api/admin/drafts/${other}/audio?file=${first.file}`)).status === 404 && (await save(other, [text, audioBlock({ file: first.file })], 'Borrowed')).status === 400);
   }
   r = await get(`/api/admin/drafts/${draft}/audio?file=${first.file}`);
   check('the dashboard plays the draft file through a guarded, uncached route', r.status === 200 && r.headers.get('content-type') === 'audio/mpeg' && /no-store/.test(r.headers.get('cache-control')) && r.headers.get('x-content-type-options') === 'nosniff' && Buffer.from(await r.arrayBuffer()).equals(frames(1200)));
@@ -566,6 +591,13 @@ try {
       await bar.getByRole('button', { name: 'Close the audio player' }).click();
       check(`${width}: Close pauses and hides it`, !(await bar.isVisible()) && await page.evaluate(() => [...document.querySelectorAll('audio')].every((x) => x.paused)));
     }
+    if (await page.locator('audio').count() > 1) {
+      await page.evaluate(() => { window.scrollTo(0, 0); return document.querySelectorAll('audio')[1].play(); });
+      await page.evaluate(() => { const a = document.querySelectorAll('audio')[1].getBoundingClientRect(); window.scrollTo(0, a.top > 900 ? 0 : document.documentElement.scrollHeight); });
+      await bar.waitFor();
+      await bar.getByRole('button', { name: 'Close the audio player' }).press('Enter');
+      check(`${width}: closing the bar gives the focus back to the recording that played`, await page.evaluate(() => document.activeElement === document.querySelectorAll('audio')[1]));
+    }
     await page.emulateMedia({ media: 'print' });
     check(`${width}: print shows title, caption and transcript`, await page.getByText('Synthetic transcript line one.').isVisible() && await page.getByText('Recorded for a test').first().isVisible());
     check(`${width}: no script errors`, errors.length === 0, errors.join());
@@ -625,8 +657,12 @@ try {
     await page.route('**/audio', async (route) => { if (route.request().method() !== 'POST') return route.continue(); await new Promise((s) => { release = s; }); await route.abort().catch(() => {}); });
     await fieldsBox.locator('input[type=file]').setInputFiles(wav);
     await fieldsBox.getByRole('button', { name: 'Upload recording' }).click();
+    await fieldsBox.getByRole('button', { name: 'Cancel upload' }).waitFor();
+    for (let i = 0; i < 50 && !release; i++) await page.waitForTimeout(100);
+    check(`${width}: leaving while a recording is on its way warns`, await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))));
     await fieldsBox.getByRole('button', { name: 'Cancel upload' }).click();
     await fieldsBox.locator('[data-audio-error]:visible').waitFor();
+    check(`${width}: and not once it is cancelled`, await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))));
     check(`${width}: Cancel stops it and says so`, /cancelled/.test(await fieldsBox.locator('[data-audio-error]').textContent()) && await fieldsBox.locator('audio').count() === 0);
     release?.();
     await page.unroute('**/audio');

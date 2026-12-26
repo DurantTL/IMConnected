@@ -72,15 +72,20 @@ export async function keepAudio(draftId: number, userId: number, from: string): 
 }
 
 const KEYS = /[0-9a-f]{64}\.(?:mp3|m4a)/g;
+/** Every recording's name anywhere in a text: only for the sweep, where keeping too much is safe. */
 export const audioKeysIn = (text: unknown): string[] => (typeof text === 'string' ? text.match(KEYS) ?? [] : []);
+
+/** The recordings audio modules hold. Never the names found in text: anyone may type one, and that must open nothing. */
+const held = (blocks: unknown): string[] => (Array.isArray(blocks) ? blocks : []).flatMap((b) =>
+  b?.type === 'audio' && typeof b.file === 'string' && AUDIO_KEY.test(b.file) ? [b.file] : b?.type === 'section' && Array.isArray(b.content) ? b.content.flatMap(held) : []);
 
 /** The keys this draft may use. `slug` is the draft's story, when it has one. */
 export function allowedAudio(draftId: number, slug: string | null | undefined): Set<string> {
   const db = getDb(), out = new Set<string>();
   for (const r of db.prepare('SELECT file FROM draft_audio WHERE draft_id = ?').all(draftId) as { file: string }[]) out.add(r.file);
-  const add = (text: unknown) => { for (const k of audioKeysIn(text)) out.add(k); };
+  const add = (json: string | undefined, blocks = (v: any): unknown => v) => { try { for (const k of held(blocks(JSON.parse(json || 'null')))) out.add(k); } catch { /* nothing readable, nothing held */ } };
   add((db.prepare('SELECT story_blocks FROM drafts WHERE id = ?').get(draftId) as { story_blocks: string } | undefined)?.story_blocks);
-  for (const r of db.prepare('SELECT payload FROM draft_revisions WHERE draft_id = ?').iterate(draftId) as Iterable<{ payload: string }>) add(r.payload);
+  for (const r of db.prepare('SELECT payload FROM draft_revisions WHERE draft_id = ?').iterate(draftId) as Iterable<{ payload: string }>) if (r.payload.includes('"audio"')) add(r.payload, (v) => v?.fields?.storyBlocks);
   if (slug) add((db.prepare('SELECT story_blocks FROM stories WHERE slug = ?').get(slug) as { story_blocks: string } | undefined)?.story_blocks);
   return out;
 }

@@ -4,7 +4,7 @@ import { adminAudioSrc, allowedAudio, audioFile, audioRefusal, audioType, freeBy
 import { AUDIO_LIMITS } from '../../../../../lib/audio-limits';
 import { mediaDir } from '../../../../../lib/media';
 import { sendAudio } from '../../../../../lib/audio-send';
-import { readUpload } from '../../../../../lib/multipart-stream';
+import { readUpload, readWithin } from '../../../../../lib/multipart-stream';
 import { getDraft, isEditable, lockedByReview, saveDraft, hasUnreadableModules } from '../../../../../lib/drafts';
 import { intParam } from '../../../../../lib/draft-form';
 import { loadDraftItem } from '../../../../../lib/draft-access';
@@ -44,7 +44,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const id = intParam(params.id);
   const json = /application\/json/i.test(request.headers.get('accept') ?? '');
   const page = `/admin/drafts/${id}`;
-  const discard = async () => { try { for await (const _ of request.body ?? []) { /* so the answer can be read */ } } catch { /* gone */ } };
+  const discard = async () => { const reader = request.body && !request.bodyUsed ? request.body.getReader() : null; try { while (reader && !(await readWithin(reader)).done) { /* so the answer can be read */ } } catch { /* gone */ } };
   const refuse = async (code: ErrorCode, status = 400) => {
     await discard();
     return json ? jsonResponse(status, { ok: false, error: ERRORS[code] }) : redirectTo(id === null ? '/admin' : page, { e: code });
@@ -59,17 +59,20 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   if (hasUnreadableModules(draft.id)) return refuse('modules_newer', 409);
 
   const length = Number(request.headers.get('content-length')) || 0;
-  if (freeBytes() < length * 2 + AUDIO_LIMITS.freeReserveMB * MB) return refuse('audio_disk', 507);
+  // Each upload may need its room twice (received, then cleaned), the ones already on their way too.
+  const busy = [...running.values()].reduce((a, b) => a + b, 0), most = AUDIO_LIMITS.fileMB * MB;
+  if (freeBytes() < (busy * most + (length ? Math.min(length, most) : most)) * 2 + AUDIO_LIMITS.freeReserveMB * MB) return refuse('audio_disk', 507);
   const early = audioRefusal(user.id, Math.min(length, AUDIO_LIMITS.fileMB * MB));
   // The form's text fields are counted in the length too, so only a clear excess is refused before reading.
   if (early && audioRefusal(user.id, Math.max(0, length - MB))) return refuse(early, 413);
   const mine = running.get(user.id) ?? 0;
-  if (mine >= AUDIO_LIMITS.atOncePerson || [...running.values()].reduce((a, b) => a + b, 0) >= AUDIO_LIMITS.atOnce) return refuse('audio_busy', 429);
+  if (mine >= AUDIO_LIMITS.atOncePerson || busy >= AUDIO_LIMITS.atOnce) return refuse('audio_busy', 429);
   running.set(user.id, mine + 1);
   const temp = tempAudioPath();
   try {
     const read = await readUpload(request, 'audio', temp, AUDIO_LIMITS.fileMB * MB);
     if (read === 'too_big') return refuse('audio_big', 413);
+    if (read === 'disk') return refuse('audio_disk', 507);
     if (read === 'form_unreadable') return json ? jsonResponse(400, { ok: false, retry: true, error: ERRORS.form_unreadable }) : redirectTo(page, { e: 'form_unreadable' });
     const field = (name: string) => read.fields.get(name) ?? '';
     if (otherUser(read.fields.get('page_user') ?? null, user.id)) return mixedUp();
@@ -87,6 +90,9 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       label: field('audio_title'), caption: field('audio_caption'), transcript: field('audio_transcript'), url: '', ...(field('audio_top') ? { top: true } : {}),
     });
     return added ? redirectTo(page, { e: added }) : redirectTo(page, { n: 'audio_added' });
+  } catch (err) {
+    if (['ENOSPC', 'EDQUOT'].includes((err as NodeJS.ErrnoException)?.code ?? '')) return refuse('audio_disk', 507);
+    throw err;
   } finally {
     fs.rmSync(temp, { force: true });
     const left = (running.get(user.id) ?? 1) - 1;

@@ -19,7 +19,7 @@
     b.addEventListener('click', act);
     return b;
   };
-  let current = null;
+  let current = null, last = null;
   const away = new Set();
   const play = button('Pause', '', () => { if (current.paused) current.play().catch(() => {}); else current.pause(); });
   const back = button('Back 15s', 'Back 15 seconds', () => { current.currentTime = Math.max(0, current.currentTime - 15); });
@@ -39,7 +39,7 @@
     root.style.scrollPaddingBottom = on ? `${bar.offsetHeight + 8}px` : '';
     document.body.style.paddingBottom = on ? `${bar.offsetHeight}px` : '';
     if (on) uncover(document.activeElement);
-    else if (held) (current ?? players[0]).focus({ preventScroll: true });
+    else if (held) (current ?? last ?? players[0]).focus({ preventScroll: true });
   }
   // Nothing that has the focus stays behind the bar.
   function uncover(el) {
@@ -52,11 +52,11 @@
   const stopListening = () => document.querySelector('[data-listen-stop]:not([hidden])')?.click();
   const pauseAll = (except) => { for (const p of players) if (p !== except) p.pause(); };
   for (const player of players) {
-    player.addEventListener('play', () => { current = player; pauseAll(player); stopListening(); show(); });
+    player.addEventListener('play', () => { current = last = player; pauseAll(player); stopListening(); show(); });
     player.addEventListener('pause', show);
     player.addEventListener('ended', () => { if (current === player) current = null; show(); });
-    new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) away.delete(player); else away.add(player);
+    new IntersectionObserver((entries) => {
+      if (entries.at(-1).isIntersecting) away.delete(player); else away.add(player);
       show();
     }).observe(player);
   }

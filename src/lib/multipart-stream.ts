@@ -9,7 +9,16 @@ const FIELDS_MAX = 300 * 1024;
 const PARTS_MAX = 20;
 
 export type Streamed = { fields: Map<string, string>; bytes: number; filename: boolean };
-export type StreamRefusal = 'too_big' | 'form_unreadable';
+export type StreamRefusal = 'too_big' | 'form_unreadable' | 'disk';
+/** A body that sends nothing for this long is given up (the server's own limit on a whole request is much longer here). */
+const IDLE_MS = 60_000;
+const noRoom = (err: unknown) => ['ENOSPC', 'EDQUOT'].includes((err as NodeJS.ErrnoException)?.code ?? '');
+
+export async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, ms = IDLE_MS) {
+  let timer: NodeJS.Timeout | undefined;
+  const idle = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('The upload stopped arriving.')), ms); });
+  try { return await Promise.race([reader.read(), idle]); } catch (err) { void reader.cancel().catch(() => {}); throw err; } finally { clearTimeout(timer); }
+}
 
 /**
  * Read `request`'s body. The part named `fileField` is written to `to` (which must not exist). Returns what arrived, or why
@@ -44,7 +53,7 @@ export async function readUpload(request: Request, fileField: string, to: string
   try {
     await fs.mkdir(path.dirname(to), { recursive: true });
     for (;;) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readWithin(reader);
       if (value) {
         total += value.length;
         if (total > maxFile + 2 * FIELDS_MAX) return 'too_big';
@@ -81,8 +90,8 @@ export async function readUpload(request: Request, fileField: string, to: string
     if (state !== 'done') return 'form_unreadable';
     ok = true;
     return { fields, bytes, filename };
-  } catch {
-    return 'form_unreadable';
+  } catch (err) {
+    return noRoom(err) ? 'disk' : 'form_unreadable';
   } finally {
     await out?.close();
     if (!ok) await fs.rm(to, { force: true });
@@ -92,7 +101,7 @@ export async function readUpload(request: Request, fileField: string, to: string
 async function drain(reader: ReadableStreamDefaultReader<Uint8Array>, total: number, maxFile: number): Promise<StreamRefusal> {
   try {
     while (total < maxFile * 3) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readWithin(reader);
       if (done) break;
       total += value.length;
     }

@@ -406,7 +406,8 @@ async function cleanMp4(input, output, copyFrom) {
 
 /** MP4 by its `ftyp`; MP3 by an ID3 tag or a frame at (or after a little padding from) the start. Null otherwise. */
 export function audioKind(head) {
-  if (head.length >= 12 && head.toString('latin1', 4, 8) === 'ftyp') return 'm4a';
+  // A photo from a phone (HEIC, AVIF) starts the same way.
+  if (head.length >= 12 && head.toString('latin1', 4, 8) === 'ftyp') return /^(?:hei|hev|mif|msf|avi)/.test(head.toString('latin1', 8, 12)) ? null : 'm4a';
   if (head.toString('latin1', 0, 3) === 'ID3') return 'mp3';
   let i = 0;
   while (i < head.length && i < 4096 && head[i] === 0) i++;

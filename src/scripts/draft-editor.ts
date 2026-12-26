@@ -510,6 +510,7 @@ if (form) {
   }
   // A recording (issue #257): saved words first, then the file, with progress and Cancel. The answer is only its name, which
   // changes nothing in the draft until the module takes it, so a lost answer is safe to repeat.
+  let recordings = 0; // on their way: leaving would lose them
   function audio(file: File, progress: (percent: number) => void) {
     const xhr = new XMLHttpRequest();
     let cancelled = false;
@@ -539,6 +540,8 @@ if (form) {
         xhr.send(data);
       });
     })();
+    recordings++;
+    void done.finally(() => { recordings--; });
     return { done, cancel: () => { cancelled = true; xhr.abort(); } };
   }
   editorBus.draft = { upload, audio };
@@ -546,6 +549,7 @@ if (form) {
   // Save before something that leaves or reloads the page. If that save kept a link choice out, stop here: the message would
   // be lost, and the person might publish without knowing. Pressing again goes ahead.
   async function flushBeforeLeaving(): Promise<boolean> {
+    if (recordings) { say('A recording is still uploading. Wait for it to finish, or cancel it, then press the button again. Nothing else was done yet.', true); return false; }
     const before = kept.length;
     if (!(await flushSaves())) return false;
     if (kept.length === before) return true;
@@ -594,7 +598,7 @@ if (form) {
   }, 20000);
   window.addEventListener('beforeunload', (e) => {
     // Anything not saved is worth a warning, whatever stopped the save (issue #182).
-    if ((dirty || saving || uploads.state() === 'sending') && !copied && !reloading) e.preventDefault();
+    if (((dirty || saving || uploads.state() === 'sending') && !copied || recordings) && !reloading) e.preventDefault();
   });
 
   // A reviewer's note is kept in this tab until it has been sent: a conflict or a reload must not lose it.
