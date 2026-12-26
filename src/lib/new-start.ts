@@ -6,7 +6,7 @@ import { kindOn } from './features';
 
 export interface Start { label: string; search: string; hint: string; words: string; kind?: 'story' | 'announcement' | 'event' | ContentType; href?: string }
 
-const WORDS = { video: 'clip youtube vimeo', audio: 'podcast sermon episode recording', gallery: 'photos pictures album', live: 'livestream broadcast service' };
+const WORDS = { video: 'clip youtube vimeo', audio: 'podcast sermon episode recording', gallery: 'photos pictures album', live: 'livestream broadcast service', document: 'pdf bulletin form report' };
 
 export function newStarts(actor: Actor | null | undefined): Start[] {
   const drafts: Start[] = [

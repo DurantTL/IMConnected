@@ -1,7 +1,8 @@
-import { CONTENT_TYPES, NOTICE_SQL, isContentType, readContentType, readLiveDetails, settleType, type ContentType, type ContentTypeValue, type LiveDetails } from './content-types';
+import { CONTENT_TYPES, NOTICE_SQL, isContentType, readContentType, readLiveDetails, readDocument, readEpisode, type DocumentFile, type Episode, settleType, type ContentType, type ContentTypeValue, type LiveDetails } from './content-types';
 import { featureOn, hiddenKindSql, kindOn } from './features';
 import { draftExtraSql, sectionMembershipSql } from './site';
 import { usesAllowedAudio } from './audio-files';
+import { documentStore } from './document-files';
 import { usesAllowedVideo } from './video-files';
 import { inPlaceWords, organization, zoneDay } from './organization';
 import { DEFAULT_ORGANIZATION } from './organization-rules';
@@ -60,6 +61,9 @@ export interface DraftFields {
   contentType?: ContentTypeValue;
   /** A live stream's start, end and watch link. undefined = not sent; null = none. */
   liveDetails?: LiveDetails | null;
+  /** A document item's PDF and a podcast item's numbers (issue #310). undefined keeps what is stored. */
+  document?: DocumentFile | null;
+  episode?: Episode | null;
   title: string;
   dek: string;
   section: string;
@@ -248,6 +252,9 @@ function toDraft(r: Row): Draft {
     // An announcement beside a type was put there by an earlier release, so it is the later choice (TYPE_SQL says the same).
     contentType: parseAnnouncement(r.announcement) ? '' : r.content_type === '' || r.content_type === undefined || isContentType(r.content_type) ? readContentType(r.content_type) : undefined,
     liveDetails: r.content_type === 'live' && !parseAnnouncement(r.announcement) ? readLiveDetails(r.content_details) : null,
+    // A column no release has written is "not said": publishing then keeps what the story has.
+    ...(r.document == null ? {} : { document: readDocument(r.document) }),
+    ...(r.episode == null ? {} : { episode: readEpisode(r.episode) }),
     slug: sn(r.slug),
     publishedCommit: sn(r.published_commit),
     submitterName: sn(r.submitter_name),
@@ -347,6 +354,7 @@ export function createDraft(opts: NewDraft): number {
   getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ?, extra_sections = ? WHERE id = ?').run(bulletin, ...splitAdditionalSections(parseAdditionalSections(f.additionalSections, f.section)), id);
   writeDraftDesign(id, f.storyDesign, f.dropCap);
   writeDraftType(id, f.contentType, f.liveDetails);
+  writeDraftExtras(id, f.document, f.episode);
   if (f.authorId !== undefined) writeDraftAuthor(id, f.authorId);
   if (f.churchId !== undefined) writeDraftChurch(id, f.churchId);
   if (f.newsletterIssue) writeDraftIssue(id, f.newsletterIssue);
@@ -362,6 +370,13 @@ export function writeDraftType(id: number, type: ContentTypeValue | undefined, l
   // Details belong to a live stream only: any other type has none, and '' leaves an unknown later type's alone.
   if (type !== undefined && type !== 'live' && type !== '') getDb().prepare('UPDATE drafts SET content_details = NULL WHERE id = ?').run(id);
   if (live !== undefined) getDb().prepare("UPDATE drafts SET content_details = ? WHERE id = ? AND (content_type = 'live' OR ? IS NULL)").run(live ? JSON.stringify(live) : null, id, live ? 1 : null);
+}
+
+/** Sets a draft's document and episode numbers (issue #310); undefined keeps the stored ones. */
+function writeDraftExtras(id: number, document: DocumentFile | null | undefined, episode: Episode | null | undefined): void {
+  if (document !== undefined) getDb().prepare('UPDATE drafts SET document = ? WHERE id = ?').run(document ? JSON.stringify(document) : null, id);
+  // '{}' is "none chosen", which publishing applies; NULL is "not said", which it doesn't.
+  if (episode !== undefined) getDb().prepare('UPDATE drafts SET episode = ? WHERE id = ?').run(JSON.stringify(episode ?? {}), id);
 }
 
 /** A type a later release added can't be said here, so the draft of such a story gets the stored values as they are. */
@@ -904,6 +919,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     try { checkStoryBlockLength(blocks); } catch { return fail('invalid', 'body_long'); }
     if (!usesAllowedAudio(blocks, id, cur.slug)) return fail('invalid', 'audio_gone') as SaveResult;
     if (!usesAllowedVideo(blocks, id, cur.slug)) return fail('invalid', 'video_gone') as SaveResult;
+    if (f.document && !documentStore.allowed(id, cur.slug).has(f.document.file)) return fail('invalid', 'document_gone') as SaveResult;
     const ownedPhotos = listPhotos(id);
     if (storyBlockPhotos(blocks).some((b) => b.photoId !== undefined && !ownedPhotos.some((p) => p.id === b.photoId))) return fail('invalid', 'photo_gone');
     const body = blocks.length ? storyBlocksToMarkdown(blocks) : f.body;
@@ -935,6 +951,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     writeDraftDesign(id, f.storyDesign, f.dropCap);
     writeDraftType(id, f.contentType, f.liveDetails);
     writeDraftSearch(id, f);
+    writeDraftExtras(id, f.document, f.episode);
     if (link !== null) writeDraftAuthor(id, link);
     if (church !== null) writeDraftChurch(id, church);
     if (topics !== null) writeDraftTopics(id, topics);
@@ -1574,6 +1591,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
       .run(f.title, f.dek, f.section, f.area, '', f.author, f.authorTitle, f.church, f.date, f.photoCredit, f.photoLayout, f.featured ? 1 : 0, f.body, now, userId, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
     if (f.contentType === undefined) copyStoryType(id); else writeDraftType(id, f.contentType, f.liveDetails ?? null);
+    writeDraftExtras(id, f.document ?? null, f.episode ?? null);
     writeDraftAuthor(id, f.authorId ?? null); // a reopened draft mirrors the story
     writeDraftChurch(id, f.churchId ?? null);
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
@@ -1776,11 +1794,11 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           id = createDraft({ source: 'studio', status: 'published', fields, slug: st.slug });
           getDb().prepare('UPDATE drafts SET published_commit = ?, published_at = ?, published_via_studio = 1, key_points = ? WHERE id = ?').run(commit, now, liveKeyPoints, id);
         }
-        const liveDesign = getDb().prepare('SELECT story_design, drop_cap, content_type, content_details FROM stories WHERE slug = ?').get(st.slug) as { story_design: string; drop_cap: number; content_type: string; content_details: string | null } | undefined;
+        const liveDesign = getDb().prepare('SELECT story_design, drop_cap, content_type, content_details, document, episode FROM stories WHERE slug = ?').get(st.slug) as { story_design: string; drop_cap: number; content_type: string; content_details: string | null; document: string | null; episode: string | null } | undefined;
         if (liveDesign) {
           writeDraftDesign(id, storyDesignOrDefault(liveDesign.story_design), liveDesign.drop_cap === 1);
           // The content type is the story's, byte for byte: Studio never sends one, so a later release's type stays.
-          getDb().prepare('UPDATE drafts SET content_type = ?, content_details = ? WHERE id = ?').run(liveDesign.content_type, liveDesign.content_details, id);
+          getDb().prepare('UPDATE drafts SET content_type = ?, content_details = ?, document = ?, episode = ? WHERE id = ?').run(liveDesign.content_type, liveDesign.content_details, liveDesign.document, liveDesign.episode, id);
         }
         // Photos: only a Studio draft's own are replaced (it holds no uploads); another draft's uploaded files are never deleted.
         // A rejected draft may still hold its uploads: they are replaced and the files deleted once the commit below succeeds.

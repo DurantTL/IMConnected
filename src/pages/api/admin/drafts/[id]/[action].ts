@@ -1,4 +1,5 @@
-import { renderLive } from '../../../../../lib/type-render';
+import { renderDocument, renderLive } from '../../../../../lib/type-render';
+import { adminDocumentSrc } from '../../../../../lib/document-files';
 import { audioFirst, mainFirst, storyBlockPhotos, walkStoryBlocks } from '../../../../../lib/story-blocks';
 import { publishingRules } from '../../../../../lib/publishing';
 import { adminAudioSrc } from '../../../../../lib/audio-files';
@@ -157,6 +158,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       const rendered = await renderMediaMarkdown(fields.body, draftPhotos.map((photo) => ({ ...photo, src: adminPhotoSrc(photo), alt: previewAlts.get(photo.id) ?? photo.alt, caption: previewCaptions.get(photo.id) ?? photo.caption, ...focus.get(photo.id) })), true, bulletin ? 0 : undefined);
       html = rendered.html; usedPreviewPhotos = rendered.used;
     }
+    if (type === 'document' && draft.document) html = renderDocument({ href: adminDocumentSrc(draft.id, draft.document.file), bytes: draft.document.bytes }, fields.title) + html;
     const chosen = fields.storyDesign ?? draft.storyDesign;
     // The same rule, from the same function, as the editor's note and the story page, on the form as it stands.
     const state = await draftDesignState({ chosen, announcement: !!bulletin, typed: !!type, body: fields.body, storyBlocks: fields.storyBlocks, slug: draft.slug, photos: draftPhotos.map((p) => ({ ...p, ...focus.get(p.id) })) });

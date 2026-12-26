@@ -73,6 +73,12 @@ export const GUIDES: Guide[] = [
     'In the story’s settings, open “Live stream” and fill in the “Start time” and the “Watch link” from YouTube or Vimeo. An “End time” is optional.',
     'Readers see when it begins. Afterwards the same page plays the recording.',
   ], 'draft.create'),
+  g('type-document', 'content', 'Add a document', 'document pdf bulletin form report download file', '/admin/content', [
+    'Press “New” and choose “Document”.',
+    'Give it a title and, if you like, a summary and a main photo as its cover.',
+    'In the story’s settings, open “Document”, choose the PDF and press “Upload document”. Author details are removed; check that nothing private is on the pages themselves.',
+    'Press “Publish” when it is ready. Readers can open it or download it.',
+  ], 'draft.create'),
   g('library', 'media', 'Put a photo in the photo library', 'upload picture image reuse save', '/admin/media#upload', [
     'Open “Add a photo to the library”.',
     'Choose the picture, say what is in it under “Description”, then press “Add photo”.',

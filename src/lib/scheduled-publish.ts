@@ -99,7 +99,7 @@ export function scheduleDraft(id: number, expected: number, userId: number, publ
     const [held] = draftRuleCodes(cur, listPhotos(id), userId); // issue #304
     if (held) return fail('invalid', held);
     // Issue #259: without its video, recording, photos or watch link it could only fail at its time.
-    const missing = typeProblem(cur.contentType ?? '', { blocks: walkStoryBlocks(cur.storyBlocks ?? []), photos: listPhotos(id).length, live: cur.liveDetails ?? null });
+    const missing = typeProblem(cur.contentType ?? '', { blocks: walkStoryBlocks(cur.storyBlocks ?? []), photos: listPhotos(id).length, live: cur.liveDetails ?? null, document: cur.document });
     if (missing) return fail('invalid', missing);
     const v = takeVersion(id, expected, userId);
     if (v === null) return fail('conflict', 'conflict');

@@ -4,7 +4,7 @@ import { publishingRules } from './publishing';
 import type { DraftFields } from './drafts';
 import { normalizeStoryBlocks, photoFit, photoFitFill, type PhotoFit, type PhotoFitFill } from './story-blocks';
 import { normalizeAnnouncement } from './announcement';
-import { readContentType, readLiveDetails } from './content-types';
+import { readContentType, readDocument, readEpisode, readLiveDetails } from './content-types';
 import { normalizeRef } from './newsletter-issues';
 import { normalizeKeyPoints } from './key-points';
 import { storyDesignOrDefault } from './story-design';
@@ -23,6 +23,8 @@ export function editorialSnapshot(id: number, f: DraftFields): EditorialSnapshot
     storyBlocks: normalizeStoryBlocks(f.storyBlocks ?? []), announcement: normalizeAnnouncement(f.announcement),
     // Issue #259. A revision saved before content types has no key, so restoring it keeps the type.
     ...(f.contentType === undefined ? {} : { contentType: f.contentType, liveDetails: f.liveDetails ?? null }),
+    ...(f.document === undefined ? {} : { document: f.document }), // issue #310
+    ...(f.episode === undefined ? {} : { episode: f.episode }),
   };
   // Author profile (issue #184) and church page (issue #185): the choice in effect (the draft's, else its story's; 0 = none),
   // so restoring a revision that had no link removes a later one. A revision saved before them has no key, and restoring it
@@ -72,5 +74,7 @@ export function readDraftRevision(draftId: number, revisionId: number): Editoria
     snapshot.fields.contentType = readContentType(snapshot.fields.contentType);
     snapshot.fields.liveDetails = readLiveDetails(snapshot.fields.liveDetails);
   }
+  if (snapshot.fields.document !== undefined) snapshot.fields.document = readDocument(snapshot.fields.document);
+  if (snapshot.fields.episode !== undefined) snapshot.fields.episode = readEpisode(snapshot.fields.episode);
   return snapshot;
 }

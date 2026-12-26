@@ -277,18 +277,18 @@ async function main_() {
   check('and in the lists', (await get('/admin/events', people.admin)).text.includes('A made-up waiting video') && !(await get('/admin?kind=video', people.admin)).text.includes('A made-up waiting video'));
   await save(lone, { announcementKind: 'event', eventDate: '2031-04-04' });
   check('an ordinary save keeps the event and drops the type', draftRow(lone).announcement?.includes('2031-04-04') && draftRow(lone).content_type === '');
-  run("UPDATE drafts SET announcement = NULL, content_type = 'document', content_details = '{\"later\":1}' WHERE id = ?", lone);
+  run("UPDATE drafts SET announcement = NULL, content_type = 'hologram', content_details = '{\"later\":1}' WHERE id = ?", lone);
   await save(lone, { announcementKind: 'story', dek: 'Changed while an unknown type is stored.' });
-  check('a type from a later release survives an ordinary save', draftRow(lone).content_type === 'document' && draftRow(lone).content_details === '{"later":1}' && draftRow(lone).dek.startsWith('Changed'));
+  check('a type from a later release survives an ordinary save', draftRow(lone).content_type === 'hologram' && draftRow(lone).content_details === '{"later":1}' && draftRow(lone).dek.startsWith('Changed'));
   await publish(lone);
-  check('and its first publish', storyRow(draftRow(lone).slug)?.content_type === 'document' && storyRow(draftRow(lone).slug).content_details === '{"later":1}');
+  check('and its first publish', storyRow(draftRow(lone).slug)?.content_type === 'hologram' && storyRow(draftRow(lone).slug).content_details === '{"later":1}');
   const bSlug = draftRow(beside).slug;
-  run("UPDATE stories SET content_type = 'document', content_details = '{\"later\":2}', rev = rev + 1 WHERE slug = ?", bSlug);
+  run("UPDATE stories SET content_type = 'hologram', content_details = '{\"later\":2}', rev = rev + 1 WHERE slug = ?", bSlug);
   await post('/api/admin/stories/edit', { slug: bSlug }, people.admin);
-  check('and opening its live story to edit', draftRow(beside).content_type === 'document' && draftRow(beside).content_details === '{"later":2}', JSON.stringify([draftRow(beside).content_type, draftRow(beside).content_details]));
+  check('and opening its live story to edit', draftRow(beside).content_type === 'hologram' && draftRow(beside).content_details === '{"later":2}', JSON.stringify([draftRow(beside).content_type, draftRow(beside).content_details]));
   await save(beside, { announcementKind: 'story' });
   await publish(beside);
-  check('and publishing it', storyRow(bSlug).content_type === 'document' && storyRow(bSlug).content_details === '{"later":2}');
+  check('and publishing it', storyRow(bSlug).content_type === 'hologram' && storyRow(bSlug).content_details === '{"later":2}');
 
   // ---- Studio ----
   const send = () => fetch(BASE + '/api/publish', { method: 'POST', headers: { Authorization: `Bearer ${PUBLISH}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ newsletter: { name: 'Synthetic Issue', issueDate: '2027-02-22' }, stories: [{ ref: 'a', title: 'A made-up Studio item', section: 'news', area: 'conference', summary: 'A made-up summary.', body: WORDS, author: 'Synthetic Author', photos: [] }] }) }).then(async (x) => ({ status: x.status, text: await x.text() }));

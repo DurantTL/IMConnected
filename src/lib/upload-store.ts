@@ -18,8 +18,10 @@ export interface UploadStoreOptions {
   /** One whole file name. */
   key: RegExp;
   /** The module type that holds names of this kind, and the names a module of it holds. */
-  module: string;
-  held(block: { type?: string; [k: string]: unknown }): unknown[];
+  module?: string;
+  held?(block: { type?: string; [k: string]: unknown }): unknown[];
+  /** Instead of modules: a column of drafts and stories (and the same field of a saved version) that names the file. */
+  column?: string;
   limits: { personDayMB: number; totalGB: number };
   errors: { day: ErrorCode; total: ErrorCode };
   /** Tests only: the environment variable that stands in for the free disk space. */
@@ -33,7 +35,7 @@ export function uploadStore(o: UploadStoreOptions) {
   const names = (text: unknown): string[] => (typeof text === 'string' ? text.match(every) ?? [] : []);
   const valid = (v: unknown): v is string => typeof v === 'string' && o.key.test(v);
   const inModules = (blocks: unknown): string[] => (Array.isArray(blocks) ? blocks : []).flatMap((b) =>
-    b?.type === o.module ? o.held(b).filter(valid) : b?.type === 'section' && Array.isArray(b.content) ? b.content.flatMap(inModules) : []);
+    b?.type === o.module ? o.held!(b).filter(valid) : b?.type === 'section' && Array.isArray(b.content) ? b.content.flatMap(inModules) : []);
 
   /** The stored file for a key, or null. Never follows a link. */
   function file(name: string): string | null {
@@ -79,6 +81,13 @@ export function uploadStore(o: UploadStoreOptions) {
   function allowed(draftId: number, slug: string | null | undefined): Set<string> {
     const db = getDb(), out = new Set<string>();
     for (const r of db.prepare(`SELECT file FROM ${o.table} WHERE draft_id = ?`).all(draftId) as { file: string }[]) out.add(r.file);
+    if (o.column) {
+      // Only the field itself: a file's name written into a story's text gives no right to it.
+      for (const sql of [`SELECT json_extract(${o.column}, '$.file') AS t FROM drafts WHERE id = ?`, `SELECT json_extract(payload, '$.fields.${o.column}.file') AS t FROM draft_revisions WHERE draft_id = ?`, `SELECT json_extract(${o.column}, '$.file') AS t FROM stories WHERE slug = (SELECT slug FROM drafts WHERE id = ?)`]) {
+        for (const r of db.prepare(sql).iterate(draftId) as Iterable<{ t: string | null }>) for (const k of names(r.t)) out.add(k);
+      }
+      return out;
+    }
     const add = (json: string | undefined, blocks = (v: any): unknown => v) => { try { for (const k of inModules(blocks(JSON.parse(json || 'null')))) out.add(k); } catch { /* nothing readable, nothing held */ } };
     add((db.prepare('SELECT story_blocks FROM drafts WHERE id = ?').get(draftId) as { story_blocks: string } | undefined)?.story_blocks);
     for (const r of db.prepare('SELECT payload FROM draft_revisions WHERE draft_id = ?').iterate(draftId) as Iterable<{ payload: string }>) if (r.payload.includes(`"${o.module}"`)) add(r.payload, (v) => v?.fields?.storyBlocks);
@@ -103,7 +112,8 @@ export function uploadStore(o: UploadStoreOptions) {
       db.exec('BEGIN IMMEDIATE');
       try {
         const mentioned = new Set<string>();
-        for (const sql of ['SELECT story_blocks AS t FROM drafts', 'SELECT payload AS t FROM draft_revisions', 'SELECT story_blocks AS t FROM stories']) {
+        const column = o.column ?? 'story_blocks';
+        for (const sql of [`SELECT ${column} AS t FROM drafts`, 'SELECT payload AS t FROM draft_revisions', `SELECT ${column} AS t FROM stories`]) {
           for (const r of db.prepare(sql).iterate() as Iterable<{ t: string }>) for (const k of names(r.t)) mentioned.add(k);
         }
         for (const entry of fs.readdirSync(root, { withFileTypes: true })) {

@@ -66,6 +66,8 @@ export interface PublicStory {
     /** Issue #259: present only for a video, audio, gallery or live item. */
     contentType?: ContentType;
     liveStream?: LiveDetails;
+    /** Issue #310: where a document item's PDF is read and how large it is. */
+    documentLink?: { href: string; bytes: number };
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
     featured: boolean;
   };

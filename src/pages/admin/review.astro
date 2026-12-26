@@ -1,6 +1,7 @@
 ---
 import { TYPE_BADGE } from '../../lib/content-types';
-import { renderLive } from '../../lib/type-render';
+import { renderLive, renderDocument } from '../../lib/type-render';
+import { adminDocumentSrc } from '../../lib/document-files';
 import { publishingRules, secondPersonNeeded, secondPersonText } from '../../lib/publishing';
 import { kindOffNote } from '../../lib/features';
 // Review one draft after another (issue #252): the queue beside the draft, words fixed in place, the publish checks, and
@@ -140,6 +141,7 @@ if (draft) {
   if (usesPhotoSize(draft.storyBlocks)) bodyHtml = `<div class="prose">${bodyHtml}</div>`;
   if (draft.announcement) announcementHtml = restrictPreviewImages(await renderAnnouncementDetails(draft.announcement, true), hosts);
   else if (draft.contentType === 'live') announcementHtml = renderLive(draft.liveDetails, draft.title, true);
+  else if (draft.contentType === 'document' && draft.document) announcementHtml = renderDocument({ href: adminDocumentSrc(draft.id, draft.document.file), bytes: draft.document.bytes }, draft.title);
 }
 const shownPhotos = photos.map((p, i) => ({ p, i })).filter(({ i }) => !used.has(i));
 const srcOf = (p: (typeof photos)[number]) => (p.path || (p.url && /^https:\/\//.test(p.url)) || (p.url && /^\/(images|media)\//.test(p.url)) ? adminPhotoSrc(p) : '');
@@ -151,7 +153,7 @@ if (draft) {
   const words = (hash: string) => (editable && !(modular && hash === '#rv-words') ? hash : editor(''));
   const where: Partial<Record<ErrorCode, string>> = {
     title_required: words('#rv-title'), title_long: words('#rv-title'), summary_required: words('#rv-dek'), transcript_required: editor(''), image_alt_required: words('#rv-words'), dek_long: words('#rv-dek'), body_required: words('#rv-words'), body_long: words('#rv-words'), link_unsafe: words('#rv-words'),
-    video_type_missing: editor('#story-builder'), audio_type_missing: editor('#story-builder'), gallery_type_missing: editor('#photos'),
+    video_type_missing: editor('#story-builder'), audio_type_missing: editor('#story-builder'), gallery_type_missing: editor('#photos'), document_type_missing: editor('#f-document'),
   };
   // (A description missing is listed below, photo by photo.)
   for (const code of await draftProblems(draft, photos)) if (code !== 'photo_alt_required') problems.push({ text: ERRORS[code], href: where[code] ?? editor('#settings') });
