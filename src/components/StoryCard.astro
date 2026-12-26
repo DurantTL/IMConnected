@@ -35,8 +35,8 @@ interface Props {
   languageName?: boolean;
 }
 const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false, note, groupName = true, languageName = true } = Astro.props;
-const L = langAttrs(d); // issue #271
 const d = story.data;
+const L = langAttrs(d); // issue #271
 const section = getSection(d.section);
 const sub = hideArea ? '' : areaLabel(d.section, d.area);
 const Heading = heading ?? (variant === 'lead' || variant === 'feature' ? 'h2' : 'h3');

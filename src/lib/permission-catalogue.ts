@@ -44,6 +44,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'church.manage', group: 'Content', label: 'Manage churches and schools' },
   { key: 'church.link', group: 'Content', label: 'Link existing stories to churches' },
   { key: 'topic.manage', group: 'Content', label: 'Manage topics and series' },
+  { key: 'translation.check', group: 'Content', label: 'Check machine translations', hint: 'Say that a translation made by a machine has been read, so it can be published' },
   { key: 'stories.issue', group: 'Newsletter and social', label: 'Put stories in a newsletter issue', scoped: true },
   { key: 'issue.manage', group: 'Newsletter and social', label: 'Newsletter issues' },
   { key: 'page.manage', group: 'Site', label: 'Pages such as About' },
