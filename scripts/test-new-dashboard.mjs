@@ -154,9 +154,13 @@ async function agreement() {
     check(`${who}: Home opens`, home.status === 200, `${home.status} ${home.loc}`);
     const nav = hrefs(navOf(home.text));
     const settingsPage = nav.includes('/admin/settings') ? await get(who, '/admin/settings') : null;
+    // Issue #251: the current dashboard's four lists are one place in the new menu, Content; they keep their addresses.
+    const LISTS = ['/admin', '/admin/announcements', '/admin/events', '/admin/published'];
     const places = uniq(nav.filter((h) => PLACES.includes(h))).sort();
-    check(`${who}: the new menu leads to the same places as the current one`, places.join() === oldPlaces.join(), `${places} / ${oldPlaces}`);
-    for (const url of PLACES) {
+    check(`${who}: the new menu leads to the same places as the current one`, places.join() === oldPlaces.filter((h) => !LISTS.includes(h)).join(), `${places} / ${oldPlaces}`);
+    check(`${who}: the new menu has Content, and it opens`, nav.includes('/admin/content') && (await get(who, '/admin/content')).status === 200);
+    for (const url of LISTS) check(`${who}: ${url} still opens exactly when the current menu shows it`, ((await get(who, url)).status === 200) === oldPlaces.includes(url));
+    for (const url of PLACES.filter((u) => !LISTS.includes(u))) {
       const r = await get(who, url);
       check(`${who}: ${url} opens exactly when the menu shows it`, (r.status === 200) === nav.includes(url), `${r.status} ${nav.includes(url)}`);
     }

@@ -13,7 +13,7 @@ import { validSlug } from '../../lib/story-publish';
 import { intParam } from '../../lib/draft-form';
 import { BULK_MAX, FEATURED_NOT_APPLIED, bulkReason, publishDraftItem, rejectDraftItem, unpublishStoryItem } from '../../lib/bulk-actions';
 import { CANNOT_OPEN, EDIT_FORM_KEYS, describeChanges, editDraftItem, editStoryItem, parseEditChanges, type EditChanges } from '../../lib/bulk-edit';
-import { isLiveSectionPage, safeDraftBack, safeLiveBack } from '../../lib/admin-back';
+import { isLiveSectionPage, safeContentBack, safeDraftBack, safeLiveBack } from '../../lib/admin-back';
 import { sections, requiresArea, visibleAreas } from '../../lib/sections';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
@@ -38,6 +38,9 @@ let changes: EditChanges = {};
 let fieldsError = '';
 let note = '';
 const items: Item[] = [];
+// From the Content list (issue #251) each ticked row says which draft it has, at which version, and which live story
+// ("12.1700000000000:a-slug"). Only what the action fits is taken; the rest is named on the next page, never dropped quietly.
+const leftOut: string[] = [];
 if (!form || form === 'too_big') {
   problem = fail(form === 'too_big' ? 413 : 400, 'The form could not be read. Go back to the list and try again.');
 } else {
@@ -46,7 +49,21 @@ if (!form || form === 'too_big') {
   step = form.get('step') === 'run' ? 'run' : form.get('step') === 'confirm' ? 'confirm' : isEdit(action) ? 'fields' : 'confirm';
   note = String(form.get('note') ?? '').slice(0, 500).trim();
   const seen = new Set<string>();
-  if (draftBased(action)) {
+  const picks = form.getAll('pick');
+  for (const raw of picks) {
+    const m = typeof raw === 'string' ? /^(?:(\d{1,12})\.(\d{1,16}))?:([a-z0-9-]*)$/.exec(raw) : null;
+    if (!m) continue;
+    const id = m[1] ? String(Number(m[1])) : '';
+    const slug = m[3] && validSlug(m[3]) ? m[3] : '';
+    const key = draftBased(action) ? id : slug;
+    if (!key) { if (id || slug) leftOut.push(id ? `d${id}` : `s${slug}`); continue; }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({ key, title: '', version: draftBased(action) ? Number(m[2]) : 0, missing: false });
+  }
+  if (picks.length === 0) for (const raw of form.getAll('left')) if (typeof raw === 'string' && /^(d\d{1,12}|s[a-z0-9-]+)$/.test(raw)) leftOut.push(raw);
+  if (picks.length) { /* the rows above are the selection */ }
+  else if (draftBased(action)) {
     for (const raw of form.getAll('id')) {
       const id = intParam(raw);
       if (id === null || seen.has(String(id))) continue;
@@ -61,7 +78,8 @@ if (!form || form === 'too_big') {
       items.push({ key: raw, title: '', version: 0, missing: false });
     }
   }
-  if (items.length === 0) problem = fail(400, `Nothing was selected. Tick at least one ${draftBased(action) ? 'draft' : 'story'} and try again.`);
+  if (items.length === 0 && leftOut.length) problem = fail(400, draftBased(action) ? 'Nothing you ticked has an open draft, so there is nothing to do with it.' : 'Nothing you ticked is published, so there is nothing to do with it.');
+  else if (items.length === 0) problem = fail(400, `Nothing was selected. Tick at least one ${draftBased(action) ? 'draft' : 'story'} and try again.`);
   else if (items.length > BULK_MAX) problem = fail(400, `You selected ${items.length} items, but at most ${BULK_MAX} can be ${action === 'unpublish' ? 'unpublished' : action === 'reject' ? 'rejected' : action === 'publish' ? 'published' : 'edited'} at once. Go back and select fewer.`);
   if (!problem && isEdit(action) && step !== 'fields') {
     const parsed = parseEditChanges(form);
@@ -72,7 +90,8 @@ if (!form || form === 'too_big') {
 
 // The list view the person came from (filters, sort, page), rebuilt from the parsed filter; never the raw `back` text.
 const rawBack = form && form !== 'too_big' ? form.get('back') : null;
-const back = draftBased(action) ? safeDraftBack(rawBack) : safeLiveBack(rawBack);
+const back = safeContentBack(rawBack) ?? (draftBased(action) ? safeDraftBack(rawBack) : safeLiveBack(rawBack));
+const fromContent = !!safeContentBack(rawBack);
 // Visible "Back to the list" links return to the live section they came from; hidden `back` fields stay fragment-free.
 const backLink = !draftBased(action) && isLiveSectionPage(back) ? `${back}#live` : back;
 const verb = { publish: 'Publish', unpublish: 'Unpublish', reject: 'Reject', edit: 'Edit', editstory: 'Edit' }[action];
@@ -98,6 +117,14 @@ const titleOf = (item: Item) => {
   if (draftBased(action)) return getDraft(Number(item.key))?.title || 'Untitled story';
   return getStoryBySlug(item.key, { includeUnpublished: true })?.title || item.key;
 };
+
+const leftTitles = leftOut.map((token) => {
+  const key = token.slice(1);
+  if (token[0] === 'd') return can(user, 'draft.view', loadDraftItem(Number(key))) ? getDraft(Number(key))?.title || 'Untitled story' : HIDDEN_TITLE;
+  const story = validSlug(key) ? getStoryBySlug(key, { includeUnpublished: true }) : null;
+  return story && (can(user, 'story.edit', storyItem(story.slug, story.section)) || can(user, 'story.unpublish', storyItem(story.slug, story.section))) ? story.title : HIDDEN_TITLE;
+});
+const leftWhy = draftBased(action) ? 'no open draft' : 'not published';
 
 let done = false;
 if (!problem && step === 'run') {
@@ -150,7 +177,13 @@ const pairOptions = offered.flatMap((s) => [
   ...visibleAreas(s).map((a) => ({ value: `${s.key}|${a.key}`, label: `${s.label} / ${a.label}` })),
 ]);
 ---
-<Admin title={title} current={draftBased(action) ? 'drafts' : 'published'} wide>
+<Admin title={title} current={fromContent ? 'content' : draftBased(action) ? 'drafts' : 'published'} wide>
+  {leftTitles.length > 0 && !done && (
+    <div class="admin-error" role="status" id="bulk-left-out">
+      <p>Left out, because {leftTitles.length === 1 ? 'it has' : 'they have'} {leftWhy}: {leftTitles.length} {leftTitles.length === 1 ? 'item' : 'items'}. Nothing happens to {leftTitles.length === 1 ? 'it' : 'them'}.</p>
+      <ul>{leftTitles.map((t) => <li>{t}</li>)}</ul>
+    </div>
+  )}
   {problem ? (
     <>
       <h1 id="bulk-heading" tabindex="-1">Bulk {action === 'editstory' ? 'edit' : action} not done</h1>
@@ -218,6 +251,7 @@ const pairOptions = offered.flatMap((s) => [
         <input type="hidden" name="action" value={action} />
         <input type="hidden" name="back" value={back} />
         <input type="hidden" name="step" value="confirm" />
+        {leftOut.map((t) => <input type="hidden" name="left" value={t} />)}
         {items.map((i) => (
           <>
             <input type="hidden" name={draftBased(action) ? 'id' : 'slug'} value={i.key} />

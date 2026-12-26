@@ -3,6 +3,7 @@ import type { APIRoute } from 'astro';
 import { createDraftFromStory, getDraftBySlug, isEditable, reloadDraftFromStory } from '../../../../lib/drafts';
 import { loadStory, validSlug } from '../../../../lib/story-publish';
 import { EditorError, ERRORS } from '../../../../lib/messages';
+import { safeContentBack } from '../../../../lib/admin-back';
 import { jsonResponse, readFormLimited, redirectTo } from '../../../../lib/draft-http';
 import { audit } from '../../../../lib/auth/audit';
 import { clientIp } from '../../../../lib/request';
@@ -17,8 +18,11 @@ export const prerender = false;
 export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   const user = locals.user!;
   const ip = clientIp(request, clientAddress);
-  const back = '/admin/published';
   const form = await readFormLimited(request, 8 * 1024);
+  // From the Content list (issue #251) the view is kept, for an error and for the editor's way back; rebuilt, never echoed.
+  const from = safeContentBack(form && form !== 'too_big' ? form.get('back') : null);
+  const back = from ?? '/admin/published';
+  const editor = (id: number) => `/admin/drafts/${id}${from ? `?back=${encodeURIComponent(from)}` : ''}`;
   const slugValue = form && form !== 'too_big' ? form.get('slug') : null;
   const slug = typeof slugValue === 'string' ? slugValue : '';
   // Issue #177: refused before anything is looked up or loaded.
@@ -26,7 +30,7 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   if (!validSlug(slug)) return redirectTo(back, { e: 'slug_bad' });
 
   const existing = getDraftBySlug(slug);
-  if (existing && isEditable(existing)) return redirectTo(`/admin/drafts/${existing.id}`);
+  if (existing && isEditable(existing)) return redirectTo(editor(existing.id));
 
   try {
     const story = loadStory(slug);
@@ -39,7 +43,7 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
       id = createDraftFromStory(user.id, slug, story.fields, story.photos);
     }
     audit('draft.create', { userId: user.id, target: `draft:${id}`, detail: { source: 'editor', slug }, ip });
-    return redirectTo(`/admin/drafts/${id}`);
+    return redirectTo(editor(id));
   } catch (err) {
     if (err instanceof EditorError) return redirectTo(back, { e: err.code });
     console.error('[drafts] load story failed', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');

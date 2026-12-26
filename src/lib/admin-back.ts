@@ -6,6 +6,7 @@
 import { parsePublishedFilter, type PublishedFilter } from './story-store';
 import { normalizeDraftFilter, DRAFT_SORTS, type DraftListFilter } from './drafts';
 import { KIND_PATH, listHref, type ListView } from './draft-list-ui';
+import { CONTENT_PATH, contentHref, parseContentFilter } from './content-list';
 
 export const PUBLISHED_PATH = '/admin/published';
 const BACK_MAX = 2000;
@@ -52,6 +53,15 @@ function splitBack(raw: unknown, paths: readonly string[]): { ok: boolean; path:
 export function safePublishedBack(raw: unknown): string {
   const { ok, query } = splitBack(raw, [PUBLISHED_PATH]);
   return ok ? publishedHref(parsePublishedFilter(query)) : PUBLISHED_PATH;
+}
+
+/**
+ * The canonical Content list address (issue #251) for a `back` value that is one, or null for anything else, so a caller
+ * keeps its own default. It has to start with the path: a bare query string belongs to the older lists.
+ */
+export function safeContentBack(raw: unknown): string | null {
+  const { ok, path, query } = splitBack(raw, [CONTENT_PATH]);
+  return ok && path === CONTENT_PATH ? contentHref(parseContentFilter(query)) : null;
 }
 
 const DRAFT_PATHS: readonly string[] = Object.values(KIND_PATH);

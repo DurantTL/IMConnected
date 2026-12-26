@@ -40,10 +40,14 @@ import { getStoryBySlug } from '../../../lib/story-store';
 import { FEATURED_NOT_APPLIED } from '../../../lib/bulk-actions';
 import { can, extraChoices, sectionChoices } from '../../../lib/permissions';
 import { fmtChicago, msToChicagoInput, errorTextFor, MAX_FAILURES } from '../../../lib/scheduled-publish';
+import { safeContentBack } from '../../../lib/admin-back';
+import { CONTENT_PATH } from '../../../lib/content-list';
 import '../../../styles/story-builder.css';
 import '../../../styles/admin-editor.css';
 export const prerender = false;
 
+// The way back to the Content list (issue #251): the view the person came from, or the plain list on the new dashboard.
+const contentBack = safeContentBack(Astro.url.searchParams.get('back')) ?? (Astro.locals.user?.newDashboard ? CONTENT_PATH : null);
 const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : null;
 // Issue #177: a draft this person may not open is shown exactly like a missing one.
 const item = id === null ? null : loadDraftItem(id);
@@ -216,7 +220,9 @@ const BAR_NAMES: Record<string, string> = {
   ) : (
     <div class="ed editor-studio" data-draft={draft.id} data-user={Astro.locals.user!.id} data-open={open ? 'true' : 'false'} data-side="right">
       <header class="ed-bar" id="ed-bar">
-        <a class="studio-back ed-back" data-kind-back href={draft.announcement?.kind === 'event' ? '/admin/events' : draft.announcement ? '/admin/announcements' : '/admin'}>← {draft.announcement?.kind === 'event' ? 'Events' : draft.announcement ? 'Announcements' : 'Stories'}</a>
+        {contentBack
+          ? <a class="studio-back ed-back" href={contentBack}>← Content</a>
+          : <a class="studio-back ed-back" data-kind-back href={draft.announcement?.kind === 'event' ? '/admin/events' : draft.announcement ? '/admin/announcements' : '/admin'}>← {draft.announcement?.kind === 'event' ? 'Events' : draft.announcement ? 'Announcements' : 'Stories'}</a>}
         <div class="ed-title">
           <h1 class="ed-headline" title={draft.title || 'Untitled story'}>{draft.title || 'Untitled story'}</h1>
           <p class="ed-subline">
