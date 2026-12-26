@@ -1,4 +1,4 @@
-import { CONTENT_TYPES, NOTICE_SQL, isContentType, readLiveDetails, type ContentTypeValue, type LiveDetails } from './content-types';
+import { CONTENT_TYPES, NOTICE_SQL, isContentType, readLiveDetails, readDocument, readEpisode, type DocumentFile, type Episode, type ContentTypeValue, type LiveDetails } from './content-types';
 import { featureOn, kindOn } from './features';
 import { EditorError } from './messages';
 import { dayStartMs, zoneDay } from './organization';
@@ -52,6 +52,9 @@ export interface StoryInput {
   contentType?: ContentTypeValue;
   /** A live stream's details. undefined keeps the stored ones; null clears. Any other known type has none. */
   liveDetails?: LiveDetails | null;
+  /** A document item's PDF and a podcast item's numbers (migration 076, issue #310). undefined keeps; null clears. */
+  document?: DocumentFile | null;
+  episode?: Episode | null;
   slug: string;
   title: string;
   dek?: string;
@@ -165,6 +168,8 @@ function fromRow(r: Row, photoRows: StoryPhoto[]): Story {
     // An announcement beside a type is an earlier release's later choice, so it wins (TYPE_SQL says the same).
     ...(r.content_type === '' || r.content_type === undefined || parseAnnouncement(r.announcement) ? { contentType: '' as const } : isContentType(r.content_type) ? { contentType: r.content_type } : {}),
     ...(r.content_type === 'live' && !parseAnnouncement(r.announcement) ? { liveDetails: readLiveDetails(r.content_details) } : {}),
+    ...(readDocument(r.document) ? { document: readDocument(r.document) } : {}),
+    ...(readEpisode(r.episode) ? { episode: readEpisode(r.episode) } : {}),
     status: r.status as StoryStatus,
     source: r.source as StorySource,
     draftId: optNum(r.draft_id),
@@ -278,8 +283,8 @@ export function writeStory(input: StoryInput, now: number, mode: 'upsert' | 'ins
   // draft_id and published_by are plain columns (no foreign keys, see migration 011), so check them here.
   if (s.draftId !== undefined && !db.prepare('SELECT 1 FROM drafts WHERE id = ?').get(s.draftId)) throw new Error('writeStory: unknown draft');
   if (s.publishedBy !== undefined && !db.prepare('SELECT 1 FROM users WHERE id = ?').get(s.publishedBy)) throw new Error('writeStory: unknown user');
-  const cur = mode === 'insert' ? undefined : (db.prepare('SELECT id, content_hash, status, source, announcement, additional_sections, extra_sections, newsletter_issue, newsletter_position, key_points, story_blocks, story_design, drop_cap, author_id, church_id, topics, series_id, series_part, content_type, content_details FROM stories WHERE slug = ?').get(s.slug) as
-    { content_type: string; content_details: string | null; topics: string; series_id: number | null; series_part: number | null; church_id: number | null; author_id: number | null; story_design: string; drop_cap: number; story_blocks: string | null; key_points: string; id: number; content_hash: string | null; status: string; source: string; announcement: string | null; additional_sections: string; newsletter_issue: number | null; newsletter_position: number | null } | undefined);
+  const cur = mode === 'insert' ? undefined : (db.prepare('SELECT id, content_hash, status, source, announcement, additional_sections, extra_sections, newsletter_issue, newsletter_position, key_points, story_blocks, story_design, drop_cap, author_id, church_id, topics, series_id, series_part, content_type, content_details, document, episode FROM stories WHERE slug = ?').get(s.slug) as
+    { document: string | null; episode: string | null; content_type: string; content_details: string | null; topics: string; series_id: number | null; series_part: number | null; church_id: number | null; author_id: number | null; story_design: string; drop_cap: number; story_blocks: string | null; key_points: string; id: number; content_hash: string | null; status: string; source: string; announcement: string | null; additional_sections: string; newsletter_issue: number | null; newsletter_position: number | null } | undefined);
   // undefined keeps the stored issue (Studio, adoption and the import script never send one); null clears it.
   const issue = s.newsletterIssue === undefined ? (cur?.newsletter_issue == null ? null : { number: Number(cur.newsletter_issue), position: cur.newsletter_position == null ? null : Number(cur.newsletter_position) }) : s.newsletterIssue;
   if (issue && !db.prepare('SELECT 1 FROM newsletter_issues WHERE number = ?').get(issue.number)) throw new Error('writeStory: unknown newsletter issue');
@@ -311,16 +316,18 @@ export function writeStory(input: StoryInput, now: number, mode: 'upsert' | 'ins
   // Issue #259: kept when not said (Studio, adoption, the import script, a type this release does not know).
   const contentType = s.contentType === undefined ? cur?.content_type ?? '' : s.contentType;
   const contentDetails = s.contentType !== undefined && s.contentType !== 'live' ? null : s.liveDetails === undefined ? cur?.content_details ?? null : contentType === 'live' && s.liveDetails ? JSON.stringify(s.liveDetails) : null;
+  const file = s.document === undefined ? cur?.document ?? null : s.document ? JSON.stringify(s.document) : null;
+  const episode = s.episode === undefined ? cur?.episode ?? null : s.episode ? JSON.stringify(s.episode) : null;
   let id: number;
   if (cur) {
     id = Number(cur.id);
     db.prepare(`UPDATE stories SET title=?, dek=?, section=?, area=?, story_column=?, author=?, author_title=?, church=?, date=?, image=?, image_alt=?, photo_credit=?,
-      photos=?, photo_alts=?, featured=?, draft=?, body=?, status=?, source=?, draft_id=?, published_at=?, updated_at=?, published_by=?, content_hash=?, photo_layout=?, story_blocks=?, announcement=?, additional_sections=?, extra_sections=?, newsletter_issue=?, newsletter_position=?, key_points=?, story_design=?, drop_cap=?, author_id=?, church_id=?, topics=?, series_id=?, series_part=?, content_type=?, content_details=?, edited_at=COALESCE(?, edited_at), first_live_at=COALESCE(first_live_at, ?), rev=rev+1 WHERE id = ?`).run(...cols, ...design, authorId, churchId, topics, seriesId, seriesPart, contentType, contentDetails, editedAt, s.publishedAt, id);
+      photos=?, photo_alts=?, featured=?, draft=?, body=?, status=?, source=?, draft_id=?, published_at=?, updated_at=?, published_by=?, content_hash=?, photo_layout=?, story_blocks=?, announcement=?, additional_sections=?, extra_sections=?, newsletter_issue=?, newsletter_position=?, key_points=?, story_design=?, drop_cap=?, author_id=?, church_id=?, topics=?, series_id=?, series_part=?, content_type=?, content_details=?, document=?, episode=?, edited_at=COALESCE(?, edited_at), first_live_at=COALESCE(first_live_at, ?), rev=rev+1 WHERE id = ?`).run(...cols, ...design, authorId, churchId, topics, seriesId, seriesPart, contentType, contentDetails, file, episode, editedAt, s.publishedAt, id);
     db.prepare('DELETE FROM story_photos WHERE story_id = ?').run(id);
   } else {
     const r = db.prepare(`INSERT INTO stories (title, dek, section, area, story_column, author, author_title, church, date, image, image_alt, photo_credit,
-      photos, photo_alts, featured, draft, body, status, source, draft_id, published_at, updated_at, published_by, content_hash, photo_layout, story_blocks, announcement, additional_sections, extra_sections, newsletter_issue, newsletter_position, key_points, story_design, drop_cap, author_id, church_id, topics, series_id, series_part, content_type, content_details, edited_at, first_live_at, slug)
-      VALUES (${Array(cols.length + 12).fill('?').join(',')})`).run(...cols, ...design, authorId, churchId, topics, seriesId, seriesPart, contentType, contentDetails, editedAt, s.publishedAt, s.slug);
+      photos, photo_alts, featured, draft, body, status, source, draft_id, published_at, updated_at, published_by, content_hash, photo_layout, story_blocks, announcement, additional_sections, extra_sections, newsletter_issue, newsletter_position, key_points, story_design, drop_cap, author_id, church_id, topics, series_id, series_part, content_type, content_details, document, episode, edited_at, first_live_at, slug)
+      VALUES (${Array(cols.length + 14).fill('?').join(',')})`).run(...cols, ...design, authorId, churchId, topics, seriesId, seriesPart, contentType, contentDetails, file, episode, editedAt, s.publishedAt, s.slug);
     id = Number(r.lastInsertRowid);
   }
   const ins = db.prepare('INSERT INTO story_photos (story_id, position, kind, path, url, alt, sha256, bytes, focal_x, focal_y, zoom, fit, fit_fill, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');

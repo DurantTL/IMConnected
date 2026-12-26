@@ -109,7 +109,19 @@ An administrator turns each of these on under **Features**. They start off, so n
 - **Photo gallery:** upload at least two photos and write a caption under each. They are shown large, in their order, and each can be opened full size.
 - **Live stream:** fill in the **Start time** (the organization's time) and the **Watch link** from YouTube or Vimeo; an **End time** is optional. Before it starts the page says when it begins. After that the same page has the player: “Live now” until the end time, then the recording. With no end time it only says when the stream began, because the site can’t know whether it is still going on. Nothing loads from the video site until a reader presses play. It is also on the Calendar.
 
+- **Document:** a PDF such as a bulletin, a form or a report. Give it a title and a summary, then choose the file under **Settings**, **Document** and press **Upload document** (up to 15 MB, 150 MB a day each, 2 GB in all). A main photo, if you add one, is its cover. Readers see the size and can **Open** or **Download** it. No story text is needed. Uploading again replaces the file; the site keeps the old one until you publish the change, and the old address then stops working.
+
+  **Read the PDF before you publish it.** The site removes the file's author, program and date details. It cannot remove what is on the pages, comments and the names on them, filled-in form boxes, bookmarks, or earlier versions of pages saved inside the file. If any of that should stay private, print the document to a new PDF first. A PDF with a password, scripts or attached files is refused, and so is one whose details can't be removed safely; printing it to a new PDF usually fixes this.
+
 An item without its media can't be published, and the message says where to add it. Lists, **Content** and **Published** can be filtered by type. Turning a type off hides its items everywhere and deletes nothing.
+
+## Podcast feed
+
+A podcast feed is an address that Apple Podcasts, Spotify and other apps follow. It is off until an administrator turns on **Podcast feed** and **Podcast or audio** under **Features** and fills in **Podcast feed** (Settings, or the Site menu): show title, description, a square picture (JPEG or PNG, 1400 to 3000 pixels), language, category, contact name and email, and whether the show has explicit content. **The contact name and email become public** in the feed, and podcast services use the address to check who owns the show, so use an office address. Until everything is filled in, the screen says what is missing and the feed address shows "Not found".
+
+The feed lists published **Podcast or audio** items with an **uploaded** recording (a link to a recording elsewhere is not included), the first recording of each item. On the item, **Settings**, **Podcast episode** has the season, episode number and length. The length is measured for you where possible; type it (minutes:seconds) if it is not.
+
+Once the screen says the feed is open, copy its address into Apple Podcasts Connect and Spotify for Creators. That is a one-time step a person does at each service. Editing an episode does not make it new to listeners. Unpublishing it removes it from the feed and stops its file.
 
 ## Search: helping readers find stories
 

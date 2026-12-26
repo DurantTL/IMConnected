@@ -1,6 +1,6 @@
 ---
 import { TYPE_BADGE } from '../lib/content-types';
-import { GALLERY_CSS, LIVE_CSS, VIDEO_TYPE_CSS, renderLive } from '../lib/type-render';
+import { DOCUMENT_CSS, GALLERY_CSS, LIVE_CSS, VIDEO_TYPE_CSS, renderDocument, renderLive } from '../lib/type-render';
 import { featureOn } from '../lib/features';
 // The whole story page.
 // The default slot is the rendered story body.
@@ -107,6 +107,7 @@ const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits
 const settles = design === 'feature' && !/^\/admin(\/|$)/.test(Astro.url.pathname);
 const announcementDetails = await renderAnnouncementDetails(d.announcement);
 const liveBox = type === 'live' ? renderLive(d.liveStream, d.title) : '';
+const documentBox = type === 'document' && d.documentLink ? renderDocument(d.documentLink, d.title) : '';
 // Issue #191: "Updated" shows the latest public change; corrections are all listed, oldest first. Plain text.
 const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
 const corrections = d.corrections ?? [];
@@ -117,7 +118,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
   {usesPhotoSize(d.storyBlocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   {hasAudio && <style is:inline slot="head" set:html={AUDIO_CSS}></style>}
-  {hasClip && <style is:inline slot="head" set:html={CLIP_CSS}></style>}{type === 'gallery' && <style is:inline slot="head" set:html={GALLERY_CSS}></style>}{type === 'live' && <style is:inline slot="head" set:html={LIVE_CSS}></style>}{type === 'video' && <style is:inline slot="head" set:html={VIDEO_TYPE_CSS}></style>}
+  {hasClip && <style is:inline slot="head" set:html={CLIP_CSS}></style>}{type === 'gallery' && <style is:inline slot="head" set:html={GALLERY_CSS}></style>}{type === 'live' && <style is:inline slot="head" set:html={LIVE_CSS}></style>}{type === 'video' && <style is:inline slot="head" set:html={VIDEO_TYPE_CSS}></style>}{documentBox && <style is:inline slot="head" set:html={DOCUMENT_CSS}></style>}
   <script type="application/ld+json" slot="head" set:html={JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
@@ -148,7 +149,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
       </div>
       {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>{organization().name} Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}
       {d.series && <p class="article-series">Part {d.series.part} of {d.series.total} in <a href={`/series/${d.series.slug}/`}>{d.series.name}</a></p>}
-      <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>
+      {!(documentBox && !story.body?.trim()) && <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>}
       {featureOn('listen') && (
       <div class="listen" data-listen role="group" aria-label="Listen" hidden>
         <button type="button" data-listen-start>Listen to this story</button>
@@ -177,7 +178,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
         </section>
       )}
 
-      {Astro.props.videoTop && <Fragment set:html={Astro.props.videoTop} />}{liveBox && <Fragment set:html={liveBox} />}{bigPhotos.length > 0 && (
+      {documentBox && <Fragment set:html={documentBox} />}{Astro.props.videoTop && <Fragment set:html={Astro.props.videoTop} />}{liveBox && <Fragment set:html={liveBox} />}{bigPhotos.length > 0 && (
         <section class="type-gallery" aria-label="Photos">
           {bigPhotos.map((p) => (
             <figure>

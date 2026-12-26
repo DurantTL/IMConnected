@@ -130,7 +130,7 @@ const heldBy = (item: Item): string[] => {
   const d = getDraft(Number(item.key));
   if (!d || !isEditable(d)) return [];
   const photos = listPhotos(d.id);
-  const missing = typeProblem(d.contentType ?? '', { blocks: walkStoryBlocks(d.storyBlocks ?? []), photos: photos.length, live: d.liveDetails ?? null }); // issue #259
+  const missing = typeProblem(d.contentType ?? '', { blocks: walkStoryBlocks(d.storyBlocks ?? []), photos: photos.length, live: d.liveDetails ?? null, document: d.document }); // issue #259
   return [...draftRuleCodes(d, photos, user.id).map((c) => (c === 'second_person' ? secondPersonText(d.id, user.id, user.id) : ERRORS[c])), ...(missing ? [ERRORS[missing]] : [])];
 };
 const rulesOnLive = action === 'editstory' && (rules.secondPerson || rules.summary || rules.photoAlt || rules.transcript);

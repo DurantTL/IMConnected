@@ -53,6 +53,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'redirects.manage', group: 'Site', label: 'Old links', hint: 'Send old addresses to the right page, and see which addresses people could not find' },
   { key: 'storage.view', group: 'Site', label: 'Media storage', hint: 'How much room photos, audio and video take', adminOnly: true },
   { key: 'guide.manage', group: 'Site', label: 'Style guide', hint: 'Turns the style guide on, writes it and its preferred wording, and may give it a public link. Everyone who signs in can read it while it is on', adminOnly: true },
+  { key: 'podcast.manage', group: 'Site', label: 'Podcast feed', hint: 'The show’s title, picture and public contact address in the podcast feed', adminOnly: true },
   { key: 'organization.manage', group: 'Site', label: 'Organization details', hint: 'The site’s name, publisher, contact email and time zone. The contact email receives replies to the site’s messages', adminOnly: true },
   { key: 'features.manage', group: 'Site', label: 'Features', hint: 'Which parts of the site are on: announcements, events, the public form and so on', adminOnly: true },
   { key: 'search.manage', group: 'Site', label: 'Reader search', hint: 'How readers’ searches work, and the list of searches that found nothing' },

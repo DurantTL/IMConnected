@@ -40,6 +40,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),
       ...when(may('redirects.manage'), 'redirects', '/admin/redirects', 'Old links'),
       ...when(may('backups.manage'), 'backups', '/admin/backups', 'Backups'),
+      ...when(may('podcast.manage') && featureOn('podcastfeed'), 'podcast', '/admin/podcast', 'Podcast feed'),
       ...when(may('storage.view'), 'storage', '/admin/storage', 'Media storage'),
       ...when(may('chrome.manage'), 'header-footer', '/admin/header-footer', 'Header and footer'),
       ...when(may('appearance.manage'), 'appearance', '/admin/appearance', 'Appearance'),

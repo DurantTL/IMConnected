@@ -1,5 +1,7 @@
 ---
-import { CONTENT_TYPES, TYPE_LABEL, TYPE_NOTE, TYPE_PLURAL, TYPE_PROBLEM_TEXT, typeListPath, typeProblem } from '../../../lib/content-types';
+import { CONTENT_TYPES, TYPE_LABEL, TYPE_NOTE, TYPE_PLURAL, TYPE_PROBLEM_TEXT, typeListPath, typeProblem, clockLength, type TypeProblem } from '../../../lib/content-types';
+import { adminDocumentSrc } from '../../../lib/document-files';
+import { audioSize } from '../../../lib/audio-limits';
 import { textHasBareImage, publishingRules, secondPersonNeeded, soleIfEdited, secondPersonText, awaitsSecondPerson } from '../../../lib/publishing';
 import { featureOn, kindOn } from '../../../lib/features';
 import { adminPhotoSrc } from '../../../lib/admin-photo';
@@ -85,6 +87,12 @@ const kindChoices = ([['story', 'Story'], ['announcement', 'Announcement'], ['ev
 const chosenKind: string = draftType || (draft?.announcement?.kind ?? 'story');
 const offersNotice = kindChoices.some(([v]) => v === 'announcement' || v === 'event');
 const offersLive = kindChoices.some(([v]) => v === 'live');
+const offersDocument = kindChoices.some(([v]) => v === 'document'); // issue #310
+const offersEpisode = featureOn('podcastfeed') && kindChoices.some(([v]) => v === 'audio');
+/** Where a type's missing media is added. */
+const typeFix = (problem: TypeProblem) => problem === 'gallery_type_missing' ? { panel: 'photos', href: '#photos' }
+  : problem === 'live_type_missing' ? { panel: 'settings', href: '#f-live-start' }
+  : problem === 'document_type_missing' ? { panel: 'settings', href: '#f-document' } : { panel: 'content', href: '#story-builder' };
 const backKind = typeOff ? null : draft?.announcement?.kind;
 const backType = typeOff || !draftType ? null : draftType;
 // Issue #179: a writer may edit this draft but not publish it; their way forward is Submit for review.
@@ -171,11 +179,11 @@ if (draft && editable) {
   if (!draft.author.trim()) problems.push({ text: 'Author is missing', panel: 'settings', href: '#f-author', key: 'author' });
   if (!sectionKnown) problems.push({ text: 'Choose a section', panel: 'settings', href: '#f-section', key: 'section' });
   if (!draft.date) problems.push({ text: 'Date is missing', panel: 'settings', href: '#f-date', key: 'date' });
-  if (!hasBody) problems.push({ text: 'Story text is missing', panel: 'content', href: '#story-builder', key: 'body' });
+  if (!hasBody && draftType !== 'document') problems.push({ text: 'Story text is missing', panel: 'content', href: '#story-builder', key: 'body' });
   // Issue #259: a type is not published without its own media.
   if (draftType) {
-    const missing = typeProblem(draftType, { blocks: walkStoryBlocks(draft.storyBlocks ?? []), photos: photos.length, live: draft.liveDetails ?? null });
-    if (missing) problems.push({ text: TYPE_PROBLEM_TEXT[missing], panel: missing === 'gallery_type_missing' ? 'photos' : missing === 'live_type_missing' ? 'settings' : 'content', href: missing === 'gallery_type_missing' ? '#photos' : missing === 'live_type_missing' ? '#f-live-start' : '#story-builder', key: missing });
+    const missing = typeProblem(draftType, { blocks: walkStoryBlocks(draft.storyBlocks ?? []), photos: photos.length, live: draft.liveDetails ?? null, document: draft.document });
+    if (missing) problems.push({ text: TYPE_PROBLEM_TEXT[missing], ...typeFix(missing), key: missing });
   }
   if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'Event date is missing', panel: 'settings', href: '#f-event-date', key: 'eventDate' });
   const noAlt = photos.filter((p) => !p.alt.trim()).length;
@@ -195,7 +203,7 @@ const KEYED = [
   { key: 'date', text: 'Date is missing', panel: 'settings', href: '#f-date' },
   { key: 'body', text: 'Story text is missing', panel: 'content', href: '#story-builder' },
   { key: 'eventDate', text: 'Event date is missing', panel: 'settings', href: '#f-event-date' },
-  ...CONTENT_TYPES.filter((t) => kindChoices.some(([v]) => v === t)).map((t) => { const key = `${t}_type_missing` as const; return { key, text: TYPE_PROBLEM_TEXT[key], panel: t === 'gallery' ? 'photos' : t === 'live' ? 'settings' : 'content', href: t === 'gallery' ? '#photos' : t === 'live' ? '#f-live-start' : '#story-builder' }; }),
+  ...CONTENT_TYPES.filter((t) => kindChoices.some(([v]) => v === t)).map((t) => { const key = `${t}_type_missing` as const; return { key, text: TYPE_PROBLEM_TEXT[key], ...typeFix(key) }; }),
   ...(rules.summary ? [{ key: 'summary', text: 'Summary is missing', panel: 'details', href: '#f-dek' }] : []),
   ...(rules.transcript ? [{ key: 'transcript', text: 'A recording or video has no transcript', panel: 'content', href: '#story-builder' }] : []),
 ];
@@ -625,6 +633,10 @@ const BAR_NAMES: Record<string, string> = {
               <button class="ed-btn" type="submit">Upload video</button>
             </form>
           </noscript>}
+          {offersDocument && editable && <form id="document-form" method="post" action={`/api/admin/drafts/${draft.id}/document`} enctype="multipart/form-data">
+            <input type="hidden" name="version" value={draft.updatedAt} />
+            <input type="hidden" name="page_user" value={Astro.locals.user!.id} />
+          </form>}
           <form id="photo-form" method="post" action={`/api/admin/drafts/${draft.id}/photos`} enctype="multipart/form-data">
             <input type="hidden" name="version" value={draft.updatedAt} />
           </form>
@@ -798,6 +810,29 @@ const BAR_NAMES: Record<string, string> = {
               <label>End time <span class="hint">optional</span><input form="draft-form" type="datetime-local" name="liveEnd" value={draft.liveDetails?.end ?? ''} /></label>
               <label class="full">Watch link <span class="hint">a YouTube or Vimeo address</span><input form="draft-form" type="url" name="liveUrl" maxlength="2048" value={draft.liveDetails?.url ?? ''} placeholder="https://" /></label>
               <p class="admin-note">Choose Live stream with the Type control in Story details. After the start time readers can watch it from the same link, and later the recording. Nothing loads from the video site until they press Play.</p>
+                </div></div>
+              </details>}
+              {offersDocument && <details class="ed-group" data-group="document" data-group-default="closed" data-group-auto-open={draftType === 'document' ? 'true' : undefined} data-document-group open>
+                <summary class="ed-group-summary"><span>Document</span></summary>
+                <style is:inline>[data-document-group] :is(input[type=file], a) { min-height: 44px; } [data-document-group] a { display: inline-flex; align-items: center; }</style>
+                <div class="ed-group-body"><div class="ed-grid ed-stack">
+              {draft.document && <p data-document-file><a href={adminDocumentSrc(draft.id, draft.document.file)} target="_blank" rel="noopener">Open the current PDF</a> ({audioSize(draft.document.bytes)})</p>}
+              {editable && <>
+                <label>{draft.document ? 'Replace with another PDF' : 'PDF'} <span class="hint">up to 15 MB</span><input form="document-form" type="file" id="f-document" name="document" accept=".pdf,application/pdf" required /></label>
+                <button form="document-form" class="ed-btn" type="submit">Upload document</button>
+              </>}
+              <p class="admin-note">Author and program details are removed from the file. Text on the pages, comments and the names on them stay: read it through first. A PDF with a password, scripts or attached files is refused.</p>
+                </div></div>
+              </details>}
+              {offersEpisode && <details class="ed-group" data-group="episode" data-group-default="closed" data-group-auto-open={draftType === 'audio' ? 'true' : undefined} data-episode-group open>
+                <summary class="ed-group-summary"><span>Podcast episode</span></summary>
+                <style is:inline>[data-episode-group] input[type=text] { min-height: 44px; }</style>
+                <div class="ed-group-body"><div class="ed-grid ed-stack">
+              <input form="draft-form" type="hidden" name="episodePresent" value="1" />
+              <label>Season <span class="hint">optional</span><input form="draft-form" type="text" inputmode="numeric" name="episodeSeason" maxlength="3" value={draft.episode?.season ?? ''} /></label>
+              <label>Episode number <span class="hint">optional</span><input form="draft-form" type="text" inputmode="numeric" name="episodeNumber" maxlength="5" value={draft.episode?.number ?? ''} /></label>
+              <label>Length <span class="hint">minutes:seconds, only if the recording’s can’t be read</span><input form="draft-form" type="text" name="episodeLength" maxlength="8" value={draft.episode?.seconds ? clockLength(draft.episode.seconds) : ''} /></label>
+              <p class="admin-note">Used by the podcast feed. Only a published “Podcast or audio” item with an uploaded recording is in it.</p>
                 </div></div>
               </details>}
               {maySetIssue && featureOn('newsletter') && <details class="ed-group" data-group="newsletter" data-group-default="closed" open>
