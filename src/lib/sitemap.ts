@@ -41,8 +41,11 @@ function addresses(stories: PublicStory[]): { path: string; lastmod?: number; al
   add('/submit/');
   const notices = stories.filter((s) => s.data.announcement);
   if (notices.length) add('/announcements/', changed(notices));
-  // Issue #271: each version names all of them, itself included.
-  for (const s of stories) add(`/stories/${s.id}/`, changed([s]), s.data.translations?.map((v) => ({ code: v.code, path: `/stories/${v.slug}/` })));
+  // Issue #271: each version names all of them, itself included, and the first as the one for everyone else (as its page does).
+  for (const s of stories) {
+    const versions = s.data.translations?.map((v) => ({ code: v.code, path: `/stories/${v.slug}/` }));
+    add(`/stories/${s.id}/`, changed([s]), versions && [...versions, { code: 'x-default', path: versions[0].path }]);
+  }
 
   const pages = getDb().prepare('SELECT live_slug, published_at FROM pages WHERE live = 1 ORDER BY live_slug').all() as { live_slug: string; published_at: number | null }[];
   for (const p of pages) add(`/pages/${p.live_slug}/`, p.published_at === null ? undefined : Number(p.published_at));
@@ -67,12 +70,12 @@ function addresses(stories: PublicStory[]): { path: string; lastmod?: number; al
   if (languagePagesOn()) {
     const main = mainLanguage();
     const spoken = new Map<string, PublicStory[]>();
-    for (const s of stories) { const code = s.data.lang ?? main; spoken.set(code, [...(spoken.get(code) ?? []), s]); }
+    for (const s of stories) { const code = s.data.lang ?? main, list = spoken.get(code); if (list) list.push(s); else spoken.set(code, [s]); }
     for (const [code, list] of [...spoken].sort((a, b) => a[0].localeCompare(b[0]))) add(languagePath(code), changed(list));
   }
   grouped('topics', (s) => (s.data.topics ?? []).map((t) => t.slug));
   grouped('series', (s) => [s.data.series?.slug]);
-  const issues = groupByIssue(stories);
+  const issues = groupByIssue(stories, true);
   if (issues.length) add('/issues/', changed(issues.flatMap((i) => i.stories)));
   for (const issue of issues) add(issueHref(issue.number), changed(issue.stories));
   return out;
@@ -115,6 +118,9 @@ export const NEWS_HOURS = 48;
 const NEWS_DATE_DAYS = 3;
 const NEWS_MAX = 1000;
 
+/** Google News wants the two kinds of Chinese by place; every other language is its ordinary code. */
+const newsLanguage = (code: string): string => ({ 'zh-Hans': 'zh-cn', 'zh-Hant': 'zh-tw' })[code] ?? code;
+
 /** Stories first published in the last 48 hours. Announcements, events and live stream pages are notices, not articles. */
 export async function newsSitemapXml(base: URL, now = Date.now()): Promise<string> {
   const stories = await getPublicStories();
@@ -126,7 +132,7 @@ export async function newsSitemapXml(base: URL, now = Date.now()): Promise<strin
       .filter((s) => !s.data.announcement && s.data.contentType !== 'live' && s.data.date.toISOString().slice(0, 10) >= earliest)
       .flatMap((s) => {
         const first = times.get(s.id)?.first;
-        return first && first <= now && now - first < NEWS_HOURS * 3_600_000 && !sitePathOff(`/stories/${s.id}/`) ? [{ loc: new URL(`/stories/${s.id}/`, base).href, title: s.data.title, published: first, ...(spoken ? { language: (s.data.lang ?? spoken).toLowerCase() } : {}) }] : [];
+        return first && first <= now && now - first < NEWS_HOURS * 3_600_000 && !sitePathOff(`/stories/${s.id}/`) ? [{ loc: new URL(`/stories/${s.id}/`, base).href, title: s.data.title, published: first, ...(spoken ? { language: newsLanguage(s.data.lang ?? spoken) } : {}) }] : [];
       })
       .sort((a, b) => b.published - a.published)
       .slice(0, NEWS_MAX);
