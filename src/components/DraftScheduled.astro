@@ -6,7 +6,7 @@ import { fmtChicago, errorTextFor, MAX_FAILURES, STOP_AT_ONCE } from '../lib/sch
 interface Props { draft: Draft; at: number; mayUnschedule: boolean }
 const { draft, at, mayUnschedule } = Astro.props;
 const stopped = draft.publishFailCount >= MAX_FAILURES;
-const next = !draft.publishError ? '' : STOP_AT_ONCE.has(draft.publishError) ? 'It was not retried. Schedule it again, or publish it now.'
+const next = !draft.publishError ? '' : draft.publishError === 'feature_off' ? 'It was not published. Once its type is turned on again, schedule it again or publish it.' : STOP_AT_ONCE.has(draft.publishError) ? 'It was not retried. Schedule it again, or publish it now.'
   : stopped ? `It tried ${MAX_FAILURES} times and has stopped. Fix the problem and schedule it again, or publish it now.`
   : draft.publishError === 'modules_newer' ? 'It stays scheduled and is tried again every few minutes, so it publishes once the site is updated.'
   : `Attempt ${draft.publishFailCount} of ${MAX_FAILURES}; it will try again shortly.`;

@@ -13,3 +13,6 @@ CREATE TABLE draft_video (
   PRIMARY KEY (draft_id, file)
 );
 CREATE INDEX draft_video_user ON draft_video(user_id, created_at);
+
+-- The administrator's new permission, Media storage, is seeded as the others are.
+INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES ('admin', 'storage.view', 'all');

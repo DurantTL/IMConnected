@@ -1,4 +1,5 @@
 ---
+import { storyKindOff } from '../../../lib/draft-access';
 import Admin from '../../../layouts/Admin.astro';
 import '../../../styles/admin-media.css';
 import { DETAIL_MAX, deleteUpload, getLibraryItem, liveUses, photoUses, readDetails, saveDetails, setHidden, type Details } from '../../../lib/media-library';
@@ -148,7 +149,7 @@ const notice = noticeText(Astro.url.searchParams.get('n'));
         <section class="lib-box" aria-labelledby="uses-heading">
           <h2 id="uses-heading">Where it is used</h2>
           {stories.length ? (
-            <ul>{stories.map((s) => <li><a href={`/stories/${s.slug}/`}>{s.title} ({s.date})</a></li>)}</ul>
+            <ul>{stories.map((s) => <li>{storyKindOff(s.slug) ? <span>{s.title} ({s.date}, turned off)</span> : <a href={`/stories/${s.slug}/`}>{s.title} ({s.date})</a>}</li>)}</ul>
           ) : <p>No published story uses it.</p>}
           {item.uploaded && <p>It was added to the library, so it stays here even when no story uses it.</p>}
           {uses && hidden > 0 && (
