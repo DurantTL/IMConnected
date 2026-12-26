@@ -4,7 +4,7 @@ import { ACTIVE_USERS, loadActors, loadDraftItem } from './draft-access';
 import { can, type Actor } from './permissions';
 import { buildBatchNotice, buildSubmissionNotice, emailConfigured, postEmailBatch } from './email';
 import { dressed, noticeSettings, orgAllows } from './notice-settings';
-import { enqueue, loadPrefs, sectionWanted, waits } from './notice-prefs';
+import { enqueueAll, loadPrefs, sectionWanted, waits } from './notice-prefs';
 
 /**
  * Opted-in active people who may be told about new submissions, each with the drafts (of `draftIds`) they may open
@@ -30,7 +30,7 @@ function sendNow(people: ReturnType<typeof notifyRecipients>, env: NodeJS.Proces
   return people.filter((p) => {
     try {
       if (!waits(p.userId, 'submission')) return true;
-      for (const id of p.draftIds) enqueue(p.userId, 'submission', id);
+      enqueueAll(p.userId, 'submission', p.draftIds);
       return false;
     } catch {
       // Told now rather than never.
