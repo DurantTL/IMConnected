@@ -183,18 +183,19 @@ async function agreement() {
 
     // Counts and hidden drafts.
     const main = mainOf(home.text);
-    const reviewHref = nav.find((h) => h.includes('check=yes'));
-    if (reviewHref) {
-      const list = await get(who, reviewHref);
-      const ids = draftIds(mainOf(list.text));
+    // Issue #252: Review is its own screen; its queue is what the filtered drafts list shows.
+    if (nav.includes('/admin/review')) {
+      const list = await get(who, '/admin/review');
+      const ids = [...mainOf(list.text).matchAll(/data-queue="(\d+)"/g)].map((m) => Number(m[1]));
+      check(`${who}: the Review queue is what the filtered list shows`, [...ids].sort().join() === [...draftIds(mainOf((await get(who, '/admin?kind=all&check=yes&sort=created_asc')).text))].sort().join(), ids.join());
       const h1 = /<h1>([^<]*)<\/h1>/.exec(main)?.[1] ?? '';
       const n = ids.length === 0 ? /caught up/.test(h1) : h1.startsWith(`${ids.length} draft`);
       check(`${who}: Home counts what Review lists (${ids.length})`, list.status === 200 && n, `${h1} / ${ids.length}`);
       const badge = /data-group="review"[\s\S]*?<\/a>/.exec(navOf(home.text))?.[0] ?? '';
       check(`${who}: the Review badge says the same`, ids.length ? badge.includes(`>${ids.length}</span>`) : !badge.includes('nav-count'), badge.slice(-160));
-      if (ids.length) check(`${who}: "Next up" is the oldest waiting one`, main.includes(`href="/admin/drafts/${Math.min(...ids)}">Start reviewing`), ids.join());
+      if (ids.length) check(`${who}: "Next up" is the oldest waiting one`, main.includes(`href="/admin/review?draft=${Math.min(...ids)}">Start reviewing`), ids.join());
     } else {
-      check(`${who}: without Review, Home says nothing about checking`, !main.includes('Start reviewing') && !main.includes('check=yes'));
+      check(`${who}: without Review, Home says nothing about checking`, !main.includes('Start reviewing') && !main.includes('check=yes') && !main.includes('/admin/review'));
     }
     for (const [, key, n] of main.matchAll(/data-work="(\w+)"[\s\S]*?class="nd-num">(\d+)</g)) {
       const list = await get(who, `/admin?kind=all&work=${key}&sort=due`);
@@ -259,13 +260,13 @@ async function theSwitch() {
 
   // Every existing page works inside the new frame.
   setNew('admin', true);
-  for (const url of [...PLACES, `/admin/drafts/${one('SELECT id FROM drafts').id}`, `/admin/drafts/${one('SELECT id FROM drafts').id}/notes`, '/admin/drafts/999999', '/admin?kind=all&check=yes&sort=created_asc']) {
+  for (const url of [...PLACES, '/admin/review', `/admin/drafts/${one('SELECT id FROM drafts').id}`, `/admin/drafts/${one('SELECT id FROM drafts').id}/notes`, '/admin/drafts/999999', '/admin?kind=all&check=yes&sort=created_asc']) {
     const x = await get('admin', url);
     check(`new frame: ${url}`, [200, 404].includes(x.status) && x.text.includes('class="nd-bar"') && /<main id="main"/.test(x.text) && x.text.includes('<h1') && x.text.includes('class="skip"'), `${x.status}`);
   }
   const filtered = await get('admin', '/admin?kind=all&check=yes&sort=created_asc');
   check('the Review list says what it is filtered to and keeps it in its form', filtered.text.includes('Waiting for my review') && filtered.text.includes('name="check" value="yes"'));
-  check('...and Review is the current menu item there', /class="nd-top"[^>]*href="\/admin\?kind=all&#38;check=yes&#38;sort=created_asc"[^>]*aria-current="page"|href="\/admin\?kind=all&(amp|#38);check=yes[^>]*aria-current="page"/.test(navOf(filtered.text)), navOf(filtered.text).slice(0, 600));
+  check('...and Review is the current menu item there', /href="\/admin\/review"[^>]*aria-current="page"/.test(navOf(filtered.text)), navOf(filtered.text).slice(0, 600));
 
   const more = filtered.text.split('aria-label="All of the dashboard"')[1].split('</nav>')[0];
   check('...the only one, in More as well', (more.match(/aria-current="page"/g) ?? []).length === 1 && (navOf(filtered.text).match(/aria-current="page"/g) ?? []).length === 1);
@@ -286,7 +287,7 @@ async function theSwitch() {
   check('...on the new dashboard’s Home', viewed.loc === '/admin/home', viewed.loc);
   const snap = snapshot();
   const v = await get('admin', '/admin/home', { jar: jar2 });
-  check('see-as Home is read only and reduced', v.status === 200 && v.text.includes('Read only') && !hrefs(moreOf(v.text)).includes('/admin/roles') && !hrefs(navOf(v.text)).some((h) => h.includes('check=yes')), `${v.status}`);
+  check('see-as Home is read only and reduced', v.status === 200 && v.text.includes('Read only') && !hrefs(moreOf(v.text)).includes('/admin/roles') && !hrefs(navOf(v.text)).some((h) => h.includes('check=yes') || h === '/admin/review'), `${v.status}`);
   const forms = [...v.text.matchAll(/<form[^>]*method="post"[^>]*>[\s\S]*?<\/form>/g)].map((m) => m[0]).filter((f) => !f.includes('view-as/stop') && !f.includes('/api/admin/logout'));
   check('...no other form in it goes anywhere', forms.length > 0 && forms.every((f) => f.includes('action="/admin/view-as/closed"') || [...f.matchAll(/<button[^>]*>/g)].every((b) => / disabled/.test(b[0]))), forms.filter((f) => !f.includes('view-as/closed')).join('\n').slice(0, 300));
   check('...and switching is refused there', (await req('admin', 'POST', '/api/admin/dashboard', { to: 'current', page_user: String(P.admin.id) }, { jar: jar2 })).status === 403);

@@ -101,12 +101,25 @@ export const SEARCH_MAX = 100;
 const SKIP = new Set(['a', 'an', 'the', 'of', 'to', 'for', 'my']);
 const words = (v: string): string[] => v.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\be-mail/g, 'email').match(/[\p{L}\p{N}]+/gu) ?? [];
 
-/** Every word typed must start a word of the entry. Matches in the name itself come first. */
-export function findSettings(query: string, allowed: MenuItem[], may: (action: Action) => boolean): Found[] {
+/**
+ * The matching of every search here (settings, quick search, Help): every word typed must start a word of the entry's
+ * name or of its everyday words. Returns null when nothing was asked; the rank is how many words are in the name itself.
+ */
+export function matcher(query: string): ((name: string, rest: string) => number | null) | null {
   const all = words(query.slice(0, SEARCH_MAX));
   const asked = (all.some((w) => !SKIP.has(w)) ? all.filter((w) => !SKIP.has(w)) : all).slice(0, 8);
-  if (!asked.length) return [];
+  if (!asked.length) return null;
   const has = (hay: string[], w: string) => hay.some((h) => h.startsWith(w));
+  return (name, rest) => {
+    const n = words(name), r = words(rest);
+    return asked.every((w) => has(n, w) || has(r, w)) ? asked.filter((w) => has(n, w)).length : null;
+  };
+}
+
+/** Every word typed must start a word of the entry. Matches in the name itself come first. */
+export function findSettings(query: string, allowed: MenuItem[], may: (action: Action) => boolean): Found[] {
+  const match = matcher(query);
+  if (!match) return [];
   const out: (Found & { rank: number })[] = [];
   for (const g of settingsGroups(allowed)) {
     for (const item of g.items) {
@@ -116,8 +129,8 @@ export function findSettings(query: string, allowed: MenuItem[], may: (action: A
         ...SETTINGS.filter((e) => e.screen === item.key && (!e.need || may(e.need))).map((e) => ({ label: e.label, href: e.href, words: e.words, where: g.label === item.label ? g.label : `${g.label}, ${item.label}` })),
       ];
       for (const e of entries) {
-        const name = words(e.label), rest = words(e.words);
-        if (asked.every((w) => has(name, w) || has(rest, w))) out.push({ label: e.label, href: e.href, where: e.where, rank: asked.filter((w) => has(name, w)).length });
+        const rank = match(e.label, e.words);
+        if (rank !== null) out.push({ label: e.label, href: e.href, where: e.where, rank });
       }
     }
   }

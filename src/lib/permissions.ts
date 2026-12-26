@@ -400,7 +400,8 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
  * not listed here (the page editor, which saves by itself, among them) is refused then, so a new page is closed in that view until someone has checked it.
  */
 const VIEW_AS_OPEN: RegExp[] = [
-  /^\/admin(\/(home|settings|content|announcements|events|my-work|drafts|calendar|published|account|profile|profile\/photo))?$/,
+  /^\/(admin\/(find|help)|api\/admin\/find)$/,
+  /^\/admin(\/(home|settings|content|announcements|events|my-work|drafts|review|calendar|published|account|profile|profile\/photo))?$/,
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
   /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
@@ -425,10 +426,14 @@ const ROUTES: Route[] = [
   route(/^\/api\/admin\/(logout|layouts|drafts\/new)$/, 'signed-in'),
   // Switching between the current and the new dashboard (issue #250): only the person's own choice.
   route(/^\/api\/admin\/dashboard$/, 'signed-in'),
+  // Quick search and Help (issue #253): read only; what they name is decided for each result and guide.
+  route(/^\/(admin\/(find|help)|api\/admin\/find)$/, 'signed-in'),
   route(/^\/api\/admin\/passkeys\/(options|login\/options|register\/options)$/, 'signed-in'),
   route(/^\/api\/admin\/drafts\/\d{1,12}\/[a-z]+$/, 'signed-in'),
   route(/^\/admin\/drafts\/\d{1,12}\/canvas$/, 'signed-in'),
   route(/^\/api\/admin\/photos\/\d{1,12}$/, 'signed-in'),
+  // Issue #252: the page asks mayReview() again (a section editor needs a section of their own).
+  route(/^\/admin\/review$/, ['stories.publish']),
   route(/^\/admin\/calendar$/, ['calendar.view']),
   route(/^\/admin\/media(\/pick|\/[0-9a-f]{64})?$/, ['media.use']),
   route(/^\/api\/admin\/media\/[0-9a-f]{64}$/, ['media.use']),

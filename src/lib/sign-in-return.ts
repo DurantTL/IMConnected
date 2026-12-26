@@ -38,6 +38,10 @@ export function safeDestination(raw: unknown): string | null {
   if (PLAIN.includes(path) || SITE_PAGES.includes(path)) return path;
   const one = /^\/admin\/pages\/(\d{1,12})$/.exec(path);
   if (one) return `/admin/pages/${Number(one[1])}`;
+  if (path === '/admin/review') {
+    const id = new URLSearchParams(query).get('draft') ?? '';
+    return /^\d{1,12}$/.test(id) ? `${path}?draft=${Number(id)}` : path;
+  }
   const draft = /^\/admin\/drafts\/(\d{1,12})(\/notes)?$/.exec(path);
   return draft ? `/admin/drafts/${Number(draft[1])}${draft[2] ? '/notes' : ''}` : null;
 }

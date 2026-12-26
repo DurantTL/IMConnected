@@ -89,7 +89,8 @@ export function startPresence(onSignedIn: () => void, onLost: (message: HTMLElem
     const [what, still, next, link] = LOST_WORDS[reason];
     signedOut.querySelector('[data-signed-out-text]')!.textContent = what;
     signedOut.querySelector('[data-signed-out-still]')!.textContent = still;
-    signedOut.querySelector('[data-signed-out-next]')!.textContent = next;
+    // The Review screen has no autosave: there the button is pressed again.
+    signedOut.querySelector('[data-signed-out-next]')!.textContent = dock!.dataset.saves === 'press' ? next.replace('anything not yet saved is saved by itself', 'press the button again').replace('your changes will save', 'press the button again') : next;
     signedOut.querySelector('[data-sign-in-again]')!.textContent = link;
     onLost(signedOut);
     signedOut.hidden = false;
