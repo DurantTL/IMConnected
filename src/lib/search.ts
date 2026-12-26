@@ -1,5 +1,5 @@
-import { stripMediaMarkers } from './story-media';
-import { putBackEscapes, setAsideEscapes } from './markdown-escapes';
+import { stripMediaMarkers } from './story-media.ts';
+import { putBackEscapes, setAsideEscapes } from './markdown-escapes.ts';
 // Story search, the pure part (epic #25, step 3): turning a visitor's text into a safe query, plain text out of
 // Markdown, and escaped, highlighted snippets. No imports from the database or Astro, so both the SQLite FTS5 path
 // (search-index.ts) and the in-memory fallback over the built collection (search-run.ts) share it.

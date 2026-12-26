@@ -141,6 +141,12 @@ export const GUIDES: Guide[] = [
     'Tick what your readers need, and untick the rest.',
     'Press “Save”. What is off is hidden everywhere. Nothing is deleted, and turning it on again brings it back.',
   ]),
+  g('search', 'search', 'Help readers find stories', 'search typo spelling mistakes synonyms same meaning first result found nothing', '/admin/search', [
+    'Leave “Forgive typing mistakes” ticked, so a mistyped word like gardn still finds garden.',
+    'Under “Words that mean the same”, type words separated by commas, such as kids, children, and press “Add”.',
+    'Under “Show a story first”, type the words and choose a story.',
+    'To see what readers miss, tick “Keep searches that found nothing” and press “Save”. Nothing about who searched is kept.',
+  ]),
   g('organization', 'organization', 'Change the site’s name and time zone', 'organisation publisher tagline description contact email clock wording', '/admin/organization', [
     'Change the name, tagline, description, publisher, contact email or time zone.',
     'Say what one of your places is called, such as school, campus or region.',

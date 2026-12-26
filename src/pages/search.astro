@@ -70,6 +70,10 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
   const list = document.getElementById('search-results')!;
   const clearButton = document.getElementById('search-clear') as HTMLButtonElement;
   const clearSectionButton = document.getElementById('search-clear-section') as HTMLButtonElement;
+  // Made here, not in the page, so the page without a script is as it was. The copy keeps the page's style marks.
+  const exactButton = clearSectionButton.cloneNode(false) as HTMLButtonElement;
+  exactButton.id = 'search-exact';
+  clearSectionButton.before(exactButton);
   const explore = document.getElementById('search-explore')!;
   const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
   const unescape = (s: string) => s.replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => ENTITIES[e]);
@@ -78,7 +82,7 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
   // Issue #187: this page is built ahead of time. Put the current names, descriptions and order in once they arrive.
   interface Named { key: string; label: string; blurb: string }
   function nameSections(named: Named[]) {
-    const chosen = select.value;
+    const chosen = activeSection || select.value;
     const all = select.options[0];
     select.replaceChildren(all, ...named.map((s) => new Option(s.label, s.key)));
     select.value = chosen;
@@ -108,6 +112,9 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
   let controller: AbortController | undefined;
   let requestSequence = 0;
   let activeQuery = '';
+  // The section of the search on the page: it may not be in the list yet (one added after this page was built).
+  let activeSection = '';
+  let activeExact = false;
 
   interface PageHit { slug: string; title: string; snippet: string }
   interface Hit { slug: string; url: string; title: string; section: string; date: string; author: string; church?: string; snippet: string }
@@ -159,11 +166,12 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
     return li;
   }
 
-  function syncAddress(q: string, section: string) {
+  function syncAddress(q: string, section: string, exact = false) {
     const url = new URL(location.href);
     url.search = '';
     if (q) url.searchParams.set('q', q);
     if (section) url.searchParams.set('section', section);
+    if (exact) url.searchParams.set('exact', '1');
     if (url.href !== location.href) history.pushState(null, '', url);
   }
 
@@ -178,43 +186,70 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
     list.replaceChildren();
     list.setAttribute('aria-busy', 'false');
     clearSectionButton.hidden = true;
+    exactButton.hidden = true;
   }
 
   function showExplore() {
     stopSearch();
     activeQuery = '';
+    activeSection = '';
+    activeExact = false;
     statusEl.textContent = idle;
     explore.hidden = false;
     updateClearButton();
   }
 
-  async function run(q: string, section: string, push: boolean) {
+  async function run(q: string, section: string, push: boolean, exact = false) {
     stopSearch();
     const sequence = requestSequence;
     const request = new AbortController();
     controller = request;
     activeQuery = q;
+    activeSection = section;
+    activeExact = exact;
     input.value = q;
     updateClearButton();
     explore.hidden = true;
     list.setAttribute('aria-busy', 'true');
-    const scope = `“${q}” in ${section ? sectionLabels[section] : 'all sections'}`;
+    const scopeOf = (words: string, key: string) => `“${words}” in ${key ? (Object.hasOwn(sectionLabels, key) ? sectionLabels[key] : 'this section') : 'all sections'}`;
+    let scope = scopeOf(q, section);
     statusEl.textContent = `Searching for ${scope}…`;
-    if (push) syncAddress(q, section);
+    if (push) syncAddress(q, section, exact);
     try {
-      const res = await fetch(`/api/search?${new URLSearchParams(section ? { q, section } : { q })}`, { signal: request.signal, headers: { Accept: 'application/json' } });
+      const res = await fetch(`/api/search?${new URLSearchParams({ q, ...(section ? { section } : {}), ...(exact ? { exact: '1' } : {}) })}`, { signal: request.signal, headers: { Accept: 'application/json' } });
       const data = await res.json();
       if (sequence !== requestSequence) return;
+      // An address naming a section that never was: search them all, as before.
+      if (!data.ok && section && res.status === 400 && !Object.hasOwn(sectionLabels, section)) {
+        void run(q, '', false, exact);
+        return;
+      }
       if (!data.ok) {
         statusEl.textContent = data.error || 'Search is not available right now.';
         explore.hidden = false;
         return;
       }
+      // A retired section's address searches the section that took it over.
+      const searched = (data.section ?? '') as string;
+      if (searched) {
+        activeSection = searched;
+        if ([...select.options].some((o) => o.value === searched)) select.value = searched;
+      }
+      scope = scopeOf(q, searched || section);
+      // Said first, then what was found for the corrected words.
+      const fixed = data.corrected as { from: string; to: string } | undefined;
+      let forgiven = '';
+      if (fixed) {
+        forgiven = `Showing results for “${fixed.to}” instead of “${fixed.from}”. `;
+        scope = scopeOf(fixed.to, searched || section);
+        exactButton.textContent = `Search for “${fixed.from}” exactly`;
+        exactButton.hidden = false;
+      }
       const hits = data.results as Hit[];
       const pages = (data.pages ?? []) as PageHit[];
       const pageCount = pages.length ? `${pages.length} ${pages.length === 1 ? 'page' : 'pages'}` : '';
       if (!hits.length && pages.length) {
-        statusEl.textContent = `${pageCount} found for ${scope}. No stories matched.`;
+        statusEl.textContent = `${forgiven}${pageCount} found for ${scope}. No stories matched.`;
         list.append(...pages.map(pageNode));
         return;
       }
@@ -225,9 +260,9 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
         return;
       }
       // The API caps results at 20; its total is the returned count, not the number of all matching stories.
-      statusEl.textContent = hits.length >= 20
+      statusEl.textContent = forgiven + (hits.length >= 20
         ? `Showing ${hits.length} stories for ${scope}. Refine your search to narrow the results.`
-        : `${hits.length} ${hits.length === 1 ? 'story' : 'stories'} found for ${scope}.`;
+        : `${hits.length} ${hits.length === 1 ? 'story' : 'stories'} found for ${scope}.`);
       if (pages.length) statusEl.textContent += ` Also ${pageCount}.`;
       list.append(...pages.map(pageNode), ...hits.map(resultNode));
     } catch (err) {
@@ -264,6 +299,11 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
     select.focus();
     void run(activeQuery, '', true);
   });
+  exactButton.addEventListener('click', () => {
+    // This button disappears too; the box with the words is what is left to change.
+    input.focus();
+    void run(activeQuery, activeSection, true, true);
+  });
 
   function restoreAddress() {
     const params = new URLSearchParams(location.search);
@@ -271,7 +311,8 @@ const org = organizationFor(Astro.isPrerendered); // built with the defaults; or
     const section = params.get('section') ?? '';
     select.value = Object.hasOwn(sectionLabels, section) ? section : '';
     const q = input.value.trim();
-    if (q) void run(q, select.value, false);
+    // Sent as written: the server knows retired and newly added sections, this page may not yet.
+    if (q) void run(q, /^[a-z0-9-]{1,40}$/.test(section) ? section : '', false, params.get('exact') === '1');
     else showExplore();
   }
   window.addEventListener('popstate', restoreAddress);

@@ -67,7 +67,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'guide.manage',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'guide.manage', 'search.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -478,6 +478,7 @@ const ROUTES: Route[] = [
   // Reading it is for everyone signed in; while it is off the page and the copy answer 404.
   route(/^\/admin\/style-guide\/(read|copy)$/, 'signed-in'),
   route(/^\/admin\/features$/, ['features.manage']),
+  route(/^\/admin\/search$/, ['search.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
 

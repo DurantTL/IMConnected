@@ -4,12 +4,14 @@ import { clientIp } from '../../lib/request';
 import { getSection, currentSectionKey } from '../../lib/sections';
 import { parseQuery } from '../../lib/search';
 import { runSearch } from '../../lib/search-run';
-import { searchPages } from '../../lib/page-search';
+import { recordMiss } from '../../lib/search-store';
 
 // GET /api/search?q=&section= : up to 20 live stories, as JSON (epic #25, step 3). Public, no login, no CORS.
 // The query is reduced to quoted words (src/lib/search.ts), so no FTS5 syntax from the visitor ever runs. Everything in
 // a result is plain text in JSON strings except `snippet`, which is escaped text with <mark> around the matches.
 // It answers 200, 400 or 429; an internal failure is a 200 with ok: false and no results, never a 500.
+// Issue #262, added fields only: `corrected` {from, to} when a typing mistake was forgiven (&exact=1 asks for none) and
+// `section`, only when another was searched than asked for (a retired one's address is answered for the section that took it over).
 export const prerender = false;
 
 // ---- per-IP rate limit, same pattern as /api/publish ----
@@ -38,14 +40,23 @@ const json = (status: number, body: unknown, extra?: Record<string, string>) => 
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   try {
     if (rateLimited(clientIp(request, clientAddress))) return json(429, { ok: false, error: 'Too many searches. Please wait a few minutes and try again.' }, { 'Retry-After': '300' });
-    const section = currentSectionKey((url.searchParams.get('section') ?? '').trim());
+    const asked = (url.searchParams.get('section') ?? '').trim(), section = currentSectionKey(asked);
     if (section && !getSection(section)) return json(400, { ok: false, error: 'That section does not exist.' });
-    const parsed = parseQuery(url.searchParams.get('q') ?? '');
+    const q = url.searchParams.get('q') ?? '';
+    const parsed = parseQuery(q);
     if (!parsed.ok) return json(400, { ok: false, error: parsed.error });
-    const out = await runSearch(parsed.terms, section || undefined);
+    const exact = url.searchParams.get('exact') === '1';
     // Pages (issue #189) come in their own list, only when no section is chosen: they have none. `total` counts stories.
-    const pages = section ? [] : searchPages(parsed.terms);
-    return json(200, { ok: true, total: out.hits.length, results: out.hits, ...(pages.length ? { pages } : {}) }, { 'X-Search-Source': out.source });
+    const out = await runSearch(parsed.terms, section || undefined, exact);
+    // Kept only when an administrator asks for it, and only the cleaned words (search-store.ts). A search of one section
+    // is not one that found nothing, and asking for the exact words again is not a second search.
+    if (!exact && !section && !out.corrected && !out.hits.length && !out.pages.length) recordMiss(q, request.headers.get('user-agent'), out.settings);
+    return json(200, {
+      ok: true, total: out.hits.length, results: out.hits,
+      ...(out.pages.length ? { pages: out.pages } : {}),
+      ...(out.corrected ? { corrected: out.corrected } : {}),
+      ...(section && section !== asked ? { section } : {}),
+    }, { 'X-Search-Source': out.source });
   } catch (err) {
     console.error('[search] failed:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
     return json(200, { ok: false, error: 'Search is not available right now. Please try again in a moment.', results: [], total: 0 });

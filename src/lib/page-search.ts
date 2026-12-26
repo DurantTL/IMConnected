@@ -3,6 +3,7 @@
 // (migration 013) is not touched and cannot be held up by a page.
 import { getDb } from './db';
 import { cleanField, foldedWords, matchesWords, plainText, snippetHtml, titleScore } from './search';
+import { highlightWords, pageMatches, type Segment } from './search-words';
 import { readContent } from './pages';
 import { preparedPages, type PreparedPage } from './page-search-cache';
 
@@ -30,15 +31,17 @@ function prepared(): PreparedPage[] {
   });
 }
 
-export function searchPages(terms: string[]): PageHit[] {
+/** `parts`: the words with what means the same (issue #262). Pages with the typed words themselves come first. */
+export function searchPages(terms: string[], parts: Segment[] = terms.map((t) => ({ words: [t], alternatives: [] }))): PageHit[] {
   try {
+    const words = highlightWords(terms, parts);
     return prepared()
-      .filter((p) => matchesWords(terms, p.words))
-      .map((p) => ({ p, score: titleScore(terms, p.titleWords) }))
-      .sort((a, b) => b.score - a.score || a.p.title.localeCompare(b.p.title))
+      .filter((p) => pageMatches(terms, parts, p.words))
+      .map((p) => ({ p, exact: Number(matchesWords(terms, p.words)), score: titleScore(terms, p.titleWords) }))
+      .sort((a, b) => b.exact - a.exact || b.score - a.score || a.p.title.localeCompare(b.p.title))
       .slice(0, MAX_PAGE_HITS)
       // Snippets only for the pages that are shown.
-      .map(({ p }) => ({ slug: p.slug, url: `/pages/${p.slug}/`, title: p.title, snippet: snippetHtml(p.body || p.description, terms) }));
+      .map(({ p }) => ({ slug: p.slug, url: `/pages/${p.slug}/`, title: p.title, snippet: snippetHtml(p.body || p.description, words) }));
   } catch (err) {
     console.error('[search] could not search pages:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
     return [];
