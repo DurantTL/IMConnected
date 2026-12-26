@@ -24,7 +24,9 @@ export async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>
  * Read `request`'s body. The part named `fileField` is written to `to` (which must not exist). Returns what arrived, or why
  * not; on any refusal `to` is removed. A body over the limit is read to its end (and dropped), so the page can answer.
  */
-export async function readUpload(request: Request, fileField: string, to: string, maxFile: number): Promise<Streamed | StreamRefusal> {
+export async function readUpload(request: Request, fileField: string, to: string, maxFile: number, textFile?: { field: string; bytes: number }): Promise<Streamed | StreamRefusal> {
+  // A small text file (captions, issue #258) is read like a text field, with room of its own.
+  const fieldsMax = FIELDS_MAX + (textFile?.bytes ?? 0);
   const boundary = /^multipart\/form-data;.*?\bboundary=(?:"([^"]{1,200})"|([^\s;,]{1,200}))/i.exec(request.headers.get('content-type') ?? '');
   if (!boundary || !request.body) return 'form_unreadable';
   const delimiter = Buffer.from(`\r\n--${boundary[1] ?? boundary[2]}`);
@@ -44,7 +46,7 @@ export async function readUpload(request: Request, fileField: string, to: string
       while (done < data.length) done += (await out!.write(data, done)).bytesWritten;
     } else {
       fieldBytes += data.length;
-      if (fieldBytes > FIELDS_MAX) return 'form_unreadable';
+      if (fieldBytes > fieldsMax) return 'form_unreadable';
       chunks.push(Buffer.from(data));
     }
     return null;
@@ -56,7 +58,7 @@ export async function readUpload(request: Request, fileField: string, to: string
       const { done, value } = await readWithin(reader);
       if (value) {
         total += value.length;
-        if (total > maxFile + 2 * FIELDS_MAX) return 'too_big';
+        if (total > maxFile + 2 * fieldsMax) return 'too_big';
         pending = pending.length ? Buffer.concat([pending, value]) : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
       }
       // Work through what is here; keep only what might be the start of a delimiter or an unfinished header.
@@ -80,7 +82,7 @@ export async function readUpload(request: Request, fileField: string, to: string
           const name = /content-disposition:[^\r\n]*?[;\s]name="([^"\r\n]{0,100})"/i.exec(head)?.[1];
           const isFile = /content-disposition:[^\r\n]*?;\s*filename="/i.test(head);
           if (name === fileField && isFile && !out) { out = await fs.open(to, 'wx', 0o600); sink = 'file'; filename = !/filename=""/i.test(head); }
-          else sink = name && !isFile ? name : 'skip';
+          else sink = name && (!isFile || name === textFile?.field) ? name : 'skip';
           pending = pending.subarray(at + 4);
           state = 'data';
         } else break;

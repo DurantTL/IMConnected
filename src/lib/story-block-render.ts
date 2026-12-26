@@ -2,6 +2,7 @@
 import { escapeHtml, renderMarkdownSafe } from './markdown';
 import { captionHtml } from './story-media-render';
 import { renderAudio } from './audio-render';
+import { renderClip } from './video-render';
 import { photoStarts, photoSizeAttrs, PHOTO_CLEAR } from './photo-float';
 import { parseStoryVideo, focalPoint, photoFocusStyle, photoFrameHtml, isStoryImageUrl, normalizeStoryBlocks, nextHeadingLevel, stringItems, qaItems, type HeadingContext, type StoryBlock } from './story-blocks';
 
@@ -15,6 +16,10 @@ export interface StoryBlockRenderOptions {
   flyerUrl?: string;
   /** Where an uploaded recording (issue #257) is played from; without it such a module shows nothing. */
   audioSrc?: (file: string) => string;
+  /** The same for an uploaded clip and its captions (issue #258). */
+  videoSrc?: (file: string) => string;
+  /** The story's main photo: the poster of a clip shown instead of it. */
+  mainPoster?: { url: string; alt?: string };
   /** The authenticated editor can resolve an image's draft photo ID without exposing it publicly. */
   /** Public pages: the caption of a published image module's photo (looked up by the story's photo order). Captions are not copied into the module JSON. */
   resolveCaption?: (block: StoryBlock) => string | undefined;
@@ -92,6 +97,15 @@ export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryB
         if (!video) break;
         const label = b.label || `${video.provider} video`;
         out.push(`<div class="story-module story-module-video"${attr}>${options.preview ? '' : `<div class="story-video-player" data-video-embed="${escapeHtml(video.embed)}" data-video-title="${plain(label)}"><button type="button" class="btn" data-load-video aria-haspopup="dialog">Play video: ${plain(label)}</button><p>Opens a video popup. The player loads from ${video.provider} when you press Play.</p></div>`}<p><a href="${escapeHtml(video.url)}">Watch ${plain(label)} on ${video.provider}</a></p></div>`);
+        break;
+      }
+      case 'clip': {
+        const photo = b.photoId ? options.resolvePhoto?.(b.photoId) : undefined;
+        const picture = b.top ? options.mainPoster : photo ?? (b.url ? { url: b.url, alt: b.alt } : undefined);
+        const url = picture?.url ?? '';
+        const usable = isStoryImageUrl(url) || (picture as { trusted?: boolean } | undefined)?.trusted || /^\/api\/admin\/photos\/\d+$/.test(url);
+        const clip = renderClip(b, attr, options.videoSrc, usable ? { url, alt: picture!.alt ?? '' } : undefined);
+        if (clip) out.push(clip);
         break;
       }
       case 'audio': { const audio = renderAudio(b, attr, options.audioSrc); if (audio) out.push(audio); break; }

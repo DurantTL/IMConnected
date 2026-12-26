@@ -1,6 +1,6 @@
 // Version-one story modules. Pure validation and Markdown projection shared by the editor and server.
 // The Markdown body remains available to search, feeds and older consumers; the structured modules own layout.
-export const STORY_BLOCK_TYPES = ['text', 'heading', 'quote', 'list', 'image', 'gallery', 'flyer', 'video', 'button', 'divider', 'section', 'pullquote', 'factbox', 'timeline', 'qa', 'audio'] as const;
+export const STORY_BLOCK_TYPES = ['text', 'heading', 'quote', 'list', 'image', 'gallery', 'flyer', 'video', 'button', 'divider', 'section', 'pullquote', 'factbox', 'timeline', 'qa', 'audio', 'clip'] as const;
 export type StoryBlockType = (typeof STORY_BLOCK_TYPES)[number];
 export interface StoryPhotoRef {
   photoId?: number;
@@ -26,11 +26,15 @@ export const MAGAZINE_LIMITS = {
 
 /** Audio modules (issue #257). A transcript has its own limits and is NOT part of the 20,000 characters or the Markdown body
  *  (a long interview would not fit); the title and caption are. */
-/** Recordings marked for the top first, as a reader sees them (dashboard previews; the story page puts them under the headline). */
-export const audioFirst = <T extends { type: string; top?: boolean }>(blocks: T[]): T[] => [...blocks.filter((b) => b.type === 'audio' && b.top), ...blocks.filter((b) => !(b.type === 'audio' && b.top))];
+/** Recordings and clips marked for the top first, as a reader sees them (dashboard previews; the story page puts them up there). */
+export const audioFirst = <T extends { type: string; top?: boolean }>(blocks: T[]): T[] => { const up = (b: T) => (b.type === 'audio' || b.type === 'clip') && !!b.top; return [...blocks.filter(up), ...blocks.filter((b) => !up(b))]; };
 export const AUDIO_TEXT = { title: 200, caption: 300, transcript: 60_000, transcriptTotal: 80_000, link: 2048 } as const;
 /** An uploaded recording is named by the hash of its cleaned content (audio-files.ts); this is the only form of the key. */
 export const AUDIO_KEY = /^[0-9a-f]{64}\.(?:mp3|m4a)$/;
+/** Uploaded clips (issue #258). The transcript shares a story's transcript total with recordings (AUDIO_TEXT). */
+export const VIDEO_TEXT = { title: 200, caption: 300, credit: 120 } as const;
+export const VIDEO_KEY = /^[0-9a-f]{64}\.mp4$/;
+export const CAPTIONS_KEY = /^[0-9a-f]{64}\.vtt$/;
 /** An https address of an audio file on another site: a plain host name, no user or port. It is never fetched by the server. */
 export function isAudioLink(value: unknown): value is string {
   if (typeof value !== 'string' || value.length > AUDIO_TEXT.link || !/^https:\/\//i.test(value) || /[\u0000-\u0020\u007f\\<>"']/.test(value)) return false;
@@ -70,11 +74,20 @@ export interface StoryBlock extends StoryPhotoRef {
   file?: string;
   caption?: string;
   transcript?: string;
-  /** Audio only: shown under the headline instead of at its place in the story. */
+  /** Audio: shown under the headline instead of at its place in the story. Clip: shown instead of the story's main photo. */
   top?: boolean;
-  /** Audio only: length and size of an uploaded file, for the page. */
+  /** Audio and clips: length and size of an uploaded file, for the page. */
   seconds?: number;
   bytes?: number;
+  /** Clip only (issue #258): the uploaded file is `file` (VIDEO_KEY), `label` its title; the poster is this module's photo. */
+  captions?: string;
+  credit?: string;
+  /** Clip only: wider than the text column; plays silently in a loop. */
+  wide?: boolean;
+  loop?: boolean;
+  /** Clip only: the picture's shown size in pixels. */
+  vw?: number;
+  vh?: number;
 }
 
 export const PHOTO_FITS = ['cover', 'contain'] as const;
@@ -152,14 +165,19 @@ export function findStoryBlockLocation(blocks: StoryBlock[], id: string): { sibl
   }
 }
 
+/** Does a clip name a poster? (Other photo modules always stand for a photo, chosen or not.) */
+export const hasPhotoRef = (p: StoryPhotoRef): boolean => p.photoId !== undefined || p.photoIndex !== undefined || !!p.url;
+
 /** Shared traversal keeps photo ownership, publishing and derived data aligned. */
 export function storyBlockPhotos(blocks: readonly StoryBlock[]): StoryPhotoRef[] {
-  return walkStoryBlocks(blocks).flatMap((b) => ['image', 'flyer'].includes(b.type) ? [b] : b.type === 'gallery' ? b.photos ?? [] : []);
+  return walkStoryBlocks(blocks).flatMap((b) => ['image', 'flyer'].includes(b.type) || (b.type === 'clip' && hasPhotoRef(b)) ? [b] : b.type === 'gallery' ? b.photos ?? [] : []);
 }
 export function mapStoryPhotos(blocks: StoryBlock[], map: (photo: StoryPhotoRef) => StoryPhotoRef | null): StoryBlock[] {
   return blocks.flatMap((b) => {
     if (b.content) return [{ ...b, content: b.content.map((column) => mapStoryPhotos(column, map)) }];
     if (['image', 'flyer'].includes(b.type)) { const photo = map(b); return photo ? [{ ...b, ...photo }] : []; }
+    // A clip stays when its poster goes: only the reference is taken off.
+    if (b.type === 'clip' && hasPhotoRef(b)) { const photo = map(b); if (photo) return [{ ...b, ...photo }]; const { photoId: _1, photoIndex: _2, url: _3, alt: _4, ...rest } = b; return [rest]; }
     if (b.type === 'gallery') return [{ ...b, photos: (b.photos ?? []).flatMap((p) => { const photo = map(p); return photo ? [photo] : []; }) }];
     return [b];
   });
@@ -272,7 +290,7 @@ export function normalizeStoryBlocks(input: unknown): StoryBlock[] {
   if (input === undefined || input === null) return [];
   if (!Array.isArray(input) || input.length > STORY_BLOCK_LIMIT) return error(`A story can have at most ${STORY_BLOCK_LIMIT} modules.`);
   const ids = new Set<string>();
-  let total = 0, transcripts = 0;
+  let total = 0, transcripts = 0, topClips = 0;
   const parse = (values: unknown[], depth = 0): StoryBlock[] => values.map((raw) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return error('Every module must be an object.');
     const r = raw as Record<string, unknown>;
@@ -386,6 +404,29 @@ export function normalizeStoryBlocks(input: unknown): StoryBlock[] {
       transcripts += b.transcript.replace(/&lt;/g, '<').length;
       if (transcripts > AUDIO_TEXT.transcriptTotal) return error(`Transcripts can hold up to ${AUDIO_TEXT.transcriptTotal.toLocaleString('en-US')} characters in one story.`);
     }
+    if (b.type === 'clip') {
+      b.label = text(r.label, VIDEO_TEXT.title, 'Video title');
+      b.caption = text(r.caption, VIDEO_TEXT.caption, 'Video caption');
+      b.credit = text(r.credit, VIDEO_TEXT.credit, 'Video credit');
+      b.transcript = text(r.transcript, AUDIO_TEXT.transcript, 'Transcript');
+      for (const [key, form] of [['file', VIDEO_KEY], ['captions', CAPTIONS_KEY]] as const) {
+        if (r[key] === undefined || r[key] === '') continue;
+        if (typeof r[key] !== 'string' || !form.test(r[key] as string)) return error('Upload the video or captions file again.');
+        b[key] = r[key] as string;
+      }
+      if (b.file) for (const key of ['seconds', 'bytes', 'vw', 'vh'] as const) if (Number.isSafeInteger(r[key]) && (r[key] as number) > 0) b[key] = r[key] as number;
+      for (const key of ['wide', 'loop', 'top'] as const) {
+        if (r[key] === undefined || r[key] === false) continue;
+        if (r[key] !== true || (depth > 0 && key !== 'loop')) return error('Only a video outside sections can be wider than the text or shown instead of the main photo.');
+        b[key] = true;
+      }
+      if (b.top && ++topClips > 1) return error('Only one video can be shown instead of the main photo.');
+      // Shown instead of the main photo, the main photo is its poster: no second choice is kept.
+      if (!b.top) { const { alt: _alt, ...poster } = normalizePhoto({ ...r, alt: undefined }); Object.assign(b, poster); }
+      total += b.label.length + b.caption.length + b.credit.length;
+      transcripts += b.transcript.replace(/&lt;/g, '<').length;
+      if (transcripts > AUDIO_TEXT.transcriptTotal) return error(`Transcripts can hold up to ${AUDIO_TEXT.transcriptTotal.toLocaleString('en-US')} characters in one story.`);
+    }
     if (b.type === 'button') {
       b.label = text(r.label, 120, 'Button label');
       b.url = text(r.url, 2048, 'Button URL');
@@ -410,7 +451,7 @@ const lt = (v: string) => v.replace(/</g, '&lt;');
 /** Every plain-text field of one module, nested rows included: escaping and unescaping both go through here, so none can be missed. */
 function mapStoryText(b: StoryBlock, f: (v: string) => string): StoryBlock {
   const o: StoryBlock = { ...b };
-  for (const key of ['text', 'alt', 'label', 'heading', 'attribution', 'caption', 'transcript'] as const) if (o[key] !== undefined) o[key] = f(o[key]!);
+  for (const key of ['text', 'alt', 'label', 'heading', 'attribution', 'caption', 'transcript', 'credit'] as const) if (o[key] !== undefined) o[key] = f(o[key]!);
   if (o.items) o.items = o.items.map((item) => typeof item === 'string' ? f(item) : { question: f(item.question ?? ''), answer: f(item.answer ?? '') });
   if (o.entries) o.entries = o.entries.map((e) => ({ label: f(e.label ?? ''), text: f(e.text ?? '') }));
   if (o.photos) o.photos = o.photos.map((p) => ({ ...p, alt: f(p.alt ?? '') }));
@@ -519,6 +560,8 @@ function projectBlocks(blocks: StoryBlock[], context: HeadingContext): string {
       // The title and caption are body text (search, excerpts, older releases). The transcript is not (AUDIO_TEXT).
       case 'audio': return b.file || b.url ? [`**${plainLine(b.label || 'Audio recording')}**`, b.caption?.trim() ? plainLine(b.caption) : '',
         b.url ? `[Listen to the audio](${b.url.replace(/\(/g, '%28').replace(/\)/g, '%29')})` : ''].filter(Boolean).join('\n\n') : '';
+      // What an older release shows of a clip: its title and caption.
+      case 'clip': return b.file ? [`**${plainLine(b.label || 'Video')}**`, b.caption?.trim() ? plainLine(b.caption) : ''].filter(Boolean).join('\n\n') : '';
     }
   }).filter(Boolean).join('\n\n');
 }

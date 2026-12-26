@@ -579,6 +579,20 @@ const BAR_NAMES: Record<string, string> = {
               <label><input type="checkbox" name="audio_top" value="1" /> Show at the top, under the headline</label>
               <button class="ed-btn" type="submit">Upload recording</button>
             </form>
+            <form class="ed-card ed-audio-plain" method="post" action={`/api/admin/drafts/${draft.id}/video`} enctype="multipart/form-data" aria-labelledby="ed-video-heading">
+              <h2 id="ed-video-heading">Add a video</h2>
+              <p class="admin-note">MP4 (H.264), up to 200 MB. It is added at the end of the story. Save your other changes first. For anything longer than a few minutes, use YouTube or Vimeo.</p>
+              <input type="hidden" name="version" value={draft.updatedAt} />
+              <input type="hidden" name="page_user" value={Astro.locals.user!.id} />
+              <label>Video<input type="file" name="video" accept=".mp4,video/mp4" required /></label>
+              <label>Title<input type="text" name="video_title" maxlength="200" /></label>
+              <label>Caption (optional)<input type="text" name="video_caption" maxlength="300" /></label>
+              <label>Video credit (optional)<input type="text" name="video_credit" maxlength="120" /></label>
+              <label>Captions file, VTT or SRT (optional)<input type="file" name="captions" accept=".vtt,.srt" /></label>
+              <label>Transcript<textarea name="video_transcript" rows="6"></textarea></label>
+              <label><input type="checkbox" name="video_top" value="1" /> Use instead of the main photo</label>
+              <button class="ed-btn" type="submit">Upload video</button>
+            </form>
           </noscript>}
           <form id="photo-form" method="post" action={`/api/admin/drafts/${draft.id}/photos`} enctype="multipart/form-data">
             <input type="hidden" name="version" value={draft.updatedAt} />
@@ -811,6 +825,7 @@ const BAR_NAMES: Record<string, string> = {
               <ul class="ed-problems" aria-label="Things to fix before publishing" hidden={problems.length === 0}>{KEYED.map((p) => <li data-problem={p.key} hidden={!problems.some((x) => x.key === p.key)}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}{problems.filter((p) => !p.key).map((p) => <li data-problem-kind={p.kind}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}</ul>
               <p class="ed-ok" hidden={problems.length > 0}>No problems found.</p>
               {walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url) && !b.transcript?.trim()) && <p class="admin-note" id="audio-advice">A recording has no transcript. Please add one in its audio module, so people who can’t hear it can read it. You can still publish.</p>}
+              {walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'clip' && b.file && !b.captions) && <p class="admin-note" id="video-advice">A video has no captions. If anyone speaks in it, please add them in its video module. You can still publish.</p>}
           <div class="studio-review-summary"><div><span>Story</span><strong data-review-title>{draft.title || 'Untitled story'}</strong></div><div><span>Author</span><strong data-review-author>{draft.author || 'Add an author in Story settings'}</strong></div><div><span>Content</span><strong data-review-content>{draft.storyBlocks?.length ? `${countStoryBlocks(draft.storyBlocks)} modules` : 'Markdown story'}</strong></div><div><span>Photos</span><strong>{photos.length} {photos.length === 1 ? 'photo' : 'photos'}</strong></div></div>
           <ul class="studio-review-checklist"><li>Check the headline, names and facts.</li><li>Confirm permission to use the story and photos.</li><li>Read the phone preview and describe your images with alt text.</li></ul>
           {backupsOff && <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Published stories now live only in this server's database, so there is no other copy. You can still publish. <a href="/admin/backups">See how to set up backups</a>.</p>}

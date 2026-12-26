@@ -14,6 +14,8 @@ import { storyBlockPhotos, walkStoryBlocks, photoFocusStyle, photoFrameAttrs } f
 import { INLINE_MEDIA_CSS } from '../lib/story-media-render';
 import { AUDIO_CSS } from '../lib/audio-render';
 import audioScript from '../scripts/story-audio.js?raw';
+import { CLIP_CSS } from '../lib/video-render';
+import clipScript from '../scripts/story-clip.js?raw';
 import { usesPhotoSize, PHOTO_SIZE_CSS } from '../lib/photo-float';
 import { readNavigation } from '../lib/navigation-store';
 import { effectiveDesign } from '../lib/story-design';
@@ -42,6 +44,8 @@ interface Props {
   sizeOf?: typeof mediaPhotoSize;
   /** Recordings shown under the headline (issue #257), rendered. */
   audioTop?: string;
+  /** A clip shown instead of the main photo (issue #258), rendered. */
+  videoTop?: string;
 }
 const { story, related } = Astro.props;
 const sizeOf = Astro.props.sizeOf ?? mediaPhotoSize;
@@ -102,11 +106,13 @@ const announcementDetails = await renderAnnouncementDetails(d.announcement);
 const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
 const corrections = d.corrections ?? [];
 const hasAudio = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url));
+const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'clip' && b.file);
 ---
 <Base title={d.title} description={d.dek} image={d.image} type="article" current={d.section}>
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
   {usesPhotoSize(d.storyBlocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   {hasAudio && <style is:inline slot="head" set:html={AUDIO_CSS}></style>}
+  {hasClip && <style is:inline slot="head" set:html={CLIP_CSS}></style>}
   <script type="application/ld+json" slot="head" set:html={JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
@@ -165,6 +171,8 @@ const hasAudio = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'au
           <ul>{keyPoints.map((point) => <li>{point}</li>)}</ul>
         </section>
       )}
+
+      {Astro.props.videoTop && <Fragment set:html={Astro.props.videoTop} />}
 
       {designed && leadPhoto && (
         <figure class="design-opener" data-settle={settles || undefined}>
@@ -291,6 +299,7 @@ const hasAudio = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'au
     )}
   </div>
   {hasAudio && <script is:inline set:html={audioScript}></script>}
+  {hasClip && <script is:inline set:html={clipScript}></script>}
 </Base>
 <script>
   import '../scripts/photo-viewer';

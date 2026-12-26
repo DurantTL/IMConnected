@@ -20,6 +20,7 @@ export function storyLayoutStructure(input: unknown): StoryBlock[] {
     ...(b.type === 'gallery' ? { columns: b.columns ?? 2, photos: [] } : {}),
     ...(['button', 'video'].includes(b.type) ? { label: '', url: '' } : {}),
     ...(b.type === 'audio' ? { label: '', caption: '', transcript: '', url: '' } : {}), // never a recording
+    ...(b.type === 'clip' ? { label: '', caption: '', credit: '', transcript: '', ...(b.wide ? { wide: true } : {}), ...(b.loop ? { loop: true } : {}) } : {}), // never a clip
   }));
 }
 export function listEditorLayouts(userId: number): { id: number; name: string; blocks: StoryBlock[] }[] {

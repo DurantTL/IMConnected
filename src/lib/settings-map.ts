@@ -17,7 +17,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'features', label: 'Features', keys: ['features'] },
   { id: 'search', label: 'Google and search', keys: [] },
   { id: 'connections', label: 'Connections', keys: ['services'] },
-  { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'audit'] },
+  { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'storage', 'audit'] },
   // A person's own things, apart from the organization's.
   { id: 'you', label: 'Just for you', keys: ['account', 'profile'], personal: true },
 ];
@@ -36,6 +36,7 @@ export const SCREENS: Record<string, { hint: string; words: string }> = {
   notices: { hint: 'Which emails go out, to whom, and their wording', words: 'email notifications messages words template turn off on stop' },
   security: { hint: 'How people sign in', words: 'login signin sign in password passkey google microsoft safety two step factor 2fa mfa' },
   services: { hint: 'Keys for email and other services', words: 'api key secret resend amazon ses smtp microsoft gmail integration' },
+  storage: { hint: 'How much room photos, audio and video take', words: 'media storage disk space full limit uploads files size' },
   backups: { hint: 'Copies kept in case something is lost', words: 'backup restore google drive' },
   audit: { hint: 'What was done, and by whom', words: 'activity history log who changed' },
   account: { hint: 'Sign-in, password and emails', words: 'me my account login signin' },
