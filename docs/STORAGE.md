@@ -70,7 +70,14 @@ Migration `054_pages.sql` (additive) adds `pages` (working copy in `content`, pu
 
 **My profile** (issue #219, migration `056_my_profile.sql`, additive): `authors.user_id` (nullable, unique; set to `NULL` if the account row is deleted) and `profile_changes` (at most one row per account: the proposed name, title, bio, photo action and description, the values it started from, `state` `waiting` or `returned`, the note, and a token new on every write). Waiting photos are `DATA_DIR/uploads/authors/waiting/<sha256>.<ext>`: in the nightly media archive and a restore, removed by a later save or the daily cleanup once no change uses them. A change sent back keeps its photo until it is sent again or withdrawn, or for 30 days; `photo_dropped` (`editor` or `expired`) and `dropped_alt` record a removed one. None of it is public or in the feeds.
 
+## Service keys
+
+`service_secrets` (migration `060_service_secrets.sql`, additive): one row per service with `config` (JSON, non-secret settings), `secrets` (JSON, field to `v1.<nonce>.<tag>.<ciphertext>`), `version`, `updated_by` and `updated_at`. Only `src/lib/service-secrets.ts` reads or writes it; see [SECURITY.md](SECURITY.md). Removing a service's settings keeps the row, empty, so its version never goes back.
+
 ## Rolling back
+
+**Service keys** (issue #247). The release before them ignores the table and opens the database normally, so keys saved in the dashboard are not used there: set `RESEND_API_KEY` and `EMAIL_FROM` on the server before rolling back, or email stops. They are still saved after updating again.
+
 
 Rolling back to the previous release is safe for stories that hold data this release cannot read, such as a module type added later (`story_blocks` that does not parse counts the same way):
 
@@ -81,7 +88,7 @@ Rolling back to the previous release is safe for stories that hold data this rel
 
 Update to the newer release to edit these stories again. This covers new module types, not new fields added inside an existing type.
 
-**Roles and permissions** (issue #244, migration `059_roles.sql`, additive). `users.role` and `users.access` stay, and are written only so that the release before this one never allows more than this one does: an Administrator is `admin`; anyone else is `editor` with `full` only if what they hold covers everything that release gave an Editor, `section` only if it covers everything it gave a Section editor (limited there to their sections), and otherwise `contributor`. Removed permissions lower the value even while they are temporary; given ones never raise it. What a Contributor has (writing their own drafts, the calendar, the photo library) belongs to every role for this reason. So after rolling back:
+**Roles and permissions** (issue #244, migration `059_roles.sql`, additive). `users.role` and `users.access` stay, and are written only so that the release before this one never allows more than this one does: an Administrator is `admin`; anyone else is `editor` with `full` only if what they hold covers everything that release gave an Editor, `section` only if it covers everything it gave a Section editor (limited there to their sections), and otherwise `contributor`. Removed permissions lower the value even while they are temporary; given ones never raise it. The one exception: a role or person without the calendar or the photo library sees them again, because that release shows both to everyone who signs in (they show no draft the person couldn't open). So after rolling back:
 
 - the built-in roles behave as before; a custom role, or a built-in one that was adjusted, gives the same or fewer rights, never more;
 - the new tables (`roles`, `role_permissions`, `user_permissions`) and `users.role_id` are ignored and left in place;

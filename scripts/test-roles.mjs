@@ -98,7 +98,7 @@ function catalogue() {
   const AREAS = { calendar: 'calendar.view', 'photo library': 'media.use', authors: 'author.manage', churches: 'church.manage', topics: 'topic.manage', pages: 'page.manage', 'newsletter issues': 'issue.manage', menu: 'navigation.manage', sections: 'sections.manage', 'home page': 'homepage.manage', 'header and footer': 'chrome.manage', appearance: 'appearance.manage', backups: 'backups.manage', people: 'people.manage', roles: 'roles.manage', activity: 'activity.view' };
   check('each menu area has its own permission', Object.values(AREAS).every((k) => C.permission(k)) && new Set(Object.values(AREAS)).size === 16);
   check('the administrator holds every permission', C.BUILTIN_ROLES.admin.grants.length === keys.length);
-  check('the floor is what a Contributor has', C.BUILTIN_ROLES.contributor.grants.map(([k]) => k).sort().join() === [...C.FLOOR].sort().join() && C.FLOOR.join() === 'stories.write,calendar.view,media.use');
+  check('only writing your own drafts is fixed; a Contributor also has the calendar and the photo library', C.FLOOR.join() === 'stories.write' && C.BUILTIN_ROLES.contributor.grants.map(([k]) => k).join() === 'stories.write,calendar.view,media.use');
   check('the older levels match what the previous release granted', C.olderAccessFor(C.BUILTIN_ROLES.admin.grants) === 'full' && C.olderAccessFor(C.BUILTIN_ROLES.editor.grants) === 'full' && C.olderAccessFor(C.BUILTIN_ROLES.section.grants) === 'section' && C.olderAccessFor(C.BUILTIN_ROLES.contributor.grants) === 'contributor' && C.olderAccessFor([]) === 'contributor');
   check('a role short of one editor permission is not stored as full', C.OLDER_IMAGE_GRANTS.full.every(([k]) => C.FLOOR.includes(k) || C.olderAccessFor(C.BUILTIN_ROLES.editor.grants.filter(([p]) => p !== k)) !== 'full'));
   check('unknown permissions and scopes are not valid', !C.permission('nope') && !C.permission('__proto__') && !C.permission('toString') && !C.validScope('stories.edit', 'group') && !C.validScope('page.manage', 'sections') && C.validScope('page.manage', 'all'));
@@ -111,7 +111,7 @@ function catalogue() {
   check('unknown permissions and scopes grant nothing', !P.can(bogus, 'draft.publish', draft()) && !P.can(bogus, 'page.manage') && !P.can(bogus, 'stories.destroy'));
   const sneaky = custom([['stories.edit', 'all']], { roleId: 'admin' });
   check('a role that claims to be the administrator without being one grants nothing', P.ACTIONS.every((a) => !P.can(sneaky, a, draft())));
-  check('a role with no rows still writes its own drafts, sees the calendar and the library', P.can(custom([]), 'draft.create') && P.can(custom([]), 'calendar.view') && P.can(custom([]), 'media.use') && !P.can(custom([]), 'story.list'));
+  check('a role with no rows still writes its own drafts, without the calendar or the library', P.can(custom([]), 'draft.create') && !P.can(custom([]), 'calendar.view') && !P.can(custom([]), 'media.use') && !P.mayReachPath(custom([]), '/admin/calendar') && !P.mayReachPath(custom([]), '/admin/media/pick') && !P.can(custom([]), 'story.list'));
 
   const sec = custom([['stories.edit', 'sections'], ['stories.publish', 'sections']]);
   check('a section scope reaches the person’s primary section only', P.can(sec, 'draft.publish', draft()) && P.can(sec, 'draft.edit', draft()) && !P.can(sec, 'draft.publish', draft({ section: 'news' })) && !P.can(sec, 'draft.view', draft({ section: 'news' })));
@@ -126,7 +126,7 @@ function catalogue() {
   const extra = (rows) => ({ id: 9, role: 'editor', access: 'contributor', extras: rows });
   check('a given permission lasts until its end date', P.can(extra([['activity.view', 'grant', 'all', now + 60000]]), 'activity.view') && !P.can(extra([['activity.view', 'grant', 'all', now - 1]]), 'activity.view') && P.can(extra([['activity.view', 'grant', 'all', null]]), 'activity.view'));
   check('...and so does a removed one', !P.can({ id: 9, role: 'editor', access: 'full', extras: [['page.manage', 'remove', 'all', now + 60000]] }, 'page.manage') && P.can({ id: 9, role: 'editor', access: 'full', extras: [['page.manage', 'remove', 'all', now - 1]] }, 'page.manage'));
-  check('the floor cannot be removed, unknown extras grant nothing, administrators keep everything', P.can(extra([['media.use', 'remove', 'all', null]]), 'media.use') && !P.can(extra([['nope', 'grant', 'all', null]]), 'nope') && P.can({ id: 9, role: 'admin', extras: [['activity.view', 'remove', 'all', null]] }, 'activity.view'));
+  check('the floor cannot be removed, unknown extras grant nothing, administrators keep everything', P.can(extra([['stories.write', 'remove', 'all', null]]), 'draft.create') && !P.can(extra([['media.use', 'remove', 'all', null]]), 'media.use') && !P.can(extra([['nope', 'grant', 'all', null]]), 'nope') && P.can({ id: 9, role: 'admin', extras: [['activity.view', 'remove', 'all', null]] }, 'activity.view'));
   check('a disabled person with every grant can do nothing', !P.can({ ...extra([['activity.view', 'grant', 'all', null]]), status: 'disabled' }, 'activity.view'));
 }
 
@@ -186,8 +186,11 @@ async function store() {
   check('only people with roles.manage make roles', R.createRole(editor, { name: 'Nope' }, NONE).status === 403);
   const conf = R.createRole(admin, { name: 'Conference communicator', copyOf: 'section', grants: [['stories.edit', 'all'], ['stories.publish', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all']] }, NONE);
   check('an administrator makes a role', conf.ok, JSON.stringify(conf));
-  check('...with the floor added', ['stories.write', 'calendar.view', 'media.use'].every((k) => R.getRole(conf.id).grants.some(([p]) => p === k)));
+  check('...with writing added, and the calendar and library left off as asked', ['stories.write', 'calendar.view', 'media.use'].map((k) => R.getRole(conf.id).grants.some(([p]) => p === k)).join() === 'true,false,false');
   check('...audited with permission keys and ids only', lastAudit().action === 'role.create' && !lastAudit().detail.includes('communicator'), lastAudit().detail);
+  const fresh = R.createRole(admin, { name: 'Fresh role' }, NONE);
+  check('a new role starts as a Contributor', fresh.ok && R.getRole(fresh.id).grants.map(([k]) => k).sort().join() === 'calendar.view,media.use,stories.write');
+  R.deleteRole(admin, fresh.id, R.getRole(fresh.id).version, NONE);
   const copy = R.createRole(admin, { name: 'Copy of editor', copyOf: 'editor' }, NONE);
   check('a copy has the same rows', copy.ok && R.getRole(copy.id).grants.length === R.getRole('editor').grants.length);
   check('the administrator role cannot be copied', R.createRole(admin, { name: 'Shadow', copyOf: 'admin' }, NONE).ok === false);
@@ -233,7 +236,7 @@ async function store() {
   check('...audited with ids', lastAudit().action === 'role.delete' && JSON.parse(lastAudit().detail).movedToContributor.includes(writer));
 
   // --- nobody gives what they do not hold, or changes their own rights
-  const people = R.createRole(admin, { name: 'People manager', grants: [['people.manage', 'all'], ['roles.manage', 'all'], ['editors.view', 'all'], ['activity.view', 'all']] }, NONE);
+  const people = R.createRole(admin, { name: 'People manager', grants: [['calendar.view', 'all'], ['media.use', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['editors.view', 'all'], ['activity.view', 'all']] }, NONE);
   E.changeRole({ id: admin }, manager, people.id, NONE);
   const m = () => A.loadActor(manager);
   check('the manager manages people', P.can(m(), 'people.manage') && P.mayReachPath(m(), '/admin/editors', 'POST'));
@@ -254,7 +257,8 @@ async function store() {
 
   // --- extras
   check('an extra needs a known permission, scope and a future end', R.setExtra(admin, writer, 'nope', { effect: 'grant' }, NONE).ok === false && R.setExtra(admin, writer, 'stories.edit', { effect: 'grant', scope: 'group' }, NONE).ok === false && R.setExtra(admin, writer, 'activity.view', { effect: 'grant', endsAt: 5 }, NONE).ok === false && R.setExtra(admin, writer, 'activity.view', { effect: 'maybe' }, NONE).ok === false);
-  check('the floor cannot be removed', R.setExtra(admin, writer, 'media.use', { effect: 'remove' }, NONE).ok === false);
+  check('the floor cannot be removed', R.setExtra(admin, writer, 'stories.write', { effect: 'remove' }, NONE).ok === false);
+  check('the calendar can be taken from one person', R.setExtra(admin, writer, 'calendar.view', { effect: 'remove' }, NONE).ok && !P.can(A.loadActor(writer), 'calendar.view') && R.setExtra(admin, writer, 'calendar.view', null, NONE).ok);
   check('administrators take no extras', R.setExtra(admin, second, 'activity.view', { effect: 'remove' }, NONE).status === 403);
   check('nothing to clear is refused', R.setExtra(admin, writer, 'activity.view', null, NONE).status === 404);
   E.changeRole({ id: admin }, writer, 'editor', NONE);
@@ -371,7 +375,7 @@ async function rollback({ admin }) {
   }
   const sectionSets = [[], ['youth'], ['news', 'youth'], ['features', 'kids', 'news', 'youth']];
   const cases = [];
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 140; i++) {
     const id = person(`roll${i}`, 'editor', 'contributor', pick(sectionSets));
     const role = roles[i < roles.length ? i : rnd(roles.length)];
     const given = E.changeRole({ id: admin }, id, role, '', q('SELECT section FROM user_sections WHERE user_id = ?', id).map((r) => r.section));
@@ -386,6 +390,8 @@ async function rollback({ admin }) {
     cases.push(id);
   }
   const probe = (actorId) => [...SECTION_LIST].flatMap((s) => ['editor', 'form'].flatMap((source) => [true, false].flatMap((mine) => ['new', 'published'].flatMap((status) => [false, true].flatMap((everLive) => [false, true].flatMap((scheduled) => ['draft', 'submitted'].map((reviewState) => ({ createdBy: mine ? actorId : 99999, source, status, everLive, scheduled, section: s, reviewState }))))))));
+  // An older image has no switch for these two, so it shows them to everyone again (docs/STORAGE.md). They reveal no draft.
+  const ALWAYS_BEFORE = (what) => what === 'media.use' || /^(\/api)?\/admin\/(calendar$|media(\/|$))/.test(what);
   let gained = [], asked = 0, full = 0, sectionLevel = 0;
   for (const id of cases) {
     const row = one('SELECT role, access FROM users WHERE id = ?', id);
@@ -393,7 +399,7 @@ async function rollback({ admin }) {
     const now = A.loadActor(id);
     if (row.access === 'full') full++;
     if (row.access === 'section') sectionLevel++;
-    for (const action of Old.GLOBAL_ACTIONS) { asked++; if (Old.can(before, action) && !P.can(now, action)) gained.push(`${id} ${now.roleName} ${action}`); }
+    for (const action of Old.GLOBAL_ACTIONS) { asked++; if (Old.can(before, action) && !P.can(now, action) && !ALWAYS_BEFORE(action)) gained.push(`${id} ${now.roleName} ${action}`); }
     const items = probe(id);
     for (const action of Old.DRAFT_ACTIONS) for (const item of items) { asked++; if (Old.can(before, action, item) && !P.can(now, action, item)) gained.push(`${id} ${now.roleName} ${action} ${JSON.stringify(item)}`); }
     for (const action of Old.STORY_ACTIONS) for (const s of SECTION_LIST) for (const createdBy of [id, 99999]) { asked++; if (Old.can(before, action, { section: s }) && !P.can(now, action, { section: s, createdBy })) gained.push(`${id} ${now.roleName} ${action} ${s}`); }
@@ -401,7 +407,7 @@ async function rollback({ admin }) {
     for (const p of record.paths) for (const m of ['GET', 'POST']) {
       asked++;
       const was = Old.mayReachPath(before, p) && !(before.role !== 'admin' && P.isAdminOnlyPath(p, m));
-      if (was && !P.mayReachPath(now, p, m)) gained.push(`${id} ${now.roleName} ${m} ${p}`);
+      if (was && !P.mayReachPath(now, p, m) && !ALWAYS_BEFORE(p)) gained.push(`${id} ${now.roleName} ${m} ${p}`);
     }
   }
   check(`rolling back never gives anyone more: ${cases.length} people, ${asked} questions`, gained.length === 0 && asked > 300_000, `${gained.length}: ${gained.slice(0, 5).join(' | ')}`);
@@ -428,7 +434,7 @@ async function req(who, method, url, fields) {
   const res = await fetch(BASE + url, { method, headers: h, body, redirect: 'manual' });
   return { status: res.status, text: await res.text(), loc: res.headers.get('location') ?? '' };
 }
-const SCREENS = { '/admin/navigation': 'navigation.manage', '/admin/issues': 'issue.manage', '/admin/sections': 'sections.manage', '/admin/homepage': 'homepage.manage', '/admin/header-footer': 'chrome.manage', '/admin/appearance': 'appearance.manage', '/admin/backups': 'backups.manage', '/admin/audit': 'activity.view', '/admin/authors': 'author.manage', '/admin/churches': 'church.manage', '/admin/topics': 'topic.manage', '/admin/pages': 'page.manage', '/admin/calendar': 'calendar.view', '/admin/media': 'media.use', '/admin/editors': 'editors.view' };
+const SCREENS = { '/admin/navigation': 'navigation.manage', '/admin/issues': 'issue.manage', '/admin/sections': 'sections.manage', '/admin/homepage': 'homepage.manage', '/admin/header-footer': 'chrome.manage', '/admin/appearance': 'appearance.manage', '/admin/backups': 'backups.manage', '/admin/audit': 'activity.view', '/admin/services': 'services.manage', '/admin/authors': 'author.manage', '/admin/churches': 'church.manage', '/admin/topics': 'topic.manage', '/admin/pages': 'page.manage', '/admin/calendar': 'calendar.view', '/admin/media': 'media.use', '/admin/editors': 'editors.view' };
 const link = (html, href) => new RegExp(`<a[^>]*href="${href}"`).test(html);
 
 async function served() {

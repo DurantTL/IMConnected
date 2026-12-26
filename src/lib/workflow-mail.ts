@@ -7,7 +7,7 @@ import { getDb } from './db';
 import { loadActor, loadDraftItem } from './draft-access';
 import { can } from './permissions';
 import { readReviewState } from './review-state';
-import { buildWorkflowEmail, postEmail, type WorkflowKind } from './email';
+import { buildWorkflowEmail, emailConfigured, postEmail, type WorkflowKind } from './email';
 
 export type { WorkflowKind };
 
@@ -144,7 +144,7 @@ async function drain(): Promise<void> {
  * once; does nothing when email is not configured.
  */
 export function sendWorkflowMail(kind: WorkflowKind, draftId: number, actorId: number, assigneeId: number | null = null, env = process.env): void {
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return;
+  if (!emailConfigured(env)) return;
   try {
     // Chosen now, at the time of the action; each is checked again as their message goes out.
     const ids = candidates(kind, draftId, assigneeId).filter((id) => recipient(kind, draftId, id, actorId) !== null);

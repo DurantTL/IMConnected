@@ -3,7 +3,7 @@
 // loaded again inside the transaction, and these rules hold whatever a screen offers:
 //   - the Administrator role can't be changed or removed, and only custom roles are renamed or deleted;
 //   - nobody gives, takes away or touches what they don't hold themselves, or changes their own rights;
-//   - writing your own drafts, the calendar and the photo library belong to every role;
+//   - writing your own drafts belongs to every role;
 //   - users.role and users.access only ever say what an OLDER image may safely read (docs/STORAGE.md "Rolling back").
 // Audit entries hold ids, permission keys and field names only.
 import { randomBytes } from 'node:crypto';
@@ -93,7 +93,7 @@ function transaction<T>(work: () => T): T {
   }
 }
 
-/** A new custom role, empty but for the floor, or a copy of an existing one (never a copy of Administrator). */
+/** A new custom role with what a Contributor has unless `grants` says otherwise, or a copy of an existing one (never a copy of Administrator). */
 export function createRole(actorId: number, input: { name: string; copyOf?: string; grants?: readonly Grant[] }, ip: string): RoleResult {
   return transaction(() => {
     const actor = loadActor(actorId);
@@ -102,7 +102,7 @@ export function createRole(actorId: number, input: { name: string; copyOf?: stri
     if (!name) return fail('Give the role a name.');
     if (nameTaken(name)) return fail('There is already a role with that name.');
     if (input.copyOf !== undefined && (input.copyOf === 'admin' || !getRole(input.copyOf))) return fail('Choose a role to copy.');
-    const grants = cleanGrants(input.grants ?? (input.copyOf ? grantsOf(input.copyOf) : []));
+    const grants = cleanGrants(input.grants ?? (input.copyOf ? grantsOf(input.copyOf) : BUILTIN_ROLES.contributor.grants));
     if (!grants) return fail('Choose permissions from the list.');
     const id = `r_${randomBytes(8).toString('hex')}`;
     if (!holdsAll(actor, asActor(id, grants))) return fail(NOT_HELD, 403);

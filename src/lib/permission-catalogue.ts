@@ -17,8 +17,8 @@ export interface Permission {
   /** Takes a scope; without it the permission is on ('all') or off. */
   scoped?: boolean;
   /**
-   * Every role has it and it can't be removed: it is what a Contributor has on every release. An older image reads any
-   * role it does not know as at least a Contributor, so a role without one of these would gain it after a rollback.
+   * Every role has it and it can't be removed: writing your own drafts, so everyone who signs in has a home that works.
+   * The calendar and the photo library can be taken away; an older image shows them again (docs/STORAGE.md).
    */
   floor?: boolean;
 }
@@ -31,8 +31,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'stories.feature', group: 'Stories', label: 'Choose featured stories', hint: 'The big story at the top of the site', scoped: true },
   { key: 'correction.remove', group: 'Stories', label: 'Remove a published correction' },
   { key: 'notes.moderate', group: 'Stories', label: 'Delete anyone’s internal notes' },
-  { key: 'calendar.view', group: 'Content', label: 'Calendar', floor: true },
-  { key: 'media.use', group: 'Content', label: 'Photo library', hint: 'Look at, choose and upload photos', floor: true },
+  { key: 'calendar.view', group: 'Content', label: 'Calendar' },
+  { key: 'media.use', group: 'Content', label: 'Photo library', hint: 'Look at, choose and upload photos' },
   { key: 'media.manage', group: 'Content', label: 'Manage the photo library', hint: 'Edit details and delete' },
   { key: 'author.manage', group: 'Content', label: 'Manage authors' },
   { key: 'author.link', group: 'Content', label: 'Link existing stories to authors' },
@@ -52,6 +52,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'people.manage', group: 'People', label: 'Invite people and change roles' },
   { key: 'roles.manage', group: 'People', label: 'Roles' },
   { key: 'contact.view', group: 'Private and sensitive', label: 'See submitters’ contact details', hint: 'Email, phone and notes from the public form and the AI agent', scoped: true },
+  { key: 'services.manage', group: 'Private and sensitive', label: 'Connections', hint: 'Keys for email and other services' },
   { key: 'activity.view', group: 'Private and sensitive', label: 'Activity log' },
 ];
 
@@ -70,7 +71,7 @@ export const BUILTIN_ROLE_IDS = ['admin', 'editor', 'section', 'contributor'] as
 export type BuiltinRoleId = (typeof BUILTIN_ROLE_IDS)[number];
 
 const at = (scope: Scope, ...keys: string[]): Grant[] => keys.map((k) => [k, permission(k)?.scoped ? scope : 'all'] as const);
-const CONTRIBUTOR: Grant[] = at('all', ...FLOOR);
+const CONTRIBUTOR: Grant[] = at('all', ...FLOOR, 'calendar.view', 'media.use');
 const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'];
 
 /** The four built-in roles, decided exactly as the fixed levels were before. Migration 059 seeds the same rows. */

@@ -3,6 +3,7 @@
 // revisions, reopen, schedules, bulk publish, bulk edit, Studio, the agent, import and adoption have no way to add one.
 // The text is stored as typed (after cleaning) and escaped on output, never HTML or Markdown. It is not indexed for
 // search (it can repeat the very name or fact that was wrong) and never written to the audit log or a server log.
+import { markScrub, scrubPending as anyScrubPending, scrubWithRetry } from './db-scrub';
 import { getDb } from './db';
 import { eraseCorrection } from './db/erase-correction.mjs';
 import { audit } from './auth/audit';
@@ -86,48 +87,8 @@ export function recordNote(slug: string, note: PublicNote, day: string, now: num
 // meanwhile.) Another reader (the nightly backup) can hold the checkpoint up: then a flag stays in app_state, the server
 // keeps trying, and the corrections screen says so.
 
-const SCRUB_KEY = 'corrections_scrub_pending';
-/** How long one try waits for another connection. The server does nothing else meanwhile, so it is short. */
-const SCRUB_WAIT_MS = 100;
-const SCRUB_RETRY_MS = [2000, 5000, 15_000, 30_000, 60_000];
-let retry: ReturnType<typeof setTimeout> | undefined;
-
-/** Is a removed correction's text still waiting to be cleared out of the database files? */
-export const scrubPending = (): boolean => !!getDb().prepare('SELECT 1 FROM app_state WHERE key = ?').get(SCRUB_KEY);
-
-const markScrub = (now = Date.now()): void => {
-  getDb().prepare("INSERT INTO app_state (key, value, updated_at) VALUES (?, '1', ?) ON CONFLICT(key) DO UPDATE SET updated_at = excluded.updated_at").run(SCRUB_KEY, now);
-};
-
-/** One try at whatever is left to clear. True when nothing is. Never throws. */
-export function scrubDatabase(): boolean {
-  const db = getDb();
-  try {
-    if (!scrubPending()) return true;
-    db.exec(`PRAGMA busy_timeout = ${SCRUB_WAIT_MS}`);
-    try {
-      // The answer's `busy` is 1 when a reader kept the log from being emptied.
-      const done = (db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get() as { busy: number }).busy === 0;
-      if (done) db.prepare('DELETE FROM app_state WHERE key = ?').run(SCRUB_KEY);
-      return done;
-    } finally {
-      db.exec('PRAGMA busy_timeout = 5000');
-    }
-  } catch (err) {
-    console.error('[corrections] the database could not be cleared yet:', err instanceof Error ? err.message.slice(0, 120) : 'unknown error');
-    return false;
-  }
-}
-
-/** Clear now, and if something is in the way try again later until it is done (also after a restart: retention.ts). */
-export function scrubWithRetry(attempt = 0): boolean {
-  if (retry) clearTimeout(retry);
-  retry = undefined;
-  if (scrubDatabase()) return true;
-  retry = setTimeout(() => scrubWithRetry(attempt + 1), SCRUB_RETRY_MS[Math.min(attempt, SCRUB_RETRY_MS.length - 1)]);
-  retry.unref?.();
-  return false;
-}
+/** Is a removed correction's text still waiting to be cleared out of the database files? (db-scrub.ts keeps trying.) */
+export const scrubPending = (): boolean => anyScrubPending(['corrections_scrub_pending']);
 
 /**
  * Remove one correction (administrators only): the row is deleted with an audit entry holding ids only, then the database
@@ -138,7 +99,7 @@ export function removeCorrection(storyId: number, correctionId: number, userId: 
   if (!userMay(userId, 'correction.remove')) return 'not_allowed';
   const removed = inTransaction(() => {
     if (!eraseCorrection(getDb(), correctionId, storyId)) return false;
-    markScrub();
+    markScrub('corrections_scrub_pending');
     audit('story.correction_remove', { userId, target: `story:${storyId}`, detail: { correctionId }, ip });
     return true;
   });

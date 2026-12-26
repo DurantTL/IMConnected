@@ -59,7 +59,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -361,12 +361,13 @@ const ROUTES: Route[] = [
   route(/^\/admin\/header-footer$/, ['chrome.manage']),
   route(/^(\/api)?\/admin\/audit$/, ['activity.view']),
   route(/^(\/api\/admin\/backups(\/.*)?|\/admin\/backups)$/, ['backups.manage']),
+  route(/^\/admin\/services$/, ['services.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
 
 /** The addresses that were for administrators only when the built-in roles were fixed (they keep that wording). */
 export const isAdminOnlyPath = (path: string, method: string): boolean =>
-  /^\/admin\/(navigation|sections(\/.*)?|appearance(\/preview)?|homepage(\/preview)?|header-footer|issues|audit|backups|corrections\/.*)$/.test(path) ||
+  /^\/admin\/(navigation|sections(\/.*)?|appearance(\/preview)?|homepage(\/preview)?|header-footer|issues|audit|backups|services|corrections\/.*)$/.test(path) ||
   /^\/api\/admin\/(audit|backups(\/.*)?|editors(\/.*)?)$/.test(path) ||
   (path === '/admin/editors' && !['GET', 'HEAD', 'OPTIONS'].includes(method));
 

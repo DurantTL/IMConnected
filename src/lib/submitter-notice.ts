@@ -2,7 +2,7 @@
 // Sent only after the publish transaction has committed; a failure never undoes or blocks publishing. The address
 // is read here and handed to the email service only: it is never logged, audited or stored anywhere new.
 import { getDb } from './db';
-import { buildPublishedEmail, postEmail } from './email';
+import { buildPublishedEmail, emailConfigured, postEmail } from './email';
 import { audit } from './auth/audit';
 
 /**
@@ -19,7 +19,7 @@ export async function notifySubmitterOfPublication(
   opts: { userId?: number | null; ip?: string | null } = {},
   env = process.env,
 ): Promise<'sent' | 'failed' | 'skipped'> {
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return 'skipped';
+  if (!emailConfigured(env)) return 'skipped';
   let to: string | null = null;
   try {
     const row = getDb()

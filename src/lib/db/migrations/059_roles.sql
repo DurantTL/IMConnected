@@ -81,6 +81,7 @@ INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('admin', 'roles.manage', 'all'),
   ('admin', 'contact.view', 'all'),
   ('admin', 'activity.view', 'all'),
+  ('admin', 'services.manage', 'all'),
   ('editor', 'stories.write', 'all'),
   ('editor', 'calendar.view', 'all'),
   ('editor', 'media.use', 'all'),
