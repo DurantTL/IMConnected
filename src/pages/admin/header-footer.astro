@@ -1,4 +1,5 @@
 ---
+import { organization } from '../../lib/organization';
 import { can } from '../../lib/permissions';
 import Admin from '../../layouts/Admin.astro';
 import { readChromeForAdmin, saveChrome } from '../../lib/chrome-store';
@@ -53,7 +54,7 @@ if (Astro.request.method === 'POST') {
       // Staged, like the home page editor: the defaults are shown in the form and nothing is saved until Save.
       const current = readChromeForAdmin();
       if (current.state.version !== Number(version)) { Astro.response.status = 409; error = 'Someone else changed the header and footer. Review the current version below and apply your changes again.'; shown = { header: current.state.header, footer: current.state.footer }; }
-      else shown = defaultChrome();
+      else shown = defaultChrome(organization());
       state = current.state; broken = current.broken;
       if (!error) staged = 'The default header and footer are loaded below. Unsaved: press Save header and footer to apply them.';
     } else {

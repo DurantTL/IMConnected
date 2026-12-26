@@ -3,7 +3,7 @@
 // settings (a plain GET form; no script). It decides nothing: the list is newMenu()'s, and each screen checks again.
 import Admin from '../../layouts/Admin.astro';
 import { newMenu } from '../../lib/admin-menu';
-import { can, homePath } from '../../lib/permissions';
+import { can, homePath, mayOpenInRoleView } from '../../lib/permissions';
 import { SCREENS, SEARCH_MAX, findSettings, settingsGroups } from '../../lib/settings-map';
 export const prerender = false;
 
@@ -12,7 +12,8 @@ if (!user.newDashboard) return Astro.redirect(homePath(user));
 const allowed = newMenu(user).find((g) => g.key === 'settings')?.items ?? [];
 const groups = settingsGroups(allowed);
 const q = (Astro.url.searchParams.get('q') ?? '').slice(0, SEARCH_MAX).trim();
-const found = q ? findSettings(q, allowed, (action) => can(user, action)) : [];
+// In the read-only view of a role, some places of a screen don't open.
+const found = q ? findSettings(q, allowed, (action) => can(user, action)).filter((f) => !Astro.locals.viewAs || mayOpenInRoleView(f.href.split('#')[0])) : [];
 ---
 <Admin title="Settings" current="settings" wide>
   <div class="admin-page-head"><div><h1>Settings</h1></div></div>
@@ -36,7 +37,6 @@ const found = q ? findSettings(q, allowed, (action) => can(user, action)) : [];
       {groups.map((g) => (
         <section class={g.personal ? 'nd-yours' : undefined} aria-labelledby={`set-${g.id}`}>
           <h2 id={`set-${g.id}`}>{g.label}</h2>
-          <p>{g.hint}</p>
           <ul class="nd-rows">
             {g.items.map((i) => <li><a href={i.href}><span class="nd-row-text"><strong>{i.label}</strong><small>{SCREENS[i.key]?.hint}</small></span></a></li>)}
           </ul>

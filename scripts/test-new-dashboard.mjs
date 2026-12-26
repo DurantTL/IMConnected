@@ -55,7 +55,7 @@ function customRole(id, grants) {
   run('INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES (?, ?, 0, 1, 1, 1)', id, `Synthetic ${id}`);
   for (const [p, s] of [['stories.write', 'all'], ...grants]) run('INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES (?, ?, ?)', id, p, s);
 }
-const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all']];
+const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all'], ['organization.manage', 'all']];
 const BODY = 'A made-up sample body long enough to be read.';
 let stamp = 1000;
 function draft(title, { by = null, s = 'news', source = 'editor', status = 'new', review = 'submitted', assignee = null, publishAt = null, error = null, kind = null, when = null, email = null } = {}) {
@@ -132,6 +132,8 @@ const get = (who, url, o) => req(who, 'GET', url, undefined, o);
 const snapshot = () => sha(JSON.stringify(q("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('sessions', 'app_state', 'sqlite_sequence') AND name NOT LIKE 'stories_fts%' ORDER BY name").map((t) => [t.name, q(`SELECT * FROM "${t.name}"`)])));
 const setNew = (key, on) => run('UPDATE users SET new_dashboard = ? WHERE id = ?', on ? 1 : 0, P[key].id);
 
+/** The whole menu of the new dashboard: "More". The sidebar has all of it but the settings screens (issue #254). */
+const moreOf = (html) => html.split('aria-label="All of the dashboard"')[1]?.split('</nav>')[0] ?? '';
 const navOf = (html) => html.split('aria-label="Editor navigation"')[1]?.split('</nav>')[0] ?? '';
 const hrefs = (html) => [...html.matchAll(/<a[^>]*?href="([^"]*)"/g)].map((m) => unescape(m[1]));
 const uniq = (a) => [...new Set(a)];
@@ -139,7 +141,7 @@ const draftIds = (html) => uniq([...html.matchAll(/href="\/admin\/drafts\/(\d+)"
 const mainOf = (html) => html.split('<main')[1]?.split('</main>')[0] ?? '';
 
 /** Every address the dashboard's menus can name. */
-const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
+const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/organization', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
 
 async function agreement() {
   const people = Object.keys(P).filter((k) => k !== 'paused');
@@ -152,7 +154,7 @@ async function agreement() {
     const snap = snapshot();
     const home = await get(who, '/admin/home');
     check(`${who}: Home opens`, home.status === 200, `${home.status} ${home.loc}`);
-    const nav = hrefs(navOf(home.text));
+    const nav = hrefs(moreOf(home.text));
     const settingsPage = nav.includes('/admin/settings') ? await get(who, '/admin/settings') : null;
     // Issue #251: the current dashboard's four lists are one place in the new menu, Content; they keep their addresses.
     const LISTS = ['/admin', '/admin/announcements', '/admin/events', '/admin/published'];
@@ -167,7 +169,9 @@ async function agreement() {
     for (const url of uniq(nav)) check(`${who}: menu link ${url} opens`, (await get(who, url)).status === 200);
     if (settingsPage) {
       const listed = hrefs(mainOf(settingsPage.text)).sort();
-      const inMenu = uniq(hrefs(navOf(home.text).split('data-group="settings"')[1] ?? '')).filter((h) => h !== '/admin/settings').sort();
+      const inMenu = uniq(hrefs(moreOf(home.text).split('data-group="settings"')[1] ?? '')).filter((h) => h !== '/admin/settings').sort();
+      const side = hrefs(navOf(home.text));
+      check(`${who}: the sidebar is the same menu without the settings screens`, side.join() === nav.filter((h) => !inMenu.includes(h)).join(), `${side} / ${nav}`);
       check(`${who}: the Settings page lists what the menu's Settings lists`, settingsPage.status === 200 && listed.join() === inMenu.join(), `${listed} / ${inMenu}`);
       for (const url of listed) check(`${who}: Settings link ${url} opens`, (await get(who, url)).status === 200);
     }
@@ -282,7 +286,7 @@ async function theSwitch() {
   check('...on the new dashboard’s Home', viewed.loc === '/admin/home', viewed.loc);
   const snap = snapshot();
   const v = await get('admin', '/admin/home', { jar: jar2 });
-  check('see-as Home is read only and reduced', v.status === 200 && v.text.includes('Read only') && !hrefs(navOf(v.text)).includes('/admin/roles') && !hrefs(navOf(v.text)).some((h) => h.includes('check=yes')), `${v.status}`);
+  check('see-as Home is read only and reduced', v.status === 200 && v.text.includes('Read only') && !hrefs(moreOf(v.text)).includes('/admin/roles') && !hrefs(navOf(v.text)).some((h) => h.includes('check=yes')), `${v.status}`);
   const forms = [...v.text.matchAll(/<form[^>]*method="post"[^>]*>[\s\S]*?<\/form>/g)].map((m) => m[0]).filter((f) => !f.includes('view-as/stop') && !f.includes('/api/admin/logout'));
   check('...no other form in it goes anywhere', forms.length > 0 && forms.every((f) => f.includes('action="/admin/view-as/closed"') || [...f.matchAll(/<button[^>]*>/g)].every((b) => / disabled/.test(b[0]))), forms.filter((f) => !f.includes('view-as/closed')).join('\n').slice(0, 300));
   check('...and switching is refused there', (await req('admin', 'POST', '/api/admin/dashboard', { to: 'current', page_user: String(P.admin.id) }, { jar: jar2 })).status === 403);
@@ -313,8 +317,8 @@ async function unchanged() {
     for (const m of html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) all += await (await fetch(base + m[1])).text();
     return all.replace(/\s+/g, '').replace(/data-astro-cid-\w+/g, '');
   };
-  // Allowed differences: the one new form, the menu link #246 added, asset names and the space between tags.
-  const normal = (s) => s.replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
+  // Allowed differences: the one new form, the menu links #246 and #255 added, asset names and the space between tags.
+  const normal = (s) => s.replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/organization" title="Organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '<script></script>').replace(/<script type="module">[\s\S]*?<\/script>/g, '<script></script>')
     .replace(/(^|[\s;{}])\/\/ [^\n]*\n/g, '$1\n').replace(/\s+/g, ' ').replace(/> </g, '><').replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/data-astro-cid-\w+(="true")?/g, '');
   for (const who of ['admin', 'writer']) {
@@ -378,7 +382,7 @@ async function browser() {
     // What the menu lists can be reached on screen at this size, not only in the HTML.
     await page.goto(BASE + '/admin/home');
     const seen = new Set();
-    const look = async () => { for (const h of await page.evaluate(() => [...document.querySelectorAll('.adm-side a, .nd-bar a')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && ((l) => l && l.getBoundingClientRect().width > 1)(e.querySelector('.adm-label') ?? e)).map((e) => e.getAttribute('href')))) seen.add(h); };
+    const look = async () => { for (const h of await page.evaluate(() => [...document.querySelectorAll('.adm-side a, .nd-bar a, .nd-settings a')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && ((l) => l && l.getBoundingClientRect().width > 1)(e.querySelector('.adm-label') ?? e)).map((e) => e.getAttribute('href')))) seen.add(h); };
     await look();
     if (width < 1024) { await page.locator('.nd-bar-more summary').click(); await look(); }
     else for (const url of ['/admin', '/admin/settings']) { await page.goto(BASE + url); await look(); }

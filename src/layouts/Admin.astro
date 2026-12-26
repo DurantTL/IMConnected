@@ -1,4 +1,5 @@
 ---
+import { DEFAULT_ORGANIZATION } from '../lib/organization-rules';
 import '../styles/global.css';
 import { organization, inPlaceWords, zoneShortWords } from '../lib/organization';
 import { countOpenDrafts } from '../lib/drafts';
@@ -25,6 +26,11 @@ interface Props {
 }
 const { title, current, wide, compact, trail } = Astro.props;
 const org = organization();
+// For the dashboard's scripts, only where they differ from the built-in ones (issue #255).
+const marks = {
+  ...(org.timeZone === DEFAULT_ORGANIZATION.timeZone ? {} : { 'data-zone': org.timeZone, 'data-zone-short': zoneShortWords() }),
+  ...(org.placeOne === DEFAULT_ORGANIZATION.placeOne && org.placeMany === DEFAULT_ORGANIZATION.placeMany ? {} : { 'data-place-one': org.placeOne, 'data-place-many': org.placeMany }),
+};
 const user = Astro.locals.user;
 const signedIn = !!(user && Astro.locals.session?.mfaPassed);
 // Issue #250: the person's own choice. Sign-in pages always look the same.
@@ -87,7 +93,7 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     {isNew && <style is:inline set:html={newCss} />}
   </head>
-  <body class:list={['admin', { 'adm-compact': compact, 'adm-plain': !signedIn, nd: isNew }]} data-zone={org.timeZone} data-zone-short={zoneShortWords()} data-place-one={org.placeOne} data-place-many={org.placeMany}>
+  <body class:list={['admin', { 'adm-compact': compact, 'adm-plain': !signedIn, nd: isNew }]} {...marks}>
     {isNew ? (
       <NewShell groups={newMenu(user)} active={active} current={current} waiting={waiting} initials={initials} crumb={crumb} role={levelLabel(user)} wide={wide} compact={compact}>
         <slot />

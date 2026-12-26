@@ -28,6 +28,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
     { label: 'Site', items: [
       ...when(may('page.manage'), 'pages', '/admin/pages', 'Pages'),
       ...when(may('navigation.manage'), 'navigation', '/admin/navigation', 'Website menu'),
+      ...when(may('organization.manage'), 'organization', '/admin/organization', 'Organization'),
       ...when(may('sections.manage'), 'sections', '/admin/sections', 'Sections'),
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),
       ...when(may('backups.manage'), 'backups', '/admin/backups', 'Backups'),

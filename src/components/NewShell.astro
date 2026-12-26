@@ -17,6 +17,8 @@ interface Props { groups: NewGroup[]; active?: string; current?: string; waiting
 const { groups, active, current, waiting, initials, crumb, role, wide, compact } = Astro.props;
 const user = Astro.locals.user!;
 const org = organization();
+// The sidebar has only "Settings": its page lists every screen, and each screen shows its group. "More" lists them all.
+const side = groups.map((g) => (g.key === 'settings' ? { ...g, items: [] } : g));
 const bar = { groups, active, current, waiting, initials };
 ---
 <a class="skip" href="#main">Skip to content</a>
@@ -26,7 +28,7 @@ const bar = { groups, active, current, waiting, initials };
   <aside class="adm-side" aria-label={`${org.name} editor dashboard`}>
     <a class="admin-brand" href="/admin/home"><span class="adm-tile" aria-hidden="true">{[...org.name][0]}</span><span class="adm-brand-text"><strong>{org.name}</strong><span class="admin-brand-kicker">Editor dashboard</span></span></a>
     <div class="adm-panel">
-      <nav aria-label="Editor navigation"><NewMenu groups={groups} active={active} current={current} waiting={waiting} /></nav>
+      <nav aria-label="Editor navigation"><NewMenu groups={side} active={active} current={current} waiting={waiting} /></nav>
       <NewUser initials={initials} />
     </div>
   </aside>

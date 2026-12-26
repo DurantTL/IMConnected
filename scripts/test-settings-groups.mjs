@@ -54,7 +54,7 @@ function customRole(id, grants) {
   run('INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES (?, ?, 0, 1, 1, 1)', id, `Synthetic ${id}`);
   for (const [p, s] of [['stories.write', 'all'], ...grants]) run('INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES (?, ?, ?)', id, p, s);
 }
-const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all']];
+const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all'], ['organization.manage', 'all']];
 function seed(dir, root) {
   db = openDatabase(dir);
   runMigrations(db, readMigrationsFromDir(path.join(root, 'src/lib/db/migrations')));
@@ -109,14 +109,13 @@ function fill() {
   person('extra', { extras: [['navigation.manage', 'grant', 'all', null], ['backups.manage', 'grant', 'all', Date.now() + DAY]] });
   person('expired', { extras: [['navigation.manage', 'grant', 'all', Date.now() - DAY]] });
   person('limited', { access: 'full', extras: [['calendar.view', 'remove', 'all', null]] });
-  // Most people have a password, so "Change password" is on their My account; never used to sign in. (Without one the
-  // search's link opens the top of My account.)
-  for (const k of Object.keys(P)) run("INSERT INTO password_credentials (user_id, hash, updated_at) VALUES (?, 'synthetic-unused', 1)", P[k].id);
+  // Most people have a password, never used to sign in; the writer has none, so "Password" leads to "Set a password".
+  for (const k of Object.keys(P).filter((k) => k !== 'writer')) run("INSERT INTO password_credentials (user_id, hash, updated_at) VALUES (?, 'synthetic-unused', 1)", P[k].id);
 }
 
 // What the issue asks for, written here on its own: which screen is in which group.
 const GROUPS = [
-  ['Your organization', ['/admin/sections', '/admin/navigation']],
+  ['Your organization', ['/admin/organization', '/admin/sections', '/admin/navigation']],
   ['Brand and style guide', ['/admin/appearance', '/admin/header-footer']],
   ['People and roles', ['/admin/editors', '/admin/roles', '/admin/notices', '/admin/security']],
   ['Publishing', ['/admin/homepage']],
@@ -150,6 +149,7 @@ async function broken(who, href, o) {
 
 // ---------- the tables ----------
 let M;
+const LABEL = new Map();
 async function tables() {
   const vite = await createServer({ configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
   try {
@@ -158,6 +158,8 @@ async function tables() {
     const P2 = await vite.ssrLoadModule('/src/lib/permissions.ts');
     M = { entries: S.SETTINGS };
     const admin = { id: 1, status: 'active', role: 'admin', access: 'full', sections: [], extras: [] };
+    for (const i of A.newMenu(admin).find((g) => g.key === 'settings').items) LABEL.set(i.href, i.label);
+    check('every screen has a name to look for', SCREEN_URLS.every((u) => LABEL.get(u)));
     const grouped = S.SETTINGS_GROUPS.flatMap((g) => g.keys);
     check('eight groups for the organization, in the issue’s order, and the person’s own apart', S.SETTINGS_GROUPS.filter((g) => !g.personal).map((g) => g.label).join('; ') === GROUPS.slice(0, 8).map((g) => g[0]).join('; ') && S.SETTINGS_GROUPS.filter((g) => g.personal).map((g) => g.keys.join()).join() === 'account,profile');
     check('no screen is in two groups', new Set(grouped).size === grouped.length);
@@ -197,6 +199,10 @@ async function everyone() {
     const hidden = SCREEN_URLS.filter((u) => !opens.includes(u));
     const names = (html) => hidden.filter((u) => new RegExp(`href="${u}([#?/"])`).test(html));
     check(`${who}: the page's source never names a hidden screen`, names(index.text).length === 0, names(index.text).join());
+    // Nor its words, outside the groups' own titles ("People and roles").
+    const said = visible(index.text).split('<main')[1].split('</main>')[0].replace(/<h2[^>]*>[^<]*<\/h2>/g, '');
+    const told = hidden.filter((u) => new RegExp(`\\b${LABEL.get(u)}\\b`, 'i').test(said.replace(/<[^>]*>/g, ' ')));
+    check(`${who}: the page's words never name a hidden screen`, told.length === 0, told.join());
 
     // The group's tabs, on every screen of it.
     for (const url of opens) {
@@ -227,18 +233,17 @@ async function everyone() {
       const missing = M.entries.filter((e) => !found.has(e.href));
       check('an administrator finds every setting in the table', missing.length === 0, missing.map((e) => e.label).join());
     }
-    const invite = links((await search(who, 'invite someone')).text).some((l) => l.href === '/admin/editors#ec-invite');
+    const invite = links((await search(who, 'invite someone')).text).some((l) => l.href === '/admin/editors#inv-name');
     check(`${who}: "Invite someone" is offered only to those who may`, invite === ['admin', 'only people.manage all'].includes(who));
     check(`${who}: looking around writes nothing`, snapshot() === snap);
   }
 }
 
 async function search_() {
-  const EXAMPLES = { logo: '/admin/header-footer', 'quiet hours': '/admin/account#quiet_start', 'session length': '/admin/security#sec-lifetimeDays', footer: '/admin/header-footer', 'reply-to': '/admin/services/email#mail-general-replyTo', 'Reply To': '/admin/services/email#mail-general-replyTo', 'how long am I signed in': null, 'invite a new user': '/admin/editors#ec-invite', colour: '/admin/appearance', 'newsletter signup': '/admin/navigation#newsletter-signup' };
+  const EXAMPLES = { logo: '/admin/header-footer', 'quiet hours': '/admin/account#quiet_start', 'session length': '/admin/security#sec-lifetimeDays', footer: '/admin/header-footer', 'reply-to': '/admin/services/email#mail-settings', 'Reply To': '/admin/services/email#mail-settings', 'how long am I signed in': '/admin/security#sec-lifetimeDays', 'invite a new user': '/admin/editors#inv-name', homepage: '/admin/homepage', colours: '/admin/appearance', signin: '/admin/security', logout: '/admin/security', signout: '/admin/account#sess', 'e-mail': '/admin/notices', 'two-factor': '/admin/security#sec-freshMinutes', mfa: '/admin/account#rc', authenticator: '/admin/account#rc', 'reset password': '/admin/account#password', 'remove user': '/admin/editors', 'hide a category': '/admin/sections', 'turn off emails': '/admin/notices', 'stop emails': '/admin/account#nt', colour: '/admin/appearance', 'newsletter signup': '/admin/navigation#newsletter-signup' };
   for (const [text, href] of Object.entries(EXAMPLES)) {
     const r = await search('admin', text);
-    if (href) check(`search "${text}" leads to ${href}`, links(r.text).some((l) => l.href === href), links(r.text).map((l) => l.href).join());
-    else check(`search "${text}" answers`, r.status === 200);
+    check(`search "${text}" leads to ${href}`, links(r.text).some((l) => l.href === href), links(r.text).map((l) => l.href).join());
   }
   check('the check of places would catch a missing place or screen', !!(await broken('admin', '/admin/security#no-such-place')) && !!(await broken('admin', '/admin/no-such-screen')) && !(await broken('admin', '/admin/security#sec-idleHours')));
   const none = await search('admin', 'zebra crossing');
@@ -275,8 +280,9 @@ async function around() {
   await get(null, '/admin/settings?q=footer', { jar });
   check('...and signing in leads back to Settings', (await get('admin', '/admin/login', { jar })).loc === '/admin/settings');
 
-  // "See the dashboard as this role".
-  for (const [roleId, seen] of [['contributor', ['/admin/account', '/admin/profile']], ['editor', ['/admin/account', '/admin/profile']]]) {
+  // "See the dashboard as this role": every result there opens too, though adding a section doesn't.
+  const sectionsRole = `custom-${SINGLES.findIndex(([p]) => p === 'sections.manage')}`;
+  for (const [roleId, seen] of [[sectionsRole, ['/admin/sections']], ['contributor', ['/admin/account', '/admin/profile']], ['editor', ['/admin/account', '/admin/profile']]]) {
     const view = {};
     const started = await req('admin', 'POST', '/admin/roles', { action: 'view', role: roleId, page_user: String(P.admin.id) }, { jar: view });
     check(`see-as ${roleId} starts`, started.status === 303 && Object.keys(view).length > 0, `${started.status}`);
@@ -287,6 +293,11 @@ async function around() {
     for (const text of ['session length', 'reply-to', 'invite someone', 'roles']) {
       const r = await search('admin', text, { jar: view });
       check(`see-as ${roleId}: "${text}" finds nothing of the administrator's`, r.status === 200 && links(r.text).every((l) => listed.includes(l.href.split('#')[0])), links(r.text).map((l) => l.href).join());
+    }
+    for (const text of ['section', 'account', 'password']) {
+      const dead = [];
+      for (const l of links((await search('admin', text, { jar: view })).text)) { const r = await get('admin', l.href.split('#')[0], { jar: view }); if (r.status !== 200) dead.push(`${l.href} ${r.status}`); }
+      check(`see-as ${roleId}: every result for "${text}" opens`, dead.length === 0, dead.join());
     }
     check(`see-as ${roleId}: the search form is a plain GET and still works`, index.text.includes('method="get" action="/admin/settings"'));
     const account = await get('admin', '/admin/account', { jar: view });
@@ -339,6 +350,10 @@ async function browser() {
   check('no JavaScript, keyboard: search, then the place', page.url().endsWith('#quiet_start') && await page.locator('#quiet_start').evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), page.url());
   await page.locator('.nd-tabs a', { hasText: 'My profile' }).focus();
   await Promise.all([page.waitForURL(/\/admin\/profile/), page.keyboard.press('Enter')]);
+  await page.goto(BASE + '/admin/settings?q=invite');
+  await Promise.all([page.waitForURL(/\/admin\/editors/), page.locator('.nd-results a', { hasText: 'Invite someone' }).click()]);
+  check('"Invite someone" opens the closed form', await page.locator('#inv-name').isVisible());
+  await page.goBack(); await page.goto(BASE + '/admin/profile');
   check('no JavaScript: a tab opens its screen', await page.locator('.nd-tabs a[aria-current]').textContent() === 'My profile');
   await page.context().close();
 

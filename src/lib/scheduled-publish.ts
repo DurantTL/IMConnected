@@ -22,7 +22,6 @@ import { statusSql } from './actor-sql';
 import { inZone, zoneParts, zoneWords } from './organization';
 import { messageZone } from './messages';
 
-export const SCHEDULE_ZONE = 'America/Chicago';
 export { MAX_FAILURES };
 messageZone(zoneWords); // the words for the zone in "that time has already passed"
 export const CLAIM_STALE_MS = 5 * 60_000;
