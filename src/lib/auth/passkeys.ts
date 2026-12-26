@@ -8,6 +8,7 @@ import {
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { getDb } from '../db';
+import { statusSql } from '../actor-sql';
 import type { SessionUser } from './session';
 import { hasConfirmedTotp } from './totp';
 
@@ -205,7 +206,7 @@ export async function finishAuthentication(
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT p.id, p.user_id, p.public_key, p.counter, p.transports, u.email, u.status
+      `SELECT p.id, p.user_id, p.public_key, p.counter, p.transports, u.email, ${statusSql('u')} AS status
          FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.id = ?`,
     )
     .get(credId) as { id: string; user_id: number; public_key: string; counter: number; transports: string | null; email: string; status: string } | undefined;
@@ -259,14 +260,16 @@ export function renamePasskey(userId: number, id: string, name: string): boolean
  * Remove a passkey unless it is the user's last second factor (a confirmed authenticator app counts as another).
  * Callers must have checked a fresh second factor first.
  */
-export function removePasskey(userId: number, id: string): 'removed' | 'last_factor' | 'not_found' {
+/** `keeps` is asked inside the transaction: false when removing it would leave no way of signing in that works (issue #246). */
+export function removePasskey(userId: number, id: string, keeps: () => boolean = () => true): 'removed' | 'last_factor' | 'last_way_in' | 'not_found' {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
     const exists = db.prepare('SELECT 1 AS x FROM passkeys WHERE id = ? AND user_id = ?').get(id, userId);
-    let out: 'removed' | 'last_factor' | 'not_found' = 'not_found';
+    let out: 'removed' | 'last_factor' | 'last_way_in' | 'not_found' = 'not_found';
     if (exists) {
       if (countPasskeys(userId) <= 1 && !hasConfirmedTotp(userId)) out = 'last_factor';
+      else if (!keeps()) out = 'last_way_in';
       else {
         db.prepare('DELETE FROM passkeys WHERE id = ? AND user_id = ?').run(id, userId);
         out = 'removed';

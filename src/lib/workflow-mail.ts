@@ -6,6 +6,7 @@
 // and logs name the draft id and user id only.
 import { getDb } from './db';
 import { loadActor, loadDraftItem } from './draft-access';
+import { activeSql } from './actor-sql';
 import { can } from './permissions';
 import { readReviewState } from './review-state';
 import { buildWorkflowEmail, emailConfigured, postEmail, type WorkflowKind } from './email';
@@ -76,7 +77,7 @@ export function workflowRecipient(kind: WorkflowKind, draftId: number, userId: n
   const db = getDb();
   const user = db
     .prepare(
-      `SELECT u.email FROM users u WHERE u.id = ? AND u.status = 'active' AND u.${WORKFLOW_COLUMN[kind]} = 1
+      `SELECT u.email FROM users u WHERE u.id = ? AND ${activeSql('u')} AND u.${WORKFLOW_COLUMN[kind]} = 1
          AND (EXISTS (SELECT 1 FROM totp_credentials t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
               OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`,
     )
@@ -102,7 +103,7 @@ export function workflowRecipient(kind: WorkflowKind, draftId: number, userId: n
 /** Who might get it; recipient() then decides for each. */
 function candidates(kind: WorkflowKind, draftId: number, assigneeId: number | null): number[] {
   const db = getDb();
-  if (kind === 'review') return (db.prepare("SELECT id FROM users WHERE status = 'active' ORDER BY id").all() as { id: number }[]).map((r) => r.id);
+  if (kind === 'review') return (db.prepare(`SELECT u.id FROM users u WHERE ${activeSql('u')} ORDER BY u.id`).all() as { id: number }[]).map((r) => r.id);
   if (kind === 'assigned') return assigneeId === null ? [] : [assigneeId];
   // Form, agent and Studio drafts have no creator account.
   const row = db.prepare('SELECT created_by FROM drafts WHERE id = ?').get(draftId) as { created_by: number | null } | undefined;

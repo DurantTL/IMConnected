@@ -6,23 +6,33 @@ import { audit } from '../../../lib/auth/audit';
 import { field, readForm } from '../../../lib/auth/form';
 import { clientIp } from '../../../lib/request';
 import { getDb } from '../../../lib/db';
+import { PROVIDER_LABEL, enabledProviders } from '../../../lib/auth/oauth';
+import { canEnrollWithoutMfa } from '../../../lib/auth/mfa';
+import { invitationAllowed, methodAllowed } from '../../../lib/security-settings';
 export const prerender = false;
 
 // Accept an invite: set a password, activate the account, start a session that still needs 2FA.
 const tokenHash = hashToken(Astro.params.token ?? '');
 const db = getDb();
-const invite = db
+let invite = db
   .prepare(
     `SELECT i.user_id, u.name, u.email FROM invites i JOIN users u ON u.id = i.user_id
       WHERE i.token_hash = ? AND i.used_at IS NULL AND i.expires_at > ? AND u.status = 'invited'`,
   )
   .get(tokenHash, Date.now()) as { user_id: number; name: string; email: string } | undefined;
+// The allowed domains are checked again here: they may have been narrowed since the invitation was sent.
+if (invite && !invitationAllowed(invite.email)) invite = undefined;
+const passwords = methodAllowed('password');
+const providers = enabledProviders().filter(methodAllowed);
 
 let error = '';
 let invalid = !invite;
 let name = invite?.name ?? '';
 if (!invite) {
   Astro.response.status = 404;
+} else if (Astro.request.method === 'POST' && !passwords) {
+  error = 'Sign-in with a password is turned off on this site.';
+  Astro.response.status = 403;
 } else if (Astro.request.method === 'POST') {
   const form = await readForm(Astro.request);
   name = (form ? field(form, 'name', 200) : '').trim() || invite.name;
@@ -35,10 +45,13 @@ if (!invite) {
     const hash = await hashPassword(password);
     const now = Date.now();
     let accepted = false;
+    let moved = false;
     db.exec('BEGIN IMMEDIATE');
     try {
       // Both updates must hit exactly one row (unused and unexpired invite, user still 'invited'), or nothing is kept.
-      const used = db.prepare('UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').run(now, tokenHash, now);
+      // The settings are asked again here: they may have changed while the password was being prepared.
+      moved = !methodAllowed('password') || !invitationAllowed(invite.email);
+      const used = moved ? { changes: 0 } : db.prepare('UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').run(now, tokenHash, now);
       const activated = Number(used.changes) === 1
         ? db.prepare("UPDATE users SET status = 'active', name = ?, activated_at = COALESCE(activated_at, ?), updated_at = ? WHERE id = ? AND status = 'invited'").run(name, now, now, invite.user_id)
         : null;
@@ -53,6 +66,7 @@ if (!invite) {
       db.exec('ROLLBACK');
       throw err;
     }
+    if (moved) return Astro.redirect(Astro.url.pathname, 303); // shows how the invitation can be accepted now
     if (!accepted) {
       invalid = true; // used, expired or the account changed in the meantime
       Astro.response.status = 404;
@@ -63,13 +77,31 @@ if (!invite) {
       const { token } = createSession(invite.user_id, { ip, userAgent: Astro.request.headers.get('user-agent'), mfaPassed: false });
       setSessionCookie(Astro.cookies, token);
       audit('auth.invite_accepted', { userId: invite.user_id, ip });
-      return Astro.redirect('/admin/2fa/setup', 303);
+      // Someone put back to Invited may still have their second step (issue #246): they prove it instead of setting one up.
+      return Astro.redirect(canEnrollWithoutMfa({ id: invite.user_id }) ? '/admin/2fa/setup' : '/admin/2fa', 303);
     }
   }
 }
 ---
 <Admin title="Accept invite">
-  {invite && !invalid ? (
+  {invite && !invalid && !passwords ? (
+    <>
+      <h1>Accept your invitation</h1>
+      <div class="admin-card">
+        {error && <p class="admin-error" role="alert">{error}</p>}
+        {providers.length > 0 ? (
+          <>
+            <p class="admin-note">Welcome. Sign in with the work account for {invite.email} to accept. Next you’ll set up two-step sign-in.</p>
+            <ul class="oauth-list">
+              {providers.map((p) => <li><a class="admin-button oauth-button" href={`/admin/oauth/${p}`}>Sign in with {PROVIDER_LABEL[p]}</a></li>)}
+            </ul>
+          </>
+        ) : (
+          <p class="admin-note">This invitation can’t be accepted at the moment. Ask an administrator.</p>
+        )}
+      </div>
+    </>
+  ) : invite && !invalid ? (
     <>
       <h1>Set your password</h1>
       <form class="admin-card" method="post">

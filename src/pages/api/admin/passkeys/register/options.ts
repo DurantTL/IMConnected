@@ -3,6 +3,7 @@ import { canEnrollWithoutMfa } from '../../../../../lib/auth/mfa';
 import { passkeysEnabled, registrationOptions } from '../../../../../lib/auth/passkeys';
 import { audit } from '../../../../../lib/auth/audit';
 import { clientIp } from '../../../../../lib/request';
+import { methodAllowed } from '../../../../../lib/security-settings';
 
 export const prerender = false;
 
@@ -17,6 +18,7 @@ export const POST: APIRoute = async ({ locals, request, clientAddress }) => {
   const session = locals.session;
   if (!user || !session) return reply(401, { ok: false, error: 'Sign in required.' });
   if (!passkeysEnabled()) return reply(503, { ok: false, error: 'Passkeys are not available on this site.' });
+  if (!methodAllowed('passkey')) return reply(403, { ok: false, error: 'New passkeys are turned off on this site.' });
   if (!session.mfaPassed && !canEnrollWithoutMfa(user)) {
     audit('auth.enroll_refused', { userId: user.id, ip: clientIp(request, clientAddress), detail: { factor: 'passkey' } });
     return reply(403, { ok: false, error: 'Two-factor is already set up for this account.' });

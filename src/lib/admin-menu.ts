@@ -31,6 +31,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('backups.manage'), 'backups', '/admin/backups', 'Backups'),
       ...when(may('chrome.manage'), 'header-footer', '/admin/header-footer', 'Header and footer'),
       ...when(may('appearance.manage'), 'appearance', '/admin/appearance', 'Appearance'),
+      ...when(may('security.manage'), 'security', '/admin/security', 'Sign-in and security'),
       ...when(may('services.manage'), 'services', '/admin/services', 'Connections'),
       ...when(may('notices.manage'), 'notices', '/admin/notices', 'Email notices'),
       ...when(may('editors.view') || may('people.manage'), 'editors', '/admin/editors', 'People'),

@@ -3,6 +3,7 @@
 // claimed in one transaction before anything is sent, so a restart or a second process never sends them twice; a message
 // that may have been taken is never sent again. Everything is judged again here, and titles are read here.
 import { getDb } from './db';
+import { activeSql } from './actor-sql';
 import { loadActor, loadDraftItem } from './draft-access';
 import { can } from './permissions';
 import { mailDb } from './mail/settings';
@@ -70,7 +71,7 @@ function judge(userId: number, kind: NoticeKind, draftId: number): Due | null {
   // Set up: active, with a second factor.
   const user = db
     .prepare(
-      `SELECT u.email, u.notify_submissions FROM users u WHERE u.id = ? AND u.status = 'active'
+      `SELECT u.email, u.notify_submissions FROM users u WHERE u.id = ? AND ${activeSql('u')}
          AND (EXISTS (SELECT 1 FROM totp_credentials t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL)
               OR EXISTS (SELECT 1 FROM passkeys k WHERE k.user_id = u.id))`,
     )

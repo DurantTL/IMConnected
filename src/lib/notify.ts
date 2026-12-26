@@ -1,6 +1,6 @@
 // Tells the editors who opted in that a story arrived. Only the title and church leave the database
 // (never the submitter's name, email, phone or story text), and a failure never fails the submission.
-import { loadActors, loadDraftItem } from './draft-access';
+import { ACTIVE_USERS, loadActors, loadDraftItem } from './draft-access';
 import { can, type Actor } from './permissions';
 import { buildBatchNotice, buildSubmissionNotice, emailConfigured, postEmailBatch } from './email';
 import { dressed, noticeSettings, orgAllows } from './notice-settings';
@@ -12,7 +12,7 @@ import { enqueue, loadPrefs, sectionWanted, waits } from './notice-prefs';
  * The organization's choice of roles and a person's "only my sections" (issue #249) narrow it further.
  */
 export function notifyRecipients(draftIds: number[]): { userId: number; email: string; draftIds: number[] }[] {
-  const rows = loadActors<{ email: string }>("u.status = 'active' AND u.notify_submissions = 1", 'u.email');
+  const rows = loadActors<{ email: string }>(`${ACTIVE_USERS} AND u.notify_submissions = 1`, 'u.email');
   const items = draftIds.map((id) => ({ id, item: loadDraftItem(id) }));
   const settings = noticeSettings();
   return rows

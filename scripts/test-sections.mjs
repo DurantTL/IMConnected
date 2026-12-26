@@ -186,6 +186,7 @@ const normalize = (s) => withoutCanvas(s).replace(/<script\b[^>]*>[\s\S]*?<\/scr
   .replace(/<li><a href="\/admin\/services" title="Connections"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   // Issue #249 added one more, Email notices.
   .replace(/<li><a href="\/admin\/notices" title="Email notices"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
+  .replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   // Issue #245 renamed the Editors link to People and added Roles.
   .replace(/<li><a href="\/admin\/(editors|roles)" title="[^"]*"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
   .replace(/data-astro-cid-\w+(="true")?/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/<li>\s*<\/li>/g, '').replace(/\s+/g, ' ');
@@ -236,7 +237,7 @@ try {
           await ctx.setExtraHTTPHeaders({ Cookie: `__Host-imc_session=${sessions.admin.token}` });
           // The one new sidebar link is taken out of the page before it is laid out, and the later "Try the new editor" button hidden.
           // Links added or renamed since are taken out of both builds' menus.
-          await ctx.route((url) => url.hostname === 'localhost' && url.pathname.startsWith('/admin'), async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: (await res.text()).replace(/<li[^>]*>\s*<a\b[^>]*href="\/admin\/(sections|services|editors|roles)"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace('<div class="cv-switch"', '<div style="display:none" class="cv-switch"') }); });
+          await ctx.route((url) => url.hostname === 'localhost' && url.pathname.startsWith('/admin'), async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: (await res.text()).replace(/<li[^>]*>\s*<a\b[^>]*href="\/admin\/(sections|services|editors|roles|security)"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace('<div class="cv-switch"', '<div style="display:none" class="cv-switch"') }); });
           const p = await ctx.newPage(), all = [];
           for (const url of urls) {
             await p.goto(base + url, { waitUntil: 'networkidle' });

@@ -282,12 +282,12 @@ export function listLinks(userId: number): LinkRow[] {
 }
 
 /** First-factor methods the user has besides the given provider's link: a password, a passkey (when passkeys work here) or another configured provider. */
-export function otherFirstFactors(userId: number, exceptProvider: Provider, passkeysOn: boolean): number {
+export function otherFirstFactors(userId: number, exceptProvider: Provider, passkeysOn: boolean, allowed: (m: 'password' | 'passkey' | Provider) => boolean = () => true): number {
   const db = getDb();
   let n = 0;
-  if (db.prepare('SELECT 1 FROM password_credentials WHERE user_id = ?').get(userId)) n++;
-  if (passkeysOn && db.prepare('SELECT 1 FROM passkeys WHERE user_id = ? LIMIT 1').get(userId)) n++;
+  if (allowed('password') && db.prepare('SELECT 1 FROM password_credentials WHERE user_id = ?').get(userId)) n++;
+  if (allowed('passkey') && passkeysOn && db.prepare('SELECT 1 FROM passkeys WHERE user_id = ? LIMIT 1').get(userId)) n++;
   const enabled = new Set(enabledProviders());
-  for (const l of listLinks(userId)) if (l.provider !== exceptProvider && enabled.has(l.provider)) n++;
+  for (const l of listLinks(userId)) if (l.provider !== exceptProvider && enabled.has(l.provider) && allowed(l.provider)) n++;
   return n;
 }

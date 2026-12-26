@@ -9,8 +9,10 @@ import { field, readForm } from '../../lib/auth/form';
 import { clientIp } from '../../lib/request';
 import { getDb } from '../../lib/db';
 import { loadActor } from '../../lib/draft-access';
+import { statusSql } from '../../lib/actor-sql';
 import { takeDestination } from '../../lib/sign-in-return';
 import { PROVIDER_LABEL, enabledProviders } from '../../lib/auth/oauth';
+import { methodAllowed, methodWorks } from '../../lib/security-settings';
 export const prerender = false;
 
 // Step 1 of sign-in: email + password. Success starts a session with mfa_passed=0 and goes to /admin/2fa.
@@ -19,10 +21,12 @@ const BAD = 'Email or password is incorrect.';
 let error = '';
 let passkeyError = '';
 let email = '';
-const passkeys = passkeysEnabled();
+const passkeys = methodWorks('passkey');
+const passwords = methodAllowed('password');
+const OFF = 'Sign-in that way is turned off on this site.';
 // Google / Microsoft sign-in (issue #11). A button shows only for a configured provider. Failures arrive as ?oauth=<code>
 // and map to fixed text here; nothing from the URL is ever printed.
-const providers = enabledProviders();
+const providers = enabledProviders().filter(methodAllowed);
 const OAUTH_TEXT: Record<string, string> = {
   no_account: "This account isn't set up for IMConnected. Ask an admin for an invite",
   unverified: 'That provider hasn’t verified this email address, so it can’t be used to sign in.',
@@ -45,7 +49,10 @@ if (Astro.request.method === 'GET' && existing?.session.mfaPassed) return Astro.
 if (Astro.request.method === 'POST') {
   const form = await readForm(Astro.request);
   const passkey = form ? field(form, 'passkey', 20000) : '';
-  if (passkey) {
+  if (passkey && !methodAllowed('passkey')) {
+    passkeyError = error = OFF;
+    Astro.response.status = 403;
+  } else if (passkey) {
     // Passwordless: a passkey with user verification is both factors. The IP is counted before the first
     // await; the account is counted as soon as the credential names one (and refused if already locked).
     const ip = clientIp(Astro.request, Astro.clientAddress);
@@ -58,7 +65,11 @@ if (Astro.request.method === 'POST') {
         if (isAccountLocked(u.email)) return 'locked';
         reserved.push(...reserveAccountAttempt(u.email));
       });
-      if (res.status === 'ok') {
+      if (res.status === 'ok' && !methodAllowed('passkey')) { // turned off while the passkey was being checked
+        releaseAttempt(reserved);
+        passkeyError = error = OFF;
+        Astro.response.status = 403;
+      } else if (res.status === 'ok') {
         releaseAttempt(reserved);
         recordSuccess(res.email);
         clearOptionsRequests(ip);
@@ -67,20 +78,24 @@ if (Astro.request.method === 'POST') {
         setSessionCookie(Astro.cookies, token);
         audit('auth.login', { userId: res.userId, ip, detail: { method: 'passkey' } });
         return Astro.redirect(takeDestination(Astro.cookies, loadActor(res.userId)), 303);
-      }
-      audit(res.status === 'counter' ? 'auth.passkey_counter_rejected' : 'auth.passkey_failed', {
-        userId: res.userId ?? null,
-        ip,
-        detail: { reason: res.status, purpose: 'login' },
-      });
-      if (res.status === 'locked') {
-        passkeyError = LOCKED_MESSAGE;
-        Astro.response.status = 429;
       } else {
-        passkeyError = res.status === 'expired' ? 'That sign-in request expired. Please try again.' : 'That passkey could not be verified.';
-        Astro.response.status = 401;
+        audit(res.status === 'counter' ? 'auth.passkey_counter_rejected' : 'auth.passkey_failed', {
+          userId: res.userId ?? null,
+          ip,
+          detail: { reason: res.status, purpose: 'login' },
+        });
+        if (res.status === 'locked') {
+          passkeyError = LOCKED_MESSAGE;
+          Astro.response.status = 429;
+        } else {
+          passkeyError = res.status === 'expired' ? 'That sign-in request expired. Please try again.' : 'That passkey could not be verified.';
+          Astro.response.status = 401;
+        }
       }
     }
+  } else if (!passwords) {
+    error = OFF;
+    Astro.response.status = 403;
   } else {
   email = form ? field(form, 'email', 320).trim().toLowerCase() : '';
   const password = form ? field(form, 'password', 1024) : '';
@@ -92,7 +107,7 @@ if (Astro.request.method === 'POST') {
     const attempt = reserveAttempt(ip, email); // counted now, before any await (parallel guesses)
     const user = email
       ? (getDb().prepare(
-          `SELECT u.id, u.status, p.hash FROM users u LEFT JOIN password_credentials p ON p.user_id = u.id WHERE u.email = ?`,
+          `SELECT u.id, ${statusSql('u')} AS status, p.hash FROM users u LEFT JOIN password_credentials p ON p.user_id = u.id WHERE u.email = ?`,
         ).get(email) as { id: number; status: string; hash: string | null } | undefined)
       : undefined;
     let ok = false;
@@ -102,6 +117,10 @@ if (Astro.request.method === 'POST') {
       audit('auth.login_failed', { userId: user?.id ?? null, ip });
       error = BAD;
       Astro.response.status = 401;
+    } else if (!methodAllowed('password')) { // turned off while the password was being checked
+      releaseAttempt(attempt);
+      error = OFF;
+      Astro.response.status = 403;
     } else {
       releaseAttempt(attempt);
       if (existing) revokeSession(existing.session.id);
@@ -117,15 +136,19 @@ if (Astro.request.method === 'POST') {
 <Admin title="Sign in">
   <h1>Editor sign-in</h1>
   {oauthError && <p class="admin-error" role="alert">{oauthError}</p>}
-  <form class="admin-card" method="post" action="/admin/login">
-    {error && <p class="admin-error" role="alert">{error}</p>}
-    <p class="admin-note">Accounts are by invitation only.</p>
-    <label for="email">Email</label>
-    <input id="email" name="email" type="email" autocomplete="username" required maxlength="320" value={email} />
-    <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" />
-    <button type="submit">Continue</button>
-  </form>
+  {!passwords && error && <p class="admin-error" role="alert">{error}</p>}
+  {!passwords && <p class="admin-note">Accounts are by invitation only.</p>}
+  {passwords && (
+    <form class="admin-card" method="post" action="/admin/login">
+      {error && <p class="admin-error" role="alert">{error}</p>}
+      <p class="admin-note">Accounts are by invitation only.</p>
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="username" required maxlength="320" value={email} />
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" />
+      <button type="submit">Continue</button>
+    </form>
+  )}
   {providers.length > 0 && (
     <div class="admin-card oauth-card" role="group" aria-labelledby="oauth-h">
       <h2 id="oauth-h">Sign in with your work account</h2>

@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { AstroCookies } from 'astro';
 import { getDb } from '../db';
-import { ACTOR_SQL, actorFields, type ActorRow } from '../actor-sql';
+import { ACTOR_SQL, actorFields, statusSql, type ActorRow } from '../actor-sql';
 import { sectionKeys } from '../permissions';
+import { deviceLabel } from '../security-rules';
+import { idleMs, lifetimeMs } from '../security-settings';
 
 export const SESSION_COOKIE = '__Host-imc_session';
+// The defaults. How long a session lasts and may be idle are settings (issue #246, security-settings.ts).
 export const IDLE_MS = 12 * 60 * 60 * 1000; // 12 h without a request
 export const ABSOLUTE_MS = 7 * 24 * 60 * 60 * 1000; // 7 days from sign-in
 const TOUCH_EVERY_MS = 60 * 1000; // don't write on every request
@@ -37,6 +40,13 @@ export interface Session {
 
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
 
+/**
+ * Judged from when the session started and was last used, so a shortened time applies to sessions that already exist. The
+ * stored expiry still counts: a longer setting never extends a session that was started for less.
+ */
+const expired = (row: { created_at: number; last_seen_at: number; expires_at: number }, now: number): boolean =>
+  row.expires_at <= now || row.created_at + lifetimeMs() <= now || row.last_seen_at + idleMs() <= now;
+
 /** Start a session. Returns the raw token (for the cookie); only its hash is stored. */
 export function createSession(
   userId: number,
@@ -44,12 +54,12 @@ export function createSession(
 ): { token: string; expiresAt: number } {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
-  const expiresAt = now + ABSOLUTE_MS;
+  const expiresAt = now + lifetimeMs();
   getDb()
     .prepare(
       'INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, ip, user_agent, mfa_passed, fresh_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
-    .run(hashToken(token), userId, now, now, expiresAt, opts.ip ?? null, (opts.userAgent ?? '').slice(0, 300) || null, opts.mfaPassed ? 1 : 0, opts.mfaPassed ? now : 0);
+    .run(hashToken(token), userId, now, now, expiresAt, opts.ip ?? null, opts.userAgent ? deviceLabel(opts.userAgent) : null, opts.mfaPassed ? 1 : 0, opts.mfaPassed ? now : 0);
   return { token, expiresAt };
 }
 
@@ -60,16 +70,16 @@ export function readSession(token: string | undefined): { session: Session; user
   const id = hashToken(token);
   const row = db
     .prepare(
-      `SELECT s.id, s.user_id, s.mfa_passed, s.expires_at, s.last_seen_at, s.fresh_at,
-              u.email, u.name, u.status, ${ACTOR_SQL}
+      `SELECT s.id, s.user_id, s.mfa_passed, s.created_at, s.expires_at, s.last_seen_at, s.fresh_at,
+              u.email, u.name, ${statusSql('u')} AS status, ${ACTOR_SQL}
          FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
     )
     .get(id) as
-    | (ActorRow & { id: string; user_id: number; mfa_passed: number; expires_at: number; last_seen_at: number; fresh_at: number; email: string; name: string; role: Role; status: string })
+    | (ActorRow & { id: string; user_id: number; mfa_passed: number; created_at: number; expires_at: number; last_seen_at: number; fresh_at: number; email: string; name: string; role: Role; status: string })
     | undefined;
   if (!row) return null;
   const now = Date.now();
-  if (row.expires_at <= now || row.last_seen_at + IDLE_MS <= now || row.status !== 'active') {
+  if (expired(row, now) || row.status !== 'active') {
     revokeSession(id);
     return null;
   }
@@ -104,14 +114,14 @@ export function rotateSession(oldId: string, opts: { mfaPassed: boolean; cookies
   try {
     const old = db
       .prepare(
-        `SELECT s.user_id, s.created_at, s.expires_at, s.last_seen_at, s.fresh_at, s.ip, s.user_agent, u.status
+        `SELECT s.user_id, s.created_at, s.expires_at, s.last_seen_at, s.fresh_at, s.ip, s.user_agent, ${statusSql('u')} AS status
            FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`,
       )
       .get(oldId) as
       | { user_id: number; created_at: number; expires_at: number; last_seen_at: number; fresh_at: number; ip: string | null; user_agent: string | null; status: string }
       | undefined;
     // Same checks as readSession: absolute limit, idle limit, and the user must still be active.
-    if (!old || old.expires_at <= now || old.last_seen_at + IDLE_MS <= now || old.status !== 'active') {
+    if (!old || expired(old, now) || old.status !== 'active') {
       if (old) db.prepare('DELETE FROM sessions WHERE id = ?').run(oldId);
       db.exec('COMMIT');
       return null;
@@ -150,7 +160,7 @@ export function revokeAllForUser(userId: number, exceptSessionId?: string): void
 const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } as const;
 
 export function setSessionCookie(cookies: AstroCookies, token: string): void {
-  cookies.set(SESSION_COOKIE, token, { ...cookieOptions, maxAge: Math.floor(ABSOLUTE_MS / 1000) });
+  cookies.set(SESSION_COOKIE, token, { ...cookieOptions, maxAge: Math.floor(lifetimeMs() / 1000) });
 }
 
 export function clearSessionCookie(cookies: AstroCookies): void {

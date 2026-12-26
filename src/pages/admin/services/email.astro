@@ -2,6 +2,7 @@
 // Email settings (issue #248): which service sends, the backup, who messages are from, the hourly limit, a test to
 // yourself and the last 50 messages. Plain form posts, no JavaScript needed. Saving needs a fresh second factor. The keys
 // themselves are entered on Connections. All sending and storing is in src/lib/mail/.
+import { freshWindowMs } from '../../../lib/security-settings';
 import Admin from '../../../layouts/Admin.astro';
 import FreshField from '../../../components/FreshField.astro';
 import { can } from '../../../lib/permissions';
@@ -197,7 +198,7 @@ const missed = limitedSince(Date.now() - 24 * 60 * 60 * 1000);
       {needFresh && <FreshField id="mail-code" hasPasskeys={hasPk} />}
       <button type="submit">Save</button>
     </form>
-    {!needFresh && <p class="admin-note">Your recent two-step sign-in covers changes here for 10 minutes.</p>}
+    {!needFresh && <p class="admin-note">Your recent two-step sign-in covers changes here for {freshWindowMs() / 60000} minutes.</p>}
   </section>
 
   <section class="admin-card mail" aria-labelledby="mail-setup">

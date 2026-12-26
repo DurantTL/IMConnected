@@ -5,6 +5,7 @@ import Admin from '../../layouts/Admin.astro';
 import { can } from '../../lib/permissions';
 import { NOTICES, NOTICE_KEYS, SUMMARY_HOUR, isNoticeKind, type NoticeKind } from '../../lib/notice-kinds';
 import { PLACEHOLDERS, WORDS_MAX, checkWords, noticeView, saveNotices, withWords, type Change } from '../../lib/notice-settings';
+import { methodAllowed, securitySettings } from '../../lib/security-settings';
 import { buildBackupAlert, buildConfirmEmail, buildInviteEmail, buildPublishedEmail, buildSubmissionNotice, buildSummaryEmail, buildWorkflowEmail } from '../../lib/email';
 import { listRoles } from '../../lib/roles';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
@@ -89,7 +90,7 @@ const words = kind ? typed ?? { open: settings[kind].open, close: settings[kind]
 function sample(k: NoticeKind) {
   const link = 'https://example.org/admin/drafts/1';
   const title = 'A made-up story about a community garden';
-  if (k === 'invite') return buildInviteEmail('A made-up administrator', 'https://example.org/admin/invite/example');
+  if (k === 'invite') return buildInviteEmail('A made-up administrator', 'https://example.org/admin/invite/example', { days: securitySettings().inviteDays, password: methodAllowed('password') });
   if (k === 'backup') return buildBackupAlert(48, null, 'https://example.org/admin/backups');
   if (k === 'submission') return buildSubmissionNotice(title, 'Example Church', link);
   if (k === 'summary') return buildSummaryEmail([{ name: NOTICES.submission.name, lines: [{ title, link }] }, { name: NOTICES.review.name, lines: [{ title: 'A made-up school fair', link }] }], true, 'https://example.org/admin/my-work');
