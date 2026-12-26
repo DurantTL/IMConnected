@@ -21,7 +21,7 @@ export function asciiAddress(address: string): string | null {
 }
 
 /** Control and other invisible characters become one space. */
-const oneLine = (v: string) => v.toWellFormed().replace(/[\p{Cc}\p{Zl}\p{Zp}\p{Cf}]+/gu, ' ').trim();
+const oneLine = (v: string) => v.toWellFormed().replace(/(?:[\p{Cc}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf})+/gu, ' ').trim();
 
 /** "Name <address>" or an address; null when the address is not one that can be used. */
 export function parseAddress(text: string): Address | null {
@@ -40,7 +40,7 @@ function encodedWords(text: string): string[] {
   const words: string[] = [];
   let part = '';
   for (const ch of text) {
-    if (Buffer.byteLength(part + ch) > 42) {
+    if (Buffer.byteLength(part + ch) > 39) {
       words.push(part);
       part = '';
     }

@@ -76,6 +76,8 @@ function entry(req: TokenRequest): Entry {
   return e;
 }
 
+const TOKEN_WAIT_MS = 4000;
+
 /** A token that is good now, waiting at most `ms`. */
 async function token(req: TokenRequest, ms: number): Promise<Got> {
   const e = entry(req);
@@ -83,7 +85,8 @@ async function token(req: TokenRequest, ms: number): Promise<Got> {
   e.pending ??= fetchToken(req).finally(() => { e.pending = undefined; });
   const pending = e.pending;
   try {
-    return await withDeadline(Math.max(1, ms), () => pending);
+    // Nothing has been sent yet, so give up while there is still time for the backup service.
+    return await withDeadline(Math.max(1, Math.min(ms, TOKEN_WAIT_MS)), () => pending);
   } catch {
     return failed('signing in to the email service timed out');
   }
@@ -105,5 +108,7 @@ export async function sendWithToken(req: TokenRequest, url: string, body: string
     if (e.token === done.used) e.token = undefined;
     done = await post();
   }
+  // What an application may do is written into its token: keep a refused one and allowing it would seem to change nothing.
+  if (done.outcome.result === 'refused' && done.outcome.status === 403 && done.used && entry(req).token === done.used) entry(req).token = undefined;
   return done.outcome;
 }

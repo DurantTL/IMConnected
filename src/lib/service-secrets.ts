@@ -426,7 +426,7 @@ export function redactSecrets(text: unknown, extra: readonly string[] = [], env:
   }
   const forms = [...known]
     .filter((v) => v.length >= 4)
-    .flatMap((v) => [v, encodeURIComponent(v), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url')])
+    .flatMap((v) => [v, encodeURIComponent(v), new URLSearchParams({ a: v }).toString().slice(2), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url')])
     .sort((a, b) => b.length - a.length);
   for (const form of forms) out = out.split(form).join('[redacted]');
   return out

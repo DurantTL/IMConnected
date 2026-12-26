@@ -353,7 +353,7 @@ async function sending(mods) {
     reset(); mode[tok] = 'hang';
     env = fresh();
     r = await send(env);
-    check(`${http} token never answers: nothing sent, given up in the 8 seconds`, !r.sent && handed(http) === 0 && r.ms < 9500, `${r.ms}`);
+    check(`${http} token never answers: given up in time for the backup to send`, r.sent && r.backup && handed(http) === 0 && handed('resend') === 1 && r.ms < 6500, `${r.ms} ${r.reason}`);
     await sleep(300);
 
     use('resend', http);
@@ -381,6 +381,12 @@ async function sending(mods) {
     env = fresh();
     const five = await Promise.all([1, 2, 3, 4, 5].map(() => send(env)));
     check(`${http}: messages at once share one request for it`, five.every((x) => x.sent) && sent(tok).length === 1 && handed(http) === 5, `${sent(tok).length}`);
+    reset(); mode[api] = 'once:refuse';
+    env = fresh();
+    r = await send(env);
+    check(`${http}: a message refused for want of permission is not sent there again`, handed(http) === 1 && sent(tok).length === 1 && r.backup);
+    r = await send(env);
+    check(`${http}: ...and the next one gets a new token, which can hold the permission allowed meanwhile`, r.sent && !r.backup && sent(tok).length === 2, `${sent(tok).length}`);
     reset(); expiresIn = 1;
     env = fresh();
     await send(env);
@@ -504,7 +510,7 @@ async function sending(mods) {
     smtpReset();
     let lookups = 0;
     const out = await Smtp.sendSmtp(message1, cfg, 3000, async () => (lookups++, list));
-    check(`a name leading to ${list.join(' and ') || 'nothing'}: refused, no connection, one look-up`, out.result === 'refused' && mail.sessions === 0 && lookups === 1, `${out.result} ${out.reason}`);
+    check(`a name leading to ${list.join(' and ') || 'nothing'}: refused, no connection, one look-up`, out.result === 'refused' && out.reason.includes(list.length ? 'not allowed' : 'could not be found') && mail.sessions === 0 && lookups === 1, `${out.result} ${out.reason}`);
   }
   const L = { ...ENV, SMTP_TEST_ADDRESS: undefined };
   check('without the test setting a name is looked up and only the listed ports work', !Smtp.smtpConfig({ ...L, SMTP_PORT: '2524' }) && !!Smtp.smtpConfig({ ...L, SMTP_PORT: '587' }) && !Smtp.smtpConfig({ ...L, SMTP_PORT: '587' }).testAddress);
@@ -544,6 +550,8 @@ async function sending(mods) {
   const secrets = [MS_SECRET, SMTP_PASSWORD, Buffer.from(SMTP_PASSWORD).toString('base64'), ...KEY_LINES, ...tokens];
   check('a service’s own words are cleaned of secrets, tokens, key lines and addresses', details.length > 0 && !secrets.some((s) => details.includes(s)) && !details.includes('victim-person'), details.slice(0, 300));
   const redacted = Sec.redactSecrets(`${tokens.at(-1)} ${KEY_LINES[3]} ${keyFile()} ${MS_SECRET} ${SMTP_PASSWORD}`, [], ENV);
+  const odd = "ab!c~(d)*x y'z";
+  check('...also as a form sends them', !Sec.redactSecrets(`form ${new URLSearchParams({ v: odd })}`, [odd], {}).includes('ab%21c'));
   check('redactSecrets covers the new secrets, the latest token and each line of the key', !secrets.some((s) => redacted.includes(s)), redacted);
   const stored = JSON.stringify(['email_settings', 'email_log', 'email_hour', 'audit_log', 'service_secrets', 'app_state'].map((t) => w.prepare(`SELECT * FROM ${t}`).all()));
   check('no secret, token, recipient or text in the database', !secrets.some((s) => stored.includes(s)) && !/reader-private|subject words|body words/.test(stored));

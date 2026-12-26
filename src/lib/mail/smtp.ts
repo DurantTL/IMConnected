@@ -142,6 +142,8 @@ const connected = (socket: net.Socket, event: 'connect' | 'secureConnect', ms: n
     socket.once('close', closed);
   });
 
+const CONNECT_MS = 4000;
+
 /** One message in one session, at most `ms` in all. Never throws. `lookup` is for tests. */
 export async function sendSmtp(message: Message, cfg: SmtpConfig, ms: number, lookup: Lookup = lookupAll): Promise<Outcome> {
   const end = Date.now() + ms;
@@ -162,14 +164,17 @@ export async function sendSmtp(message: Message, cfg: SmtpConfig, ms: number, lo
     }
     alive();
 
+    // Nothing can have been sent before there is a connection, so stop in time for the backup service to be tried (many
+    // hosting companies silently drop mail ports).
+    const reachBy = Math.min(end, Date.now() + CONNECT_MS);
     let raw: net.Socket | undefined;
     for (const [i, address] of addresses.entries()) {
       const socket = net.connect({ host: address, port: cfg.port });
       sockets.push(socket);
       socket.on('error', () => {});
-      const left = Math.max(1, end - Date.now());
+      const left = Math.max(1, reachBy - Date.now());
       try {
-        await connected(socket, 'connect', i === addresses.length - 1 ? left : Math.min(left, 3000));
+        await connected(socket, 'connect', left / (addresses.length - i));
         raw = socket;
         break;
       } catch {
