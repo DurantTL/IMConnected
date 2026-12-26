@@ -3,10 +3,10 @@ import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, pa
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
-import { loadActor, loadDraftItem, userMay, userMayDraft } from './draft-access';
+import { loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
 import { MAX_FAILURES, NEEDS_OWNER_SQL, NOT_SCHEDULED_SQL, OPEN_SQL, chicagoDay } from './work-sql';
 import { REVIEW_STATES, nextReviewState, readReviewState, writerMayEdit, type ReviewState } from './review-state';
-import { can, effectiveLevel, sectionsOf, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
+import { can, contactScope, publishSections, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
@@ -495,10 +495,9 @@ export function workWhere(group: WorkGroup, actor: Actor): { sql: string; args: 
   const mineSql = "(d.created_by = ? AND d.source = 'editor')";
   const changes = { sql: `(+${OPEN_SQL} AND ${REVIEW_SQL} = 'changes' AND (d.assignee_id = ? OR ${mineSql}))`, args: [me, me] };
   const assigned = { sql: `(d.assignee_id = ? AND ${OPEN_SQL})`, args: [me] };
-  const mine = sectionsOf(actor);
-  const level = effectiveLevel(actor);
+  const mine = publishSections(actor);
   // What they may publish: everything, their sections, or nothing. Their own drafts are not "waiting for me".
-  const publishes = level === 'admin' || level === 'editor' ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
+  const publishes = mine === null ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
   const review = { sql: `(${OPEN_SQL} AND ${NOT_SCHEDULED_SQL} AND ${REVIEW_SQL} = 'submitted' AND d.created_by IS NOT ? AND ${publishes.sql})`, args: [me, ...publishes.args] };
   const own = { sql: `(${OPEN_SQL} AND ${mineSql})`, args: [me] };
   const order = { changes, assigned, review, mine: own };
@@ -519,8 +518,18 @@ export function badgeWhere(actor: Actor): { sql: string; args: number[] } {
 
 /** The sections a person may assign drafts in: null = every section, [] = none. */
 export function assignSections(actor: Actor | null | undefined): string[] | null {
-  const level = effectiveLevel(actor);
-  return level === 'admin' || level === 'editor' ? null : sectionsOf(actor);
+  return publishSections(actor);
+}
+
+/** SQL: may the viewer see the submitter's details of draft `d` (the submitter's church is one of them)? */
+function contactSql(viewer: Actor | null): { sql: string; args: (string | number)[] } {
+  const scope = contactScope(viewer);
+  if (scope === 'all') return { sql: '1', args: [] };
+  if (scope === 'none') return { sql: '0', args: [] };
+  const parts: string[] = [];
+  if (scope.sections.length) parts.push(`d.section IN (${scope.sections.map(() => '?').join(', ')})`);
+  if (scope.own !== null) parts.push("(d.created_by = ? AND d.source = 'editor')");
+  return { sql: `(${parts.join(' OR ')})`, args: [...scope.sections, ...(scope.own !== null ? [scope.own] : [])] };
 }
 
 function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): { sql: string; args: (string | number)[] } {
@@ -596,10 +605,11 @@ function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null 
     args.push(f.to);
   }
   if (f.q) {
-    // Title, church, author and body only. Never the submitter's name, email or phone.
+    // Title, church, author and body only. Never the submitter's name, email or phone; their church only for those who may see it.
+    const contact = contactSql(viewer);
     const like = '%' + f.q.replace(/[\\%_]/g, '\\$&') + '%';
-    where.push("(d.title LIKE ? ESCAPE '\\' OR d.church LIKE ? ESCAPE '\\' OR d.submitter_church LIKE ? ESCAPE '\\' OR d.author LIKE ? ESCAPE '\\' OR d.body LIKE ? ESCAPE '\\')");
-    args.push(like, like, like, like, like);
+    where.push(`(d.title LIKE ? ESCAPE '\\' OR d.church LIKE ? ESCAPE '\\' OR (${contact.sql} AND d.submitter_church LIKE ? ESCAPE '\\') OR d.author LIKE ? ESCAPE '\\' OR d.body LIKE ? ESCAPE '\\')`);
+    args.push(like, like, ...contact.args, like, like, like);
   }
   return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', args };
 }
@@ -617,19 +627,20 @@ export interface DraftListPage {
 export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): DraftListPage {
   const filter = normalizeDraftFilter(input);
   const { sql, args } = draftWhere(filter, scope, viewer, now);
+  const contact = contactSql(viewer);
   const total = Number((getDb().prepare(`SELECT COUNT(*) AS c FROM drafts d ${sql}`).get(...args) as { c: number }).c);
   const pages = Math.max(1, Math.ceil(total / filter.perPage));
   const page = Math.min(filter.page, pages);
   const rows = getDb()
     .prepare(
-      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, ${draftExtraSql('d')} AS extra_sections, d.slug, d.church, d.author, d.submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
+      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, ${draftExtraSql('d')} AS extra_sections, d.slug, d.church, d.author, CASE WHEN ${contact.sql} THEN d.submitter_church END AS submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
          (SELECT name FROM users au WHERE au.id = d.assignee_id) AS assignee_name,
          ${NEEDS_OWNER_SQL} AS needs_owner,
          ${KIND_SQL} AS kind,
          (SELECT COUNT(*) FROM draft_photos ph WHERE ph.draft_id = d.id) AS photo_count
        FROM drafts d ${sql} ORDER BY ${SORT_SQL[filter.sort]} LIMIT ? OFFSET ?`,
     )
-    .all(...args, filter.perPage, (page - 1) * filter.perPage) as Row[];
+    .all(...contact.args, ...args, filter.perPage, (page - 1) * filter.perPage) as Row[];
   const items: DraftListItem[] = rows.map((r) => ({
     id: n(r.id),
     status: r.status as DraftStatus,
@@ -754,7 +765,8 @@ export function lockedByReview(actor: Actor | null, item: DraftItem | null): boo
 export function scopeSql(scope: DraftScope): { sql: string; args: (string | number)[] } {
   if (scope === 'all') return { sql: '', args: [] };
   if (scope === 'none') return { sql: '0', args: [] };
-  const own = "d.created_by = ? AND d.source = 'editor' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL";
+  // Their own never-live drafts, or with an "own" scope on other actions (issue #244) everything they started.
+  const own = `d.created_by = ? AND d.source = 'editor'${scope.ownAll ? '' : ' AND d.slug IS NULL AND d.published_commit IS NULL AND d.published_at IS NULL AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL'}`;
   if (!scope.sections?.length) return { sql: own, args: [scope.own] };
   // A section editor (issue #178): drafts whose primary section is theirs, or their own as a Contributor.
   return { sql: `(d.section IN (${scope.sections.map(() => '?').join(', ')}) OR (${own}))`, args: [...scope.sections, scope.own] };
@@ -800,7 +812,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     // Issue #178: a change of primary section needs rights over the stored one (read above, inside this transaction) and the new one.
     if (!mayMoveDraft(actor, item!, f.section)) return fail('forbidden', 'section_not_yours') as SaveResult;
     // Fields this person may not set keep their stored value, whatever was posted or restored.
-    if (!can(actor, 'draft.feature', item)) f = { ...f, featured: cur.featured };
+    if (!can(actor, 'draft.feature', item) || !can(actor, 'draft.feature', { ...item!, section: f.section })) f = { ...f, featured: cur.featured };
     if (!can(actor, 'draft.set_issue', item) || !can(actor, 'draft.set_issue', { ...item!, section: f.section })) f = { ...f, newsletterIssue: undefined };
     // A section editor changes only their own additional sections; the others stored stay.
     if (f.additionalSections !== undefined) {
@@ -1449,19 +1461,20 @@ export function cleanupRejectedPhotos(now = Date.now(), force = false): number {
 }
 
 /** story.edit in every one of these sections (those that exist), or EditorError. */
-function requireStoryRights(userId: number, sections: (string | null | undefined)[]): void {
-  if (!sections.every((section) => section == null || userMay(userId, 'story.edit', { section }))) throw new EditorError('not_allowed');
+function requireStoryRights(userId: number, sections: (string | null | undefined)[], slug: string | null = null): void {
+  const createdBy = storyCreator(slug);
+  if (!sections.every((section) => section == null || userMay(userId, 'story.edit', { section, createdBy }))) throw new EditorError('not_allowed');
 }
 
 /** Put a live story's current content into an existing draft (a draft linked to that slug) and reopen it. */
 export function reloadDraftFromStory(id: number, userId: number, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): void {
   const old = tx(() => {
     // Read inside the transaction: the draft's stored section and the live story's (issue #178).
-    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, s.section AS live, s.featured AS featured FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { draft: string; kept: number; live: string | null; featured: number | null } | undefined;
-    requireStoryRights(userId, [f.section, stored?.draft, stored?.live]);
+    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, d.slug, s.section AS live, s.featured AS featured FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { draft: string; kept: number; slug: string | null; live: string | null; featured: number | null } | undefined;
+    requireStoryRights(userId, [f.section, stored?.draft, stored?.live], stored?.slug ?? null);
     // Featured (issue #178): someone who may not set it never changes the draft's value, so an Editor's choice that is not
     // applied yet survives a reload (and is shown as a difference). Anyone else gets the story's value, read here.
-    const may = userMay(userId, 'story.feature', { section: f.section });
+    const may = userMay(userId, 'story.feature', storyItem(stored?.slug, f.section));
     const featured = !may && stored ? stored.kept === 1 : stored?.featured == null ? f.featured : stored.featured === 1;
     return resetDraftFromStory(id, userId, { ...f, featured }, photos);
   });
@@ -1509,7 +1522,7 @@ function remapStoryBlocks(id: number, input: StoryBlock[] | undefined): void {
 export function createDraftFromStory(userId: number, slug: string, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): number {
   return tx(() => {
     const live = getDb().prepare('SELECT section, featured FROM stories WHERE slug = ?').get(slug) as { section: string; featured: number } | undefined;
-    requireStoryRights(userId, [f.section, live?.section]);
+    requireStoryRights(userId, [f.section, live?.section], slug);
     // A new draft copies the story's Featured value as it is now.
     const id = createDraft({ source: 'editor', userId, fields: { ...f, featured: live ? live.featured === 1 : f.featured }, slug });
     replacePhotos(id, photos);
@@ -1609,13 +1622,16 @@ export function listRecentPublished(limit: number, scope: StoryScope): { slug: s
   if (scope === 'none') return [];
   // A section editor (issue #178): by the LIVE story's primary section, and the live title (a draft's may hold unpublished changes).
   const mine = scope === 'all' ? [] : scope.sections;
+  const own = scope === 'all' || scope.own === undefined ? [] : [scope.own];
+  // By primary section or, for an "own" scope (issue #244), by who started it.
+  const inScope = [mine.length ? `s.section IN (${mine.map(() => '?').join(', ')})` : '', own.length ? "(d.created_by = ? AND d.source = 'editor')" : ''].filter(Boolean).join(' OR ') || '0';
   const rows = getDb()
     .prepare(
       `SELECT d.slug, ${scope === 'all' ? 'd.title' : 's.title'} AS title, d.published_at, d.published_via_studio, u.name AS by_name FROM drafts d LEFT JOIN users u ON u.id = d.published_by
-       ${scope === 'all' ? '' : `JOIN stories s ON s.slug = d.slug AND s.section IN (${mine.map(() => '?').join(', ')})`}
+       ${scope === 'all' ? '' : `JOIN stories s ON s.slug = d.slug AND (${inScope})`}
        WHERE d.slug IS NOT NULL AND d.published_commit IS NOT NULL AND d.unpublished_at IS NULL ORDER BY d.published_at DESC LIMIT ?`,
     )
-    .all(...mine, limit) as Row[];
+    .all(...mine, ...own, limit) as Row[];
   return rows.map((r) => ({
     slug: s(r.slug),
     title: s(r.title),

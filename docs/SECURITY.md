@@ -16,7 +16,7 @@
 
 ## Service keys (Connections)
 
-- Keys for outside services are entered at `/admin/services`, by administrators only (`services.manage`; the middleware, the page and no other role). Saving or removing one needs a second factor proved in the last 10 minutes, a current version of the form and the same Origin check as every dashboard post.
+- Keys for outside services are entered at `/admin/services`, by administrators only (`services.manage`, which no other role or person can be given: whoever chooses the email service can read every message the site sends, sign-in invitations included). Saving or removing one needs a second factor proved in the last 10 minutes, a current version of the form and the same Origin check as every dashboard post.
 - They are stored in `service_secrets` encrypted with AES-256-GCM. The key is derived from `AUTH_SECRET` with HKDF-SHA256 under its own label, each write has a new random nonce, and the service, field and format version are authenticated with it, so a value copied to another row or field does not open. Sender addresses and other non-secret settings are stored beside them as plain configuration.
 - A saved key is write only. No page, API answer, log, audit entry or error message carries it; the form field is always empty. Audit entries name the service and the fields. The nightly backup holds the encrypted form only, and `AUTH_SECRET` is not in the backup.
 - A value set in the server's environment wins and is never stored.

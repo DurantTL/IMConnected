@@ -1,4 +1,5 @@
 ---
+import { can } from '../../lib/permissions';
 import Admin from '../../layouts/Admin.astro';
 import { readNavigation, saveNavigation } from '../../lib/navigation-store';
 import { sections } from '../../lib/sections';
@@ -9,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { deadPageLinks } from '../../lib/page-links';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'navigation.manage')) return new Response('Administrators only.', { status: 403 });
 let navigation = readNavigation(), error = '', success = '', signupError = '', signupValue: string | null = null;
 if (Astro.request.method === 'POST') {
   try {

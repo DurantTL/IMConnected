@@ -1,0 +1,30 @@
+// What one query reads about a person for src/lib/permissions.ts (issues #177, #178, #244): the role, its permissions,
+// the person's extras and sections, all in the row of `users u`. No imports, so work-sql.ts, the scripts and the tests can
+// use it. Every string is constant SQL.
+
+/** The id of the role of the `users` row `u`: the stored one, or else the built-in one that role and access name. */
+export const roleIdSql = (u: string): string =>
+  `COALESCE(${u}.role_id, CASE WHEN ${u}.role = 'admin' THEN 'admin' WHEN ${u}.access = 'full' THEN 'editor' WHEN ${u}.access = 'section' THEN 'section' ELSE 'contributor' END)`;
+
+/** user_sections of the user row `u`, joined, for the same query that reads the role (read fresh on every check). */
+export const SECTIONS_SQL = '(SELECT group_concat(us.section) FROM user_sections us WHERE us.user_id = u.id) AS sections';
+
+/** Select this from `users u`; give the row to actorFields(). Includes u.role, u.access and `sections`. */
+export const ACTOR_SQL = `u.role, u.access, ${SECTIONS_SQL}, ${roleIdSql('u')} AS role_id_now,
+  (SELECT ro.name FROM roles ro WHERE ro.id = ${roleIdSql('u')}) AS role_name,
+  (SELECT json_group_array(json_array(rp.permission, rp.scope)) FROM role_permissions rp WHERE rp.role_id = ${roleIdSql('u')}) AS role_permissions,
+  (SELECT json_group_array(json_array(up.permission, up.effect, up.scope, up.ends_at)) FROM user_permissions up WHERE up.user_id = u.id) AS extras`;
+
+export interface ActorRow { role: string; access: string | null; sections: string | null; role_id_now: string; role_name: string | null; role_permissions: string | null; extras: string | null }
+
+/** The role part of an Actor. A role that does not exist has no name and no permissions: it grants nothing. */
+export function actorFields(row: ActorRow) {
+  return {
+    role: row.role,
+    access: row.access,
+    roleId: row.role_id_now,
+    roleName: row.role_name,
+    rolePermissions: row.role_name === null ? null : (JSON.parse(row.role_permissions ?? '[]') as [string, string][]),
+    extras: JSON.parse(row.extras ?? '[]') as [string, string, string, number | null][],
+  };
+}

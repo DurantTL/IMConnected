@@ -1,4 +1,5 @@
 ---
+import { can } from '../../../../../lib/permissions';
 // One waiting profile change (issue #219): compare it with what is public, approve it or send it back. author.manage only.
 // Both forms carry exactly what was shown (the change's token, the profile's version). Works without JavaScript.
 import Admin from '../../../../../layouts/Admin.astro';
@@ -46,7 +47,7 @@ const change = person ? getChange(person) : null;
 if (!change && !error) { Astro.response.status = 404; error = 'There is no change from this person to review.'; }
 const live = change?.authorId ? getAuthor(change.authorId) : null;
 const next = change ? proposed(change, live) : null;
-const who = change ? loginName(person, user.role === 'admin') : '';
+const who = change ? loginName(person, can(user, 'people.manage')) : '';
 const shownNow = !!live && live.visible && (linkedCounts().get(live.id)?.shown ?? 0) > 0;
 const renamed = !!live && !!next && bylineKey(live.name) !== bylineKey(next.name);
 const impact = live && next ? linkImpact(live.id, authorNames(live), [next.name, ...live.otherNames]) : { stop: 0, start: 0 };

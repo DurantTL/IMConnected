@@ -1,3 +1,4 @@
+import { storyItem } from '../../../../lib/draft-access';
 import type { APIRoute } from 'astro';
 import { validSlug } from '../../../../lib/story-publish';
 import { unpublishStoryItem } from '../../../../lib/bulk-actions';
@@ -23,7 +24,7 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   const slug = typeof slugValue === 'string' ? slugValue : '';
   // Back on the Announcements or Events page, land on its live section rather than the top of the page.
   const hash = isLiveSectionPage(back) ? 'live' as const : undefined;
-  if (!can(user, 'story.unpublish', { section: (validSlug(slug) && getStoryBySlug(slug)?.section) || '' })) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
+  if (!can(user, 'story.unpublish', storyItem(validSlug(slug) ? slug : null, (validSlug(slug) && getStoryBySlug(slug)?.section) || ''))) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
   if (!validSlug(slug)) return redirectTo(back, { e: 'slug_bad', hash });
   const out = unpublishStoryItem(slug, user.id, clientIp(request, clientAddress));
   return out.ok ? redirectTo(back, { n: 'unpublished', hash }) : redirectTo(back, { e: out.code, hash });

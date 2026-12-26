@@ -8,7 +8,7 @@ import { sections, getSection, isValidArea, normalizeAdditionalSections, parseAd
 import { validDate } from './storyfile';
 import { EditorError, ERRORS } from './messages';
 import { audit } from './auth/audit';
-import { loadActor, loadDraftItem, userMay } from './draft-access';
+import { loadActor, loadDraftItem, userMay, storyItem } from './draft-access';
 import { can, mayMoveDraft, mergeAdditional, type Actor } from './permissions';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 
@@ -184,6 +184,7 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
   if (changes.featured !== undefined && !can(actor, 'draft.feature', item)) return { ok: false, reason: FEATURED_REASON };
   const applied = applyEdit(draft, changes, actor);
   if (!applied.ok) return applied;
+  if (changes.featured !== undefined && !can(actor, 'draft.feature', { ...item!, section: applied.patch.section })) return { ok: false, reason: FEATURED_REASON };
   if (!mayMoveDraft(actor, item!, applied.patch.section)) return { ok: false, reason: ERRORS.section_not_yours };
   const title = draft.title || 'Untitled story';
   if (applied.changed.length === 0) return { ok: true, title, changed: [] };
@@ -221,9 +222,10 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
         return null;
       }
       const actor = loadActor(userId);
-      if (changes.featured !== undefined && !can(actor, 'story.feature', { section: story.section })) { refusal = FEATURED_REASON; return null; }
+      if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, story.section))) { refusal = FEATURED_REASON; return null; }
       const applied = applyEdit(story, changes, actor);
       if (!applied.ok) { refusal = applied.reason; return null; }
+      if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, applied.patch.section))) { refusal = FEATURED_REASON; return null; }
       changed = applied.changed;
       if (changed.length === 0) return null;
       return {

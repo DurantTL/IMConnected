@@ -231,6 +231,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
 
   // ---- "Choose from library" (issue #183) ----
   if (action === 'library') {
+    if (!can(user, 'media.use')) return refuse('not_allowed');
     if (!isEditable(draft)) return refuse('photos_closed');
     // `title` marks a post of the editor form itself (no JavaScript): save it first, so nothing typed is lost.
     if (form.has('title')) {

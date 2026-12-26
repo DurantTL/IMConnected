@@ -514,10 +514,15 @@ function orderFor(sort: PublishedSort, now: number): { sql: string; args: string
  * The live stories a person's lists and counts cover (issue #178): everything, or the ones whose PRIMARY section is one of
  * a section editor's. Every value is bound. Anything else sees nothing.
  */
-function scopeCond(scope: StoryScope): { sql: string; args: string[] } {
+function scopeCond(scope: StoryScope): { sql: string; args: (string | number)[] } {
   if (scope === 'all') return { sql: '', args: [] };
-  if (scope === 'none' || !scope.sections.length) return { sql: '0', args: [] };
-  return { sql: `s.section IN (${scope.sections.map(() => '?').join(', ')})`, args: scope.sections };
+  if (scope === 'none') return { sql: '0', args: [] };
+  const parts: string[] = [];
+  const args: (string | number)[] = [];
+  if (scope.sections.length) { parts.push(`s.section IN (${scope.sections.map(() => '?').join(', ')})`); args.push(...scope.sections); }
+  // An "own" scope (issue #244): stories this person started in the dashboard.
+  if (scope.own !== undefined) { parts.push("EXISTS (SELECT 1 FROM drafts od WHERE od.slug = s.slug AND od.source = 'editor' AND od.created_by = ?)"); args.push(scope.own); }
+  return { sql: parts.length ? `(${parts.join(' OR ')})` : '0', args };
 }
 /** ' AND <scope>' or ''. */
 const andScope = (cond: { sql: string }) => (cond.sql ? ` AND ${cond.sql}` : '');

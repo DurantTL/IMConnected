@@ -1,4 +1,5 @@
 ---
+import { can } from '../../lib/permissions';
 // Administrators only (src/middleware.ts guards the path and this page checks the role again): the newsletter issues that stories
 // point at (issue #98). An issue's date is the day it was sent. Edits are version-checked and audited; an issue that a draft or
 // story still uses cannot be deleted. `?issue=<n>` edits one issue's cover, headline, editor's note and cover story (issue #194),
@@ -12,7 +13,7 @@ import { readFormLimited } from '../../lib/draft-http';
 import { LIMITS } from '../../lib/limits';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'issue.manage')) return new Response('Administrators only.', { status: 403 });
 
 const rawIssue = Astro.url.searchParams.get('issue');
 const editing = rawIssue === null ? null : parseIssueNumber(rawIssue);

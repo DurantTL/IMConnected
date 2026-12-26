@@ -114,7 +114,7 @@ const libraryModules = [
   ['button','Button / link','actions'],['divider','Divider','layout'],['section','Section / columns','layout'],
 ];
 // Administrators are reminded on the publish screen when backups are off: the database is the only copy of the stories.
-const backupsOff = Astro.locals.user?.role === 'admin' && !driveConfig().configured;
+const backupsOff = can(Astro.locals.user, 'backups.manage') && !driveConfig().configured;
 // Only an http(s) address becomes a link (the API checks it too; this is the last line of defence).
 const originalPost = maySeePrivate && draft?.sourceUrl && /^https?:\/\//i.test(draft.sourceUrl) ? draft.sourceUrl : '';
 const hasSubmitter = !!draft && !isAgent && (draft.source !== 'editor' || !!(draft.submitterName || draft.submitterEmail || draft.submitterPhone || draft.submitterChurch));
@@ -477,7 +477,7 @@ const BAR_NAMES: Record<string, string> = {
                 <label for="f-upload">Add photos to this story</label><p>Upload once, then use a photo in any Image module or gallery layout.</p>
                 <input id="f-upload" type="file" name="photos" form="photo-form" accept="image/jpeg,image/png,image/webp,image/avif" multiple />
                 <div class="sb-upload-buttons"><button type="submit" form="photo-form" name="op" value="upload" class="cms-btn secondary">Upload</button>
-                  <button type="submit" form="draft-form" formaction={`/api/admin/drafts/${draft.id}/library`} formnovalidate class="cms-btn secondary" id="choose-library" data-library-open={`/admin/media/pick?draft=${draft.id}`}>Choose from library</button></div>
+                  {can(Astro.locals.user, 'media.use') && <button type="submit" form="draft-form" formaction={`/api/admin/drafts/${draft.id}/library`} formnovalidate class="cms-btn secondary" id="choose-library" data-library-open={`/admin/media/pick?draft=${draft.id}`}>Choose from library</button>}</div>
               </div>
             )}
             <details class="ed-group" data-group="photo-layout" data-group-default="closed" open>

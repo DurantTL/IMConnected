@@ -133,13 +133,13 @@ const change = a ? changeForAuthor(a.id) : null;
         <input type="hidden" name="page_user" value={user.id} />
         {login !== null ? (
           <>
-            <p>Connected to <strong>{loginName(login, user.role === 'admin')}</strong>. They can edit this profile under My profile. Readers never see this.</p>
+            <p>Connected to <strong>{loginName(login, can(user, 'people.manage'))}</strong>. They can edit this profile under My profile. Readers never see this.</p>
             <input type="hidden" name="login" value={login} />
             <div><button class="cms-btn secondary" type="submit" name="action" value="disconnect">Disconnect this login</button></div>
           </>
         ) : (
           <>
-            <label>Connect a login <span class="hint">That person can then see this profile (even while hidden) and propose changes to it. Readers never see the connection.</span><select name="login" required><option value="">Choose a person</option>{loginChoices(user.role === 'admin').map((u) => <option value={u.id}>{u.label}</option>)}</select></label>
+            <label>Connect a login <span class="hint">That person can then see this profile (even while hidden) and propose changes to it. Readers never see the connection.</span><select name="login" required><option value="">Choose a person</option>{loginChoices(can(user, 'people.manage')).map((u) => <option value={u.id}>{u.label}</option>)}</select></label>
             <div><button class="cms-btn secondary" type="submit" name="action" value="connect">Connect</button></div>
           </>
         )}

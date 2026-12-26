@@ -1,4 +1,5 @@
 ---
+import { mayRetireSections } from '../../../lib/permissions';
 import Admin from '../../../layouts/Admin.astro';
 import '../../../styles/admin-section-steps.css';
 import { planRetirement, retireSection, type MovedItem, type RetirementPlan } from '../../../lib/section-lifecycle';
@@ -9,7 +10,8 @@ import { readFormLimited } from '../../../lib/draft-http';
 import { clientIp } from '../../../lib/request';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+// The list below names drafts and stories, and confirming moves them all: this takes full rights over both.
+if (!mayRetireSections(user)) return new Response('Retiring a section takes full editing and publishing rights.', { status: 403 });
 
 // Issue #188. Choose the replacement, read exactly what will move, then confirm. The confirmation carries a fingerprint
 // of what was shown: if anything changed, it is shown again. No JavaScript needed.

@@ -1,0 +1,107 @@
+// The catalogue of named permissions and the built-in roles (issue #244). Pure data, no imports: permissions.ts decides
+// with it, migration 059 seeds the same built-in roles into the database (scripts/test-roles.mjs checks the two agree),
+// and the Roles screen (#245) shows it. An unknown permission or scope is never granted.
+
+/** How far a story or draft right reaches. 'sections' means the person's own sections (user_sections). */
+export const SCOPES = ['all', 'sections', 'own'] as const;
+export type Scope = (typeof SCOPES)[number];
+
+export const PERMISSION_GROUPS = ['Stories', 'Content', 'Newsletter and social', 'Audience', 'Site', 'People', 'Private and sensitive'] as const;
+export type PermissionGroup = (typeof PERMISSION_GROUPS)[number];
+
+export interface Permission {
+  key: string;
+  group: PermissionGroup;
+  label: string;
+  hint?: string;
+  /** Takes a scope; without it the permission is on ('all') or off. */
+  scoped?: boolean;
+  /**
+   * Every role has it and it can't be removed: writing your own drafts, so everyone who signs in has a home that works.
+   * The calendar and the photo library can be taken away; an older image shows them again (docs/STORAGE.md).
+   */
+  floor?: boolean;
+  /** Administrators only: no other role or person can be given it, and a stored grant is ignored. */
+  adminOnly?: boolean;
+}
+
+export const PERMISSIONS: readonly Permission[] = [
+  { key: 'stories.write', group: 'Stories', label: 'Write their own drafts', hint: 'They can edit their work until it is sent for review', floor: true },
+  { key: 'stories.edit', group: 'Stories', label: 'Edit other people’s drafts', scoped: true },
+  { key: 'stories.publish', group: 'Stories', label: 'Publish, schedule and take down', hint: 'Also review, approve and assign', scoped: true },
+  { key: 'stories.reject', group: 'Stories', label: 'Reject drafts', scoped: true },
+  { key: 'stories.feature', group: 'Stories', label: 'Choose featured stories', hint: 'The big story at the top of the site', scoped: true },
+  { key: 'correction.remove', group: 'Stories', label: 'Remove a published correction' },
+  { key: 'notes.moderate', group: 'Stories', label: 'Delete anyone’s internal notes' },
+  { key: 'calendar.view', group: 'Content', label: 'Calendar' },
+  { key: 'media.use', group: 'Content', label: 'Photo library', hint: 'Look at, choose and upload photos' },
+  { key: 'media.manage', group: 'Content', label: 'Manage the photo library', hint: 'Edit details and delete' },
+  { key: 'author.manage', group: 'Content', label: 'Manage authors' },
+  { key: 'author.link', group: 'Content', label: 'Link existing stories to authors' },
+  { key: 'church.manage', group: 'Content', label: 'Manage churches and schools' },
+  { key: 'church.link', group: 'Content', label: 'Link existing stories to churches' },
+  { key: 'topic.manage', group: 'Content', label: 'Manage topics and series' },
+  { key: 'stories.issue', group: 'Newsletter and social', label: 'Put stories in a newsletter issue', scoped: true },
+  { key: 'issue.manage', group: 'Newsletter and social', label: 'Newsletter issues' },
+  { key: 'page.manage', group: 'Site', label: 'Pages such as About' },
+  { key: 'navigation.manage', group: 'Site', label: 'Website menu' },
+  { key: 'sections.manage', group: 'Site', label: 'Sections and categories' },
+  { key: 'homepage.manage', group: 'Site', label: 'Home page layout' },
+  { key: 'chrome.manage', group: 'Site', label: 'Header and footer' },
+  { key: 'appearance.manage', group: 'Site', label: 'Appearance' },
+  { key: 'backups.manage', group: 'Site', label: 'Backups' },
+  { key: 'editors.view', group: 'People', label: 'See who edits' },
+  { key: 'people.manage', group: 'People', label: 'Invite people and change roles' },
+  { key: 'roles.manage', group: 'People', label: 'Roles' },
+  { key: 'contact.view', group: 'Private and sensitive', label: 'See submitters’ contact details', hint: 'Email, phone and notes from the public form and the AI agent', scoped: true },
+  { key: 'services.manage', group: 'Private and sensitive', label: 'Connections', hint: 'Keys for email and other services. Whoever sets the email service can read every message the site sends, sign-in invitations included', adminOnly: true },
+  { key: 'activity.view', group: 'Private and sensitive', label: 'Activity log' },
+];
+
+const BY_KEY = new Map(PERMISSIONS.map((p) => [p.key, p]));
+export const permission = (key: unknown): Permission | undefined => (typeof key === 'string' ? BY_KEY.get(key) : undefined);
+export const FLOOR: readonly string[] = PERMISSIONS.filter((p) => p.floor).map((p) => p.key);
+/** May this permission be held at this scope? A permission without a scope is only ever 'all'. */
+export const validScope = (key: string, scope: unknown): scope is Scope => {
+  const p = permission(key);
+  return !!p && (p.scoped ? (SCOPES as readonly unknown[]).includes(scope) : scope === 'all');
+};
+
+/** May anyone but an administrator hold it? */
+export const grantable = (key: string): boolean => !!permission(key) && !permission(key)!.adminOnly;
+
+export type Grant = readonly [permission: string, scope: string];
+
+export const BUILTIN_ROLE_IDS = ['admin', 'editor', 'section', 'contributor'] as const;
+export type BuiltinRoleId = (typeof BUILTIN_ROLE_IDS)[number];
+
+const at = (scope: Scope, ...keys: string[]): Grant[] => keys.map((k) => [k, permission(k)?.scoped ? scope : 'all'] as const);
+const CONTRIBUTOR: Grant[] = at('all', ...FLOOR, 'calendar.view', 'media.use');
+const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'];
+
+/** The four built-in roles, decided exactly as the fixed levels were before. Migration 059 seeds the same rows. */
+export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
+  admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view')] },
+  section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
+  contributor: { name: 'Contributor', grants: CONTRIBUTOR },
+};
+
+const all = (...keys: string[]): Grant[] => keys.map((k) => [k, 'all'] as const);
+const bySections = (...keys: string[]): Grant[] => keys.map((k) => [k, 'sections'] as const);
+
+/**
+ * What an OLDER image grants for each stored users.access value. Written out, not derived: it describes releases that
+ * already exist, so a permission added later never belongs here.
+ */
+export const OLDER_IMAGE_GRANTS: Readonly<Record<'full' | 'section', readonly Grant[]>> = {
+  full: all('stories.write', 'calendar.view', 'media.use', 'stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view', 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view'),
+  section: [...all('stories.write', 'calendar.view', 'media.use'), ...bySections('stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view')],
+};
+
+/** The value to store in users.access for someone holding these: the highest level an older image may read them as. */
+export function olderAccessFor(grants: readonly Grant[]): 'full' | 'section' | 'contributor' {
+  const held = new Set(grants.map(([k, s]) => `${k} ${s}`));
+  const covers = (need: readonly Grant[]) => need.every(([k, s]) => held.has(`${k} all`) || held.has(`${k} ${s}`));
+  return covers(OLDER_IMAGE_GRANTS.full) ? 'full' : covers(OLDER_IMAGE_GRANTS.section) ? 'section' : 'contributor';
+}

@@ -4,7 +4,7 @@
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { tx, fail, isEditable, assignSections, type DraftStatus, type Failure } from './drafts';
-import { loadActor, loadDraftItem, SECTIONS_SQL } from './draft-access';
+import { loadActor, loadActors, loadDraftItem } from './draft-access';
 import { can, canBeAssigned, levelLabel, type Actor, type DraftItem } from './permissions';
 import { NEEDS_OWNER_SQL, isOverdue } from './work-sql';
 import { validDate } from './storyfile';
@@ -45,7 +45,7 @@ export function getWork(draftId: number, now = Date.now()): DraftWork | null {
 }
 
 const activePeople = (): (Actor & { name: string })[] =>
-  getDb().prepare(`SELECT u.id, u.name, u.role, u.access, u.status, ${SECTIONS_SQL} FROM users u WHERE u.status = 'active' ORDER BY lower(u.name), u.id`).all() as unknown as (Actor & { name: string })[];
+  loadActors<{ name: string }>("u.status = 'active'", 'u.name', 'lower(u.name), u.id');
 
 /** Who the picker offers: names and roles (never addresses), only to someone who may assign this draft. */
 export function assignablePeople(viewer: Actor, draftId: number): { id: number; name: string; role: string }[] {
@@ -141,7 +141,7 @@ export function addNote(draftId: number, userId: number, value: string, ip: stri
 }
 
 /** The note's author, or an administrator, on a draft they can open. */
-export const mayDeleteNote = (actor: Actor, authorId: number | null): boolean => actor.role === 'admin' || authorId === actor.id;
+export const mayDeleteNote = (actor: Actor, authorId: number | null): boolean => can(actor, 'notes.moderate') || authorId === actor.id;
 
 export function deleteNote(draftId: number, userId: number, noteId: number, ip: string): WorkResult {
   return tx((): WorkResult => {

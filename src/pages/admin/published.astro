@@ -21,7 +21,7 @@ const base = siteUrl();
 const f = parsePublishedFilter(q);
 // Issue #178: a section editor's list, cards, tabs, menus and counts cover only live stories whose primary section is theirs.
 const scope = storyScope(Astro.locals.user);
-const sectionMenu = scope === 'all' ? sections() : sections().filter((s) => scope !== 'none' && scope.sections.includes(s.key));
+const sectionMenu = scope === 'all' ? sections() : sections().filter((s) => scope !== 'none' && (scope.own !== undefined || scope.sections.includes(s.key)));
 
 let items: PublishedRow[] = [];
 let total = 0, page = 1, pages = 1;

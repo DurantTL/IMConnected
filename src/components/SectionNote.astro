@@ -1,11 +1,11 @@
 ---
 // Issue #178: says which sections a section editor holds, in words, wherever the dashboard is narrowed to them.
-import { effectiveLevel, sectionsOf } from '../lib/permissions';
+import { sectionsOf, usesSections } from '../lib/permissions';
 import { getSection, inSectionOrder } from '../lib/sections';
 
 interface Props { list: 'drafts' | 'published' | 'account' }
 const user = Astro.locals.user;
-const isSection = effectiveLevel(user) === 'section';
+const isSection = usesSections(user);
 const names = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label);
 const held = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
 const what = {
