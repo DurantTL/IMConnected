@@ -1,5 +1,6 @@
 import type { ContentType, LiveDetails } from './content-types';
 import { belongsToSection } from './site';
+import { oneOfEach } from './one-per-story';
 import type { Announcement } from './announcement';
 import type { StoryBlock } from './story-blocks';
 import { getCollection, type CollectionEntry } from 'astro:content';
@@ -73,11 +74,20 @@ export interface PublicStory {
     documentLink?: { href: string; bytes: number };
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
     featured: boolean;
+    /** Issue #271, only while languages are on: the story's language code, when it is not the site's main one. */
+    lang?: string;
+    /** The live versions of this story, this one included, when there is more than one; `versionRank` 0 is what lists show. */
+    translations?: { slug: string; code: string }[];
+    versionSet?: string;
+    versionRank?: number;
   };
 }
 
-export function bySection<T extends PublicStory>(stories: T[], section: string, area?: string): T[] {
-  return stories.filter(
-    (s) => belongsToSection(s.data, section) && (!area || s.data.section === section && s.data.area === area),
-  );
-}
+/** `lang` for an element that holds a story's own words; nothing when the story is in the site's main language. */
+export const langAttrs = (d: { lang?: string }): { lang?: string } => (d.lang ? { lang: d.lang } : {});
+
+/** Every version of the stories in a section or area. For a list of stories use bySection(). */
+export const inSection = <T extends PublicStory>(stories: T[], section: string, area?: string): T[] => stories.filter(isIn(section, area));
+const isIn = (section: string, area?: string) => (s: PublicStory): boolean => belongsToSection(s.data, section) && (!area || (s.data.section === section && s.data.area === area));
+
+export const bySection = <T extends PublicStory>(stories: T[], section: string, area?: string): T[] => oneOfEach(stories, isIn(section, area));

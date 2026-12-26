@@ -2,7 +2,7 @@
 import SectionList from '../../../components/SectionList.astro';
 import { getSection, movedSectionPath } from '../../../lib/sections';
 import { asUnavailable, getPublicStories } from '../../../lib/public-stories';
-import { bySection } from '../../../lib/stories';
+import { inSection } from '../../../lib/stories';
 import { PAGE_SIZE, pageCount, parsePageNumber } from '../../../lib/pagination';
 import { groupFiltered } from '../../../lib/group-route';
 
@@ -19,7 +19,7 @@ const base = `/${section.key}/`;
 if (n === 1) return Astro.redirect(base, 301);
 let narrowed: ReturnType<typeof groupFiltered>;
 try {
-  narrowed = groupFiltered(bySection(await getPublicStories(), section.key), Astro.url);
+  narrowed = groupFiltered(inSection(await getPublicStories(), section.key), Astro.url);
 } catch (err) {
   return asUnavailable(err);
 }

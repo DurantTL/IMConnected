@@ -55,6 +55,8 @@ import '../../../styles/admin-editor.css';
 import { organization, zoneWords } from '../../../lib/organization';
 import WordingAdvice from '../../../components/WordingAdvice.astro';
 import { readGuide } from '../../../lib/style-guide-store';
+import DraftLanguage from '../../../components/DraftLanguage.astro';
+import { translationBlocked } from '../../../lib/translations';
 export const prerender = false;
 
 // The way back to the Content list (issue #251): the view the person came from, or the plain list on the new dashboard.
@@ -192,6 +194,7 @@ if (draft && editable) {
     const missing = typeProblem(draftType, { blocks: walkStoryBlocks(draft.storyBlocks ?? []), photos: photos.length, live: draft.liveDetails ?? null, document: draft.document });
     if (missing) problems.push({ text: TYPE_PROBLEM_TEXT[missing], ...typeFix(missing), key: missing });
   }
+  if (translationBlocked(draft.id)) problems.push({ text: 'The machine translation has not been checked', panel: 'settings', href: '#translation-card', kind: 'translation' });
   if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'Event date is missing', panel: 'settings', href: '#f-event-date', key: 'eventDate' });
   const noAlt = photos.filter((p) => !p.alt.trim()).length;
   if (rules.summary && !draft.dek.trim() && !(draft.announcement && rules.noticesExempt)) problems.push({ text: 'Summary is missing', panel: 'details', href: '#f-dek', key: 'summary' });
@@ -867,6 +870,7 @@ const BAR_NAMES: Record<string, string> = {
               </details>}
               <DraftSearch draft={draft} photos={photos} />
             </fieldset>
+            <DraftLanguage draft={draft} actor={Astro.locals.user!} editable={editable} open={open} refused={dropped.language} />
             {/* Issue #269: planning, not content, so it is outside the locked fields and posts on its own. */}
             <MagazineChoice work={`d:${draft.id}`} back={`draft:${draft.id}`} where="editor" />
             {hasNotes && (

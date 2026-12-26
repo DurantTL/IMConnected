@@ -510,3 +510,13 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
 .adm-search-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
 .adm-search-checks li { display: grid; grid-template-columns: 1.2em minmax(0, 1fr); gap: 4px; }
 .adm-search-checks li.is-todo { font-weight: 600; }
+
+/* Languages and versions (issue #271). */
+.editor-studio .tr-body label { display: block; margin-top: 8px; }
+.editor-studio .tr-body label.ed-check { display: flex; }
+.editor-studio .tr-body select, .editor-studio .tr-body button { min-height: 44px; }
+.editor-studio .tr-body select { display: block; width: 100%; }
+.editor-studio .tr-versions { list-style: none; margin: 8px 0 0; padding: 0; overflow-wrap: anywhere; }
+.editor-studio .tr-versions li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-top: 1px solid var(--line); }
+.editor-studio .tr-versions a { display: inline-flex; align-items: center; min-height: 44px; }
+.editor-studio .tr-state { font-weight: 700; }

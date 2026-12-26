@@ -8,6 +8,8 @@ import { readAppearance } from '../lib/appearance-store';
 import { appearanceAttrs, THEME_INFO } from '../lib/themes';
 import { organizationFor } from '../lib/organization';
 import { mediaPhotoSize } from '../lib/story-design-photo';
+import { findLanguage } from '../lib/languages';
+import { languagesOn, mainLanguage } from '../lib/translations';
 
 interface Props {
   title?: string;
@@ -20,10 +22,17 @@ interface Props {
   noindex?: boolean;
   /** Where the canonical address is another page's (a filtered list, issue #268). */
   canonicalPath?: string;
+  /** Issue #271: the language of the page's own content, when it can differ from the site's main one. */
+  lang?: string;
 }
 
 const org = organizationFor(Astro.isPrerendered);
-const { title, description = org.description, image, imageAlt, type = 'website', current, noindex = false, canonicalPath } = Astro.props;
+const { title, description = org.description, image, imageAlt, type = 'website', current, noindex = false, canonicalPath, lang } = Astro.props;
+// Issue #271: built pages are made without a database, so they stay English. The site's own words are in the main
+// language, so <body> says so wherever the content's language differs.
+const main = !Astro.isPrerendered && languagesOn() ? mainLanguage() : 'en';
+const htmlLang = lang ?? main;
+const locale = lang ? findLanguage(lang)?.locale : undefined;
 const fullTitle = title ? `${title} | ${org.name}` : `${org.name} — ${org.tagline}`;
 // Always with a trailing slash, as in the prerendered pages: the server answers /news and /news/ alike.
 const canonical = new URL(canonicalPath ?? (Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`), Astro.site);
@@ -37,7 +46,7 @@ const appearance = Astro.isPrerendered ? undefined : (Astro.locals.appearance ??
 const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
 ---
 <!doctype html>
-<html lang="en" {...(appearance ? appearanceAttrs(appearance) : {})}>
+<html lang={htmlLang} {...(appearance ? appearanceAttrs(appearance) : {})}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -51,7 +60,7 @@ const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
     <meta property="og:title" content={title ?? org.name} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content={type} />
-    <meta property="og:url" content={canonical} />
+    <meta property="og:url" content={canonical} />{locale && <meta property="og:locale" content={locale} />}
     {ogImage && <meta property="og:image" content={ogImage} />}
     {ogImage && imageSize && <meta property="og:image:width" content={String(imageSize.width)} />}
     {ogImage && imageSize && <meta property="og:image:height" content={String(imageSize.height)} />}
@@ -74,7 +83,7 @@ const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
     {transitions && <link rel="expect" href="#main" blocking="render" media="(prefers-reduced-motion: no-preference)" />}
     <slot name="head" />
   </head>
-  <body>
+  <body {...(htmlLang !== main ? { lang: main } : {})}>
     <a class="skip" href="#main">Skip to content</a>
     {preview && <div class="appearance-preview" role="status"><p><strong>Preview: not saved.</strong> The {THEME_INFO[appearance!.theme].label} theme{appearance!.sectionAccents ? ' with section accents' : ''}. Nothing here is on the live site. Close this tab to go back.</p></div>}
     <Header current={current} />

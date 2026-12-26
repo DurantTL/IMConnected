@@ -12,6 +12,7 @@
 //
 // Draft revisions: publish_at is NOT part of the editorial whitelist in draft-revisions.ts. Scheduling is an action, not
 // editorial state: restoring an older revision must never silently schedule, unschedule or reschedule a publish.
+import { translationBlocked } from './translations';
 import { draftRuleCodes } from './publishing';
 import { RULE_CODES } from './publishing-rules';
 import { typeProblem } from './content-types';
@@ -101,7 +102,8 @@ export function scheduleDraft(id: number, expected: number, userId: number, publ
     // Issue #259: without its video, recording, photos or watch link it could only fail at its time.
     const missing = typeProblem(cur.contentType ?? '', { blocks: walkStoryBlocks(cur.storyBlocks ?? []), photos: listPhotos(id).length, live: cur.liveDetails ?? null, document: cur.document });
     if (missing) return fail('invalid', missing);
-    const v = takeVersion(id, expected, userId);
+    if (translationBlocked(id)) return fail('invalid', 'translation_unchecked'); // issue #271
+    const v = takeVersion(id, expected, userId, '', true);
     if (v === null) return fail('conflict', 'conflict');
     getDb().prepare('UPDATE drafts SET publish_at = ?, publish_at_by = ?, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL WHERE id = ?').run(publishAt, userId, id);
     audit('draft.schedule', { userId, target: `draft:${id}`, detail: { publishAt: new Date(publishAt!).toISOString(), rescheduled: cur.publishAt !== null, from: source }, ip });
@@ -117,7 +119,7 @@ export function unscheduleDraft(id: number, expected: number, userId: number, ip
     if (!userMayDraft(userId, 'draft.unschedule', id)) return fail('forbidden', 'not_allowed');
     if (!isEditable(cur)) return fail('locked', 'closed');
     if (cur.publishAt === null) return { ok: true, updatedAt: cur.updatedAt, noop: true };
-    const v = takeVersion(id, expected, userId);
+    const v = takeVersion(id, expected, userId, '', true);
     if (v === null) return fail('conflict', 'conflict');
     getDb().prepare('UPDATE drafts SET publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL WHERE id = ?').run(id);
     audit('draft.unschedule', { userId, target: `draft:${id}`, detail: { was: new Date(cur.publishAt).toISOString() }, ip });
@@ -130,7 +132,7 @@ export function unscheduleDraft(id: number, expected: number, userId: number, ip
 const DUE_SQL = `publish_at IS NOT NULL AND publish_at <= ? AND status IN ('new', 'in_review') AND publish_fail_count < ${MAX_FAILURES} AND (publish_claimed_at IS NULL OR publish_claimed_at < ?)`;
 
 /** Failures that are no use retrying: the scheduler stops at once (the failure count jumps to the limit) until an editor reschedules. */
-export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote', 'schedule_changed_not_allowed', 'feature_off', ...RULE_CODES]);
+export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote', 'schedule_changed_not_allowed', 'feature_off', 'translation_unchecked', ...RULE_CODES]);
 
 /**
  * Three tries, then an editor must look: every failed attempt is counted, whatever the reason (except the stop-at-once codes,

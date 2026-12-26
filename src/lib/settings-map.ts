@@ -10,7 +10,7 @@ export interface SettingsGroup { id: string; label: string; keys: string[]; pers
 
 /** `keys` are adminMenu()'s. A group with nothing the person may open is left out, so an empty one is simply not there yet. */
 export const SETTINGS_GROUPS: SettingsGroup[] = [
-  { id: 'organization', label: 'Your organization', keys: ['organization', 'sections', 'groups', 'navigation'] },
+  { id: 'organization', label: 'Your organization', keys: ['organization', 'sections', 'groups', 'languages', 'navigation'] },
   { id: 'brand', label: 'Brand and style guide', keys: ['appearance', 'header-footer', 'style-guide'] },
   { id: 'people', label: 'People and roles', keys: ['editors', 'roles', 'notices', 'security'] },
   { id: 'publishing', label: 'Publishing', keys: ['publishing-rules', 'homepage', 'podcast'] },
@@ -32,6 +32,7 @@ export const SCREENS: Record<string, { hint: string; words: string }> = {
   search: { hint: 'Typing mistakes, words that mean the same and searches that found nothing', words: 'reader search typo spelling synonyms first result pinned found nothing' },
   organization: { hint: 'Name, publisher, contact email and time zone', words: 'organisation site name conference church school title rename about' },
   groups: { hint: 'Who shares this site, and what you call them', words: 'conference conferences group groups region campus union edition team' },
+  languages: { hint: 'Which languages stories are written in', words: 'language languages translate translation spanish french bilingual main' },
   sections: { hint: 'Names, order and categories', words: 'rename reorder retire remove hide category categories areas topics of the site' },
   navigation: { hint: 'The links at the top of the website', words: 'navigation links header nav' },
   appearance: { hint: 'Colors of the public site', words: 'colour colours theme look style brand' },
@@ -75,6 +76,7 @@ export const SETTINGS: Setting[] = [
   s('organization', 'Time zone', '/admin/organization#org-timeZone', 'timezone clock central eastern schedule dates'),
   s('organization', 'What a place is called', '/admin/organization#org-placeOne', 'church churches school campus wording label'),
   s('groups', 'What you call one', '/admin/groups', 'conference region campus edition word rename'),
+  s('languages', 'Main language of the site', '/admin/languages#lang-main', 'english spanish default translation'),
   s('organization', 'Area served', '/admin/organization#org-areaServed', 'region territory states where count line edition'),
   s('organization', 'What the organization is called', '/admin/organization#org-orgWord', 'conference union school magazine wording'),
   s('publishing-rules', 'A second person must approve', '/admin/publishing-rules#rule-secondPerson', 'two people review own work approval'),

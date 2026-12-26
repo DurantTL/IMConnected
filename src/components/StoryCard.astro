@@ -1,7 +1,8 @@
 ---
 import { formatDate } from '../lib/site';
 import { getSection, areaLabel } from '../lib/sections';
-import { storyUrl, type PublicStory } from '../lib/stories';
+import { langAttrs, storyUrl, type PublicStory } from '../lib/stories';
+import { ownName } from '../lib/languages';
 import { TYPE_BADGE } from '../lib/content-types';
 import { isFitWhole, photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 
@@ -30,9 +31,12 @@ interface Props {
   note?: string;
   /** false on a group's own page, where every card would repeat its name. */
   groupName?: boolean;
+  /** false on a language's own page, where every card would repeat it. */
+  languageName?: boolean;
 }
-const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false, note, groupName = true } = Astro.props;
+const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false, note, groupName = true, languageName = true } = Astro.props;
 const d = story.data;
+const L = langAttrs(d); // issue #271
 const section = getSection(d.section);
 const sub = hideArea ? '' : areaLabel(d.section, d.area);
 const Heading = heading ?? (variant === 'lead' || variant === 'feature' ? 'h2' : 'h3');
@@ -58,15 +62,15 @@ const group = groupName && showKicker && !hideArea && kickerMode !== 'none' ? d.
 <a class:list={['card', variant, { 'with-photo': !!d.image, 'without-photo': !d.image }]} href={storyUrl(story)} data-sec={d.section} data-reveal>
   {variant !== 'text' && d.image && (
     <div class="media" {...(photoFrameAttrs(frameCrop, d.image) ?? {})}>
-        <img src={d.image} alt={d.imageAlt ?? ''} loading={variant === 'lead' || variant === 'feature' ? 'eager' : 'lazy'} fetchpriority={priority ? 'high' : undefined} style={photoFocusStyle(frameCrop)} />
+        <img src={d.image} {...L} alt={d.imageAlt ?? ''} loading={variant === 'lead' || variant === 'feature' ? 'eager' : 'lazy'} fetchpriority={priority ? 'high' : undefined} style={photoFocusStyle(frameCrop)} />
     </div>
   )}
   <div class="card-copy">
     {group && !kickerShown && <span class="kicker">{group}</span>}
     {kickerShown && <span class:list={['kicker', { 'kicker-type': typeMark }]}>{kickerSection}{kickerSection && kickerSub && <span class="sep">/</span>}{kickerSub}{group && <><span class="sep">·</span>{group}</>}{typeMark && <><span class="sep">/</span>{typeMark}</>}</span>}{!kickerShown && typeMark && <span class="kicker kicker-type">{typeMark}</span>}
-    <Heading>{d.title}</Heading>
-    {showDek && d.dek && <p class="dek">{d.dek}</p>}
-    {note && <span class="card-note">{note}</span>}<span class="meta">{d.author}{d.church ? ` · ${d.church}` : ''} · {formatDate(d.date)}</span>
+    <Heading {...L}>{d.title}</Heading>
+    {showDek && d.dek && <p class="dek" {...L}>{d.dek}</p>}
+    {note && <span class="card-note">{note}</span>}<span class="meta">{d.author}{d.church ? ` · ${d.church}` : ''} · {formatDate(d.date)}</span>{d.lang && languageName && <span class="meta card-language" lang={d.lang}>{ownName(d.lang)}</span>}
     {variant === 'lead' && <span class="card-read">Read the story <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span>}
   </div>
 </a>

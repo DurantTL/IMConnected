@@ -33,6 +33,8 @@ export interface Known {
   groups: ReadonlyMap<string, number> | null;
   /** Approved family notices (issue #270) by the kind's address; null while there are no such pages. */
   family: ReadonlyMap<string, number> | null;
+  /** Live stories in each language, by the language's address (issue #271); null while there are no such pages. */
+  languages: ReadonlyMap<string, number> | null;
   /** Old topic addresses that redirect to a topic with a page. */
   mergedTopics: ReadonlySet<string>;
   issues: ReadonlySet<number>;
@@ -87,7 +89,7 @@ function answers(k: Known, path: string, from: LinkFrom, moves: number): Answer 
     if (parts.length === 2) return yes(count);
     return yes(count && parts.length === 4 && parts[2] === 'page' && NUMBER.test(parts[3]) && Number(parts[3]) <= pageCount(count));
   }
-  const listed = first === 'authors' ? k.authors : first === 'churches' ? k.churches : first === 'topics' ? k.topics : first === 'series' ? k.series : first === 'groups' ? k.groups : null;
+  const listed = first === 'authors' ? k.authors : first === 'churches' ? k.churches : first === 'topics' ? k.topics : first === 'series' ? k.series : first === 'groups' ? k.groups : first === 'language' ? k.languages : null;
   if (listed) {
     if (first === 'groups' && parts.length === 1) return yes(listed.size);
     const count = listed.get(second) ?? 0;

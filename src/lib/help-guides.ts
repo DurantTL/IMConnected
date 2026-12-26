@@ -255,6 +255,17 @@ export const GUIDES: Guide[] = [
     'Press “Save” after you change a name. One that is in use can be retired with “Retire”, so it is not offered again.',
     'One with a published story has its own page: press “View page”. To narrow section pages by it, tick “Let readers filter section pages” and press “Save”.',
   ]),
+  g('languages', 'languages', 'Offer stories in other languages', 'language translate translation spanish french bilingual main', '/admin/languages', [
+    'Under “Main language of the site”, choose the language your stories are usually written in.',
+    'Tick the other languages under “Other languages stories may be written in”, then press “Save”.',
+    'Menus, buttons and emails are not translated: only the stories you write.',
+  ]),
+  g('versions', 'content', 'Make a version of a story in another language', 'translate translation language spanish version machine checked', '/admin', [
+    'Open the story and go to “Languages”. Choose a language and press “Make the version”. You get a copy to translate.',
+    'Translate the words, check the photo descriptions, then publish it like any other story.',
+    'A translation made by a machine can’t be published until an editor presses “I have checked this translation”. If someone else changes it after that, an editor checks it again. A copy made from it with “Make the version” is checked separately.',
+    'Readers of either story see “Read this in” once both are live.',
+  ]),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
     'Press “Preview” to look, then “Save layout”.',
@@ -300,6 +311,7 @@ function asOn(x: Guide): Guide[] {
   if (x.id === 'calendar' && !events) return [{ ...x, words: x.words.replace(' events', ''), steps: x.steps.map((s) => (typeof s === 'string' ? s.replace(' events and', ' and') : s)) }];
   const type = x.id.startsWith('type-') ? readContentType(x.id.slice(5)) : '';
   if (type) return featureOn(TYPE_FEATURE[type]) ? [x] : [];
+  if (x.id === 'versions' && !featureOn('languages')) return []; // issue #271
   if (x.id !== 'add-event' || (events && announcements)) return [x];
   if (!events && !announcements) return [];
   return events

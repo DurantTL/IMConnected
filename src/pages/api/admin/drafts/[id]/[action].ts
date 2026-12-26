@@ -1,4 +1,6 @@
 import { renderDocument, renderLive } from '../../../../../lib/type-render';
+import { checkTranslation, makeVersion, unlinkVersion } from '../../../../../lib/translation-actions';
+import { languageLost, languagesOn, translationBlocked } from '../../../../../lib/translations';
 import { adminDocumentSrc } from '../../../../../lib/document-files';
 import { audioFirst, mainFirst, storyBlockPhotos, walkStoryBlocks } from '../../../../../lib/story-blocks';
 import { publishingRules } from '../../../../../lib/publishing';
@@ -54,7 +56,9 @@ export const prerender = false;
 const DESIGN_NOTE_CSS = '.design-note{font:600 .85rem/1.5 system-ui,sans-serif;background:#fff4df;border:1px solid #a54b10;color:#6b3009;padding:8px 10px;margin:0 0 12px}';
 const DESIGN_PREVIEW_CSS = 'figure{margin:16px 0}figcaption{font:.85rem/1.4 system-ui,sans-serif;color:#555;margin-top:6px}figure img{display:block}.framed div{aspect-ratio:3/2;overflow:hidden}.framed img{width:100%;height:100%;object-fit:cover}.opener .framed div{aspect-ratio:16/9}@media(min-width:600px){.design-feature .opener .framed div{aspect-ratio:2/1}}.design-feature h1{font-size:2.3rem;line-height:1.1}.design-feature .dek{font-size:1.3rem}.design-essay article{max-width:960px;margin:0 auto}.design-essay :is(h1,.dek,.by,.text){max-width:56ch;margin-inline:auto}.design-essay .essay figure:not(.framed) img{margin:0 auto;max-height:80vh}.has-drop-cap .text>p:first-child,.has-drop-cap .text>.story-module-text:first-child>p:first-child{display:flow-root}.has-drop-cap .text>p:first-child::first-letter,.has-drop-cap .text>.story-module-text:first-child>p:first-child::first-letter{float:left;font-size:3.4em;line-height:.9;font-weight:700;color:#08636d;padding:.04em .1em 0 0}';
 
-const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule', submit: 'draft.submit', withdraw: 'draft.withdraw', approve: 'draft.approve', changes: 'draft.request_changes', library: 'draft.edit' };
+const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule', submit: 'draft.submit', withdraw: 'draft.withdraw', approve: 'draft.approve', changes: 'draft.request_changes', library: 'draft.edit',
+  // Issue #271: versions in other languages; each operation asks for its own right.
+  translation: 'draft.view' };
 // Issue #179: these may post the whole editor form (no JavaScript), which is saved first so no older version is sent.
 const SAVES_FIRST = new Set(['submit', 'approve', 'changes']);
 // Issue #183: "Choose from library" saves the editor form the same way, then opens the picker.
@@ -81,7 +85,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   if (otherUser(request.headers.get('x-page-user'), user.id)) return mixedUp();
   const draft = id === null ? null : getDraft(id);
   // A draft this person may not open answers exactly like a missing one, before anything else is read.
-  const allowed = draft && Object.hasOwn(ACTIONS, action) ? decideDraft(user, ACTIONS[action], loadDraftItem(draft.id)) : 'hidden';
+  // Issue #271: with languages off there is no such action, except to check a machine translation that is still waiting.
+  const allowed = draft && Object.hasOwn(ACTIONS, action) && (action !== 'translation' || languagesOn() || translationBlocked(draft.id)) ? decideDraft(user, ACTIONS[action], loadDraftItem(draft.id)) : 'hidden';
   if (!draft || allowed === 'hidden') return jsonResponse(404, { ok: false, error: 'Not found.' });
   // Issue #179: a form page left open while the draft went to review gets a plain explanation, not a JSON error.
   // Issue #296: its type is turned off. Said plainly, to someone who may open it.
@@ -247,7 +252,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (!r.ok) return refusedJson(r);
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
     const states = linkStates();
-    dropped = [...(['author', 'church'] as const).filter((kind) => choiceDropped(form.get(LINK_FIELD[kind]), states[kind].offered)), ...droppedTags(form, tagPickerState(user, getDraft(draft.id)!)), ...(issueLost ? ['newsletter' as const] : [])];
+    dropped = [...(['author', 'church'] as const).filter((kind) => choiceDropped(form.get(LINK_FIELD[kind]), states[kind].offered)), ...droppedTags(form, tagPickerState(user, getDraft(draft.id)!)), ...(issueLost ? ['newsletter' as const] : []), ...(languageLost(draft.id, form.get('language')) ? ['language' as const] : [])];
     return { updatedAt: r.updatedAt };
   };
 
@@ -271,12 +276,26 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       note: dropped.includes(kind) ? choiceDroppedText(kind, can(user, SEES_ALL[kind])) : kind === 'topics' ? tags.topicsNote : tags.seriesNote,
       ...(dropped.includes(kind) ? { refused: true } : {}),
     });
-    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(dropped.includes('newsletter') ? { newsletter: { refused: true, note: choiceDroppedText('newsletter', false) } } : {}), ...(design ? { design } : {}) });
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(dropped.includes('newsletter') ? { newsletter: { refused: true, note: choiceDroppedText('newsletter', false) } } : {}), ...(dropped.includes('language') ? { language: { refused: true, note: choiceDroppedText('language', false) } } : {}), ...(design ? { design } : {}) });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.
   if (version === null) return refuse('stale_page');
   const done = (r: OpResult, code: string) => (r.ok ? finished({ n: code, ...lost() }) : back({ e: r.code, ...lost() }));
+
+  // ---- versions in other languages (issue #271) ----
+  if (action === 'translation') {
+    const op = String(form.get('op') ?? '');
+    if (op !== 'check' && !languagesOn()) return jsonResponse(404, { ok: false, error: 'Not found.' });
+    if (op === 'check' && !can(user, 'translation.check')) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
+    if (op === 'make') {
+      const r = makeVersion(draft.id, String(form.get('new_language') ?? ''), user.id, ip);
+      return r.ok ? redirectTo(`/admin/drafts/${r.id}`, { n: 'version_made' }) : back({ e: r.code });
+    }
+    if (op === 'check') { const r = checkTranslation(draft.id, version, user.id, ip); return r.ok ? back({ n: 'translation_checked' }) : back({ e: r.code }); }
+    if (op === 'unlink') { const r = unlinkVersion(draft.id, version, user.id, ip); return r.ok ? back({ n: 'translation_unlinked' }) : back({ e: r.code }); }
+    return refuse('generic');
+  }
 
   // ---- "Choose from library" (issue #183) ----
   if (action === 'library') {
