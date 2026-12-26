@@ -9,7 +9,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './db/db-core.mjs';
 import { DEFAULT_SECTIONS, SECTION_KEYS, canonicalSectionKey, legacySectionPath, type Area, type Section, type SectionKey } from './site.ts';
-import { carriesDefaultName, readableAdded, readableSections, requiresArea as builtInRequiresArea, visibleAreas } from './section-settings.ts';
+import { organization } from './organization.ts';
+import { carriesDefaultName, readableAdded, readableSections, saidBlurb, requiresArea as builtInRequiresArea, visibleAreas } from './section-settings.ts';
 
 export { visibleAreas };
 export type { Area, Section, SectionKey };
@@ -226,5 +227,7 @@ export function keepUnknownSections(next: readonly string[], stored: readonly st
 /** Section keys (already valid) put in the order shown. */
 export const inSectionOrder = (keys: readonly string[]): string[] => sections().map((s) => s.key as string).filter((k) => keys.includes(k));
 
+/** A section's description for a public page. */
+export const sectionBlurb = (s: Section) => saidBlurb(s, organization());
 /** What the public may know, in order: visible categories only. For GET /api/navigation. */
-export const publicSections = () => sections().map((s) => ({ key: s.key, label: s.label, short: s.short, blurb: s.blurb, submittable: s.submittable, areaRequired: requiresArea(s.key), areas: visibleAreas(s).map((a) => ({ key: a.key, label: a.label })) }));
+export const publicSections = () => sections().map((s) => ({ key: s.key, label: s.label, short: s.short, blurb: sectionBlurb(s), submittable: s.submittable, areaRequired: requiresArea(s.key), areas: visibleAreas(s).map((a) => ({ key: a.key, label: a.label })) }));

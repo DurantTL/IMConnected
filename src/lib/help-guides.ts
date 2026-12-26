@@ -132,6 +132,7 @@ export const GUIDES: Guide[] = [
   g('organization', 'organization', 'Change the site’s name and time zone', 'organisation publisher tagline description contact email clock wording', '/admin/organization', [
     'Change the name, tagline, description, publisher, contact email or time zone.',
     'Say what one of your places is called, such as school, campus or region.',
+    'Under “Area served” and “What the organization is called”, say where your readers are and what to call you, such as union or school.',
     'Press “Save”. Words you wrote yourself under Header and footer stay as they are.',
   ]),
   g('menu', 'navigation', 'Change the links at the top of the website', 'menu navigation header link', '/admin/navigation', [

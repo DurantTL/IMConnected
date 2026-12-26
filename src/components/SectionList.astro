@@ -4,7 +4,7 @@ import StoryCard from './StoryCard.astro';
 import Pagination from './Pagination.astro';
 import { pageHref } from '../lib/pagination';
 import type { Section } from '../lib/site';
-import { visibleAreas } from '../lib/sections';
+import { sectionBlurb, visibleAreas } from '../lib/sections';
 import type { PublicStory } from '../lib/stories';
 
 interface Props {
@@ -26,7 +26,7 @@ const kickerMode = area ? 'none' : 'area';
 const chips = (section.areas ?? []).filter((a) => !a.hidden || a.key === area?.key);
 const base = area ? `/${section.key}/${area.key}/` : `/${section.key}/`;
 ---
-<Base title={title} description={section.blurb} current={section.key}>
+<Base title={title} description={sectionBlurb(section)} current={section.key}>
   <Fragment slot="head">
     {page > 1 && <link rel="prev" href={new URL(pageHref(base, page - 1), Astro.site)} />}
     {page < pages && <link rel="next" href={new URL(pageHref(base, page + 1), Astro.site)} />}
@@ -34,7 +34,7 @@ const base = area ? `/${section.key}/${area.key}/` : `/${section.key}/`;
   <div class="wrap" data-sec={section.key}>
     <header class="page-head">
       <h1>{area ? area.label : section.label}</h1>
-      <p>{section.blurb}</p>
+      <p>{sectionBlurb(section)}</p>
       {(chips.length > 0 || visibleAreas(section).length > 0) && (
         <nav class="chips" aria-label={`${section.label} areas`}>
           <a class="chip" href={`/${section.key}/`} aria-current={!area ? (page > 1 ? 'true' : 'page') : undefined}>All</a>

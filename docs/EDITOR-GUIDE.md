@@ -71,11 +71,14 @@ Administrators change these at **Site, Sections** (`/admin/sections`). Nothing c
 
 ## Organization details
 
-Administrators set who the site belongs to at **Organization** (Settings, then Your organization): the site name, tagline, description, publisher and its web address, contact email, time zone, and what you call a place (for example "Church" and "Churches", or "School" and "Schools"). Saving changes the public site and the dashboard straight away.
+Administrators set who the site belongs to at **Organization** (Settings, then Your organization): the site name, tagline, description, publisher and its web address, contact email, time zone, what you call a place (for example "Church" and "Churches", or "School" and "Schools"), the area you serve, and what your organization is called. Saving changes the public site and the dashboard straight away.
 
 - Words you have written yourself on **Header and footer** or in the **Website menu** stay as they are. Wording that was never changed follows the new name.
 - **Time zone** decides what day it is (events, the home page, due dates, the calendar) and the clock times shown. A scheduled publish still happens at the same moment, so its clock time looks different. Dates of events, stories and due dates do not move. Quiet hours and the daily summary follow the new zone.
 - **What a place is called** changes labels only. Web addresses such as `/churches/` stay the same.
+- **Area served** (at first "Iowa and Missouri") is used in the home page's count line, on the search and announcements pages and as the header's edition label. Leave it empty to name no area. The tagline and description are separate boxes above.
+- **What the organization is called** (at first "conference") is what the site's own sentences call you, such as "union", "school" or "magazine". It never changes text a person typed.
+- Section and category names, such as the News category "Conference", are changed at **Sections**. A section description follows your word for the organization until you write your own there.
 - A sender or reply address set on the server still wins over the contact email.
 - The logo picture and the site icon are not changed here.
 
