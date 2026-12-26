@@ -446,12 +446,12 @@ const ROUTES: Route[] = [
   route(/^\/admin\/header-footer$/, ['chrome.manage']),
   route(/^(\/api)?\/admin\/audit$/, ['activity.view']),
   route(/^(\/api\/admin\/backups(\/.*)?|\/admin\/backups)$/, ['backups.manage']),
-  route(/^\/admin\/services$/, ['services.manage']),
+  route(/^\/admin\/services(\/email)?$/, ['services.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
-export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services';
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email';
 
 export function mayReachPath(actor: Actor | null | undefined, path: string, method = 'GET'): boolean {
   const h = holder(actor);

@@ -116,7 +116,7 @@ const EMAIL_RE = /^[^\s@<>"',;:]+@[^\s@<>"',;:]+\.[^\s@<>"',;:]+$/;
 
 async function deliver(actorName: string, to: string, token: string): Promise<{ link: string; emailed: boolean; emailError?: string }> {
   const link = inviteLink(token);
-  const res = await postEmail({ to, ...buildInviteEmail(actorName, link) });
+  const res = await postEmail({ to, purpose: 'security', ...buildInviteEmail(actorName, link) });
   return res.sent ? { link, emailed: true } : { link, emailed: false, emailError: res.reason };
 }
 
