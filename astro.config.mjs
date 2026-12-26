@@ -19,6 +19,7 @@ const themeStatic = fileURLToPath(new URL('./src/lib/theme-static.ts', import.me
 // The same hook also answers the older /images/stories/ files (src/lib/photo-static.ts): the build's static files would
 // otherwise be sent with their hidden information, and for unpublished stories too.
 const photoStatic = fileURLToPath(new URL('./src/lib/photo-static.ts', import.meta.url));
+const slowUploads = fileURLToPath(new URL('./src/lib/slow-uploads.ts', import.meta.url)); // recordings on a slow line (issue #257)
 const patch = (/** @type {string} */ code, /** @type {string} */ find, /** @type {string} */ put) => {
   // Exactly once: patching the first of two would leave the real call alone without a word.
   const found = code.split(find).length - 1;
@@ -43,9 +44,9 @@ const themeStaticPlugin = {
     const file = id.split('?')[0];
     const done = (/** @type {string} */ name) => patched(/** @type {any} */ (this).environment.name)?.add(name);
     if (/@astrojs[\\/]node[\\/]dist[\\/]standalone\.js$/.test(file)) {
-      const out = patch(code, 'staticHandler(req, res, () => appHandler(req, res));', 'if (!storyPhotoStatic(req, res, resolveClientDir(options), () => appHandler(req, res)) && !themedStatic(req, res, resolveClientDir(options))) staticHandler(req, res, () => appHandler(req, res));');
+      const slow = patch(patch(code, 'enableDestroy(httpServer);', 'enableDestroy(allowSlowUploads(httpServer));'), 'staticHandler(req, res, () => appHandler(req, res));', 'if (!storyPhotoStatic(req, res, resolveClientDir(options), () => appHandler(req, res)) && !themedStatic(req, res, resolveClientDir(options))) staticHandler(req, res, () => appHandler(req, res));');
       done('standalone.js');
-      return { code: `import { storyPhotoStatic } from ${JSON.stringify(photoStatic)};\nimport { themedStatic } from ${JSON.stringify(themeStatic)};\nimport { resolveClientDir } from "./shared.js";\n${out}`, map: null };
+      return { code: `import { allowSlowUploads } from ${JSON.stringify(slowUploads)};\nimport { storyPhotoStatic } from ${JSON.stringify(photoStatic)};\nimport { themedStatic } from ${JSON.stringify(themeStatic)};\nimport { resolveClientDir } from "./shared.js";\n${slow}`, map: null };
     }
     if (/@astrojs[\\/]node[\\/]dist[\\/]serve-app\.js$/.test(file)) {
       const out = patch(code, 'const webStream = Readable.toWeb(stream);', 'const themed = themedHtmlFile(fullPath);\n\t\t\tconst webStream = themed ?? Readable.toWeb(stream);\n\t\t\tif (themed !== null) stream.destroy();');

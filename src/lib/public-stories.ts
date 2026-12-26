@@ -211,12 +211,16 @@ export async function renderStoryBody(story: PublicStory): Promise<string> {
   return (await renderStoryContent(story)).html;
 }
 
-export async function renderStoryContent(story: PublicStory): Promise<{ html: string; used: Set<string>; usedPhotoIndices?: Set<number> }> {
+export async function renderStoryContent(story: PublicStory): Promise<{ html: string; used: Set<string>; usedPhotoIndices?: Set<number>; /** Recordings shown under the headline (issue #257). */ audioTop?: string }> {
   if (story.data.storyBlocks?.length) {
+    const audioSrc = (file: string) => `/media/stories/${story.id}/${file}`;
+    const atTop = (b: StoryBlock) => b.type === 'audio' && !!b.top;
+    const blocks = story.data.storyBlocks.filter((b) => !atTop(b));
+    const audioTop = blocks.length < story.data.storyBlocks.length ? await renderStoryBlocksSafe(story.data.storyBlocks.filter(atTop), { audioSrc }) : '';
     const photos = storyBlockPhotos(story.data.storyBlocks).filter((p) => p.url);
     const sources = [...(story.data.image ? [story.data.image] : []), ...story.data.photos];
     const resolveCaption = (b: StoryBlock) => { const i = b.photoIndex !== undefined && sources[b.photoIndex] === b.url ? b.photoIndex : sources.indexOf(b.url ?? ''); return i < 0 ? undefined : story.data.photoFocus?.[i]?.caption; };
-    return { html: await renderStoryBlocksSafe(story.data.storyBlocks, { flyerUrl: story.data.announcement ? story.data.image : undefined, resolveCaption }), used: new Set(photos.filter((p) => p.photoIndex === undefined).map((p) => p.url!)), usedPhotoIndices: new Set(photos.filter((p) => p.photoIndex !== undefined).map((p) => p.photoIndex!)) };
+    return { ...(audioTop ? { audioTop } : {}), html: await renderStoryBlocksSafe(blocks, { audioSrc, flyerUrl: story.data.announcement ? story.data.image : undefined, resolveCaption }), used: new Set(photos.filter((p) => p.photoIndex === undefined).map((p) => p.url!)), usedPhotoIndices: new Set(photos.filter((p) => p.photoIndex !== undefined).map((p) => p.photoIndex!)) };
   }
   const d = story.data;
   const photos = [...(d.image ? [{ src: d.image, alt: d.imageAlt ?? '' }] : []), ...d.photos.map((src, i) => ({ src, alt: d.photoAlts[i] ?? '' }))].map((photo, i) => ({ ...photo, ...d.photoFocus?.[i] }));

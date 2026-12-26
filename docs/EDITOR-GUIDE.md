@@ -78,7 +78,7 @@ Administrators set who the site belongs to at **Organization** (Settings, then Y
 - **What a place is called** changes labels only. Web addresses such as `/churches/` stay the same.
 - **Area served** (at first "Iowa and Missouri") is used in the home page's count line, on the search and announcements pages and as the header's edition label. Leave it empty to name no area. The tagline and description are separate boxes above.
 - **What the organization is called** (at first "conference") is what the site's own sentences call you, such as "union", "school" or "magazine". It never changes text a person typed.
-- Section and category names and descriptions, such as the News category "Conference", are changed at **Sections**.
+- Section and category names, such as the News category "Conference", are changed at **Sections**. A section description follows your word for the organization until you write your own there.
 - A sender or reply address set on the server still wins over the contact email.
 - The logo picture and the site icon are not changed here.
 
@@ -473,6 +473,10 @@ Each line under "what is still needed" is a link: it opens the right tab and gro
 - **On a phone** (or a narrow window) a photo is always full width between paragraphs: dragging moves it between paragraphs, and side and size are stored and apply on wider screens. A swipe always scrolls; to drag a photo, press it for a moment first.
 - Announcement flyers are always whole: they move up and down only, with no side or size.
 - When you move a photo out from between two paragraphs that a drag had split, they become one again. Paragraphs you kept apart yourself, or gave their own spacing, stay as they are.
+
+### Recordings (audio)
+
+Add the **Audio** module (Images & video) to play a recording in a story: upload an MP3 or M4A (up to 60 MB; hidden details such as the recorder, place and cover art are removed) or link to an audio file, then give it a title and a **transcript**. **Show at the top** puts it under the headline. Without JavaScript, the draft page has an **Add a recording** form. Simple pages do not take audio.
 
 ### Story design (Standard, Feature, Photo essay)
 

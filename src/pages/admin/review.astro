@@ -3,6 +3,8 @@ import { kindOffNote } from '../../lib/features';
 // Review one draft after another (issue #252): the queue beside the draft, words fixed in place, the publish checks, and
 // the next one once this one is done. This page only reads. Every button posts to the routes the editor uses
 // (/api/admin/drafts/<id>/...), with the same version check and rules; `back=review` brings the person here again.
+import { adminAudioSrc } from '../../lib/audio-files';
+import { AUDIO_CSS } from '../../lib/audio-render';
 import Admin from '../../layouts/Admin.astro';
 import '../../styles/admin-review.css';
 import { getDb } from '../../lib/db';
@@ -15,7 +17,7 @@ import { getStoryBySlug } from '../../lib/story-store';
 import { paragraphLines, renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../lib/story-media-render';
 import { galleryMarker, isMediaMarkerLine, parsePhotoMarker } from '../../lib/story-media';
 import { renderStoryBlocksSafe } from '../../lib/story-block-render';
-import { storyBlockPhotos } from '../../lib/story-blocks';
+import { audioFirst, storyBlockPhotos, walkStoryBlocks } from '../../lib/story-blocks';
 import { usesPhotoSize, PHOTO_SIZE_CSS, PHOTO_SIZE_PREVIEW_CSS } from '../../lib/photo-float';
 import { renderAnnouncementDetails } from '../../lib/announcement-render';
 import { restrictPreviewImages } from '../../lib/markdown';
@@ -109,7 +111,7 @@ if (draft) {
   if (modular) {
     const ids = new Set(storyBlockPhotos(draft.storyBlocks!).map((b) => b.photoId));
     used = new Set(photos.flatMap((p, i) => (ids.has(p.id) ? [i] : [])));
-    bodyHtml = await renderStoryBlocksSafe(draft.storyBlocks!, { preview: true, flyerPhotoId: draft.announcement ? photos[0]?.id : undefined, resolvePhoto: (id) => { const p = photos.find((x) => x.id === id); return p ? forRender(p) : undefined; } });
+    bodyHtml = await renderStoryBlocksSafe(audioFirst(draft.storyBlocks!), { preview: true, audioSrc: (file) => adminAudioSrc(draft.id, file), flyerPhotoId: draft.announcement ? photos[0]?.id : undefined, resolvePhoto: (id) => { const p = photos.find((x) => x.id === id); return p ? forRender(p) : undefined; } });
   } else {
     const r = await renderMediaMarkdown(draft.body, photos.map((p) => ({ ...p, ...forRender(p) })), true, draft.announcement ? 0 : undefined);
     bodyHtml = r.html;
@@ -160,7 +162,7 @@ const from = (i: DraftListItem) => `${KIND_LABEL[i.kind]}${kindOffNote(i.kind)} 
 const home = user.newDashboard ? '/admin/home' : '/admin';
 ---
 <Admin title="Review" current="review" trail={draft?.title || undefined} wide>
-  {draft && <style is:inline set:html={INLINE_MEDIA_CSS + (usesPhotoSize(draft.storyBlocks) ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : '')}></style>}
+  {draft && <style is:inline set:html={INLINE_MEDIA_CSS + AUDIO_CSS + (usesPhotoSize(draft.storyBlocks) ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : '')}></style>}
   <div class="rv editor-studio" data-user={user.id}>
     {/* First on the page: a heading in the draft may carry any id, and the scripts look these up by theirs. */}
     {draft && !Astro.locals.viewAs && (
@@ -319,6 +321,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
               <section class="rv-checks" aria-labelledby="rv-checks-h">
                 <h3 id="rv-checks-h">Before publishing</h3>
                 {problems.length ? <ul>{problems.map((p) => <li class="rv-bad"><a href={p.href}>{p.text}</a></li>)}</ul> : <p>No problems found.</p>}
+                {walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url) && !b.transcript?.trim()) && <p class="admin-note">A recording has no transcript. Please add one in the full editor. You can still publish.</p>}
                 <ul class="rv-tips"><li>Check the headline, names and facts.</li><li>Confirm permission to use the story and photos.</li></ul>
                 {draft.reviewState !== 'draft' && <p>Review: <strong>{REVIEW_LABEL[draft.reviewState]}</strong></p>}
                 {!story && draft.featured && <p class="admin-note">This is marked “Featured”, so publishing also features it on the home page.</p>}

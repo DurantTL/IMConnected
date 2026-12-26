@@ -19,6 +19,7 @@ export function storyLayoutStructure(input: unknown): StoryBlock[] {
     ...(b.type === 'qa' ? { items: [{ question: '', answer: '' }] } : {}),
     ...(b.type === 'gallery' ? { columns: b.columns ?? 2, photos: [] } : {}),
     ...(['button', 'video'].includes(b.type) ? { label: '', url: '' } : {}),
+    ...(b.type === 'audio' ? { label: '', caption: '', transcript: '', url: '' } : {}), // never a recording
   }));
 }
 export function listEditorLayouts(userId: number): { id: number; name: string; blocks: StoryBlock[] }[] {

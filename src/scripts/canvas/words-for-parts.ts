@@ -2,7 +2,7 @@
 import type { StoryBlock } from '../../lib/story-blocks';
 
 export const NAMES: Record<StoryBlock['type'], string> = {
-  text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', image: 'Photo', gallery: 'Photo gallery', flyer: 'Flyer', video: 'Video',
+  text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', image: 'Photo', gallery: 'Photo gallery', flyer: 'Flyer', video: 'Video', audio: 'Audio',
   section: 'Two columns', button: 'Button', divider: 'Divider', pullquote: 'Pull quote', factbox: 'Fact box', timeline: 'Timeline', qa: 'Questions and answers',
 };
 export const nameOf = (block: StoryBlock): string => (block.type === 'section' && block.content?.length === 1 ? 'One column' : NAMES[block.type]);

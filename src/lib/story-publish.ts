@@ -1,5 +1,5 @@
 import { kindOn } from './features';
-import { walkStoryBlocks, storyBlockPhotos, mapStoryPhotos } from './story-blocks';
+import { walkStoryBlocks, mapStoryBlocks, AUDIO_KEY, storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 // Publishing to the database (epic #25, step 4). Server-side only. There is no git and no GitHub call anywhere here.
 //
 // A publish is: (1) check and build everything in memory, (2) copy the photos into DATA_DIR/media/stories/<slug>/
@@ -9,6 +9,7 @@ import { walkStoryBlocks, storyBlockPhotos, mapStoryPhotos } from './story-block
 // half-written, and the draft is still editable. Step 3 has no `await`, so the slug check and the writes cannot
 // interleave with another publish in this process; a second process is stopped by the UNIQUE indexes on
 // stories.slug and drafts.slug.
+import { audioFile, usesAllowedAudio } from './audio-files';
 import fs from 'node:fs';
 import { checkStoryBlockLength, normalizeStoryBlocks, unescapeStoryBlockPlainText, storyBlocksToMarkdown, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
 import path from 'node:path';
@@ -167,9 +168,43 @@ export function removeFiles(files: string[]): void {
     try {
       const rel = f.startsWith(root) ? f.slice(root.length).split(path.sep).join('/') : null;
       if (rel && getDb().prepare('SELECT 1 FROM story_photos WHERE path = ?').get(rel)) continue;
+      // A recording (issue #257) is named by its story's modules, not by a row of its own.
+      const [, slug, name] = rel?.split('/') ?? [];
+      if (name && AUDIO_KEY.test(name) && getDb().prepare('SELECT 1 FROM stories WHERE slug = ? AND instr(story_blocks, ?)').get(slug, name)) continue;
       fs.rmSync(f, { force: true });
     } catch { /* best effort */ }
   }
+}
+
+/**
+ * Copy the recordings the modules use into the story's media folder, before anything is written (issue #257). Each comes from
+ * the draft uploads, or is already in the folder (published before). Files made here join `stored`, so a publish that fails
+ * later removes them with its photos. Returns the blocks with each recording's real size and length.
+ */
+async function storeAudio(draft: Draft, slug: string, blocks: StoryBlock[], stored: StoredPhotos): Promise<StoryBlock[]> {
+  const info = new Map<string, { bytes: number; seconds: number }>();
+  if (!usesAllowedAudio(blocks, draft.id, draft.slug)) throw new EditorError('audio_gone');
+  for (const file of new Set(walkStoryBlocks(blocks).flatMap((b) => (b.type === 'audio' && b.file ? [b.file] : [])))) {
+    const dest = path.join(mediaDir(), 'stories', slug, file);
+    if (!fs.existsSync(dest)) {
+      const from = audioFile(file);
+      if (!from) throw new EditorError('audio_missing');
+      await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+      const tmp = path.join(path.dirname(dest), `.${randomBytes(6).toString('hex')}.tmp`);
+      try {
+        await fs.promises.copyFile(from, tmp, fs.constants.COPYFILE_EXCL);
+        await fs.promises.rename(tmp, dest);
+      } catch (err) {
+        await fs.promises.rm(tmp, { force: true }).catch(() => {});
+        throw err;
+      }
+      stored.created.push(dest);
+    }
+    stored.files.push(dest);
+    const row = getDb().prepare('SELECT bytes, seconds FROM draft_audio WHERE draft_id = ? AND file = ?').get(draft.id, file) as { bytes: number; seconds: number } | undefined;
+    if (row) info.set(file, row);
+  }
+  return mapStoryBlocks(blocks, (b) => (b.type === 'audio' && b.file && info.has(b.file) ? { ...b, ...info.get(b.file)! } : b));
 }
 
 /** The photo fields of a story row from stored photos. */
@@ -230,6 +265,7 @@ export async function draftProblems(draft: Draft, photoCount: number): Promise<E
   const body = clean(blocks.length ? storyBlocksToMarkdown(blocks) : draft.body).trim();
   if (walkStoryBlocks(blocks).some((b) => b.type === 'gallery' && (b.photos?.length ?? 0) < 2)) out.push('blocks_bad');
   if (walkStoryBlocks(blocks).some((b) => ['button', 'video'].includes(b.type) && !b.url)) out.push('link_unsafe');
+  if (walkStoryBlocks(blocks).some((b) => b.type === 'audio' && !b.file && !b.url)) out.push('audio_empty');
   if (!title) out.push('title_required');
   if (title.length > LIMITS.title) out.push('title_long');
   if (!author) out.push('author_required');
@@ -294,7 +330,9 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
   const existing = getStoryBySlug(slug, { includeUnpublished: true });
   const stored = await storePhotos(slug, items, existing);
   await holdForTest();
-  const storyBlocks: StoryBlock[] = mapStoryPhotos(draftBlocks, (block) => {
+  let withAudio: StoryBlock[];
+  try { withAudio = await storeAudio(draft, slug, draftBlocks, stored); } catch (err) { removeFiles(stored.created); throw err; }
+  const storyBlocks: StoryBlock[] = mapStoryPhotos(withAudio, (block) => {
     const index = photos.findIndex((p) => p.id === block.photoId);
     if (index < 0) { removeFiles(stored.created); throw new EditorError('photo_missing'); }
     const photo = photos[index];

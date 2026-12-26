@@ -3,6 +3,7 @@ import { featureOn } from '../../../../lib/features';
 // The new editor's page (issue #221): the draft, with whatever is typed and not yet saved, drawn by the same component and
 // the same renderers as the public story page, so the canvas can't drift from it. It only reads: nothing is saved here.
 // The editor's script takes the article and its styles from the answer and leaves the rest (header, footer, scripts).
+import { adminAudioSrc } from '../../../../lib/audio-files';
 import StoryPage from '../../../../components/StoryPage.astro';
 import { getDraft, isEditable, listPhotos, type Draft } from '../../../../lib/drafts';
 import { loadDraftItem } from '../../../../lib/draft-access';
@@ -65,6 +66,7 @@ if (blocks) {
   for (const ref of storyBlockPhotos(blocks)) { const at = photos.findIndex((p) => p.id === ref.photoId); if (at >= 0) used.add(at); }
   html = await renderStoryBlocksSafe(blocks, {
     preview: true, // videos are shown as links only
+    audioSrc: (file) => adminAudioSrc(draft.id, file),
     flyerPhotoId: announcement ? photos[0]?.id : undefined,
     resolvePhoto: (photoId) => { const p = photos.find((x) => x.id === photoId); return p && { url: p.src, alt: p.alt, caption: p.caption, focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill }; },
   });

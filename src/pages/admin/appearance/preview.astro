@@ -35,7 +35,7 @@ Astro.locals.appearancePreview = true;
 const layout = readHomepageLayout();
 ---
 {view ? (
-  <StoryPage author={view.author} story={view.story} related={view.related} tagged={view.tagged} inlinePhotoUrls={view.used} inlinePhotoIndices={view.usedPhotoIndices} dropCapFits={view.dropCapFits}><Fragment set:html={view.html} /></StoryPage>
+  <StoryPage author={view.author} story={view.story} related={view.related} tagged={view.tagged} inlinePhotoUrls={view.used} inlinePhotoIndices={view.usedPhotoIndices} dropCapFits={view.dropCapFits} audioTop={view.audioTop}><Fragment set:html={view.html} /></StoryPage>
 ) : (
   <Base current="home" title="Color theme preview" noindex><HomePage stories={stories!} blocks={layout.blocks} design={layout.design} /></Base>
 )}

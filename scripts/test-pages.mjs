@@ -372,7 +372,8 @@ try {
   await publish(ph);
   pub = await get(`/pages/${page(ph).slug}/`);
   check('every story module renders on a page with its own photos, escaped', r.status === 200 && ['Made-up &lt;Heading&gt;', 'Second &lt;item&gt;', 'href="mailto:office@example.test"', 'story-inline-gallery', 'story-section', 'story-video-player', '<blockquote class="story-module"'].every((s) => main(pub.text).includes(s)) && main(pub.text).includes(src(p1)) && !main(pub.text).includes('/api/admin/'), r.text + main(pub.text).slice(0, 300));
-  check('the module library offers every module type this version knows', await (async () => { const html = (await get(`/admin/pages/${ph}`, 'editor')).text; const types = [...fs.readFileSync(path.join(ROOT, 'src/lib/story-blocks.ts'), 'utf8').match(/STORY_BLOCK_TYPES = \[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map((x) => x[1]); return types.length >= 11 && types.every((t) => html.includes(`data-add-module="${t}"`)); })());
+  check('the module library offers every module type this version knows', await (async () => { const html = (await get(`/admin/pages/${ph}`, 'editor')).text; const types = [...fs.readFileSync(path.join(ROOT, 'src/lib/story-blocks.ts'), 'utf8').match(/STORY_BLOCK_TYPES = \[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map((x) => x[1]); // Pages do not take audio (issue #257).
+  return types.length >= 11 && !html.includes('data-add-module="audio"') && types.filter((t) => t !== 'audio').every((t) => html.includes(`data-add-module="${t}"`)); })());
 
   // library
   const libForm = form({ alt: 'Generated library art', credit: 'Sample library', caption: 'A library caption', action: 'upload' });

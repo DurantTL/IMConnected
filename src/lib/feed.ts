@@ -1,7 +1,7 @@
 import type { Announcement } from './announcement';
 // Story feed data shared by /stories.json and /rss.xml.
 // URLs are absolute so the items work outside the site (email, feed readers).
-import { mapStoryPhotos, escapeStoryBlocks, type StoryBlock } from './story-blocks';
+import { mapStoryBlocks, mapStoryPhotos, escapeStoryBlocks, type StoryBlock } from './story-blocks';
 import { storyUrl } from './stories';
 import { getPublicStories } from './public-stories';
 import { getSection, areaLabel, inSectionOrder } from './sections';
@@ -126,7 +126,7 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     storyDesign: d.announcement ? 'standard' : storyDesignOrDefault(d.storyDesign),
     ...(leadCaption ? { imageCaption: leadCaption } : {}),
     photoCaptions: d.photos.map((_, i) => d.photoFocus?.[i + (d.image ? 1 : 0)]?.caption ?? ''),
-    ...(d.storyBlocks?.length ? { storyBlocks: mapStoryPhotos(escapeStoryBlocks(d.storyBlocks), (b) => b.url ? { ...b, url: abs(b.url) } : b) } : {}),
+    ...(d.storyBlocks?.length ? { storyBlocks: mapStoryBlocks(mapStoryPhotos(escapeStoryBlocks(d.storyBlocks), (b) => b.url ? { ...b, url: abs(b.url) } : b), (b) => b.type === 'audio' && b.file ? { ...b, src: abs(`/media/stories/${story.id}/${b.file}`) } : b) } : {}),
     ...(d.photoFocus?.some((p) => p.focalX !== 50 || p.focalY !== 50 || (p.zoom ?? 1) !== 1 || (p.fit ?? 'cover') !== 'cover') ? { photoFocus: d.photoFocus.map(({ caption: _caption, ...crop }) => crop) } : {}),
     ...(d.announcement ? { announcement: d.announcement } : {}),
     ...(d.updated ? { updated: d.updated } : {}),

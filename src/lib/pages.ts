@@ -210,6 +210,8 @@ export interface PageFields {
 export function applyFields(current: PageContent, f: PageFields): PageContent {
   const blocks = f.blocks ?? current.blocks;
   const ids = new Set(current.photos.map((p) => p.id));
+  // Recordings (issue #257) are stories only: a page has no place to keep or serve one.
+  if (walkStoryBlocks(blocks).some((b) => b.type === 'audio')) throw new PageError('page_blocks_bad');
   if (storyBlockPhotos(blocks).some((p) => p.url || p.photoIndex !== undefined)) throw new PageError('page_block_image');
   if (storyBlockPhotos(blocks).some((p) => p.photoId !== undefined && !ids.has(p.photoId))) throw new PageError('page_photo_gone');
   const photos = current.photos.map((p) => ({ ...p, ...f.photos.get(p.id) }));

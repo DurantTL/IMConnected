@@ -95,10 +95,12 @@ export function readOrganizationRow(config: string | null | undefined): Organiza
 export const isDefaultOrganization = (org: Organization): boolean => ORGANIZATION_FIELDS.every((f) => org[f.key] === SITE[f.key]);
 
 const capital = (w: string) => w.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
-const titleCase = (w: string) => w.replace(/(?<![\p{L}\p{M}'’-])(?!(?:of|the|and|for|in|de|del|la|y)\b(?! *$))\p{Ll}/gu, (c) => c.toUpperCase());
+// No lookbehind here: this file is also in the browser, and Safari before 16.4 refuses a script that has one.
+const titleCase = (w: string) => w.replace(/[\p{L}\p{M}'’-]+/gu, (word, at: number) =>
+  (at && at + word.length < w.length && /^(?:of|the|and|for|in|de|del|la|y)$/.test(word) ? word : capital(word)));
 /** "a union", "an hour", "an SDA Union": by sound, as far as the first letters tell. */
 const article = (a: string, word: string) =>
-  a + (/^(?:hour|hono|honest|heir)/i.test(word) || (/^\p{Lu}{2,}\b/u.test(word) ? /^[AEFHILMNORSX]/ : /^(?!uni(?!n)|eu|one\b|once|us[ae]|ut[ei])[aeiou]/i).test(word) ? 'n' : '');
+  a + (/^(?:hour|honou?r|honest|heir)/i.test(word) || (/^\p{Lu}{2,}\b/u.test(word) ? /^[AEFHILMNORSX]/ : /^(?!uni(?!n)|eu|one\b|once|us[ae]|ut[ei])[aeiou]/i).test(word) ? 'n' : '');
 
 /**
  * A sentence of the site's own (never anything a person typed) with "church", "churches" and "conference" said the
@@ -118,7 +120,7 @@ export function placeWords(text: string, org: Organization): string {
         : o === 'c' ? org.orgWord : at ? titleCase(org.orgWord) : capital(org.orgWord);
       return `${a ? `${article(a, said)} ` : ''}${said}`;
     })
-    .replace(/(?<![\p{L}])(\p{L}+)(?:, | and | or | & )\1(?![\p{L}])/giu, '$1');
+    .replace(/(^|[^\p{L}])(\p{L}+)(?:, | and | or | & )\2(?![\p{L}])/giu, '$1$2');
 }
 
 /** "… from across Iowa and Missouri." or, when no area is given, without it. The area is as typed. */

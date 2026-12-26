@@ -343,6 +343,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       if (missing) found.push({ text: `${missing} ${missing === 1 ? 'photo has' : 'photos have'} no description`, href: '#photos', panel: 'pictures' });
       for (const block of blocks()) {
         if (block.type === 'gallery' && (block.photos?.length ?? 0) < 2) found.push({ text: 'A gallery needs at least two photos', href: '#module-fields', panel: 'module', part: block.id, field: '[data-gallery-photo]' });
+        if (block.type === 'audio' && !block.url && !block.file) found.push({ text: 'An audio part has no recording', href: '#module-fields', panel: 'module', part: block.id, field: '[data-module-field="audio-file"]' });
         if ((block.type === 'button' || block.type === 'video') && !block.url) found.push({ text: `A ${block.type} has no link`, href: '#module-fields', panel: 'module', part: block.id, field: '[data-module-field="url"]' });
       }
     }

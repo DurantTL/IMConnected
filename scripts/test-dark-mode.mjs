@@ -498,13 +498,16 @@ async function unchanged() {
   let compared = 0;
   for (const [who, os] of [['light', 'dark'], ['device', 'light'], ['current', 'dark']]) {
     const a = await open(who, { os }), b = await open(who, { os, base: OLD });
-    for (const url of screens().filter((u) => !/find|audit|editors|account|help|pick|organization/.test(u))) {
+    for (const url of screens().filter((u) => !/find|audit|editors|account|help|pick/.test(u))) {
       const [x, y] = [await a.go(url), await b.go(url)];
       if (x.status() !== y.status() || (who !== 'current' && y.url().replace(OLD, '') !== a.url().replace(BASE, ''))) continue;
       const [m, n] = [await a.evaluate(looks), await b.evaluate(looks)];
-      const i = m.findIndex((v, k) => v !== n[k]);
+      // Everything that was there still looks the same, as many times. A later release may add to a screen, so what is
+      // new is not compared; a changed color leaves one of the earlier ones missing.
+      const left = new Map(); for (const v of m) left.set(v, (left.get(v) ?? 0) + 1);
+      const lost = n.filter((v) => { const k = left.get(v) ?? 0; left.set(v, k - 1); return k < 1; });
       compared++;
-      check(`${who} (${os} device) ${url} looks as it did`, i === -1 && m.length === n.length, `${m.length}/${n.length} ${m[i]}  was  ${n[i]}`);
+      check(`${who} (${os} device) ${url} looks as it did`, !lost.length, `${lost.length} missing, first: ${lost[0]}`);
     }
     await a.context().close(); await b.context().close();
   }
