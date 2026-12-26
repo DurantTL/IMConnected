@@ -1,6 +1,7 @@
 ---
 // My work (issue #180): what this person should look at next, soonest due first. Every row is a draft they may open.
 import Admin from '../../layouts/Admin.astro';
+import FamilyWaiting from '../../components/FamilyWaiting.astro';
 import '../../styles/admin-lists.css';
 import { WORK_LABEL, cleanupRejectedPhotos, type WorkGroup } from '../../lib/drafts';
 import { listWork, myWorkGroups } from '../../lib/my-work';
@@ -33,6 +34,7 @@ const inGroup = groupPrefixes();
     <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value="story" /><button class="cms-btn" type="submit">New story</button></form>
   </div>
 
+  <FamilyWaiting />
   {allEmpty && <p class="admin-card mw-done" id="all-done"><strong>You’re all caught up.</strong> To write something new, choose “New story”. To look around, open <a href="/admin">the drafts list</a>.</p>}
 
   {groups.map(({ key, result }) => (

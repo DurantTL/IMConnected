@@ -1,5 +1,7 @@
 ---
 import { featureOn } from '../lib/features';
+import { familyPagesOn, familySettings, publicPage } from '../lib/family-notices';
+import { KIND_INFO } from '../lib/family-rules';
 import StoryCard from '../components/StoryCard.astro';
 import FeaturedPanel from '../components/FeaturedPanel.astro';
 import EventSpotlight from '../components/EventSpotlight.astro';
@@ -81,6 +83,17 @@ const shownAbove = [...spotlight, ...issuePreviews, panel, lead, ...side, ...rai
 const takesStories = featureOn('form');
 const archive = on('archive') && featureOn('newsletter') ? archiveRail(allStories, { today: conferenceDay(), recentDays: HOMEPAGE_RECENT_DAYS, exclude: shownAbove }) : [];
 
+// Family notices (issue #270): the three newest approved, only while the block is shown and the feature has pages.
+const notices = (() => {
+  try { return on('notices') && familyPagesOn() ? publicPage(null, 1, 3) : []; } catch { return []; }
+})();
+
+// Unless the settings let search engines list the notices, they are asked not to quote the names from the home page either.
+const unquoted = notices.length > 0 && !familySettings().index;
+
+// Sent only with the block, so a page without it (and the dashboard, which shares global.css) is what it was.
+const FAMILY_CSS = '.family-block-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }.family-block-list li { min-width: 0; border-top: 2px solid var(--brand); padding-top: 8px; overflow-wrap: anywhere; }.family-block-list p { margin: 0; font-size: 0.82rem; font-weight: 700; color: var(--brand-text); }.family-block-list h3 { margin: 0; font-family: var(--serif); font-size: 1.2rem; }.family-block-list a, .family-block-send { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }';
+
 // Render the visible blocks in the saved order. The intro and the featured panel keep their own wrappers, the event
 // spotlight sits outside any wrapper (it renders nothing without events) and everything else shares one; a block with
 // nothing to show leaves no empty wrapper.
@@ -90,6 +103,7 @@ const hasOutput = (key: string) =>
   : key === 'latest_issue' ? !!latest
   : key === 'archive' ? archive.length > 0
   : key === 'cta' ? takesStories
+  : key === 'notices' ? notices.length > 0
   : isRailKey(key) ? (railByKey.get(key)?.items.length ?? 0) > 0
   : true;
 type Group = { kind: 'spotlight' | 'solo' | 'run'; keys: string[] };
@@ -202,6 +216,20 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
         <a class="more" href={ARCHIVE_LINK}>{ARCHIVE_LINK_LABEL} →</a>
       </div>
       <div class="grid cols-4">{archive.map((s) => <StoryCard story={s} hideArea />)}</div>
+    </section>
+  )}
+
+  {key === 'notices' && (
+    <section class="block family-block" aria-labelledby="family-block-title" data-nosnippet={unquoted ? '' : undefined}>
+      <style is:inline set:html={FAMILY_CSS}></style>
+      <div class="block-head">
+        <div><h2 id="family-block-title">Family notices</h2></div>
+        <a class="more" href="/family-notices/">All family notices →</a>
+      </div>
+      <ul class="family-block-list">
+        {notices.map((n) => <li><p>{KIND_INFO[n.kind].one}</p><h3><a href={`/family-notices/${KIND_INFO[n.kind].slug}/`}>{n.names}</a></h3></li>)}
+      </ul>
+      <p><a class="family-block-send" href="/family-notices/send/">Send a notice</a></p>
     </section>
   )}
 

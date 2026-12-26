@@ -3,6 +3,7 @@
 // and each entry expires after TTL_MS as a safety net. invalidateStories() clears everything; the story store's
 // write functions call it, so an edited, published or unpublished story shows on the next request.
 // No Astro or database imports here: story-store.ts imports this file.
+import { kindBySlug } from './family-rules.ts';
 import { featureOn, featuresOff, onFeaturesChanged } from './features';
 import { addressFree, getSection, onSectionsChanged, sections } from './sections';
 import { parseIssueNumber } from './issue-pages';
@@ -87,6 +88,12 @@ function cacheKeyFor(pathname: string): string | null {
   if (parts[1] === 'groups' && addressFree('groups')) {
     const shape = parts.length === 2 || ((parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && validProfileSlug(parts[2]));
     return shape && featureOn('groups') ? path : null;
+  }
+  // /family-notices/, /family-notices/<kind>/ and their page/<n>/ (issue #270). The form and the photos are never kept.
+  if (parts[1] === 'family-notices' && addressFree('family-notices')) {
+    const shape = parts.length === 2 || ((parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && kindBySlug(parts[2]) !== undefined)
+      || (parts.length === 4 && parts[2] === 'page' && PAGE_NUMBER.test(parts[3]));
+    return shape && featureOn('familynotices') ? path : null;
   }
   // /pages/<slug> (issue #189). Only 200 pages are kept, so unknown, unpublished and moved addresses never are.
   if (parts[1] === 'pages') return parts.length === 3 && validPageSlug(parts[2]) ? path : null;

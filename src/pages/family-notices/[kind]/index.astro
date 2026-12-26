@@ -1,0 +1,10 @@
+---
+import FamilyList from '../../../components/FamilyList.astro';
+import { familyView } from '../../../lib/family-route';
+
+export const prerender = false;
+
+const view = familyView(Astro.params.kind ?? '', 1);
+if (view instanceof Response) return view;
+---
+<FamilyList view={view} />

@@ -1,11 +1,11 @@
 // Emptying the write-ahead log after something was removed that should not stay in the database files: a published correction
-// (issue #191) or a service's key (issue #247). A truncating checkpoint does it, not VACUUM (that writes the whole database
+// (issue #191), a service's key (issue #247) or who sent a family notice (issue #270). A truncating checkpoint does it, not VACUUM (that writes the whole database
 // again). Another reader, such as the nightly backup, can be in the way: SQLite then answers `busy` without an error, so a
 // flag stays in app_state and the server keeps trying, also after a restart (retention.ts).
 import { getDb } from './db';
 
-export type ScrubKey = 'corrections_scrub_pending' | 'service_keys_scrub_pending';
-const KEYS: readonly ScrubKey[] = ['corrections_scrub_pending', 'service_keys_scrub_pending'];
+export type ScrubKey = 'corrections_scrub_pending' | 'service_keys_scrub_pending' | 'family_scrub_pending';
+const KEYS: readonly ScrubKey[] = ['corrections_scrub_pending', 'service_keys_scrub_pending', 'family_scrub_pending'];
 /** How long one try waits for another connection. The server does nothing else meanwhile, so it is short. */
 const SCRUB_WAIT_MS = 100;
 const SCRUB_RETRY_MS = [2000, 5000, 15_000, 30_000, 60_000];

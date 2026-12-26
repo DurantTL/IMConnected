@@ -238,6 +238,9 @@ try {
     // the old checks still apply
     const trap = await postForm(BASE, '/api/submit', form({ title: 'Trap story', website: 'http://spam.example' }));
     check('honeypot still pretends success but saves nothing', trap.status === 200 && q("SELECT COUNT(*) n FROM drafts WHERE title = 'Trap story'")[0].n === 0);
+    const clock = await postForm(BASE, '/api/submit', form({ title: 'Clock ahead story', t: Date.now() + 3600_000 }));
+    check('a computer whose clock is ahead is not taken for a program', clock.status === 200 && q("SELECT COUNT(*) n FROM drafts WHERE title = 'Clock ahead story'")[0].n === 1);
+    run("DELETE FROM drafts WHERE title = 'Clock ahead story'");
     const typo = await postForm(BASE, '/api/submit', form({ title: 'Typo story', email: 'riley@gmial.com' }));
     check('email typo check still refuses (400)', typo.status === 400 && /Did you mean/.test(typo.data.error) && q("SELECT COUNT(*) n FROM drafts WHERE title = 'Typo story'")[0].n === 0);
     const foreign = await fetch(BASE + '/api/submit', { method: 'POST', headers: { Origin: 'http://evil.example' }, body: new FormData() });

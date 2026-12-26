@@ -1,0 +1,90 @@
+---
+// Adding a family notice in the office (issue #270): the same fields and checks as the public form, the permission tick
+// included. It waits for approval like any other.
+import '../../../styles/admin-family.css';
+import Admin from '../../../layouts/Admin.astro';
+import FamilyFields from '../../../components/FamilyFields.astro';
+import FamilyErrors from '../../../components/FamilyErrors.astro';
+import { formErrors } from '../../../lib/family-form';
+import { placeWords } from '../../../lib/organization-rules';
+import { organization } from '../../../lib/organization';
+import { can } from '../../../lib/permissions';
+import { createNotice } from '../../../lib/family-notices';
+import { CONSENT, CONSENT_GUARDIAN, EMPTY_FIELDS, KINDS, KIND_INFO, LIMITS, PHOTO_AGAIN, checkNotice, checkSender, isKind, needsGuardian, readFields, readSender, type FieldError, type Fields, type Sender } from '../../../lib/family-rules';
+import { MAX_FORM_BYTES } from '../../../lib/family-submit';
+import { readPhoto } from '../../../lib/family-upload';
+import { groupAllowed } from '../../../lib/groups';
+import { conferenceDay } from '../../../lib/event-spotlight';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'family.manage')) return new Response(null, { status: 404 });
+const asked = Astro.url.searchParams.get('kind');
+const kind = isKind(asked) ? asked : null;
+
+let errors: FieldError[] = [];
+let values: Fields | null = kind ? { kind, ...EMPTY_FIELDS } : null;
+let sender: Sender = { name: '', email: '', phone: '', relation: '' };
+let ticks = { permission: false, guardian: false, minor: false };
+if (Astro.request.method === 'POST' && kind) {
+  const fail = (status: number, ...list: (FieldError | string)[]) => { Astro.response.status = status; errors = list.map((e) => (typeof e === 'string' ? { field: '', text: e } : { ...e, text: placeWords(e.text, organization()) })); };
+  const form = await readFormLimited(Astro.request, MAX_FORM_BYTES);
+  if (!form || form === 'too_big') fail(form ? 413 : 400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    values = readFields(form, kind);
+    sender = readSender(form);
+    ticks = { permission: form.get('permission') === 'yes', guardian: form.get('guardian') === 'yes', minor: form.get('minor') === 'yes' };
+    const notice = checkNotice(values, conferenceDay()), who = checkSender(sender);
+    const list: FieldError[] = [...(notice.ok ? [] : notice.errors), ...(who.ok ? [] : who.errors)];
+    const guardian = needsGuardian(kind, notice.ok ? notice.value.years : null, ticks.minor);
+    if (guardian && !ticks.guardian) list.push({ field: 'guardian', text: 'Please tick the parent or guardian permission.' });
+    if (!ticks.permission) list.push({ field: 'permission', text: 'Please tick the family’s permission.' });
+    if (notice.ok && !groupAllowed(notice.value.group)) list.push({ field: 'group', text: 'Choose from the list.' });
+    const photo = await readPhoto(form, values.photoAlt);
+    if (!photo.ok) list.push(photo.error);
+    if (list.length || !notice.ok || !who.ok || !photo.ok) fail(400, ...list, ...(photo.ok && photo.photo ? [PHOTO_AGAIN] : []));
+    else {
+      const id = createNotice(notice.value, { ...who.value, guardian }, photo.photo, { source: 'office', userId: user.id, ip: clientIp(Astro.request, Astro.clientAddress) });
+      return Astro.redirect(`/admin/family-notices/${id}?n=added`, 303);
+    }
+  }
+}
+const form = formErrors(errors, 'fam-');
+---
+<Admin title="Add a family notice" current="family-notices">
+  <div class="fam">
+    <p><a class="fam-link" href="/admin/family-notices">Back to Family notices</a></p>
+    <h1>{kind ? `Add: ${KIND_INFO[kind].one.toLowerCase()}` : 'Add a notice'}</h1>
+    {errors.length > 0 && <div class="admin-error" role="alert"><FamilyErrors form={form} /></div>}
+    {!kind || !values ? (
+      <ul class="fam-links" aria-label="What is it?">
+        {KINDS.map((k) => <li><a href={`/admin/family-notices/new?kind=${k}`}>{KIND_INFO[k].one}</a></li>)}
+      </ul>
+    ) : (
+      <form data-family-kind={kind} method="post" action={`/admin/family-notices/new?kind=${kind}`} enctype="multipart/form-data">
+        <input type="hidden" name="page_user" value={user.id} />
+        <FamilyFields values={values} form={form} />
+        <h2>Who sent it (not published)</h2>
+        <div class="fam-row">
+          <div><label class="fam-field">Their name<input {...form.attrs('senderName')} name="senderName" value={sender.name} maxlength={LIMITS.sender} required /></label><FamilyErrors form={form} field="senderName" /></div>
+          <div><label class="fam-field">Their email<input {...form.attrs('senderEmail')} type="email" name="senderEmail" value={sender.email} maxlength={LIMITS.email} required /></label><FamilyErrors form={form} field="senderEmail" /></div>
+        </div>
+        <div class="fam-row">
+          <div><label class="fam-field">Their phone (optional)<input {...form.attrs('senderPhone')} name="senderPhone" value={sender.phone} maxlength={LIMITS.phone} /></label><FamilyErrors form={form} field="senderPhone" /></div>
+          <div><label class="fam-field">How they know the family (optional)<input {...form.attrs('senderRelation')} name="senderRelation" value={sender.relation} maxlength={LIMITS.relation} /></label><FamilyErrors form={form} field="senderRelation" /></div>
+        </div>
+        {kind !== 'birth' && <label class="fam-check"><input type="checkbox" name="minor" value="yes" checked={ticks.minor} />This is about someone under 18</label>}
+        <label class="fam-check"><input type="checkbox" {...form.attrs('permission')} name="permission" value="yes" checked={ticks.permission} required />They said: “{CONSENT}”</label>
+        <FamilyErrors form={form} field="permission" />
+        <label class="fam-check"><input type="checkbox" {...form.attrs('guardian')} name="guardian" value="yes" checked={ticks.guardian} required={kind === 'birth'} />They said: “{CONSENT_GUARDIAN}” {kind === 'birth' ? '' : '(needed under 18)'}</label>
+        <FamilyErrors form={form} field="guardian" />
+        <p class="fam-actions"><button type="submit" class="cms-btn">Add the notice</button></p>
+      </form>
+    )}
+  </div>
+</Admin>
+<script>import '../../../scripts/family-guardian.ts';</script>

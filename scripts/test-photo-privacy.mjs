@@ -957,7 +957,7 @@ try {
 
   section('one door');
   const sniffers = allFiles(path.join(ROOT, 'src')).concat(path.join(ROOT, 'scripts/import-git-stories.mjs')).filter((f) => /\.(ts|mjs|astro)$/.test(f) && /sniffImage\(/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f)).sort();
-  check('only the known places look at a picture’s signature (a new way in must go through cleanImage)', sniffers.join() === ['scripts/import-git-stories.mjs', 'src/lib/image-formats.mjs', 'src/lib/media-library.ts', 'src/lib/photo-clean.mjs', 'src/lib/studio-image-response.ts', 'src/pages/api/submit.ts'].sort().join() && /intakeImage\(/.test(fs.readFileSync(path.join(ROOT, 'src/pages/api/submit.ts'), 'utf8')), sniffers.join());
+  check('only the known places look at a picture’s signature (a new way in must go through cleanImage)', sniffers.join() === ['scripts/import-git-stories.mjs', 'src/lib/image-formats.mjs', 'src/lib/media-library.ts', 'src/lib/photo-clean.mjs', 'src/lib/studio-image-response.ts', 'src/pages/api/submit.ts', 'src/lib/family-submit.ts', 'src/lib/family-upload.ts'].sort().join() && ['src/lib/family-submit.ts', 'src/lib/family-upload.ts'].every((f) => /intakeImage\(/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))) && /intakeImage\(/.test(fs.readFileSync(path.join(ROOT, 'src/pages/api/submit.ts'), 'utf8')), sniffers.join());
 } catch (err) {
   fails++;
   console.error('FAIL  the test stopped:', err);

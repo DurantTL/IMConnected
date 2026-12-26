@@ -76,7 +76,7 @@ export interface StoryItem {
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
   'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'translation.check', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
-  'magazine.view', 'magazine.manage',
+  'magazine.view', 'magazine.manage', 'family.manage', 'family.settings',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -204,6 +204,15 @@ export function contactScope(actor: Actor | null | undefined): ContactScope {
   const groups = scoped(h, 'contact.view', 'group') ? [...h.groups] : [];
   const own = scoped(h, 'contact.view', 'own') ? h.actor.id : null;
   return sections.length || groups.length || own !== null ? { sections, groups, own } : 'none';
+}
+
+/**
+ * Who sent a family notice (issue #270): managing notices and the contact right together. A notice has a group but no
+ * section and no owner, so a contact right held for sections or for one's own drafts does not reach it.
+ */
+export function mayContactNotice(actor: Actor | null | undefined, group: string): boolean {
+  const scope = contactScope(actor);
+  return can(actor, 'family.manage') && scope !== 'none' && (scope === 'all' || (group !== '' && scope.groups.includes(group)));
 }
 
 /**
@@ -486,6 +495,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/authors\/\d{1,12}\/photo$/,
   /^\/admin\/topics\/series\/\d{1,12}$/,
   /^\/admin\/magazine(\/sections|\/text)?$/,
+  /^\/admin\/family-notices$/,
   /^\/admin\/(issues|navigation|sections|groups|languages|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
@@ -532,6 +542,10 @@ const ROUTES: Route[] = [
   route(/^\/admin\/issues$/, ['issue.manage']),
   route(/^\/admin\/magazine\/sections$/, ['magazine.manage']),
   route(/^(\/api\/admin\/magazine\/place|\/admin\/magazine(\/text)?)$/, ['magazine.view', 'magazine.manage']),
+  route(/^\/admin\/magazine\/notices$/, ['family.manage']),
+  route(/^\/admin\/family-notices(\/(new|\d{1,12}))?$/, ['family.manage']),
+  route(/^\/api\/admin\/family-notices\/\d{1,12}\/photo$/, ['family.manage']),
+  route(/^\/admin\/family-notices\/settings$/, ['family.settings']),
   route(/^\/admin\/navigation$/, ['navigation.manage']),
   route(/^\/admin\/sections(\/.*)?$/, ['sections.manage']),
   route(/^\/admin\/groups$/, ['groups.manage']),
@@ -560,7 +574,10 @@ const ROUTES: Route[] = [
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
-export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast';
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings';
+
+/** Addresses that answer "not found", never "not allowed", to someone without the permission (issue #270). */
+export const isHiddenPath = (path: string): boolean => /^(\/api)?\/admin\/(family-notices|magazine\/notices)(\/|$)/.test(path);
 
 export function mayReachPath(actor: Actor | null | undefined, path: string, method = 'GET'): boolean {
   const h = holder(actor);

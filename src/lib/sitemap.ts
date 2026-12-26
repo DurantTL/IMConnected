@@ -1,6 +1,8 @@
 // What the sitemaps list (issue #264): only what the public pages show. Everything comes from the same reads those pages
 // use (live stories of types that are on, visible profiles with stories, live simple pages), and an address whose feature
 // is off is left out, so a sitemap never names a page that answers 404.
+import { familyPagesOn, familySettings, publicCounts } from './family-notices';
+import { KINDS, KIND_INFO } from './family-rules';
 import { getDb } from './db';
 import { groupPagesOn } from './groups';
 import { languagePagesOn } from './language-route';
@@ -65,6 +67,12 @@ function addresses(stories: PublicStory[]): { path: string; lastmod?: number; al
     const tagged = stories.filter((s) => s.data.group);
     if (tagged.length) add('/groups/', changed(tagged));
     grouped('groups', (s) => [s.data.group?.key]);
+  }
+  // Issue #270: listed only when an administrator has let search engines in (the pages say noindex otherwise).
+  if (familyPagesOn() && familySettings().index) {
+    const counts = publicCounts();
+    if (counts.size) add('/family-notices/');
+    for (const kind of KINDS) if (counts.get(kind)) add(`/family-notices/${KIND_INFO[kind].slug}/`);
   }
   // Issue #271: a page for each language with a live story.
   if (languagePagesOn()) {
