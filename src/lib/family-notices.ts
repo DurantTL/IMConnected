@@ -1,6 +1,7 @@
 // Family notices (issue #270, migration 082): the one writer of family_notices, family_notice_contacts and
 // family_settings, and the reads the public pages, the dashboard and the magazine text use. Rules are in
 // family-rules.ts; who may do what is permissions.ts's answer and is checked by the routes and pages that call here.
+// Every write asks permissions.ts again inside its transaction.
 // Contact details live in their own table and are read by contactsOf() alone. Audit entries carry ids and field names,
 // never names, words or contacts. Photos are files named by their SHA-256 in DATA_DIR/uploads/family/<id>/: in the
 // nightly backup, never under media/, so only the guarded routes can send them.
@@ -15,6 +16,8 @@ import { featureOn } from './features';
 import { addressFree } from './sections';
 import { publishingRules } from './publishing';
 import { needsAnotherPerson } from './publishing-rules';
+import { loadActor } from './draft-access';
+import { can } from './permissions';
 import { mustClean } from './photo-clean.mjs';
 import { validIssueMonth } from './magazine';
 import {
@@ -61,6 +64,10 @@ export const getNotice = (id: number): Notice | null => {
   return r ? toNotice(r) : null;
 };
 
+/** Asked again inside each write: a right taken away, or the feature turned off, since the page was opened. */
+const may = (userId: number, action: 'family.manage' | 'family.settings' = 'family.manage') => can(loadActor(userId), action);
+const NOT_ALLOWED = { status: 'refused', error: 'You can’t do that any more. Ask an administrator.' } as const;
+
 // ---------- settings ----------
 
 export function settingsView(): { settings: Settings; version: number } {
@@ -71,6 +78,7 @@ export const familySettings = (): Settings => settingsView().settings;
 
 export function saveSettings(next: Settings, expected: number, userId: number, ip: string): 'saved' | 'unchanged' | 'conflict' {
   const out = tx(() => {
+    if (!may(userId, 'family.settings')) return 'conflict' as const;
     const { settings, version } = settingsView();
     if (version !== expected) return 'conflict' as const;
     const fields = (['off', 'minAnniversary', 'minBirthday', 'index'] as const).filter((f) => JSON.stringify(settings[f]) !== JSON.stringify(next[f]));
@@ -150,6 +158,7 @@ export interface NewContacts extends Sender { guardian: boolean }
 
 export function createNotice(c: Clean, contacts: NewContacts, photo: Photo | null, by: { source: 'form' | 'office'; userId: number | null; ip: string }, now = Date.now()): number {
   const id = tx(() => {
+    if (by.source === 'office' && !(by.userId && may(by.userId))) throw new Error('Not allowed to add family notices.');
     const db = getDb();
     const made = Number(db.prepare(
       `INSERT INTO family_notices (kind, names, years, born_on, date_on, place, body, group_key, church, photo_alt, source, authors, created_at, updated_at)
@@ -174,6 +183,7 @@ const FIELD_COLUMNS = { names: 'names', years: 'years', born: 'born_on', date: '
  */
 export function updateNotice(id: number, version: number, c: Clean, photo: Photo | 'remove' | null, userId: number, ip: string, now = Date.now()): Write & { waiting?: boolean } {
   const out = tx((): Write & { waiting?: boolean } => {
+    if (!may(userId)) return NOT_ALLOWED;
     const n = getNotice(id);
     if (!n) return { status: 'missing' };
     if (n.version !== version) return { status: 'conflict' };
@@ -205,6 +215,7 @@ const TO: Record<Decision, Status> = { approve: 'approved', reject: 'rejected', 
 /** A person's press: version-checked, so nothing is approved that its approver has not seen. */
 export function decide(id: number, version: number, what: Decision, userId: number, ip: string, now = Date.now()): Write {
   const out = tx((): Write => {
+    if (!may(userId)) return NOT_ALLOWED;
     const n = getNotice(id);
     if (!n) return { status: 'missing' };
     if (n.version !== version || !FROM[what].includes(n.status)) return { status: 'conflict' };
@@ -228,6 +239,7 @@ export function decide(id: number, version: number, what: Decision, userId: numb
 export function setMonth(id: number, was: string, month: string, userId: number, ip: string): Write {
   if (month !== '' && !validIssueMonth(month)) return { status: 'refused', error: 'Choose an issue from the list.' };
   return tx((): Write => {
+    if (!may(userId)) return NOT_ALLOWED;
     const n = getNotice(id);
     if (!n) return { status: 'missing' };
     if (n.month !== was) return { status: 'conflict' };

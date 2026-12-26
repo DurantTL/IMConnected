@@ -55,4 +55,5 @@ CREATE TABLE family_settings (
 -- family.settings is for administrators only (they hold everything), so no role is given it.
 INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('admin', 'family.manage', 'all'),
+  ('admin', 'family.settings', 'all'),
   ('editor', 'family.manage', 'all');
