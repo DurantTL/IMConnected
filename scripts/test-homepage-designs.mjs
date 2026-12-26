@@ -259,7 +259,7 @@ try {
     const anon = await fetch(BASE + '/admin/homepage/preview', { method, redirect: 'manual', headers: method === 'POST' ? { Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded' } : {}, body: method === 'POST' ? previewForm('cover') : undefined });
     check(`signed-out ${method} of the preview is sent to sign in and shows nothing`, anon.status === 302 && anon.headers.get('location') === '/admin/login' && !(await anon.text()).includes('top-cover'));
     const ed = method === 'GET' ? await get('/admin/homepage/preview', 'editor') : await (async () => { const x = await post('/admin/homepage/preview', previewForm('cover'), 'editor'); return { status: x.status, text: await x.text() }; })();
-    check(`an editor's ${method} of the preview is refused (administrators only)`, ed.status === 403 && !ed.text.includes('top-cover') && ed.text.includes('Administrators only'));
+    check(`an editor's ${method} of the preview is refused (needs a permission they lack)`, ed.status === 403 && !ed.text.includes('top-cover') && ed.text.includes('You don’t have permission to open this page.'));
   }
   const direct = await get('/admin/homepage/preview', 'admin');
   check('opening the preview address directly goes back to the layout editor', direct.status === 303 && direct.headers.get('location') === '/admin/homepage');

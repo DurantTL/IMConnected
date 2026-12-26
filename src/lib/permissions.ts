@@ -333,25 +333,77 @@ export function storyScope(actor: Actor | null | undefined): StoryScope {
 }
 
 /**
- * Does `actor` hold everything `target` holds, in every section the target holds it (nobody gives what they lack)? The
- * actor is judged by what they hold for good and the target by the most they can come to hold, so a permission with an end
- * date can't be passed on, and one taken away for a while still counts as the target's.
+ * The permissions `target` holds that `actor` does not (in every section the target holds them): 'admin' when the target is
+ * an administrator and the actor is not. The actor is judged by what they hold for good and the target by the most they can
+ * come to hold, so a permission with an end date can't be passed on, and one taken away for a while still counts as the
+ * target's.
  */
-export function holdsAll(actor: Actor | null | undefined, target: Actor): boolean {
+export function lacking(actor: Actor | null | undefined, target: Actor): string[] | 'admin' {
   const h = holder(actor, 'lasting');
-  if (!h) return false;
-  if (h.admin) return true;
-  if (target.role === 'admin') return false;
+  if (h?.admin) return [];
+  if (target.role === 'admin') return 'admin';
   const theirs = rightsOf(target, Date.now(), 'most');
   const targetSections = sectionKeys(target.sections);
+  const out = new Set<string>();
   for (const [key, scopes] of theirs) {
     for (const scope of scopes) {
-      if (scoped(h, key, 'all') || (scope !== 'all' && scoped(h, key, scope) && (scope !== 'sections' || targetSections.every((k) => h.mine.includes(k))))) continue;
-      return false;
+      if (h && (scoped(h, key, 'all') || (scope !== 'all' && scoped(h, key, scope) && (scope !== 'sections' || targetSections.every((k) => h.mine.includes(k)))))) continue;
+      out.add(key);
     }
   }
-  return true;
+  return [...out];
 }
+
+/** Does `actor` hold everything `target` holds (nobody gives what they lack)? */
+export function holdsAll(actor: Actor | null | undefined, target: Actor): boolean {
+  if (!holder(actor, 'lasting')) return false;
+  const missing = lacking(actor, target);
+  return missing !== 'admin' && missing.length === 0;
+}
+
+/**
+ * "See the dashboard as this role" (issue #245): the viewer, holding only what BOTH they and the role hold. Read only is
+ * the middleware's part; this only says what can be seen. Where the two reach differently the narrower one wins, and two
+ * reaches that can't be expressed together ('own' and 'sections') give nothing. Sections are the ones picked, never more
+ * than the viewer's own where the viewer is limited to sections.
+ */
+export function viewingAs(viewer: Actor, role: { id: string; name: string; grants: readonly (readonly [string, string])[] }, picked: readonly string[]): Actor {
+  const mine = rightsOf(viewer);
+  const theirs = rightsOf({ id: viewer.id, role: 'editor', roleId: role.id, rolePermissions: role.grants });
+  const grants: [string, string][] = [];
+  for (const [key, scopes] of theirs) {
+    const own = mine.get(key);
+    if (!own) continue;
+    const both = new Set<Scope>();
+    for (const scope of scopes) {
+      if (own.has('all')) both.add(scope);
+      else if (scope === 'all') for (const s of own) both.add(s);
+      else if (own.has(scope)) both.add(scope);
+    }
+    for (const scope of both) grants.push([key, scope]);
+  }
+  const bound = [...mine.values()].some((s) => s.has('sections') && !s.has('all'));
+  const roleBySection = [...theirs.values()].some((s) => s.has('sections'));
+  const held = sectionKeys(viewer.sections);
+  const within = roleBySection ? sectionKeys([...picked]).filter((k) => !bound || held.includes(k)) : bound ? held : [];
+  return { id: viewer.id, status: viewer.status, role: 'editor', access: 'contributor', sections: within, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
+}
+
+/**
+ * The only addresses that open while seeing the dashboard as a role: pages that change nothing when they are read. Anything
+ * not listed here (the page editor, which saves by itself, among them) is refused then, so a new page is closed in that view until someone has checked it.
+ */
+const VIEW_AS_OPEN: RegExp[] = [
+  /^\/admin(\/(announcements|events|my-work|drafts|calendar|published|account|profile|profile\/photo))?$/,
+  /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
+  /^\/admin\/media(\/[0-9a-f]{64})?$/,
+  /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
+  /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
+  /^\/admin\/authors\/\d{1,12}\/photo$/,
+  /^\/admin\/topics\/series\/\d{1,12}$/,
+  /^\/admin\/(issues|navigation|sections|appearance|homepage|header-footer|audit|backups|services|editors|roles|pages)$/,
+];
+export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
 
 // The first layer (src/middleware.ts): which permission each dashboard address needs. Every route is listed here (and in
 // scripts/test-permissions.mjs, which fails otherwise); each page and action checks again.
@@ -377,6 +429,9 @@ const ROUTES: Route[] = [
   route(/^\/api\/admin\/stories\/(edit|unpublish)$/, 'editorial'),
   route(/^\/admin\/editors$/, ['editors.view', 'people.manage'], ['people.manage']),
   route(/^\/api\/admin\/editors(\/.*)?$/, ['people.manage']),
+  route(/^\/admin\/roles$/, ['roles.manage']),
+  // Leaving "See the dashboard as this role" must work whatever that role holds.
+  route(/^\/api\/admin\/view-as\/stop$/, 'signed-in'),
   route(/^\/admin\/authors\/\d{1,12}\/link$/, ['author.manage', 'author.link']),
   route(/^\/admin\/authors(\/.*)?$/, ['author.manage']),
   route(/^\/admin\/churches\/\d{1,12}\/link$/, ['church.manage', 'church.link']),
@@ -395,11 +450,8 @@ const ROUTES: Route[] = [
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
 
-/** The addresses that were for administrators only when the built-in roles were fixed (they keep that wording). */
-export const isAdminOnlyPath = (path: string, method: string): boolean =>
-  /^\/admin\/(navigation|sections(\/.*)?|appearance(\/preview)?|homepage(\/preview)?|header-footer|issues|audit|backups|services(\/email)?|corrections\/.*)$/.test(path) ||
-  /^\/api\/admin\/(audit|backups(\/.*)?|editors(\/.*)?)$/.test(path) ||
-  (path === '/admin/editors' && !['GET', 'HEAD', 'OPTIONS'].includes(method));
+/** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email';
 
 export function mayReachPath(actor: Actor | null | undefined, path: string, method = 'GET'): boolean {
   const h = holder(actor);

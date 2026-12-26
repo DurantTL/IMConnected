@@ -2,14 +2,14 @@
 // Issue #178: the sections of a Section editor. Always shown (it works without JavaScript); used only for that role.
 import { sections } from '../lib/sections';
 
-interface Props { id: string; checked?: string[]; error?: string }
-const { id, checked = [], error } = Astro.props;
+interface Props { id: string; checked?: string[]; error?: string; note?: string }
+const { id, checked = [], error, note = 'For a role that works in chosen sections, such as Section editor: tick at least one. Other roles ignore these.' } = Astro.props;
 // After a failed submit the message sits in the group it belongs to and focus lands on its first box (no script needed).
 const invalid = error ? 'true' : undefined;
 ---
 <fieldset class="ec-sections" aria-invalid={invalid} aria-describedby={error ? `${id}-error ${id}-help` : `${id}-help`}>
   <legend>Sections</legend>
-  <p class="admin-note" id={`${id}-help`}>For the Section editor role only: tick at least one. Other roles ignore these.</p>
+  <p class="admin-note" id={`${id}-help`}>{note}</p>
   {error && <p class="admin-error" id={`${id}-error`}>{error}</p>}
   <div class="ec-checks">
     {sections().map((s, i) => <label><input type="checkbox" name="sections" value={s.key} checked={checked.includes(s.key)} aria-invalid={invalid} aria-describedby={error ? `${id}-error` : undefined} autofocus={!!error && i === 0} /> {s.label}</label>)}

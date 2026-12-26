@@ -13,7 +13,7 @@ import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (!can(user, 'sections.manage')) return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'sections.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
 // Issue #187. Every button re-renders the page with the unsaved values carried in the form; "Review changes" lists them,
 // and only "Save these changes" on that list saves. Works without JavaScript.

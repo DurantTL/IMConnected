@@ -100,7 +100,7 @@ export function profileLinks<P extends { id: number; updatedAt: number }>(spec: 
 
   /** Link the ticked stories. Everything is checked again inside the transaction, against the revision the preview showed. */
   function apply(userId: number, id: number, version: number, picked: { slug: string; rev: number }[], ip?: string): ApplyResult {
-    if (!userMay(userId, spec.permission)) return { ok: false, message: 'Only an administrator can link existing stories.' };
+    if (!userMay(userId, spec.permission)) return { ok: false, message: 'You don’t have permission to link existing stories.' };
     if (!picked.length) return { ok: false, message: 'Tick at least one story to link.' };
     if (picked.length > LINK_BATCH) return { ok: false, message: `Link at most ${LINK_BATCH} stories at a time.` };
     const db = getDb();
@@ -144,7 +144,7 @@ export function profileLinks<P extends { id: number; updatedAt: number }>(spec: 
    * person or a newer step made) is left and counted, and one with an open draft is left for its editor, to undo later.
    */
   function undo(userId: number, id: number, batchId: number, ip?: string): UndoResult {
-    if (!userMay(userId, spec.permission)) return { ok: false, message: 'Only an administrator can undo linking.' };
+    if (!userMay(userId, spec.permission)) return { ok: false, message: 'You don’t have permission to undo linking.' };
     const db = getDb();
     let unlinked = 0, open = 0, changed = 0;
     db.exec('BEGIN IMMEDIATE');

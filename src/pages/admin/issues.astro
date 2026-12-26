@@ -13,7 +13,7 @@ import { readFormLimited } from '../../lib/draft-http';
 import { LIMITS } from '../../lib/limits';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (!can(user, 'issue.manage')) return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'issue.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
 const rawIssue = Astro.url.searchParams.get('issue');
 const editing = rawIssue === null ? null : parseIssueNumber(rawIssue);

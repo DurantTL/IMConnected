@@ -11,7 +11,7 @@ import { readFormLimited } from '../../../lib/draft-http';
 import { clientIp } from '../../../lib/request';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (!can(user, 'sections.manage')) return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'sections.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
 // Issue #188. Two steps, no JavaScript: the form, then what will be made (with the web address, still editable).
 const saved = readSectionSettings();

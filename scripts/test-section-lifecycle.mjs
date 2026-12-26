@@ -136,12 +136,13 @@ try {
       const a = start(ROOT, 0, A, 'new'), b = start(before, 1, B, 'before');
       check('both releases start on the same data', await a.ready && await b.ready);
       // #221 renamed the story page's stylesheet (the build names it after what shares it); its rules are the same.
-      // Issue #247 added one menu link, Connections; nothing else may differ.
-      const normal = (s) => s.replace(/<li><a href="\/admin\/services" title="Connections"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.(js|css)/g, '/_astro/$1.$2').replaceAll('/_astro/StoryPage.css', '/_astro/story-view.css').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replaceAll(OTHER, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/data-astro-cid-\w+(="true")?/g, '');
+      // Issue #247 added one menu link, Connections, and #245 renamed Editors to People and added Roles (its own screen, redesigned
+      // there, is left out below); nothing else may differ.
+      const normal = (s) => s.replace(/<li><a href="\/admin\/(editors|roles)" title="[^"]*"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/services" title="Connections"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.(js|css)/g, '/_astro/$1.$2').replaceAll('/_astro/StoryPage.css', '/_astro/story-view.css').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replaceAll(OTHER, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/data-astro-cid-\w+(="true")?/g, '');
       const differ = [];
       const compare = (name, x, y) => { const p = normal(x.text), q = normal(y.text); if (x.status === y.status && p === q) return; let i = 0; while (i < p.length && p[i] === q[i]) i++; differ.push(`${name} (${x.status}/${y.status}) ${J(p.slice(i - 80, i + 60))} | ${J(q.slice(i - 80, i + 60))}`); };
       for (const u of PUBLIC) compare(u, await get(u, null, OTHER), await get(u));
-      for (const u of ['/admin', '/admin/published', '/admin/calendar', '/admin/homepage', '/admin/editors', '/admin/appearance']) compare(u, await get(u, 'admin', OTHER), await get(u, 'admin'));
+      for (const u of ['/admin', '/admin/published', '/admin/calendar', '/admin/homepage', '/admin/appearance']) compare(u, await get(u, 'admin', OTHER), await get(u, 'admin'));
       for (const [name, url, token] of [['agent sections', '/api/agent/sections', AGENT], ['studio sections', '/api/publish', STUDIO], ['studio stories', '/api/stories?limit=100', STUDIO]]) {
         const h = { Authorization: `Bearer ${token}` };
         compare(name, await get(url, null, OTHER, h), await get(url, null, BASE, h));

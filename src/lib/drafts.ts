@@ -4,6 +4,7 @@ import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './dra
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
 import { loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
+import { viewingNow } from './view-context';
 import { MAX_FAILURES, NEEDS_OWNER_SQL, NOT_SCHEDULED_SQL, OPEN_SQL, chicagoDay } from './work-sql';
 import { REVIEW_STATES, nextReviewState, readReviewState, writerMayEdit, type ReviewState } from './review-state';
 import { can, contactScope, publishSections, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
@@ -1447,6 +1448,8 @@ let lastCleanup = 0;
  * idempotent; called when the inbox opens, at most once a day per server process.
  */
 export function cleanupRejectedPhotos(now = Date.now(), force = false): number {
+  // Seeing the dashboard as a role (issue #245) is read only: a list opened then deletes nothing.
+  if (viewingNow()) return 0;
   if (!force && now - lastCleanup < 24 * 60 * 60 * 1000) return 0;
   lastCleanup = now;
   const cutoff = now - REJECTED_PHOTO_DAYS * 24 * 60 * 60 * 1000;

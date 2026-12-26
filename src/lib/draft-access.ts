@@ -4,6 +4,7 @@ import { MAX_FAILURES } from './work-sql';
 import { ACTOR_SQL, SECTIONS_SQL, actorFields, type ActorRow } from './actor-sql';
 import { can, type Actor, type DraftItem, type StoryItem } from './permissions';
 import { readReviewState } from './review-state';
+import { viewingNow } from './view-context';
 
 // Failed attempts after which a scheduled publish stops until an editor reschedules (re-exported by scheduled-publish.ts).
 export { MAX_FAILURES };
@@ -15,6 +16,9 @@ const toActor = (r: Row): Actor => ({ id: r.id, status: r.status, sections: r.se
 
 /** The person with their role, permissions, extras and sections, in one query. */
 export function loadActor(userId: number): Actor | null {
+  // While someone sees the dashboard as a role (issue #245), a page that reads them again gets the same reduced person.
+  const viewing = viewingNow();
+  if (viewing && viewing.id === userId) return viewing;
   const r = getDb().prepare(`SELECT u.id, u.status, ${ACTOR_SQL} FROM users u WHERE u.id = ?`).get(userId) as Row | undefined;
   return r ? toActor(r) : null;
 }

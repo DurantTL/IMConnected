@@ -7,7 +7,7 @@ export const prerender = false;
 
 // Administrators only (the middleware answers 403 first; this is the second check).
 if (!can(Astro.locals.user, 'backups.manage')) {
-  return new Response('Administrators only.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  return new Response('You don’t have permission to open this page.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 const s = getBackupStatus();
 const mb = (n: number | null) => (n == null ? '–' : n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
@@ -23,7 +23,7 @@ const hint = /storage quota/i.test(err)
 <Admin title="Backups" current="backups">
   <div class="cms-bar admin-page-head">
     <div><p class="admin-eyebrow">Site</p><h1>Backups</h1></div>
-    <a class="cms-btn secondary" href="/admin/editors">Editors</a>
+    <a class="cms-btn secondary" href="/admin/editors">People</a>
   </div>
   <p class="admin-note">Every night the site saves a copy of its database (stories, drafts, editor accounts, the audit log) and of the photos folder, keeps 7 daily and 4 weekly copies on the server, and uploads them to a Google Drive folder with the same keep rule. Times are UTC.</p>
 

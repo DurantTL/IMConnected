@@ -12,7 +12,7 @@ import { readHomepageLayout } from '../../../lib/homepage-layout-store';
 import { normalizeTheme, type ThemeKey } from '../../../lib/themes';
 import { readFormLimited } from '../../../lib/draft-http';
 export const prerender = false;
-if (!can(Astro.locals.user, 'appearance.manage')) return new Response('Administrators only.', { status: 403 });
+if (!can(Astro.locals.user, 'appearance.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 // Only the Preview buttons (a POST) show a preview; opening the address goes back to the settings.
 if (Astro.request.method !== 'POST') return Astro.redirect('/admin/appearance', 303);
 
