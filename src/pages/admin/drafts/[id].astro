@@ -790,6 +790,8 @@ const BAR_NAMES: Record<string, string> = {
               </details>}
               {offersLive && <details class="ed-group" data-group="live" data-group-default="closed" data-group-auto-open={draftType === 'live' ? 'true' : undefined} data-live-group open>
                 <summary class="ed-group-summary"><span>Live stream</span></summary>
+                {/* Here and not in the shared sheet, so an editor with live streams off gets nothing new. */}
+                <style is:inline>[data-live-group] :is(input[type=datetime-local], input[type=url]) { min-height: 44px; font: inherit; padding: 9px 10px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); max-width: 100%; }</style>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <input form="draft-form" type="hidden" name="livePresent" value="1" />
               <label>Start time <span class="hint">in {zoneWords()}</span><input form="draft-form" type="datetime-local" id="f-live-start" name="liveStart" value={draft.liveDetails?.start ?? ''} /></label>
@@ -959,7 +961,3 @@ const BAR_NAMES: Record<string, string> = {
 import '../../../scripts/canvas/index';
 import '../../../scripts/photo-reorder';
 import '../../../scripts/profile-suggest';</script>
-<style is:global>
-  /* The live stream's fields (issue #259), like the other fields of the editor. */
-  .ed input[type=datetime-local], .ed input[type=url] { min-height: 44px; font: inherit; padding: 9px 10px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); max-width: 100%; }
-</style>
