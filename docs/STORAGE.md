@@ -179,6 +179,8 @@ As before, disable Contributor, Section editor **and custom-role** accounts befo
 
 **Search details (issue #264).** An older release ignores the new columns and table: pages use the headline and summary, and `/sitemap.xml`, `/news-sitemap.xml` and `/robots.txt` are not served, so crawlers are no longer asked to stay away. Its own editing and publishing leave the stored values alone.
 
+**Conferences or groups (issue #267, migration `077_groups.sql`, additive):** `group_settings` (one row: the words and a version), `site_groups` (`key` never changes and is never reused; `removed_at` keeps the row), `user_groups`, `drafts.group_key` (NULL means "as the story", `''` none), `stories.group_key` (`''` none), the built-in role `communicator` and the `groups.manage` grant for administrators. **Rolling back** to the release before it gives nobody more: a Communicator, or anyone whose role reaches only "their conference", is stored in `users.access` as a Contributor and is one there. It ignores the columns and tables, so no label, filter or feed field shows. Its publishing and editing leave a story's tag alone; a choice still waiting in a draft that it publishes stays in the draft and reaches the story at its next publish here. Editing or deleting the Communicator role there drops the grants it does not know (again never more); give them back here on the Roles screen.
+
 ## Writing stories directly
 
 Write stories in the dashboard (**New story** in `/admin`). The Markdown format below is the archive format in `src/content/stories/` (frozen: the site does not read it, except once when adopting) and the format `scripts/import-git-stories.mjs` reads for a story committed by hand:

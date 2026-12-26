@@ -28,6 +28,19 @@ An administrator picks **Section editor** and ticks at least one section, when i
 
 **Before rolling back** to an older version of the site, disable every Contributor and Section editor account (People, Manage, Disable). An older version may not know the role and would treat them as full Editors.
 
+## Conferences or groups
+
+For a union or another organization that runs one site for several conferences. It is off until an administrator turns on **Conferences or groups** under **Features**. Turned off, nothing about it shows anywhere, and what was tagged is kept.
+
+Under **Settings, Your organization** (or the menu item named after your word), set **What you call one** (Conference, Region, Campus and so on) and its plural, then use **Add one**. The list starts empty. A name can change and the order can change at any time. One that is in use can be **retired** (it is no longer offered and gives nobody any rights, but stays on what has it); only an unused one can be removed.
+
+- Each story, event and announcement may belong to one. Choose it in the editor under **Story settings, Section and placement**, or for many at once with **Edit fields**. The lists, Review and the calendar can be filtered by it. Readers see its name as a small label beside the section.
+- **Conference communicator** (the role uses your word) does for their own conference's items what a Section editor does for a section: review, edit, publish, schedule, reject and unpublish, with submitter contact details for those items only. Tick at least one conference on their entry under **People**. Sections make no difference to them.
+- Items with no conference are not theirs, except their own unpublished drafts. A draft they start is put in their conference when they have only one.
+- Moving an item to another conference needs rights in both, and takes back an approval.
+- Public submissions arrive with no conference, so an Editor gives them one. The AI agent may set it on its own drafts. IMConnected Studio does not set it and leaves it as it is.
+- While the feature is off, or their conference is retired, they have Contributor rights only.
+
 ## Roles and People
 
 The four roles above come with the site. An administrator, or anyone given **Roles**, can also make their own at **People, Roles** (`/admin/roles`).
