@@ -9,6 +9,7 @@
 //   node scripts/test-publishing-rules.mjs        # from the repo root; PORT (default 32310, also PORT+1)
 // BASE_REF (default bd3c30f, the last commit before the rules) is the release compared with; BASE_ROOT uses an already built checkout.
 // Browser parts need playwright (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1); SHOTS=<folder> saves screenshots.
+import { withoutSearchDetails } from './without-search-details.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -153,8 +154,9 @@ function table() {
 
 // ---------- 2. nothing saved: what the release before sends ----------
 // (Reader search, issue #262, and Old links, issue #263, added menu links after the rules.)
-const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
-  .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search|redirects)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search|redirects)"[\s\S]*?<\/a>/g, '')
+// (Reader search, issue #262, added a menu link after the rules.)
+const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
+  .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search|google|redirects)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search|google|redirects)"[\s\S]*?<\/a>/g, '')
   .replace(/data-beat="\d+"/g, '').replace(/( min="\d{4}-\d\d-\d\dT)\d\d:\d\d"/g, '$1"').replace(/\d{13,}/g, 'T').replace(/>\s+</g, '><');
 async function unchanged(old) {
   section('nothing saved: the same pages and answers as the release before');

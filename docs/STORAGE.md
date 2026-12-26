@@ -82,6 +82,10 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 `search_settings` is one version-checked row (no row means the defaults: forgiving on, the log off, no groups or first results). `search_misses` holds searches that found nothing, only while that is turned on: the cleaned words, a count and the first and last day; never anything about the visitor. At most 500 rows, removed after 90 days (also by the daily cleanup). The words used to correct a mistake are not stored: they are read from the search index of live stories into memory, so there is nothing to keep in step or rebuild.
 
+## Search details and sitemaps (migration 075)
+
+`stories` and `drafts` hold `search_title`, `search_description` and `focus_words` (limits 120, 320 and 200 characters; refused over them, never cut). A story stores `''` for none. A draft stores `NULL` while nobody has chosen, which means "as the story". Every writer that does not send them keeps them. `focus_words` is private: never on a page, a feed or in meta keywords. `google_settings` is one version-checked row (which AI crawlers `robots.txt` asks to stay away; no row means none). `/sitemap.xml`, `/news-sitemap.xml`, `/robots.txt` and, only for very large sites, `/sitemaps/<n>.xml` are built from the database and the public story list, and cached like the feeds.
+
 ## Rolling back
 
 **Forwarding old addresses** (issue #263, migration `074_redirects.sql`, additive): `redirects` (old address as typed and as compared, `folder`, new address, `permanent`, `version`, who and when, `hits` and `last_day` as coarse counts), `redirect_missed` (address, count, first and last day; at most 500 rows and 90 days; empty unless switched on), `redirect_settings` (one row: `missed_on`, its version, and a revision that moves with every change to the list, used to check an import preview), and `redirects.manage` seeded for administrators. Only `src/lib/redirect-store.ts` writes them. **Rolling back** to the release before it is safe: it ignores the tables and the permission, so **nothing is forwarded there** (old addresses are "page not found" again, and browsers may have kept a permanent forward for up to five minutes). Everything returns after updating again. A custom role given **Old links** keeps the stored grant.
@@ -180,6 +184,8 @@ As before, disable Contributor, Section editor **and custom-role** accounts befo
 **Email notices** (issue #249, migration `063_email_notices.sql`, additive): `notice_settings` (the organization's one row), `notice_prefs` (one row a person) and `notice_queue` (ids waiting for a summary or the end of quiet hours). On and off for each person stay in the `users.notify_*` columns. Rolling back to the release before them is safe: it ignores the three tables and sends as it did. There, **once a day** and quiet hours mean right away, "only my sections" does not apply, a kind or role turned off by the organization is sent again, and opening and closing words are left out; a person who turned a kind off still gets none. Anything waiting stays in the queue; after updating, what is less than a week old is judged again and may be sent (so a person could read about a draft twice), and older rows are deleted.
 
 **Past reader search (issue #262).** An older release ignores `search_settings`, `search_misses` and the `search.manage` grant: searches are exact again, `/admin/search` is gone, and the rows stay, unchanged, until the newer release returns. It does not prune the log while it runs.
+
+**Search details (issue #264).** An older release ignores the new columns and table: pages use the headline and summary, and `/sitemap.xml`, `/news-sitemap.xml` and `/robots.txt` are not served, so crawlers are no longer asked to stay away. Its own editing and publishing leave the stored values alone.
 
 ## Writing stories directly
 

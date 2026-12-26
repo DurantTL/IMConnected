@@ -7,24 +7,29 @@ import viewTransitionScript from '../scripts/view-transition.js?raw';
 import { readAppearance } from '../lib/appearance-store';
 import { appearanceAttrs, THEME_INFO } from '../lib/themes';
 import { organizationFor } from '../lib/organization';
+import { mediaPhotoSize } from '../lib/story-design-photo';
 
 interface Props {
   title?: string;
   description?: string;
   image?: string;
+  /** What the image shows, for link previews. */
+  imageAlt?: string;
   type?: 'website' | 'article';
   current?: string;
   noindex?: boolean;
 }
 
 const org = organizationFor(Astro.isPrerendered);
-const { title, description = org.description, image, type = 'website', current, noindex = false } = Astro.props;
+const { title, description = org.description, image, imageAlt, type = 'website', current, noindex = false } = Astro.props;
 const fullTitle = title ? `${title} | ${org.name}` : `${org.name} — ${org.tagline}`;
 // Always with a trailing slash, as in the prerendered pages: the server answers /news and /news/ alike.
 const canonical = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`, Astro.site);
 // Page transitions are for the public site only; the administrator preview under /admin uses this layout too.
 const transitions = !/^\/admin(\/|$)/.test(Astro.url.pathname);
 const ogImage = image ? new URL(image, Astro.site).href : undefined;
+// Issue #264: said only when the file is ours and its size can be read.
+const imageSize = image?.startsWith('/media/') ? mediaPhotoSize(image) : undefined;
 // The color theme (issue #196). Prerendered pages are built without a database; the server stamps them when sending.
 const appearance = Astro.isPrerendered ? undefined : (Astro.locals.appearance ??= readAppearance());
 const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
@@ -46,7 +51,14 @@ const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
     <meta property="og:type" content={type} />
     <meta property="og:url" content={canonical} />
     {ogImage && <meta property="og:image" content={ogImage} />}
+    {ogImage && imageSize && <meta property="og:image:width" content={String(imageSize.width)} />}
+    {ogImage && imageSize && <meta property="og:image:height" content={String(imageSize.height)} />}
+    {ogImage && imageAlt && <meta property="og:image:alt" content={imageAlt} />}
     <meta name="twitter:card" content={ogImage ? 'summary_large_image' : 'summary'} />
+    <meta name="twitter:title" content={title ?? org.name} />
+    <meta name="twitter:description" content={description} />
+    {ogImage && <meta name="twitter:image" content={ogImage} />}
+    {ogImage && imageAlt && <meta name="twitter:image:alt" content={imageAlt} />}
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

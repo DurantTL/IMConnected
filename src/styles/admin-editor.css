@@ -495,3 +495,18 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
 .ed-type .ed-seg.ed-seg-many { display: flex; flex-wrap: wrap; width: 100%; }
 .ed-type .ed-seg-many .ed-seg-opt { flex: 1 1 9em; box-shadow: -1px -1px 0 0 var(--e-line, #c9ced6); border: 0; }
 .ed-type-note { margin: 8px 0 0; }
+
+/* Search and sharing (issue #264) */
+.adm-search-head { margin: 16px 0 6px; font-size: .95rem; }
+.adm-search-result, .adm-search-card { border: 1px solid var(--adm-line); border-radius: 10px; background: var(--adm-paper); overflow-wrap: anywhere; }
+.adm-search-result { padding: 10px 12px; }
+.adm-search-result small, .adm-search-card small { display: block; color: var(--adm-muted); font-size: .8rem; }
+.adm-search-result strong, .adm-search-card strong { display: block; margin: 2px 0; color: var(--adm-ink); }
+.adm-search-result p, .adm-search-card p { margin: 0; color: var(--adm-muted); font-size: .9rem; }
+.adm-search-card { overflow: hidden; }
+.adm-search-card img { display: block; width: 100%; aspect-ratio: 1.91 / 1; object-fit: cover; }
+.adm-search-card > div { padding: 10px 12px; }
+.adm-search-done { font-weight: 400; color: var(--adm-muted); font-size: .85rem; }
+.adm-search-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
+.adm-search-checks li { display: grid; grid-template-columns: 1.2em minmax(0, 1fr); gap: 4px; }
+.adm-search-checks li.is-todo { font-weight: 600; }

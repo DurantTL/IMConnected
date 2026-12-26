@@ -23,7 +23,7 @@ const description = pageDescription(content, plainText);
 const image = content.photos[0] ? urlFor(content.photos[0]) : undefined;
 const url = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`, Astro.site).href;
 ---
-<Base title={content.title} description={description || undefined} image={image}>
+<Base title={content.title} description={description || undefined} image={image} imageAlt={content.photos[0]?.alt}>
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
   {usesPhotoSize(content.blocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   <script type="application/ld+json" slot="head" set:html={JSON.stringify({

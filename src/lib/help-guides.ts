@@ -182,6 +182,12 @@ export const GUIDES: Guide[] = [
     'Under “Show a story first”, type the words and choose a story.',
     'To see what readers miss, tick “Keep searches that found nothing” and press “Save”. Nothing about who searched is kept.',
   ]),
+  g('google', 'google', 'Choose how search engines and AI see the site', 'google seo sitemap search console ai crawlers robots sharing', '/admin/google', [
+    'Tick or untick “Let AI companies use public pages to train their models” and “Let AI search tools find the site”, then press “Save”. These are requests, which well-behaved crawlers follow.',
+    'Under “Sitemaps” are the two lists of pages that update themselves.',
+    'Under “Tell Google about the sitemap” are the steps to do once in Google Search Console.',
+    'For one story, open it and use “Search and sharing” under Settings.',
+  ]),
   g('publishing-rules', 'publishing-rules', 'Choose what has to happen before publishing', 'publishing rules second person approve summary alt description transcript confirm ask required', '/admin/publishing-rules', [
     'Tick what you want: a second person to approve, things every story needs, or asking once more before publishing.',
     'Press “Save” and enter your authenticator code if asked. Drafts that don’t meet a rule say what is missing.',

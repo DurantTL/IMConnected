@@ -37,6 +37,11 @@ export function editorialSnapshot(id: number, f: DraftFields): EditorialSnapshot
   fields.topics = tagIds(tags?.t ?? tags?.st);
   fields.seriesId = Number((tags?.i ?? tags?.si) ?? 0);
   fields.seriesPart = fields.seriesId ? (tags?.i == null ? tags?.sp : tags.p) ?? null : null;
+  // Search and sharing (issue #264): what is in effect, so restoring puts back what readers would have seen.
+  const search = getDb().prepare('SELECT COALESCE(d.search_title, s.search_title) AS t, COALESCE(d.search_description, s.search_description) AS x, COALESCE(d.focus_words, s.focus_words) AS f FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { t: string | null; x: string | null; f: string | null } | undefined;
+  fields.searchTitle = search?.t ?? '';
+  fields.searchDescription = search?.x ?? '';
+  fields.focusWords = search?.f ?? '';
   const rows = getDb().prepare('SELECT id, media_key, alt, caption, focal_x, focal_y, zoom, fit, fit_fill FROM draft_photos WHERE draft_id=? ORDER BY position, id').all(id) as Record<string, unknown>[];
   const photos = rows.map((p) => ({ id: Number(p.id), key: String(p.media_key), alt: String(p.alt), caption: String(p.caption), focalX: Number(p.focal_x), focalY: Number(p.focal_y), zoom: Number(p.zoom), fit: photoFit(p.fit), fitFill: photoFitFill(p.fit_fill) }));
   return { fields, photos };
@@ -63,6 +68,8 @@ export function readDraftRevision(draftId: number, revisionId: number): Editoria
   snapshot.fields.keyPoints = normalizeKeyPoints(snapshot.fields.keyPoints); // an older revision has none: it restores to []
   snapshot.fields.storyDesign = storyDesignOrDefault(snapshot.fields.storyDesign); // a revision saved before designs was Standard
   snapshot.fields.dropCap = snapshot.fields.dropCap === true;
+  // A revision saved before issue #264 had none: it restores to empty.
+  for (const key of ['searchTitle', 'searchDescription', 'focusWords'] as const) snapshot.fields[key] = typeof snapshot.fields[key] === 'string' ? snapshot.fields[key] : '';
   if (snapshot.fields.contentType !== undefined) {
     snapshot.fields.contentType = readContentType(snapshot.fields.contentType);
     snapshot.fields.liveDetails = readLiveDetails(snapshot.fields.liveDetails);

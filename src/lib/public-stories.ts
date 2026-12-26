@@ -43,6 +43,8 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       section: s.section,
       additionalSections: s.additionalSections,
       keyPoints: s.keyPoints ?? [],
+      ...(s.searchTitle ? { searchTitle: s.searchTitle } : {}),
+      ...(s.searchDescription ? { searchDescription: s.searchDescription } : {}),
       newsletterIssue: s.newsletterIssue?.date === undefined || !featureOn('newsletter') ? undefined : { number: s.newsletterIssue.number, date: s.newsletterIssue.date, title: s.newsletterIssue.title ?? '', position: s.newsletterIssue.position },
       area: s.area,
       column: s.column,

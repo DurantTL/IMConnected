@@ -8,6 +8,7 @@
 //   node scripts/test-style-guide.mjs       # from the repo root; PORT (default 18260, also PORT+1)
 // BASE_REF (default origin/main) is the release compared with; BASE_ROOT uses an already built checkout. SKIP_BROWSER=1,
 // SHOTS=<folder>, PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1.
+import { withoutSearchDetails } from './without-search-details.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -165,10 +166,10 @@ function rules() {
 
 // ---------- the same as the release before ----------
 const PUBLIC = ['/', '/news/', '/stories/synthetic-story/', '/stories.json', '/rss.xml', '/api/navigation', '/api/churches', '/submit/', '/search/', '/confirm/', '/churches/', '/issues/', '/style-guide/', '/no-such-page/'];
-const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
 /** The dashboard: also without the new menu and tab links, stylesheets and bundled script names (their hashes move). */
 // (Uploaded video, issue #258, added a Media storage link and a second upload form; issue #304 the Publishing rules link; issue #262 the Reader search link. That release's own tests look at them.)
-const sameAdmin = (s) => same(s).replace(/<li[^>]*>(?:(?!<\/li>)[\s\S])*\/admin\/(?:storage|publishing-rules|search|redirects)(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<form\b[^>]*action="\/api\/admin\/drafts\/\d+\/video"[^>]*>[\s\S]*?<\/form>/g, '').replace(/<li[^>]*>(?:(?!<\/li>)[\s\S])*\/admin\/style-guide(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<a [^>]*href="\/admin\/style-guide[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>/g, '')
+const sameAdmin = (s) => same(s).replace(/<li[^>]*>(?:(?!<\/li>)[\s\S])*\/admin\/(?:storage|publishing-rules|search|google|redirects)(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<form\b[^>]*action="\/api\/admin\/drafts\/\d+\/video"[^>]*>[\s\S]*?<\/form>/g, '').replace(/<li[^>]*>(?:(?!<\/li>)[\s\S])*\/admin\/style-guide(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<a [^>]*href="\/admin\/style-guide[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>/g, '')
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
 const scripts = (html) => (html.match(/<script\b[^>]*>/g) ?? []).length;
 

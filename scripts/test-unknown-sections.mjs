@@ -7,6 +7,7 @@
 //   SERVE_ROOT  serve a different build (used to show that these checks fail without the change).
 //   Browser checks need PLAYWRIGHT_ROOT and CHROMIUM_PATH; AXE_JS; SHOTS=<dir>.
 //   PORT (default 6410; uses +1). KEEP_GOING=1 reports every failure instead of stopping at the first.
+import { withoutSearchDetails } from './without-search-details.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -380,7 +381,7 @@ try {
     const withoutCanvas = (s) => tied(s).replace(/<div class="cv-page" data-canvas-readonly=[^>]*><\/div>/g, '').replace(/<div class="cv-switch"[^>]*><button[^>]*>Try the new editor<\/button>\s*<\/div>/g, '')
       .replace(/<div class="cv" id="canvas-editor"[\s\S]*?<div class="cv-menu"[^>]*><\/div>\s*<\/div>/g, '').replace(/ data-classic-words(="[^"]*")?/g, '');
     // The build names the story page's stylesheet after what shares it, so #221 renamed the file; its rules are the same.
-    const normal = (s) => withoutCanvas(s).replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.(js|css)/g, '/_astro/$1.$2').replaceAll('/_astro/StoryPage.css', '/_astro/story-view.css').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/name="page_user" value="\d+"/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id');
+    const normal = (s) => withoutCanvas(withoutSearchDetails(s)).replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.(js|css)/g, '/_astro/$1.$2').replaceAll('/_astro/StoryPage.css', '/_astro/story-view.css').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/name="page_user" value="\d+"/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id');
     const differ = [];
     const compare = (name, a, b) => { const x = normal(a.text), y = normal(b.text); if (a.status === b.status && x === y) return; let i = 0; while (i < x.length && x[i] === y[i]) i++; differ.push(`${name} (${a.status}/${b.status}): ${J(x.slice(i - 80, i + 60))} | ${J(y.slice(i - 80, i + 60))}`); };
     const SAME = [...PUBLIC, '/youth/', '/rss.xml', '/stories.json', '/api/navigation', '/api/search?q=sample'];

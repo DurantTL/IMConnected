@@ -35,6 +35,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('organization.manage'), 'organization', '/admin/organization', 'Organization'),
       ...when(may('features.manage'), 'features', '/admin/features', 'Features'),
       ...when(may('search.manage'), 'search', '/admin/search', 'Reader search'),
+      ...when(may('google.manage'), 'google', '/admin/google', 'Google and sharing'),
       ...when(may('publishing.manage'), 'publishing-rules', '/admin/publishing-rules', 'Publishing rules'),
       ...when(may('sections.manage'), 'sections', '/admin/sections', 'Sections'),
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),

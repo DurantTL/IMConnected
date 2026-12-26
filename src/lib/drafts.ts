@@ -72,6 +72,11 @@ export interface DraftFields {
   newsletterIssue?: NewsletterRef | null;
   /** Up to three plain-text key points (issue #117). undefined = not sent (a save keeps the stored list); [] = none. */
   keyPoints?: string[];
+  /** Search and sharing (issue #264). undefined = no choice (kept on a save; a publish keeps the story's); '' = use the headline and summary. */
+  searchTitle?: string;
+  searchDescription?: string;
+  /** Private to the team. */
+  focusWords?: string;
   area: string;
   column: string;
   author: string;
@@ -220,6 +225,9 @@ function toDraft(r: Row): Draft {
     additionalSections: readAdditionalSections(r.additional_sections, extraOf(r), s(r.section)),
     newsletterIssue: refFromRow(r),
     keyPoints: normalizeKeyPoints(r.key_points),
+    searchTitle: sn(r.search_title) ?? undefined,
+    searchDescription: sn(r.search_description) ?? undefined,
+    focusWords: sn(r.focus_words) ?? undefined,
     area: s(r.area),
     column: '', // issue #136: column names are retired (migration 036 cleared them)
     author: s(r.author),
@@ -352,6 +360,7 @@ export function createDraft(opts: NewDraft): number {
   if (f.newsletterIssue) writeDraftIssue(id, f.newsletterIssue);
   if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
   if (blocks !== undefined) getDb().prepare('UPDATE drafts SET story_blocks = ?, body = ? WHERE id = ?').run(JSON.stringify(blocks), blocks.length ? storyBlocksToMarkdown(blocks) : f.body, id);
+  writeDraftSearch(id, f);
   return id;
 }
 
@@ -373,6 +382,18 @@ function writeDraftExtras(id: number, document: DocumentFile | null | undefined,
 /** A type a later release added can't be said here, so the draft of such a story gets the stored values as they are. */
 function copyStoryType(id: number): void {
   getDb().prepare('UPDATE drafts SET (content_type, content_details) = (SELECT s.content_type, s.content_details FROM stories s WHERE s.slug = drafts.slug) WHERE id = ? AND EXISTS (SELECT 1 FROM stories s WHERE s.slug = drafts.slug)').run(id);
+}
+
+/** Sets a draft's search and sharing details; an undefined value keeps the stored one (NULL reads as the story's). */
+export function writeDraftSearch(id: number, f: Pick<DraftFields, 'searchTitle' | 'searchDescription' | 'focusWords'>): void {
+  getDb().prepare('UPDATE drafts SET search_title = COALESCE(?, search_title), search_description = COALESCE(?, search_description), focus_words = COALESCE(?, focus_words) WHERE id = ?')
+    .run(f.searchTitle ?? null, f.searchDescription ?? null, f.focusWords ?? null, id);
+}
+
+/** The details in effect: the draft's own, else its story's. */
+export function draftSearch(id: number): { searchTitle: string; searchDescription: string; focusWords: string } {
+  const r = getDb().prepare('SELECT COALESCE(d.search_title, s.search_title) AS t, COALESCE(d.search_description, s.search_description) AS x, COALESCE(d.focus_words, s.focus_words) AS f FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as Row | undefined;
+  return { searchTitle: s(r?.t), searchDescription: s(r?.x), focusWords: s(r?.f) };
 }
 
 /** Sets a draft's page design; an undefined value keeps the stored one. */
@@ -929,6 +950,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     for (const [pid, caption] of photoCaptions) cap.run(caption.slice(0, 300), pid, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
     writeDraftType(id, f.contentType, f.liveDetails);
+    writeDraftSearch(id, f);
     writeDraftExtras(id, f.document, f.episode);
     if (link !== null) writeDraftAuthor(id, link);
     if (church !== null) writeDraftChurch(id, church);
@@ -1574,6 +1596,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     writeDraftChurch(id, f.churchId ?? null);
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
     writeDraftSeries(id, null, null);
+    getDb().prepare('UPDATE drafts SET search_title = NULL, search_description = NULL, focus_words = NULL WHERE id = ?').run(id); // the story's (issue #264)
     getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ?, extra_sections = ? WHERE id = ?').run(announcementJson(f.announcement), ...splitAdditionalSections(parseAdditionalSections(f.additionalSections, f.section)), id);
     writeDraftIssue(id, f.newsletterIssue ?? null);
     getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints ?? []), id);
@@ -1764,7 +1787,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           if (cur.storyBlocks?.length) recordDraftRevision(id, null, editorialSnapshot(id, cur));
           getDb()
             .prepare(
-              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, topics = NULL, series_id = NULL, series_part = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
+              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, topics = NULL, series_id = NULL, series_part = NULL, search_title = NULL, search_description = NULL, focus_words = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
             )
             .run(now, fields.title, fields.dek, fields.section, fields.area, fields.author, fields.date, fields.photoCredit, fields.photoLayout, fields.body, liveKeyPoints, commit, now, now, id);
         } else {

@@ -8,6 +8,7 @@
 //   node scripts/test-organization.mjs        # from the repo root; PORT (default 18255, also PORT+1 and PORT+2)
 // BASE_REF (default origin/main) is the release compared with; BASE_ROOT uses an already built checkout.
 // SHOTS=<folder> saves screenshots (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1).
+import { withoutSearchDetails } from './without-search-details.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -140,11 +141,11 @@ function seed() {
 }
 
 /** Built assets carry a hash of their own code, which changed; nothing else may. */
-const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
 /** The dashboard: also without its new menu link, stylesheets and the dashboard's own script names. */
 // Issue #260 adds one menu entry, the Style guide screen.
 // Issue #296 added one menu link, Features.
-const sameAdmin = (s) => same(s).replace(/<option value="search\.manage">Reader search<\/option>/g, '').replace(/<li><a href="\/admin\/style-guide" title="Style guide"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/search" title="Reader search"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+const sameAdmin = (s) => same(s).replace(/<option value="search\.manage">Reader search<\/option>/g, '').replace(/<option value="google\.manage">Google and sharing<\/option>/g, '').replace(/<li><a href="\/admin\/google" title="Google and sharing"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/style-guide" title="Style guide"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/search" title="Reader search"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
 
 async function compare(old) {

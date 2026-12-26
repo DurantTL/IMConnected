@@ -56,6 +56,7 @@ Who: **All** = everyone who may edit the draft. **Pub** = may publish it (Editor
 | Document: current PDF, choose a file, Upload document | Settings, Document | straight after Type, open, for documents | All |
 | Podcast episode: season, number, length | Settings, Podcast episode (when the podcast feed is on) | straight after Type, open, for podcast items | All |
 | Key points | Story details card | Details | All |
+| Search and sharing: words to search for, search title, search summary, previews, advice | Settings | Details | All |
 | Section, additional sections, category | Settings | Details | All (section editors: as before) |
 | Feature on the home page | Settings | Details | Editor, Admin |
 | Story design, drop cap | Settings | Details | All |

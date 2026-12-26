@@ -17,6 +17,7 @@ import DraftReview from '../../../components/DraftReview.astro';
 import DraftReviewActions from '../../../components/DraftReviewActions.astro';
 import { REVIEW_LABEL } from '../../../lib/review-state';
 import DraftWork from '../../../components/DraftWork.astro';
+import DraftSearch from '../../../components/DraftSearch.astro';
 import DraftAuthorProfile from '../../../components/DraftAuthorProfile.astro';
 import { choiceDroppedText, droppedKinds, SEES_ALL, type LinkKindName } from '../../../lib/link-choice';
 import DraftTopics from '../../../components/DraftTopics.astro';
@@ -850,6 +851,7 @@ const BAR_NAMES: Record<string, string> = {
               </label>
                 </div></div>
               </details>}
+              <DraftSearch draft={draft} photos={photos} />
             </fieldset>
             {hasNotes && (
               <details class="ed-group studio-submitter-notes" id="studio-panel-notes" data-group="notes" data-group-default="closed" open>
@@ -995,4 +997,5 @@ const BAR_NAMES: Record<string, string> = {
 <script>import '../../../scripts/draft-editor';
 import '../../../scripts/canvas/index';
 import '../../../scripts/photo-reorder';
+import '../../../scripts/search-check';
 import '../../../scripts/profile-suggest';</script>
