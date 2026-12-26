@@ -47,13 +47,24 @@ const fresh = (list: typeof stories) => list.filter((s) => !used.has(storyKey(s)
 const news = getSection('news')!;
 // Issue #187: built-in headings that name News are used only while it keeps its name.
 const newsNamed = hasDefaultName('news');
+// Issue #271: areas and rails each take one version of a story, not always the same one (the other may be in another place), so
+// what an earlier one shows keeps its other versions out of the later ones. The very same story may repeat, as before.
+const oneVersion = () => {
+  const shown = new Map<string, string>();
+  return (list: typeof stories) => {
+    const items = list.filter((s) => (shown.get(storyKey(s)) ?? s.id) === s.id).slice(0, 3);
+    for (const s of items) shown.set(storyKey(s), s.id);
+    return items;
+  };
+};
+const forRails = oneVersion(), forAreas = oneVersion();
 const rails = layout.blocks.filter((b) => isRailKey(b.key) && b.visible).map((b) => {
   const section = getSection(b.section!)!;
   const pool = bySection(stories, section.key);
-  return { key: b.key, section, items: (railSkipsShown(section.key) ? fresh(pool) : pool).slice(0, 3) };
+  return { key: b.key, section, items: forRails(railSkipsShown(section.key) ? fresh(pool) : pool) };
 });
 const railByKey = new Map(rails.map((r) => [r.key, r]));
-const newsAreas = visibleAreas(news).map((a) => ({ area: a, items: bySection(stories, 'news', a.key).slice(0, 3) }));
+const newsAreas = visibleAreas(news).map((a) => ({ area: a, items: forAreas(bySection(stories, 'news', a.key)) }));
 // "Latest issue" (issue #115): from the same live stories as /issues/, no extra query.
 const latest = latestIssue(allStories);
 const sentOn = latest ? formatDate(new Date(`${latest.date}T00:00:00.000Z`)) : '';
