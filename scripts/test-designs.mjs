@@ -205,6 +205,8 @@ async function oldRelease() {
   made.push(dir);
   const d = openDatabase(dir);
   runMigrations(d, MIGRATIONS.filter((m) => m.name < '083'));
+  // The one-time adoption is done, or the archive stories would arrive while the public pages are being compared.
+  d.prepare("INSERT INTO app_state (key, value, updated_at) VALUES ('git_adopted_at', 'synthetic', 1) ON CONFLICT DO NOTHING").run();
   const at = Date.now();
   const custom = (id, copy) => {
     d.prepare('INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES (?, ?, 0, 1, ?, ?)').run(id, id, at, at);
