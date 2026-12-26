@@ -39,6 +39,8 @@ export interface Known {
 type Answer = 'yes' | 'no' | 'unknown';
 const yes = (v: unknown): Answer => (v ? 'yes' : 'no');
 
+/** Built pages also answer by their file name, and a story with ".html" after it. */
+const FILES = new Set(['/submit/index.html', '/submit/thanks/index.html', '/search/index.html', '/confirm/index.html', '/404.html']);
 const FIXED = new Set(['/', '/rss.xml', '/stories.json', '/sitemap.xml', '/news-sitemap.xml', '/robots.txt', '/search', '/confirm', '/submit', '/submit/thanks', '/announcements', '/issues', '/churches', '/favicon.svg']);
 /** Never judged: signed-in pages, the APIs, the build's own files. */
 const SKIP = new Set(['admin', 'api', '_astro', '.well-known', 'sitemaps', '404']);
@@ -50,10 +52,10 @@ function answers(k: Known, path: string, from: LinkFrom, moves: number): Answer 
   const [first, second] = parts;
   if (k.off(path)) return 'no';
   if (SKIP.has(first)) return 'unknown';
-  if (FIXED.has(path)) return 'yes';
+  if (FIXED.has(path) || FILES.has(path)) return 'yes';
   if (path === '/podcast.xml') return yes(k.podcast);
   if (path === '/style-guide') return yes(k.styleGuide);
-  if (first === 'stories') return yes(parts.length === 2 && k.stories.has(second));
+  if (first === 'stories') return yes(parts.length === 2 && (k.stories.has(second) || k.stories.has(second.replace(/\.html$/, ''))));
   if (first === 'pages') return yes(parts.length === 2 && k.pages.has(second));
   if (first === 'page-media') return yes(parts.length === 3 && k.pageMedia.has(`${second}/${parts[2]}`));
   if (first === 'images') {
@@ -101,12 +103,27 @@ function ownPath(k: Known, href: string, base: string): { read: ReadPath; query:
   return read ? { read, query: url.search.slice(1) } : null;
 }
 
+/** Where a forward sends this address, or the one the site moved it to first (a retired section). */
+function forwardOf(k: Known, read: ReadPath, query: string): string | null {
+  if (neverForwarded(read.key)) return null;
+  const own = k.forward(read, query);
+  if (own !== null) return own;
+  const moved = readPath(k.moved(`${read.path}/`) ?? '');
+  return moved && k.forward(moved, query);
+}
+
+/** A dead address that has a forward already: that forward is what needs changing. */
+export function deadForward(k: Known, path: string): boolean {
+  const read = readPath(path);
+  return !!read && forwardOf(k, read, '') !== null;
+}
+
 /** The path a reader is stopped at when `href`, on the page at `base`, leads nowhere; '' when it is fine or can't be told. */
 export function deadEnd(k: Known, href: string, base = '/', from: LinkFrom = 'text'): string {
   const own = ownPath(k, href, base);
   if (!own || answers(k, own.read.path, from, 0) !== 'no') return '';
   // A forward is only looked at for what would be "not found", and answers one hop.
-  const forward = neverForwarded(own.read.key) ? null : k.forward(own.read, own.query);
+  const forward = forwardOf(k, own.read, own.query);
   if (forward === null) return own.read.path;
   const target = ownPath(k, forward, '/');
   return target && answers(k, target.read.path, from, 0) === 'no' ? own.read.path : '';

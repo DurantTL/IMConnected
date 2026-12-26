@@ -8,7 +8,7 @@ import { featureOn, hiddenKindSql, sitePathOff } from './features';
 import { sections, movedSectionPath, readAdditionalSections } from './sections';
 import { belongsToSection } from './site';
 import { zoneDay } from './organization';
-import { findForward } from './redirect-store';
+import { findForward, forwardsRevision } from './redirect-store';
 import { neverForwarded } from './redirect-rules';
 import { sameByline } from './byline';
 import { publicLinks } from './authors';
@@ -26,7 +26,7 @@ import { readGuide } from './style-guide-store';
 import { siteUrl } from './draft-http';
 import { getBackupStatus } from './backup';
 import { can, storyCan, type Actor } from './permissions';
-import { deadEnd, type Known, type LinkFrom } from './site-check-links';
+import { deadEnd, deadForward, type Known, type LinkFrom } from './site-check-links';
 
 export const LARGE_PHOTO = 3 * 1024 * 1024;
 export const PER_PAGE = 50;
@@ -51,7 +51,8 @@ type Place =
   | { type: 'page'; id: number }
   | { type: 'menu' }
   | { type: 'chrome' };
-interface Problem { check: Exclude<CheckKey, 'backups'>; at: Place; title: string; note: string; /** a dead address */ path?: string }
+interface Problem { check: Exclude<CheckKey, 'backups'>; at: Place; title: string; note: string; /** a dead address */ path?: string; /** it already has a forward, to a dead address */ forwarded?: boolean }
+type Scan = { problems: Problem[]; /** what could not be read this time */ failed: Set<CheckKey> }
 
 const breathe = () => new Promise<void>((done) => setImmediate(done));
 const count = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0) + 1);
@@ -105,8 +106,8 @@ const list = (value: string): unknown[] => { try { const v = JSON.parse(value); 
 function undescribed(s: Row, photos: Photo[], blocks: StoryBlock[] | null): number {
   let n = 0;
   for (const p of photos) {
-    if (p.alt.trim()) continue;
     // Publishing puts the title on a lead photo that has no description; words of its own count.
+    if (p.alt.trim() && !(p.position === 0 && p.alt.trim() === s.title.trim())) continue;
     const shown = (p.position === 0 ? s.image_alt ?? '' : String(list(s.photo_alts)[p.position - 1] ?? '')).trim();
     if (shown && shown !== s.title.trim()) continue;
     // An image module may describe the photo where it shows it.
@@ -116,32 +117,37 @@ function undescribed(s: Row, photos: Photo[], blocks: StoryBlock[] | null): numb
   return n;
 }
 
-export async function scan(now = Date.now()): Promise<Problem[]> {
+export async function scan(now = Date.now()): Promise<Scan> {
   const db = getDb();
   const today = zoneDay(now);
   const hosts = ownHosts();
   const problems: Problem[] = [];
+  // One part that can't be read must not take the rest away, and is never shown as "nothing to fix".
+  const failed = new Set<CheckKey>();
+  const part = <T>(checks: CheckKey[], read: () => T, otherwise: T): T => {
+    try { return read(); } catch { for (const c of checks) failed.add(c); return otherwise; }
+  };
   const found: { at: Place; title: string; base: string; from: LinkFrom; links: string[]; label?: string }[] = [];
 
   const stories = new Map<string, string>(), sectionCounts = new Map<string, number>(), issues = new Set<number>();
   const defs = sections();
-  const profiles = { authors: publicLinks(), churches: publicChurchLinks() };
+  const profiles = { authors: part(['links'], publicLinks, new Map() as ReturnType<typeof publicLinks>), churches: part(['links'], publicChurchLinks, new Map() as ReturnType<typeof publicChurchLinks>) };
   const shown = { authors: new Map<string, number>(), churches: new Map<string, number>() };
   const tagCounts = { topic: new Map<number, number>(), series: new Map<number, number>() };
   const creators = new Map((db.prepare("SELECT slug, created_by FROM drafts WHERE source = 'editor' AND slug IS NOT NULL").all() as { slug: string; created_by: number | null }[]).map((r) => [r.slug, r.created_by]));
-  const knownIssues = new Set((db.prepare('SELECT number FROM newsletter_issues').all() as { number: number }[]).map((r) => Number(r.number)));
+  const knownIssues = part(['links'], () => new Set((db.prepare('SELECT number FROM newsletter_issues').all() as { number: number }[]).map((r) => Number(r.number))), new Set<number>());
   // `+` keeps the walk on the id: by the status index every batch would sort all the stories again.
   const readStories = db.prepare(`SELECT id, rev, slug, title, section, area, additional_sections, extra_sections, author, author_id, church, church_id, topics, series_id,
       newsletter_issue AS issue, featured, image_alt, photo_alts, body, story_blocks, announcement, document
     FROM stories WHERE id > ? AND +status = 'live' AND +draft = 0${hiddenKindSql()} ORDER BY id LIMIT ${BATCH}`);
-  const readPhotos = db.prepare('SELECT story_id, position, url, alt, bytes FROM story_photos WHERE story_id BETWEEN ? AND ? ORDER BY story_id, position');
+  const readPhotos = part(['alt', 'large'], () => db.prepare('SELECT story_id, position, url, alt, bytes FROM story_photos WHERE story_id BETWEEN ? AND ? ORDER BY story_id, position'), null);
   const links = new Map<number, { rev: number; links: string[] }>();
 
   for (let after = 0; ;) {
     const rows = readStories.all(after) as unknown as Row[];
     if (!rows.length) break;
     const photos = new Map<number, Photo[]>();
-    for (const p of readPhotos.all(rows[0].id, rows[rows.length - 1].id) as unknown as Photo[]) (photos.get(p.story_id) ?? photos.set(p.story_id, []).get(p.story_id)!).push(p);
+    for (const p of (readPhotos ? part(['alt', 'large'], () => readPhotos.all(rows[0].id, rows[rows.length - 1].id), []) : []) as unknown as Photo[]) (photos.get(p.story_id) ?? photos.set(p.story_id, []).get(p.story_id)!).push(p);
     after = rows[rows.length - 1].id;
     let from = performance.now();
     for (const s of rows) {
@@ -186,69 +192,79 @@ export async function scan(now = Date.now()): Promise<Problem[]> {
   }
   linksKept = links;
 
-  // Simple pages (issue #189): their live copy, and the old addresses that redirect to them.
-  const pageSlugs = new Set((db.prepare('SELECT live_slug AS slug FROM pages WHERE live = 1 UNION SELECT s.slug FROM page_slugs s JOIN pages p ON p.id = s.page_id WHERE p.live = 1').all() as { slug: string }[]).map((r) => r.slug));
-  const pageMedia = new Set<string>();
-  for (const r of db.prepare('SELECT id, live_slug, live_content FROM pages WHERE live = 1').all() as { id: number; live_slug: string; live_content: string }[]) {
-    const content = readContent(r.live_content);
-    for (const p of content.photos) pageMedia.add(`${r.id}/${p.sha}.${p.ext}`);
-    found.push({ at: { type: 'page', id: Number(r.id) }, title: content.title, base: `/pages/${r.live_slug}/`, from: 'text', links: await contentLinks(content.blocks, content.body, hosts) });
-    await breathe();
-  }
+  try { await deadLinks(); } catch { failed.add('links'); }
+  return { problems: problems.reverse(), failed }; // the newest stories first
 
-  // The menu, header and footer as readers get them: links to pages that are not live are already left out.
-  for (const item of withoutDeadLinks(readNavigation().items.filter((i) => i.visible))) found.push({ at: { type: 'menu' }, title: 'Website menu', base: '/', from: 'menu', links: [item.href], label: item.label });
-  const chrome = chromeWithoutDeadLinks(readPublicChrome());
-  const chromeLinks = [chrome.header.topLine?.link, chrome.footer.statement.button, ...(chrome.footer.involved?.links ?? [])];
-  for (const link of chromeLinks) if (link) found.push({ at: { type: 'chrome' }, title: 'Header and footer', base: '/', from: 'menu', links: [link.url], label: link.label });
-
-  const byAddress = (kind: 'topic' | 'series') => new Map(listTags(kind).filter((t) => !t.hidden).flatMap((t): [string, number][] => (tagCounts[kind].get(t.id) ? [[t.slug, tagCounts[kind].get(t.id)!]] : [])));
-  const topics = byAddress('topic');
-  const merged = db.prepare("SELECT p.slug, t.slug AS target FROM profile_slugs p JOIN topics t ON t.id = p.profile_id WHERE p.kind = 'topic' AND p.slug <> t.slug").all() as { slug: string; target: string }[];
-  const forwards = !!db.prepare('SELECT 1 FROM redirects LIMIT 1').get();
-  const guide = readGuide();
-  const known: Known = {
-    hosts, stories, sectionCounts, issues, pages: pageSlugs, pageMedia, topics, series: byAddress('series'),
-    authors: shown.authors, churches: shown.churches,
-    mergedTopics: new Set(merged.filter((m) => topics.has(m.target)).map((m) => m.slug)),
-    sections: new Map(defs.map((d) => [d.key, new Set((d.areas ?? []).map((a) => a.key))])),
-    off: sitePathOff, moved: movedSectionPath,
-    forward: (read, query) => (forwards ? findForward(read, query)?.location ?? null : null),
-    podcast: featureOn('podcastfeed'), styleGuide: guide.on && !!guide.publicLink,
-  };
-
-  let from = performance.now();
-  for (const source of found) {
-    const dead = new Set<string>();
-    for (const href of source.links) {
-      const path = deadEnd(known, href, source.base, source.from);
-      if (path && dead.size < MAX_DEAD) dead.add(path);
-      if (performance.now() - from > 25) { await breathe(); from = performance.now(); }
+  async function deadLinks() {
+    // Simple pages (issue #189): their live copy, and the old addresses that redirect to them.
+    const pageSlugs = new Set((db.prepare('SELECT live_slug AS slug FROM pages WHERE live = 1 UNION SELECT s.slug FROM page_slugs s JOIN pages p ON p.id = s.page_id WHERE p.live = 1').all() as { slug: string }[]).map((r) => r.slug));
+    const pageMedia = new Set<string>();
+    for (const r of db.prepare('SELECT id, live_slug, live_content FROM pages WHERE live = 1').all() as { id: number; live_slug: string; live_content: string }[]) {
+      const content = readContent(r.live_content);
+      for (const p of content.photos) pageMedia.add(`${r.id}/${p.sha}.${p.ext}`);
+      found.push({ at: { type: 'page', id: Number(r.id) }, title: content.title, base: `/pages/${r.live_slug}/`, from: 'text', links: await contentLinks(content.blocks, content.body, hosts) });
+      await breathe();
     }
-    for (const path of dead) problems.push({ check: 'links', at: source.at, title: source.title, path, note: source.label ? `“${source.label}” links to ${path}, which goes nowhere` : `Links to ${path}, which goes nowhere` });
+
+    // The menu, header and footer as readers get them: links to pages that are not live are already left out.
+    for (const item of withoutDeadLinks(readNavigation().items.filter((i) => i.visible))) found.push({ at: { type: 'menu' }, title: 'Website menu', base: '/', from: 'menu', links: [item.href], label: item.label });
+    const chrome = chromeWithoutDeadLinks(readPublicChrome());
+    const chromeLinks = [chrome.header.topLine?.link, chrome.footer.statement.button, ...(chrome.footer.involved?.links ?? [])];
+    for (const link of chromeLinks) if (link) found.push({ at: { type: 'chrome' }, title: 'Header and footer', base: '/', from: 'menu', links: [link.url], label: link.label });
+
+    const byAddress = (kind: 'topic' | 'series') => new Map(listTags(kind).filter((t) => !t.hidden).flatMap((t): [string, number][] => (tagCounts[kind].get(t.id) ? [[t.slug, tagCounts[kind].get(t.id)!]] : [])));
+    const topics = byAddress('topic');
+    const merged = db.prepare("SELECT p.slug, t.slug AS target FROM profile_slugs p JOIN topics t ON t.id = p.profile_id WHERE p.kind = 'topic' AND p.slug <> t.slug").all() as { slug: string; target: string }[];
+    const forwards = !!db.prepare('SELECT 1 FROM redirects LIMIT 1').get();
+    const guide = readGuide();
+    const known: Known = {
+      hosts, stories, sectionCounts, issues, pages: pageSlugs, pageMedia, topics, series: byAddress('series'),
+      authors: shown.authors, churches: shown.churches,
+      mergedTopics: new Set(merged.filter((m) => topics.has(m.target)).map((m) => m.slug)),
+      sections: new Map(defs.map((d) => [d.key, new Set((d.areas ?? []).map((a) => a.key))])),
+      off: sitePathOff, moved: movedSectionPath,
+      forward: (read, query) => (forwards ? findForward(read, query)?.location ?? null : null),
+      podcast: featureOn('podcastfeed'), styleGuide: guide.on && !!guide.publicLink,
+    };
+
+    let from = performance.now();
+    for (const source of found) {
+      const dead = new Map<string, boolean>();
+      for (const href of source.links) {
+        const path = deadEnd(known, href, source.base, source.from);
+        if (path && !dead.has(path)) dead.set(path, forwards && deadForward(known, path));
+        if (performance.now() - from > 25) { await breathe(); from = performance.now(); }
+      }
+      [...dead].slice(0, MAX_DEAD).forEach(([path, forwarded], i) => {
+        const more = i === MAX_DEAD - 1 && dead.size > MAX_DEAD ? `. ${(dead.size - MAX_DEAD).toLocaleString('en-US')} more like it are not listed` : '';
+        const where = forwarded ? `${path}, which is forwarded to an address that is not there` : `${path}, which goes nowhere`;
+        problems.push({ check: 'links', at: source.at, title: source.title, path, forwarded, note: `${source.label ? `“${source.label}” links` : 'Links'} to ${where}${more}` });
+      });
+    }
   }
-  return problems.reverse(); // the newest stories first
 }
 
-let built: { generation: number; until: number; day: string; problems: Promise<Problem[]> } | undefined;
+let built: { key: string; until: number; problems: Promise<Scan> } | undefined;
 
 /** The whole site's list, made at most once for requests that arrive together. */
-function problemsNow(now = Date.now()): Promise<Problem[]> {
-  const day = zoneDay(now);
-  if (built && built.generation === cacheGeneration() && built.day === day && built.until > now) return built.problems;
+function problemsNow(now = Date.now()): Promise<Scan> {
+  // Forwards change without clearing the readers' pages, so they are watched by their own number.
+  const key = `${cacheGeneration()} ${forwardsRevision()} ${zoneDay(now)}`;
+  if (built && built.key === key && built.until > now) return built.problems;
   const problems = scan(now);
-  // `until` counts from the start: a change made while the scan ran also moves the generation.
-  const mine = (built = { generation: cacheGeneration(), until: now + KEEP_MS, day, problems });
-  problems.catch(() => { if (built === mine) built = undefined; });
+  // `until` counts from the start: a change made while the scan ran also moves the key.
+  const mine = (built = { key, until: now + KEEP_MS, problems });
+  problems.then((r) => { if (r.failed.size && built === mine) built = undefined; }, () => { if (built === mine) built = undefined; });
   return problems;
 }
 
-export interface Item { title: string; note: string; slug?: string; href?: string; action: string; forward?: string }
-export interface Result { key: CheckKey; title: string; total: number; page: number; pages: number; items: Item[] }
+export interface Item { title: string; note: string; slug?: string; href?: string; action: string; forward?: string; forwarded?: string }
+export interface Result { key: CheckKey; title: string; total: number; page: number; pages: number; items: Item[]; /** it could not be checked, or not all of it */ failed: boolean }
 
 /** What this person can fix, kind by kind. `page` is the page asked for of each kind. */
 export async function siteCheck(actor: Actor, page: (key: CheckKey) => number): Promise<Result[]> {
-  const all = await problemsNow();
+  const { problems: all, failed } = await problemsNow().catch((): Scan => ({ problems: [], failed: new Set(CHECKS.map((c) => c.key)) }));
+  let backupsFailed = false;
   const story = storyCan(actor);
   const may = { page: can(actor, 'page.manage'), menu: can(actor, 'navigation.manage'), chrome: can(actor, 'chrome.manage') };
   const forwarding = can(actor, 'redirects.manage');
@@ -261,20 +277,22 @@ export async function siteCheck(actor: Actor, page: (key: CheckKey) => number): 
     title: p.title, note: p.note, action: 'Open',
     ...(p.at.type === 'story' ? { slug: p.at.slug } : { href: p.at.type === 'page' ? `/admin/pages/${p.at.id}` : p.at.type === 'menu' ? '/admin/navigation' : '/admin/header-footer' }),
     // A forward never applies to the dashboard, the APIs or files.
-    ...(p.path && forwarding && !neverForwarded(p.path.toLowerCase()) ? { forward: p.path } : {}),
+    ...(p.path && forwarding && !neverForwarded(p.path.toLowerCase()) ? p.forwarded ? { forwarded: p.path } : { forward: p.path } : {}),
   });
   const backups: Item[] = [];
   if (can(actor, 'backups.manage')) {
     // The same two states the Backups screen warns about.
-    const status = getBackupStatus();
-    const note = !status.configured ? 'No daily copy is being kept' : status.overdue ? 'No successful backup in the last 48 hours' : '';
-    if (note) backups.push({ title: 'Backups', note, href: '/admin/backups', action: status.configured ? 'Open' : 'Set up' });
+    try {
+      const status = getBackupStatus();
+      const note = !status.configured ? 'No daily copy is being kept' : status.overdue ? 'No successful backup in the last 48 hours' : '';
+      if (note) backups.push({ title: 'Backups', note, href: '/admin/backups', action: status.configured ? 'Open' : 'Set up' });
+    } catch { backupsFailed = true; }
   }
   return CHECKS.filter((c) => c.key !== 'backups' || can(actor, 'backups.manage')).map((c) => {
     const rows = c.key === 'backups' ? null : mine.get(c.key)!;
     const total = rows ? rows.length : backups.length;
     const pages = Math.max(1, Math.ceil(total / PER_PAGE));
     const at = Math.min(Math.max(1, page(c.key)), pages);
-    return { key: c.key, title: c.title, total, page: at, pages, items: rows ? rows.slice((at - 1) * PER_PAGE, at * PER_PAGE).map(item) : backups };
+    return { key: c.key, title: c.title, total, page: at, pages, failed: c.key === 'backups' ? backupsFailed : failed.has(c.key), items: rows ? rows.slice((at - 1) * PER_PAGE, at * PER_PAGE).map(item) : backups };
   });
 }

@@ -119,7 +119,7 @@ async function rules() {
       hosts: new Set(['stories.example.org']),
       off: (p) => p.startsWith('/issues'),
       moved: (p) => (p.startsWith('/oldsection/') ? p.replace('/oldsection/', '/news/') : p === '/gonesection/' ? '/nowhere-at-all/' : null),
-      forward: (read) => ({ '/was-here': '/stories/live-one', '/to-nothing': '/stories/gone', '/to-outside': 'https://elsewhere.example/x' })[read.key] ?? null,
+      forward: (read) => ({ '/was-here': '/stories/live-one', '/to-nothing': '/stories/gone', '/to-outside': 'https://elsewhere.example/x', '/news/forwarded': '/stories/live-one' })[read.key] ?? null,
       stories: new Map([['live-one', ''], ['café', ''], ['doc', 'a'.repeat(64) + '.pdf']]),
       sections: new Map([['news', new Set(['churches'])], ['kids', new Set()]]),
       sectionCounts: new Map([['news', 41], ['news/churches', 2]]),
@@ -128,7 +128,7 @@ async function rules() {
     };
     const fine = ['/', '/stories/live-one/', '/stories/live-one', '/stories/live-one?x=1#top', 'https://stories.example.org/stories/live-one/', 'http://STORIES.example.org./stories/live-one',
       '//stories.example.org/stories/live-one', '/stories/caf%C3%A9/', '/stories/cafe%CC%81', '../stories/live-one', './', '#part', '?q=1', '', 'mailto:a@b.example', 'tel:+15550100',
-      'https://elsewhere.example/stories/gone', '//elsewhere.example/x', 'ftp://stories.example.org/x', 'javascript:alert(1)', '/news/', '/news/churches/', '/news/page/3/', '/news/churches/page/1', '/kids',
+      'https://elsewhere.example/stories/gone', '//elsewhere.example/x', 'ftp://stories.example.org/x', 'javascript:alert(1)', '/news/', '/news/churches/', '/news/page/3/', '/news/churches/page/1', '/kids', '/submit/index.html', '/404.html', '/stories/live-one.html', '/oldsection/forwarded',
       '/rss.xml', '/stories.json', '/sitemap.xml', '/news-sitemap.xml', '/robots.txt', '/search?q=x', '/submit/', '/announcements', '/churches/?q=a', '/favicon.svg', '/pages/about/',
       '/authors/pat/', '/topics/prayer/page/2', '/topics/praying/', '/oldsection/', '/oldsection/churches', '/was-here', '/WAS-HERE/', '/to-outside',
       '/admin/nothing', '/api/agent/x', '/_astro/x.js', '/sitemaps/stories-9.xml', '/images/brand/nope.png', '/media/issues/3/x.jpg', '/images/stories/live-one/a.jpg', '/media/stories/live-one/a.jpg',
@@ -138,7 +138,7 @@ async function rules() {
     const dead = ['/stories/gone/', '/stories/live-one/extra', '/stories', 'https://stories.example.org/stories/gone?utm=1', '/nothing', 'nothing', '/pages/nothing', '/pages', '/news/page/4', '/news/page/0', '/news/page/x',
       '/news/nope', '/news/churches/page/2', '/authors/hidden/', '/authors/pat/page/2', '/authors', '/churches/none', '/topics/prayer/page/3', '/topics/none', '/series/none', '/issues', '/issues/3',
       '/gonesection', '/to-nothing', '/podcast.xml', '/style-guide', '/media/stories/doc/' + 'c'.repeat(64) + '.pdf', '/media/podcast/x.jpg', '/media/other/a.jpg', '/page-media/2/' + 'b'.repeat(64) + '.jpg',
-      '/%3Cscript%3E', '/stories/LIVE-ONE'];
+      '/%3Cscript%3E', '/stories/LIVE-ONE', '/stories/gone.html'];
     for (const href of dead) check(`dead: ${href.slice(0, 60)}`, L.deadEnd(k, href) !== '');
     check('a relative link is read from its own page', L.deadEnd(k, 'live-one', '/stories/x/') !== '' && L.deadEnd(k, '../live-one', '/stories/x/') === '' && L.deadEnd(k, '../pages/about', '/stories/x/') !== '');
     check('a photo of a story that is not live is a dead link in the menu only', L.deadEnd(k, '/media/stories/gone/a.jpg', '/', 'menu') !== '' && L.deadEnd(k, '/media/stories/gone/a.jpg', '/', 'text') === '');
@@ -193,7 +193,7 @@ function seed() {
 async function checks() {
   section('each check');
   let r = await screen();
-  check('the screen answers', r.status === 200 && r.text.includes('Things that could trip up a reader') && r.text.includes('Links to other websites are not checked'), `${r.status}`);
+  check('the screen answers', r.status === 200 && r.text.includes('Things that could trip up a reader') && r.text.includes('Links to other websites, and photos on pages, are not checked'), `${r.status}`);
   check('the whole page is sent', r.text.trim().endsWith('</html>'));
   check('photos with no description: the silent ones only', titles(r.text, 'alt').join() === 'Synthetic silent,Synthetic titled lead', titles(r.text, 'alt').join());
   check('a count of photos is said', kind(r.text, 'alt').rows.some((x) => x === 'Synthetic silent | 2 photos have no description'), kind(r.text, 'alt').rows.join(' / '));
@@ -250,12 +250,48 @@ async function fixed() {
   check('published', one("SELECT author FROM stories WHERE slug = 'nobody'").author === 'Synthetic Author', `${r.status} ${r.loc}`);
   r = await screen();
   check('it has left the list at once', titles(r.text, 'author').join() === 'Synthetic kid', titles(r.text, 'author').join());
+  // A lead photo with only the title for words stays on the list when its story is published again unchanged.
+  run("DELETE FROM drafts WHERE slug = 'titled-lead'"); // the browser part opened it before it had a picture
+  const file = path.join(dataDir, 'media', one("SELECT p.path FROM story_photos p JOIN stories s ON s.id = p.story_id WHERE s.slug = 'titled-lead'").path);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==', 'base64'));
+  run("UPDATE stories SET image = '/' || (SELECT path FROM story_photos WHERE story_id = stories.id), rev = rev + 1 WHERE slug = 'titled-lead'");
+  r = await req('editor', 'POST', '/api/admin/stories/edit', { slug: 'titled-lead' });
+  const lead = Number(/\/admin\/drafts\/(\d+)/.exec(r.loc)?.[1]);
+  check('its photo opens with an empty description', one('SELECT alt FROM draft_photos WHERE draft_id = ?', lead)?.alt === '', JSON.stringify(one('SELECT alt FROM draft_photos WHERE draft_id = ?', lead)));
+  run("UPDATE draft_photos SET alt = 'Synthetic titled lead' WHERE draft_id = ?", lead); // as earlier releases left it
+  r = await req('editor', 'POST', `/api/admin/drafts/${lead}/publish`, { version: String(one('SELECT updated_at FROM drafts WHERE id = ?', lead).updated_at), confirmed: '1' });
+  check('the title typed as its description is still no description', one("SELECT p.alt FROM story_photos p JOIN stories s ON s.id = p.story_id WHERE s.slug = 'titled-lead'").alt === 'Synthetic titled lead' && titles((await screen()).text, 'alt').includes('Synthetic titled lead'), `${r.status} ${r.loc}`);
+  // Forwards: the line goes and comes back at once, and one that leads nowhere says so.
+  const add = (from, to) => { const v = one('SELECT version FROM redirect_settings WHERE id = 1')?.version ?? 0; return req('admin', 'POST', '/admin/redirects', { action: 'save', id: '0', version: String(v), from, to, permanent: '1', page_user: String(P.admin.id) }); };
+  r = await add('/in-module', '/stories/fine/');
+  check('a forward is saved', !!one("SELECT 1 x FROM redirects WHERE source_key = '/in-module'"), `${r.status} ${r.loc}`);
+  check('“Forward it” takes the line away at once', !kind((await screen()).text, 'links').html.includes('/in-module'));
+  run("INSERT INTO redirects (source, source_key, folder, target, permanent, created_at, updated_at) VALUES ('/in-column', '/in-column', 0, '/stories/never-there/', 1, 1, 1)");
+  run('UPDATE redirect_settings SET revision = revision + 1');
+  const line = kind((await screen()).text, 'links').html;
+  check('a forward to nowhere is changed, not added again', line.includes('/in-column, which is forwarded to an address that is not there') && line.includes('/admin/redirects?q=%2Fin-column') && !line.includes('from=%2Fin-column'));
+  story('many-dead', { body: Array.from({ length: 30 }, (_, i) => link(`/dead-${i}`)).join('\n\n') });
   run("UPDATE stories SET featured = 0, rev = rev + 1 WHERE slug = 'over'");
   run("UPDATE stories SET body = 'No link now.', rev = rev + 1 WHERE slug = 'broken-notice'");
   run("UPDATE stories SET announcement = NULL, rev = rev + 1 WHERE slug = 'broken-notice'");
   await restart();
   r = await screen();
+  check('links past the limit are counted out loud', kind(r.text, 'links').rows.filter((x) => x.startsWith('Synthetic many-dead')).length === 20 && r.text.includes('10 more like it are not listed'));
   check('unfeatured and unlinked stories have left', kind(r.text, 'event').total === 0 && !titles(r.text, 'links').includes('Synthetic broken-notice'), titles(r.text, 'event').join());
+}
+
+async function broken() {
+  section('a part that cannot be read');
+  for (const [table, gone] of [['authors', 'links'], ['story_photos', 'alt'], ['redirects', 'links']]) {
+    db.exec(`ALTER TABLE ${table} RENAME TO ${table}_away`);
+    await restart();
+    const r = await screen();
+    check(`without ${table} the rest is shown`, r.status === 200 && kind(r.text, 'author')?.total === 1 && /could not be checked just now/.test(r.text) && /could( not)? be checked/.test(kind(r.text, gone).html), `${r.status}`);
+    db.exec(`ALTER TABLE ${table}_away RENAME TO ${table}`);
+  }
+  await restart();
+  check('and it is all back', !/could not be checked/.test((await screen()).text));
 }
 
 async function paging() {
@@ -394,6 +430,7 @@ try {
   await scopes();
   await ui();
   await fixed();
+  await broken();
   await paging();
   await large();
   await upgrade();

@@ -14,6 +14,7 @@ const PATH = '/admin/site-check';
 const asked = (key: CheckKey) => (/^\d{1,4}$/.test(params.get(key) ?? '') ? Number(params.get(key)) : 1);
 const results = await siteCheck(user, asked);
 const total = results.reduce((n, r) => n + r.total, 0);
+const failed = results.some((r) => r.failed);
 const href = (key: CheckKey, page: number) => {
   const query = new URLSearchParams(results.filter((r) => r.key !== key && r.page > 1).map((r) => [r.key, String(r.page)]));
   if (page > 1) query.set(key, String(page));
@@ -24,12 +25,13 @@ const href = (key: CheckKey, page: number) => {
   <p class="admin-eyebrow">Backups and upkeep</p>
   <h1>Site check</h1>
   <p>Things that could trip up a reader, with a button to fix each one.</p>
-  <p class="admin-note">Links to other websites are not checked. The list is made again when something on the site changes, and every minute.</p>
+  <p class="admin-note">Links to other websites, and photos on pages, are not checked. The list is made again when something on the site changes, and every minute.</p>
 
-  {total === 0 ? <p class="admin-ok" role="status">Nothing to fix.</p> : (
+  {failed && <p class="admin-error" role="alert">Some of this could not be checked just now. Reload the page to try again.</p>}
+  {total === 0 && !failed ? <p class="admin-ok" role="status">Nothing to fix.</p> : (
     <nav aria-label="Things to fix, by kind">
       <ul class="sc-counts">
-        {results.map((r) => <li>{r.total ? <a href={`#${r.key}`}>{r.title}: <strong>{r.total.toLocaleString('en-US')}</strong></a> : <span>{r.title}: nothing to fix</span>}</li>)}
+        {results.map((r) => <li>{r.total ? <a href={`#${r.key}`}>{r.title}: <strong>{r.total.toLocaleString('en-US')}</strong></a> : <span>{r.title}: {r.failed ? 'not checked' : 'nothing to fix'}</span>}</li>)}
       </ul>
     </nav>
   )}
@@ -37,18 +39,20 @@ const href = (key: CheckKey, page: number) => {
   {results.map((r) => (
     <section class="admin-card sc-card" id={r.key} aria-labelledby={`${r.key}-h`}>
       <h2 id={`${r.key}-h`}>{r.title} ({r.total.toLocaleString('en-US')})</h2>
-      {r.total === 0 ? <p class="admin-note">Nothing to fix.</p> : (
+      {r.failed && <p class="admin-note">{r.total ? 'Not everything could be checked.' : 'This could not be checked.'}</p>}
+      {r.total === 0 ? !r.failed && <p class="admin-note">Nothing to fix.</p> : (
         <ul class="sc-list">
           {r.items.map((i) => (
             <li>
               <span class="sc-what"><strong>{i.title || 'Untitled'}</strong><small>{i.note}</small></span>
               {i.forward && <a class="sc-link" href={`/admin/redirects?from=${encodeURIComponent(sourceText(i.forward))}#add`} aria-label={`Forward it: ${i.forward}`}>Forward it</a>}
+              {i.forwarded && <a class="sc-link" href={`/admin/redirects?q=${encodeURIComponent(i.forwarded)}`} aria-label={`Change its forward: ${i.forwarded}`}>Change its forward</a>}
               {i.slug ? (
                 <form method="post" action="/api/admin/stories/edit">
                   <input type="hidden" name="slug" value={i.slug} />
                   <button type="submit" aria-label={`${i.action}: ${i.title}`}>{i.action}</button>
                 </form>
-              ) : <a class="admin-link sc-open" href={i.href} aria-label={`${i.action}: ${i.title}`}>{i.action}</a>}
+              ) : <a class="admin-button sc-open" href={i.href} aria-label={`${i.action}: ${i.title}`}>{i.action}</a>}
             </li>
           ))}
         </ul>
@@ -75,7 +79,7 @@ const href = (key: CheckKey, page: number) => {
   .sc-card .sc-list button { margin: 0; min-height: 44px; min-width: 44px; }
   .sc-what { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
   .sc-what small { display: block; color: var(--adm-muted); }
-  .sc-card .sc-list a.sc-open { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; margin: 0; }
+  .sc-card .sc-list a.sc-open { margin: 0; min-width: 44px; text-decoration: none; }
   .sc-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 700; }
   .sc-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
 </style>
