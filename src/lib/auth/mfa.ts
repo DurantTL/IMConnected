@@ -9,6 +9,6 @@ import { hasPasskey } from './passkeys';
  * Enrollment handlers must call this and must also be listed by exact path in MFA_PAGES / MFA_API in
  * src/middleware.ts. A registered passkey counts as a confirmed second factor too.
  */
-export function canEnrollWithoutMfa(user: SessionUser): boolean {
+export function canEnrollWithoutMfa(user: Pick<SessionUser, 'id'>): boolean {
   return !hasConfirmedTotp(user.id) && !hasPasskey(user.id);
 }

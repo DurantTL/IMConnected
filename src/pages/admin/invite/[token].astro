@@ -7,6 +7,7 @@ import { field, readForm } from '../../../lib/auth/form';
 import { clientIp } from '../../../lib/request';
 import { getDb } from '../../../lib/db';
 import { PROVIDER_LABEL, enabledProviders } from '../../../lib/auth/oauth';
+import { canEnrollWithoutMfa } from '../../../lib/auth/mfa';
 import { invitationAllowed, methodAllowed } from '../../../lib/security-settings';
 export const prerender = false;
 
@@ -44,10 +45,13 @@ if (!invite) {
     const hash = await hashPassword(password);
     const now = Date.now();
     let accepted = false;
+    let moved = false;
     db.exec('BEGIN IMMEDIATE');
     try {
       // Both updates must hit exactly one row (unused and unexpired invite, user still 'invited'), or nothing is kept.
-      const used = db.prepare('UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').run(now, tokenHash, now);
+      // The settings are asked again here: they may have changed while the password was being prepared.
+      moved = !methodAllowed('password') || !invitationAllowed(invite.email);
+      const used = moved ? { changes: 0 } : db.prepare('UPDATE invites SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?').run(now, tokenHash, now);
       const activated = Number(used.changes) === 1
         ? db.prepare("UPDATE users SET status = 'active', name = ?, activated_at = COALESCE(activated_at, ?), updated_at = ? WHERE id = ? AND status = 'invited'").run(name, now, now, invite.user_id)
         : null;
@@ -62,6 +66,7 @@ if (!invite) {
       db.exec('ROLLBACK');
       throw err;
     }
+    if (moved) return Astro.redirect(Astro.url.pathname, 303); // shows how the invitation can be accepted now
     if (!accepted) {
       invalid = true; // used, expired or the account changed in the meantime
       Astro.response.status = 404;
@@ -72,7 +77,8 @@ if (!invite) {
       const { token } = createSession(invite.user_id, { ip, userAgent: Astro.request.headers.get('user-agent'), mfaPassed: false });
       setSessionCookie(Astro.cookies, token);
       audit('auth.invite_accepted', { userId: invite.user_id, ip });
-      return Astro.redirect('/admin/2fa/setup', 303);
+      // Someone put back to Invited may still have their second step (issue #246): they prove it instead of setting one up.
+      return Astro.redirect(canEnrollWithoutMfa({ id: invite.user_id }) ? '/admin/2fa/setup' : '/admin/2fa', 303);
     }
   }
 }

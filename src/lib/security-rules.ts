@@ -75,12 +75,13 @@ export const usableMethods = (methods: Methods, configured: Methods): Methods =>
   Object.fromEntries(METHODS.map((m) => [m, methods[m] && configured[m]])) as Methods;
 
 /**
- * Which methods are accepted. Saving never turns off the last working way in for administrators, but the server's set-up can
- * change later (a provider removed from the environment): if no turned-on method works at all, the password is accepted.
+ * Which methods are accepted. Saving never turns off the last working way in for administrators, but things can change later
+ * (a provider removed from the server's environment, say): when no turned-on method works, or no active administrator can
+ * sign in with one (`adminCanSignIn` false), the password is accepted too. The second step is still required.
  */
-export function acceptedMethods(methods: Methods, configured: Methods): Methods {
+export function acceptedMethods(methods: Methods, configured: Methods, adminCanSignIn = true): Methods {
   const usable = usableMethods(methods, configured);
-  return METHODS.some((m) => usable[m]) ? methods : { ...methods, password: true };
+  return adminCanSignIn && METHODS.some((m) => usable[m]) ? methods : { ...methods, password: true };
 }
 
 export interface Factors { password: boolean; passkeys: number; totp: boolean; links: readonly string[] }

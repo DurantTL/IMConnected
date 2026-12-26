@@ -7,6 +7,7 @@ import { isAccountLocked, isIpLocked, releaseAttempt, reserveIpAttempt } from '.
 import { clientIp } from '../../../../lib/request';
 import { getDb } from '../../../../lib/db';
 import { statusSql } from '../../../../lib/actor-sql';
+import { canEnrollWithoutMfa } from '../../../../lib/auth/mfa';
 import { invitationAllowed, methodAllowed } from '../../../../lib/security-settings';
 
 export const prerender = false;
@@ -71,6 +72,12 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
   const result = validateClaims(cfg, claims, flow.nonce);
   if (!result.ok) return failed(`claims_${result.reason}`, linking ? me!.id : null, result.reason === 'unverified' ? 'unverified' : !linking && result.reason === 'tenant' ? 'no_account' : 'failed');
 
+  // Asked again: it may have been turned off while the provider was answering.
+  if (!methodAllowed(provider)) {
+    releaseAttempt(attempt); // the site's change, not a sign-in guess
+    return failed('turned_off', linking ? me!.id : null, 'unavailable');
+  }
+
   const db = getDb();
 
   if (linking) {
@@ -116,7 +123,8 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
   if (outcome === null) return failed('no_match', null, 'no_account');
   audit('auth.oauth_linked', { userId: outcome, ip, detail: { provider, via: 'invite' } });
   audit('auth.invite_accepted', { userId: outcome, ip, detail: { via: provider } });
-  return finish(outcome, '/admin/2fa/setup', { activated: true });
+  // Someone put back to Invited may still have their second step (issue #246): they prove it instead of setting one up.
+  return finish(outcome, canEnrollWithoutMfa({ id: outcome }) ? '/admin/2fa/setup' : '/admin/2fa', { activated: true });
 };
 
 /** The user id of an invited editor with an open invite for this email, linked and activated in one transaction; null when there is none. */

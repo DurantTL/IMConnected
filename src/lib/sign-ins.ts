@@ -45,7 +45,8 @@ export function recentSignIns(userId: number, limit = 20): SignIn[] {
         first = null;
       } else add(how === 'passkey' ? 'Passkey' : 'Two-step sign-in', 'in');
     } else if (r.action === 'auth.login_failed') add('Password', 'refused');
-    else if (r.action === 'auth.2fa_failed') add('Authenticator or recovery code', 'refused');
+    // Without a first step waiting it was a wrong code for a sensitive change, not a sign-in.
+    else if (r.action === 'auth.2fa_failed') { if (first && r.at - first.at <= PAIR_MS) add('Authenticator or recovery code', 'refused'); }
     else if (r.action === 'auth.oauth_failed') { if (d.intent !== 'link' && d.reason !== 'link_session') add(provider ?? 'Work account', 'refused'); }
     else if (d.purpose === 'login' || d.purpose === 'second_factor') add('Passkey', 'refused');
   }

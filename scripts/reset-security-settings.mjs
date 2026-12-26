@@ -4,7 +4,7 @@
 // Usage: node scripts/reset-security-settings.mjs [email of a paused account]
 //   Docker: docker compose exec imconnected node scripts/reset-security-settings.mjs
 // A PERSON runs this on the server. It turns every sign-in method on, restores the standard times and allows invitations to
-// any domain. It signs nobody out and changes no account except the named pause.
+// any domain. It signs nobody out who is still signed in, and changes no account except the named pause.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
@@ -27,6 +27,14 @@ if (email && !user) {
 const now = Date.now();
 db.exec('BEGIN IMMEDIATE');
 try {
+  // Sign-ins that had already ended under the stored times go first, so a longer standard time never brings one back.
+  let old = {};
+  try {
+    old = JSON.parse(db.prepare('SELECT config FROM security_settings WHERE id = 1').get()?.config ?? '{}') ?? {};
+  } catch { /* unreadable: the standard times applied */ }
+  // Only the choices the screen offers count, as in security-rules.ts.
+  const days = [1, 3, 7, 14, 30].includes(old.lifetimeDays) ? old.lifetimeDays : 7, hours = [1, 4, 8, 12, 24].includes(old.idleHours) ? old.idleHours : 12;
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ? OR created_at + ? <= ? OR last_seen_at + ? <= ?').run(now, days * 86400000, now, hours * 3600000, now);
   // The row stays, empty, with a higher version: a page left open from before is refused.
   db.prepare("UPDATE security_settings SET config = '{}', version = version + 1, updated_by = NULL, updated_at = ? WHERE id = 1").run(now);
   if (user) db.prepare('UPDATE users SET paused_until = NULL, updated_at = ? WHERE id = ?').run(now, user.id);

@@ -34,9 +34,17 @@ export function getDb(): DatabaseSync {
     // Issue #246: only a short label of a session's browser is kept. Sessions stored by an earlier release hold the whole text.
     try {
       const rows = conn.prepare('SELECT id, user_agent FROM sessions WHERE user_agent IS NOT NULL').all() as { id: string; user_agent: string }[];
-      for (const r of rows) {
-        const label = deviceLabel(r.user_agent);
-        if (label !== r.user_agent) conn.prepare('UPDATE sessions SET user_agent = ? WHERE id = ?').run(label, r.id);
+      const long = rows.map((r) => ({ id: r.id, from: r.user_agent, to: deviceLabel(r.user_agent) })).filter((r) => r.to !== r.from);
+      if (long.length) {
+        conn.exec('BEGIN IMMEDIATE');
+        try {
+          const set = conn.prepare('UPDATE sessions SET user_agent = ? WHERE id = ?');
+          for (const r of long) set.run(r.to, r.id);
+          conn.exec('COMMIT');
+        } catch (err) {
+          try { conn.exec('ROLLBACK'); } catch { /* already closed */ }
+          throw err;
+        }
       }
     } catch (err) {
       console.error('[db] could not shorten stored browser names; the next start tries again:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
