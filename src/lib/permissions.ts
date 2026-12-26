@@ -67,7 +67,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'search.manage',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -487,6 +487,7 @@ const ROUTES: Route[] = [
   route(/^\/admin\/search$/, ['search.manage']),
   route(/^\/admin\/publishing-rules$/, ['publishing.manage']),
   route(/^\/admin\/storage$/, ['storage.view']),
+  route(/^\/admin\/redirects$/, ['redirects.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
 

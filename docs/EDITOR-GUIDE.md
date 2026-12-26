@@ -133,6 +133,20 @@ Administrators can set rules under **Settings, Publishing, Publishing rules**. A
 
 What is missing shows on the editor's Publish tab, in Review and in bulk lists. A scheduled story that no longer meets a rule is not published: it says why on Home and on the story. The second-person rule needs two people who can publish; if only one is left, an administrator can turn it off.
 
+## Old links: forwarding old addresses
+
+Administrators open **Old links** (Settings, **Google and search**, or the Site menu) to send an old address to a new one, so links in old newsletters, bulletins and search results still work. A custom role can also be given **Old links**.
+
+- **A page that exists is always shown.** A forward only works where a reader would otherwise see "We couldn't find that page". If you forward an address that has a page, it is saved and waits.
+- **Add a forward:** put the **Old address** (the part after the site's name, such as `/camp-2024`) and the **New address** (a page here, or a full `https://` address). Choose **Permanent** (the page has moved for good) or **Temporary**. Readers may keep a forward for up to five minutes after you change it.
+- **A whole folder:** `/old-news/*` covers every address inside `/old-news/` (not `/old-news` itself). Send them all to one page, or to `/news/*` to keep the rest of each address. A single address wins over a folder, and the longest folder wins.
+- Capital letters and a slash at the end make no difference. What follows `?` is carried along to pages on this site, not to other sites.
+- One step only: you can't forward to an address that is forwarded or that sends readers on. Use the final address. (An import checks the other forwards and moved sections, but not a page or topic that has itself moved.)
+- **Try an address** says what a reader who is not signed in would get.
+- **Import from a file:** a CSV with the columns `old,new` (a third column may say `permanent` or `temporary`), or one "old new" pair per line, at most 1 MB and 5,000 rows. You see what will be added, changed, skipped and refused, then confirm. **Download the list (CSV)** gives the whole list back. At most 10,000 forwards.
+- **Missed addresses** is off until you press **Start keeping them**. It keeps only the address, how often and the first and last day (never who asked), at most 500 for 90 days, and leaves out robots' probes and anything that looks like an email address, a phone number or a personal code (most of them; a short one can slip through). **Forward it** fills in the form.
+- Forwards never apply to the dashboard, the APIs or files.
+
 ## Appearance: color themes
 
 Administrators only, under **Site → Appearance**.
