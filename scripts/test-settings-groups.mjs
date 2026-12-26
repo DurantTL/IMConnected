@@ -59,6 +59,8 @@ function seed(dir, root) {
   db = openDatabase(dir);
   runMigrations(db, readMigrationsFromDir(path.join(root, 'src/lib/db/migrations')));
   run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1');
+  // Conferences or groups (issue #267) starts off; on here so its screen and guide are checked with the rest.
+  run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["groups"]}', 1)`);
 }
 // ---------- servers and requests ----------
 async function start(root, port, dir) {
@@ -115,7 +117,7 @@ function fill() {
 
 // What the issue asks for, written here on its own: which screen is in which group.
 const GROUPS = [
-  ['Your organization', ['/admin/organization', '/admin/sections', '/admin/navigation']],
+  ['Your organization', ['/admin/organization', '/admin/sections', '/admin/groups', '/admin/navigation']],
   ['Brand and style guide', ['/admin/appearance', '/admin/header-footer', '/admin/style-guide']],
   ['People and roles', ['/admin/editors', '/admin/roles', '/admin/notices', '/admin/security']],
   ['Publishing', ['/admin/publishing-rules', '/admin/homepage']],
@@ -151,6 +153,7 @@ async function broken(who, href, o) {
 let M;
 const LABEL = new Map();
 async function tables() {
+  process.env.DATA_DIR = dataDir; // the menu asks which features are on
   const vite = await createServer({ configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
   try {
     const S = await vite.ssrLoadModule('/src/lib/settings-map.ts');

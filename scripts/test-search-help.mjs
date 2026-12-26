@@ -158,6 +158,8 @@ async function run_() {
   db = openDatabase(dataDir);
   runMigrations(db, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
   run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1');
+  // Conferences or groups (issue #267) starts off; on here so its screen and guide are checked with the rest.
+  run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["groups"]}', 1)`);
   fill();
   if (!(await start())) throw new Error('server did not start\n' + logs.join(''));
   const everyone = Object.keys(P).filter((k) => k !== 'old');

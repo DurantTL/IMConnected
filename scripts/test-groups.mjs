@@ -4,7 +4,7 @@
 // that the release before never allows a Communicator more, (3) the list in groups.ts and passing the role on, (4) the
 // BUILT server: the screen, lists and hidden items, every writer keeping the tag, feeds and the agent, and (5) a browser
 // at 360 and 1280px. Throwaway DATA_DIR, synthetic names only, no network.
-//   npm run build && node scripts/test-groups.mjs        # from the repo root; PORT (default 38100)
+//   npm run build && node scripts/test-groups.mjs        # from the repo root; PORT (default 29100)
 // OLD_REF (the release before, default the pinned commit), OLD_ROOT=<its built checkout> also runs that release on the
 // upgraded database. SHOTS=<folder> saves screenshots. PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1.
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 
 const ROOT = process.cwd();
-const PORT = Number(process.env.PORT || 38100);
+const PORT = Number(process.env.PORT || 29100);
 const BASE = `http://localhost:${PORT}`;
 const OLD_REF = process.env.OLD_REF || '298bbee';
 const OLD_ROOT = process.env.OLD_ROOT || '';
