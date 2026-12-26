@@ -11,8 +11,9 @@ if (form) {
   const words = () => Array.from(form.querySelectorAll<HTMLInputElement>('[data-word]'));
   const presence = startPresence(() => { status.textContent = 'You are signed in again. Press the button once more.'; });
   startDock();
-  let dirty = false, leaving = false, busy = false, ours = false;
-  form.addEventListener('input', (e) => { if ((e.target as Element).matches('[data-word]')) dirty = true; });
+  // `edits` counts what is typed: a save covers only what was there when it was sent.
+  let dirty = false, edits = 0, leaving = false, busy = false, ours = false;
+  form.addEventListener('input', (e) => { if ((e.target as Element).matches('[data-word]')) { dirty = true; edits++; } });
   // A note typed for "Ask for changes" or "Reject" is lost by leaving just as much.
   const noted = () => Array.from(form.querySelectorAll<HTMLTextAreaElement>('textarea[data-keep]')).some((t) => t.value.trim());
   window.addEventListener('beforeunload', (e) => { if (!leaving && (dirty || noted())) e.preventDefault(); });
@@ -35,14 +36,15 @@ if (form) {
   /** Saves what was typed through the editor's own save. False when it was not saved; the words stay in the page. */
   async function save(): Promise<boolean> {
     status.textContent = 'Saving…';
+    const sent = edits;
     try {
       const res = await fetch(form!.action, { method: 'POST', body: new FormData(form!), credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Page-User': user } });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok === true) {
         version.value = String(data.updatedAt);
-        dirty = false;
+        dirty = edits !== sent;
         presence.ok();
-        status.textContent = 'Saved.';
+        status.textContent = dirty ? 'Saved. What you typed after that is not saved yet.' : 'Saved.';
         const title = (form!.elements.namedItem('title') as HTMLTextAreaElement | null)?.value.trim() || 'Untitled story';
         for (const el of document.querySelectorAll(`.rv-title, [data-queue="${form!.dataset.draft}"] strong`)) el.textContent = title;
         return true;
@@ -70,11 +72,14 @@ if (form) {
     if (button.hasAttribute('data-approve') && note?.value.trim() && !window.confirm('You typed a note for “Ask for changes”. Approving does not send it. Approve anyway?')) return;
     busy = true;
     void (async () => {
-      if (button.hasAttribute('data-save')) { if (await save()) await redraw(); return; }
-      if (dirty ? !(await save()) : (await presence.check()) !== 'ok') {
-        if (!dirty) status.textContent = 'That could not be sent just now. Try again.';
+      if (button.hasAttribute('data-save')) { if (await save()) void redraw(); return; }
+      const typed = dirty;
+      if (typed ? !(await save()) : (await presence.check()) !== 'ok') {
+        if (!typed) status.textContent = 'That could not be sent just now. Try again.';
         return;
       }
+      // Typed while that was on its way: what goes out must be what is on the screen, so the person looks and presses again.
+      if (dirty) { status.textContent = 'You typed more while this was being saved, so nothing else was done. Press the button again.'; return; }
       leaving = true;
       // Nothing was left unsaved, so the words are not sent again: an unchanged draft is not saved over.
       for (const f of words()) f.disabled = true;

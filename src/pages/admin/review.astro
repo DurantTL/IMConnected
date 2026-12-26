@@ -94,12 +94,6 @@ const held = asked && q.has('e') ? keptWords(user.id, asked.id) : undefined;
 // Words the draft already holds are not "not saved" (a button pressed twice sends the same ones again).
 const same = (a: string | null, b: string) => a === null || a.replace(/\r\n?/g, '\n').trim() === b.replace(/\r\n?/g, '\n').trim();
 const wordsHeld = !!held && !!asked && !(same(held.title, asked.title) && same(held.dek, asked.dek) && same(held.body, asked.body) && listPhotos(asked.id).every((p) => same(held.alts.find(([id]) => id === p.id)?.[1] ?? null, p.alt)));
-const keptList: [string, string, number][] = held ? [
-  ...(wordsHeld ? [['Headline', held.title ?? '', 2], ['Summary', held.dek ?? '', 3], ...(held.body !== null ? [['Text', held.body, 8]] : []), ...held.alts.map(([, text]) => ['Photo description', text, 2])] as [string, string, number][] : []),
-  ...(held.reviewNote ? [['Your note asking for changes', held.reviewNote, 4] as [string, string, number]] : []),
-  ...(held.note ? [['Your note for editors', held.note, 3] as [string, string, number]] : []),
-  ...(held.publishAt && !skipped ? [['The time you chose', held.publishAt.replace('T', ' '), 1] as [string, string, number]] : []),
-] : [];
 
 const originalOk = (url: string | null) => !!url && /^https?:\/\//i.test(url);
 const private_ = may('draft.private');
@@ -152,6 +146,14 @@ const studioBlocked = !!draft && draft.studioOverwroteAt !== null;
 const suggestion = draft && draft.suggestedPublishAt !== null && draft.suggestedPublishAt > Date.now() ? draft.suggestedPublishAt : null;
 const awaiting = !!draft && draft.reviewState === 'submitted';
 const eyebrow = draft ? [draft.announcement ? (draft.announcement.kind === 'event' ? 'Event' : 'Announcement') : '', sectionLabel(draft.section, draft.area)].filter(Boolean).join(' · ') : '';
+// A note or a time typed for a step that was refused goes back into its own box when that box is there, else it is listed.
+const canChanges = awaiting && may('draft.request_changes'), canReject = !!draft && may('draft.reject') && isEditable(draft), canSchedule = !!draft && may('draft.schedule') && isEditable(draft);
+const again = held && draft?.id === asked?.id ? { reviewNote: canChanges ? held.reviewNote : '', note: canReject ? held.note : '', publishAt: canSchedule && !studioBlocked && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(held.publishAt) ? held.publishAt : '' } : { reviewNote: '', note: '', publishAt: '' };
+const keptList: [string, string, number][] = held ? [
+  ...(wordsHeld ? [['Headline', held.title ?? '', 2], ['Summary', held.dek ?? '', 3], ...(held.body !== null ? [['Text', held.body, 8]] : []), ...held.alts.map(([, text]) => ['Photo description', text, 2])] as [string, string, number][] : []),
+  ...(held.reviewNote && !again.reviewNote ? [['Your note asking for changes', held.reviewNote, 4] as [string, string, number]] : []),
+  ...(held.note && !again.note ? [['Your note for editors', held.note, 3] as [string, string, number]] : []),
+] : [];
 const from = (i: DraftListItem) => `${KIND_LABEL[i.kind]} · from ${SOURCE_LABEL[i.source]}`;
 const home = user.newDashboard ? '/admin/home' : '/admin';
 ---
@@ -197,7 +199,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
     {(error || skipped) && (
       <div class="admin-error" role="alert" tabindex="-1" autofocus>
         {skipped && <p>“{skipped.title || 'Untitled story'}” is no longer waiting for a check, so here is {item ? 'the next one' : 'where you are'}. {changedBy}</p>}
-        {error && !skipped && <p>{error} {changedBy}</p>}
+        {error && !skipped && <p>{error} {changedBy} {(again.reviewNote || again.note) && 'Your note is still in its box below.'}</p>}
         {error && skipped && !['conflict', 'closed', 'not_publishable'].includes(q.get('e') ?? '') && <p>{error}</p>}
       </div>
     )}
@@ -281,30 +283,30 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
                     <button type="submit" class="cms-btn" formaction={`${api}/publish`} formnovalidate>Yes, publish now</button>
                   </details>
                 )}
-                {may('draft.schedule') && isEditable(draft) && (
-                  <details class="rv-confirm" data-confirm="schedule">
+                {canSchedule && (
+                  <details class="rv-confirm" data-confirm="schedule" open={!!again.publishAt}>
                     <summary class="cms-btn secondary">Schedule</summary>
                     {studioBlocked ? <p>{errorTextFor('schedule_studio_overwrote')}</p> : (
                       <>
-                        <label class="rv-field">Publish at (Central Time)<input type="datetime-local" name="publish_at" min={msToChicagoInput(Date.now())} data-keep /></label>
+                        <label class="rv-field">Publish at (Central Time)<input type="datetime-local" name="publish_at" min={msToChicagoInput(Date.now())} value={again.publishAt || undefined} data-keep /></label>
                         <button type="submit" class="cms-btn" formaction={`${api}/schedule`} formnovalidate>Schedule it</button>
                         {suggestion !== null && <><p>The AI agent suggests {fmtChicago(suggestion)}. It is only a suggestion.</p><button type="submit" class="cms-btn secondary" formaction={`${api}/schedule`} formnovalidate name="use_suggestion" value="1">Schedule for that time</button></>}
                       </>
                     )}
                   </details>
                 )}
-                {awaiting && may('draft.request_changes') && (
-                  <details class="rv-confirm" data-confirm="changes">
+                {canChanges && (
+                  <details class="rv-confirm" data-confirm="changes" open={!!again.reviewNote}>
                     <summary class="cms-btn secondary">Ask for changes</summary>
-                    <label class="rv-field">What needs to change?<textarea name="review_note" rows="4" maxlength={REVIEW_NOTE_MAX} data-keep></textarea></label>
+                    <label class="rv-field">What needs to change?<textarea name="review_note" rows="4" maxlength={REVIEW_NOTE_MAX} data-keep>{again.reviewNote}</textarea></label>
                     <button type="submit" class="cms-btn" formaction={`${api}/changes`} formnovalidate>Send it back</button>
                   </details>
                 )}
                 {awaiting && may('draft.approve') && <button type="submit" class="cms-btn secondary" formaction={`${api}/approve`} formnovalidate data-approve>Approve</button>}
-                {may('draft.reject') && isEditable(draft) && (
-                  <details class="rv-confirm" data-confirm="reject">
+                {canReject && (
+                  <details class="rv-confirm" data-confirm="reject" open={!!again.note}>
                     <summary class="cms-btn secondary">Reject</summary>
-                    <label class="rv-field">Note for editors (optional, never published)<textarea name="note" rows="3" maxlength="500" data-keep></textarea></label>
+                    <label class="rv-field">Note for editors (optional, never published)<textarea name="note" rows="3" maxlength="500" data-keep>{again.note}</textarea></label>
                     <button type="submit" class="cms-btn danger" formaction={`${api}/reject`} formnovalidate>Reject draft</button>
                   </details>
                 )}

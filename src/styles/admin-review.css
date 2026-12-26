@@ -37,7 +37,10 @@
 .rv-bad a { display: inline-block; min-height: 44px; padding: 10px 0; box-sizing: border-box; color: inherit; }
 .rv-tips { color: var(--adm-muted, #536872); }
 .rv-pre { white-space: pre-wrap; }
-.rv-dock { position: fixed; z-index: 40; left: 12px; bottom: 76px; max-width: min(600px, calc(100vw - 24px)); pointer-events: none; }
+.rv-dock { position: fixed; z-index: 40; left: 12px; bottom: 76px; max-width: min(600px, calc(100vw - 24px)); max-height: min(52vh, 100vh - 150px); overflow-y: auto; pointer-events: none; }
+/* On a very short window the message scrolls inside. */
+.rv-dock:has(#signed-out:not([hidden])) { pointer-events: auto; }
+.rv-dock .admin-error { margin: 0; }
 .rv-dock > * { pointer-events: auto; }
 .rv-dock [hidden] { display: none; }
 .rv-presence { margin: 0; padding: 8px 14px; font-weight: 700; color: #fff; background: var(--adm-navy, #003b5c); border-radius: 10px; }

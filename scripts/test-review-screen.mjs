@@ -249,9 +249,11 @@ async function twoPeople() {
       const before = snapshot();
       const r = await post('editor', D.third, action, fields);
       const t = (await get('editor', r.loc)).text;
-      check(`${action} refused, ${how}: what was typed for it is shown`, r.loc.includes('e=conflict') && snapshot() === before && unescape(t.slice(t.indexOf('id="rv-kept-h"'))).includes(text.replace('T', ' ')) && !t.includes('<b>which'), r.loc);
+      check(`${action} refused, ${how}: what was typed for it is shown`, r.loc.includes('e=conflict') && snapshot() === before && unescape(t).includes(text) && !t.includes('<b>which'), r.loc);
+      check(`...${action}, ${how}: back in its own box, open`, new RegExp(`data-confirm="${action}" open`).test(t) && formOf(t).some(([n, v]) => n === name && v === text));
       check(`...${action}, ${how}: the headline only when it was posted`, t.includes('Editor’s made-up headline') === (how === 'the whole form'));
-      check(`...${action}, ${how}: to nobody else`, !(await get('second', r.loc)).text.includes('What you typed'));
+      const other = unescape((await get('second', r.loc)).text);
+      check(`...${action}, ${how}: to nobody else`, !other.includes('What you typed') && !other.includes(text));
     }
   }
   const j = await post('editor', D.third, 'save', opened, { json: true });
@@ -418,6 +420,23 @@ async function browser() {
     await p.locator('#rv-title').fill('Synthetic browser draft b6');
     await p.getByRole('button', { name: 'Save words' }).click();
     await p.waitForFunction(() => !document.querySelector('.rv-bad'), undefined, { timeout: 8000 }).catch(() => {});
+    // Typed while a save is on its way: never dropped, and nothing goes out that isn't on the screen.
+    await p.route('**/save', async (route) => { await sleep(900); await route.continue(); });
+    await p.locator('#rv-title').fill('Synthetic first');
+    await p.getByRole('button', { name: 'Save words' }).click();
+    await p.locator('#rv-title').pressSequentially(' and more');
+    await p.locator('.rv-status', { hasText: 'not saved yet' }).waitFor({ timeout: 8000 }).catch(() => {});
+    check('words typed during a save are said to be unsaved', (await p.locator('.rv-status').textContent()).includes('not saved yet') && await p.locator('#rv-title').inputValue() === 'Synthetic first and more' && row(D.b6).title === 'Synthetic first', row(D.b6).title);
+    await p.locator('[data-confirm="publish"] summary').click();
+    await p.getByRole('button', { name: 'Yes, publish now' }).click();
+    await p.locator('#rv-title').pressSequentially(' again');
+    await p.locator('.rv-status', { hasText: 'Press the button again' }).waitFor({ timeout: 8000 }).catch(() => {});
+    check('...and a publish waits until what is on the screen is what goes out', row(D.b6).status !== 'published' && row(D.b6).title === 'Synthetic first and more' && await p.locator('#rv-title').inputValue() === 'Synthetic first and more again', `${row(D.b6).status} ${row(D.b6).title}`);
+    await p.unroute('**/save');
+    await p.getByRole('button', { name: 'Save words' }).click();
+    for (let i = 0; i < 40 && row(D.b6).title !== 'Synthetic first and more again'; i++) await sleep(100);
+    // A slow redraw doesn't hold the buttons.
+    await p.locator('.rv-status', { hasText: /^Saved\.$/ }).waitFor();
     // Pressed twice while the page is on its way: one post.
     let posts = 0;
     await p.route('**/reject', async (route) => { posts++; await sleep(1200); await route.continue(); });
@@ -430,7 +449,7 @@ async function browser() {
     check('a second press on a slow connection sends nothing more', posts === 1 && row(D.b6).status === 'rejected' && p.url().includes('n=rejected'), `${posts} ${p.url()}`);
     await p.unroute('**/reject');
     // With "also editing" (and "sign in again") on screen, nothing that has focus is under it, forwards and back.
-    for (const [width, height] of [[320, 640], [390, 780], [768, 900], [1024, 700], [1280, 800]]) {
+    for (const [width, height] of [[320, 640], [390, 780], [768, 900], [1024, 700], [1280, 800], [640, 360], [320, 256]]) {
       const one_ = await open('admin', width), two = await open('second', 1280);
       const a = await one_.newPage(), z = await two.newPage();
       await a.setViewportSize({ width, height });
@@ -445,13 +464,15 @@ async function browser() {
           await a.evaluate((back) => { const all = [...document.querySelectorAll('.rv-form a, .rv-form button, .rv-form summary, .rv-form textarea')].filter((e) => e.checkVisibility()); (back ? all.at(-1) : all[0]).focus(); }, key !== 'Tab');
           for (let i = 0; i < 40; i++) {
             await a.keyboard.press(key);
-            await a.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+            // Until the page has stopped moving.
+            await a.evaluate(async () => { let last = NaN, still = 0; for (let n = 0; n < 60 && still < 3; n++) { await new Promise((r) => requestAnimationFrame(r)); still = scrollY === last ? still + 1 : 0; last = scrollY; } });
             const under = await a.evaluate(() => {
               const e = document.activeElement;
               if (!e || !e.closest('.rv-form')) return '';
               const r = e.getBoundingClientRect();
-              const covers = [...document.querySelectorAll('.rv-dock > :not([hidden]), .nd-bar')].filter((c) => c.checkVisibility()).map((c) => c.getBoundingClientRect());
-              const hidden = r.top >= innerHeight || r.bottom <= 0 || covers.some((c) => r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.left >= c.left - 1 && r.right <= c.right + 1);
+              // Hidden: not one of these points of it can be seen (off the window, or under a message or the bar).
+              const seen = [[.5, .5], [.03, .1], [.97, .1], [.03, .9], [.97, .9]].some(([x, y]) => { const at = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return !!at && !at.closest('.rv-dock, .nd-bar'); });
+              const hidden = !seen;
               return hidden ? `${e.tagName} ${e.textContent.trim().slice(0, 24)} ${Math.round(r.top)}` : '';
             });
             if (under) lost.push(under);
