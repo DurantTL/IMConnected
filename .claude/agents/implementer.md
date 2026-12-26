@@ -19,7 +19,7 @@ You implement one IMConnected issue. The caller gives you the issue number.
 3. Follow the rules in `AGENTS.md`: section keys and defaults live in `src/lib/site.ts`, the current definitions come only from `src/lib/sections.ts`;
    keep `src/content.config.ts`, `.pages.yml`, `src/lib/submission.ts` and the
    story format example in `docs/STORAGE.md` in sync; never render submitted text as raw HTML; no
-   database.
+   datastore other than the SQLite database and files in `DATA_DIR`.
 4. Use synthetic data only. Never put real submitters' contact details, real
    people's names in made-up stories, or secrets in code, sample stories,
    logs, or commits.
