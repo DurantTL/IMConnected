@@ -2,10 +2,11 @@
 // (NewShell.astro reads this file as text), so the current dashboard is sent none of it. Without it, Search and Help are
 // ordinary links to their own pages. Everything is built as elements and text, never from strings of markup.
 (function () {
-  var find = document.getElementById('nd-find'), help = document.getElementById('nd-help');
+  // By tag as well: a heading in a draft shown on the page could have the same id.
+  var find = document.querySelector('dialog#nd-find'), help = document.querySelector('dialog#nd-help');
   if (!find || !find.showModal) return;
   var input = find.querySelector('input'), list = find.querySelector('[data-find-results]'), said = find.querySelector('[role=status]');
-  var user = find.getAttribute('data-user'), timer = 0, busy = false, shown = null, from = null;
+  var user = find.getAttribute('data-user'), timer = 0, busy = false, shown = null, drawn = null, from = null;
 
   function el(tag, text, props) {
     var node = document.createElement(tag);
@@ -33,8 +34,12 @@
       e.stopPropagation();
       if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); dialog.close(); }
     });
+    // Only a press that starts and ends beside the dialog closes it: not its own edge, nor letting go after marking text.
+    var beside = false;
+    function outside(e) { var r = dialog.getBoundingClientRect(); return e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); }
+    dialog.addEventListener('mousedown', function (e) { beside = outside(e); });
     dialog.addEventListener('click', function (e) {
-      if (e.target === dialog || e.target.closest('[data-close]')) return dialog.close();
+      if ((beside && outside(e)) || e.target.closest('[data-close]')) return dialog.close();
       // Following a link leaves the dialog (a link to a place on this same page would otherwise stay behind it).
       if (e.target.closest('a[href]:not([data-help-nav])') && !(e.ctrlKey || e.metaKey || e.shiftKey)) { from = null; dialog.close(); }
     });
@@ -61,12 +66,13 @@
       });
     });
     if (data.more) list.appendChild(el('a', 'See every matching item in Content', { href: data.more, class: 'nd-more' }));
-    said.textContent = total === 0 ? 'Nothing matches. Try another word.' : total === 1 ? '1 result' : total + ' results';
+    said.textContent = total === 0 ? 'Nothing matches. Try another word.' : data.more ? total + ' shown. There are more stories in Content.' : total === 1 ? '1 result' : total + ' results';
   }
+  function clear() { drawn = null; list.textContent = ''; said.textContent = ''; }
   function ask() {
     var q = input.value.trim();
     if (busy || q === shown || !find.open) return;
-    if (!q) { shown = q; list.textContent = ''; said.textContent = ''; return; }
+    if (!q) { shown = q; clear(); return; }
     busy = true;
     var stop = new AbortController(), limit = setTimeout(function () { stop.abort(); }, 10000);
     fetch('/api/admin/find?q=' + encodeURIComponent(q), { headers: { Accept: 'application/json', 'X-Page-User': user }, redirect: 'manual', signal: stop.signal })
@@ -74,12 +80,12 @@
       .then(function (data) {
         if (!data.ok) throw new Error();
         // An answer to words since changed is never shown.
-        if (input.value.trim() === q) { shown = q; draw(data); }
+        if (input.value.trim() === q) { shown = drawn = q; draw(data); }
       })
       .catch(function () {
         if (input.value.trim() !== q) return;
         shown = q;
-        list.textContent = '';
+        clear();
         said.textContent = 'Search didn’t work. Press Enter to try it on its own page.';
       })
       .then(function () { clearTimeout(limit); busy = false; if (input.value.trim() !== q) ask(); });
@@ -96,6 +102,7 @@
   find.querySelector('form').addEventListener('submit', function (e) {
     // Enter opens the first result of the words now in the box; with none yet, the form goes to the search page.
     var first = shown === input.value.trim() && list.querySelector('a, button');
+    if (!input.value.trim()) return e.preventDefault();
     if (!first) return;
     e.preventDefault();
     if (first.tagName === 'A') first.click(); else first.focus();
@@ -105,7 +112,9 @@
     shown = null;
     input.focus();
     input.select();
-    if (list.childElementCount) shown = input.value.trim();
+    // Results stay only for the words they were found with; for others it asks again.
+    if (drawn !== null && drawn === input.value.trim()) shown = drawn;
+    else { clear(); ask(); }
   }
   document.addEventListener('keydown', function (e) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.repeat || e.defaultPrevented || String(e.key).toLowerCase() !== 'k') return;
@@ -128,7 +137,7 @@
         body.textContent = '';
         body.appendChild(document.importNode(got, true));
         offerTour(body);
-        if (!help.open) open(help);
+        if (!help.open) { if (document.querySelector('dialog[open]')) return; open(help); }
         (body.querySelector(focus) || help).focus();
       })
       .catch(function () { location.assign(url); })
@@ -169,10 +178,12 @@
   function end() {
     unmark();
     if (!card) return;
+    // Focus moves only if the tour had it: someone may be typing beside it.
+    var had = card.contains(document.activeElement) || document.activeElement === document.body;
     card.remove();
     card = null;
     var back = document.querySelector('.adm-top [data-help]');
-    if (seen(back)) back.focus({ preventScroll: true });
+    if (had && seen(back)) back.focus({ preventScroll: true });
   }
   function step(to) {
     at = to;

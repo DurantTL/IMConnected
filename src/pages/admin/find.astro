@@ -25,7 +25,7 @@ const total = result?.groups.reduce((n, g) => n + g.items.length, 0) ?? 0;
   </form>
   {!result ? <p class="admin-error" role="alert">Search is not working just now. Please try again in a minute.</p> : result.q && (
     <div class="nd-found-page">
-      <p role="status">{total === 0 ? 'Nothing matches. Try another word.' : total === 1 ? '1 result' : `${total} results`}</p>
+      <p role="status">{total === 0 ? 'Nothing matches. Try another word.' : result.more ? `${total} shown. There are more stories in Content.` : total === 1 ? '1 result' : `${total} results`}</p>
       {result.groups.map((g) => (
         <section aria-labelledby={`found-${g.id}`}>
           <h2 id={`found-${g.id}`}>{g.label}</h2>

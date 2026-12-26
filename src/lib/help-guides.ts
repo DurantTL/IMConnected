@@ -7,8 +7,8 @@ import { newMenu } from './admin-menu';
 import { matcher } from './settings-map';
 import { can, mayOpenInRoleView, mayReview, sectionsOf, type Action, type Actor } from './permissions';
 
-/** A permission, or: may review drafts, may turn them down, writes but can't publish, may change or unpublish live stories. */
-export type Need = Action | 'review' | 'turn-down' | 'writer' | 'edit-live' | 'unpublish';
+/** A permission, or: may review drafts, may turn some down, writes but can't publish or can publish what they write, may change or unpublish live stories. */
+export type Need = Action | 'review' | 'turn-down' | 'writer' | 'publish-own' | 'edit-live' | 'unpublish';
 export interface Step { text: string; need?: Need; screen?: string }
 export interface Guide { id: string; title: string; words: string; screen: string; need?: Need; href: string; steps: (string | Step)[] }
 
@@ -37,14 +37,20 @@ export const GUIDES: Guide[] = [
   g('library', 'media', 'Put a photo in the photo library', 'upload picture image reuse save', '/admin/media#upload', [
     'Open “Add a photo to the library”.',
     'Choose the picture, say what is in it under “Description”, then press “Add photo”.',
-    'Everyone who signs in here can see and use it.',
+    'Everyone here who can use the photo library will see it.',
   ], 'media.use'),
   g('submit', 'content', 'Send your draft to an editor', 'submit review finished done approve waiting', '/admin/content', [
     'Open your draft and press “Submit for review”, then “Yes, submit it for review”.',
     'You can read it but not change it while it waits.',
     'To fix something first, press “Withdraw from review”.',
   ], 'writer'),
-  g('publish', 'review', 'Publish a story, now or later', 'post live website approve check schedule time date tomorrow', '/admin/review', [
+  g('publish-own', 'content', 'Publish a story you wrote', 'post live website put online my own draft approved schedule later time date tomorrow', '/admin/content', [
+    'Find your draft under Content and open it. Do the same for a draft someone has already approved.',
+    'Press “Publish” at the top (“Review & publish” on a phone). Fix anything listed under “Check before publishing”, then press the “Publish” button below it.',
+    'To publish later, open “Publish at a set time” instead, choose a day and time (Central Time) and press “Schedule”.',
+    { text: 'If you decide against it, open “Reject this draft” there and press “Reject draft”.', need: 'turn-down' },
+  ], 'publish-own'),
+  g('publish', 'review', 'Check a waiting draft and publish it', 'post live website approve review story schedule later time date tomorrow', '/admin/review', [
     'The draft that has waited longest opens first. Choose another from the list if you like.',
     'Look at “Before publishing” and fix anything listed there.',
     'Press “Publish”, then “Yes, publish now”.',
@@ -57,16 +63,17 @@ export const GUIDES: Guide[] = [
     { text: 'To bring one back, choose “Rejected” under Content, open it and press “Restore draft”. Its photos are kept for 30 days.', need: 'turn-down' },
   ], 'review'),
   g('fix-live', 'content', 'Change a story that is already on the site', 'edit fix mistake typo correction update published', '/admin/content?status=published', [
-    'Choose “Published”, find the story and press “Edit”.',
-    'Make your change, then open “Publish” and press “Publish changes”.',
-    'To tell readers, choose “Updated” or “Correction” first.',
+    'Choose “Published”, find the story and press “Edit”. If a change was already started, the button there carries on with it.',
+    'Make your change, then press “Publish” at the top (“Review & publish” on a phone).',
+    'To tell readers about it, choose “Updated” or “Correction” there. You will see the note before anything goes live.',
+    'Press “Publish changes”.',
   ], 'edit-live'),
   g('unpublish', 'content', 'Take a story off the site', 'unpublish remove delete hide published', '/admin/content?status=published', [
     'Choose “Published” and tick the story.',
     'Press “Unpublish” and confirm. Nothing is deleted, and you can publish it again.',
   ], 'unpublish'),
   g('find', 'content', 'Find something', 'search look jump filter where is', '/admin/content', [
-    'Press the search button at the top, or Ctrl+K (Command+K on a Mac), and type a few words.',
+    'Press the search button at the top, or Ctrl+K (Command+K on a Mac), and type part of a title, or the name of a screen or setting.',
     'Under Content, the search box looks in titles, churches, authors and text. “Filters” narrows the list.',
   ]),
   g('calendar', 'calendar', 'See what is coming up', 'calendar dates schedule due events month', '/admin/calendar', [
@@ -80,7 +87,7 @@ export const GUIDES: Guide[] = [
     'To leave a message about a draft, open it and choose “Notes”.',
   ]),
   g('account', 'account', 'Your password, devices and emails', 'security login sign in lost phone notifications messages quiet hours stop', '/admin/account', [
-    'Under “Change password”, type your current password and a new one.',
+    'Under “Change password”, type your current password, a new one twice, and a code from your authenticator app (a recovery code or passkey works too). If you sign in with Google or Microsoft and have no password, it says “Set a password”.',
     'Under “Your devices”, sign out any device you don’t know.',
     'Under “Notifications”, tick the emails you want, choose how often, then press “Save”.',
     'Under “Dark mode”, choose Device, Light or Dark, then press “Save”.',
@@ -126,7 +133,9 @@ export const GUIDES: Guide[] = [
   ]),
   g('sections', 'sections', 'Rename or add a section or category', 'section category area order', '/admin/sections', [
     'Change the names, descriptions, order or categories.',
+    'To add a category, type its name in that section and press “Add category”.',
     'Press “Review changes”, read the list, then press “Save these changes”.',
+    'To add a whole section, press “Add a section”, fill it in, press “Review the new section”, then “Add this section”.',
   ]),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
@@ -161,14 +170,17 @@ export interface ShownGuide { id: string; title: string; href: string | null; st
 /** The guides this person may read, those of the screen they came from first; with a query, those that match it. */
 export function guidesFor(actor: Actor, query: string, on: string, viewing = false): ShownGuide[] {
   const open = openScreens(actor);
-  // Could they do this somewhere: in a section of theirs, or (an all-sections right) any.
-  const somewhere = (action: Action, more: object = {}) => [...sectionsOf(actor), 'news'].some((section) => can(actor, action, { section, createdBy: null, ...more }));
+  // Could they do this somewhere: in a section of theirs, in any (an all-sections right), or with something they started.
+  const own = { createdBy: actor.id, source: 'editor', status: 'new', everLive: false, scheduled: false, reviewState: 'draft' };
+  const somewhere = (action: Action, ...items: object[]) => [...sectionsOf(actor), 'news'].some((section) => items.some((item) => can(actor, action, { section, createdBy: null, ...item })));
+  const publishesOwn = can(actor, 'draft.create') && somewhere('draft.publish', own);
   const may = (need?: Need): boolean => {
     if (!need) return true;
     if (need === 'review') return mayReview(actor);
-    if (need === 'writer') return !mayReview(actor) && can(actor, 'draft.create');
-    if (need === 'turn-down') return somewhere('draft.reject', { source: 'form', status: 'new' });
-    if (need === 'edit-live' || need === 'unpublish') return can(actor, 'story.list') && somewhere(need === 'unpublish' ? 'story.unpublish' : 'story.edit');
+    if (need === 'writer') return can(actor, 'draft.create') && !publishesOwn;
+    if (need === 'publish-own') return publishesOwn;
+    if (need === 'turn-down') return somewhere('draft.reject', { source: 'form', status: 'new' }, own);
+    if (need === 'edit-live' || need === 'unpublish') return can(actor, 'story.list') && somewhere(need === 'unpublish' ? 'story.unpublish' : 'story.edit', {}, own);
     return can(actor, need);
   };
   const match = query.trim() ? matcher(query) : null;
