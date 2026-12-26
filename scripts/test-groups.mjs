@@ -73,7 +73,7 @@ function upgrade() {
   check('...tags nothing', q('SELECT 1 FROM drafts WHERE group_key IS NOT NULL').length === 0 && q("SELECT 1 FROM stories WHERE group_key <> ''").length === 0);
   check('...lists no group: nothing is invented', q('SELECT 1 FROM site_groups').length === 0);
   check('...and a custom role that has the name keeps it; the built-in one takes a longer one', one("SELECT name FROM roles WHERE id = 'communicator'").name === 'Conference communicator (built in)' && one("SELECT name FROM roles WHERE id = 'r_taken'").name === 'Conference communicator');
-  check('...the built-in role gives group scope and nothing for all items', q("SELECT permission, scope FROM role_permissions WHERE role_id = 'communicator' AND scope = 'all' ORDER BY permission").map((r) => r.permission).join() === 'calendar.view,media.use,stories.write');
+  check('...the built-in role gives group scope and nothing for all items', q("SELECT permission, scope FROM role_permissions WHERE role_id = 'communicator' AND scope = 'all' ORDER BY permission").map((r) => r.permission).join() === 'calendar.view,design.use,media.use,stories.write');
   run("UPDATE roles SET name = 'Synthetic other' WHERE id = 'r_taken'");
   run("UPDATE roles SET name = 'Conference communicator' WHERE id = 'communicator'");
 }
@@ -178,7 +178,7 @@ function rules() {
 
 // Nobody gives a conference they do not hold.
 function passingOn() {
-  const manage = [['people.manage', 'all'], ['editors.view', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ...['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'].map((k) => [k, 'group'])];
+  const manage = [['people.manage', 'all'], ['editors.view', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['design.use', 'all'], ...['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'].map((k) => [k, 'group'])];
   const admin = PEOPLE.admin.id;
   const made = R.createRole(admin, { name: 'Synthetic conference manager', grants: manage }, '');
   check('a role with the conference scope can be made', made.ok, JSON.stringify(made));

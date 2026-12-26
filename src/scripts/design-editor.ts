@@ -4,7 +4,7 @@
 // the page; everything else is in one panel with tabs. Focus is never dropped: a part that is drawn again gives it back.
 import { DESIGN_LIMITS, IDEAS, SHAPES, SIZES, INK, WHITE, DEFAULT_PALETTE, clamp, type Design, type IdeaKey, type Layer, type SizeKey, type TextLayer } from '../lib/design-data';
 import { placed, setPlace } from '../lib/design-layout';
-import { FULL, NO_PHOTOS, addLayer, bgFields, copyLayer, fieldValue, fillBackground, layerFields, moveLayer, nextId, removeLayer, roomFor, setField, type Field } from '../lib/design-edit';
+import { FULL, NO_PHOTOS, addLayer, bgFields, copyLayer, fieldValue, fillBackground, layerFields, moveLayer, nextId, removeLayer, roomFor, setField, withoutKeys, type Field } from '../lib/design-edit';
 import { fromTemplate, makeIdea, toTemplate } from '../lib/design-ideas';
 import { layerName, renderDesign, shapeSvg, layerStyle, textStyle } from '../lib/design-render';
 import { contrast } from '../lib/design-color';
@@ -63,7 +63,7 @@ function start(state: State, root: HTMLElement) {
     return found.naturalWidth ? found : found.complete ? null : 'loading';
   };
   const context = (id: string, editable = false) => ({ id, editable, lazy: !editable, photo: src, story: state.story });
-  const choices = state.photos.map((p) => [p.key, p.label] as [string, string]);
+  let choices = state.photos.map((p) => [p.key, p.label] as [string, string]);
 
   // ---------- the page ----------
   const stage = root.querySelector<HTMLElement>('.ds-stage')!;
@@ -122,7 +122,14 @@ function start(state: State, root: HTMLElement) {
   tabs.layers.panel.append(layerBox);
   const panel = el('div', { class: 'ds-panel' }, tabList, ...Object.values(tabs).map((t) => t.panel));
   document.querySelector('.ds-head')!.append(bar);
-  root.querySelector('.ds-sizerow')!.append(status);
+  // Under 1024px the design stays in view while the panel is used, so Save and what it says stay with it.
+  const sizeRow = root.querySelector<HTMLElement>('.ds-sizerow')!, saveRow = el('div', { class: 'ds-saverow' });
+  const narrow = window.matchMedia('(max-width: 1023px)');
+  const settle = () => {
+    if (narrow.matches) { saveRow.append(status, saveButton); stage.append(saveRow); } else { saveRow.remove(); sizeRow.append(status); bar.append(saveButton); }
+  };
+  settle();
+  narrow.addEventListener('change', settle);
   root.append(panel, announcer);
   root.classList.add('ds-live');
   show('add');
@@ -447,7 +454,7 @@ function start(state: State, root: HTMLElement) {
   }
 
   // ---------- pointer: move, size, turn ----------
-  interface Drag { kind: 'move' | 'size' | 'turn'; id: number; pointer: number; x: number; y: number; start: Layer; moved: boolean; before: string; box: DOMRect; node: DOMRect; tall: number }
+  interface Drag { kind: 'move' | 'size' | 'turn'; id: number; pointer: number; x: number; y: number; start: Layer; moved: boolean; before: string; box: DOMRect; node: DOMRect; tall: number; fresh?: boolean }
   let drag: Drag | null = null;
   function begin(event: PointerEvent, kind: Drag['kind'], id: number) {
     const layer = design.layers.find((l) => l.id === id);
@@ -465,9 +472,13 @@ function start(state: State, root: HTMLElement) {
     const hit = target.closest<HTMLElement>('[data-layer]');
     if (!hit) { if (chosen !== null) select(null); return; }
     const id = Number(hit.dataset.layer);
-    if (id !== chosen) select(id);
+    // The panel changes when the finger lifts: its height moves the page, which would pull the layer from under it.
+    const fresh = id !== chosen;
+    if (fresh) { chosen = id; mark(); }
     layerEl(id)?.focus({ preventScroll: true });
     begin(event, 'move', id);
+    const begun = drag as Drag | null;
+    if (begun) begun.fresh = fresh; else if (fresh) select(id);
   });
   board.addEventListener('pointermove', (event) => {
     if (!drag || event.pointerId !== drag.pointer) return;
@@ -520,10 +531,11 @@ function start(state: State, root: HTMLElement) {
     drag = null;
     if (board.hasPointerCapture(done.pointer)) board.releasePointerCapture(done.pointer);
     guideX.hidden = guideY.hidden = true;
-    if (!done.moved) return;
+    if (!done.moved) { if (done.fresh) select(done.id); return; }
     if (cancel) design = JSON.parse(done.before) as Design;
     else if (JSON.stringify(design) !== done.before) { past.push(done.before); future = []; lastKey = ''; say(done.kind === 'move' ? 'Moved' : done.kind === 'size' ? 'Size changed' : 'Turned'); }
     draw();
+    if (done.fresh) select(done.id);
   }
   board.addEventListener('pointerup', (event) => { if (event.pointerId === drag?.pointer) endDrag(false); });
   board.addEventListener('pointercancel', (event) => { if (event.pointerId === drag?.pointer) endDrag(true); });
@@ -569,7 +581,7 @@ function start(state: State, root: HTMLElement) {
   });
 
   // ---------- saving ----------
-  async function post(fields: Record<string, string>): Promise<{ ok: boolean; message: string; status: number; version?: number; id?: number }> {
+  async function post(fields: Record<string, string>): Promise<{ ok: boolean; message: string; status: number; version?: number; id?: number; dropped?: string[] }> {
     const body = new FormData();
     for (const [k, v] of Object.entries({ ...fields, page_user: String(state.user), version: String(version) })) body.set(k, v);
     // A save that hangs must not leave the button waiting for ever. (A lost answer is no harm: the server knows its own data.)
@@ -578,9 +590,9 @@ function start(state: State, root: HTMLElement) {
     try {
       const res = await fetch(state.url, { method: 'POST', body, headers: { Accept: 'application/json' }, redirect: 'manual', signal: stop.signal });
       // Only the app's own answer is proof of anything: a proxy page or a sign-in redirect is "could not save".
-      const json = await res.json() as { ok?: unknown; message?: unknown; version?: number; id?: number };
+      const json = await res.json() as { ok?: unknown; message?: unknown; version?: number; id?: number; dropped?: string[] };
       if (typeof json.ok !== 'boolean') throw new Error('not ours');
-      return { ok: json.ok, message: String(json.message ?? ''), status: res.status, version: json.version, id: json.id };
+      return { ok: json.ok, message: String(json.message ?? ''), status: res.status, version: json.version, id: json.id, dropped: Array.isArray(json.dropped) ? json.dropped : undefined };
     } catch {
       return { ok: false, message: 'Could not save. Check your connection, or sign in again in a new tab, then press Save. What you have here is kept.', status: 0 };
     } finally {
@@ -594,15 +606,23 @@ function start(state: State, root: HTMLElement) {
     if (saving) return;
     saving = true;
     off(saveButton, true);
-    const sent = JSON.stringify([design, nameInput.value]);
+    let sent = JSON.stringify([design, nameInput.value]);
     status.textContent = 'Saving…';
     const answer = await post({ do: 'save', data: JSON.stringify(design), name: nameInput.value });
     saving = false;
     off(saveButton, false);
     if (answer.ok) {
       version = answer.version!;
+      if (answer.dropped?.length) {
+        // The server took these photos out: they are not in the story any more. The same is done here, so both agree.
+        const was = JSON.parse(sent) as [Design, string];
+        sent = JSON.stringify([withoutKeys(was[0], answer.dropped), was[1]]);
+        design = withoutKeys(design, answer.dropped);
+        choices = choices.filter(([key]) => !answer.dropped!.includes(key));
+        keepFocus(draw);
+      }
       saved = sent;
-      status.textContent = dirty() ? 'Saved. You have changed it since.' : 'Design saved.';
+      status.textContent = answer.dropped?.length ? answer.message : dirty() ? 'Saved. You have changed it since.' : 'Design saved.';
     } else showError(answer.message, answer.status === 409);
   }
   async function saveTemplate() {
@@ -623,7 +643,7 @@ function start(state: State, root: HTMLElement) {
   // ---------- room ----------
   // Beside the panel, the design is as large as the window lets it be seen whole; over it (narrow windows) CSS gives it half.
   function measure() {
-    root.style.setProperty('--ds-above', `${Math.round(stage.getBoundingClientRect().top + window.scrollY + legibility.offsetHeight + 16)}px`);
+    root.style.setProperty('--ds-above', `${Math.round(sizeRow.getBoundingClientRect().bottom + window.scrollY + 12 + legibility.offsetHeight + 16)}px`);
     fits();
     mark();
     contrastLine();

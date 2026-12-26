@@ -16,6 +16,7 @@ export const BG_FIELDS: Field[] = [
   num('dim', 'Shade over the photo', 'dim', 0.05), { key: 'dimColor', label: 'Shade color', kind: 'color' }, { key: 'color', label: 'Page color', kind: 'color' },
 ];
 /** What is said where a photo is asked for and the story has none. */
+export const PHOTO_LEFT = 'Design saved, without a photo that is not in the story any more. Choose another picture for its place, or delete it.';
 export const NO_PHOTOS = 'This story has no photos yet. Add one to the story first.';
 export const FULL = `A design can have ${DESIGN_LIMITS.layers} layers at most. Delete one first.`;
 
@@ -34,6 +35,13 @@ export function currentKeys(design: Design, aliases: Record<string, string>): De
   const now = (key: string) => (key && Object.hasOwn(aliases, key) ? aliases[key] : key);
   design.bg.key = now(design.bg.key);
   for (const layer of design.layers) if (layer.type === 'photo') layer.key = now(layer.key);
+  return design;
+}
+
+/** Takes these photos out; their places stay, empty. */
+export function withoutKeys(design: Design, keys: string[]): Design {
+  if (keys.includes(design.bg.key)) design.bg.key = '';
+  for (const layer of design.layers) if (layer.type === 'photo' && keys.includes(layer.key)) layer.key = '';
   return design;
 }
 

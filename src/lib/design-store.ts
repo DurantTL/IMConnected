@@ -13,10 +13,11 @@ import { shownName } from './last-change';
 import { DESIGN_LIMITS, checkDesign, readDesign, type Design } from './design-data';
 import { fromTemplate, makeIdea, toTemplate, type StoryWords } from './design-ideas';
 import { IDEAS, blankDesign, type IdeaKey } from './design-data';
-import { currentKeys } from './design-edit';
+import { currentKeys, withoutKeys } from './design-edit';
 
 export type DesignError = 'hidden' | 'forbidden' | 'invalid' | 'conflict' | 'limit' | 'newer' | 'name';
-export type DesignResult<T> = { ok: true; value: T } | { ok: false; error: DesignError; message: string };
+/** `dropped`: photos the design named that are not this story's, so they were taken out of it. */
+export type DesignResult<T> = { ok: true; value: T; dropped?: string[] } | { ok: false; error: DesignError; message: string };
 const fail = <T>(error: DesignError, message = ''): DesignResult<T> => ({ ok: false, error, message });
 export const DESIGN_MESSAGES: Record<DesignError, string> = {
   hidden: 'That design was not found.', forbidden: 'You may look at this design but not change it.', invalid: 'The design could not be saved.',
@@ -95,11 +96,15 @@ export function photoLookup(draftId: number): (key: string) => string | null {
 
 const usedKeys = (design: Design): string[] => [design.bg.key, ...design.layers.flatMap((l) => (l.type === 'photo' ? [l.key] : []))].filter(Boolean);
 
-/** A design may name this draft's photos, and ones it already named (now gone). */
-function strangePhoto(draftId: number, design: Design, before: Design | null): boolean {
+/**
+ * A design may name this draft's photos, and ones it already named (now gone). Any other is taken out, never stored and
+ * never a reason to refuse the save: a photo may have been replaced or deleted while its design was open.
+ */
+function withoutStrangers(draftId: number, design: Design, before: Design | null): { design: Design; dropped: string[] } {
   const { photos, aliases } = designPhotos(draftId);
   const known = new Set([...photos.map((p) => p.key), ...Object.keys(aliases), ...(before ? usedKeys(before) : [])]);
-  return usedKeys(design).some((k) => !known.has(k));
+  const dropped = [...new Set(usedKeys(design))].filter((k) => !known.has(k));
+  return { design: dropped.length ? withoutKeys(design, dropped) : design, dropped };
 }
 
 /** The story's words and first photo, for the ideas, templates and the phone screen. */
@@ -140,10 +145,10 @@ export function createDesign(userId: number, draftId: number, name: string, valu
     const no = writable(userId, draftId);
     if (no) return no;
     if (countDesigns(draftId) >= DESIGN_LIMITS.perDraft) return fail('limit', `A story can have ${DESIGN_LIMITS.perDraft} designs. Delete one first.`);
-    if (strangePhoto(draftId, checked.design, null)) return fail('invalid', 'A photo in this design is not one of this story’s photos.');
+    const { design } = withoutStrangers(draftId, checked.design, null);
     const now = Date.now();
     const id = Number(getDb().prepare('INSERT INTO designs (draft_id, name, data, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(draftId, title, JSON.stringify(checked.design), userId, now, userId, now).lastInsertRowid);
+      .run(draftId, title, JSON.stringify(design), userId, now, userId, now).lastInsertRowid);
     audit('design.create', { userId, target: String(id), detail: { draft: draftId } });
     return { ok: true, value: id };
   });
@@ -160,15 +165,16 @@ function writeDesign(userId: number, id: number, version: number, title: string,
   if (no) return no;
   const before = readFor(now.draft_id, now.data);
   if (before.newer) return fail('newer');
-  const data = JSON.stringify(currentKeys(design, photoAliases(now.draft_id)));
+  const kept = withoutStrangers(now.draft_id, currentKeys(design, photoAliases(now.draft_id)), before.design);
+  const data = JSON.stringify(kept.design);
+  const done = (value: number): DesignResult<number> => ({ ok: true, value, ...(kept.dropped.length ? { dropped: kept.dropped } : {}) });
   if (now.version !== version) {
     // The answer to an earlier save was lost on its way: what is stored is what is sent now, so it is saved.
-    return now.name === title && JSON.stringify(before.design) === data ? { ok: true, value: now.version } : fail('conflict');
+    return now.name === title && JSON.stringify(before.design) === data ? done(now.version) : fail('conflict');
   }
-  if (strangePhoto(now.draft_id, design, before.design)) return fail('invalid', 'A photo in this design is not one of this story’s photos.');
   getDb().prepare('UPDATE designs SET name = ?, data = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?').run(title, data, userId, Date.now(), id);
   audit('design.save', { userId, target: String(id), detail: { draft: now.draft_id } });
-  return { ok: true, value: version + 1 };
+  return done(version + 1);
 }
 
 export function saveDesign(userId: number, id: number, version: number, name: string, value: unknown): DesignResult<number> {

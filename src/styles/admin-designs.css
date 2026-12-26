@@ -40,6 +40,11 @@ body.admin .admin-main:has(> .ds-head) { padding-top: 12px; padding-bottom: 32px
 
 .ds-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 20px; align-items: start; }
 .ds-stage { min-width: 0; }
+/* The handles of a layer that reaches past the edge must not make the page wider. */
+.ds-live { overflow-x: clip; }
+.ds-saverow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 8px; }
+.ds-saverow .cms-btn { flex: none; margin: 0; min-height: 44px; }
+.ds-saverow .ds-status { flex: 1 1 auto; min-width: 0; max-height: 4.5em; overflow-y: auto; }
 /* A design is never taller than the window, so tall sizes are seen whole. */
 .ds-stage > #ds-cv, .ds-board { width: min(100%, var(--ds-tall, 70vh) * var(--ds-ratio)); margin: 0 auto; }
 .ds-board { position: relative; }
@@ -101,7 +106,7 @@ body.admin .admin-main:has(> .ds-head) { padding-top: 12px; padding-bottom: 32px
 
 @media (max-width: 1023px) {
   /* The design stays in view, at most about half the window, while its settings are used under it. */
-  .ds-editor.ds-live { --ds-stacked: 1; --ds-tall: var(--ds-half, calc(50vh - 60px)); }
+  .ds-editor.ds-live { --ds-stacked: 1; --ds-tall: var(--ds-half, calc(50vh - 122px)); }
   .ds-live .ds-stage { position: sticky; top: 0; z-index: 3; padding-top: 8px; background: var(--adm-paper); box-shadow: 0 8px 8px -8px rgb(0 0 0 / .35); }
 }
 @media (max-width: 1199px) {

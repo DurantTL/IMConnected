@@ -7,7 +7,7 @@ import { can } from '../../../lib/permissions';
 import { getDraft } from '../../../lib/drafts';
 import { DESIGN_MESSAGES, deleteDesign, designAccess, designPhotos, designStory, getDesign, listTemplates, photoLookup, saveDesign, saveTemplate, type DesignError } from '../../../lib/design-store';
 import { DESIGN_LIMITS, EDITOR_SIZES, IDEAS, SHAPES, SIZES, parseDesign, type Design, type IdeaKey, type SizeKey } from '../../../lib/design-data';
-import { FULL, NO_PHOTOS, addLayer, bgFields, copyLayer, currentKeys, fieldValue, fillBackground, layerFields, moveLayer, removeLayer, setField, type Field } from '../../../lib/design-edit';
+import { FULL, NO_PHOTOS, PHOTO_LEFT, addLayer, bgFields, copyLayer, currentKeys, fieldValue, fillBackground, layerFields, moveLayer, removeLayer, setField, type Field } from '../../../lib/design-edit';
 import { fromTemplate, makeIdea } from '../../../lib/design-ideas';
 import { designWords, layerName, renderDesign } from '../../../lib/design-render';
 import { OTHER_USER, otherUser } from '../../../lib/page-user';
@@ -107,7 +107,7 @@ if (Astro.request.method === 'POST') {
           refuse(done.error, done.message);
         } else {
           const done = saveDesign(user.id, id, posted, name, design);
-          if (done.ok) return wantsJson ? jsonResponse(200, { ok: true, version: done.value, message: 'Design saved.' }) : back(noPhoto ? 'nophoto' : 'saved');
+          if (done.ok) return wantsJson ? jsonResponse(200, { ok: true, version: done.value, message: done.dropped ? PHOTO_LEFT : 'Design saved.', dropped: done.dropped }) : back(done.dropped ? 'left' : noPhoto ? 'nophoto' : 'saved');
           refuse(done.error, done.message);
         }
       }
@@ -117,7 +117,7 @@ if (Astro.request.method === 'POST') {
   }
 } else if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405 });
 
-const notice = { saved: 'Design saved.', template: 'Design and template saved.', nophoto: `Design saved. ${NO_PHOTOS}` }[Astro.url.searchParams.get('n') ?? ''] ?? '';
+const notice = { saved: 'Design saved.', template: 'Design and template saved.', nophoto: `Design saved. ${NO_PHOTOS}`, left: PHOTO_LEFT }[Astro.url.searchParams.get('n') ?? ''] ?? '';
 const draft = getDraft(stored.draftId)!;
 const editable = access === 'write' && !stored.newer;
 const lookup = photoLookup(stored.draftId);

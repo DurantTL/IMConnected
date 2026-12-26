@@ -386,7 +386,10 @@ async function serverChecks() {
   const stale = await save('editor', ids.design, makeIdea('quiet', STORY, ids.key), { version: saved.data.version - 1 });
   check('a stale save is a conflict that names who saved', stale.status === 409 && /Synthetic admin saved this design/.test(stale.data.message) && designRow(ids.design).data.includes('"idea":"split"'), stale.text.slice(0, 200));
   check('hostile data is refused and nothing changes', (await save('admin', ids.design, { ...design, evil: 1 })).status === 400 && (await save('admin', ids.design, { ...design, bg: { ...design.bg, color: 'url(x)' } })).status === 400 && designRow(ids.design).version === saved.data.version);
-  check('a photo that is not this story’s is refused', (await save('admin', ids.design, makeIdea('split', STORY, 'someoneelses'))).status === 400);
+  const foreign = await save('admin', ids.design, makeIdea('split', STORY, 'someoneelses'));
+  check('a photo that is not this story’s is never stored, and that is said', foreign.status === 200 && foreign.data.dropped?.join() === 'someoneelses' && /not in the story any more/.test(foreign.data.message) && !designRow(ids.design).data.includes('someoneelses'), foreign.text.slice(0, 200));
+  check('...the same without JavaScript', (await req('admin', 'POST', `/admin/designs/${ids.design}`, { do: 'save', base: JSON.stringify(makeIdea('split', STORY, 'someoneelses')), name: 'Renamed', version: String(designRow(ids.design).version), page_user: uid('admin') })).loc.includes('n=left') && !designRow(ids.design).data.includes('someoneelses'));
+  await save('admin', ids.design, design);
   check('another person’s page is refused', (await save('admin', ids.design, design, { page_user: uid('editor') })).status === 409);
   check('a post from another origin is refused', (await fetch(`${BASE}/admin/designs/${ids.design}`, { method: 'POST', headers: { Cookie: PEOPLE.admin.cookie, Origin: 'https://evil.invalid', 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'do=delete&sure=1', redirect: 'manual' })).status === 403);
   const tooLong = await save('admin', ids.design, design, { name: 'x'.repeat(81) });
@@ -1013,6 +1016,39 @@ async function browserChecks() {
     check('M6: the Picture menu names a replaced photo', await page.inputValue('[name="l1.key"]') === 'swapped' && !(await page.textContent('[name="l1.key"]')).includes('gone'));
     run('UPDATE draft_photos SET media_key = ? WHERE draft_id = ? AND media_key = ?', key, draftId, 'swapped');
     run('DELETE FROM draft_photo_key_aliases WHERE draft_id = ?', draftId);
+
+    // R1: the photo is replaced, the design opened, and then the photo deleted from the story.
+    const row = one('SELECT * FROM draft_photos WHERE draft_id = ? AND media_key = ?', draftId, key);
+    await put(page1([{ ...base, id: 1, type: 'photo', key, h: 0.75, z: 1, px: 50, py: 50, mask: 'rect', border: 0, x: 10, y: 10, w: 40 }, words(2, { color: '#101a21', y: 80 })]));
+    run('UPDATE draft_photos SET media_key = ? WHERE id = ?', 'swapped2', row.id);
+    run('INSERT INTO draft_photo_key_aliases (old_key, new_key, draft_id) VALUES (?, ?, ?)', key, 'swapped2', draftId);
+    await page.goto(`${BASE}/admin/designs/${rid}`);
+    await page.waitForSelector('.ds-live');
+    run('DELETE FROM draft_photo_key_aliases WHERE draft_id = ?', draftId);
+    run('UPDATE draft_photos SET draft_id = ? WHERE id = ?', bare, row.id); // away from this story
+    await page.focus('.ds-holder [data-layer="2"]');
+    await page.fill('[name="l2.text"]', 'Changed after the photo went');
+    await page.click('#ds-save');
+    await page.waitForFunction(() => /saved/i.test(document.getElementById('ds-status').textContent) && !/Saving/.test(document.getElementById('ds-status').textContent));
+    const stored = designRow(rid).data;
+    check('R1: a design whose photo was replaced and then deleted can still be saved', stored.includes('Changed after the photo went') && !stored.includes('swapped2'), await page.textContent('#ds-status'));
+    check('R1: and what happened is said', /not in the story any more/.test(await page.textContent('#ds-status')));
+    check('R1: the page agrees with what was stored', await page.$eval('.ds-holder [data-layer="1"]', (e) => !e.querySelector('img')));
+    await page.click('#ds-save');
+    check('R1: the next save is an ordinary one', await page.waitForFunction(() => document.getElementById('ds-status').textContent === 'Design saved.', null, { timeout: 5000 }).then(() => true, () => false));
+    run('UPDATE draft_photos SET draft_id = ?, media_key = ? WHERE id = ?', draftId, key, row.id);
+
+    // R2: a window resized while the page is scrolled leaves the design its size.
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await put(page1([words(1)]));
+    await page.focus('.ds-holder [data-layer="1"]');
+    const wide = () => page.$eval('.ds-board', (e) => Math.round(e.getBoundingClientRect().width));
+    const w0 = await wide();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const moved = await page.evaluate(() => scrollY);
+    await page.setViewportSize({ width: 1281, height: 720 });
+    await page.waitForTimeout(200);
+    check('R2: resizing while scrolled keeps the design’s size', moved > 50 && Math.abs((await wide()) - w0) <= 2, `${w0} ${await wide()} scrolled ${moved}`);
     run('DELETE FROM designs WHERE id = ?', rid);
     await context.close();
   }
@@ -1045,6 +1081,36 @@ async function browserChecks() {
     const s0 = await page.evaluate(() => scrollY);
     await swipe(from.x, from.y, 0, -200);
     check('swiping elsewhere scrolls and moves nothing', (await page.evaluate(() => scrollY)) > s0 && (await left()) === after, `${s0} ${await page.evaluate(() => scrollY)} ${JSON.stringify(from)} ${await page.evaluate(([x, y]) => `${document.elementFromPoint(x, y)?.outerHTML.slice(0, 100)} ${document.documentElement.scrollHeight}`, [from.x, from.y])}`);
+    // R3: a layer past the right edge, chosen, does not widen the page.
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 780 });
+      for (const l of JSON.parse(designRow(tid).data).layers) {
+        await page.evaluate((id) => document.querySelector(`.ds-holder [data-layer="${id}"]`).focus(), l.id);
+        const over = await page.evaluate(() => { window.scrollTo(200, scrollY); const x = scrollX; window.scrollTo(0, scrollY); return [x, document.documentElement.scrollWidth - document.documentElement.clientWidth]; });
+        if (over[0] || over[1]) check(`R3: layer ${l.id} at ${width}px does not widen the page`, false, over.join());
+      }
+    }
+    check('R3: no chosen layer widens the page', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    // R4: Save and its status stay with the design.
+    await page.click('#ds-tab-ideas');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const seen = await page.evaluate(() => ['ds-save', 'ds-status'].map((id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; }).concat(document.querySelector('.ds-stage').getBoundingClientRect().height <= innerHeight * 0.56));
+    check('R4: at the end of a long tab Save and its status are in view, and the design takes about half', seen.every(Boolean), seen.join());
+    // R5: the page keeps still until the finger lifts.
+    const target = await page.$(`.ds-holder [data-layer="${title.id}"]`);
+    await page.evaluate((id) => { const e = document.querySelector(`.ds-holder [data-layer="${id}"]`); e.focus(); e.blur(); }, title.id); // another layer is the chosen one
+    await page.click('#ds-tab-ideas');
+    const pick = JSON.parse(designRow(tid).data).layers.find((l) => l.role === 'summary');
+    const spot = await page.$eval(`.ds-holder [data-layer="${pick.id}"]`, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + 8, y: r.top + 6 }; });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const at = await page.evaluate(() => scrollY), touch = await page.$eval(`.ds-holder [data-layer="${pick.id}"]`, (e) => { const r = e.getBoundingClientRect(); return { x: r.left + 8, y: r.top + 6 }; });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [touch] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touch.x + 12, y: touch.y + 12 }] });
+    await page.waitForTimeout(100);
+    const during = await page.evaluate(() => scrollY);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(150);
+    check('R5: starting a drag does not move the page; the settings come when the finger lifts', at > 0 && during === at && await page.getAttribute('#ds-tab-settings', 'aria-selected') === 'true', `${at} ${during} ${JSON.stringify(spot)} ${!!target}`);
     await context.close();
   }
 
