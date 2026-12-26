@@ -1,5 +1,7 @@
 ---
 import { featureOn } from '../lib/features';
+import { familyPagesOn, publicPage } from '../lib/family-notices';
+import { KIND_INFO } from '../lib/family-rules';
 import StoryCard from '../components/StoryCard.astro';
 import FeaturedPanel from '../components/FeaturedPanel.astro';
 import EventSpotlight from '../components/EventSpotlight.astro';
@@ -69,6 +71,11 @@ const shownAbove = [...spotlight, ...issuePreviews, panel, lead, ...side, ...rai
 const takesStories = featureOn('form');
 const archive = on('archive') && featureOn('newsletter') ? archiveRail(allStories, { today: conferenceDay(), recentDays: HOMEPAGE_RECENT_DAYS, exclude: shownAbove }) : [];
 
+// Family notices (issue #270): the three newest approved, only while the block is shown and the feature has pages.
+const notices = (() => {
+  try { return on('notices') && familyPagesOn() ? publicPage(null, 1, 3) : []; } catch { return []; }
+})();
+
 // Render the visible blocks in the saved order. The intro and the featured panel keep their own wrappers, the event
 // spotlight sits outside any wrapper (it renders nothing without events) and everything else shares one; a block with
 // nothing to show leaves no empty wrapper.
@@ -78,6 +85,7 @@ const hasOutput = (key: string) =>
   : key === 'latest_issue' ? !!latest
   : key === 'archive' ? archive.length > 0
   : key === 'cta' ? takesStories
+  : key === 'notices' ? notices.length > 0
   : isRailKey(key) ? (railByKey.get(key)?.items.length ?? 0) > 0
   : true;
 type Group = { kind: 'spotlight' | 'solo' | 'run'; keys: string[] };
@@ -190,6 +198,19 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
         <a class="more" href={ARCHIVE_LINK}>{ARCHIVE_LINK_LABEL} →</a>
       </div>
       <div class="grid cols-4">{archive.map((s) => <StoryCard story={s} hideArea />)}</div>
+    </section>
+  )}
+
+  {key === 'notices' && (
+    <section class="block family-block" aria-labelledby="family-block-title">
+      <div class="block-head">
+        <div><h2 id="family-block-title">Family notices</h2></div>
+        <a class="more" href="/family-notices/">All family notices →</a>
+      </div>
+      <ul class="family-block-list">
+        {notices.map((n) => <li><p>{KIND_INFO[n.kind].one}</p><h3><a href={`/family-notices/${KIND_INFO[n.kind].slug}/`}>{n.names}</a></h3></li>)}
+      </ul>
+      <p><a class="family-block-send" href="/family-notices/send/">Send a notice</a></p>
     </section>
   )}
 
