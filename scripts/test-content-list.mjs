@@ -144,6 +144,9 @@ function seed() {
   person('moved', { roleId: 'custom-moved', sections: ['news'] });
   story('synthetic-moved', 'Synthetic moved live');
   draft('Synthetic moved headline', { by: P.moved.id, s: 'youth', slug: 'synthetic-moved', kind: 'event', review: 'draft', assignee: P.other.id, published: true, status: 'in_review' });
+  // ...and one whose waiting draft that person can't open at all.
+  story('synthetic-sealed', 'Synthetic sealed live');
+  draft('Synthetic zebra headline', { by: P.other.id, s: 'youth', slug: 'synthetic-sealed', kind: 'event', review: 'draft', assignee: P.other.id, published: true, status: 'in_review' });
   draft('Synthetic form news waiting', { source: 'form', submitter: true, church: 'Synthetic Oak Church' });
   draft('Synthetic agent youth waiting', { source: 'agent', s: 'youth', submitter: true });
   draft('Synthetic writer story waiting', { by: P.writer.id, author: 'Synthetic Writer' });
@@ -271,8 +274,11 @@ async function agreement() {
   check('an assignee is named by the draft’s section, not the live story’s', !!theirs && theirs.body.includes('Assigned to someone else') && !theirs.body.includes('Synthetic other'), theirs?.body);
   check('...and to someone who may assign there', !!full && /(Assigned to|was) Synthetic other/.test(full.body), full?.body);
   check('a waiting headline and type are said beside the live ones', !!full && full.title === 'Synthetic moved live' && /data-waiting[^>]*>Waiting draft: Synthetic moved headline \(Event\)</.test(full.body), full?.body);
-  const outsider = await movedRow('only stories.publish sections');
-  check('...and never to someone who can’t open that draft', !(await movedRow('writer')) && (!outsider || outsider.draft !== null || !outsider.body.includes('moved headline')));
+  const sealed = rowsOf((await get('moved', '/admin/content?q=sealed')).text).find((r) => r.slug === 'synthetic-sealed');
+  check('...and never to someone who can’t open that draft: only that changes wait', !!sealed && sealed.draft === null && sealed.state.includes('changes waiting') && !/data-waiting|zebra|Synthetic other|[Aa]ssigned/.test(sealed.body), sealed?.body);
+  const zebra = async (who, query) => (await get(who, `/admin/content?${query}`)).text;
+  check('...its headline finds nothing and its type lists nothing for them', !rowsOf(await zebra('moved', 'q=zebra')).length && !(await crawl('moved', 'type=event')).rows.some((r) => r.slug === 'synthetic-sealed'));
+  check('...while an administrator finds it', rowsOf(await zebra('admin', 'q=zebra')).length === 1);
   check('a Contributor never sees another’s draft', !(await crawl('writer', 'q=quokka')).rows.length && (await crawl('admin', 'q=quokka')).rows.length === 1);
   check('looking writes nothing', snapshot() === snap);
   check('signed out goes to sign-in', (await get(null, '/admin/content')).status === 302);
