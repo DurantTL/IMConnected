@@ -67,6 +67,8 @@ function fill() {
   person('other');
   person('old', { access: 'full', newDashboard: false });
   SINGLES.forEach(([p, s], i) => { const id = `custom-${i}`; customRole(id, [[p, s]]); person(`only ${p} ${s}`, { roleId: id, sections: s === 'sections' ? ['youth'] : [] }); });
+  customRole('custom-own', [['stories.edit', 'own'], ['stories.publish', 'own'], ['stories.reject', 'own']]);
+  person('own', { roleId: 'custom-own' });
   customRole('custom-bare', []);
   person('bare', { roleId: 'custom-bare' });
   person('extra', { extras: [['navigation.manage', 'grant', 'all', null], ['backups.manage', 'grant', 'all', Date.now() + DAY]] });
@@ -77,6 +79,9 @@ function fill() {
   D.news = draft('Zephyr news note', { source: 'form' });
   D.rejected = draft('Zephyr rejected thing', { status: 'rejected' });
   for (let i = 1; i <= 12; i++) draft(`Plentiful made-up item ${i}`, { source: 'form' });
+  draft('Campfire plans', { source: 'form' });
+  for (let i = 1; i <= 45; i++) draft(`Made-up filler ${i}`, { source: 'form', body: 'A made-up body that names a campfire in passing.' });
+  draft('Heading sample', { source: 'form', body: '## nd find\n\nMade-up words.\n\n## nd help\n\nMore made-up words.' });
   draft('Percent 100% sure', { source: 'form' });
   draft('<img src=x onerror=alert(1)> Zephyr markup', { source: 'form' });
 }
@@ -129,7 +134,7 @@ async function broken(who, href, o) {
 
 // The names of screens, as guide text would say them, and where each lives: written here on its own.
 const NAMED = [
-  [/\bunder Content\b/i, '/admin/content'], [/\bReview\b(?! changes)/, '/admin/review'], [/\bCalendar\b/, '/admin/calendar'],
+  [/\bunder Content\b/i, '/admin/content'], [/\bReview\b(?! changes| the new section)/, '/admin/review'], [/\bCalendar\b/, '/admin/calendar'],
   [/\bphoto library\b|“Choose from library”/i, '/admin/media'], [/\bMy work\b/, '/admin/my-work'], [/\bSettings\b/, '/admin/settings'],
   [/\bNewsletter issues\b/, '/admin/issues'], [/\bAuthors\b/, '/admin/authors'], [/\bChurches\b/, '/admin/churches'],
   [/\bPages\b/, '/admin/pages'], [/\bPeople\b/, '/admin/editors'], [/\bRoles\b/, '/admin/roles'], [/\bBackups\b/, '/admin/backups'],
@@ -170,6 +175,14 @@ async function run_() {
   const ids = (who) => shown.get(who).map((g) => g.id);
   check('a writer: writing and sending in, no publishing or people', ids('writer').includes('submit') && !['publish', 'send-back', 'unpublish', 'fix-live', 'invite', 'roles', 'backups', 'menu', 'pages'].some((i) => ids('writer').includes(i)), ids('writer').join());
   check('a role with only publishing has no reject step', !JSON.stringify(shown.get('only stories.publish all')).includes('Reject draft') && JSON.stringify(shown.get('editor')).includes('Reject draft'));
+  check('who publishes only their own work is told how, and not to send it in', ['publish-own', 'fix-live', 'unpublish'].every((i) => ids('own').includes(i)) && !['submit', 'publish', 'send-back'].some((i) => ids('own').includes(i)) && JSON.stringify(shown.get('own')).includes('Reject draft'), ids('own').join());
+  check('an editor is told how to publish their own story', ids('editor').includes('publish-own') && !ids('writer').includes('publish-own'));
+  // Every “quoted” name is somewhere in the dashboard's own source, so a renamed button can't leave a wrong guide.
+  const source = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? source(`${dir}/${f.name}`) : /\.(astro|ts|js)$/.test(f.name) && !['help-guides.ts', 'help.astro', 'new-find.js', 'settings-map.ts'].includes(f.name) ? [fs.readFileSync(path.join(ROOT, dir, f.name), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')] : []));
+  const code = ['src/pages/admin', 'src/components', 'src/lib', 'src/scripts'].flatMap(source).join('\n').replace(/&rsquo;/g, '’');
+  const word = (w) => new RegExp(`(^|[>'"\`}:]|\\n)\\s*${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`, 'm');
+  check('a name no screen has is caught', !word('Publish everything').test(code));
+  for (const g of GUIDES) for (const st of g.steps) for (const [, w] of (st.text ?? st).matchAll(/“([^”]+)”/g)) check(`guide ${g.id}: “${w}” is on a screen`, word(w).test(code));
   check('an extra right adds its guide', ids('extra').includes('menu') && ids('extra').includes('backups') && !ids('writer').includes('menu'));
   check('a right taken away removes its guide', !ids('limited').includes('calendar') && ids('editor').includes('calendar'));
   check('the screen you are on comes first', guidesOf((await get('admin', '/admin/help?on=backups')).text)[0]?.id === 'backups' && guidesOf((await get('admin', '/admin/help?on=review')).text)[0]?.id === 'publish');
@@ -202,6 +215,8 @@ async function run_() {
   check('an editor finds them all, rejected left out', editor.length === 5 && !editor.includes('Zephyr rejected thing'), editor.join());
   const raw = (await get('admin', '/api/admin/find?q=quokka')).text;
   check('a match in the body gives the title only', raw.includes('Zephyr youth rally') && !raw.includes('quokka in them') && !raw.includes('synthetic.invalid') && !raw.includes('Sam Sample'), raw);
+  const fire = (await api('editor', 'campfire')).data;
+  check('a title match comes first, however many newer ones only mention it', items(fire, 'stories')[0].label === 'Campfire plans' && items(fire, 'stories').length === 8 && !!fire.more, items(fire, 'stories')[0].label);
   check('contact details are never matched', (await titles('admin', 'hidden-zephyr')).length === 0 && (await titles('admin', 'Sam Sample')).length === 0);
   const many = (await api('editor', 'plentiful')).data;
   check('at most eight of a kind, and Content holds the rest without a count', items(many, 'stories').length === 8 && many.more === '/admin/content?q=plentiful' && !/\b12\b/.test(JSON.stringify(many.more)), JSON.stringify(many.more));
@@ -394,6 +409,44 @@ async function browser() {
   await page.press('#nd-find-q', 'Enter');
   await page.waitForURL(new RegExp(`/admin/drafts/${D.mine}$`));
   check('Enter opens the first result', true);
+
+  // Reopened with other words than the results were found for, it asks again and never opens an old result.
+  await page.goto(`${BASE}/admin/content`);
+  await page.click('.adm-top [data-find]');
+  await page.fill('#nd-find-q', 'zephyr');
+  await page.waitForSelector('#nd-find [data-find-results] a');
+  await page.fill('#nd-find-q', 'calendar');
+  await page.keyboard.press('Escape');
+  await page.click('.adm-top [data-find]');
+  check('old results never stand under new words', !(await page.textContent('#nd-find [data-find-results]')).includes('Zephyr'));
+  await page.waitForSelector('#nd-find a[href="/admin/calendar"]');
+  const box = await page.locator('#nd-find').boundingBox();
+  await page.mouse.click(box.x + 5, box.y + 5);
+  check('its own edge does not close it', await page.isVisible('#nd-find-q'));
+  const field = await page.locator('#nd-find-q').boundingBox();
+  await page.mouse.move(field.x + 40, field.y + 20); await page.mouse.down(); await page.mouse.move(5, 5); await page.mouse.up();
+  check('letting go outside after marking text does not close it', await page.isVisible('#nd-find-q'));
+  await page.mouse.click(5, 5);
+  check('a press beside it closes it', !(await page.isVisible('#nd-find')));
+  await page.click('.adm-top [data-find]');
+  await page.fill('#nd-find-q', '');
+  await page.keyboard.press('Enter');
+  check('Enter in an empty box stays', page.url().endsWith('/admin/content') && (await page.isVisible('#nd-find-q')));
+  await page.keyboard.press('Escape');
+  // Ending the tour leaves focus where the person has it.
+  await page.goto(`${BASE}/admin/help`);
+  await page.click('main [data-tour]');
+  await page.focus('main #help-q');
+  await page.keyboard.press('Escape');
+  check('ending the tour leaves focus in the box', !(await page.$('.nd-tour')) && (await page.evaluate(() => document.activeElement.id)) === 'help-q', await focused(page));
+  // A draft's own headings can't stand in for the dialogs.
+  const other = await open('editor', 1280);
+  await other.goto(`${BASE}/admin/review?draft=${q("SELECT id FROM drafts WHERE title = 'Heading sample'")[0].id}`);
+  check('the draft with those headings is shown', (await other.$$('h2#nd-find, h3#nd-find')).length === 1);
+  await other.click('.adm-top [data-find]');
+  check('search opens beside a heading of the same id', await other.isVisible('dialog#nd-find'));
+  await other.context().close();
+  await page.goto(`${BASE}/admin/drafts/${D.mine}`);
 
   // In the editor, Ctrl+K in the words is not ours; elsewhere it is, and leaving warns about unsaved text.
   await page.waitForSelector('#f-title');

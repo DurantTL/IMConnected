@@ -69,7 +69,7 @@ const bar = { groups, active, current, waiting, initials, helpHref };
   <div class="nd-dialog-head"><button type="button" class="cms-btn secondary" data-close>Close help</button></div>
   <div data-help-body></div>
 </dialog>
-<script is:inline set:html={findScript}></script>
+<script is:inline set:html={findScript.replace(/^\s*\/\/.*\n/gm, '')}></script>
 <script is:inline>
   // The "New" and "More" menus work without this. With it: Escape closes and goes back to the button, and a press or
   // focus somewhere else closes, so an open menu never hides what has focus.
