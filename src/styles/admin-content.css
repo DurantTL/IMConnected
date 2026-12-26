@@ -44,11 +44,12 @@
   .ct-pick { grid-row: 1; }
 }
 .ct-state .adm-badge { border-radius: 10px; }
-/* On a phone the bulk bar (five buttons) stays put until something is ticked, then follows, kept short. */
+/* The bulk bar (five buttons) stays put until something is ticked, then follows, kept short. The scroll margin keeps a
+   focused row control out from under it at every width. */
+.ct .bulk-bar { position: static; }
+.ct:has(.ct-list input.bulk-item:checked) .bulk-bar { position: sticky; max-height: 45vh; overflow-y: auto; }
+.ct:has(.ct-list input.bulk-item:checked) .bulk-help { display: none; }
+.ct:has(.ct-list input.bulk-item:checked) .ct-row :is(a, button, input) { scroll-margin-top: calc(45vh + 8px); }
 @media (max-width: 767px) {
-  .ct .bulk-bar { position: static; }
-  .ct:has(.ct-list input.bulk-item:checked) .bulk-bar { position: sticky; max-height: 45vh; overflow-y: auto; }
-  .ct:has(.ct-list input.bulk-item:checked) .bulk-help { display: none; }
   .ct .bulk-buttons .cms-btn { min-height: 44px; padding: 6px 10px; font-size: .85rem; }
-  .ct:has(.ct-list input.bulk-item:checked) .ct-row :is(a, button, input) { scroll-margin-top: calc(45vh + 8px); }
 }

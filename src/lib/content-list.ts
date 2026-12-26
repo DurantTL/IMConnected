@@ -94,6 +94,10 @@ export interface ContentRow {
   title: string;
   section: string;
   area: string;
+  /** The open draft's own section: who may see its assignee follows that, not the live story's. '' without one. */
+  draftSection: string;
+  /** What a live story's open draft would change in the row: its headline and type, or null when the same. */
+  waiting: { title: string; kind: ContentKind } | null;
   /** The person may open the draft and it is new or opened. */
   open: boolean;
   /** An open draft of this live story exists (the Published list says so to everyone who sees the story). */
@@ -271,6 +275,8 @@ function rowsFor(found: { src: number; sid: number | null; did: number | null; h
       title: str(main.title),
       section: str(main.section),
       area: str(main.area),
+      draftSection: open ? str(draft!.section) : '',
+      waiting: story && open && (str(draft!.title) !== str(story.title) || kindOf(draft!.kind) !== kindOf(story.kind)) ? { title: str(draft!.title), kind: kindOf(draft!.kind) } : null,
       open,
       changesWaiting: !!story && Number(r.hopen) === 1,
       rejectedEdit: !!story && draft?.status === 'rejected',

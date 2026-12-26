@@ -139,6 +139,11 @@ function seed() {
   person('limited', { access: 'full', extras: [['stories.reject', 'remove', 'all', null]] });
   for (const [n, t] of [[5, 'Synthetic issue five'], [6, '']]) run('INSERT INTO newsletter_issues(number,date,title,created_at,updated_at) VALUES(?,?,?,?,?)', n, '2026-09-01', t, 1, 1);
 
+  // Issue #251 review: a live News story whose open draft moved to Youth and belongs to someone who may assign only in News.
+  customRole('custom-moved', [['stories.publish', 'sections'], ['stories.edit', 'own']]);
+  person('moved', { roleId: 'custom-moved', sections: ['news'] });
+  story('synthetic-moved', 'Synthetic moved live');
+  draft('Synthetic moved headline', { by: P.moved.id, s: 'youth', slug: 'synthetic-moved', kind: 'event', review: 'draft', assignee: P.other.id, published: true, status: 'in_review' });
   draft('Synthetic form news waiting', { source: 'form', submitter: true, church: 'Synthetic Oak Church' });
   draft('Synthetic agent youth waiting', { source: 'agent', s: 'youth', submitter: true });
   draft('Synthetic writer story waiting', { by: P.writer.id, author: 'Synthetic Writer' });
@@ -261,6 +266,13 @@ async function agreement() {
     const before = [...mainOf((await get(who, `/admin?status=all&kind=all&perPage=100&q=${encodeURIComponent(SECRET.church)}`)).text).matchAll(/<a class="adm-title"[^>]*href="\/admin\/drafts\/(\d+)"/g)].map((m) => m[1]);
     check(`${who}: the submitter's church is searched as the drafts list searches it`, byChurch.every((i) => before.includes(i)) && (before.length === 0) === (byChurch.length === 0), `${byChurch} / ${before}`);
   }
+  const movedRow = async (who) => rowsOf((await get(who, '/admin/content?q=moved')).text).find((r) => r.slug === 'synthetic-moved');
+  const theirs = await movedRow('moved'), full = await movedRow('admin');
+  check('an assignee is named by the draft’s section, not the live story’s', !!theirs && theirs.body.includes('Assigned to someone else') && !theirs.body.includes('Synthetic other'), theirs?.body);
+  check('...and to someone who may assign there', !!full && /(Assigned to|was) Synthetic other/.test(full.body), full?.body);
+  check('a waiting headline and type are said beside the live ones', !!full && full.title === 'Synthetic moved live' && /data-waiting[^>]*>Waiting draft: Synthetic moved headline \(Event\)</.test(full.body), full?.body);
+  const outsider = await movedRow('only stories.publish sections');
+  check('...and never to someone who can’t open that draft', !(await movedRow('writer')) && (!outsider || outsider.draft !== null || !outsider.body.includes('moved headline')));
   check('a Contributor never sees another’s draft', !(await crawl('writer', 'q=quokka')).rows.length && (await crawl('admin', 'q=quokka')).rows.length === 1);
   check('looking writes nothing', snapshot() === snap);
   check('signed out goes to sign-in', (await get(null, '/admin/content')).status === 302);
@@ -560,9 +572,31 @@ async function browser() {
   check('keyboard: a tab is a link and marks itself', await page.locator('.ct-tabs a[data-status=drafts][aria-current=page]').count() === 1);
   await page.context().close();
 
+  // Going back up the list, focus is never under the bulk bar (or the bottom bar), ticked or not.
+  for (const [width, height] of [[390, 780], [768, 1024], [900, 700], [1023, 600], [1023, 768], [1280, 800]]) {
+    for (const ticks of [0, 3]) {
+      page = await open('admin', width);
+      await page.setViewportSize({ width, height });
+      await page.goto(`${BASE}/admin/content`);
+      for (let i = 0; i < ticks; i++) await page.locator('.ct-row input.bulk-item').nth(i).check();
+      let hidden = 0, seen = 0;
+      const look = async (key) => {
+        await page.keyboard.press(key);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const v = await page.evaluate(() => { const e = document.activeElement; if (!e?.closest('.ct-row')) return null; const r = e.getBoundingClientRect(); let n = 0; for (const x of [.1, .5, .9]) for (const y of [.1, .5, .9]) { const at = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); if (at && !at.closest('.bulk-bar, .nd-bar') && at.closest('.ct-row')) n++; } return n; });
+        if (v !== null) { seen++; if (v < 5) hidden++; }
+      };
+      await page.locator('.ct-row .ct-title').nth(18).focus();
+      for (let i = 0; i < 50; i++) await look('Shift+Tab');
+      for (let i = 0; i < 30; i++) await look('Tab');
+      check(`${width}x${height}, ${ticks} ticked: focus is never hidden behind a bar`, seen > 30 && hidden === 0, `${hidden} of ${seen}`);
+      await page.context().close();
+    }
+  }
+
   page = await open('admin', 390, { javaScriptEnabled: false });
   await page.goto(`${BASE}/admin/content`);
-  await page.locator('input[name=q]').fill('adopted');
+  await page.locator('input[name=q].fill('adopted');
   await Promise.all([page.waitForURL(/q=adopted/), page.getByRole('button', { name: 'Search' }).click()]);
   check('no JavaScript: search works', await page.locator('.ct-row').count() === 3, String(await page.locator('.ct-row').count()));
   await page.locator('.ct-search summary').click();
