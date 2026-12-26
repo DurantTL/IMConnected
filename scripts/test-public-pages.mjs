@@ -144,7 +144,7 @@ const baselineHtml = (urlPath) => fs.readFileSync(path.join(BASELINE, urlPath ==
 
 // ================= unit checks of the cache (bundled from src/lib/public-cache.ts) =================
 {
-  const { build } = await import(pathToFileURL(path.join(ROOT, 'node_modules/rolldown/dist/index.mjs')).href);
+  const { build } = await import('rolldown');
   const out = path.join(SCRATCH, 'public-cache.mjs');
   await build({ input: path.join(ROOT, 'src/lib/public-cache.ts'), output: { file: out, format: 'esm' }, platform: 'node', logLevel: 'silent' });
   const pc = await import(pathToFileURL(out).href);
@@ -548,7 +548,7 @@ try {
     check('(paging) publishing a story puts it first on page 1 at once and every later story shifts by one', pub.status === 200 && !!newest && n1.slugs[0] === newest && n1.slugs.length === 20 && n2.slugs[0] === expected[19] && n3.slugs.length === 6 && (await get('/kids/page/4/')).status === 404, `${pub.status} ${newest} ${n1.slugs[0]} ${n3.slugs.length}`);
     const feed = JSON.parse((await get('/stories.json')).text);
     check('(paging) /stories.json and /rss.xml are not paged (each lists more than 20 stories)', feed.stories.length > 20 && (await get('/rss.xml')).text.split('<item>').length - 1 > 20, String(feed.stories.length));
-    const { build } = await import(pathToFileURL(path.join(ROOT, 'node_modules/rolldown/dist/index.mjs')).href);
+    const { build } = await import('rolldown');
     await build({ input: path.join(ROOT, 'src/lib/public-cache.ts'), output: { file: path.join(SCRATCH, 'public-cache2.mjs'), format: 'esm' }, platform: 'node', logLevel: 'silent' });
     const pc2 = await import(pathToFileURL(path.join(SCRATCH, 'public-cache2.mjs')).href);
     const keyOk = [['/kids/page/2', '/kids/page/2'], ['/kids/page/2/', '/kids/page/2'], ['/news/camp/page/12/', '/news/camp/page/12']];

@@ -221,8 +221,8 @@ async function snapshot(base = BASE) {
   return out;
 }
 const identical = (name, a, b) => { for (const key of Object.keys(a)) check(`${name}: ${key}`, a[key] === b[key], diff(a[key], b[key])); };
-/** The dashboard without its new menu links (Features, Publishing rules from issue #304, Media storage from issue #258, Style guide from issue #260) and card, its no-JavaScript video form, stylesheets and script names. */
-const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage|style-guide|publishing-rules)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+/** The dashboard without its new menu links (Features, Reader search from issue #262, Publishing rules from issue #304, Media storage from issue #258, Style guide from issue #260) and card, its no-JavaScript video form, stylesheets and script names. */
+const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage|style-guide|publishing-rules|search)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
   .replace(/<form class="ed-card ed-audio-plain" method="post" action="\/api\/admin\/drafts\/\d+\/video"(?:(?!<\/form>)[\s\S])*<\/form>/g, '')
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
 const DASHBOARD = ['/admin', '/admin/content', '/admin/events', '/admin/announcements', '/admin/published', '/admin/review', '/admin/calendar', '/admin/my-work', '/admin/churches', '/admin/topics', '/admin/issues'];
@@ -255,7 +255,7 @@ try {
       }
       for (const url of ['/admin', '/admin/content']) {
         const a = await get(url, 'modern'), b = await get(url, 'modern', { base: OLD });
-        const clean = (s) => sameAdmin(s).replace(/<a[^>]*href="\/admin\/features"(?:(?!<\/a>)[\s\S])*<\/a>/g, '');
+        const clean = (s) => sameAdmin(s).replace(/<a[^>]*href="\/admin\/search"(?:(?!<\/a>)[\s\S])*<\/a>/g, "").replace(/<a[^>]*href="\/admin\/features"(?:(?!<\/a>)[\s\S])*<\/a>/g, '');
         check(`nothing saved (newer dashboard): ${url} reads as it did`, a.status === 200 && clean(a.text) === clean(b.text), `${a.status}/${b.status} ${diff(clean(a.text), clean(b.text))}`);
       }
       await stop(OLD_PORT);

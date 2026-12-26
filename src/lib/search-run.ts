@@ -7,10 +7,23 @@
 import { getDb } from './db';
 import type { DatabaseSync } from 'node:sqlite';
 import { ready } from './public-stories';
-import { forgetOldText, indexIsComplete, reindexStale, searchIndex } from './search-index';
-import type { SearchHit } from './search';
+import { anyStory, forgetOldText, indexIsComplete, reindexStale, searchIndex, storyHit } from './search-index';
+import { fold, matchRules, MAX_RESULTS, type SearchHit } from './search';
+import { searchPages, type PageHit } from './page-search';
+import { searchSettings } from './search-store';
+import { closest, isFresh, vocabulary } from './search-vocabulary';
+import { expandedQuery, highlightWords, phraseKey, segments, wordsIn, type SearchSettings } from './search-words';
 
-export interface SearchOutcome { hits: SearchHit[]; source: 'index' }
+export interface SearchOutcome {
+  hits: SearchHit[];
+  pages: PageHit[];
+  /** A typing mistake was forgiven: what was typed and what was searched instead. Only with results to show for it. */
+  corrected?: { from: string; to: string };
+  /** Nothing was found, but whether it was a typing mistake was not looked into: never kept as a search that found nothing. */
+  unsure?: true;
+  settings: SearchSettings;
+  source: 'index';
+}
 
 const logErr = (what: string, err: unknown) => console.error(`[search] ${what}:`, err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
 
@@ -90,10 +103,83 @@ function requireInitialIndex(db: DatabaseSync): void {
   throw new Error('Search index is not ready.');
 }
 
-export async function runSearch(terms: string[], section?: string): Promise<SearchOutcome> {
+/**
+ * One search: exact matches first, then what means the same, with the chosen first result on top. Pages come only when no
+ * section is chosen: they have none. With nothing saved the stories and their order are the exact search's.
+ */
+function searchFor(db: DatabaseSync, terms: string[], section: string | undefined, settings: SearchSettings): { hits: SearchHit[]; pages: PageHit[] } {
+  const parts = segments(terms, settings.synonyms);
+  const words = highlightWords(terms, parts);
+  let hits = searchIndex(db, terms, section, undefined, words);
+  const wider = expandedQuery(terms, parts);
+  if (wider && hits.length < MAX_RESULTS) hits.push(...searchIndex(db, terms, section, wider, words, MAX_RESULTS - hits.length, hits.map((h) => h.slug)));
+  const typed = terms.map(fold).join(' ');
+  const pin = settings.pins.find((p) => phraseKey(p.words) === typed);
+  // Shown first while it is on the site (and in the chosen section); otherwise nothing is said about it.
+  const first = pin && (hits.find((h) => h.slug === pin.slug) ?? storyHit(db, pin.slug, words, section));
+  if (first) hits = [first, ...hits.filter((h) => h.slug !== first.slug)].slice(0, MAX_RESULTS);
+  return { hits, pages: section ? [] : searchPages(terms, parts) };
+}
+
+/** Searches being corrected at once; more than this get the plain answer, so a flood can't pile up work. */
+let correcting = 0;
+const MAX_CORRECTING = 4;
+const MAX_WRONG_WORDS = 4;
+/** Not looked into (too many at once, or no word list yet): the search may well have been a typing mistake. */
+const UNTRIED = 'untried';
+
+/**
+ * For a search that found nothing: put the closest story word in place of each word no story has, and search again. When
+ * that finds nothing, the next closest is tried for one word at a time (at most nine searches).
+ */
+async function forgive(db: DatabaseSync, terms: string[], section: string | undefined, settings: SearchSettings) {
+  if (correcting >= MAX_CORRECTING) return UNTRIED;
+  correcting++;
+  try {
+    await yieldToLoop(); // the plain search above was one turn; the rest starts on the next
+    const rules = matchRules(terms);
+    const listed = [...new Set(settings.synonyms.flat().flatMap(wordsIn).map(fold))];
+    // Which words no story has, asked of the index itself. A word listed as meaning something is not a mistake.
+    const wrong = rules.map((r, i) => ({ ...r, i })).filter((r) => !listed.includes(r.t) && !anyStory(db, `"${terms[r.i]}"${r.prefix ? '*' : ''}`));
+    if (!wrong.length || wrong.length > MAX_WRONG_WORDS) return undefined;
+    const v = await vocabulary(db);
+    if (!v) return UNTRIED;
+    // An older list (stories changed a moment ago) may lack the very word that was meant.
+    const nothing = isFresh(db, v) ? undefined : UNTRIED;
+    const choices: string[][] = [];
+    for (const w of wrong) {
+      const near = await closest(v, w.t, listed);
+      if (!near.length) return nothing;
+      choices.push(near);
+    }
+    const best = choices.map((c) => c[0]);
+    const tries = [best, ...choices.flatMap((c, i) => c.slice(1).map((other) => best.map((b, j) => (j === i ? other : b))))];
+    for (const attempt of tries) {
+      await yieldToLoop(); // each try is one short turn of the server
+      const fixed = [...terms];
+      wrong.forEach((w, i) => { fixed[w.i] = attempt[i]; });
+      const found = searchFor(db, fixed, section, settings);
+      if (found.hits.length || found.pages.length) return { ...found, to: fixed.join(' ') };
+    }
+    return nothing;
+  } finally {
+    correcting--;
+  }
+}
+
+export async function runSearch(terms: string[], section?: string, exact = false): Promise<SearchOutcome> {
   await ready(); // only waits on a brand new, still empty database
   const db = getDb();
   requireInitialIndex(db);
   repairSoon(db);
-  return { hits: searchIndex(db, terms, section), source: 'index' };
+  const settings = searchSettings();
+  const found = searchFor(db, terms, section, settings);
+  if (!found.hits.length && !found.pages.length && !exact && settings.typo) {
+    let fixed: Awaited<ReturnType<typeof forgive>>;
+    // Forgiving is extra: if it goes wrong the visitor still gets the plain answer.
+    try { fixed = await forgive(db, terms, section, settings); } catch (err) { fixed = UNTRIED; logErr('could not correct a search', err); }
+    if (fixed === UNTRIED) return { ...found, unsure: true, settings, source: 'index' };
+    if (fixed) return { hits: fixed.hits, pages: fixed.pages, corrected: { from: terms.join(' '), to: fixed.to }, settings, source: 'index' };
+  }
+  return { ...found, settings, source: 'index' };
 }

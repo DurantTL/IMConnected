@@ -183,6 +183,8 @@ const withoutCanvas = (s) => tied(s).replace(/<div class="cv-page" data-canvas-r
 // Issue #250 added one form to the dashboard's menu, "Try the new dashboard"; only exactly that may differ.
 const normalize = (s) => withoutCanvas(s).replace(/<form method="post" action="\/api\/admin\/dashboard"><input type="hidden" name="page_user" value="\d+"><input type="hidden" name="to" value="new"><button type="submit" title="Try the new dashboard"><span class="adm-label">Try the new dashboard<\/span><\/button><\/form>/g, '').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '')
   .replace(/<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>/g, '').replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js')
+  // Issue #262 added one menu link, Search.
+  .replace(/<li><a href="\/admin\/search" title="Reader search"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   // Issue #296 added one menu link, Features.
   .replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   // Issue #247 added one menu link, Connections; nothing else may differ.
@@ -240,7 +242,7 @@ try {
           await ctx.setExtraHTTPHeaders({ Cookie: `__Host-imc_session=${sessions.admin.token}` });
           // The one new sidebar link is taken out of the page before it is laid out, and the later "Try the new editor" button hidden.
           // Links added or renamed since are taken out of both builds' menus.
-          await ctx.route((url) => url.hostname === 'localhost' && url.pathname.startsWith('/admin'), async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: (await res.text()).replace(/<li[^>]*>\s*<a\b[^>]*href="\/admin\/(sections|services|editors|roles|security)"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace('<div class="cv-switch"', '<div style="display:none" class="cv-switch"') }); });
+          await ctx.route((url) => url.hostname === 'localhost' && url.pathname.startsWith('/admin'), async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: (await res.text()).replace(/<li[^>]*>\s*<a\b[^>]*href="\/admin\/(search|sections|services|editors|roles|security)"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace('<div class="cv-switch"', '<div style="display:none" class="cv-switch"') }); });
           const p = await ctx.newPage(), all = [];
           for (const url of urls) {
             await p.goto(base + url, { waitUntil: 'networkidle' });
