@@ -48,7 +48,7 @@ export const FEATURES = [
     hides: 'Topic and series pages, the links on stories, their screens and the choices in the story editor.',
     site: [/^\/(topics|series)(\/.*)?$/], admin: [/^\/admin\/topics(\/.*)?$/], actions: ['topic.manage'] },
   { key: 'groups', group: 'Serving people', label: 'Conferences or groups', hint: 'Tags for organizations that share one site.', startsOff: true,
-    hides: 'The list of groups, the choice in the story editor, their filters, the label on stories and the Communicator role’s reach. What was tagged stays.',
+    hides: 'The list of groups, their pages, the choice in the story editor, their filters, the label on stories and the Communicator role’s reach. What was tagged stays.',
     admin: [/^\/admin\/groups\/?$/], actions: ['groups.manage'] },
   { key: 'calendar', group: 'For your team', label: 'Editorial calendar', hint: 'What publishes, what is due and what is coming.',
     hides: 'The calendar screen, its menu item and “Coming up” on Home.',

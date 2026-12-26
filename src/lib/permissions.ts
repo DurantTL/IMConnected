@@ -29,6 +29,8 @@ export interface Actor {
   sections?: readonly string[] | string | null;
   /** user_groups that are still in use (issue #267). Only meaningful for group-scoped rights. */
   groups?: readonly string[];
+  /** All of user_groups, retired ones too: only for judging what may be passed on. */
+  groupsStored?: readonly string[];
   /** When given, only 'active' may do anything. */
   status?: string;
   /** The role as loaded from the database (actor-sql.ts). */
@@ -73,7 +75,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
   'magazine.view', 'magazine.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
@@ -267,6 +269,12 @@ export function decidePlacing(actor: Actor | null | undefined, draft: DraftItem 
   return can(actor, 'magazine.manage') || (!!draft && can(actor, 'draft.edit', draft)) || (!!story && can(actor, 'story.edit', story)) ? 'ok' : 'refused';
 }
 
+/** The live-story decisions for a long list (Site check, issue #265): the person's rights are worked out once. */
+export function storyCan(actor: Actor | null | undefined): (action: (typeof STORY_ACTIONS)[number], item: StoryItem) => boolean {
+  const h = holder(actor);
+  return (action, item) => !!h && canStory(h, action, item);
+}
+
 /** What may still be done with a draft or story of a type that is turned off: look, keep it off the site, or turn it down. */
 const WHEN_OFF = new Set(['draft.view', 'draft.private', 'draft.note', 'draft.reject', 'draft.restore', 'draft.unschedule', 'story.unpublish']);
 
@@ -412,9 +420,11 @@ export function lacking(actor: Actor | null | undefined, target: Actor): string[
   if (target.role === 'admin') return 'admin';
   const theirs = rightsOf(target, Date.now(), 'most');
   const targetSections = sectionKeys(target.sections);
-  // Judged by what is stored on both, whether or not the feature is on: turning it on must not reveal a gift.
+  // Judged by what is stored on both, whether or not the feature is on and the group in use: turning it on, or using a
+  // retired group again, must not reveal a gift.
+  const stored = (a: Actor) => a.groupsStored ?? a.groups ?? [];
   const reaches = (scope: Scope) => (scope === 'sections' ? targetSections.every((k) => h!.mine.includes(k))
-    : scope === 'group' ? (target.groups ?? []).every((g) => h!.actor.groups?.includes(g)) : true);
+    : scope === 'group' ? stored(target).every((g) => stored(h!.actor).includes(g)) : true);
   const out = new Set<string>();
   for (const [key, scopes] of theirs) {
     for (const scope of scopes) {
@@ -476,7 +486,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/authors\/\d{1,12}\/photo$/,
   /^\/admin\/topics\/series\/\d{1,12}$/,
   /^\/admin\/magazine(\/sections|\/text)?$/,
-  /^\/admin\/(issues|navigation|sections|groups|appearance|homepage|header-footer|audit|backups|storage|services|podcast|notices|editors|roles|pages)$/,
+  /^\/admin\/(issues|navigation|sections|groups|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
 
@@ -545,6 +555,7 @@ const ROUTES: Route[] = [
   route(/^\/admin\/storage$/, ['storage.view']),
   route(/^\/admin\/redirects$/, ['redirects.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
+  route(/^\/admin\/site-check$/, ['sitecheck.view']),
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */

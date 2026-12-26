@@ -28,8 +28,10 @@ interface Props {
   whole?: boolean;
   /** One line above the byline, used for an event's date on a church page (issue #185). */
   note?: string;
+  /** false on a group's own page, where every card would repeat its name. */
+  groupName?: boolean;
 }
-const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false, note } = Astro.props;
+const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false, note, groupName = true } = Astro.props;
 const d = story.data;
 const section = getSection(d.section);
 const sub = hideArea ? '' : areaLabel(d.section, d.area);
@@ -51,7 +53,7 @@ const frameCrop = whole && !isFitWhole(crop) ? { ...(crop ?? { focalX: 50, focal
 const kickerShown = showKicker && !!(kickerSection || kickerSub);
 const typeMark = d.contentType ? TYPE_BADGE[d.contentType] : ''; // issue #259
 // Issue #267: the group's name, where the area label is shown.
-const group = showKicker && !hideArea && kickerMode !== 'none' ? d.group?.name : undefined;
+const group = groupName && showKicker && !hideArea && kickerMode !== 'none' ? d.group?.name : undefined;
 ---
 <a class:list={['card', variant, { 'with-photo': !!d.image, 'without-photo': !d.image }]} href={storyUrl(story)} data-sec={d.section} data-reveal>
   {variant !== 'text' && d.image && (

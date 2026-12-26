@@ -87,6 +87,8 @@ function load(): { list: readonly Section[]; retired: Map<string, Retirement> } 
 
 /** The current sections, in the order shown. Never throws: with nothing saved or nothing readable, the defaults. */
 export const sections = (): readonly Section[] => load().list;
+/** Has no section, current or retired, this address? A retired one still leads to what replaced it. */
+export const addressFree = (key: string): boolean => !getSection(key) && !retirements().has(key);
 export const retirements = (): ReadonlyMap<string, Retirement> => load().retired;
 
 /** A client's or a story's key: fixed aliases (columns) and retired sections become what replaced them. */

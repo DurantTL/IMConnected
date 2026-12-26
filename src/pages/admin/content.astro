@@ -276,7 +276,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
           {rows.map((r) => {
             const title = r.title || 'Untitled story';
             // Nobody assigned is the usual case, so it isn't said on every row (the filter finds them).
-            const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection, r.groupKey)) : '';
+            const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection, r.draftGroup)) : '';
             return (
               <li class="ct-row" data-slug={r.slug ?? undefined} data-draft={r.draftId ?? undefined} data-kind={r.kind}>
                 <div class="ct-pick">

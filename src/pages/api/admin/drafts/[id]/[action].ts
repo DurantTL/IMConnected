@@ -42,6 +42,7 @@ import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 import { can, decideDraft } from '../../../../../lib/permissions';
 import { clientIp } from '../../../../../lib/request';
 import { jsonResponse, readFormLimited, redirectTo, siteUrl } from '../../../../../lib/draft-http';
+import { groupFilter } from '../../../../../lib/groups';
 import { forgetWords, keepWords } from '../../../../../lib/review-kept';
 
 export const prerender = false;
@@ -109,9 +110,12 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   if (form === 'too_big') return refuse('too_big', 413);
   if (!form) return refuse('form_unreadable');
   fromReview = form.get('back') === 'review';
-  if (fromReview) page = `/admin/review?draft=${draft.id}`;
+  // The Review screen's group filter (issue #267) goes along, checked like any list's.
+  const kept = fromReview ? groupFilter(form.get('back_group')) : '';
+  const inGroup = kept ? `&group=${kept}` : '';
+  if (fromReview) page = `/admin/review?draft=${draft.id}${inGroup}`;
   /** A step that finished the draft: the editor, or the Review screen's next one (which says what happened to this one). */
-  const finished = (params: NonNullable<Parameters<typeof redirectTo>[1]>) => { if (fromReview) forgetWords(user.id, draft.id); return redirectTo(fromReview ? `/admin/review?done=${draft.id}` : page, params); };
+  const finished = (params: NonNullable<Parameters<typeof redirectTo>[1]>) => { if (fromReview) forgetWords(user.id, draft.id); return redirectTo(fromReview ? `/admin/review?done=${draft.id}${inGroup}` : page, params); };
   if (otherUser(form.get('page_user'), user.id)) return mixedUp();
   posted = form;
   const version = intParam(form.get('version'));

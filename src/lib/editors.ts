@@ -15,7 +15,7 @@ import { NOT_THIS_DOMAIN, inviteMs, hasWayIn, invitationAllowed, leavesNoAdminWh
 import { addDays, dayStartMs, validDay } from './calendar-dates';
 import { chicagoDay } from './work-sql';
 import { getRole, hasGroupExtra, hasSectionExtra, keepsGroups, keepsSections, MOVED, lackingWords, listExtras, rightsMark, mayGiveRole, roleActor, roleOffered, roleUsesGroups, roleUsesSections, storeUserRole, type Extra } from './roles';
-import { currentGroups, groupsOn, groupWord } from './groups';
+import { groupsOn, groupWord, listGroups } from './groups';
 import { LEGACY_SECTION_KEYS, canonicalSectionKey } from './site';
 import { retirements, sections } from './sections';
 import { SECTIONS_SQL, loadActor } from './draft-access';
@@ -154,10 +154,12 @@ export function checkGroups(role: string, posted: readonly string[] = [], userId
   const required = needsGroups(role);
   if (!required && !(userId !== undefined && hasGroupExtra(userId))) return { ok: true, groups: userId !== undefined && keepsGroups(userId) ? storedGroups(userId) : [] };
   if (!groupsOn()) return { ok: true, groups: userId !== undefined ? storedGroups(userId) : [] };
-  const current = currentGroups().map((g) => g.key);
+  // A retired one they already have is offered too, so saving never drops it unseen; it gives nothing, so it can't be the only one.
+  const kept = userId === undefined ? [] : storedGroups(userId);
+  const all = listGroups(), current = all.filter((g) => !g.retired || kept.includes(g.key)).map((g) => g.key);
   if (posted.some((k) => !current.includes(k))) return { ok: false, error: `Choose from the ${groupWord().toLowerCase()} list.` };
   const picked = current.filter((k) => posted.includes(k));
-  return picked.length || !required ? { ok: true, groups: picked } : { ok: false, error: `Tick at least one ${groupWord().toLowerCase()} for a ${getRole(role)!.name}.` };
+  return picked.some((k) => all.some((g) => g.key === k && !g.retired)) || !required ? { ok: true, groups: picked } : { ok: false, error: `Tick at least one ${groupWord().toLowerCase()} for a ${getRole(role)!.name}.` };
 }
 
 /** Any role that reaches only the person's conferences or groups. */

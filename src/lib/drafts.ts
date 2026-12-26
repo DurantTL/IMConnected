@@ -1614,18 +1614,18 @@ export function cleanupRejectedPhotos(now = Date.now(), force = false): number {
   return photos.length;
 }
 
-/** story.edit in every one of these sections (those that exist), or EditorError. */
-function requireStoryRights(userId: number, sections: (string | null | undefined)[], slug: string | null = null): void {
-  const createdBy = storyCreator(slug), group = storyGroup(slug);
-  if (!sections.every((section) => section == null || userMay(userId, 'story.edit', { section, group, createdBy }))) throw new EditorError('not_allowed');
+/** story.edit in every one of these sections (those that exist), for the live story's group and the draft's, or EditorError. */
+function requireStoryRights(userId: number, sections: (string | null | undefined)[], slug: string | null = null, draftGroup?: string): void {
+  const createdBy = storyCreator(slug), groups = new Set([storyGroup(slug), ...(draftGroup === undefined ? [] : [draftGroup])]);
+  if (![...groups].every((group) => sections.every((section) => section == null || userMay(userId, 'story.edit', { section, group, createdBy })))) throw new EditorError('not_allowed');
 }
 
 /** Put a live story's current content into an existing draft (a draft linked to that slug) and reopen it. */
 export function reloadDraftFromStory(id: number, userId: number, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): void {
   const old = tx(() => {
     // Read inside the transaction: the draft's stored section and the live story's (issue #178).
-    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, d.slug, s.section AS live, s.featured AS featured FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { draft: string; kept: number; slug: string | null; live: string | null; featured: number | null } | undefined;
-    requireStoryRights(userId, [f.section, stored?.draft, stored?.live], stored?.slug ?? null);
+    const stored = getDb().prepare('SELECT d.section AS draft, d.featured AS kept, d.slug, s.section AS live, s.featured AS featured, ' + DRAFT_GROUP_SQL + ' AS in_group FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { in_group: string; draft: string; kept: number; slug: string | null; live: string | null; featured: number | null } | undefined;
+    requireStoryRights(userId, [f.section, stored?.draft, stored?.live], stored?.slug ?? null, stored?.in_group);
     // Featured (issue #178): someone who may not set it never changes the draft's value, so an Editor's choice that is not
     // applied yet survives a reload (and is shown as a difference). Anyone else gets the story's value, read here.
     const may = userMay(userId, 'story.feature', storyItem(stored?.slug, f.section));

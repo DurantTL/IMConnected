@@ -1,4 +1,6 @@
 import { FEATURE_KEYS, pathIsOff } from './lib/features-rules';
+import { groupFilterOn } from './lib/groups';
+import { getSection } from './lib/sections';
 import { adminPathOff, sitePathOff } from './lib/features';
 import { defineMiddleware } from 'astro:middleware';
 import { getDb } from './lib/db';
@@ -154,6 +156,12 @@ export const onRequest = defineMiddleware(async (context, next) => {
     if (!context.isPrerendered && pathIsOff(path, FEATURE_KEYS, 'site') && sitePathOff(path)) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
     if (context.request.method !== 'GET') return next();
     // A search on the churches list (issue #185) is never cached: the key is the path, and terms are unbounded.
+    // Nor is a section page asked for one conference or group (issue #268).
+    if (url.searchParams.has('group') && getSection(path.split('/')[1]) && groupFilterOn()) {
+      const response = await next();
+      response.headers.set('Cache-Control', 'no-store');
+      return response;
+    }
     const key = path === '/churches' && url.search ? null : publicCacheKey(path);
     return key ? servePublic(key, next) : next();
   }

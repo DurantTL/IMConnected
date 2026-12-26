@@ -191,6 +191,35 @@ function passingOn() {
   check('the role needs at least one conference', !E.changeRole({ id: admin }, other, 'communicator', '', [], undefined, []).ok);
   check('...and an unknown one is refused', !E.changeRole({ id: admin }, other, 'communicator', '', [], undefined, ['forged']).ok);
   check('leaving the role takes the conferences away', E.changeRole({ id: admin }, other, 'contributor', '').ok && q('SELECT 1 FROM user_groups WHERE user_id = ?', other).length === 0);
+  // A group that is retired for a while: what is stored counts, so a gift can't wait there until it is used again.
+  const both = person('waiting', 'waiting', { roleId: 'communicator', groups: [N, S] });
+  run("DELETE FROM user_permissions WHERE user_id = ?", both);
+  const narrow = R.createRole(admin, { name: 'Synthetic narrow', grants: [['media.use', 'all'], ['stories.edit', 'group']] }, '');
+  check('the narrow role is given', narrow.ok && E.changeRole({ id: admin }, both, narrow.id, '', [], undefined, [N, S]).ok);
+  const give = () => R.setExtra(boss, both, 'stories.publish', { effect: 'grant', scope: 'group' }, '');
+  const widen = () => R.setRolePermissions(boss, narrow.id, R.getRole(narrow.id).version, [['media.use', 'all'], ['stories.edit', 'group'], ['stories.publish', 'group']], '');
+  run("INSERT INTO role_permissions (role_id, permission, scope) VALUES (?, 'roles.manage', 'all')", made.id);
+  check('a right in a conference they lack cannot be given', give().status === 403 && widen().status === 403);
+  save({ do: 'retire', key: S });
+  check('...nor while that conference is retired', give().status === 403 && widen().status === 403, JSON.stringify([give(), widen()]));
+  check('saving a person keeps a retired conference that is ticked, and drops one that is not', E.changeRole({ id: admin }, both, narrow.id, '', [], undefined, [S]).status === 400
+    && !E.changeRole({ id: admin }, both, narrow.id, '', [], undefined, [N, S]).ok && E.storedGroups(both).join() === `${N},${S}`
+    && E.changeRole({ id: admin }, both, narrow.id, '', [], undefined, [N]).ok && E.storedGroups(both).join() === N);
+  check('...and a retired one cannot be newly ticked', !E.changeRole({ id: admin }, both, narrow.id, '', [], undefined, [N, S]).ok);
+  save({ do: 'restore', key: S });
+  check('an extra in their own conference is given and taken back', give().ok && R.setExtra(boss, both, 'stories.publish', null, '').ok && R.setExtra(boss, both, 'stories.edit', { effect: 'remove' }, '').ok && R.setExtra(boss, both, 'stories.edit', null, '').ok);
+  // Whoever keeps the list can't change anyone's rights with it, their own above all.
+  const keeperRole = R.createRole(admin, { name: 'Synthetic list keeper', grants: [['groups.manage', 'all'], ['stories.publish', 'group'], ['stories.edit', 'group']] }, '');
+  const keeper = person('keeper', 'keeper', { roleId: keeperRole.id, groups: [S] });
+  const press = (what, key) => G.saveGroups(change({ do: what, key }), version(), keeper, '');
+  save({ do: 'retire', key: S });
+  check('they cannot give themselves a retired conference back', press('restore', S).status === 'invalid' && !P.can(A.loadActor(keeper), 'story.publish', { section: 'news', group: S, createdBy: null }), JSON.stringify(press('restore', S)));
+  save({ do: 'restore', key: S });
+  check('...nor retire their own', press('retire', S).status === 'invalid');
+  check('...nor touch one whose people hold more', press('retire', N).status === 'invalid' && !G.listGroups().find((g) => g.key === N).retired);
+  check('an empty one they may', save({ do: 'add', name: 'Synthetic Empty', shortName: '' }).status === 'saved' && press('retire', 'synthetic-empty').status === 'saved' && press('restore', 'synthetic-empty').status === 'saved' && press('remove', 'synthetic-empty').status === 'saved');
+  check('a name needs a letter or a number', save({ do: 'add', name: '\u200b', shortName: '' }).status === 'invalid');
+  check('“None” does not become the word for no conference', save({ do: 'add', name: 'None', shortName: '' }).status === 'saved' && G.listGroups().at(-1).key === 'none-group' && save({ do: 'remove', key: 'none-group' }).status === 'saved');
   feature(false);
   check('while off the role cannot be given', !E.changeRole({ id: admin }, other, 'communicator', '', [], undefined, [N]).ok);
   check('...and the role is listed only because someone has it', R.listRoles().some((r) => r.id === 'communicator'));
@@ -391,7 +420,22 @@ async function reopen(slug) {
   r = await api('/api/agent/stories/reopen', AGENT, { slug, requestId: 'synthetic-groups-reopen-2', changes: { group: S } });
   const two = JSON.parse(r.text).id;
   check('...and can change it in the draft only', draft(two)?.group_key === S && story(slug).group_key === N, `${r.status} ${r.text.slice(0, 200)}`);
+  // The live story is theirs, but its closed draft was moved to a conference they are not in: editing must not take it over.
+  run("UPDATE drafts SET status = 'rejected', body = 'Synthetic southern words.', updated_at = updated_at + 1 WHERE id = ?", two);
+  const before = JSON.stringify(draft(two));
+  r = await req('comm', 'POST', '/api/admin/stories/edit', { slug });
+  check('editing a live story cannot take over a hidden draft of another conference', JSON.stringify(draft(two)) === before && (await req('comm', 'GET', `/admin/drafts/${two}/notes`)).status === 404, `${r.status} ${r.loc}`);
+  r = await req('editor', 'POST', '/api/admin/stories/edit', { slug });
+  check('...an Editor still may', draft(two).status === 'in_review' && draft(two).group_key === N, `${r.status} ${r.loc} ${draft(two).status} ${draft(two).group_key}`);
   run('DELETE FROM drafts WHERE id = ?', two);
+  // The Review screen keeps its filter from one draft to the next.
+  const north = addDraft('Synthetic review north', N);
+  r = await req('editor', 'POST', `/api/admin/drafts/${north}/reject`, { version: String(draft(north).updated_at), back: 'review', back_group: N });
+  check('Review keeps its conference filter after a step', r.loc.includes(`done=${north}`) && r.loc.includes(`group=${N}`), r.loc);
+  const again = addDraft('Synthetic review south', S);
+  r = await req('editor', 'POST', `/api/admin/drafts/${again}/reject`, { version: String(draft(again).updated_at), back: 'review', back_group: 'x&e=1' });
+  check('...and never carries an unknown one', r.loc.includes(`done=${again}`) && !r.loc.includes('group='), r.loc);
+  run('DELETE FROM drafts WHERE id IN (?, ?)', north, again);
 }
 
 async function off(slug) {
@@ -424,7 +468,7 @@ async function browse(ids) {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    for (const [name, url, wait] of [['settings', '/admin/groups', '.grp-form'], ['list', `/admin?kind=all&group=${N}`, 'select[name=group]'], ['editor', `/admin/drafts/${ids.theirs}`, '#f-group'], ['people', '/admin/editors', 'h1']]) {
+    for (const [name, url, wait] of [['settings', '/admin/groups', '.grp-form'], ['list', `/admin?kind=all&group=${N}`, 'select[name=group]'], ['editor', `/admin/drafts/${ids.theirs}`, '#f-group'], ['people', '/admin/editors', 'h1'], ['story', `/stories/${one("SELECT slug FROM stories WHERE group_key = ? AND status = 'live' AND draft = 0 ORDER BY id DESC", N).slug}/`, 'h1']]) {
       await page.goto(BASE + url);
       // The top bar's "Story settings" is what a phone shows; both open the same tab.
       if (name === 'editor' && width !== 360) await page.getByText('Story settings', { exact: true }).first().click();

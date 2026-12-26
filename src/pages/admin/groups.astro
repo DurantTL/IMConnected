@@ -4,7 +4,7 @@
 // answers 404 while the feature is off (features-rules.ts).
 import Admin from '../../layouts/Admin.astro';
 import { can } from '../../lib/permissions';
-import { GROUP_LIMITS, groupSettings, groupUse, listGroups, saveGroups, type GroupsChange } from '../../lib/groups';
+import { GROUP_LIMITS, groupHref, groupSettings, liveGroupKeys, groupUse, listGroups, saveGroups, type GroupsChange } from '../../lib/groups';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
@@ -31,7 +31,7 @@ if (Astro.request.method === 'GET') {
     const names = new Map(listGroups().filter((g) => got.has(`name_${g.key}`)).map((g) => [g.key, { name: read(`name_${g.key}`), shortName: read(`short_${g.key}`) }]));
     if (otherUser(got.get('page_user'), user.id)) fail(409, OTHER_USER);
     else {
-      const saved = saveGroups({ word: read('word'), plural: read('plural'), names, action }, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
+      const saved = saveGroups({ word: read('word'), plural: read('plural'), names, action, sectionFilter: got.has('filter_shown') ? got.has('section_filter') : undefined }, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
       if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/groups?n=${saved.status}`, 303);
       if (saved.status === 'invalid') { fail(400, saved.error); form = got; }
       else fail(409, 'Someone else saved this list while you were editing, so nothing was saved. What is saved now is shown below: make your change again.');
@@ -42,6 +42,7 @@ if (Astro.request.method === 'GET') {
 const settings = groupSettings();
 const list = listGroups();
 const use = groupUse();
+const live = liveGroupKeys();
 // A refused save keeps what was typed and the version the form was opened with; after a conflict what is saved is shown.
 const typed = (name: string, saved: string) => (form ? String(form.get(name) ?? saved) : saved);
 const version = form ? sentVersion : settings.version;
@@ -64,6 +65,8 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
       <label>More than one<input name="plural" value={typed('plural', settings.plural)} maxlength={GROUP_LIMITS.word} required /></label>
     </div>
     <p class="admin-note" id="grp-word-note">Conference, Region, Campus, Edition.</p>
+    <input type="hidden" name="filter_shown" value="1" />
+    <label class="grp-check" id="section-filter"><input type="checkbox" name="section_filter" checked={form ? form.has('section_filter') : settings.sectionFilter} />Let readers filter section pages</label>
     <ul class="grp-list">
       {list.map((g, i) => {
         const used = use.get(g.key);
@@ -74,6 +77,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
               <label>Short name<span class="visually-hidden"> of {g.name}</span><input name={`short_${g.key}`} value={typed(`short_${g.key}`, g.shortName)} maxlength={GROUP_LIMITS.shortName} /></label>
             </div>
             <p class="admin-note">{count(used?.items ?? 0, 'item', 'items')}{used?.people ? `, ${count(used.people, 'person', 'people')}` : ''}{g.retired ? ' · Retired: not offered for new choices' : ''}</p>
+            {live.has(g.key) && <p class="grp-view"><a href={groupHref(g.key)}>View page<span class="visually-hidden">: {g.name}</span></a></p>}
             <div class="grp-actions">
               {i > 0 && <button type="submit" class="cms-btn secondary" name="do" value={`up:${g.key}`}>Move up<span class="visually-hidden">: {g.name}</span></button>}
               {i < list.length - 1 && <button type="submit" class="cms-btn secondary" name="do" value={`down:${g.key}`}>Move down<span class="visually-hidden">: {g.name}</span></button>}
@@ -101,10 +105,13 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
   .grp-form { max-width: 40rem; }
   .grp-row { display: flex; flex-wrap: wrap; gap: 8px 12px; }
   .grp-row label { flex: 1 1 14rem; min-width: 0; font-weight: 700; }
-  .grp-form input:not([type="hidden"]) { display: block; width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+  .grp-form input:not([type="hidden"], [type="checkbox"]) { display: block; width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
   .grp-list { list-style: none; margin: 16px 0; padding: 0; }
   .grp-list li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
   .grp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .grp-form button { min-height: 44px; }
+  .grp-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; }
+  .grp-check input { width: 1.25rem; height: 1.25rem; flex: none; }
+  .grp-view a { display: inline-flex; align-items: center; min-height: 44px; }
   .grp-add { margin-top: 24px; border: 1px solid var(--line); border-radius: 8px; }
 </style>

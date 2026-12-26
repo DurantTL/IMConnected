@@ -2,6 +2,7 @@
 // use (live stories of types that are on, visible profiles with stories, live simple pages), and an address whose feature
 // is off is left out, so a sitemap never names a page that answers 404.
 import { getDb } from './db';
+import { groupPagesOn } from './groups';
 import { sitePathOff } from './features';
 import { getPublicStories, StoriesUnavailable } from './public-stories';
 import { sections } from './sections';
@@ -52,6 +53,12 @@ function addresses(stories: PublicStory[]): { path: string; lastmod?: number }[]
   const churches = stories.filter((s) => s.data.churchPage);
   if (churches.length) add('/churches/', changed(churches));
   grouped('churches', (s) => [s.data.churchPage]);
+  // Issue #268: the group pages and their list.
+  if (groupPagesOn()) {
+    const tagged = stories.filter((s) => s.data.group);
+    if (tagged.length) add('/groups/', changed(tagged));
+    grouped('groups', (s) => [s.data.group?.key]);
+  }
   grouped('topics', (s) => (s.data.topics ?? []).map((t) => t.slug));
   grouped('series', (s) => [s.data.series?.slug]);
   const issues = groupByIssue(stories);

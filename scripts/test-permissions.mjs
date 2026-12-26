@@ -51,7 +51,7 @@ function unit() {
   // Issue #244: roles are data. A role's screens open only with that screen's permission; the built-in proof and the
   // store's rules are in test-roles.mjs.
   const roleWith = (...keys) => ({ id: 12, role: 'editor', access: 'contributor', roleId: 'r_synthetic', roleName: 'Synthetic role', rolePermissions: keys.map((k) => [k, 'all']) });
-  const SCREENS = { '/admin/navigation': 'navigation.manage', '/admin/issues': 'issue.manage', '/admin/sections': 'sections.manage', '/admin/sections/new': 'sections.manage', '/admin/homepage/preview': 'homepage.manage', '/admin/header-footer': 'chrome.manage', '/admin/appearance': 'appearance.manage', '/admin/backups': 'backups.manage', '/api/admin/backups': 'backups.manage', '/admin/redirects': 'redirects.manage', '/admin/audit': 'activity.view', '/api/admin/audit': 'activity.view', '/admin/corrections/1': 'correction.remove', '/admin/authors': 'author.manage', '/admin/churches': 'church.manage', '/admin/topics': 'topic.manage', '/admin/pages': 'page.manage', '/admin/editors': 'editors.view', '/api/admin/editors': 'people.manage' };
+  const SCREENS = { '/admin/navigation': 'navigation.manage', '/admin/issues': 'issue.manage', '/admin/sections': 'sections.manage', '/admin/sections/new': 'sections.manage', '/admin/homepage/preview': 'homepage.manage', '/admin/header-footer': 'chrome.manage', '/admin/appearance': 'appearance.manage', '/admin/backups': 'backups.manage', '/api/admin/backups': 'backups.manage', '/admin/redirects': 'redirects.manage', '/admin/site-check': 'sitecheck.view', '/admin/audit': 'activity.view', '/api/admin/audit': 'activity.view', '/admin/corrections/1': 'correction.remove', '/admin/authors': 'author.manage', '/admin/churches': 'church.manage', '/admin/topics': 'topic.manage', '/admin/pages': 'page.manage', '/admin/editors': 'editors.view', '/api/admin/editors': 'people.manage' };
   for (const key of new Set(Object.values(SCREENS))) for (const [route, needs] of Object.entries(SCREENS)) {
     const who = roleWith(key);
     const wanted = needs === key || (route === '/admin/editors' && key === 'people.manage');
@@ -446,6 +446,7 @@ async function routeMatrix() {
     'admin/storage.astro': ['/admin/storage', adminOnly],
     'admin/search.astro': ['/admin/search', adminOnly], 'admin/google.astro': ['/admin/google', adminOnly],
     'admin/redirects.astro': ['/admin/redirects', adminOnly],
+    'admin/site-check.astro': ['/admin/site-check', s('login', 403, 200, 200)],
     'admin/services.astro': ['/admin/services', adminOnly],
     // Style guide (issue #260): off here, so the reading page and the copy are there only for those who manage it.
     'admin/style-guide/index.astro': ['/admin/style-guide', adminOnly],

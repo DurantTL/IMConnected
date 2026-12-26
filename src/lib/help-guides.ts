@@ -214,6 +214,10 @@ export const GUIDES: Guide[] = [
     'To add many at once, open “Import from a file”, choose the file and press “Preview the import”. Nothing changes until you confirm.',
     'Under “Missed addresses” you can see what people could not find, once you press “Start keeping them”.',
   ]),
+  g('site-check', 'site-check', 'Find things to fix on the site', 'site check broken link missing description author large photo old event problem health', '/admin/site-check', [
+    'The list shows what could trip up a reader: photos with no description, stories with no author, past events still featured, broken links and large photos.',
+    'Press “Open” beside a line, fix it and publish. It then leaves the list.',
+  ]),
   g('storage', 'storage', 'See how much room photos and video take', 'storage disk space full photos audio video uploads limit', '/admin/storage', [
     'The first table shows what is on the site and what drafts hold.',
     'Under “Upload limits” is what is left for recordings and videos, and the largest file allowed.',
@@ -238,6 +242,7 @@ export const GUIDES: Guide[] = [
     'Under “What you call one”, say what your groups are, such as conference, region or campus.',
     'Type a name under “Add one” and press “Add”.',
     'Press “Save” after you change a name. One that is in use can be retired with “Retire”, so it is not offered again.',
+    'One with a published story has its own page: press “View page”. To narrow section pages by it, tick “Let readers filter section pages” and press “Save”.',
   ]),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
     'Choose a front page design, show or hide each block, and move blocks up or down.',

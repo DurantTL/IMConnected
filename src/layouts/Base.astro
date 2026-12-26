@@ -18,13 +18,15 @@ interface Props {
   type?: 'website' | 'article';
   current?: string;
   noindex?: boolean;
+  /** Where the canonical address is another page's (a filtered list, issue #268). */
+  canonicalPath?: string;
 }
 
 const org = organizationFor(Astro.isPrerendered);
-const { title, description = org.description, image, imageAlt, type = 'website', current, noindex = false } = Astro.props;
+const { title, description = org.description, image, imageAlt, type = 'website', current, noindex = false, canonicalPath } = Astro.props;
 const fullTitle = title ? `${title} | ${org.name}` : `${org.name} — ${org.tagline}`;
 // Always with a trailing slash, as in the prerendered pages: the server answers /news and /news/ alike.
-const canonical = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`, Astro.site);
+const canonical = new URL(canonicalPath ?? (Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`), Astro.site);
 // Page transitions are for the public site only; the administrator preview under /admin uses this layout too.
 const transitions = !/^\/admin(\/|$)/.test(Astro.url.pathname);
 const ogImage = image ? new URL(image, Astro.site).href : undefined;

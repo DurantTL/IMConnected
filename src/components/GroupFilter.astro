@@ -6,8 +6,8 @@ interface Props { value: string }
 const { value } = Astro.props;
 ---
 {groupsOn() && (
-  <label>{groupWord()}
-    <select name="group">
+  <label style="min-width:0;max-width:100%">{groupWord()}
+    <select name="group" style="max-width:100%">
       <option value="">Any</option>
       <option value="none" selected={value === 'none'}>None</option>
       {listGroups().map((g) => <option value={g.key} selected={g.key === value}>{g.name}{g.retired ? ' (retired)' : ''}</option>)}

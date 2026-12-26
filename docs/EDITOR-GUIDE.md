@@ -40,6 +40,15 @@ Under **Settings, Your organization** (or the menu item named after your word), 
 - Moving an item to another conference needs rights in both, and takes back an approval.
 - Public submissions arrive with no conference, so an Editor gives them one. The AI agent may set it on its own drafts. IMConnected Studio does not set it and leaves it as it is.
 - While the feature is off, or their conference is retired, they have Contributor rights only.
+- Retiring a conference, or using it again, changes what its people may do. Someone who keeps this list without being an administrator can't do it for their own conference, or for one whose people hold more than they do.
+
+### Their pages on the site
+
+Each one with at least one published story has a page, `/groups/<name>/`, with what is coming up first and then everything else, and `/groups/` lists them all. The addresses start with `/groups/` whatever word you use. A retired one keeps its page while it has stories. Press **View page** on the screen above to see one. The name on a story leads there. Cards show the name as text.
+
+Nothing in the menu leads to these pages until you add one under **Website menu**, such as `/groups/`. A link to a page with no stories yet is not shown to visitors.
+
+To let readers narrow a section to one conference, tick **Let readers filter section pages** and press **Save**. It is off until you do.
 
 ## Roles and People
 
@@ -186,6 +195,15 @@ Administrators open **Old links** (Settings, **Google and search**, or the Site 
 - **Import from a file:** a CSV with the columns `old,new` (a third column may say `permanent` or `temporary`), or one "old new" pair per line, at most 1 MB and 5,000 rows. You see what will be added, changed, skipped and refused, then confirm. **Download the list (CSV)** gives the whole list back. At most 10,000 forwards.
 - **Missed addresses** is off until you press **Start keeping them**. It keeps only the address, how often and the first and last day (never who asked), at most 500 for 90 days, and leaves out robots' probes and anything that looks like an email address, a phone number or a personal code (most of them; a short one can slip through). **Forward it** fills in the form.
 - Forwards never apply to the dashboard, the APIs or files.
+
+## Site check: things to fix
+
+**Site check** (Settings, **Backups and upkeep**, or the Site menu) lists what could trip up a reader on the live site, with a button beside each line. Administrators and Editors have it; a custom role can be given it. You see only what you can fix yourself.
+
+- It lists **photos with no description**, **stories with no author**, **past events still featured**, **broken links** inside this site (in stories, pages, the website menu, header and footer), **large photos** (over 3 MB) and, for those who manage backups, **backups that are off or failing**.
+- **Open** takes you to the place to fix it. For a story it opens an editable draft: fix it and publish, and the line leaves the list.
+- **Forward it** (for those who have Old links) sends the broken address somewhere else instead.
+- Links to other websites are not checked. The list is made again when something on the site changes, and every minute. Drafts are not checked, and neither is the size of photos on simple pages.
 
 ## Appearance: color themes
 
