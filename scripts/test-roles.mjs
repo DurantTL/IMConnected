@@ -280,7 +280,7 @@ async function store() {
 }
 
 // ================= (4b) nobody passes on more than they hold =================
-function delegation({ admin }) {
+async function delegation({ admin }) {
   const NONE = '', MANAGE = [['people.manage', 'all'], ['roles.manage', 'all'], ['editors.view', 'all'], ['calendar.view', 'all'], ['media.use', 'all']];
   const role = (name, grants) => R.createRole(admin, { name, grants }, NONE).id;
   const give = (id, roleId, sections = []) => { const x = E.changeRole({ id: admin }, id, roleId, NONE, sections); if (!x.ok) throw new Error(x.error); };
@@ -292,7 +292,12 @@ function delegation({ admin }) {
   give(newsBoss, role('News people manager', [...MANAGE, ...EDITING.map((k) => [k, 'sections'])]), ['news']);
   const newsEd = person('d-news-ed', 'editor', 'section', ['news']);
   check('sections: a manager cannot give a section they do not hold, the role unchanged', E.changeRole({ id: newsBoss }, newsEd, 'section', NONE, ['news', 'kids']).status === 403 && actor(newsEd).sections === 'news');
-  check('...nor invite with one', !P.can(actor(newsBoss), 'draft.publish', { createdBy: 1, source: 'form', status: 'new', everLive: false, scheduled: false, section: 'kids', reviewState: 'submitted' }));
+  const invite = (sections, role = 'section', name = 'Synthetic Invited') => E.inviteEditor({ id: newsBoss, name: 'm' }, { email: 'd-invited@synthetic.invalid', name, role, sections }, NONE);
+  const invited = () => one("SELECT id, name FROM users WHERE email = 'd-invited@synthetic.invalid'");
+  check('...nor invite someone with one: no account is left behind', !(await invite(['news', 'kids'])).ok && !invited());
+  check('...but may invite within their own', (await invite(['news'])).ok && actor(invited().id).sections === 'news');
+  R.setExtra(admin, invited().id, 'contact.view', { effect: 'grant', scope: 'sections' }, NONE);
+  check('...and inviting again cannot widen what an extra reaches: name and sections stay', !(await invite(['news', 'kids'], 'section', 'Changed Name')).ok && invited().name === 'Synthetic Invited' && actor(invited().id).sections === 'news');
   const kidsEd = person('d-kids-ed', 'editor', 'contributor');
   const shared = role('Shared role', [['stories.edit', 'sections'], ['calendar.view', 'all'], ['media.use', 'all']]);
   give(kidsEd, shared, ['kids']);
@@ -335,6 +340,19 @@ function delegation({ admin }) {
   const kept = D.saveDraft(staying, 7, { ...D.getDraft(staying), featured: true }, new Map(), feat);
   check('...and works where they have it', kept.ok && D.getDraft(staying).featured === true, JSON.stringify(kept));
 
+  // The same in bulk edit, a publish and an edit of a live story.
+  const B = await vite.ssrLoadModule('/src/lib/bulk-edit.ts');
+  const Pub = await vite.ssrLoadModule('/src/lib/story-publish.ts');
+  const both = { section: { section: 'kids', area: '' }, featured: true };
+  const bulk = draft('news');
+  check('bulk edit cannot feature in the section it moves a draft to', B.editDraftItem(bulk, 7, both, feat, NONE).ok === false && D.getDraft(bulk).section === 'news');
+  const story = (slug, section) => S.writeStory({ slug, title: 'Synthetic live story', section, date: '2026-12-01', body: 'x', author: 'Synthetic Author', photos: [], photoAlts: [], photoRows: [], publishedAt: 5, source: 'editor', status: 'live', featured: false, draft: false }, Date.now());
+  story('d-live', 'news');
+  check('...nor a live story', B.editStoryItem('d-live', both, feat, NONE).ok === false && S.getStoryBySlug('d-live').section === 'news' && !S.getStoryBySlug('d-live').featured);
+  let threw = '';
+  try { Pub.editLiveStory('d-live', feat, () => ({ section: 'kids', area: undefined, featured: true })); } catch (err) { threw = err.code ?? err.message; }
+  check('...and the story writer itself refuses it', threw !== '' && S.getStoryBySlug('d-live').section === 'news', threw);
+
   // The submitter's church is one of their details.
   draft('news', { title: 'Synthetic church draft', church: 'Synthetic Hidden Church' });
   draft('kids', { title: 'Synthetic church draft', church: 'Synthetic Hidden Church' });
@@ -362,20 +380,25 @@ function delegation({ admin }) {
     return [...P.GLOBAL_ACTIONS.filter((a) => P.can(who, a) && !P.can(boss, a)), ...items.flatMap((i) => P.DRAFT_ACTIONS.filter((a) => P.can(who, a, i) && !P.can(boss, a, i))), ...SECTION_LIST.flatMap((section) => P.STORY_ACTIONS.filter((a) => P.can(who, a, { section, createdBy: 99999 }) && !P.can(boss, a, { section, createdBy: 99999 })))];
   };
   let done = 0, refused = 0;
+  const tables = () => JSON.stringify(['users', 'user_sections', 'user_permissions', 'roles', 'role_permissions'].map((t) => q(`SELECT * FROM ${t} ORDER BY rowid`)));
+  const changed = [];
   const bad = [];
   for (let i = 0; i < 1500; i++) {
     const by = rnd(4) ? pick(managers) : admin, t = pick(people), p = pick(HELD);
     const ends = rnd(2) ? Date.now() + 86400000 : null;
+    const before = tables();
     const [what, out, touched] = pick([
       () => ['role', E.changeRole({ id: by }, t, pick([...roles, 'editor', 'section', 'contributor']), NONE, pick(SETS)), [t]],
       () => ['extra', R.setExtra(by, t, p.key, pick([{ effect: 'grant', scope: p.scoped ? pick(C.SCOPES) : 'all', endsAt: ends }, { effect: 'remove', endsAt: ends }, null]), NONE), [t]],
       () => { const id = pick(roles), had = people.filter((x) => actor(x).roleId === id); return ['edit role', R.setRolePermissions(by, id, R.getRole(id).version, some(4), NONE), had]; },
     ])();
+    if (!out.ok && tables() !== before) changed.push(what);
     if (by === admin) continue;
     if (!out.ok) { refused++; continue; }
     done++;
     for (const x of touched) { const more = over(by, x); if (more.length) bad.push(`${what}: ${more.slice(0, 3)}`); }
   }
+  check('...and a refused change leaves every row as it was', changed.length === 0, changed.slice(0, 5).join());
   check(`1,500 random changes by administrators and managers: nobody passes on more than they hold (${done} allowed, ${refused} refused)`, bad.length === 0 && done > 60 && refused > 200, `${bad.length} ${bad.slice(0, 4).join(' | ')} done ${done} refused ${refused}`);
 }
 
@@ -604,7 +627,7 @@ try {
   section('actors from the database'); storeActors();
   section('store'); const made = await store();
   section('needs a new owner'); parity();
-  section('passing rights on'); delegation(made);
+  section('passing rights on'); await delegation(made);
   section('rollback'); await rollback(made);
   section('server'); await served();
 } catch (err) {
