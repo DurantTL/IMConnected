@@ -63,7 +63,8 @@ const ownExtras = extraChoices(Astro.locals.user);
 const lockedExtra = (key: string) => !!ownExtras && !ownExtras.includes(key);
 const issues = maySetIssue ? listIssues() : [];
 const open = draft ? isEditable(draft) : false;
-const editable = open && may('draft.edit');
+// Seeing the dashboard as a role (issue #245) is read only, so nothing here is typed into or saved.
+const editable = open && may('draft.edit') && !Astro.locals.viewAs;
 // Issue #179: a writer may edit this draft but not publish it; their way forward is Submit for review.
 const writer = open && !mayPublish;
 const maySubmit = may('draft.submit');
@@ -277,7 +278,7 @@ const BAR_NAMES: Record<string, string> = {
       {draft.studioOverwroteAt && (draft.status === 'new' || draft.status === 'in_review') && (
         <p class="admin-error" role="status">IMConnected Studio published over this story on <time datetime={new Date(draft.studioOverwroteAt).toISOString()} data-local>{fmtTime(draft.studioOverwroteAt)}</time>; your saved edits here are not live.</p>
       )}
-      <div id="ed-dock" class="ed-dock" data-presence={open ? `/api/admin/drafts/${draft.id}/presence` : undefined} data-beat={presenceTiming(process.env).beat}>
+      <div id="ed-dock" class="ed-dock" data-presence={open && !Astro.locals.viewAs ? `/api/admin/drafts/${draft.id}/presence` : undefined} data-beat={presenceTiming(process.env).beat}>
         <div id="conflict" class="admin-error ed-conflict" role="alert" hidden>
           <div data-msg-full>
             <button type="button" class="cms-btn secondary ed-msg-hide" data-msg-hide>Hide</button>

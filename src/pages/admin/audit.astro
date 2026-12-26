@@ -7,7 +7,7 @@ export const prerender = false;
 
 // Administrators only (the middleware answers 403 first; this is the second check).
 if (!can(Astro.locals.user, 'activity.view')) {
-  return new Response('Administrators only.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  return new Response('You don’t have permission to open this page.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 const PER_PAGE = 50;
 const db = getDb();
@@ -49,7 +49,7 @@ const targetText = (r: (typeof rows)[number]) => (r.target_name ? `${r.target_na
 <Admin title="Audit log" current="audit" wide>
   <div class="cms-bar admin-page-head">
     <div><p class="admin-eyebrow">Site</p><h1>Audit log</h1></div>
-    <a class="cms-btn secondary" href="/admin/editors">Editors</a>
+    <a class="cms-btn secondary" href="/admin/editors">People</a>
   </div>
   <p class="admin-note">Sign-ins, two-step changes, account changes, publishes and rejections. Entries older than 2 years are deleted. Times are shown in your time zone.</p>
   <form class="cms-filters" method="get" action="/admin/audit">

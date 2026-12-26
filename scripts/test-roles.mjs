@@ -513,6 +513,9 @@ async function rollback({ admin }) {
     cases.push(id);
   }
   const probe = (actorId) => [...SECTION_LIST].flatMap((s) => ['editor', 'form'].flatMap((source) => [true, false].flatMap((mine) => ['new', 'published'].flatMap((status) => [false, true].flatMap((everLive) => [false, true].flatMap((scheduled) => ['draft', 'submitted'].map((reviewState) => ({ createdBy: mine ? actorId : 99999, source, status, everLive, scheduled, section: s, reviewState }))))))));
+  // The addresses the previous release's middleware kept for administrators.
+  const previousAdminOnly = (p, m) => /^\/admin\/(navigation|sections(\/.*)?|appearance(\/preview)?|homepage(\/preview)?|header-footer|issues|audit|backups|services|corrections\/.*)$/.test(p)
+    || /^\/api\/admin\/(audit|backups(\/.*)?|editors(\/.*)?)$/.test(p) || (p === '/admin/editors' && m !== 'GET' && m !== 'HEAD');
   // An older image has no switch for these two, so it shows them to everyone again (docs/STORAGE.md). They reveal no draft.
   const ALWAYS_BEFORE = (what) => what === 'media.use' || /^(\/api)?\/admin\/(calendar$|media(\/|$))/.test(what);
   let gained = [], asked = 0, full = 0, sectionLevel = 0;
@@ -529,7 +532,7 @@ async function rollback({ admin }) {
     // The previous release's middleware also turned non-administrators away from the administrator screens.
     for (const p of record.paths) for (const m of ['GET', 'POST']) {
       asked++;
-      const was = Old.mayReachPath(before, p) && !(before.role !== 'admin' && P.isAdminOnlyPath(p, m));
+      const was = Old.mayReachPath(before, p) && !(before.role !== 'admin' && previousAdminOnly(p, m));
       if (was && !P.mayReachPath(now, p, m) && !ALWAYS_BEFORE(p)) gained.push(`${id} ${now.roleName} ${m} ${p}`);
     }
   }

@@ -6,6 +6,9 @@ import { authSecretOk } from './lib/auth/secret';
 import { cachedPage, publicCacheKey, PUBLIC_CACHE_CONTROL } from './lib/public-cache';
 import { SESSION_COOKIE, readSession, touchSession, clearSessionCookie } from './lib/auth/session';
 import { rememberDestination } from './lib/sign-in-return';
+import { mayOpenInRoleView } from './lib/permissions';
+import { VIEW_STOP_PATH, readViewing, stopViewing } from './lib/view-as';
+import { whileViewing } from './lib/view-context';
 
 // Runs for every request, including while prerendering public pages at build time. For anything
 // outside /admin and /api/admin it returns immediately without touching the database or cookies. The one
@@ -99,6 +102,24 @@ const redirect = (to: string) => harden(new Response(null, { status: 302, header
 const json = (status: number, error: string, extra: Record<string, string> = {}) =>
   harden(new Response(JSON.stringify({ ok: false, error, ...extra }), { status, headers: { 'Content-Type': 'application/json' } }));
 
+const escapeHtml = (v: string) => v.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const plainPage = (title: string, body: string) =>
+  harden(new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px">${body}</body></html>`, { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+
+/**
+ * A refusal while seeing the dashboard as a role (issue #245), with the way out. `fixable` keeps an editor tab that was
+ * open before from treating this as the end of its draft: the typed text stays and can be saved after leaving the view.
+ */
+function viewRefusal(kind: 'page' | 'api', roleName: string | null, userId: number): Response {
+  const ended = roleName === null;
+  const message = ended ? 'The read-only view had ended, so nothing was changed. Try again.' : 'You are only looking at the dashboard as another role, so nothing was changed. Stop that view first.';
+  if (kind === 'api') return json(403, message, { reason: 'view_only', fixable: 'true' });
+  const way = ended
+    ? '<p><a href="/admin">Back to the dashboard</a></p>'
+    : `<form method="post" action="${VIEW_STOP_PATH}"><input type="hidden" name="page_user" value="${userId}"><button type="submit" style="min-height:44px;padding:10px 18px;font:inherit">Stop seeing as ${escapeHtml(roleName)}</button></form><p><a href="/admin">Back to the dashboard</a></p>`;
+  return plainPage('Read only', `<h1>${ended ? 'The read-only view ended' : 'Read only'}</h1><p>${message}</p>${way}`);
+}
+
 /** A cached or freshly rendered public page, with the headers that let Cloudflare keep it briefly. */
 async function servePublic(key: string, next: () => Promise<Response>): Promise<Response> {
   const out = await cachedPage(key, async () => {
@@ -184,14 +205,37 @@ export const onRequest = defineMiddleware(async (context, next) => {
     rememberDestination(context.cookies, request.method, url);
     return redirect('/admin/2fa');
   }
-  // The first layer (issues #177, #244): permissions.ts says which permission each address needs; the routes check again.
-  if (found.session.mfaPassed && !mayReachPath(found.user, path, request.method)) {
-    const admins = found.user.role !== 'admin' && isAdminOnlyPath(path, request.method);
-    const message = admins ? 'Administrators only.' : 'You don’t have permission to do that.';
-    const [heading, text] = admins ? ['Administrators only', 'This page is for administrators. <a href="/admin">Back to the drafts</a>.'] : ['Not allowed', 'Your account can’t open this page. <a href="/admin">Back to your drafts</a>.'];
-    return kind === 'api'
-      ? json(403, message)
-      : harden(new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not allowed</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>${heading}</h1><p>${text}</p></body>`, { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+  // "See the dashboard as this role" (issue #245): read only, the way out and signing out excepted, and the person below
+  // holds only what both they and the role hold. It never reaches the public pages or their cache (handled above).
+  let user = found.user;
+  if (found.session.mfaPassed && path !== '/api/admin/logout') {
+    const view = readViewing(context.cookies, found.user, found.session);
+    const reads = request.method === 'GET' || request.method === 'HEAD';
+    if (view === 'ended' && !reads && path !== VIEW_STOP_PATH) return viewRefusal(kind, null, user.id);
+    if (view && view !== 'ended' && path !== VIEW_STOP_PATH) {
+      if (!reads || !mayOpenInRoleView(path)) return viewRefusal(kind, view.roleName, user.id);
+      user = view.user;
+      context.locals.user = user;
+      context.locals.viewAs = { roleName: view.roleName, sections: view.sections };
+    }
   }
-  return harden(await next());
+  const viewing = context.locals.viewAs;
+  // The first layer (issues #177, #244): permissions.ts says which permission each address needs; the routes check again.
+  if (found.session.mfaPassed && !mayReachPath(user, path, request.method)) {
+    const admins = found.user.role !== 'admin' && isAdminOnlyPath(path);
+    const message = admins ? 'Administrators only.' : 'You don’t have permission to open this page.';
+    if (kind === 'api') return json(403, message);
+    const way = viewing ? `<form method="post" action="${VIEW_STOP_PATH}"><button type="submit" style="min-height:44px;padding:10px 18px;font:inherit">Stop seeing as ${escapeHtml(viewing.roleName)}</button></form>` : '';
+    return plainPage('Not allowed', `<h1>${admins ? 'Administrators only' : 'Not allowed'}</h1><p>${admins ? 'This page is for administrators.' : message} <a href="/admin">Back to the dashboard</a></p>${way}`);
+  }
+  if (!viewing) return harden(await next());
+  // The whole answer is made while the reduced person is in force, so nothing rendered later reads the viewer's own rights.
+  return harden(await whileViewing(user, async () => {
+    const res = await next();
+    const done = new Response(res.body ? await res.arrayBuffer() : null, res);
+    // Astro carries a response's cookies beside it, not in its headers.
+    const cookies = Symbol.for('astro.cookies');
+    if (cookies in res) Reflect.set(done, cookies, Reflect.get(res, cookies));
+    return done;
+  }));
 });

@@ -184,11 +184,13 @@ const normalize = (s) => withoutCanvas(s).replace(/<script\b[^>]*>[\s\S]*?<\/scr
   .replace(/<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>/g, '').replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js')
   // Issue #247 added one menu link, Connections; nothing else may differ.
   .replace(/<li><a href="\/admin\/services" title="Connections"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
+  // Issue #245 renamed the Editors link to People and added Roles.
+  .replace(/<li><a href="\/admin\/(editors|roles)" title="[^"]*"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
   .replace(/data-astro-cid-\w+(="true")?/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/<li>\s*<\/li>/g, '').replace(/\s+/g, ' ');
 
 const PUBLIC = ['/', '/news/', '/news/camp/', '/features/', '/youth/', '/youth/pathfinders/', '/kids/', '/stories/sample-camp/', '/stories/sample-event/', '/announcements/', '/issues/', '/issues/1/', '/churches/', '/submit/', '/search/', '/confirm/', '/not-a-page/'];
 const FEEDS = ['/rss.xml', '/stories.json', '/api/navigation', '/api/search?q=sample', '/api/search?q=sample&section=news'];
-const ADMIN = ['/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/published?section=news', '/admin/calendar', '/admin/my-work', '/admin/homepage', '/admin/navigation', '/admin/appearance', '/admin/header-footer', '/admin/editors', '/admin/issues', '/admin/media'];
+const ADMIN = ['/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/published?section=news', '/admin/calendar', '/admin/my-work', '/admin/homepage', '/admin/navigation', '/admin/appearance', '/admin/header-footer', '/admin/issues', '/admin/media'];
 
 let browser;
 try {
@@ -223,7 +225,7 @@ try {
       const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json'))('playwright');
       const look = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
       const pixels = [];
-      const urls = ['/', '/news/', '/stories/sample-camp/', '/submit/', '/search/', '/admin/header-footer', '/admin/homepage', '/admin/appearance', '/admin/published', '/admin/editors', `/admin/drafts/${draftId}`, `/admin/drafts/${draftId}/publish`];
+      const urls = ['/', '/news/', '/stories/sample-camp/', '/submit/', '/search/', '/admin/header-footer', '/admin/homepage', '/admin/appearance', '/admin/published', `/admin/drafts/${draftId}`, `/admin/drafts/${draftId}/publish`];
       for (const width of [390, 1280]) {
         const shots = [];
         for (const base of [OLD, BASE]) {
@@ -231,7 +233,8 @@ try {
           await ctx.route((url) => url.hostname !== 'localhost', (route) => route.abort());
           await ctx.setExtraHTTPHeaders({ Cookie: `__Host-imc_session=${sessions.admin.token}` });
           // The one new sidebar link is taken out of the page before it is laid out, and the later "Try the new editor" button hidden.
-          if (base === BASE) await ctx.route((url) => url.hostname === 'localhost' && url.pathname.startsWith('/admin'), async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: (await res.text()).replace(/<li[^>]*>\s*<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>\s*<\/li>/g, '').replace('<div class="cv-switch"', '<div style="display:none" class="cv-switch"') }); });
+          // Links added or renamed since are taken out of both builds' menus.
+          await ctx.route((url) => url.hostname === 'localhost' && url.pathname.startsWith('/admin'), async (route) => { const res = await route.fetch(); await route.fulfill({ response: res, body: (await res.text()).replace(/<li[^>]*>\s*<a\b[^>]*href="\/admin\/(sections|services|editors|roles)"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace('<div class="cv-switch"', '<div style="display:none" class="cv-switch"') }); });
           const p = await ctx.newPage(), all = [];
           for (const url of urls) {
             await p.goto(base + url, { waitUntil: 'networkidle' });

@@ -5,11 +5,13 @@ import { countOpenDrafts } from '../lib/drafts';
 import { countMyWork } from '../lib/my-work';
 import { waitingCount } from '../lib/my-profile';
 import { can, draftScope, levelLabel, sectionsOf } from '../lib/permissions';
+import { adminMenu } from '../lib/admin-menu';
+import { VIEW_STOP_PATH } from '../lib/view-as';
 import { getSection, inSectionOrder } from '../lib/sections';
 
 interface Props {
   title: string;
-  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'account' | 'profile' | 'backups' | 'services' | 'audit';
+  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'audit';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -53,39 +55,14 @@ const ICONS: Record<string, string> = {
   appearance: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2-.6-1.2.2-2.5 1.5-2.5h2c2.2 0 4-1.5 4-4 0-5-4-9.5-9-9.5zM7.5 11h.01M10 7.5h.01M14.5 7.5h.01',
   services: 'M9 7H6a5 5 0 000 10h3M15 7h3a5 5 0 010 10h-3M8 12h8',
   backups: 'M4 7c0-2 16-2 16 0v10c0 2-16 2-16 0zM4 12c0 2 16 2 16 0',
+  roles: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   editors: 'M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M18 15c2 1 3 3 3 5',
   audit: 'M8 4h8l3 3v13H5V7zM9 12h6M9 16h6',
   account: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
 };
-type Item = { key: string; href: string; label: string };
-const groups: { label: string; items: Item[] }[] = [
-  { label: 'Stories', items: [
-    { key: 'my-work', href: '/admin/my-work', label: 'My work' },
-    ...(can(user, 'calendar.view') ? [{ key: 'calendar', href: '/admin/calendar', label: 'Calendar' }] : []),
-    { key: 'drafts', href: '/admin', label: 'Stories' },
-    { key: 'announcements', href: '/admin/announcements', label: 'Announcements' },
-    { key: 'events', href: '/admin/events', label: 'Events' },
-    ...(can(user, 'story.list') ? [{ key: 'published', href: '/admin/published', label: 'Published' }] : []),
-    ...(can(user, 'author.manage') ? [{ key: 'authors', href: '/admin/authors', label: 'Authors' }] : []),
-    ...(can(user, 'church.manage') ? [{ key: 'churches', href: '/admin/churches', label: 'Churches & schools' }] : []),
-    ...(can(user, 'topic.manage') ? [{ key: 'topics', href: '/admin/topics', label: 'Topics & series' }] : []),
-    ...(can(user, 'media.use') ? [{ key: 'media', href: '/admin/media', label: 'Photo library' }] : []),
-  ] },
-  ...(can(user, 'issue.manage') ? [{ label: 'Newsletter', items: [{ key: 'issues', href: '/admin/issues', label: 'Newsletter issues' }] }] : []),
-  { label: 'Site', items: [
-    ...(can(user, 'page.manage') ? [{ key: 'pages', href: '/admin/pages', label: 'Pages' }] : []),
-    ...(can(user, 'navigation.manage') ? [{ key: 'navigation', href: '/admin/navigation', label: 'Website menu' }] : []),
-    ...(can(user, 'sections.manage') ? [{ key: 'sections', href: '/admin/sections', label: 'Sections' }] : []),
-    ...(can(user, 'homepage.manage') ? [{ key: 'homepage', href: '/admin/homepage', label: 'Home page layout' }] : []),
-    ...(can(user, 'backups.manage') ? [{ key: 'backups', href: '/admin/backups', label: 'Backups' }] : []),
-    ...(can(user, 'chrome.manage') ? [{ key: 'header-footer', href: '/admin/header-footer', label: 'Header and footer' }] : []),
-    ...(can(user, 'appearance.manage') ? [{ key: 'appearance', href: '/admin/appearance', label: 'Appearance' }] : []),
-    ...(can(user, 'services.manage') ? [{ key: 'services', href: '/admin/services', label: 'Connections' }] : []),
-    ...(can(user, 'editors.view') || can(user, 'people.manage') ? [{ key: 'editors', href: '/admin/editors', label: 'Editors' }] : []),
-    ...(can(user, 'activity.view') ? [{ key: 'audit', href: '/admin/audit', label: 'Audit log' }] : []),
-    { key: 'account', href: '/admin/account', label: 'My account' },
-  ] },
-];
+const groups = adminMenu(user);
+// Issue #245: seeing the dashboard as a role. The middleware has already made `user` the reduced person.
+const viewAs = Astro.locals.viewAs;
 const initials = (user?.name || user?.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 const crumb = trail || title;
 // Issue #178: a section editor's sections, as the tooltip of their name (the lists say it in words too).
@@ -170,6 +147,12 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
           {user && <span class="adm-role">{levelLabel(user)}</span>}
           {user && <span class="adm-avatar" aria-hidden="true">{initials}</span>}
         </header>
+        {viewAs && (
+          <div class="adm-viewas" role="region" aria-label="Read-only view">
+            <p>You’re seeing the dashboard as <strong>{viewAs.roleName}</strong>{viewAs.sections.length > 0 && <> for {inSectionOrder(viewAs.sections).map((k) => getSection(k)!.label).join(', ')}</>}. Read only: nothing can be changed, and you see nothing you couldn’t open yourself.</p>
+            <form method="post" action={VIEW_STOP_PATH}><input type="hidden" name="page_user" value={user!.id} /><button type="submit">Stop seeing as {viewAs.roleName}</button></form>
+          </div>
+        )}
         <main id="main" class:list={['admin-main', { wide }]}>
           <slot />
         </main>
@@ -248,6 +231,10 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
   .admin-public-link:hover { text-decoration: underline; }
   .adm-role { padding: 4px 12px; border-radius: 999px; background: var(--adm-purple-soft); color: var(--adm-purple); font-size: .8rem; font-weight: 700; white-space: nowrap; }
   .adm-plain .adm-top { display: none; }
+  .adm-viewas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px var(--gutter); background: var(--adm-gold-soft); border-bottom: 2px solid var(--adm-gold); color: var(--adm-navy-deep); overflow-wrap: anywhere; }
+  .adm-viewas p { margin: 0; flex: 1 1 240px; min-width: 0; }
+  .adm-viewas form { margin: 0; }
+  .adm-viewas button { min-height: 44px; padding: 10px 16px; font: 700 .9rem var(--adm-sans); border: 0; border-radius: var(--adm-field-radius); background: var(--adm-navy-deep); color: #fff; cursor: pointer; }
   .adm-plain .admin-main { margin-top: 24px; }
   @media (max-width: 639px) {
     .adm-role, .adm-top > .adm-avatar, .admin-public-link { display: none; }

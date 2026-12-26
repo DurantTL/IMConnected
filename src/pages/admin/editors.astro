@@ -1,15 +1,21 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import FreshField from '../../components/FreshField.astro';
-import { listEditors, checkSections, inviteEditor, resendInvite, changeRole, checkInviteInput, disableUser, enableUser, resetUserTwoFactor, revokeInvite, unlinkOauth, userExists, type InviteResult, type InviteField } from '../../lib/editors';
+import { listEditors, checkSections, needsSections, normalizePeopleFilter, storedSections, whyNotManage, inviteEditor, resendInvite, changeRole, checkInviteInput, disableUser, enableUser, resetUserTwoFactor, revokeInvite, unlinkOauth, userExists, type InviteResult, type InviteField, type EditorRow } from '../../lib/editors';
 import { isFresh, requireFresh } from '../../lib/auth/fresh';
 import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
 import { field, readForm } from '../../lib/auth/form';
 import { fmtTime } from '../../lib/admin-ui';
 import { can } from '../../lib/permissions';
-import { getRole } from '../../lib/roles';
+import { getRole, hasSectionExtra, listRoles, mayGiveRole, sectionBoundRights, setExtra } from '../../lib/roles';
+import { loadActor } from '../../lib/draft-access';
+import { PERMISSIONS, SCOPES, grantable, permission, type Scope } from '../../lib/permission-catalogue';
+import { SCOPE_LABEL } from '../../lib/role-preview';
+import { addDays, dayStartMs, fullDay, validDay } from '../../lib/calendar-dates';
+import { chicagoDay } from '../../lib/work-sql';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
 import SectionChecks from '../../components/SectionChecks.astro';
-import { getSection, inSectionOrder } from '../../lib/sections';
+import { getSection, inSectionOrder, sections as allSections } from '../../lib/sections';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
 
@@ -18,7 +24,7 @@ let session = Astro.locals.session!;
 const manages = can(user, 'people.manage');
 const ip = clientIp(Astro.request, Astro.clientAddress);
 // Contributors never see this page: it lists the people who edit (issue #177).
-if (!can(user, 'editors.view') && !manages) return new Response('You don’t have permission to do that.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+if (!can(user, 'editors.view') && !manages) return new Response('You don’t have permission to open this page.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 
 let message = '';
 let error = '';
@@ -28,6 +34,7 @@ let shownLink = '';
 let errorField: InviteField | '' = '';
 let kept: { action: 'invite' | 'role'; id: number; name: string; email: string; role: string; sections: string[] } | null = null;
 let posted: { action: string; id: number; name: string; email: string; role: string; sections: string[] } | null = null;
+let extraTyped = { permission: '', effect: '', scope: '', ends: '' };
 
 // Server-side permission check (the middleware does it too): editors never reach the actions.
 if (Astro.request.method === 'POST' && !manages) {
@@ -35,6 +42,19 @@ if (Astro.request.method === 'POST' && !manages) {
 }
 
 const statusOf = (id: number) => listEditors().find((p) => p.id === id)?.status;
+const BULK_MAX = 50;
+const filter = normalizePeopleFilter(Object.fromEntries(['q', 'role', 'status', 'section', 'twoStep'].map((k) => [k, Astro.url.searchParams.get(k)])));
+// The list's own address, rebuilt from the whitelisted values: forms post to it, so the answer shows the same view.
+const listQuery = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
+const here = listQuery ? `/admin/editors?${listQuery}` : '/admin/editors';
+let bulk: { role: string; sections: string[]; people: EditorRow[] } | null = null;
+let results: { name: string; ok: boolean; text: string }[] | null = null;
+/** The role a bulk change gives one person ('' keeps theirs) and the sections that go with it. */
+const bulkFor = (id: number, role: string, picked: string[]) => {
+  const to = role || listEditors().find((p) => p.id === id)!.role;
+  // Someone whose own extra reaches their sections keeps them when the role itself doesn't ask for any.
+  return { to, sections: needsSections(to) ? picked : !role ? picked : hasSectionExtra(id) ? storedSections(id) : [] };
+};
 
 function showInvite(r: InviteResult, verb: string) {
   if (!r.ok) {
@@ -52,42 +72,89 @@ function showInvite(r: InviteResult, verb: string) {
 
 if (Astro.request.method === 'POST') {
   const form = await readForm(Astro.request);
+  // A page left open by someone else on a shared computer changes nothing (a form without the field is judged as before).
+  const other = !!form && otherUser(form.get('page_user'), user.id);
   // Read before anything runs; used only when the request ends in an error.
   const typed = (name: string) => String(form?.get(name) ?? '').slice(0, 300);
   const action = form ? field(form, 'action', 40) : '';
   const targetId = form ? Number(field(form, 'id', 12)) : 0;
   const sections = form ? form.getAll('sections').filter((v): v is string => typeof v === 'string').slice(0, 20) : [];
-  const ACTIONS = ['invite', 'resend', 'role', 'disable', 'enable', 'reset2fa', 'revoke', 'oauth_unlink'];
+  const ACTIONS = ['invite', 'resend', 'role', 'disable', 'enable', 'reset2fa', 'revoke', 'oauth_unlink', 'extra', 'extra_remove', 'bulk_confirm', 'bulk_apply'];
+  const bulkAction = action === 'bulk_confirm' || action === 'bulk_apply';
+  const picks = [...new Set(form ? form.getAll('pick').filter((v): v is string => typeof v === 'string' && /^[1-9]\d{0,9}$/.test(v)).map(Number) : [])];
+  const bulkRole = typed('role');
+  const extraKey = typed('permission');
+  const endsDay = typed('ends');
+  extraTyped = { permission: extraKey, effect: typed('effect'), scope: typed('scope'), ends: endsDay };
   posted = { action, id: targetId, name: typed('name'), email: typed('email'), role: typed('role'), sections };
   // Everything that can be checked without a factor is checked first, so a bad POST never burns a recovery code or counts toward a lockout.
   let bad = '';
   if (!form) bad = 'The form could not be read.';
+  else if (other) bad = OTHER_USER;
   else if (!ACTIONS.includes(action)) bad = 'That action is not recognized.';
   else if (action === 'invite') {
     const c = checkInviteInput({ email: field(form, 'email', 300), name: field(form, 'name', 300), role: field(form, 'role', 40), sections });
     if (!c.ok) { bad = c.error; errorField = c.field; }
+  } else if (bulkAction) {
+    if (!picks.length) bad = 'Tick at least one person.';
+    else if (picks.length > BULK_MAX) bad = `Change at most ${BULK_MAX} people at a time.`;
+    else if (picks.includes(user.id)) bad = 'Change your own role on its own, not with other people.';
+    else if (!picks.every((id) => userExists(id))) bad = 'That person was not found.';
+    else if (bulkRole && !getRole(bulkRole)) bad = 'Choose a role.';
+    else {
+      // A role that works in chosen sections needs them ticked; anyone's sections must be ones that exist.
+      for (const id of picks) {
+        const next = bulkFor(id, bulkRole, sections);
+        const checked = checkSections(next.to, next.sections, id);
+        if (!checked.ok) { bad = checked.error; errorField = 'sections'; break; }
+      }
+    }
   } else if (!/^[1-9]\d{0,9}$/.test(field(form, 'id', 12)) || !userExists(targetId)) bad = 'That person was not found.';
   else if (action === 'role' && !getRole(field(form, 'role', 40))) bad = 'Choose a role.';
   else if (action === 'role') {
-    const picked = checkSections(field(form, 'role', 40), sections);
+    const picked = checkSections(field(form, 'role', 40), sections, targetId);
     if (!picked.ok) { bad = picked.error; errorField = 'sections'; }
   }
   else if (action === 'oauth_unlink' && !['google', 'microsoft'].includes(field(form, 'provider', 20))) bad = 'Choose a provider.';
+  else if ((action === 'extra' || action === 'extra_remove') && !permission(extraKey)) bad = 'Choose a permission from the list.';
+  else if (action === 'extra' && endsDay && !validDay(endsDay)) bad = 'Choose a date for the end, or leave it empty.';
   if (bad) {
     error = bad;
-    Astro.response.status = 400;
+    Astro.response.status = other ? 409 : 400;
+  } else if (action === 'bulk_confirm') {
+    bulk = { role: bulkRole, sections, people: listEditors().filter((p) => picks.includes(p.id)) };
   } else {
     const fresh = await requireFresh(user, session, form!, ip, Astro.cookies);
     if (!fresh.ok) {
       if (fresh.expired) return Astro.redirect('/admin/login', 303);
       error = fresh.error;
       Astro.response.status = fresh.status;
+      if (action === 'bulk_apply') bulk = { role: bulkRole, sections, people: listEditors().filter((p) => picks.includes(p.id)) };
     } else {
       session = fresh.session; // rotated when a factor was just proved; the old cookie no longer works
       if (action === 'invite') {
         showInvite(await inviteEditor(user, { email: field(form!, 'email', 300), name: field(form!, 'name', 300), role: field(form!, 'role', 40), sections }, ip), 'Invite created');
       } else if (action === 'resend') {
         showInvite(await resendInvite(user, targetId, ip), 'New invite created; the old link no longer works');
+      } else if (action === 'bulk_apply') {
+        const names = new Map(listEditors().map((p) => [p.id, p.name]));
+        // Each person is judged, changed and recorded on their own, exactly as one change is.
+        results = picks.map((id) => {
+          const next = bulkFor(id, bulkRole, sections);
+          const r = changeRole(user, id, next.to, ip, next.sections);
+          return { name: names.get(id)!, ok: r.ok, text: r.ok ? 'Changed.' : r.error };
+        });
+      } else if (action === 'extra' || action === 'extra_remove') {
+        const effect = typed('effect') as 'grant' | 'remove';
+        const scoped = !!permission(extraKey)!.scoped;
+        const r = setExtra(user.id, targetId, extraKey, action === 'extra_remove' ? null : {
+          effect,
+          scope: scoped ? typed('scope') : 'all',
+          // Until the end of that day in Central Time.
+          endsAt: endsDay ? dayStartMs(addDays(endsDay, 1)) : null,
+        }, ip);
+        if (r.ok) message = action === 'extra' ? 'Saved for this person.' : 'Removed.';
+        else { error = r.error; Astro.response.status = r.status; }
       } else {
         const r =
           action === 'role' ? changeRole(user, targetId, field(form!, 'role', 40), ip, sections)
@@ -99,8 +166,8 @@ if (Astro.request.method === 'POST') {
         if (r.ok) {
           // Own account: don't render the admin view for someone who may no longer be an admin or signed in.
           if (targetId === user.id && action === 'disable') return Astro.redirect('/admin/login', 303);
-          if (targetId === user.id && action === 'role' && field(form!, 'role', 40) !== 'admin') return Astro.redirect(field(form!, 'role', 40) === 'editor' ? '/admin/editors' : '/admin', 303);
-          message = action === 'role' ? (field(form!, 'role', 40) === 'section' ? 'Role and sections saved.' : 'Role changed.') : action === 'disable' ? 'Account disabled and signed out everywhere.' : action === 'enable' ? (statusOf(targetId) === 'invited' ? 'Account re-enabled, but they have no way to sign in yet: they are back to Invited, so send them a new invite (Manage, then Send a new invite). If they still have an authenticator app set up, they will be asked for its code; if they lost it, use Reset two-step sign-in.' : 'Account re-enabled.') : action === 'revoke' ? (r.disabled ? 'Invite revoked. This person has worked here before, so the account was disabled, not deleted.' : 'Invite revoked. The link no longer works.') : action === 'oauth_unlink' ? 'Linked account removed. They were signed out everywhere.' : r.reinvite ? 'Two-step sign-in reset. They have no password, so they are back to Invited: send them a new invite (Manage, then Send a new invite).' : 'Two-step sign-in reset. They set it up again at their next sign-in.';
+          if (targetId === user.id && action === 'role' && field(form!, 'role', 40) !== 'admin') return Astro.redirect(can(loadActor(user.id), 'editors.view') ? '/admin/editors' : '/admin', 303);
+          message = action === 'role' ? (needsSections(field(form!, 'role', 40)) || hasSectionExtra(targetId) ? 'Role and sections saved.' : 'Role changed.') : action === 'disable' ? 'Account disabled and signed out everywhere.' : action === 'enable' ? (statusOf(targetId) === 'invited' ? 'Account re-enabled, but they have no way to sign in yet: they are back to Invited, so send them a new invite (Manage, then Send a new invite). If they still have an authenticator app set up, they will be asked for its code; if they lost it, use Reset two-step sign-in.' : 'Account re-enabled.') : action === 'revoke' ? (r.disabled ? 'Invite revoked. This person has worked here before, so the account was disabled, not deleted.' : 'Invite revoked. The link no longer works.') : action === 'oauth_unlink' ? 'Linked account removed. They were signed out everywhere.' : r.reinvite ? 'Two-step sign-in reset. They have no password, so they are back to Invited: send them a new invite (Manage, then Send a new invite).' : 'Two-step sign-in reset. They set it up again at their next sign-in.';
         } else {
           error = r.error;
           Astro.response.status = r.status;
@@ -114,7 +181,26 @@ if (kept === null && error && Astro.request.method === 'POST' && posted && (post
   kept = { ...posted, action: posted.action };
 }
 
-const people = listEditors();
+const everyone = listEditors();
+const people = manages ? listEditors(filter) : everyone;
+const roles = listRoles();
+const me = loadActor(user.id)!;
+const sectionNames = (keys: string[]) => inSectionOrder(keys).map((k) => getSection(k)!.label).join(', ');
+const giveable = (id: string) => mayGiveRole(me, id, allSections().map((s) => s.key));
+const filtered = !!listQuery;
+const today = chicagoDay(Date.now());
+const extraOptions = PERMISSIONS.filter((p) => grantable(p.key) && !p.floor);
+const extraText = (e: EditorRow['extras'][number]) => {
+  const p = permission(e.permission);
+  const reach = e.effect === 'grant' && p?.scoped ? `, ${SCOPE_LABEL[e.scope as Scope]?.toLowerCase() ?? e.scope}` : '';
+  const until = e.endsAt === null ? '' : e.endsAt <= Date.now() ? ' (ended)' : `, until ${fullDay(chicagoDay(e.endsAt - 1))}`;
+  return `${e.effect === 'grant' ? 'Given' : 'Taken away'}: ${p?.label ?? e.permission}${reach}${until}`;
+};
+const methods = (p: EditorRow) => [p.password ? 'Password' : '', p.passkeys ? 'Passkey' : '', ...p.links.map((l) => (l.provider === 'google' ? 'Google' : 'Microsoft 365'))].filter(Boolean).join(', ') || 'None yet';
+const roleOptionLabel: Record<string, string> = { editor: 'Editor (drafts and publishing)', section: 'Section editor (drafts and publishing in chosen sections)', contributor: 'Contributor (writes their own drafts; can’t publish)', admin: 'Administrator (also manages editors)' };
+// The order the built-in roles have always had in these menus, then the ones made on the Roles screen.
+const orderOf = (id: string, order: string[]) => { const i = order.indexOf(id); return i < 0 ? order.length : i; };
+const inOrder = (order: string[]) => [...roles].sort((a, b) => orderOf(a.id, order) - orderOf(b.id, order));
 const invited = kept?.action === 'invite' ? kept : null;
 const changing = (id: number) => (kept?.action === 'role' && kept.id === id ? kept : null);
 const fieldError = (name: InviteField) => errorField === name;
@@ -130,9 +216,10 @@ const twoFa = (p: (typeof people)[number]) => {
   return parts.length ? `${parts.join(' + ')} · ${p.recoveryCodes} recovery ${p.recoveryCodes === 1 ? 'code' : 'codes'} left` : 'Not set up';
 };
 ---
-<Admin title="Editors" current="editors">
+<Admin title="People" current="editors">
   <div class="cms-bar admin-page-head">
-    <div><p class="admin-eyebrow">Site</p><h1>Editors</h1></div>
+    <div><p class="admin-eyebrow">Site</p><h1>People</h1><p class="admin-note">Who can sign in, and what they do.</p></div>
+    {can(user, 'roles.manage') && <a class="cms-btn secondary" href="/admin/roles">Roles</a>}
     {can(user, 'activity.view') && <a class="cms-btn secondary" href="/admin/audit">Audit log</a>}
     {can(user, 'backups.manage') && <a class="cms-btn secondary" href="/admin/backups">Backups</a>}
   </div>
@@ -141,6 +228,32 @@ const twoFa = (p: (typeof people)[number]) => {
 
   {manages ? (
     <>
+      {user.role !== 'admin' && <p class="admin-note">You can manage only people who hold nothing you don’t hold yourself, and give only what you hold.</p>}
+      {results && (
+        <section class="admin-card" aria-labelledby="ec-results">
+          <h2 id="ec-results">Results</h2>
+          <ul class="ec-results">{results.map((r) => <li data-result={r.ok ? 'ok' : 'refused'}><strong>{r.name}:</strong> {r.text}</li>)}</ul>
+          <p><a href={here}>Done</a></p>
+        </section>
+      )}
+      {bulk && (
+        <section class="admin-card" aria-labelledby="ec-bulk-confirm">
+          <h2 id="ec-bulk-confirm">Change {bulk.people.length} {bulk.people.length === 1 ? 'person' : 'people'}?</h2>
+          <p>{bulk.role ? <>New role: <strong>{getRole(bulk.role)!.name}</strong>.</> : 'Each keeps their role.'}{bulk.sections.length > 0 && <> Sections, for roles and extras that use them: <strong>{sectionNames(bulk.sections)}</strong>.</>}</p>
+          <ul>{bulk.people.map((p) => <li>{p.name} (now {p.roleName})</li>)}</ul>
+          <form method="post" action={here} {...freshAttrs}>
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="action" value="bulk_apply" />
+            <input type="hidden" name="role" value={bulk.role} />
+            {bulk.sections.map((k) => <input type="hidden" name="sections" value={k} />)}
+            {bulk.people.map((p) => <input type="hidden" name="pick" value={p.id} />)}
+            <input type="hidden" name="assertion" value="" />
+            {needFresh && <FreshField id="bulk-code" hasPasskeys={hasPk} />}
+            <button type="submit">Change them</button>
+          </form>
+          <p><a href={here}>Cancel</a></p>
+        </section>
+      )}
       {shownLink && (
         <section class="admin-card ec-link" aria-labelledby="ec-link-h">
           <h2 id="ec-link-h">Invite link</h2>
@@ -154,7 +267,8 @@ const twoFa = (p: (typeof people)[number]) => {
 
       <section class="admin-card" aria-labelledby="ec-invite">
         <h2 id="ec-invite">Invite someone</h2>
-        <form method="post" action="/admin/editors" {...freshAttrs}>
+        <form method="post" action={here} {...freshAttrs}>
+          <input type="hidden" name="page_user" value={user.id} />
           <input type="hidden" name="action" value="invite" />
           <input type="hidden" name="assertion" value="" />
           <label for="inv-name">Name</label>
@@ -163,10 +277,7 @@ const twoFa = (p: (typeof people)[number]) => {
           <input id="inv-email" name="email" type="email" required maxlength="254" autocomplete="off" value={invited?.email} aria-invalid={invited && fieldError('email') ? 'true' : undefined} aria-describedby={invited && fieldError('email') ? 'ec-error' : undefined} autofocus={!!invited && fieldError('email')} />
           <label for="inv-role">Role</label>
           <select id="inv-role" name="role">
-            <option value="editor" selected={invited?.role === 'editor'}>Editor (drafts and publishing)</option>
-            <option value="section" selected={invited?.role === 'section'}>Section editor (drafts and publishing in chosen sections)</option>
-            <option value="contributor" selected={invited?.role === 'contributor'}>Contributor (writes their own drafts; can’t publish)</option>
-            <option value="admin" selected={invited?.role === 'admin'}>Administrator (also manages editors)</option>
+            {inOrder(['editor', 'section', 'contributor', 'admin']).map((r) => <option value={r.id} selected={invited?.role === r.id}>{roleOptionLabel[r.id] ?? r.name}{giveable(r.id) ? '' : ' (you don’t hold all of it)'}</option>)}
           </select>
           <SectionChecks id="inv-sections" checked={invited?.sections} error={invited && fieldError('sections') ? error : undefined} />
           {needFresh && <FreshField id="inv-code" hasPasskeys={hasPk} />}
@@ -175,10 +286,42 @@ const twoFa = (p: (typeof people)[number]) => {
         </form>
       </section>
 
+      <form method="get" action="/admin/editors" class="cms-filters ec-filters" role="search" aria-label="Find people">
+        <label>Name <input type="search" name="q" value={filter.q} maxlength="100" autocomplete="off" /></label>
+        <label>Role <select name="role"><option value="">Any role</option>{roles.map((r) => <option value={r.id} selected={filter.role === r.id}>{r.name}</option>)}</select></label>
+        <label>Account <select name="status"><option value="">Any</option><option value="active" selected={filter.status === 'active'}>Active</option><option value="invited" selected={filter.status === 'invited'}>Invited</option><option value="disabled" selected={filter.status === 'disabled'}>Disabled</option></select></label>
+        <label>Section <select name="section"><option value="">Any section</option>{allSections().map((x) => <option value={x.key} selected={filter.section === x.key}>{x.label}</option>)}</select></label>
+        <label>Two-step <select name="twoStep"><option value="">Either</option><option value="on" selected={filter.twoStep === 'on'}>Set up</option><option value="off" selected={filter.twoStep === 'off'}>Not set up</option></select></label>
+        <button type="submit" class="cms-btn secondary">Show</button>
+        {filtered && <a class="cms-btn secondary" href="/admin/editors">Show everyone</a>}
+      </form>
+      <p class="admin-note" role="status">{filtered ? `${people.length} of ${everyone.length} people` : `${everyone.length} ${everyone.length === 1 ? 'person' : 'people'}`}</p>
+
+      <details class="admin-card ec-bulk" open={errorField === 'sections' && posted?.action.startsWith('bulk')}>
+        <summary>Change several people at once</summary>
+        <form method="post" action={here} id="bulk-people">
+          <input type="hidden" name="page_user" value={user.id} />
+          <input type="hidden" name="action" value="bulk_confirm" />
+          <p class="admin-note">Tick people in the list below (at most {BULK_MAX}), then choose what changes. You confirm on the next page.</p>
+          <label for="bulk-role">Role</label>
+          <select id="bulk-role" name="role">
+            <option value="">Keep their role (change sections only)</option>
+            {inOrder(['contributor', 'editor', 'section', 'admin']).map((r) => <option value={r.id} selected={posted?.action.startsWith('bulk') && posted.role === r.id}>{r.name}</option>)}
+          </select>
+          <SectionChecks id="bulk-sections" checked={posted?.action.startsWith('bulk') ? posted.sections : []} note="Ticked sections are given to everyone whose role or extras use sections." />
+          <button type="submit" class="cms-btn secondary">Review the change</button>
+        </form>
+      </details>
+
+      {!people.length && <p>Nobody matches.</p>}
       <ul class="cms-list ec-list">
-        {people.map((p) => (
-          <li class="cms-item">
+        {people.map((p) => {
+          const why = whyNotManage(user.id, p.id);
+          const bound = p.usesSections ? sectionBoundRights(p.id) : [];
+          return (
+          <li class="cms-item" data-person={p.id}>
             <div class="ec-head">
+              {p.id !== user.id && !why && <label class="ec-pick"><input type="checkbox" name="pick" value={p.id} form="bulk-people" checked={!!bulk?.people.some((x) => x.id === p.id)} /><span class="visually-hidden">Select {p.name}</span></label>}
               <strong class="title">{p.name}</strong>
               <span class={`cms-badge ${statusBadge(p.status)}`}>{statusLabel(p.status)}</span>
               <span class="cms-badge">{p.roleName}</span>
@@ -186,35 +329,69 @@ const twoFa = (p: (typeof people)[number]) => {
             </div>
             <div class="cms-meta">
               <span>{p.email}</span>
-              {p.usesSections && <span data-sections>Sections: {p.sections.length ? inSectionOrder(p.sections).map((k) => getSection(k)!.label).join(', ') : 'none (Contributor rights only)'}</span>}
+              {p.usesSections && <span data-sections>Sections: {p.sections.length ? sectionNames(p.sections) : needsSections(p.role) ? 'none (Contributor rights only)' : 'none chosen'}{!needsSections(p.role) && ` (for their extras: ${bound.join(', ')})`}</span>}
               {p.usesSections && p.unknownSections.length > 0 && <span data-unknown-sections>Also holds: {p.unknownSections.join(', ')} (not known to this version)</span>}
+              <span>Sign-in: {methods(p)}</span>
               <span>Two-step: {twoFa(p)}</span>
               {p.links.length > 0 && <span>Linked sign-in: {p.links.map((l) => `${l.provider === 'google' ? 'Google' : 'Microsoft 365'} (since ${new Date(l.createdAt).toISOString().slice(0, 10)})`).join(', ')}</span>}
               <span>{p.lastSignIn ? <>Last sign-in <time datetime={new Date(p.lastSignIn).toISOString()} data-local>{fmtTime(p.lastSignIn)}</time></> : 'Never signed in'}</span>
               {p.status === 'invited' && p.inviteExpiresAt && <span>Invite expires <time datetime={new Date(p.inviteExpiresAt).toISOString()} data-local>{fmtTime(p.inviteExpiresAt)}</time></span>}
               {p.status === 'invited' && !p.inviteExpiresAt && <span>Invite expired</span>}
             </div>
-            <details class="ec-manage" open={!!changing(p.id)}>
+            {p.extras.length > 0 && <ul class="ec-extras" aria-label={`Extras for ${p.name}`}>{p.extras.map((e) => <li>{extraText(e)}</li>)}</ul>}
+            {why && <p class="admin-note" data-cannot-manage>You can’t manage {p.name}. {why}</p>}
+            {!why && <details class="ec-manage" open={!!changing(p.id) || (posted?.id === p.id && posted.action.startsWith('extra'))}>
               <summary>Manage {p.name}</summary>
               <div class="ec-forms">
-                <form method="post" action="/admin/editors" class="ec-form" {...freshAttrs}>
+                <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
                   <input type="hidden" name="action" value="role" />
                   <input type="hidden" name="id" value={p.id} />
                   <input type="hidden" name="assertion" value="" />
                   <label for={`role-${p.id}`}>Role</label>
                   <select id={`role-${p.id}`} name="role" autofocus={!!changing(p.id) && !fieldError('sections')}>
-                    <option value="contributor" selected={(changing(p.id)?.role ?? p.role) === 'contributor'}>Contributor</option>
-                    <option value="editor" selected={(changing(p.id)?.role ?? p.role) === 'editor'}>Editor</option>
-                    <option value="section" selected={(changing(p.id)?.role ?? p.role) === 'section'}>Section editor</option>
-                    <option value="admin" selected={(changing(p.id)?.role ?? p.role) === 'admin'}>Administrator</option>
-                    {!['admin', 'editor', 'section', 'contributor'].includes(p.role) && <option value={p.role} selected={(changing(p.id)?.role ?? p.role) === p.role}>{p.roleName}</option>}
+                    {inOrder(['contributor', 'editor', 'section', 'admin']).map((r) => <option value={r.id} selected={(changing(p.id)?.role ?? p.role) === r.id}>{r.name}</option>)}
                   </select>
-                  <SectionChecks id={`role-sections-${p.id}`} checked={changing(p.id)?.sections ?? p.sections} error={changing(p.id) && fieldError('sections') ? error : undefined} />
+                  <SectionChecks id={`role-sections-${p.id}`} checked={changing(p.id)?.sections ?? p.sections} error={changing(p.id) && fieldError('sections') ? error : undefined} note={bound.length ? `These are the sections for: ${bound.join(', ')}.` : undefined} />
                   {needFresh && <FreshField id={`role-code-${p.id}`} hasPasskeys={hasPk} />}
                   <button type="submit" class="cms-btn secondary">Change role or sections</button>
                 </form>
+                {p.id !== user.id && p.role !== 'admin' && (
+                  <>
+                    {p.extras.map((e) => (
+                      <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
+                        <input type="hidden" name="action" value="extra_remove" />
+                        <input type="hidden" name="id" value={p.id} />
+                        <input type="hidden" name="permission" value={e.permission} />
+                        <input type="hidden" name="assertion" value="" />
+                        <p class="admin-note">{extraText(e)}</p>
+                        {needFresh && <FreshField id={`xr-code-${p.id}-${e.permission}`} hasPasskeys={hasPk} />}
+                        <button type="submit" class="cms-btn secondary">Remove this extra</button>
+                      </form>
+                    ))}
+                    <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
+                      <input type="hidden" name="action" value="extra" />
+                      <input type="hidden" name="id" value={p.id} />
+                      <input type="hidden" name="assertion" value="" />
+                      <p class="admin-note">Give {p.name} one permission more than their role, or take one away. Choosing a permission they already have an extra for changes it. Connections is for administrators only.</p>
+                      <label for={`x-perm-${p.id}`}>Permission</label>
+                      <select id={`x-perm-${p.id}`} name="permission">{extraOptions.map((o) => <option value={o.key} selected={posted?.id === p.id && kept === null && posted.action === 'extra' && extraTyped.permission === o.key}>{o.label}</option>)}</select>
+                      <label for={`x-effect-${p.id}`}>Give or take away</label>
+                      <select id={`x-effect-${p.id}`} name="effect"><option value="grant">Give</option><option value="remove" selected={posted?.id === p.id && extraTyped.effect === 'remove'}>Take away</option></select>
+                      <label for={`x-scope-${p.id}`}>How far it reaches (for story and draft rights)</label>
+                      <select id={`x-scope-${p.id}`} name="scope">{SCOPES.map((x) => <option value={x} selected={posted?.id === p.id && extraTyped.scope === x}>{SCOPE_LABEL[x]}</option>)}</select>
+                      <label for={`x-ends-${p.id}`}>Last day (optional)</label>
+                      <input id={`x-ends-${p.id}`} type="date" name="ends" min={today} value={posted?.id === p.id ? extraTyped.ends : ''} />
+                      {needFresh && <FreshField id={`x-code-${p.id}`} hasPasskeys={hasPk} />}
+                      <button type="submit" class="cms-btn secondary">Save for this person</button>
+                    </form>
+                  </>
+                )}
                 {p.status === 'invited' && (
-                  <form method="post" action="/admin/editors" class="ec-form" {...freshAttrs}>
+                  <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
                     <input type="hidden" name="action" value="resend" />
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="assertion" value="" />
@@ -223,7 +400,8 @@ const twoFa = (p: (typeof people)[number]) => {
                   </form>
                 )}
                 {p.status === 'invited' && (
-                  <form method="post" action="/admin/editors" class="ec-form" {...freshAttrs}>
+                  <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
                     <input type="hidden" name="action" value="revoke" />
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="assertion" value="" />
@@ -235,7 +413,8 @@ const twoFa = (p: (typeof people)[number]) => {
                   </form>
                 )}
                 {p.status === 'active' && (
-                  <form method="post" action="/admin/editors" class="ec-form" {...freshAttrs}>
+                  <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
                     <input type="hidden" name="action" value="disable" />
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="assertion" value="" />
@@ -244,7 +423,8 @@ const twoFa = (p: (typeof people)[number]) => {
                   </form>
                 )}
                 {p.status === 'disabled' && (
-                  <form method="post" action="/admin/editors" class="ec-form" {...freshAttrs}>
+                  <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
                     <input type="hidden" name="action" value="enable" />
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="assertion" value="" />
@@ -253,7 +433,8 @@ const twoFa = (p: (typeof people)[number]) => {
                   </form>
                 )}
                 {p.links.map((l) => (
-                  <form method="post" action="/admin/editors" class="ec-form" {...freshAttrs}>
+                  <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
                     <input type="hidden" name="action" value="oauth_unlink" />
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="provider" value={l.provider} />
@@ -264,7 +445,8 @@ const twoFa = (p: (typeof people)[number]) => {
                   </form>
                 ))}
                 {p.id !== user.id && p.status !== 'invited' && (
-                  <form method="post" action="/admin/editors" class="ec-form" {...freshAttrs}>
+                  <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                    <input type="hidden" name="page_user" value={user.id} />
                     <input type="hidden" name="action" value="reset2fa" />
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="assertion" value="" />
@@ -274,9 +456,10 @@ const twoFa = (p: (typeof people)[number]) => {
                   </form>
                 )}
               </div>
-            </details>
+            </details>}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </>
   ) : (
@@ -293,7 +476,17 @@ const twoFa = (p: (typeof people)[number]) => {
 <style is:global>
   .ec-head { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; }
   .ec-head .title { font-family: var(--serif); font-size: 1.1rem; overflow-wrap: anywhere; }
-  .ec-list { margin-top: 24px; }
+  .ec-list { margin-top: 12px; }
+  .ec-pick { display: inline-flex !important; align-items: center; justify-content: center; width: 44px; min-height: 44px; margin: 0 !important; }
+  .admin-card .ec-pick input, .ec-pick input { width: 22px; min-height: 44px; margin: 0; padding: 0; }
+  .ec-extras, .ec-results { margin: 0; padding-left: 1.2em; overflow-wrap: anywhere; }
+  .ec-filters label { min-width: 0; }
+  .ec-filters input, .ec-filters select { min-height: 44px; max-width: 100%; }
+  .ec-filters input { font: inherit; padding: 9px 10px; border: 1px solid var(--adm-field); border-radius: 10px; }
+  .admin-main .ec-bulk { padding-block: 8px; }
+  .ec-bulk summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
+  .ec-bulk select { width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; }
+  .ec-form input[type=date] { min-height: 44px; font: inherit; }
   .cms-meta span { overflow-wrap: anywhere; }
   .ec-sections { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 10px 0 4px; min-width: 0; }
   .ec-sections legend { font-weight: 600; padding: 0 4px; }

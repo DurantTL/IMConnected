@@ -90,6 +90,8 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('button[data-p
 
 for (const form of document.querySelectorAll<HTMLFormElement>('form[data-fresh-form]')) {
   form.addEventListener('submit', async (event) => {
+    // A button that changes nothing (a preview) asks for no proof.
+    if ((event as SubmitEvent).submitter?.hasAttribute('formnovalidate')) return;
     const code = form.querySelector<HTMLInputElement>('input[name="code"]');
     if (!supported || form.dataset.hasPasskeys === undefined || (code && code.value.trim())) return; // normal submit
     event.preventDefault();

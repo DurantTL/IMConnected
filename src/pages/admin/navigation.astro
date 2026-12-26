@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { deadPageLinks } from '../../lib/page-links';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (!can(user, 'navigation.manage')) return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'navigation.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 let navigation = readNavigation(), error = '', success = '', signupError = '', signupValue: string | null = null;
 if (Astro.request.method === 'POST') {
   try {

@@ -11,7 +11,7 @@ import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (!can(user, 'appearance.manage')) return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'appearance.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
 let saved = readAppearance(), theme = saved.theme, accents = saved.sectionAccents;
 let error = '', success = '';

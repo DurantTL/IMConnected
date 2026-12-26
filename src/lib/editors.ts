@@ -10,7 +10,7 @@ import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
 import { can, holdsAll, sectionKeys } from './permissions';
 import { roleIdSql } from './actor-sql';
-import { getRole, mayGiveRole, roleUsesSections, storeUserRole } from './roles';
+import { getRole, hasSectionExtra, lackingWords, listExtras, mayGiveRole, roleActor, roleUsesSections, storeUserRole, type Extra } from './roles';
 import { LEGACY_SECTION_KEYS, canonicalSectionKey } from './site';
 import { retirements, sections } from './sections';
 import { SECTIONS_SQL, loadActor } from './draft-access';
@@ -34,6 +34,9 @@ export interface EditorRow {
   status: Status;
   totp: boolean;
   passkeys: number;
+  password: boolean;
+  /** Permissions given or taken away for this person (issue #244), with their end dates. */
+  extras: Extra[];
   recoveryCodes: number;
   lastSignIn: number | null;
   inviteExpiresAt: number | null;
@@ -43,7 +46,33 @@ export interface EditorRow {
   links: { provider: 'google' | 'microsoft'; createdAt: number; email: string }[];
 }
 
-export function listEditors(): EditorRow[] {
+/** What the People screen can be narrowed by (issue #245). Read by normalizePeopleFilter(): anything else is "all". */
+export interface PeopleFilter { q: string; role: string; status: Status | ''; section: string; twoStep: 'on' | 'off' | '' }
+export const PEOPLE_QUERY_MAX = 100;
+
+/** Every value is whitelisted; `q` searches names only, so no address ever holds an email someone typed to find a person. */
+export function normalizePeopleFilter(raw: Partial<Record<keyof PeopleFilter, string | null>>): PeopleFilter {
+  const q = String(raw.q ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, PEOPLE_QUERY_MAX);
+  return {
+    q: q.includes('@') ? '' : q,
+    role: raw.role && getRole(raw.role) ? raw.role : '',
+    status: raw.status === 'active' || raw.status === 'invited' || raw.status === 'disabled' ? raw.status : '',
+    section: sections().some((s) => s.key === raw.section) ? raw.section! : '',
+    twoStep: raw.twoStep === 'on' || raw.twoStep === 'off' ? raw.twoStep : '',
+  };
+}
+
+const TWO_STEP_SQL = '(EXISTS (SELECT 1 FROM totp_credentials t2 WHERE t2.user_id = u.id AND t2.confirmed_at IS NOT NULL) OR EXISTS (SELECT 1 FROM passkeys p2 WHERE p2.user_id = u.id))';
+
+export function listEditors(filter?: PeopleFilter): EditorRow[] {
+  const where: string[] = [];
+  const bound: string[] = [];
+  const add = (sql: string, value?: string) => { where.push(sql); if (value !== undefined) bound.push(value); };
+  if (filter?.q) add("lower(u.name) LIKE lower(?) ESCAPE '\\'", `%${filter.q.replace(/[\\%_]/g, '\\$&')}%`);
+  if (filter?.role) add(`${roleIdSql('u')} = ?`, filter.role);
+  if (filter?.status) add('u.status = ?', filter.status);
+  if (filter?.section) add('EXISTS (SELECT 1 FROM user_sections s2 WHERE s2.user_id = u.id AND s2.section = ?)', filter.section);
+  if (filter?.twoStep) add(filter.twoStep === 'on' ? TWO_STEP_SQL : `NOT ${TWO_STEP_SQL}`);
   const rows = getDb()
     .prepare(
       `SELECT u.id, u.name, u.email, u.status, ${SECTIONS_SQL}, ${roleIdSql('u')} AS role_id_now,
@@ -51,16 +80,17 @@ export function listEditors(): EditorRow[] {
               EXISTS (SELECT 1 FROM totp_credentials t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) AS totp,
               (SELECT COUNT(*) FROM passkeys p WHERE p.user_id = u.id) AS passkeys,
               (SELECT COUNT(*) FROM recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS recovery,
+              EXISTS (SELECT 1 FROM password_credentials pc WHERE pc.user_id = u.id) AS password,
               u.last_login_at AS last_sign_in, u.activated_at AS activated_at,
               (SELECT MAX(i.expires_at) FROM invites i WHERE i.user_id = u.id AND i.used_at IS NULL AND i.expires_at > ?) AS invite_expires
-         FROM users u ORDER BY (u.status = 'disabled'), u.role, lower(u.name)`,
+         FROM users u${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY (u.status = 'disabled'), u.role, lower(u.name)`,
     )
-    .all(Date.now()) as { id: number; name: string; email: string; role_id_now: string; role_name: string | null; sections: string | null; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null }[];
+    .all(Date.now(), ...bound) as { id: number; name: string; email: string; role_id_now: string; role_name: string | null; sections: string | null; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null; password: number }[];
   const links = getDb().prepare('SELECT user_id, provider, email_at_link, created_at FROM oauth_accounts ORDER BY created_at').all() as { user_id: number; provider: 'google' | 'microsoft'; email_at_link: string; created_at: number }[];
   return rows.map((r) => ({
     links: links.filter((l) => l.user_id === r.id).map((l) => ({ provider: l.provider, createdAt: l.created_at, email: l.email_at_link })),
-    id: r.id, name: r.name, email: r.email, role: r.role_id_now, roleName: r.role_name ?? 'Unknown role', usesSections: roleUsesSections(r.role_id_now), sections: sectionKeys(r.sections), unknownSections: unknownOf(r.sections ? r.sections.split(',') : []), status: r.status,
-    totp: r.totp === 1, passkeys: Number(r.passkeys), recoveryCodes: Number(r.recovery),
+    id: r.id, name: r.name, email: r.email, role: r.role_id_now, roleName: r.role_name ?? 'Unknown role', usesSections: roleUsesSections(r.role_id_now) || hasSectionExtra(r.id), sections: sectionKeys(r.sections), unknownSections: unknownOf(r.sections ? r.sections.split(',') : []), status: r.status,
+    totp: r.totp === 1, password: r.password === 1, extras: listExtras(r.id), passkeys: Number(r.passkeys), recoveryCodes: Number(r.recovery),
     lastSignIn: r.last_sign_in, inviteExpiresAt: r.invite_expires, everActive: r.activated_at !== null,
   }));
 }
@@ -91,23 +121,34 @@ async function deliver(actorName: string, to: string, token: string): Promise<{ 
 }
 
 /**
- * The sections posted for a role (issue #178): a section editor needs at least one and every value must be a section of
- * site.ts; for any other role they are not used. Keys only, in site.ts order.
+ * The sections posted for a role (issue #178): a role that works in chosen sections needs at least one, and every value must
+ * be a section. A person with an extra of their own limited to their sections keeps and may change sections whatever their
+ * role (issue #245); then none is allowed too. For anyone else they are not used. Keys only, in the order shown.
  */
-export function checkSections(role: string, posted: readonly string[] = []): { ok: true; sections: string[] } | { ok: false; error: string } {
-  if (!needsSections(role)) return { ok: true, sections: [] };
+export function checkSections(role: string, posted: readonly string[] = [], userId?: number): { ok: true; sections: string[] } | { ok: false; error: string } {
+  const required = needsSections(role);
+  if (!required && !(userId !== undefined && hasSectionExtra(userId))) return { ok: true, sections: [] };
   if (posted.some((k) => !sections().some((s) => s.key === canonicalSectionKey(k)))) return { ok: false, error: 'Choose sections from the list.' };
   const picked = sectionKeys(posted);
-  return picked.length ? { ok: true, sections: picked } : { ok: false, error: `Tick at least one section for a ${getRole(role)?.name ?? 'Section editor'}.` };
+  return picked.length || !required ? { ok: true, sections: picked } : { ok: false, error: `Tick at least one section for a ${getRole(role)?.name ?? 'Section editor'}.` };
 }
 
 /** Section editor and any custom role that reaches only the person's sections. */
-const needsSections = (role: string): boolean => role === 'section' || (!!getRole(role) && roleUsesSections(role));
+export const needsSections = (role: string): boolean => role === 'section' || (!!getRole(role) && roleUsesSections(role));
 
 const roleIdOf = (userId: number): string => (getDb().prepare(`SELECT ${roleIdSql('u')} AS id FROM users u WHERE u.id = ?`).get(userId) as { id: string }).id;
 
 const NOT_ALLOWED = 'You don’t have permission to do that.';
 const NOT_HELD = 'You can only manage people, and give roles, that hold nothing you don’t hold yourself.';
+const notHeld = (actorId: number, ...targets: (Parameters<typeof lackingWords>[1])[]) => NOT_HELD + lackingWords(loadActor(actorId), ...targets);
+const roleAsActor = (role: string, picked: readonly string[] = []) => roleActor(role, getRole(role)?.grants ?? [], picked);
+
+/** Why this person may not manage that account, in words for the screen, or '' when they may (or it is their own). */
+export function whyNotManage(actorId: number, targetId: number): string {
+  if (actorId === targetId) return '';
+  const actor = loadActor(actorId), target = loadActor(targetId);
+  return !target || holdsAll(actor, target) ? '' : lackingWords(actor, target).trim();
+}
 /** Why this person may not manage that account, or null. `actorId` may be the target only for an administrator. */
 function refusal(actorId: number, targetId: number | null): string | null {
   const actor = loadActor(actorId);
@@ -115,7 +156,7 @@ function refusal(actorId: number, targetId: number | null): string | null {
   if (targetId === null) return null;
   if (targetId === actorId) return actor.role === 'admin' ? null : 'You can’t change your own rights.';
   const target = loadActor(targetId);
-  return !target || holdsAll(actor, target) ? null : NOT_HELD;
+  return !target || holdsAll(actor, target) ? null : notHeld(actorId, target);
 }
 
 /**
@@ -141,7 +182,7 @@ function writeSections(userId: number, sections: readonly string[], stays: boole
   for (const k of sections) ins.run(userId, k);
 }
 
-const storedSections = (userId: number): string[] => sectionKeys((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
+export const storedSections = (userId: number): string[] => sectionKeys((getDb().prepare('SELECT section FROM user_sections WHERE user_id = ?').all(userId) as { section: string }[]).map((r) => r.section));
 /** Of stored or joined assignment keys, those this version has no section for. */
 const knownKeys = (): string[] => [...sections().map((s) => s.key), ...retirements().keys(), ...Object.keys(LEGACY_SECTION_KEYS)];
 const unknownOf = (keys: readonly string[]) => { const known = knownKeys(); return keys.filter((k) => !known.includes(k)).sort(); };
@@ -181,7 +222,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     const may = refusal(actor.id, null);
     if (may) return stop(may, 'role');
     if (existing && existing.status !== 'invited') return stop('That email already has an account.', 'email');
-    const refused = (existing ? refusal(actor.id, existing.id) : null) ?? (mayGiveRole(loadActor(actor.id), role, sections) ? null : NOT_HELD);
+    const refused = (existing ? refusal(actor.id, existing.id) : null) ?? (mayGiveRole(loadActor(actor.id), role, sections) ? null : notHeld(actor.id, roleAsActor(role, sections)));
     if (refused) return stop(refused, 'role');
     if (existing) {
       userId = existing.id;
@@ -193,7 +234,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     }
     storeUserRole(userId, role);
     writeSections(userId, sections, false);
-    if (!holdsAfter(actor.id, userId)) return stop(NOT_HELD, 'role');
+    if (!holdsAfter(actor.id, userId)) return stop(notHeld(actor.id, loadActor(userId)), 'role');
     token = replaceInvite(userId);
     db.exec('COMMIT');
   } catch (err) {
@@ -257,12 +298,14 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     // activated_at is never cleared and is set whenever an account becomes active, so Revoke invite can never delete someone who worked here.
     const now = Date.now();
     db.prepare("UPDATE users SET status = ?, updated_at = ?, activated_at = CASE WHEN ? = 'active' THEN COALESCE(activated_at, ?) ELSE activated_at END WHERE id = ?").run(status, now, status, now, targetId);
-    const stays = needsSections(t.roleId) && needsSections(next.roleId ?? t.roleId);
+    const extra = hasSectionExtra(targetId);
+    const stays = (needsSections(t.roleId) || extra) && (needsSections(next.roleId ?? t.roleId) || extra);
     if (next.roleId) storeUserRole(targetId, next.roleId);
     if (next.sections) writeSections(targetId, next.sections, stays);
     if (!holdsAfter(actor.id, targetId)) {
+      const error = notHeld(actor.id, loadActor(targetId));
       db.exec('ROLLBACK');
-      return { ok: false, error: NOT_HELD, status: 403 };
+      return { ok: false, error, status: 403 };
     }
     if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId); // signed out at once
     audit(next.action, { userId: actor.id, target: `user:${targetId}`, ip, detail: next.detail });
@@ -276,7 +319,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
 
 export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string, posted: string[] = []): ChangeResult {
   if (!getRole(level)) return { ok: false, error: 'Choose a role.', status: 400 };
-  const picked = checkSections(level, posted);
+  const picked = checkSections(level, posted, targetId);
   if (!picked.ok) return { ok: false, error: picked.error, status: 400 };
   const sections = picked.sections;
   return change(actor, targetId, ip, (t) => {
@@ -285,7 +328,7 @@ export function changeRole(actor: { id: number }, targetId: number, level: strin
     if (from === level) {
       // Same role: for a section editor this changes their sections.
       const previous = storedSections(targetId);
-      if (!needsSections(level) || previous.join() === sections.join()) return { error: 'That person already has that role.' };
+      if (!(needsSections(level) || hasSectionExtra(targetId)) || previous.join() === sections.join()) return { error: 'That person already has that role.' };
       return { sections, action: 'admin.sections_changed', detail: { sections, previous, ...(held.length ? { unknownKept: held } : {}) } };
     }
     return { roleId: level, sections, action: 'admin.role_changed', detail: { from, to: level, ...(sections.length ? { sections } : {}), ...(held.length ? { unknownRemoved: held } : {}) } };

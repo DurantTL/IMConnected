@@ -15,7 +15,7 @@ import { clientIp } from '../../../lib/request';
 export const prerender = false;
 
 const user = Astro.locals.user!;
-if (!can(user, 'correction.remove')) return new Response('Only an administrator can remove a correction.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+if (!can(user, 'correction.remove')) return new Response('You don’t have permission to open this page.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : null;
 const story = id === null ? undefined : getDb().prepare('SELECT id, slug, title, status, draft FROM stories WHERE id = ?').get(id) as { id: number; slug: string; title: string; status: string; draft: number } | undefined;
 if (!story) return new Response('Not found.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });

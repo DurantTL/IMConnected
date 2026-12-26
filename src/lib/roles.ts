@@ -12,8 +12,8 @@ import { getDb } from './db';
 import { audit } from './auth/audit';
 import { loadActor } from './draft-access';
 import { roleIdSql } from './actor-sql';
-import { BUILTIN_ROLES, FLOOR, grantable, olderAccessFor, permission, validScope, type Grant } from './permission-catalogue';
-import { can, holdsAll, isBuiltinRole, sectionKeys, type Actor } from './permissions';
+import { BUILTIN_ROLES, FLOOR, PERMISSIONS, grantable, olderAccessFor, permission, validScope, type Grant } from './permission-catalogue';
+import { can, holdsAll, isBuiltinRole, lacking, rightsOf, sectionKeys, type Actor } from './permissions';
 
 export interface Role { id: string; name: string; builtin: boolean; version: number; grants: Grant[]; people: number }
 export type RoleResult = { ok: true; id: string } | { ok: false; error: string; status: number };
@@ -40,13 +40,44 @@ export function listRoles(): Role[] {
 /** Do this role's rights depend on the person's sections? */
 export const roleUsesSections = (id: string): boolean => grantsOf(id).some(([, scope]) => scope === 'sections');
 
-/** The role part of an Actor, for asking holdsAll() about a role before anyone has it. */
-const asActor = (roleId: string, grants: readonly Grant[], sections: readonly string[] = []): Actor =>
+/** The names of permissions as a person reads them, in the catalogue's order. */
+export const permissionNames = (keys: Iterable<string>): string[] => {
+  const wanted = new Set(keys);
+  return PERMISSIONS.filter((p) => wanted.has(p.key)).map((p) => p.label);
+};
+
+/**
+ * What the actor lacks of what any of these hold, in words; '' when nothing is missing. Only permission names: what a role
+ * allows is no one's private detail.
+ */
+export function lackingWords(actor: Actor | null, ...targets: (Actor | null)[]): string {
+  const keys = new Set<string>();
+  for (const target of targets) {
+    if (!target) continue;
+    const missing = lacking(actor, target);
+    if (missing === 'admin') return ' Only an administrator can manage an administrator.';
+    for (const k of missing) keys.add(k);
+  }
+  return keys.size ? ` You don’t hold: ${permissionNames(keys).join(', ')}.` : '';
+}
+
+/** What a person holds only for certain sections, by role or by an extra of their own, in words. */
+export const sectionBoundRights = (userId: number): string[] => {
+  const actor = loadActor(userId);
+  return actor && actor.role !== 'admin' ? permissionNames([...rightsOf(actor)].filter(([, scopes]) => scopes.has('sections') && !scopes.has('all')).map(([k]) => k)) : [];
+};
+
+/** Does one of the person's own extras reach only their sections (one still running)? */
+export const hasSectionExtra = (userId: number): boolean =>
+  (getDb().prepare("SELECT permission FROM user_permissions WHERE user_id = ? AND effect = 'grant' AND scope = 'sections' AND (ends_at IS NULL OR ends_at > ?)").all(userId, Date.now()) as { permission: string }[]).some((r) => grantable(r.permission));
+
+/** The role part of an Actor, for asking permissions.ts about a role before anyone has it. */
+export const roleActor = (roleId: string, grants: readonly Grant[], sections: readonly string[] = []): Actor =>
   ({ id: Number.MAX_SAFE_INTEGER, role: roleId === 'admin' ? 'admin' : 'editor', roleId, rolePermissions: grants, sections });
 
 /** May this person give someone the role (with these sections)? */
 export const mayGiveRole = (actor: Actor | null, roleId: string, sections: readonly string[] = []): boolean =>
-  !!getRole(roleId) && holdsAll(actor, asActor(roleId, grantsOf(roleId), sections));
+  !!getRole(roleId) && holdsAll(actor, roleActor(roleId, grantsOf(roleId), sections));
 
 /** The names and rows of a role from a screen: known permissions and scopes only, each once, the floor always there. */
 function cleanGrants(input: readonly Grant[]): Grant[] | null {
@@ -110,7 +141,7 @@ export function createRole(actorId: number, input: { name: string; copyOf?: stri
     const grants = cleanGrants(input.grants ?? (input.copyOf ? grantsOf(input.copyOf) : BUILTIN_ROLES.contributor.grants));
     if (!grants) return fail('Choose permissions from the list.');
     const id = `r_${randomBytes(8).toString('hex')}`;
-    if (!holdsAll(actor, asActor(id, grants))) return fail(NOT_HELD, 403);
+    if (!holdsAll(actor, roleActor(id, grants))) return fail(NOT_HELD + lackingWords(actor, roleActor(id, grants)), 403);
     const db = getDb();
     const now = Date.now();
     db.prepare('INSERT INTO roles (id, name, builtin, created_at, updated_at) VALUES (?, ?, 0, ?, ?)').run(id, name, now, now);
@@ -130,7 +161,7 @@ function changeable(actorId: number, roleId: string, version: number): { actor: 
   if (role.id === 'admin') return fail('The Administrator role can’t be changed.', 403);
   if (actor.role !== 'admin' && roleIdOf(actorId) === role.id) return fail('You can’t change your own rights.', 403);
   if (role.version !== version) return fail(CHANGED, 409);
-  if (!holdsAll(actor, asActor(role.id, role.grants)) || !holdsAllOf(actor, peopleWith(role.id))) return fail(NOT_HELD, 403);
+  if (!holdsAll(actor, roleActor(role.id, role.grants)) || !holdsAllOf(actor, peopleWith(role.id))) return fail(NOT_HELD + lackingWords(actor, roleActor(role.id, role.grants), ...peopleWith(role.id).map(loadActor)), 403);
   return { actor, role };
 }
 
@@ -157,7 +188,7 @@ export function setRolePermissions(actorId: number, roleId: string, version: num
     if ('ok' in found) return found;
     const grants = cleanGrants(input);
     if (!grants) return fail('Choose permissions from the list.');
-    if (!holdsAll(found.actor, asActor(roleId, grants))) return fail(NOT_HELD, 403);
+    if (!holdsAll(found.actor, roleActor(roleId, grants))) return fail(NOT_HELD + lackingWords(found.actor, roleActor(roleId, grants)), 403);
     const db = getDb();
     // Name the role on everyone who has it before what it allows changes what their stored level may say.
     const people = peopleWith(roleId);
@@ -166,7 +197,7 @@ export function setRolePermissions(actorId: number, roleId: string, version: num
     const ins = db.prepare('INSERT INTO role_permissions (role_id, permission, scope) VALUES (?, ?, ?)');
     for (const [key, scope] of grants) ins.run(roleId, key, scope);
     for (const id of people) storeUserRole(id, roleId);
-    if (!holdsAllOf(found.actor, people)) return fail(NOT_HELD, 403);
+    if (!holdsAllOf(found.actor, people)) return fail(NOT_HELD + lackingWords(found.actor, ...people.map(loadActor)), 403);
     bump(roleId);
     const before = new Set(found.role.grants.map(([k, s]) => `${k} ${s}`));
     const after = new Set(grants.map(([k, s]) => `${k} ${s}`));
@@ -183,9 +214,10 @@ export function deleteRole(actorId: number, roleId: string, version: number, ip:
     if ('ok' in found) return found;
     if (found.role.builtin || isBuiltinRole(roleId)) return fail('Only roles you made can be deleted.', 403);
     const people = peopleWith(roleId);
-    // Their sections go with the role, so nothing given later applies to sections nobody chose.
+    // Their sections go with the role, so nothing given later applies to sections nobody chose. An extra of their own that
+    // reaches only their sections still needs them (issue #245).
     const sections = getDb().prepare('DELETE FROM user_sections WHERE user_id = ?');
-    for (const id of people) { storeUserRole(id, 'contributor'); sections.run(id); }
+    for (const id of people) { storeUserRole(id, 'contributor'); if (!hasSectionExtra(id)) sections.run(id); }
     if (!holdsAllOf(found.actor, people)) return fail(NOT_HELD, 403);
     getDb().prepare('DELETE FROM roles WHERE id = ?').run(roleId);
     audit('role.delete', { userId: actorId, target: `role:${roleId}`, ip, detail: { movedToContributor: people } });
@@ -210,7 +242,7 @@ export function setExtra(actorId: number, targetId: number, key: string, change:
     const known = permission(key);
     if (!known) return fail('Choose a permission from the list.');
     if (!grantable(key)) return fail('Only administrators can have that.', 403);
-    if (!holdsAll(actor, target)) return fail(NOT_HELD, 403);
+    if (!holdsAll(actor, target)) return fail(NOT_HELD + lackingWords(actor, target), 403);
     const db = getDb();
     const endsAt = change?.endsAt ?? null;
     const scope = change?.effect === 'grant' ? change.scope ?? 'all' : 'all';
@@ -222,14 +254,17 @@ export function setExtra(actorId: number, targetId: number, key: string, change:
     }
     // What the person would hold afterwards, and the permission itself (taking it away counts too), must be the actor's.
     const next: Actor = { ...target, extras: [...(target.extras ?? []).filter(([p]) => p !== key), ...(change ? [[key, change.effect, scope, endsAt] as const] : [])] };
-    const touched: Actor = asActor('touched', [[key, change?.effect === 'grant' ? scope : known.scoped ? 'sections' : 'all']], sectionKeys(target.sections));
-    if (!holdsAll(actor, next) || !holdsAll(actor, touched)) return fail(NOT_HELD, 403);
+    const touched: Actor = roleActor('touched', [[key, change?.effect === 'grant' ? scope : known.scoped ? 'sections' : 'all']], sectionKeys(target.sections));
+    if (!holdsAll(actor, next) || !holdsAll(actor, touched)) return fail(NOT_HELD + lackingWords(actor, next, touched), 403);
+    const usedSections = roleUsesSections(roleIdOf(targetId)!) || hasSectionExtra(targetId);
     if (change) {
       db.prepare('INSERT INTO user_permissions (user_id, permission, effect, scope, ends_at, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, permission) DO UPDATE SET effect = excluded.effect, scope = excluded.scope, ends_at = excluded.ends_at, created_at = excluded.created_at, created_by = excluded.created_by')
         .run(targetId, key, change.effect, scope, endsAt, Date.now(), actorId);
     } else if (!Number(db.prepare('DELETE FROM user_permissions WHERE user_id = ? AND permission = ?').run(targetId, key).changes)) {
       return fail('That person has nothing extra for that permission.', 404);
     }
+    // The last thing that used their sections is gone: so are the sections, or a later extra would apply to ones nobody chose.
+    if (usedSections && !roleUsesSections(roleIdOf(targetId)!) && !hasSectionExtra(targetId)) db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(targetId);
     storeUserRole(targetId, roleIdOf(targetId)!);
     audit('admin.permission_changed', { userId: actorId, target: `user:${targetId}`, ip, detail: { permission: key, change: change ? change.effect : 'cleared', ...(change && known.scoped && change.effect === 'grant' ? { scope } : {}), ...(endsAt ? { endsAt } : {}) } });
     return { ok: true as const };

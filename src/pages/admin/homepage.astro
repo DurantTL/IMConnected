@@ -9,7 +9,7 @@ import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (!can(user, 'homepage.manage')) return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'homepage.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
 const nameOf = (b: HomepageBlock) => isRailKey(b.key) ? `${getSection(b.section ?? '')?.label ?? 'Section'} rail` : BLOCK_INFO[b.key as FixedBlockKey]?.label ?? b.key;
 let layout = readHomepageLayout(), blocks: HomepageBlock[] = layout.blocks, version = layout.version, design: HomepageDesign = layout.design;

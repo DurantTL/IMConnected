@@ -414,6 +414,8 @@ async function routeMatrix() {
     'admin/oauth/[provider]/callback.ts': ['/admin/oauth/google/callback', null],
     'admin/published.astro': ['/admin/published', s('login', 403, 200, 200)],
     'admin/editors.astro': ['/admin/editors', s('login', 403, 200, 200)],
+    // Roles (issue #245): the built-in roles leave them to administrators.
+    'admin/roles.astro': ['/admin/roles', s('login', 403, 403, 200)],
     'admin/media/index.astro': ['/admin/media', all('login', 200)],
     'admin/media/pick.astro': [`/admin/media/pick?draft=${own.id}`, all('login', 200)],
     'admin/media/[sha].astro': [`/admin/media/${LIB}`, all('login', 200)],
@@ -524,6 +526,8 @@ async function routeMatrix() {
     'api/admin/passkeys/options.ts': [['POST', '/api/admin/passkeys/options', {}, null]],
     'api/admin/passkeys/login/options.ts': [['POST', '/api/admin/passkeys/login/options', {}, null]],
     'api/admin/passkeys/register/options.ts': [['POST', '/api/admin/passkeys/register/options', {}, null]],
+    // Leaving "See the dashboard as this role" (issue #245): anyone signed in, and it writes nothing.
+    'api/admin/view-as/stop.ts': [['POST', '/api/admin/view-as/stop', {}, s(401, 303, 303, 303)]],
     'api/admin/logout.ts': [],
   };
   for (const [file, cases] of Object.entries(API)) {
@@ -568,7 +572,7 @@ async function routeMatrix() {
     else check(`${who} bulk ${action} works`, r.status === 200 && changed, `${r.status}${changed ? '' : ' unchanged'} ${/bulk-reason">([^<]*)/.exec(r.text)?.[1] ?? ''}`);
   }
   // Administrator-only form posts.
-  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/homepage/preview', '/admin/header-footer', '/admin/appearance', '/admin/appearance/preview', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
+  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/homepage/preview', '/admin/header-footer', '/admin/appearance', '/admin/appearance/preview', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors', '/admin/roles']) {
     for (const who of ['writer', 'editor']) {
       const before = snapshot();
       const r = await req(who, 'POST', url, { action: 'role', id: String(PEOPLE.writer.id), role: 'admin', version: '0' });
@@ -641,7 +645,7 @@ function guard(covered) {
   // A new HTTP method in a listed file must be added here with its cases. ALL is only allowed as a fixed refusal.
   const METHODS = {
     'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST', 'api/admin/drafts/[id]/presence.ts': 'POST',
-    'api/admin/photos/[id].ts': 'GET', 'admin/authors/[id]/photo.ts': 'GET', 'admin/profile/photo.ts': 'GET', 'api/admin/profile/check.ts': 'POST', 'admin/authors/changes/[user]/photo.ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST', 'api/admin/pages/[id]/[action].ts': 'GET,POST', 'api/admin/pages/[id]/presence.ts': 'POST', 'api/admin/pages/[id]/photos/[sha].ts': 'GET',
+    'api/admin/photos/[id].ts': 'GET', 'admin/authors/[id]/photo.ts': 'GET', 'admin/profile/photo.ts': 'GET', 'api/admin/profile/check.ts': 'POST', 'admin/authors/changes/[user]/photo.ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST', 'api/admin/view-as/stop.ts': 'POST', 'api/admin/pages/[id]/[action].ts': 'GET,POST', 'api/admin/pages/[id]/presence.ts': 'POST', 'api/admin/pages/[id]/photos/[sha].ts': 'GET',
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
   };
@@ -917,11 +921,11 @@ async function sectionEditors(covered) {
   for (const [file, [url]] of Object.entries(covered.PAGES)) {
     const own = await fixture('own', { owner: 'youth', section: 'youth' });
     const target = file === 'admin/drafts/[id].astro' ? `/admin/drafts/${own.id}` : url;
-    const status = { ...Object.fromEntries(Object.keys(covered.PAGES).filter((f) => f.startsWith('admin/pages/')).map((f) => [f, 403])), 'admin/churches/index.astro': 403, 'admin/churches/[id]/index.astro': 403, 'admin/churches/[id]/link.astro': 403, 'admin/authors/index.astro': 403, 'admin/authors/[id]/index.astro': 403, 'admin/authors/[id]/link.astro': 403, 'admin/authors/[id]/photo.ts': 403, 'admin/profile/index.astro': 200, 'admin/profile/photo.ts': 404, 'admin/authors/changes/[user]/index.astro': 403, 'admin/authors/changes/[user]/photo.ts': 403, 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/sections/new.astro': 403, 'admin/sections/retire.astro': 403, 'admin/header-footer.astro': 403, 'admin/appearance.astro': 403, 'admin/appearance/preview.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200, 'admin/calendar.astro': 200 }[file];
+    const status = { ...Object.fromEntries(Object.keys(covered.PAGES).filter((f) => f.startsWith('admin/pages/')).map((f) => [f, 403])), 'admin/churches/index.astro': 403, 'admin/churches/[id]/index.astro': 403, 'admin/churches/[id]/link.astro': 403, 'admin/authors/index.astro': 403, 'admin/authors/[id]/index.astro': 403, 'admin/authors/[id]/link.astro': 403, 'admin/authors/[id]/photo.ts': 403, 'admin/profile/index.astro': 200, 'admin/profile/photo.ts': 404, 'admin/authors/changes/[user]/index.astro': 403, 'admin/authors/changes/[user]/photo.ts': 403, 'admin/published.astro': 200, 'admin/bulk.astro': 302, 'admin/editors.astro': 403, 'admin/roles.astro': 403, 'admin/[...path].astro': 403, 'admin/audit.astro': 403, 'admin/backups.astro': 403, 'admin/homepage.astro': 403, 'admin/homepage/preview.astro': 403, 'admin/navigation.astro': 403, 'admin/sections/new.astro': 403, 'admin/sections/retire.astro': 403, 'admin/header-footer.astro': 403, 'admin/appearance.astro': 403, 'admin/appearance/preview.astro': 403, 'admin/issues.astro': 403, 'admin/drafts/index.astro': 302, 'admin/index.astro': 200, 'admin/announcements.astro': 200, 'admin/events.astro': 200, 'admin/drafts/[id].astro': 200, 'admin/account.astro': 200, 'admin/calendar.astro': 200 }[file];
     const r = await req('youth', 'GET', target);
     if (status) check(`section editor GET ${file} -> ${status}`, r.status === status, `${r.status}`);
   }
-  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/header-footer', '/admin/appearance', '/admin/appearance/preview', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors']) {
+  for (const url of ['/admin/navigation', '/admin/homepage', '/admin/header-footer', '/admin/appearance', '/admin/appearance/preview', '/admin/issues', '/admin/audit', '/admin/backups', '/admin/editors', '/admin/roles']) {
     const before = snapshot();
     const r = await post('youth', url, { action: 'role', id: String(PEOPLE.youth.id), role: 'admin' });
     check(`section editor POST ${url} is 403 and unchanged`, r.status === 403 && snapshot() === before, `${r.status}`);

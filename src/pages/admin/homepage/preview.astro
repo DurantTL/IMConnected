@@ -11,7 +11,7 @@ import { normalizeHomepageBlocks, normalizeHomepageDesign, DESIGN_INFO } from '.
 import { readHomepageBlocks, readHomepageDesignField } from '../../../lib/homepage-form';
 import { readFormLimited } from '../../../lib/draft-http';
 export const prerender = false;
-if (!can(Astro.locals.user, 'homepage.manage')) return new Response('Administrators only.', { status: 403 });
+if (!can(Astro.locals.user, 'homepage.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 // Only the editor's Preview button (a POST) shows a preview; opening the address directly goes back to the editor.
 if (Astro.request.method !== 'POST') return Astro.redirect('/admin/homepage', 303);
 

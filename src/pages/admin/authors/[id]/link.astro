@@ -9,7 +9,7 @@ import { can } from '../../../../lib/permissions';
 import '../../../../styles/admin-authors.css';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (!can(user, 'author.link')) return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'author.link')) return new Response('You don’t have permission to open this page.', { status: 403 });
 const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 0;
 
 let post: LinkPostResult | null = null;

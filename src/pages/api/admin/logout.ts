@@ -3,6 +3,7 @@ import { SESSION_COOKIE, readSession, revokeSession, clearSessionCookie } from '
 import { audit } from '../../../lib/auth/audit';
 import { clientIp } from '../../../lib/request';
 import { forgetDestination } from '../../../lib/sign-in-return';
+import { stopViewing } from '../../../lib/view-as';
 
 export const prerender = false;
 
@@ -15,5 +16,6 @@ export const POST: APIRoute = ({ cookies, request, clientAddress }) => {
   }
   clearSessionCookie(cookies);
   forgetDestination(cookies);
+  stopViewing(cookies);
   return new Response(null, { status: 303, headers: { Location: '/admin/login', 'Cache-Control': 'no-store' } });
 };
