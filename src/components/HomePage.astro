@@ -4,7 +4,7 @@ import FeaturedPanel from '../components/FeaturedPanel.astro';
 import EventSpotlight from '../components/EventSpotlight.astro';
 import { upcomingEvents, conferenceDay } from '../lib/event-spotlight';
 import { formatDate } from '../lib/site';
-import { organization } from '../lib/organization';
+import { inPlaceWords, organization } from '../lib/organization';
 import { sections, getSection, hasDefaultName, visibleAreas } from '../lib/sections';
 import { homepageStories, HOMEPAGE_RECENT_DAYS, type getPublicStories } from '../lib/public-stories';
 import { archiveRail, ARCHIVE_LINK, ARCHIVE_LINK_LABEL } from '../lib/archive-rail';
@@ -30,7 +30,7 @@ const on = (key: string) => layout.blocks.some((b) => b.key === key && b.visible
 // Featured panel (issue #119): the newest live featured story (not an announcement) gets its own panel, so the hero and the lists skip it.
 // When the panel is hidden, that story is an ordinary story again.
 const panel = on('featured') ? featuredPanelStory(stories) : undefined;
-const statlineText = statline(allStories);
+const statlineText = inPlaceWords(statline(allStories));
 // Hero: other featured stories first, then newest
 const heroStories = stories.filter((s) => s !== panel);
 const featured = heroStories.filter((s) => s.data.featured);

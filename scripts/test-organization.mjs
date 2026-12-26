@@ -1,0 +1,431 @@
+#!/usr/bin/env node
+// Organization details (issue #255), against the BUILT server: (1) with nothing saved every page, feed and email is what
+// the release before sends, byte for byte, (2) who may change them, refused values and conflicts, (3) every place follows
+// a changed value, hostile text included, (4) prerendered pages, (5) time zones either side of midnight and across
+// daylight saving, (6) a damaged row, (7) the release before on the newer database, (8) only known files read the
+// built-in values. Throwaway DATA_DIR, synthetic data only, a local mock of the email service, no network.
+//   npm run build
+//   node scripts/test-organization.mjs        # from the repo root; PORT (default 18255, also PORT+1 and PORT+2)
+// BASE_REF (default origin/main) is the release compared with; BASE_ROOT uses an already built checkout.
+// SHOTS=<folder> saves screenshots (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { spawn, execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { createServer } from 'vite';
+import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+
+const ROOT = process.cwd();
+const PORT = Number(process.env.PORT || 18255), OLD_PORT = PORT + 1, MAIL_PORT = PORT + 2;
+const BASE = `http://localhost:${PORT}`, OLD = `http://localhost:${OLD_PORT}`;
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-org-'));
+const dataDir = path.join(scratch, 'data'), oldDir = path.join(scratch, 'data-old');
+const AUTH_SECRET = 'synthetic-organization-' + 's'.repeat(40);
+const SHOTS = process.env.SHOTS || '';
+let passes = 0, fails = 0, db;
+const logs = [], mails = [], servers = new Map();
+const check = (name, ok, extra = '') => { if (ok) { passes++; if (process.env.VERBOSE) console.log('PASS  ' + name); } else { fails++; console.log(`FAIL  ${name}  ${extra}`); } };
+const section = (name) => console.log(`-- ${name} (${passes} passed, ${fails} failed so far)`);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const q = (sql, ...a) => db.prepare(sql).all(...a);
+const one = (sql, ...a) => db.prepare(sql).get(...a);
+const run = (sql, ...a) => db.prepare(sql).run(...a);
+const diff = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return `${JSON.stringify(a.slice(Math.max(0, i - 100), i + 100))} | ${JSON.stringify(b.slice(Math.max(0, i - 100), i + 100))}`; };
+
+const mailServer = http.createServer(async (req, res) => {
+  let raw = ''; for await (const c of req) raw += c;
+  try { const m = JSON.parse(raw); for (const x of Array.isArray(m) ? m : [m]) mails.push({ ...x, port: req.headers['x-test'] }); } catch { /* not ours */ }
+  res.writeHead(200, { 'Content-Type': 'application/json' }); res.end('{"id":"mock"}');
+});
+
+async function start(root, port, dir, extra = {}) {
+  await stop(port);
+  const s = spawn(process.execPath, [...(extra.TEST_NOW ? ['--require', path.join(ROOT, 'scripts/test-clock-preload.cjs')] : []), 'dist/server/entry.mjs'], {
+    cwd: root,
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: dir, SITE_URL: BASE, AUTH_SECRET, RESEND_API_KEY: 'mock-resend-key', EMAIL_FROM: 'Synthetic <noreply@example.test>', EMAIL_REPLY_TO: '', EMAIL_CONFIRM_SECRET: 'synthetic-confirm-' + 'c'.repeat(40), EMAIL_API_URL: `http://localhost:${MAIL_PORT}/emails`, PUBLISH_TOKEN: 'synthetic-publish-' + 'p'.repeat(32), TURNSTILE_SECRET_KEY: '', DISCORD_WEBHOOK_URL: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', SCHEDULE_CHECK_MS: '3600000', SUBMIT_RATE_LIMIT: '100', NODE_OPTIONS: '--require ' + path.join(ROOT, 'scripts/test-dns-preload.cjs'), NO_PROXY: 'localhost,127.0.0.1', ...extra },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  servers.set(port, s);
+  s.stdout.on('data', (d) => logs.push(String(d))); s.stderr.on('data', (d) => logs.push(String(d)));
+  for (let i = 0; i < 150; i++) { try { await fetch(`http://localhost:${port}/admin/login`); return true; } catch { await sleep(200); } }
+  return false;
+}
+async function stop(port) {
+  const s = servers.get(port);
+  if (!s) return;
+  servers.delete(port);
+  const done = new Promise((r) => s.once('exit', r)); s.kill(); await done;
+}
+
+// ---------- the release before ----------
+function release(ref) {
+  if (process.env.BASE_ROOT) return process.env.BASE_ROOT;
+  const dir = path.join(scratch, 'release'); fs.mkdirSync(dir);
+  try { execFileSync('sh', ['-c', 'git archive "$1" -o "$2/r.tar" && tar -x -f "$2/r.tar" -C "$2"', 'sh', ref, dir], { cwd: ROOT, stdio: 'ignore' }); } catch { return null; }
+  let m = ROOT; while (!fs.existsSync(path.join(m, 'node_modules/astro')) && path.dirname(m) !== m) m = path.dirname(m);
+  fs.symlinkSync(path.join(m, 'node_modules'), path.join(dir, 'node_modules'));
+  execFileSync(process.execPath, [path.join(m, 'node_modules/astro/bin/astro.mjs'), 'build'], { cwd: dir, stdio: 'ignore' });
+  return dir;
+}
+
+// ---------- synthetic data ----------
+const P = {};
+function person(key, role = 'editor', roleId = null) {
+  const now = Date.now(), token = randomBytes(32).toString('base64url');
+  const id = Number(run("INSERT INTO users (email, name, role, access, status, created_at, updated_at, activated_at) VALUES (?, ?, ?, 'full', 'active', ?, ?, ?)", `${key}@e2e-mail.com`, `Synthetic ${key}`, role, now, now, now).lastInsertRowid);
+  if (roleId) run('UPDATE users SET role_id = ? WHERE id = ?', roleId, id);
+  run('INSERT INTO sessions (id, user_id, created_at, last_seen_at, expires_at, mfa_passed, fresh_at) VALUES (?, ?, ?, ?, ?, 1, ?)', createHash('sha256').update(token).digest('hex'), id, now, now, now + 10 * 86_400_000, now);
+  P[key] = { id, token };
+}
+async function req(who, method, url, fields, { base = BASE, origin } = {}) {
+  const h = who ? { Cookie: `__Host-imc_session=${P[who].token}` } : {};
+  if (method !== 'GET') h.Origin = origin ?? BASE;
+  let body;
+  if (fields) { body = new URLSearchParams(fields); h['Content-Type'] = 'application/x-www-form-urlencoded'; }
+  const res = await fetch(base + url, { method, headers: h, body, redirect: 'manual' });
+  return { status: res.status, text: await res.text(), loc: res.headers.get('location') ?? '', headers: res.headers };
+}
+const get = (url, who, o) => req(who, 'GET', url, undefined, o);
+const post = (url, fields, who = 'admin', o) => req(who, 'POST', url, fields, o);
+
+const DEFAULTS = { name: 'IMConnected', tagline: 'Stories of faith in action across Iowa and Missouri', description: 'News, features and stories from the churches, schools and ministries of the Iowa-Missouri Conference of Seventh-day Adventists.', publisher: 'Iowa-Missouri Conference of Seventh-day Adventists', publisherUrl: 'https://imsda.org', contactEmail: 'communication@imsda.org', timeZone: 'America/Chicago', placeOne: 'Church', placeMany: 'Churches' };
+const MADE_UP = { name: 'Lantern Weekly', tagline: 'Notes from the Northern Harbor District', description: 'Synthetic news from a made-up district of learning centers.', publisher: 'Northern Harbor District', publisherUrl: 'https://harbor.example.org', contactEmail: 'desk@harbor.example.org', timeZone: 'Pacific/Auckland', placeOne: 'Campus', placeMany: 'Campuses' };
+const version = () => one('SELECT version FROM organization_settings WHERE id = 1')?.version ?? 0;
+/** Save through the screen; `over` changes fields from what is saved now. */
+async function save(over, { who = 'admin', ver = version(), pageUser, was = true, origin } = {}) {
+  const row = one('SELECT config FROM organization_settings WHERE id = 1');
+  const now = { ...DEFAULTS, ...(row ? JSON.parse(row.config) : {}) };
+  const fields = { ...now, ...over, version: String(ver), page_user: String(pageUser ?? P[who].id) };
+  if (was) for (const [k, v] of Object.entries(was === true ? now : was)) fields[`was_${k}`] = v;
+  return post('/admin/organization', fields, who, { origin });
+}
+const escape = (v) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const titleOf = (html) => /<title>([^<]*)<\/title>/.exec(html)?.[1] ?? '';
+const metaOf = (html, name) => new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)"`).exec(html)?.[1] ?? '';
+/** The markup without attribute values (quoted text there is inert) or structured data (parsed on its own below). */
+const bare = (html) => html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '').replace(/="[^"]*"/g, '=""');
+const textOf = (html) => html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+// ---------- the pages, feeds and emails compared and followed ----------
+const PUBLIC = ['/', '/news/', '/news/churches/', '/features/', '/stories/synthetic-story/', '/stories/synthetic-event/', '/announcements/', '/issues/', '/issues/1/', '/churches/', '/churches/synthetic-hill/', '/stories.json', '/rss.xml', '/api/navigation', '/api/churches', '/submit/', '/submit/thanks/', '/search/', '/confirm/', '/no-such-page/'];
+const PRERENDERED = ['/submit/', '/submit/thanks/', '/search/', '/confirm/', '/no-such-page/'];
+const DASHBOARD = ['/admin', '/admin/calendar', '/admin/my-work', '/admin/published', '/admin/editors', '/admin/churches', '/admin/account', '/admin/login'];
+
+function seed() {
+  const now = Date.parse('2027-03-01T12:00:00Z');
+  person('admin', 'admin'); person('editor'); person('admin2', 'admin');
+  run("INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES ('custom-x', 'Synthetic custom', 0, 1, 1, 1)");
+  run("INSERT INTO role_permissions (role_id, permission, scope) VALUES ('custom-x', 'stories.write', 'all'), ('custom-x', 'organization.manage', 'all')");
+  person('custom', 'editor', 'custom-x');
+  run("INSERT INTO newsletter_issues (number, date, title, created_at, updated_at) VALUES (1, '2027-02-20', '', ?, ?)", now, now);
+  const church = Number(run("INSERT INTO churches (slug, name, type, visible, created_at, updated_at) VALUES ('synthetic-hill', 'Synthetic Hill', 'church', 1, ?, ?)", now, now).lastInsertRowid);
+  run("INSERT INTO profile_slugs (kind, slug, profile_id) VALUES ('church', 'synthetic-hill', ?)", church);
+  const story = (slug, title, date, announcement) => run("INSERT INTO stories (slug, title, dek, section, area, author, church, church_id, date, body, status, source, published_at, updated_at, draft, newsletter_issue, announcement) VALUES (?, ?, 'A synthetic summary.', 'news', 'churches', 'Pat Example', 'Synthetic Hill', ?, ?, 'Synthetic body text.', 'live', 'editor', ?, ?, 0, 1, ?)", slug, title, church, date, now, now, announcement);
+  story('synthetic-story', 'Synthetic harvest story', '2027-02-21', null);
+  story('synthetic-event', 'Synthetic supper', '2027-02-22', JSON.stringify({ kind: 'event', eventDate: '2027-03-10', location: 'Hall', links: [] }));
+}
+
+/** Built assets carry a hash of their own code, which changed; nothing else may. */
+const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+/** The dashboard: also without its new menu link, stylesheets and the dashboard's own script names. */
+const sameAdmin = (s) => same(s).replace(/<li><a href="\/admin\/organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+  .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
+
+async function compare(old) {
+  run('PRAGMA wal_checkpoint(TRUNCATE)');
+  fs.cpSync(dataDir, oldDir, { recursive: true });
+  if (!check2('the earlier release starts', await start(old, OLD_PORT, oldDir))) return;
+  for (const url of PUBLIC) {
+    const a = await get(url), b = await get(url, null, { base: OLD });
+    check(`nothing saved: ${url} is byte for byte what it was`, a.status === b.status && same(a.text) === same(b.text), `${a.status}/${b.status} ${diff(same(a.text), same(b.text))}`);
+  }
+  const bearer = { headers: { Authorization: 'Bearer synthetic-publish-' + 'p'.repeat(32) } };
+  const [sa, sb] = await Promise.all([BASE, OLD].map(async (base) => same(await (await fetch(`${base}/api/stories`, bearer)).text())));
+  check('nothing saved: /api/stories is byte for byte what it was', sa === sb && sa.includes('synthetic-story'), diff(sa, sb));
+  for (const url of DASHBOARD) {
+    const who = url === '/admin/login' ? null : 'admin';
+    const a = await get(url, who), b = await get(url, who, { base: OLD });
+    check(`nothing saved: ${url} reads as it did`, a.status === b.status && sameAdmin(a.text) === sameAdmin(b.text), `${a.status}/${b.status} ${diff(sameAdmin(a.text), sameAdmin(b.text))}`);
+  }
+}
+const check2 = (name, ok) => { check(name, ok, logs.slice(-5).join('')); return ok; };
+
+/** Every email builder of one checkout, with fixed input. */
+async function builders(root) {
+  const vite = await createServer({ root, configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+  const E = await vite.ssrLoadModule('/src/lib/email.ts');
+  const link = 'https://stories.example.test/x';
+  return {
+    vite,
+    all: () => [
+      E.buildConfirmEmail('A title', link), E.buildSubmissionNotice('A title', 'Synthetic Hill', link), E.buildSubmissionNotice('A title', '', link, true, 'event'),
+      E.buildBatchNotice([{ id: 1, title: 'One' }, { id: 2, title: 'Two' }], link), E.buildPublishedEmail('A title', link), E.buildInviteEmail('Synthetic admin', link),
+      E.buildBackupAlert(50, 'a synthetic error', link), E.buildBackupAlert(null, null, link), E.buildWorkflowEmail('review', 'A title', link),
+      E.buildSummaryEmail([{ name: 'Sent for review', lines: [{ title: 'One', link }] }], true, link),
+    ],
+  };
+}
+
+/** A public form submission, its confirmation and the editors' notices, as sent by the server at `base`. */
+async function submit(base, title) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries({ name: 'Riley Sample', email: 'riley@e2e-mail.com', church: 'Synthetic Hill', section: 'news', area: 'churches', title, body: 'Synthetic story text for the organization test. '.repeat(6), consent: 'yes', website: '', t: Date.now() - 20_000 })) fd.append(k, String(v));
+  const from = mails.length;
+  const r = await fetch(`${base}/api/submit`, { method: 'POST', headers: { Origin: BASE, Accept: 'application/json' }, body: fd });
+  for (let i = 0; i < 60 && mails.length < from + 4; i++) await sleep(100);
+  await sleep(300);
+  return { status: r.status, sent: mails.slice(from).sort((a, b) => String(a.to).localeCompare(String(b.to))) };
+}
+const mailText = (list) => JSON.stringify(list.map(({ from, to, subject, text, html, reply_to }) => ({ from, to, subject, text, html, reply_to }))).replace(/([?&]t=)[^"\\ &]+/g, '$1X').replace(/drafts\/\d+/g, 'drafts/N');
+
+let browser;
+try {
+  await new Promise((r) => mailServer.listen(MAIL_PORT, r));
+  db = openDatabase(dataDir);
+  runMigrations(db, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
+  run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1'); // before any server: no archive stories
+  seed();
+  if (!(await start(ROOT, PORT, dataDir))) throw new Error('the server did not start: ' + logs.join(''));
+  check('migration 065 is applied, the row is absent and administrators hold the permission', !!one("SELECT 1 FROM schema_migrations WHERE name = '065_organization.sql'") && version() === 0 && !!one("SELECT 1 FROM role_permissions WHERE role_id = 'admin' AND permission = 'organization.manage'"));
+
+  section('nothing saved: the same as the release before');
+  const old = release(process.env.BASE_REF || 'origin/main');
+  if (!old) console.log('SKIP  comparing with the earlier release: it is not in this checkout');
+  else {
+    await compare(old);
+    process.env.DATA_DIR = dataDir;
+    delete process.env.EMAIL_REPLY_TO;
+    const was = await builders(old), is = await builders(ROOT);
+    const a = JSON.stringify(is.all()), b = JSON.stringify(was.all());
+    check('nothing saved: every email builder says what it did', a === b, diff(a, b));
+    await was.vite.close(); await is.vite.close();
+    const mine = await submit(BASE, 'Synthetic form story'), theirs = await submit(OLD, 'Synthetic form story');
+    check('nothing saved: a submission sends the very same emails', mine.status === 200 && mine.sent.length >= 3 && mailText(mine.sent) === mailText(theirs.sent), `${mine.status} ${mine.sent.length}/${theirs.sent.length} ${diff(mailText(mine.sent), mailText(theirs.sent))}`);
+    await stop(OLD_PORT);
+  }
+
+  section('who, refused values, conflicts');
+  let r = await get('/admin/organization', 'admin');
+  check('the screen shows the defaults and every field', r.status === 200 && Object.entries(DEFAULTS).every(([k, v]) => r.text.includes(`id="org-${k}"`) && r.text.includes(escape(v))) && r.text.includes('<option value="Pacific/Auckland"') && r.text.includes('name="page_user"'));
+  check('an anonymous visitor is sent to sign in', (await get('/admin/organization')).status === 302);
+  for (const who of ['editor', 'custom']) check(`${who}: the screen and saving are refused`, (await get('/admin/organization', who)).status === 403 && (await save({ name: 'Nope' }, { who })).status === 403 && version() === 0);
+  check('a wrong Origin is refused', (await save({ name: 'Nope' }, { origin: 'https://evil.example' })).status === 403 && version() === 0);
+  check('another person’s open page is refused', (await save({ name: 'Nope' }, { pageUser: P.editor.id })).status === 409 && version() === 0);
+  check('saving nothing new writes no row', (await save({})).loc === '/admin/organization?n=unchanged' && version() === 0);
+  for (const [why, over] of [
+    ['an empty name', { name: '   ' }], ['a name too long', { name: 'x'.repeat(41) }], ['a newline', { tagline: 'one\ntwo' }], ['a control character', { publisher: 'a\u0007b' }], ['a right-to-left override', { name: 'ab\u202Ecd' }],
+    ['an http address', { publisherUrl: 'http://example.org' }], ['a javascript address', { publisherUrl: 'javascript:alert(1)' }], ['an address with a password', { publisherUrl: 'https://a:b@example.org' }], ['an address with no dot', { publisherUrl: 'https://localhost' }],
+    ['not an email', { contactEmail: 'a@b' }], ['two emails', { contactEmail: 'a@example.org,b@example.org' }], ['an email with a header', { contactEmail: 'a@example.org\nBcc: x@example.org' }],
+    ['an unknown time zone', { timeZone: 'Mars/Base' }], ['an empty place', { placeOne: '' }], ['a place too long', { placeMany: 'y'.repeat(31) }],
+  ]) { const res = await save(over); check('refused: ' + why, res.status === 400 && version() === 0 && /role="alert"/.test(res.text), String(res.status)); }
+  r = await save({ name: 'Harbor News', tagline: '' });
+  check('a refused save keeps what was typed and names the field', r.text.includes('value="Harbor News"') && /id="org-tagline"[^>]*aria-invalid="true"/.test(r.text));
+
+  r = await save({ tagline: 'First synthetic tagline' });
+  check('a save is version 1, audited by field names only', r.loc === '/admin/organization?n=saved' && version() === 1 && JSON.parse(one("SELECT detail FROM audit_log WHERE action = 'organization.update'").detail).fields.join() === 'tagline' && !JSON.stringify(q('SELECT * FROM audit_log')).includes('First synthetic'), r.loc);
+  r = await save({ name: 'Typed Name' }, { ver: 0, who: 'admin2', was: DEFAULTS });
+  check('a stale save is a 409 that saves nothing, shows what is saved beside what was typed and keeps the other change', r.status === 409 && version() === 1 && r.text.includes('value="Typed Name"') && r.text.includes('value="First synthetic tagline"') && /Saved now: <strong[^>]*>IMConnected</.test(r.text) && r.text.includes('name="version" value="1"'), String(r.status));
+  await save({ tagline: DEFAULTS.tagline });
+
+  section('every place follows, and hostile text');
+  const before = (await get('/')).text; // primes the page cache
+  await save(MADE_UP);
+  const after = (await get('/')).text;
+  check('the cached home page follows at once', before !== after && titleOf(after) === `${MADE_UP.name} — ${MADE_UP.tagline}`, titleOf(after));
+  const OLD_WORDS = /IMConnected(?! Studio)|Iowa-Missouri|communication@imsda\.org|imsda\.org|Stories of faith in action across/;
+  for (const url of PUBLIC.filter((u) => !u.startsWith('/api/'))) {
+    const page = (await get(url)).text;
+    const left = OLD_WORDS.exec(page.replace(/https:\/\/stories\.imadventist\.org/g, ''));
+    check(`${url} says the new organization everywhere`, !left && page.includes(MADE_UP.name), left ? page.slice(left.index - 120, left.index + 80) : titleOf(page));
+    if (url.endsWith('/') && url !== '/confirm/') check(`${url} has the new name in its title and meta tags`, titleOf(page).includes(MADE_UP.name) && metaOf(page, 'og:site_name') === MADE_UP.name && !OLD_WORDS.test(metaOf(page, 'description')), titleOf(page));
+  }
+  const feed = JSON.parse((await get('/stories.json')).text), rss = (await get('/rss.xml')).text;
+  check('feeds carry the name and keep their shape and version', feed.title === MADE_UP.name && feed.version === 1 && Object.keys(feed).join() === 'version,title,home,generated,stories' && rss.includes(`<title>${MADE_UP.name}</title>`) && rss.includes(MADE_UP.description), Object.keys(feed).join());
+  const nav = JSON.parse((await get('/api/navigation')).text);
+  check('the header and footer wording that was still the default follows', nav.chrome.header.strip === MADE_UP.publisher && nav.chrome.footer.intro === `${MADE_UP.tagline}. A publication of the ${MADE_UP.publisher}.` && nav.chrome.footer.copyright === MADE_UP.publisher && nav.chrome.org.publisherUrl === MADE_UP.publisherUrl && JSON.stringify(nav.chrome.footer.involved.links).includes('mailto:desk@harbor.example.org'), JSON.stringify(nav.chrome));
+  const listing = (await get('/churches/')).text, form = (await get('/submit/')).text, search = (await get('/search/')).text;
+  check('“Church” follows as a label; addresses stay', titleOf(listing).startsWith('Campuses and schools') && listing.includes('<h1') && textOf(listing).includes('Campuses and schools') && textOf(form).includes('Campus, school or club') && search.includes('A topic, campus or person') && listing.includes('href="/churches/synthetic-hill/"'), titleOf(listing));
+  const entries = textOf((await get('/admin/churches', 'admin')).text), inbox = (await get('/admin', 'admin')).text;
+  check('the dashboard says it too', entries.includes('Campuses and schools') && inbox.includes(`<strong>${MADE_UP.name}</strong>`) && inbox.includes('data-place-one="Campus"'), `${entries.slice(0, 200)} | ${/adm-brand-text.{0,80}/.exec(inbox)?.[0]} | ${/<body[^>]*>/.exec(inbox)?.[0]}`);
+  check('the home page counts places in their new word', /\d campus, school or club across/.test((await get('/')).text));
+  check('the submit form counts today in the new zone', form.includes(`timeZone: '${MADE_UP.timeZone}'`));
+  let m = await submit(BASE, 'Synthetic harbor story');
+  check('emails say the new organization', m.status === 200 && m.sent.length >= 3 && m.sent.every((x) => !OLD_WORDS.test(`${x.subject}${x.text}${x.html}`)) && m.sent.some((x) => x.subject === `Please confirm your ${MADE_UP.name} story`) && m.sent.some((x) => x.text.includes('Campus: Synthetic Hill')), JSON.stringify(m.sent.map((x) => x.subject)));
+
+  // Saved header and footer words stay; default ones follow.
+  const chrome = await get('/admin/header-footer', 'admin');
+  const fields = {};
+  for (const x of chrome.text.matchAll(/<input[^>]*>/g)) { const n = /name="([^"]+)"/.exec(x[0])?.[1]; if (!n) continue; if (/type="checkbox"/.test(x[0])) { if (/\schecked/.test(x[0])) fields[n] = 'on'; } else fields[n] = (/value="([^"]*)"/.exec(x[0])?.[1] ?? '').replace(/&amp;/g, '&'); }
+  for (const x of chrome.text.matchAll(/<textarea[^>]*name="([^"]+)"[^>]*>([^<]*)</g)) fields[x[1]] = x[2];
+  for (const x of chrome.text.matchAll(/<select[^>]*name="([^"]+)"[\s\S]*?<\/select>/g)) fields[x[1]] = /<option value="([^"]*)" selected/.exec(x[0])?.[1] ?? /<option value="([^"]*)"/.exec(x[0])?.[1] ?? '';
+  fields.f_copyright = 'My own synthetic copyright';
+  fields.action = 'save'; fields.version = '0';
+  r = await post('/admin/header-footer', fields);
+  check('(setup) a header and footer save with one own wording', r.status === 200 || r.status === 303, String(r.status));
+  await save({ publisher: 'Southern Harbor District' });
+  let home = (await get('/')).text;
+  check('after another change the saved own words stay and the default words follow', home.includes('My own synthetic copyright') && home.includes('A publication of the') && home.includes('Southern Harbor District') && !home.includes('>Northern Harbor District</'), home.slice(home.indexOf('<footer'), home.indexOf('<footer') + 900));
+
+  const HOSTILE = { name: `<x>"&' $1</script>`, tagline: '<img src=x onerror=alert(1)> {name}', description: '"><script>alert(2)</script>', publisher: '</script><b>Pub</b> $&', placeOne: '<i>Spot</i>', placeMany: '<i>Spots</i>' };
+  r = await save(HOSTILE);
+  check('(setup) hostile text is saved as plain text', r.loc === '/admin/organization?n=saved', String(r.status));
+  for (const url of [...PUBLIC.filter((u) => !u.startsWith('/api/') && u !== '/stories.json'), '/admin', '/admin/organization', '/admin/churches']) {
+    const page = (await get(url, url.startsWith('/admin') ? 'admin' : null)).text;
+    check(`hostile text is escaped on ${url}`, !/<x>|<img src=x|<script>alert\(|<b>Pub<\/b>|<i>Spot/i.test(bare(page)), bare(page).slice(Math.max(0, bare(page).search(/<x>|<img src=x|<script>alert\(|<b>Pub|<i>Spot/i) - 100)).slice(0, 180));
+  }
+  const story = (await get('/stories/synthetic-story/')).text;
+  const ld = [...story.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((x) => JSON.parse(x[1]));
+  check('structured data stays one well formed block with the publisher as typed', ld.some((x) => x.publisher?.name === HOSTILE.publisher), JSON.stringify(ld).slice(0, 300));
+  m = await submit(BASE, 'Synthetic hostile story');
+  check('email headers stay one line and the HTML is escaped', m.sent.length >= 3 && m.sent.every((x) => !/[\r\n]/.test(x.subject) && !/<x>|<img src=x|<b>Pub<\/b>|<i>Spot/.test(x.html)), JSON.stringify(m.sent.map((x) => x.subject)));
+  await save(MADE_UP);
+
+  section('the server’s own email settings still win');
+  await start(ROOT, PORT, dataDir, { EMAIL_REPLY_TO: 'server@example.test' });
+  m = await submit(BASE, 'Synthetic reply story');
+  check('EMAIL_FROM and EMAIL_REPLY_TO win over the contact email', m.sent.length >= 3 && m.sent.every((x) => x.from === 'Synthetic <noreply@example.test>' && JSON.stringify(x.reply_to).includes('server@example.test')), JSON.stringify(m.sent[0]));
+  await start(ROOT, PORT, dataDir);
+  m = await submit(BASE, 'Synthetic contact story');
+  check('without them replies go to the contact email', m.sent.length >= 3 && m.sent.every((x) => JSON.stringify(x.reply_to).includes(MADE_UP.contactEmail)), JSON.stringify(m.sent[0]?.reply_to));
+
+  section('time zones');
+  // 2027-03-09 20:00Z is March 9 in Chicago and March 10 in Auckland.
+  run('UPDATE organization_settings SET config = ?, version = version + 1', JSON.stringify(DEFAULTS));
+  run("UPDATE stories SET announcement = ?, rev = rev + 1 WHERE slug = 'synthetic-event'", JSON.stringify({ kind: 'event', eventDate: '2027-03-09', location: 'Hall', links: [] }));
+  const then = Date.parse('2027-03-09T19:59:00Z');
+  run('UPDATE sessions SET created_at = ?, last_seen_at = ?, fresh_at = ?, expires_at = ?', then, then, then, then + 30 * 86_400_000);
+  await start(ROOT, PORT, dataDir, { TEST_NOW: '2027-03-09T20:00:00Z' });
+  const spotlight = async () => /class="event-spotlight/.test((await get('/')).text);
+  const created = await post('/api/admin/drafts/new', {});
+  const id = Number(/drafts\/(\d+)/.exec(created.loc)?.[1]);
+  const row = () => one('SELECT * FROM drafts WHERE id = ?', id);
+  check('today’s event shows for Chicago; a new draft keeps the date it always had', (await spotlight()) && row().date === '2027-03-09', row().date);
+  await post(`/api/admin/drafts/${id}/save`, { version: row().updated_at, title: 'Synthetic scheduled', dek: 'A synthetic summary.', section: 'news', area: 'churches', author: 'Pat Example', church: '', date: '2027-03-09', body: 'Synthetic story text to schedule.' });
+  await post(`/api/admin/drafts/${id}/schedule`, { version: row().updated_at, publish_at: '2027-03-20T09:30' });
+  check('(setup) a publish is scheduled for 9:30 in Chicago', row().publish_at === Date.parse('2027-03-20T14:30:00Z'), String(row().publish_at));
+  run("UPDATE drafts SET due_date = '2027-03-09' WHERE id = ?", id);
+  await save({ timeZone: 'Pacific/Auckland' });
+  check('after the change the schedule keeps its moment and stored days do not move', row().publish_at === Date.parse('2027-03-20T14:30:00Z') && row().due_date === '2027-03-09' && row().date === '2027-03-09');
+  let page = (await get(`/admin/drafts/${id}`, 'admin')).text;
+  check('the editor shows the new clock time and names the new zone', page.includes('value="2027-03-21T03:30"') && page.includes('New Zealand Time') && !page.includes('Central Time') && page.includes('Mar 21, 2027'), /name="publish_at"[^>]*>/.exec(page)?.[0]);
+  check('the event of March 9 is over in Auckland', !(await spotlight()));
+  page = (await get('/admin/calendar?month=2027-03', 'admin')).text;
+  check('the calendar says the zone and puts the schedule on its Auckland day', page.includes('Days and times are New Zealand Time.') && !page.includes('Central'), '');
+  const east = await post('/api/admin/drafts/new', {});
+  check('a new draft takes the organization’s day', one('SELECT date FROM drafts WHERE id = ?', Number(/drafts\/(\d+)/.exec(east.loc)?.[1])).date === '2027-03-10');
+  await save({ timeZone: 'America/Chicago' });
+  check('and back again: the event shows without a restart', await spotlight());
+  await stop(PORT);
+
+  // The clock itself, straight from the modules.
+  process.env.DATA_DIR = dataDir;
+  const vite = await createServer({ configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
+  const load = (m) => vite.ssrLoadModule(`/src/lib/${m}.ts`);
+  const [O, C, S, W, N, CT, St] = [await load('organization'), await load('calendar-dates'), await load('scheduled-publish'), await load('work-sql'), await load('notice-prefs'), await load('central-time'), await load('story-store')];
+  const at = (iso) => Date.parse(iso);
+  const zone = (z) => { run('UPDATE organization_settings SET config = ?, version = version + 1', JSON.stringify({ ...DEFAULTS, timeZone: z })); O.forgetOrganization(); };
+  zone('Pacific/Auckland');
+  check('Auckland: either side of midnight', W.chicagoDay(at('2027-03-09T10:59:59Z')) === '2027-03-09' && W.chicagoDay(at('2027-03-09T11:00:00Z')) === '2027-03-10' && C.dayStartMs('2027-03-10') === at('2027-03-09T11:00:00Z'));
+  check('Auckland: the 25-hour and 23-hour days', C.dayStartMs('2027-04-05') - C.dayStartMs('2027-04-04') === 25 * 3_600_000 && C.dayStartMs('2027-09-27') - C.dayStartMs('2027-09-26') === 23 * 3_600_000);
+  check('Auckland: a skipped time does not exist, a repeated one says which', S.chicagoLocalToMs('2027-09-26T02:30') === null && S.isChicagoGap('2027-09-26T02:30') && C.clockTime(at('2027-04-03T13:30:00Z')).endsWith('GMT+13') && CT.centralTime(at('2027-04-03T14:30:00Z')).includes('New Zealand Time (GMT+12)'), CT.centralTime(at('2027-04-03T14:30:00Z')));
+  check('Auckland: a time goes there and back, quiet hours and the month follow', S.msToChicagoInput(S.chicagoLocalToMs('2027-09-26T03:30')) === '2027-09-26T03:30' && N.chicagoClock(at('2027-03-09T11:05:00Z')).minutes === 5 && St.chicagoMonthStart(at('2027-02-28T12:00:00Z')).startMs === at('2027-02-28T11:00:00Z'), String(St.chicagoMonthStart(at('2027-02-28T12:00:00Z')).startMs));
+  for (const z of ['America/Chicago', 'Pacific/Auckland', 'Asia/Kathmandu', 'America/Havana', 'America/Santiago', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'UTC']) {
+    zone(z);
+    const bad = [];
+    for (let day = '2027-01-01'; day < '2028-01-01'; day = C.addDays(day, 1)) { const s = C.dayStartMs(day); if (W.chicagoDay(s) !== day || W.chicagoDay(s - 1000) !== C.addDays(day, -1)) bad.push(day); }
+    check(`${z}: every day of 2027 begins where the day before ends`, !bad.length, bad.slice(0, 3).join());
+    const hours = [];
+    for (let ms = at('2027-01-01T00:00:00Z'); ms < at('2028-01-01T00:00:00Z'); ms += 1_800_000) { const back = S.chicagoLocalToMs(S.msToChicagoInput(ms)); if (back === null || S.msToChicagoInput(back) !== S.msToChicagoInput(ms)) hours.push(new Date(ms).toISOString()); }
+    check(`${z}: every half hour of 2027 reads back as the same clock time`, !hours.length, hours.slice(0, 3).join());
+  }
+  await vite.close();
+  const real = Date.now();
+  run('UPDATE sessions SET created_at = ?, last_seen_at = ?, fresh_at = ?, expires_at = ?', real, real, real, real + 10 * 86_400_000);
+
+  section('a damaged row');
+  await start(ROOT, PORT, dataDir);
+  run('UPDATE organization_settings SET config = ?, version = version + 1', JSON.stringify({ name: 42, tagline: 'a\nb', publisherUrl: 'javascript:alert(1)', contactEmail: 'no', timeZone: 'Mars/Base', placeOne: 'Kept Place' }));
+  await sleep(1200); // another process's write is seen within a second
+  home = (await get('/')).text;
+  r = await get('/admin/organization', 'admin');
+  check('a bad part is its default and a good one stays', titleOf(home) === `IMConnected — ${DEFAULTS.tagline}` && !home.includes('javascript:alert') && r.status === 200 && r.text.includes('value="Kept Place"'), titleOf(home));
+  run('ALTER TABLE organization_settings RENAME TO organization_settings_away');
+  await sleep(1200);
+  check('an unreadable table means the defaults, never an error', titleOf((await get('/')).text) === `IMConnected — ${DEFAULTS.tagline}` && (await get('/submit/')).status === 200 && (await get('/stories.json')).status === 200);
+  run('ALTER TABLE organization_settings_away RENAME TO organization_settings');
+
+  section('prerendered pages never open a database for writing');
+  const empty = path.join(scratch, 'never');
+  await start(ROOT, PORT, empty);
+  fs.rmSync(empty, { recursive: true, force: true });
+  for (const url of PRERENDERED) await get(url);
+  check('asking for built pages creates no database', !fs.existsSync(path.join(empty, 'imconnected.db')));
+
+  section('the release before on the newer database');
+  await start(ROOT, PORT, dataDir);
+  await save(MADE_UP);
+  await stop(PORT);
+  if (old) {
+    check2('it starts', await start(old, OLD_PORT, dataDir));
+    for (const url of ['/', '/stories/synthetic-story/', '/submit/', '/stories.json']) check(`it serves ${url} with its own fixed words`, (await get(url, null, { base: OLD })).status === 200);
+    check('its dashboard opens, roles and all, and it leaves the row alone', (await get('/admin', 'admin', { base: OLD })).status === 200 && (await get('/admin/roles', 'admin', { base: OLD })).status === 200 && JSON.parse(one('SELECT config FROM organization_settings').config).name === MADE_UP.name);
+    await stop(OLD_PORT);
+  }
+
+  section('only known files read the built-in values or name the time zone');
+  // Each with its reason. A new file asks organization.ts instead.
+  const ALLOWED = {
+    'src/lib/site.ts': 'the defaults themselves',
+    'src/lib/organization-rules.ts': 'turns them into the fallback for every reader',
+    'src/pages/submit/index.astro': 'the built page’s script; organization-static.ts rewrites the zone as it is sent',
+  };
+  const code = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/[^\n]*/g, '$1');
+  const found = fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }).map((f) => `src/${f}`).filter((f) => /\.(ts|mjs|js|astro)$/.test(f) && !f.startsWith('src/content/'))
+    .filter((f) => { const text = code(f); return /\bSITE\b[^;\n]*from\s+['"][^'"]*\/site(\.ts)?['"]|\bSITE\.|America\/Chicago/.test(text); });
+  check('no other file does', found.every((f) => f in ALLOWED) && Object.keys(ALLOWED).every((f) => found.includes(f) || f === 'src/lib/site.ts'), found.join(' '));
+
+  if (SHOTS) {
+    section('screenshots');
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/')('playwright');
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
+    await start(ROOT, PORT, dataDir);
+    run("UPDATE stories SET announcement = ?, rev = rev + 1 WHERE slug = 'synthetic-event'", JSON.stringify({ kind: 'event', eventDate: '2099-03-09', location: 'Hall', links: [] }));
+    for (const width of [320, 390, 768, 1280]) {
+      const context = await browser.newContext({ viewport: { width, height: 900 } });
+      await context.addCookies([{ name: '__Host-imc_session', value: P.admin.token, domain: 'localhost', path: '/', secure: true, httpOnly: true }]);
+      const tab = await context.newPage();
+      for (const [name, url] of [['screen', '/admin/organization'], ['home', '/'], ['story', '/stories/synthetic-story/'], ['submit', '/submit/']]) {
+        await tab.goto(BASE + url, { waitUntil: 'networkidle' });
+        const wide = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        check(`${url} fits at ${width}px`, wide <= 0, String(wide));
+        if (width === 390 || width === 1280) await tab.screenshot({ path: path.join(SHOTS, `${name}-${width}.png`), fullPage: true });
+      }
+      await tab.goto(BASE + '/admin/organization', { waitUntil: 'networkidle' });
+      const small = await tab.evaluate(() => [...document.querySelectorAll('.org-form input:not([type=hidden]), .org-form select, .org-form textarea, .org-form button')].filter((e) => e.getBoundingClientRect().height < 44).length);
+      check(`every control is at least 44px tall at ${width}px`, small === 0, String(small));
+      // Another save lands while this form is open.
+      await save({ tagline: `Changed elsewhere ${width}` });
+      await tab.fill('#org-name', 'Typed While Stale');
+      await Promise.all([tab.waitForLoadState('networkidle'), tab.press('#org-name', 'Enter')]);
+      await tab.waitForSelector('.org-saved');
+      if (width === 390 || width === 1280) await tab.screenshot({ path: path.join(SHOTS, `conflict-${width}.png`), fullPage: true });
+      await context.close();
+    }
+  }
+} catch (err) {
+  fails++;
+  console.log('FAIL  stopped: ' + (err?.stack || err));
+  console.log(logs.slice(-15).join(''));
+} finally {
+  await browser?.close();
+  for (const port of [...servers.keys()]) await stop(port);
+  mailServer.close();
+  db?.close();
+  if (!process.env.KEEP) fs.rmSync(scratch, { recursive: true, force: true });
+}
+console.log(`\n${passes} passed, ${fails} failed`);
+process.exit(fails ? 1 : 0);

@@ -19,7 +19,7 @@ function replacements(org: Organization): [string, string][] {
   const link = now.footer.involvedLinks[2];
   const out: [string, string][] = [
     [strip(was.header.stripText, D.publisher, true), strip(now.header.stripText, org.publisher, now.header.stripText === was.header.stripText)],
-    [`>${was.header.topLineLinkLabel}</a>`, `>${e(now.header.topLineLinkLabel)}</a>`],
+    [`data-chrome-link="topline">${was.header.topLineLinkLabel} `, `data-chrome-link="topline">${e(now.header.topLineLinkLabel)} `],
     [`${was.footer.intro.split(' A publication')[0]} A publication`, `${e(now.footer.intro.split(' A publication')[0])} A publication`],
     [`href="${D.publisherUrl}"`, `href="${e(org.publisherUrl)}"`],
     [`>${was.footer.involvedLinks[2].label}</a>`, `>${e(link.label)}</a>`],

@@ -48,6 +48,7 @@ export function chromeWithoutDeadLinks(chrome: PublicChrome): PublicChrome {
   const links = f.involved?.links.filter((l) => !dead(l.url)) ?? [];
   return {
     version: chrome.version,
+    ...(chrome.org ? { org: chrome.org } : {}),
     header: { ...h, topLine: h.topLine && h.topLine.link && dead(h.topLine.link.url) ? { ...h.topLine, link: null } : h.topLine },
     footer: {
       ...f,
