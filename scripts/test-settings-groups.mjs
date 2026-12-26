@@ -60,7 +60,7 @@ function seed(dir, root) {
   runMigrations(db, readMigrationsFromDir(path.join(root, 'src/lib/db/migrations')));
   run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1');
   // Conferences or groups (#267) and the magazine (#269) start off; on here so their screens and guides are checked.
-  run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["groups","magazine","languages"]}', 1)`);
+  run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["groups","magazine","languages","designs"]}', 1)`);
 }
 // ---------- servers and requests ----------
 async function start(root, port, dir) {
@@ -169,7 +169,7 @@ async function tables() {
     check('every screen of a group has its words, and no words are left over', uniq(grouped).sort().join() === Object.keys(S.SCREENS).sort().join(), `${grouped} / ${Object.keys(S.SCREENS)}`);
     check('every single setting belongs to a screen in a group', S.SETTINGS.every((e) => grouped.includes(e.screen)), S.SETTINGS.filter((e) => !grouped.includes(e.screen)).map((e) => e.label).join());
     // Screens of the menu that are work, not settings. A new menu screen is in this list or in a group.
-    const WORK = ['my-work', 'calendar', 'drafts', 'announcements', 'events', 'published', 'authors', 'churches', 'topics', 'media', 'magazine', 'issues', 'pages'];
+    const WORK = ['my-work', 'calendar', 'drafts', 'announcements', 'events', 'published', 'authors', 'churches', 'topics', 'media', 'designs', 'magazine', 'issues', 'pages'];
     const unplaced = A.adminMenu(admin).flatMap((g) => g.items).filter((i) => !WORK.includes(i.key) && !grouped.includes(i.key));
     check('every settings screen in the menu is in a group', unplaced.length === 0, unplaced.map((i) => i.key).join());
     const settings = A.newMenu(admin).find((g) => g.key === 'settings').items;

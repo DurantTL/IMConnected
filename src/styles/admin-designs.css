@@ -60,7 +60,7 @@
 .ds-warn { font-weight: 700; color: var(--adm-bad-ink, #8f3f34); }
 .ds-contrast { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; min-height: 52px; margin-top: 8px; text-align: center; overflow-wrap: anywhere; }
 .ds-tools, .ds-props { min-width: 0; }
-.ds-tools h2, .ds-props h2 { font-size: 1rem; margin: 16px 0 8px; overflow-wrap: anywhere; }
+.ds-tools h2, .ds-props h2 { font-size: 1rem; margin: 24px 0 8px; overflow-wrap: anywhere; }
 .ds-shapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
 .admin .ds-shape-button { display: grid; place-items: center; height: 44px; padding: 9px; border: 1px solid var(--adm-field); border-radius: 8px; background: var(--adm-card); color: var(--adm-ink); cursor: pointer; }
 .ds-shape-button svg { width: 24px; height: 24px; }
@@ -88,3 +88,4 @@
   .ds-live .ds-props { grid-column: 3; grid-row: 2; }
 }
 @media (prefers-reduced-motion: no-preference) { .ds-chip { transition: background-color .15s; } }
+.admin .ds-tools .cms-btn + .cms-btn { margin-left: 0; }

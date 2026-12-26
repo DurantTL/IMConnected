@@ -302,10 +302,11 @@ function start(state: State, root: HTMLElement) {
     }, 'cms-btn danger', { id: 'ds-delete' }));
 
   function thumbnail(label: string, made: Design, id: string, work: () => void, attrs: Record<string, string> = {}) {
-    const b = button('', work, 'ds-idea', { 'aria-label': label, ...attrs });
+    // Named by what it says under the picture; the picture's own words are hidden.
+    const b = button('', work, 'ds-idea', attrs);
     const picture = el('span', { class: 'ds-thumb', 'aria-hidden': 'true' });
     picture.innerHTML = renderDesign(made, 'wide', context(id));
-    b.append(picture, el('span', { 'aria-hidden': 'true' }, label));
+    b.append(picture, el('span', {}, label));
     return b;
   }
   function use(made: Design, what: string) {

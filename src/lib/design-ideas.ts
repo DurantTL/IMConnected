@@ -2,7 +2,7 @@
 // editor makes the same ones with the colors it reads from the photo. Each size is laid out on its own: a box for every
 // layer, and words are made as large as their box allows, so a long title is never cut or laid over the summary.
 import {
-  DEFAULT_PALETTE, DESIGN_VERSION, INK, SHADE, WHITE,
+  DEFAULT_PALETTE, DESIGN_VERSION, INK, SHADE, WHITE, clamp,
   type AlignKey, type BlendKey, type Design, type FontKey, type IdeaKey, type Layer, type MaskKey, type Place, type RoleKey, type ShapeKey, type SizeKey, type TextLayer,
 } from './design-data.ts';
 import { countLines, fitSize, tallness } from './design-layout.ts';
@@ -43,7 +43,7 @@ const IDEA: Record<IdeaKey, (p: Palette) => Idea> = {
     { shape: 'blob', color: p[0], boxes: { wide: [52, -8, 56, 1], phone: [14, 46, 100, 1], square: [20, 46, 90, 1] } },
     { photo: 'rect', r: 4, border: 1.1, boxes: { wide: [46, 16, 47, 0.75], phone: [19, 51, 64, 0.75], square: [25, 52, 52, 0.75] } },
     { shape: 'star', color: p[2], r: 12, boxes: { wide: [85, 66, 11, 1], phone: [78, 85, 16, 1], square: [76, 80, 14, 1] } },
-    { text: 'title', font: 'fraunces', color: textOn(p[1]), lh: 1, boxes: { wide: [5, 12, 37, 58, 6.2], phone: [6, 5, 88, 31, 9.6], tall: [6, 7, 88, 30, 10.4], square: [6, 5, 88, 32, 7.7] } },
+    { text: 'title', font: 'fraunces', color: textOn(p[1]), lh: 1, boxes: { wide: [5, 12, 37, 58, 6.2], phone: [6, 5, 88, 31, 9.6], tall: [6, 7, 88, 28, 10.4], square: [6, 5, 88, 32, 7.7] } },
     { text: 'summary', font: 'sourcesans', color: textOn(p[1]), lh: 1.3, boxes: { wide: [5, 73, 36, 24, 2], phone: [6, 38, 84, 11, 3.8], tall: [6, 39, 84, 11, 4.1], square: [6, 39, 84, 11, 3] } },
   ] }),
   poster: (p) => ({ bg: { color: p[0], photo: true, dim: 0.25 }, parts: [
@@ -54,12 +54,12 @@ const IDEA: Record<IdeaKey, (p: Palette) => Idea> = {
   circle: (p) => ({ bg: all(p[0]), parts: [
     { photo: 'arch', boxes: { wide: [52, 10, 43, 1], phone: [20, 49, 60, 1], square: [26, 50, 48, 1] } },
     { shape: 'ring', color: p[1], op: 0.9, boxes: { wide: [46, 54, 20, 1], phone: [8, 79, 22, 1], square: [8, 78, 18, 1] } },
-    { text: 'title', font: 'dmserif', color: textOn(p[0]), lh: 1.05, boxes: { wide: [5, 14, 41, 58, 6], phone: [6, 5, 88, 29, 9.4], tall: [6, 7, 88, 29, 10.2], square: [6, 5, 88, 31, 7.5] } },
+    { text: 'title', font: 'dmserif', color: textOn(p[0]), lh: 1.05, boxes: { wide: [5, 14, 41, 58, 6], phone: [6, 5, 88, 29, 9.4], tall: [6, 7, 88, 27, 10.2], square: [6, 5, 88, 31, 7.5] } },
     { text: 'summary', font: 'sourcesans', color: textOn(p[0]), lh: 1.3, boxes: { wide: [5, 75, 38, 22, 2], phone: [6, 37, 84, 11, 3.8], tall: [6, 38, 84, 11, 4.1], square: [6, 38, 84, 11, 3] } },
   ] }),
   split: (p) => ({ bg: { color: p[0], photo: true, dim: 0 }, parts: [
     { shape: 'rect', color: p[0], boxes: { wide: [0, 0, 46, 1.23], phone: [0, 0, 100, 0.64], cover: [0, 0, 100, 0.68], tall: [0, 0, 100, 0.91], square: [0, 0, 100, 0.51] } },
-    { text: 'title', font: 'outfit', color: textOn(p[0]), lh: 1.04, boxes: { wide: [4, 9, 39, 60, 5.4], phone: [6, 5, 88, 29, 9.2], tall: [6, 7, 88, 29, 10], square: [6, 4, 88, 31, 7.4] } },
+    { text: 'title', font: 'outfit', color: textOn(p[0]), lh: 1.04, boxes: { wide: [4, 9, 39, 60, 5.4], phone: [6, 5, 88, 29, 9.2], tall: [6, 7, 88, 27, 10], square: [6, 4, 88, 31, 7.4] } },
     { text: 'summary', font: 'worksans', color: textOn(p[0]), lh: 1.3, boxes: { wide: [4, 72, 38, 26, 1.9], phone: [6, 37, 72, 11, 3.8], tall: [6, 38, 72, 11, 4.1], square: [6, 37, 72, 12, 3] } },
     { shape: 'arrow', color: p[1], boxes: { wide: [48, 80, 9, 1], phone: [80, 40, 14, 1], square: [80, 39, 14, 1] } },
   ] }),
@@ -95,7 +95,9 @@ export function makeIdea(key: IdeaKey, story: StoryWords, photo: string, palette
       const fitted = (size: SizeKey): Place => {
         const [x, y, w, high = 20, most = 5] = boxFor(part.boxes, size);
         const room = high * tallness(size);
-        return { x, y, w, r: base.r, s: fitSize(words, style, w, room, most), room: Math.round(room * 100) / 100 };
+        // The single huge word must stay on one line whatever its letters are: a wider allowance per letter.
+        const big = part.text === 'word' ? clamp('s', Math.min(most, w / (Math.max(2, words.length) * 0.77))) : fitSize(words, style, w, room, most);
+        return { x, y, w, r: base.r, s: big, room: Math.round(room * 100) / 100 };
       };
       for (const size of OTHER_SIZES) at[size] = fitted(size);
       const wide = fitted('wide');

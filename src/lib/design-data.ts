@@ -21,7 +21,7 @@ export const EDITOR_SIZES: readonly SizeKey[] = ['wide', 'phone', 'cover', 'tall
 export const FONTS = {
   archivo: { label: 'Archivo (heavy sans)', file: 'archivo', weights: [800], fallback: 'sans-serif', em: 0.51, caps: 0.64 },
   outfit: { label: 'Outfit (modern)', file: 'outfit', weights: [700], fallback: 'sans-serif', em: 0.47, caps: 0.59 },
-  fraunces: { label: 'Fraunces (soft and lively)', file: 'fraunces', weights: [700], fallback: 'serif', em: 0.52, caps: 0.66 },
+  fraunces: { label: 'Fraunces (soft and lively)', file: 'fraunces', weights: [700], fallback: 'serif', em: 0.56, caps: 0.71 },
   dmserif: { label: 'DM Serif (high contrast)', file: 'dm-serif-display', weights: [400], fallback: 'serif', em: 0.46, caps: 0.55 },
   bebas: { label: 'Bebas Neue (tall capitals)', file: 'bebas-neue', weights: [400], fallback: 'sans-serif', em: 0.36, caps: 0.36 },
   cormorant: { label: 'Cormorant (light and formal)', file: 'cormorant-garamond', weights: [700], fallback: 'serif', em: 0.41, caps: 0.58 },

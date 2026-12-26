@@ -74,8 +74,9 @@ export function layerHtml(source: Layer, size: SizeKey, ctx: DesignContext): str
 
 export function backgroundHtml(design: Design, ctx: DesignContext): string {
   const bg = design.bg;
-  if (!bg.photo) return '';
-  const src = bg.key ? ctx.photo(bg.key) : null;
+  // A story with no photo yet just has the page's color: a placeholder would lie across the words.
+  if (!bg.photo || !bg.key) return '';
+  const src = ctx.photo(bg.key);
   return `<div class="ds-bg">${src ? img(src, zoomed(bg.px, bg.py, bg.z)) : missing(bg.key)}<div class="ds-dim" style="background:${bg.dimColor};opacity:${n(bg.dim)}"></div></div>`;
 }
 

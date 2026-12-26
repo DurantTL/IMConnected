@@ -43,7 +43,7 @@ function unit() {
   }
   for (const actor of [admin, editor, writer]) for (const action of ['draft.destroy', 'admin', '', 'toString', 'constructor', '__proto__']) check(`unknown action ${JSON.stringify(action)} is refused (${actor.id})`, !P.can(actor, action, own));
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
-  const OFF_AT_FIRST = ['groups.manage', 'magazine.view', 'magazine.manage', 'language.manage'];
+  const OFF_AT_FIRST = ['groups.manage', 'magazine.view', 'magazine.manage', 'language.manage', 'design.use', 'design.manage'];
   check('administrators may do every action (the groups, languages and magazine screens only while those features are on; they start off)', P.ACTIONS.every((a) => P.can(admin, a, own) === !OFF_AT_FIRST.includes(a)));
   // Issue #244 named each administrator area; an Editor holds none of them (only the calendar, which everyone has).
   const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage'];
@@ -466,6 +466,10 @@ async function routeMatrix() {
     'admin/magazine/index.astro': ['/admin/magazine', s('login', 404, 404, 404)],
     'admin/magazine/sections.astro': ['/admin/magazine/sections', s('login', 404, 404, 404)],
     'admin/magazine/text.ts': ['/admin/magazine/text', s('login', 404, 404, 404)],
+    // Studio (issue #273) starts off too; the rest is in test-designs.mjs.
+    'admin/designs/index.astro': ['/admin/designs', s('login', 404, 404, 404)],
+    'admin/designs/[id].astro': ['/admin/designs/1', s('login', 404, 404, 404)],
+    'admin/designs/templates.astro': ['/admin/designs/templates', s('login', 404, 404, 404)],
     'admin/podcast.astro': ['/admin/podcast', adminOnly],
     'admin/features.astro': ['/admin/features', adminOnly], 'admin/publishing-rules.astro': ['/admin/publishing-rules', adminOnly],
     'admin/storage.astro': ['/admin/storage', adminOnly],
