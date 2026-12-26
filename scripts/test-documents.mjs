@@ -178,6 +178,7 @@ function units() {
     ['a space after the word stream of a packed part', pdf({ extra: [oddStream(' \n')] }), 'damaged'],
     ['a lone return after the word stream of a packed part', pdf({ extra: [oddStream('\r')] }), 'damaged'],
     ['an object header beside the word stream', pdf({ extra: [`<</Length 3>>stream 9 0 obj\nabc\nendstream`] }), 'damaged'],
+    ['a packed list whose last number runs on', pdf({ extra: [stream('/Type/ObjStm/N 1/First 4', Buffer.from('9 002(<</S/JavaScript>>)'))] }), 'damaged'],
     ['two packed objects in one place', pdf({ extra: [stream('/Type/ObjStm/N 2/First 8/Filter/FlateDecode', deflateSync(`5 0 6 0 <</Title(SECRET)>>${' '.repeat(80)}`))] }), 'damaged'],
     ['a script link behind a lot of padding', pdf({ extra: [`<</S/URI/URI(${'\\\n'.repeat(900)}javascript:alert)>>`] }), 'script'],
     ['a script behind a count in a comment', pdf({ extra: [stream('/Type/ObjStm%/N 0 /First 0\n/N 1/First 4/Filter/FlateDecode', deflateSync(`9 0 ${script}`))] }), 'script'],

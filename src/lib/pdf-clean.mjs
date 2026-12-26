@@ -253,6 +253,8 @@ function unpack(s, input, object, found) {
   if (object.counts.get('N') !== 1 || object.counts.get('First') !== 1 || !(count >= 0 && count <= LIMIT.objects && first >= 0 && first <= text.length)) refuse('damaged');
   const pairs = text.slice(0, first).split(/[\0\t\n\f\r ]+/).filter(Boolean);
   if (pairs.length !== count * 2 || pairs.some((p) => !/^\d{1,9}$/.test(p))) refuse('damaged');
+  // A number cut in two by where the objects start is a longer number to a program that reads on.
+  if (/\d$/.test(text.slice(0, first)) && /[^\0\t\n\f\r ()<>[\]{}/%]/.test(text[first] ?? ' ')) refuse('damaged');
   const pack = { from, size, text, packed: !!object.filters, edits: [] };
   found.packs.push(pack);
   const starts = Array.from({ length: count }, (_, i) => first + Number(pairs[i * 2 + 1]));
