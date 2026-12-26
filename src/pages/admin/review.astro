@@ -323,7 +323,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
                 {next && <a class="rv-link" href={hrefOf(next.id)}>Skip</a>}
               </div>
 
-              {wording && <WordingAdvice words={wording} also={[draft.author, draft.church]} />}
+              {wording && <WordingAdvice words={wording} actor={Astro.locals.user!} also={[draft.author, draft.church]} />}
 
               <section class="rv-checks" aria-labelledby="rv-checks-h">
                 <h3 id="rv-checks-h">Before publishing</h3>

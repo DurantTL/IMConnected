@@ -2,7 +2,7 @@
 // after typing pauses and lists what the style guide would write differently. Nothing changes until a person presses
 // "Replace", which goes the editor's own way (the field, or the module builder's list), so undo and saving work as for
 // typing. Where that is not safe, only "Show" is offered. Nothing here saves anything itself.
-import { findWording, inertInMarkdown, type Match } from '../lib/wording';
+import { findWording, inertInMarkdown, occurrences, type Match } from '../lib/wording';
 import { walkStoryBlocks, qaItems, stringItems, type StoryBlock } from '../lib/story-blocks';
 import { isRich } from '../lib/canvas-markdown';
 import { editorBus } from './editor-bus';
@@ -13,7 +13,13 @@ const data = JSON.parse(document.getElementById('wording-data')?.textContent || 
 const SHOWN = 20;
 
 /** One stretch of the draft: where it is called, what it says, and how to go to it or change one word of it. */
-interface Place { where: string; text: string; names?: string[]; show(m: Match): void; replace?: (m: Match) => void }
+interface Place {
+  where: string; text: string; show(m: Match): void;
+  /** Absent where the words may only be read. */
+  replace?: (m: Match) => void;
+  /** Why this one word can't be put in just now, or ''. */
+  blocked?: (m: Match) => string;
+}
 type Field = HTMLInputElement | HTMLTextAreaElement;
 
 const fieldNamed = (name: string) => (document.getElementById('draft-form') as HTMLFormElement | null ?? document.getElementById('rv-form') as HTMLFormElement | null)?.elements.namedItem(name) as Field | null;
@@ -21,29 +27,44 @@ const canvasShown = () => !!editorBus.canvas?.active();
 const put = (text: string, m: Match) => text.slice(0, m.start) + m.write + text.slice(m.end);
 const typed = (field: Field) => field.dispatchEvent(new Event('input', { bubbles: true }));
 
-/** Selects the words on the new editor's page, inside `scope` where it is known. */
-function showOnCanvas(found: string, id?: string) {
-  const doc = document.querySelector<HTMLIFrameElement>('iframe.cv-frame')?.contentDocument;
-  if (!doc) return;
-  const scope = (id && doc.querySelector(`[data-module-id="${CSS.escape(id)}"]`)) || doc.body;
-  selectIn(scope, found);
-}
-function selectIn(scope: Element, found: string, nth = 0) {
-  const doc = scope.ownerDocument;
-  const walker = doc.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
-  let left = nth;
+/** The words of an element as one text, and where each piece of it stands. Lines and items never run together. */
+function readElement(scope: Element, skip?: string) {
+  const pieces: { node: Node; from: number }[] = [];
+  const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+  const lineOf = (node: Node) => node.parentElement!.closest('p, li, h1, h2, h3, h4, h5, h6, dt, dd, figcaption, td, th, div');
+  let text = '', line: Element | null = null;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    for (let at = node.textContent!.indexOf(found); at >= 0; at = node.textContent!.indexOf(found, at + 1)) {
-      if (left-- > 0) continue;
-      const range = doc.createRange();
-      range.setStart(node, at); range.setEnd(node, at + found.length);
-      const selection = doc.defaultView!.getSelection()!;
-      selection.removeAllRanges(); selection.addRange(range);
-      node.parentElement?.scrollIntoView({ block: 'center' });
-      return;
-    }
+    const now = lineOf(node);
+    if (line && now !== line) text += '\n\n';
+    line = now;
+    pieces.push({ node, from: text.length });
+    text += skip && node.parentElement!.closest(skip) ? '\u0001'.repeat(node.textContent!.length) : node.textContent;
   }
-  scope.scrollIntoView({ block: 'center' });
+  return { text, pieces };
+}
+function selectRange(scope: Element, pieces: { node: Node; from: number }[], from: number, to: number) {
+  const doc = scope.ownerDocument, range = doc.createRange();
+  const at = (n: number, end: boolean) => { const p = pieces.findLast((x) => (end ? x.from < n : x.from <= n)) ?? pieces[0]; return [p.node, Math.min(n - p.from, p.node.textContent!.length)] as const; };
+  range.setStart(...at(from, false)); range.setEnd(...at(to, true));
+  const near = range.startContainer.parentElement!;
+  // The caret goes there too, which also puts the panel away on a small screen.
+  doc.defaultView!.focus();
+  near.closest<HTMLElement>('[contenteditable]:not([contenteditable="false"]), [tabindex]')?.focus({ preventScroll: true });
+  const selection = doc.defaultView!.getSelection()!;
+  selection.removeAllRanges(); selection.addRange(range);
+  near.scrollIntoView({ block: 'center' });
+}
+/** The words on the new editor's page: the same one of them as in the text, counted from the start of `before` + the text. */
+function showOnCanvas(where: string, before: string, text: string, m: Match) {
+  const scope = document.querySelector<HTMLIFrameElement>('iframe.cv-frame')?.contentDocument?.querySelector(where);
+  if (!scope) return;
+  // What a reader does not see of a link: its address.
+  const seen = `${before}\n\n${text.slice(0, m.start)}`.replace(/\]\([^()\n]*\)/g, ']');
+  const { text: drawn, pieces } = readElement(scope);
+  const nth = occurrences(`${seen}${m.found}`, m.found).length - 1;
+  const hits = occurrences(drawn, m.found), hit = hits[Math.min(Math.max(nth, 0), hits.length - 1)];
+  if (hit) selectRange(scope, pieces, hit[0], hit[1]);
+  else scope.scrollIntoView({ block: 'center' });
 }
 function showField(field: Field, m: Match) {
   const closed = field.closest('details:not([open])');
@@ -66,9 +87,9 @@ function fieldPlace(where: string, name: 'title' | 'dek' | 'body'): Place | null
   const locked = field.disabled || field.readOnly || !!field.closest('fieldset:disabled');
   return {
     where, text: field.value,
-    show: (m) => (canvasShown() ? showOnCanvas(m.found) : showField(field, m)),
+    show: (m) => (canvasShown() ? showOnCanvas({ title: '[data-title]', dek: '[data-dek]', body: '.prose' }[name], '', field.value, m) : showField(field, m)),
+    blocked: (m) => (field.maxLength > 0 && field.value.length - m.found.length + m.write.length > field.maxLength ? `It would be longer than ${field.maxLength} characters.` : ''),
     replace: locked ? undefined : (m) => {
-      if (field.maxLength > 0 && field.value.length - m.found.length + m.write.length > field.maxLength) return;
       if (!canvasShown()) { typeInto(field, m); return; }
       // The new editor: one step of the builder's own history, then the field as the canvas writes it.
       if (name === 'body') editorBus.builder?.remember(); else editorBus.builder?.rememberField(name);
@@ -93,25 +114,24 @@ function slots(b: StoryBlock): Slot[] {
 
 function modulePlaces(blocks: StoryBlock[]): Place[] {
   const builder = editorBus.builder!;
-  return walkStoryBlocks(blocks).flatMap((block) => slots(block).map((slot): Place => {
+  return walkStoryBlocks(blocks).flatMap((block) => slots(block).map((slot, i, all): Place => {
     const text = slot.get(block);
     return {
       where: slot.where, text,
       show: (m) => {
-        if (canvasShown()) { showOnCanvas(m.found, block.id); return; }
+        if (canvasShown()) { showOnCanvas(`[data-module-id="${CSS.escape(block.id)}"]`, all.slice(0, i).map((s) => s.get(block)).join('\n\n'), text, m); return; }
         builder.select(block.id, true);
         const fields = [...document.querySelectorAll<Field>('#studio-panel-module textarea, #studio-panel-module input[type="text"]')];
-        const field = fields.find((f) => f.value === text) ?? fields.find((f) => f.value.includes(m.found));
-        if (field) showField(field, { ...m, start: field.value === text ? m.start : field.value.indexOf(m.found), end: field.value === text ? m.end : field.value.indexOf(m.found) + m.found.length });
+        const field = fields.find((f) => f.value === text) ?? fields.find((f) => f.value.includes(text));
+        if (field) { const from = field.value.indexOf(text); showField(field, { ...m, start: from + m.start, end: from + m.end }); }
       },
+      // The new editor types only into what it can write back exactly; a word must not change that.
+      blocked: (m) => (canvasShown() && block.type === 'text' && !(isRich(text) && isRich(put(text, m))) ? 'This part is changed with “Edit as text”.' : ''),
       replace: !builder.editable ? undefined : (m) => {
         const next = JSON.parse(JSON.stringify(builder.state().blocks)) as StoryBlock[];
         const target = walkStoryBlocks(next).find((b) => b.id === block.id);
         if (!target || slot.get(target) !== text) return;
-        // The new editor types only into what it can write back exactly; a word must not change that.
-        const changed = put(text, m);
-        if (canvasShown() && block.type === 'text' && !(isRich(text) && isRich(changed))) { showOnCanvas(m.found, block.id); return; }
-        slot.set(target, changed);
+        slot.set(target, put(text, m));
         builder.remember();
         builder.apply(next);
       },
@@ -124,10 +144,8 @@ function drawnPlaces(): Place[] {
   return [...document.querySelectorAll<HTMLElement>('.rv-text :is(p, li, h2, h3, h4, dt, dd)')]
     .filter((el) => !el.closest('blockquote, figure') && !el.querySelector('p, li'))
     .map((el) => {
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      let text = '';
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) text += node.parentElement!.closest('a, code') ? '\u0001'.repeat(node.textContent!.length) : node.textContent;
-      return { where: 'Story', text, show: (m: Match) => selectIn(el, m.found) };
+      const { text, pieces } = readElement(el, 'a, code');
+      return { where: 'Story', text, show: (m: Match) => selectRange(el, pieces, m.start, m.end) };
     });
 }
 
@@ -163,14 +181,15 @@ function start(box: HTMLElement) {
   function scan() {
     clearTimeout(timer);
     const names = [...data.names, ...['author', 'church'].map((n) => fieldNamed(n)?.value ?? '')];
-    const found = places().flatMap((place, at) => findWording(place.text, data.words, names, true).map((m) => ({ place, at, m })));
-    const key = JSON.stringify(found.map((f) => [f.at, f.m.start, f.m.found, f.m.write, f.place.text]));
+    const list = places();
+    const found = list.flatMap((place, at) => findWording(place.text, data.words, names, true).map((m) => ({ place, at, m })));
+    const key = JSON.stringify(found.map((f) => [f.at, f.m.start, f.m.found, f.m.write, f.place.text, f.place.blocked?.(f.m)]));
     if (key === last) return;
     const before = count.textContent;
     last = key;
-    ul.replaceChildren(...found.slice(0, SHOWN).map(({ at, m }) => {
+    ul.replaceChildren(...found.slice(0, SHOWN).map(({ place: here, at, m }) => {
       const li = element('li');
-      const line = element('p', `${places()[at].where}: “${m.found}”. Write “${m.write}”${m.why ? `. ${m.why}` : ''}`);
+      const line = element('p', `${here.where}: “${m.found}”. Write “${m.write}”${m.why ? `. ${m.why}` : ''}`);
       const about = `“${m.found}” to “${m.write}”`;
       // Found again at the press, so an older list can never change the wrong words.
       const again = () => {
@@ -179,13 +198,12 @@ function start(box: HTMLElement) {
         return now ? { place, now } : null;
       };
       li.append(line);
-      const here = places()[at];
-      if (here.replace && inertInMarkdown(here.text, m.start, m.write)) {
+      if (here.replace && !here.blocked?.(m) && inertInMarkdown(here.text, m.start, m.write, m.end)) {
         li.append(button('Replace', about, () => {
-          const hit = again();
-          if (hit) hit.place.replace!(hit.now);
+          const hit = again(), why = hit ? hit.place.blocked?.(hit.now) ?? '' : '';
+          if (hit && !why) hit.place.replace!(hit.now);
           scan();
-          live.textContent = hit ? `Replaced ${about}.` : 'The words have changed since. The list is up to date now.';
+          live.textContent = why ? `Not replaced. ${why}` : hit ? `Replaced ${about}.` : 'The words have changed since. The list is up to date now.';
           (ul.querySelector('button') ?? box.querySelector<HTMLElement>('h3'))?.focus({ preventScroll: true });
         }));
       }
@@ -202,6 +220,9 @@ function start(box: HTMLElement) {
   box.querySelector('h3')!.tabIndex = -1;
   const later = () => { clearTimeout(timer); timer = window.setTimeout(scan, 700); };
   document.addEventListener('input', later, true);
+  // The list moves between the classic and the new editor, and what may be replaced differs between them.
+  let home = box.parentElement;
+  new MutationObserver(() => { if (box.parentElement !== home) { home = box.parentElement; later(); } }).observe(document.body, { childList: true, subtree: true });
   // Every script of the page has run by "load", the one that starts the module builder among them.
   const begin = () => { editorBus.builder?.onChange(later); scan(); };
   if (document.readyState === 'complete') begin(); else window.addEventListener('load', begin, { once: true });

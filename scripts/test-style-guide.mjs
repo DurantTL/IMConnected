@@ -16,7 +16,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import * as G from '../src/lib/style-guide.ts';
-import { findWording, inertInMarkdown } from '../src/lib/wording.ts';
+import { findWording, inertInMarkdown, occurrences } from '../src/lib/wording.ts';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 18260), OLD_PORT = PORT + 1;
@@ -119,6 +119,23 @@ function rules() {
   is('not where it looks like part of a name', 'We met at Grace Church with Youth Leaders.', '');
   is('plain text is not read as Markdown', '> youth', 'youth>young adults', [], false);
   check('wording: Markdown characters are never put in by a press', !inertInMarkdown('a b', 2, '*b*') && !inertInMarkdown('a b', 2, '[b](x)') && !inertInMarkdown('- x', 0, '-x') && !inertInMarkdown('x', 0, '1. x') && inertInMarkdown('a b', 2, '9 a.m.'));
+  is('nothing in square brackets: it may be a link defined elsewhere', 'See the [youth] page. [Youth sang][] and youth.\n\n[youth]: https://example.org/a', 'youth>young adults');
+  is('an address with brackets in it', '[us](/wiki/(b)/youth/x) and youth', 'youth>young adults');
+  is('an escaped bracket in a link', '[a \\] youth](/youth) and youth', 'youth>young adults');
+  is('code with two marks, and code that never ends', '``youth ` youth`` youth\n\n`youth youth\n\nyouth', 'youth>young adults|youth>young adults');
+  is('a hyphenated term that looks like part of a name', 'At the E-Mail Sunday event', '');
+  const put = (text, word, write) => { const at = text.indexOf(word); return inertInMarkdown(text, at, write, at + word.length); };
+  check('wording: a figure is not offered where it would begin a list', !put('Ten. That is all.', 'Ten', '10') && !put('- Ten. That', 'Ten', '10') && !put('> Ten) That', 'Ten', '10') && !put('a\nTen. That', 'Ten', '10') && put('Ten people came.', 'Ten', '10') && put('We were Ten. Then', 'Ten', '10'));
+  check('wording: beside bold marks only a word that keeps them working', !put('**youth**', 'youth', 'youth (all)') && put('**youth**', 'youth', 'young adults'));
+  check('wording: Show counts whole words written just so', JSON.stringify(occurrences('Church churches church, “church” church-led church', 'church')) === JSON.stringify([[16, 22], [25, 31], [44, 50]]));
+  const heavy = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+  for (const [name, text, list, who] of [
+    ['100 long terms that begin alike', 'a '.repeat(10000), heavy(100, (i) => ({ write: 'x', instead: `${'a '.repeat(30)}${i % 2 ? 'a b' : 'b'}`, why: '' })), []],
+    ['100 long terms that all but match', 'a '.repeat(9999) + 'b', heavy(100, () => ({ write: 'x', instead: `${'a '.repeat(38)}b`, why: '' })), []],
+    ['5,000 names that begin alike', 'grace '.repeat(3300), pairs, heavy(5000, (i) => `Grace Church ${i}`)],
+    ['5,000 names of its own words', 'grace hill '.repeat(1800), pairs, heavy(5000, (i) => (i % 2 ? 'Grace Hill Grace Grace' : 'Hill Grace Grace'))],
+    ['brackets and code', '[`(\\'.repeat(5000), pairs, []], ['code marks of every length', heavy(190, (i) => '`'.repeat(i + 1)).join(' '), pairs, []],
+  ]) { const from = performance.now(); findWording(text, list, who, true); const took = performance.now() - from; check(`wording: ${name} takes well under half a second`, took < 500, `${took.toFixed(0)}ms`); }
   const long = 'The youth served lunch at church on Saturday. '.repeat(450).slice(0, 20000), hostile = '[“`<{'.repeat(4000);
   let t = performance.now(); const n = findWording(long, pairs, ['Pat Example'], true).length; findWording(hostile, pairs, [], true);
   t = performance.now() - t;
@@ -241,6 +258,16 @@ try {
   check('everyone signed in reads the whole guide while it is on', ['Colors', 'Lettering', 'Logo use', 'Voice', 'Names and titles', 'Dates and numbers', 'Photos', 'Social media', 'Words we use'].every((h) => r.text.includes(`>${h}</h2>`)) && /12\.\d:1 against/.test(r.text) && r.text.includes('Source Serif 4') && !r.text.includes('Change the style guide'), String(r.status));
   r = await get('/admin/style-guide/copy', 'editor');
   check('the copy is one file: a download with no script and nothing fetched', r.status === 200 && /attachment; filename="style-guide\.html"/.test(r.headers.get('content-disposition')) && !/<script|<link|@import|url\(|(?:src|href)="(?!data:)/.test(r.text) && (r.text.match(/data:image\/svg\+xml;base64,/g) ?? []).length === 2 && r.text.includes('Words we use') && !/<img src=x/.test(r.text), String(r.status));
+
+  section('names in the wording list');
+  run("INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES ('custom-w', 'Synthetic writer', 0, 1, 1, 1)");
+  run("INSERT INTO role_permissions (role_id, permission, scope) VALUES ('custom-w', 'stories.write', 'all'), ('custom-w', 'stories.edit', 'all')");
+  person('writer', 'editor', 'custom-w');
+  for (const table of ['authors', 'churches']) for (const [name, shown] of [['Open', 1], ['Hidden', 0]]) add(`INSERT INTO ${table} (slug, name, other_names, visible, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)`, `synthetic-${name.toLowerCase()}`, `${name} ${table}`, JSON.stringify([`${name} ${table} alias`]), shown);
+  await save({ words: [['young adults', 'youth', '']] });
+  const sent = async (who) => JSON.parse(/<script type="application\/json" id="wording-data">([^<]*)</.exec((await get(`/admin/drafts/${plain}`, who)).text)[1]).names.sort().join('|');
+  check('someone who looks after neither list gets main names only', await sent('writer') === 'Open authors|Open churches', await sent('writer'));
+  check('an editor gets other names too, never those of a hidden page', await sent('editor') === 'Open authors|Open authors alias|Open churches|Open churches alias', await sent('editor'));
 
   section('the public link');
   check('guide on, link off: 404', (await get('/style-guide/')).status === 404);
@@ -369,6 +396,42 @@ async function editors() {
     check(`new editor ${width}: and one undo takes it back`, (await value(page, '#f-title')).startsWith('Youth serve'), await value(page, '#f-title'));
     await page.getByRole('button', { name: 'Back to the classic editor' }).evaluate((b) => b.click());
     check(`new editor ${width}: the list goes back under the story`, await page.locator('.ed-canvas > #wording').count() === 1);
+    await page.context().close();
+
+    // The new editor: Show takes the person to that very word, and a word that can't be put in is never "Replaced".
+    const parts = [{ id: 'module-a1', type: 'text', text: 'Youths met. The youth sang and the youth ate.' }, { id: 'module-l1', type: 'text', text: 'First:\n\n- the youth' }];
+    const third = draft(`${'Youth '}${'x'.repeat(134)}`, { blocks: parts, body: 'The youth.' });
+    page = await open(`/admin/drafts/${third}`, width);
+    await page.getByRole('button', { name: 'Try the new editor' }).click();
+    const frame = page.frameLocator('iframe.cv-frame');
+    await frame.locator('[data-module-id="module-a1"]').waitFor();
+    const panel = async () => {
+      if (width >= 1024) await page.locator('#studio-tab-settings').click();
+      else if (await page.locator('#ed-sidebar').getAttribute('data-sheet') !== 'open') await page.locator('[data-sheet-open="settings"]').click();
+    };
+    const chosen = () => frame.locator('body').evaluate(() => { const s = getSelection(), r = s.getRangeAt(0), el = r.startContainer.parentElement, b = r.getBoundingClientRect(), all = el.closest('[data-title], [data-dek], [data-module-id]'), before = document.createRange(); before.setStart(all, 0); before.setEnd(r.startContainer, r.startOffset); return { text: String(s), in: all.hasAttribute('data-title') ? 'title' : all.hasAttribute('data-dek') ? 'dek' : all.dataset.moduleId, before: String(before), top: b.top }; });
+    const show = async (hasText, nth = 0) => { await panel(); await page.locator('#wording li', { hasText }).nth(nth).getByRole('button', { name: /^Show/ }).click(); await sleep(150); return chosen(); };
+    await panel();
+    await page.locator('#wording li').first().waitFor();
+    let c = await show('Summary: “youth”');
+    check(`new editor ${width}: Show finds the summary’s word`, c.text === 'youth' && c.in === 'dek', JSON.stringify(c));
+    c = await show('Story: “youth”', 1);
+    check(`new editor ${width}: Show finds the second of two, not a longer word`, c.text === 'youth' && c.in === 'module-a1' && c.before.trim() === 'Youths met. The youth sang and the', JSON.stringify(c));
+    if (width < 1024) check('new editor 390: and the sheet is out of the way', await page.locator('#ed-sidebar').getAttribute('data-sheet') === 'closed');
+    await panel();
+    await sleep(900); // The list is read again after a change of editor.
+    const buttons = (hasText, nth = 0) => page.locator('#wording li', { hasText }).nth(nth).locator('button').allTextContents().then((t) => t.join());
+    check(`new editor ${width}: no Replace where the word would not fit, or in a part changed as text`, await buttons('Headline:') === 'Show' && await buttons('Story: “youth”', 2) === 'Show' && await buttons('Story: “youth”') === 'Replace,Show', `${await buttons('Headline:')} ${await buttons('Story: “youth”', 2)}`);
+    await page.context().close();
+    const plain = draft(`Youth plain ${width}`, { body: 'The [group](https://example.org/youth) of youth.\n\nThen the youth ate.' });
+    page = await open(`/admin/drafts/${plain}`, width);
+    await page.getByRole('button', { name: 'Try the new editor' }).click();
+    await page.frameLocator('iframe.cv-frame').locator('.prose').waitFor();
+    await panel();
+    await page.locator('#wording li').first().waitFor();
+    await page.locator('#wording li', { hasText: 'Story: “youth”' }).nth(1).getByRole('button', { name: /^Show/ }).click();
+    await sleep(150);
+    check(`new editor ${width}: and in a Markdown story`, await page.frameLocator('iframe.cv-frame').locator('body').evaluate(() => { const r = getSelection().getRangeAt(0); return `${getSelection()}|${r.startContainer.parentElement.closest('p').textContent}`; }) === 'youth|Then the youth ate.');
     await page.context().close();
 
     // Review.

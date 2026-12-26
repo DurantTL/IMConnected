@@ -590,7 +590,7 @@ const BAR_NAMES: Record<string, string> = {
           <form id="photo-form" method="post" action={`/api/admin/drafts/${draft.id}/photos`} enctype="multipart/form-data">
             <input type="hidden" name="version" value={draft.updatedAt} />
           </form>
-          {wording && <WordingAdvice words={wording} />}
+          {wording && <WordingAdvice words={wording} actor={Astro.locals.user!} />}
         </div>
 
         <aside class="ed-sidebar" id="ed-sidebar" aria-label="Story sidebar">

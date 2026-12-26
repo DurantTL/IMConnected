@@ -534,6 +534,8 @@ async function browser() {
         await pg.locator('#rv-title').fill('Synthetic pressed');
         await act(pg);
         for (let i = 0; i < 40 && !(done(row(id)) && row(id).title === 'Synthetic pressed'); i++) await sleep(150);
+        // The page the button leads to comes first, or the next address would interrupt it (saving words may stay here).
+        await pg.waitForURL(/[?&](done|n|e)=/, { timeout: name === 'save words' ? 1500 : 15000 }).catch((e) => { if (name !== 'save words') throw e; });
         check(`${js ? 'with' : 'without'} JavaScript: ${name}, keeping the typed words`, done(row(id)) && row(id).title === 'Synthetic pressed', JSON.stringify([row(id).status, row(id).review_state, row(id).title, pg.url()]));
       }
       await ctx.close();

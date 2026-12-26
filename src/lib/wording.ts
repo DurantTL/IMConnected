@@ -7,7 +7,6 @@ export interface Match { start: number; end: number; found: string; write: strin
 
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const IN_WORD = /[\p{L}\p{M}\p{N}_]/u;
-const first = (v: string) => v.match(/[\p{L}\p{M}\p{N}]+/u)?.[0].toLowerCase() ?? '';
 const capital = (v: string) => v.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 const isCapital = (v: string) => /^\p{Lu}/u.test(v);
 
@@ -36,54 +35,109 @@ function protectedMask(text: string, markdown: boolean): Uint8Array {
     if (fenced) fence = !fence;
     at += line.length + 1;
   }
-  // Inline code, {{photo}} lines, <addresses>, and whole links: [words](address) and [words][name].
-  const to = (mark: string, i: number) => { const n = text.indexOf(mark, i); return n < 0 ? text.length : n + mark.length; };
-  let tick = -1;
+  // Inline code, {{photo}} lines, <addresses>, and everything in square brackets with the address after it. A pair of
+  // brackets alone may be a link too (its address can stand anywhere in the story), so those words are left alone as well.
+  const lineEnd = (i: number) => { const n = text.indexOf('\n', i); return n < 0 ? text.length : n; };
   const brackets: number[] = [];
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '\n' && text[i + 1] === '\n') { if (tick >= 0) hide(tick, i); tick = -1; brackets.length = 0; }
-    else if (c === '`') { if (tick < 0) tick = i; else { hide(tick, i + 1); tick = -1; } }
-    else if (c === '{' && text[i + 1] === '{') { const end = to('}}', i); hide(i, end); i = end - 1; }
+    if (c === '\\') i++;
+    else if (c === '\n') { if (text[i + 1] === '\n') brackets.length = 0; }
+    else if (c === '`') {
+      // Code ends at a run of as many marks; one that never ends hides the rest of its paragraph.
+      const run = (k: number) => { let n = k; while (text[n] === '`') n++; return n; };
+      const size = run(i) - i;
+      let at = i + size;
+      while (at < text.length && !(text[at] === '\n' && text[at + 1] === '\n')) {
+        if (text[at] !== '`') { at++; continue; }
+        const end = run(at), closes = end - at === size;
+        at = end;
+        if (closes) break;
+      }
+      hide(i, at); i = at - 1;
+    } else if (c === '{' && text[i + 1] === '{') { const n = text.indexOf('}}', i), end = n < 0 ? text.length : n + 2; hide(i, end); i = end - 1; }
     else if (c === '<') { const m = /^<[^<>\n]{0,500}>/.exec(text.slice(i, i + 502)); if (m) { hide(i, i + m[0].length); i += m[0].length - 1; } }
     else if (c === '[') brackets.push(i);
     else if (c === ']') {
       const begin = brackets.pop();
-      if (begin === undefined || (text[i + 1] !== '(' && text[i + 1] !== '[' && text[i + 1] !== ':')) continue;
-      // An address ends at its bracket; a line that never closes is left alone to its end.
-      const mark = text[i + 1] === '(' ? ')' : text[i + 1] === '[' ? ']' : '';
-      const rest = text.slice(i + 2, i + 2100), line = rest.indexOf('\n'), found = mark ? rest.indexOf(mark) : -1;
-      const end = found >= 0 && (line < 0 || found < line) ? i + 3 + found : line < 0 ? i + 2 + rest.length : i + 2 + line;
+      if (begin === undefined) continue;
+      const next = text[i + 1], stop = lineEnd(i);
+      let end = i + 1;
+      if (next === ':') end = stop;
+      else if (next === '(' || next === '[') {
+        // To the bracket that closes it; a line that never does is left alone to its end.
+        const shut = next === '(' ? ')' : ']';
+        let depth = 0;
+        for (end = i + 1; end < stop; end++) {
+          if (text[end] === '\\') end++;
+          else if (text[end] === next) depth++;
+          else if (text[end] === shut && --depth === 0) { end++; break; }
+        }
+        end = Math.min(end, stop);
+      }
       hide(begin, end);
       i = end - 1;
     }
   }
-  if (tick >= 0) hide(tick, text.length);
   return mask;
 }
 
-/** Where `phrase` stands as whole words from `start`, or -1. A gap between its words may be any run of space on one paragraph. */
-function phraseEnd(text: string, start: number, phrase: string, exact: boolean): number {
-  let at = start;
-  for (const [i, word] of phrase.split(/\s+/).entries()) {
-    if (i) { const gap = /(?:[^\S\n]+(?:\n[^\S\n]*)?|\n[^\S\n]*)/y; gap.lastIndex = at; const m = gap.exec(text); if (!m) return -1; at += m[0].length; }
-    const got = text.slice(at, at + word.length);
-    if (exact ? got !== word : got.toLowerCase() !== word.toLowerCase()) return -1;
-    at += word.length;
-  }
-  const before = text[start - 1] ?? '', after = text[at] ?? '';
-  // A letter joined by a hyphen or an apostrophe makes another word; a possessive "’s" does not.
-  if (IN_WORD.test(before) || (/['’-]/.test(before) && IN_WORD.test(text[start - 2] ?? ''))) return -1;
-  if (IN_WORD.test(after) || (after === '-' && IN_WORD.test(text[at + 1] ?? ''))) return -1;
-  if (/['’]/.test(after) && IN_WORD.test(text[at + 1] ?? '') && !(/s/i.test(text[at + 1]) && !IN_WORD.test(text[at + 2] ?? ''))) return -1;
-  return at;
+/** What stands between two words: any run of space on one paragraph reads as one space, anything else as it is. */
+const gapOf = (v: string) => (/^(?:[^\S\n]+(?:\n[^\S\n]*)?|\n[^\S\n]*)$/.test(v) ? ' ' : v);
+interface Phrase { words: string[]; low: string[]; gaps: string[]; tail: string }
+/** A listed term cut into words once, or null when it can never be found (it does not start with a letter or a figure). */
+function phraseOf(v: string): Phrase | null {
+  const found = [...v.trim().matchAll(WORD)];
+  if (!found.length || found[0].index !== 0) return null;
+  const end = (m: RegExpMatchArray) => m.index! + m[0].length;
+  return { words: found.map((m) => m[0]), low: found.map((m) => m[0].toLowerCase()), gaps: found.slice(1).map((m, i) => gapOf(v.trim().slice(end(found[i]), m.index))), tail: v.trim().slice(end(found.at(-1)!)) };
 }
 
-const index = <T>(list: T[], of: (v: T) => string) => {
-  const map = new Map<string, T[]>();
-  for (const v of list) { const key = of(v); if (key) map.set(key, [...(map.get(key) ?? []), v]); }
+/** The words of a text, ready to be compared. */
+class Words {
+  text: string; all: RegExpMatchArray[]; low: string[]; gaps: (string | undefined)[];
+  constructor(text: string) {
+    this.text = text;
+    this.all = [...text.matchAll(WORD)];
+    this.low = this.all.map((m) => m[0].toLowerCase());
+    this.gaps = [];
+  }
+  gap(i: number) { return (this.gaps[i] ??= gapOf(this.text.slice(this.all[i].index! + this.all[i][0].length, this.all[i + 1].index))); }
+  /** Where `p` ends when it stands as whole words from word `i`, or -1. */
+  end(i: number, p: Phrase, exact: boolean): number {
+    const n = p.words.length, { all, low, text } = this;
+    if (i + n > all.length) return -1;
+    for (let k = 0; k < n; k++) if (low[i + k] !== p.low[k] || (exact && all[i + k][0] !== p.words[k])) return -1;
+    for (let k = 0; k < n - 1; k++) if (this.gap(i + k) !== p.gaps[k]) return -1;
+    const start = all[i].index!, close = all[i + n - 1].index! + all[i + n - 1][0].length, at = close + p.tail.length;
+    if (p.tail && !text.startsWith(p.tail, close)) return -1;
+    const before = text[start - 1] ?? '', after = text[at] ?? '';
+    // A letter joined by a hyphen or an apostrophe makes another word; a possessive "’s" does not.
+    if (IN_WORD.test(before) || (/['’-]/.test(before) && IN_WORD.test(text[start - 2] ?? ''))) return -1;
+    if (IN_WORD.test(after) || (after === '-' && IN_WORD.test(text[at + 1] ?? ''))) return -1;
+    if (/['’]/.test(after) && IN_WORD.test(text[at + 1] ?? '') && !(/s/i.test(text[at + 1]) && !IN_WORD.test(text[at + 2] ?? ''))) return -1;
+    return at;
+  }
+}
+
+/** Every place `phrase` stands in `text` as whole words, written just so: how "Show" finds the same one on a drawn page. */
+export function occurrences(text: string, phrase: string): [number, number][] {
+  const p = phraseOf(phrase), words = new Words(text), out: [number, number][] = [];
+  if (p) for (let i = 0; i < words.all.length; i++) { const end = words.end(i, p, true); if (end >= 0) out.push([words.all[i].index!, end]); }
+  return out;
+}
+
+/** The listed terms by their first word, without those holding a word the text does not have. */
+function index<T>(list: T[], of: (v: T) => string, words: Words): Map<string, { v: T; p: Phrase }[]> {
+  const has = new Set(words.low), map = new Map<string, { v: T; p: Phrase }[]>();
+  for (const v of list) {
+    const p = phraseOf(of(v));
+    if (!p || !p.low.every((w) => has.has(w))) continue;
+    const same = map.get(p.low[0]);
+    if (same) same.push({ v, p }); else map.set(p.low[0], [{ v, p }]);
+  }
   return map;
-};
+}
 
 /**
  * The words of `text` the list would write differently. A term written all in small letters is found however it is
@@ -92,23 +146,22 @@ const index = <T>(list: T[], of: (v: T) => string) => {
 export function findWording(text: string, pairs: Pair[], names: string[] = [], markdown = false): Match[] {
   if (!pairs.length || !text) return [];
   const mask = protectedMask(text, markdown);
-  const byName = index(names.map((n) => n.trim()).filter(Boolean), first);
-  const byWord = index([...pairs].sort((a, b) => b.instead.length - a.instead.length), (p) => first(p.instead));
-  const words = [...text.matchAll(WORD)];
-  for (const m of words) {
-    for (const name of byName.get(m[0].toLowerCase()) ?? []) {
-      const end = phraseEnd(text, m.index, name, false);
-      if (end >= 0) mask.fill(1, m.index, end);
-    }
+  const words = new Words(text);
+  const byName = index(names, (n) => n, words);
+  const byWord = index([...pairs].sort((a, b) => b.instead.length - a.instead.length), (p) => p.instead, words);
+  for (const [i, m] of words.all.entries()) {
+    let end = -1;
+    for (const { p } of byName.get(words.low[i]) ?? []) end = Math.max(end, words.end(i, p, false));
+    if (end >= 0) mask.fill(1, m.index, end);
   }
   const out: Match[] = [];
   let taken = 0;
-  for (const [i, m] of words.entries()) {
-    const start = m.index;
+  for (const [i, m] of words.all.entries()) {
+    const start = m.index!;
     if (start < taken) continue;
-    for (const pair of byWord.get(m[0].toLowerCase()) ?? []) {
+    for (const { v: pair, p } of byWord.get(words.low[i]) ?? []) {
       const small = pair.instead === pair.instead.toLowerCase();
-      const end = phraseEnd(text, start, pair.instead, !small);
+      const end = words.end(i, p, !small);
       if (end < 0 || mask.subarray(start, end).includes(1)) continue;
       const found = text.slice(start, end);
       if (found === pair.write || (small && found === capital(pair.write))) continue;
@@ -117,7 +170,7 @@ export function findWording(text: string, pairs: Pair[], names: string[] = [], m
       if (inside >= 0 && text.slice(start - inside, start - inside + pair.write.length).toLowerCase() === pair.write.toLowerCase() && pair.write.length > found.length) continue;
       if (small && isCapital(found)) {
         // Capitalised beside another capital, in the same sentence: most likely a name ("Young Adults", "Grace Church").
-        const next = words[i + found.split(/\s+/).length], prev = words[i - 1];
+        const next = words.all[i + p.words.length], prev = words.all[i - 1];
         const beside = (other: RegExpMatchArray | undefined, gap: string) => !!other && /^[ \t]+$/.test(gap) && isCapital(other[0]);
         if (beside(next, next ? text.slice(end, next.index) : '') || beside(prev, prev ? text.slice(prev.index! + prev[0].length, start) : '')) continue;
       }
@@ -129,9 +182,14 @@ export function findWording(text: string, pairs: Pair[], names: string[] = [], m
   return out;
 }
 
-/** May this word be put into Markdown as it stands, without the site reading it as anything but words? */
-export function inertInMarkdown(text: string, start: number, write: string): boolean {
+/** May this word take the place of text[start, end) in Markdown, without the site reading it as anything but words? */
+export function inertInMarkdown(text: string, start: number, write: string, end = start): boolean {
   if (/[\\`*_[\]<>#&~|{}]|:\/\/|www\./i.test(write)) return false;
-  const lineStart = /^\s*$/.test(text.slice(text.lastIndexOf('\n', start - 1) + 1, start));
-  return !(lineStart && /^\s*(?:[-+=]|\d{1,9}[.)])/.test(write));
+  // Beside a mark for bold or italic, only a letter or a figure leaves the mark working.
+  if (/[*_]/.test(text[start - 1] ?? '') && !IN_WORD.test(write[0] ?? '')) return false;
+  if (/[*_]/.test(text[end] ?? '') && !IN_WORD.test(write.at(-1) ?? '')) return false;
+  // At the start of a line, of a quoted line or of a list item, "10." or "-" would begin a list.
+  const line = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
+  const begins = line.trim().split(/\s+/).every((w) => /^(?:|>+|[-+*]|\d{1,9}[.)])$/.test(w));
+  return !(begins && /^\s*(?:[-+=]|\d{1,9}[.)])/.test(write + text.slice(end, end + 12)));
 }
