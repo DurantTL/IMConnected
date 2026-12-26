@@ -92,7 +92,7 @@ function unitSections(writer) {
     check(`section ${name}: their own draft outside has Contributor rights only`, P.ACTIONS.filter((a) => P.DRAFT_ACTIONS.includes(a) && P.can(actor, a, own)).sort().join() === 'draft.edit,draft.note,draft.submit,draft.view,draft.withdraw' && !P.can(actor, 'draft.edit', { ...own, scheduled: true }) && !P.can(actor, 'draft.view', { ...own, everLive: true }));
     check(`section ${name}: stories inside, not outside, never Featured`, P.can(actor, 'story.edit', { section: mine[0] }) && P.can(actor, 'story.unpublish', { section: mine[0] }) && !P.can(actor, 'story.feature', { section: mine[0] }) && !P.can(actor, 'story.edit', { section: other }) && !P.can(actor, 'story.unpublish', { section: other }));
     check(`section ${name}: global actions`, P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).sort().join() === 'account.manage,bulk.use,calendar.view,draft.create,media.use,profile.edit,story.list,submission.notify', P.GLOBAL_ACTIONS.filter((a) => P.can(actor, a)).join());
-    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/authors', '/admin/authors/1/link', '/admin/churches', '/admin/churches/1/link', '/admin/pages', '/admin/pages/1/delete', '/api/admin/pages/1/unpublish', '/admin/topics', '/admin/topics/1', '/admin/topics/1/merge', '/admin/topics/series/1', '/admin/audit', '/admin/homepage', '/admin/sections', '/admin/appearance', '/admin/appearance/preview', '/admin/services', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
+    check(`section ${name}: paths`, P.mayReachPath(actor, '/admin/published') && P.mayReachPath(actor, '/admin/bulk') && P.mayReachPath(actor, '/api/admin/stories/edit') && !['/admin/editors', '/admin/authors', '/admin/authors/1/link', '/admin/churches', '/admin/churches/1/link', '/admin/pages', '/admin/pages/1/delete', '/api/admin/pages/1/unpublish', '/admin/topics', '/admin/topics/1', '/admin/topics/1/merge', '/admin/topics/series/1', '/admin/audit', '/admin/homepage', '/admin/sections', '/admin/appearance', '/admin/appearance/preview', '/admin/services', '/admin/services/email', '/admin/new-page', '/api/admin/new'].some((p) => P.mayReachPath(actor, p)));
     check(`section ${name}: scopes`, P.draftScope(actor).own === actor.id && P.draftScope(actor).sections.join() === mine.join() && P.storyScope(actor).sections.join() === mine.join());
   }
   check('section two: moving between their two is allowed, out and in are not', P.mayMoveDraft(two, at('youth'), 'features') && !P.mayMoveDraft(two, at('youth'), 'news') && !P.mayMoveDraft(two, at('news'), 'youth') && P.mayMoveStory(two, 'youth', 'features') && !P.mayMoveStory(two, 'youth', 'news') && !P.mayMoveStory(two, 'news', 'youth'));
@@ -216,8 +216,9 @@ async function req(who, method, url, fields, headers = {}) {
 
 // Everything a refusal must leave untouched (sessions slide their own timestamps, so they are not here).
 // Every table is compared except: sessions and users (compared by column below), the audit log and sign-in attempts (a refusal may be
-// recorded), one-time challenges, migrations, and the search index's own shadow tables (stories is compared).
-const SKIP_TABLES = /^(sqlite_.*|sessions|users|audit_log|login_attempts|webauthn_challenges|schema_migrations|migrations|stories_fts.*)$/;
+// recorded), one-time challenges, migrations, and the search index's own shadow tables (stories is compared). The list of sent emails and the hour's send
+// counter are left out too: queued emails of earlier actions write them at any moment.
+const SKIP_TABLES = /^(sqlite_.*|sessions|users|audit_log|email_log|email_hour|login_attempts|webauthn_challenges|schema_migrations|migrations|stories_fts.*)$/;
 function snapshot(except) {
   const out = q("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map((r) => r.name).filter((t) => t !== except && !SKIP_TABLES.test(t)).map((t) => JSON.stringify(q(`SELECT * FROM ${t}`)));
   out.push(JSON.stringify(q('SELECT id, email, name, role, access, status, notify_submissions FROM users ORDER BY id')));
@@ -421,6 +422,7 @@ async function routeMatrix() {
     'admin/audit.astro': ['/admin/audit', adminOnly],
     'admin/backups.astro': ['/admin/backups', adminOnly],
     'admin/services.astro': ['/admin/services', adminOnly],
+    'admin/services/email.astro': ['/admin/services/email', adminOnly],
     'admin/homepage.astro': ['/admin/homepage', adminOnly],
     'admin/homepage/preview.astro': ['/admin/homepage/preview', s('login', 403, 403, 303)], // a GET goes back to the editor
     'admin/navigation.astro': ['/admin/navigation', adminOnly],

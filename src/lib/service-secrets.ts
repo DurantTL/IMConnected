@@ -40,18 +40,32 @@ export interface ServiceDef {
 }
 
 // A sender's name has none of the characters that give an address header another meaning (a comma would make two senders).
-const NAME = '[^\\p{Cs}<>",;:@()\\[\\]\\\\]{1,100}';
-const ADDRESS = '[^\\s@<>()\\[\\]\\\\,;:"]+@[^\\s@<>()\\[\\]\\\\,;:"]+\\.[^\\s@<>()\\[\\]\\\\,;:"]+';
+export const SENDER_NAME = '[^\\p{Cs}<>",;:@()\\[\\]\\\\]{1,100}';
+export const SENDER_ADDRESS = '[^\\s@<>()\\[\\]\\\\,;:"]+@[^\\s@<>()\\[\\]\\\\,;:"]+\\.[^\\s@<>()\\[\\]\\\\,;:"]+';
+
+/** An AWS region name and nothing else: it becomes part of the host the request is sent to. */
+export const SES_REGION = /^[a-z]{2}(?:-gov)?-(?:central|north|south|east|west|northeast|northwest|southeast|southwest)-[1-9]$/;
 
 export const SERVICES: readonly ServiceDef[] = [
   {
     id: 'resend',
     label: 'Resend (email)',
-    about: 'The service that sends the site’s email: invitations, review notices, confirmations and thank-you notes.',
+    about: 'Sends the site’s email: invitations, review notices, confirmations and thank-you notes. The sender here is also used when Email settings names none.',
     fields: [
       { id: 'api_key', label: 'API key', secret: true, required: true, max: 200, pattern: /^[\x21-\x7e]+$/, rule: 'The API key is one line with no spaces.', env: 'RESEND_API_KEY', help: 'From your Resend account.' },
-      { id: 'from', label: 'Sender address', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${ADDRESS}|${NAME}<${ADDRESS}>)$`, 'u'), rule: 'Enter the sender as name@example.org or Name <name@example.org>. The name can’t contain commas, colons, semicolons, quotes, brackets, @ or backslashes.', env: 'EMAIL_FROM', help: 'On a domain verified in Resend, for example IMConnected <stories@example.org>.' },
-      { id: 'reply_to', label: 'Reply-to address', secret: false, required: false, max: 200, pattern: new RegExp(`^${ADDRESS}$`), rule: 'Enter the reply-to as one address, name@example.org.', env: 'EMAIL_REPLY_TO', help: 'Where replies go. Left empty, the site’s contact address is used.' },
+      { id: 'from', label: 'Sender address', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${SENDER_ADDRESS}|${SENDER_NAME}<${SENDER_ADDRESS}>)$`, 'u'), rule: 'Enter the sender as name@example.org or Name <name@example.org>. The name can’t contain commas, colons, semicolons, quotes, brackets, @ or backslashes.', env: 'EMAIL_FROM', help: 'On a domain verified in Resend, for example IMConnected <stories@example.org>.' },
+      { id: 'reply_to', label: 'Reply-to address', secret: false, required: false, max: 200, pattern: new RegExp(`^${SENDER_ADDRESS}$`), rule: 'Enter the reply-to as one address, name@example.org.', env: 'EMAIL_REPLY_TO', help: 'Where replies go. Left empty, the site’s contact address is used.' },
+    ],
+  },
+  {
+    id: 'ses',
+    label: 'Amazon SES (email)',
+    about: 'Amazon’s email service, an alternative or a backup to Resend.',
+    fields: [
+      { id: 'access_key_id', label: 'Access key ID', secret: true, required: true, max: 128, pattern: /^[A-Z0-9]{16,128}$/, rule: 'The access key ID is capital letters and numbers, at least 16 of them.', env: 'SES_ACCESS_KEY_ID', help: 'From an IAM user that may only send email (ses:SendEmail).' },
+      { id: 'secret_access_key', label: 'Secret access key', secret: true, required: true, max: 200, pattern: /^[\x21-\x7e]+$/, rule: 'The secret access key is one line with no spaces.', env: 'SES_SECRET_ACCESS_KEY' },
+      { id: 'region', label: 'Region', secret: false, required: true, max: 30, pattern: SES_REGION, rule: 'Enter the region as Amazon writes it, for example us-east-1.', env: 'SES_REGION', help: 'The region your Amazon SES is set up in, for example us-east-1.' },
+      { id: 'configuration_set', label: 'Configuration set', secret: false, required: false, max: 64, pattern: /^[A-Za-z0-9_-]+$/, rule: 'A configuration set name has letters, numbers, - and _ only.', env: 'SES_CONFIGURATION_SET', help: 'Leave empty unless you made one in Amazon SES.' },
     ],
   },
 ];

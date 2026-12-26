@@ -526,6 +526,22 @@ async function repeats() {
   await settle(2000);
   check('assigning back and forth: one email each', summary(mails.slice(mark)) === 'assigned:editor2 assigned:newsed', summary(mails.slice(mark)));
 
+  // Stopped by the hourly limit: nothing was tried, so the pause of 15 minutes does not start.
+  await sleep(1200);
+  id = draft();
+  run("INSERT INTO email_settings (id, config, version, updated_at) VALUES (1, ?, 1, 1)", JSON.stringify({ hourlyLimit: 1 }));
+  run('INSERT INTO email_hour (at) VALUES (?)', Date.now());
+  mark = mails.length;
+  const logAt = logs.join('').length;
+  await act('writer', id, 'submit');
+  await sleep(7000);
+  check('with the hourly limit used up nothing is sent, and the log says why', summary(mails.slice(mark)) === '' && (logs.join('').slice(logAt).match(/was not sent: the hourly email limit was reached/g) ?? []).length === 5 && !/failed unexpectedly/.test(logs.join('').slice(logAt)), logs.join('').slice(logAt).slice(-500));
+  run('DELETE FROM email_settings');
+  await act('writer', id, 'withdraw');
+  await act('writer', id, 'submit');
+  await settle(2000);
+  check('...and sending it again once there is room does email everyone', summary(mails.slice(mark)) === REVIEWERS_NEWS.split(' ').sort().join(' '), summary(mails.slice(mark)));
+
   const { createCooldown, COOLDOWN_MS } = await vite.ssrLoadModule('/src/lib/workflow-mail.ts');
   const c = createCooldown(COOLDOWN_MS);
   c.add('review:1:2', 1000);

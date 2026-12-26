@@ -391,13 +391,13 @@ const ROUTES: Route[] = [
   route(/^\/admin\/header-footer$/, ['chrome.manage']),
   route(/^(\/api)?\/admin\/audit$/, ['activity.view']),
   route(/^(\/api\/admin\/backups(\/.*)?|\/admin\/backups)$/, ['backups.manage']),
-  route(/^\/admin\/services$/, ['services.manage']),
+  route(/^\/admin\/services(\/email)?$/, ['services.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
 
 /** The addresses that were for administrators only when the built-in roles were fixed (they keep that wording). */
 export const isAdminOnlyPath = (path: string, method: string): boolean =>
-  /^\/admin\/(navigation|sections(\/.*)?|appearance(\/preview)?|homepage(\/preview)?|header-footer|issues|audit|backups|services|corrections\/.*)$/.test(path) ||
+  /^\/admin\/(navigation|sections(\/.*)?|appearance(\/preview)?|homepage(\/preview)?|header-footer|issues|audit|backups|services(\/email)?|corrections\/.*)$/.test(path) ||
   /^\/api\/admin\/(audit|backups(\/.*)?|editors(\/.*)?)$/.test(path) ||
   (path === '/admin/editors' && !['GET', 'HEAD', 'OPTIONS'].includes(method));
 

@@ -288,6 +288,8 @@ const then = async (who, answer) => {
   return { ...(await req(who, 'GET', first.loc)), posted: 303 };
 };
 const secretInputs = (html) => [...html.matchAll(/<input[^>]*type="password"[^>]*>/g)].map((m) => m[0]);
+/** One service's own section of the screen. */
+const sectionOf = (html, id) => new RegExp(`<section[^>]*id="svc-${id}"[\\s\\S]*?</section>`).exec(html)?.[0] ?? '';
 const invite = async (email) => {
   const n = mails.length;
   await req('admin', 'POST', '/admin/editors', { action: 'invite', name: 'Synthetic Invitee', email, role: 'contributor' });
@@ -319,7 +321,7 @@ async function screen(encrypt) {
   let r = await req('admin', 'GET', '/admin/services');
   check('the administrator sees Connections: Not set', r.status === 200 && /data-status="not_set"/.test(r.text) && r.text.includes('Not set'));
   check('...no-store, noindex', r.headers.get('cache-control') === 'no-store' && /noindex/.test(r.headers.get('x-robots-tag')));
-  check('...the key field is a password field that is empty', secretInputs(r.text).length === 1 && !/\svalue=/.test(secretInputs(r.text)[0]) && /autocomplete="new-password"/.test(secretInputs(r.text)[0]), secretInputs(r.text).join());
+  check('...the key field is a password field that is empty', secretInputs(sectionOf(r.text, 'resend')).length === 1 && secretInputs(r.text).every((i) => !/\svalue=/.test(i) && /autocomplete="new-password"/.test(i)), secretInputs(r.text).join());
   check('...a plain form post that needs no script, with a label for every field', /<form method="post" action="\/admin\/services"/.test(r.text) && ['api_key', 'from', 'reply_to'].every((f) => r.text.includes(`for="svc-resend-${f}"`) && r.text.includes(`id="svc-resend-${f}"`)));
   check('...linked in the Site menu', /href="\/admin\/services"[^>]*aria-current="page"/.test(r.text));
 
@@ -406,7 +408,7 @@ async function screen(encrypt) {
   await stop();
   check('server restarts with its own key and sender', await start({ RESEND_API_KEY: KEY_ENV, EMAIL_FROM: 'Server <server@example.org>' }));
   r = await req('admin', 'GET', '/admin/services');
-  check('"Set by the server", with the variable named and no field for it', /data-status="server"/.test(r.text) && r.text.includes('RESEND_API_KEY') && secretInputs(r.text).length === 0 && !r.text.includes('field_from') && r.text.includes('field_reply_to') && !leaked(Buffer.from(r.text)).length);
+  check('"Set by the server", with the variable named and no field for it', /data-status="server"/.test(r.text) && r.text.includes('RESEND_API_KEY') && secretInputs(sectionOf(r.text, 'resend')).length === 0 && !r.text.includes('field_from') && r.text.includes('field_reply_to') && !leaked(Buffer.from(r.text)).length);
   sent = await invite('invitee.three@synthetic.invalid');
   check('...and the server’s key is the one used', sent.length === 1 && sent[0].auth === `Bearer ${KEY_ENV}` && JSON.parse(sent[0].body).from === 'Server <server@example.org>');
 
