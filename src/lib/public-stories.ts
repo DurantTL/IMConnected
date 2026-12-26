@@ -1,4 +1,4 @@
-import { publicGroup } from './groups';
+import { publicGroup, publicGroupNames } from './groups';
 import { featureOn, kindOn } from './features';
 import { storyBlockPhotos, mapStoryPhotos, walkStoryBlocks, withoutBlock, type StoryBlock } from './story-blocks';
 import { isMainMedia } from './content-types';
@@ -29,13 +29,13 @@ function photoUrl(s: Story, index: number, original: string): string {
 }
 
 /** The visible authors and churches a story may link to. */
-const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks() });
+const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks(), groups: publicGroupNames() });
 
 export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets(), corrections: Correction[] = listCorrections(s.id)): PublicStory {
   const lead = s.image ? 1 : 0;
   const topics = (s.topics ?? []).flatMap((id) => links.tags.topics.get(id) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'en'));
   const series = links.tags.series.get(s.slug);
-  const group = publicGroup(s.groupKey); // issue #267
+  const group = publicGroup(s.groupKey, links.groups); // issue #267
   return {
     id: s.slug,
     body: s.body,

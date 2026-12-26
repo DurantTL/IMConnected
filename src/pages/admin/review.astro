@@ -217,7 +217,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
           <form method="post" action={`/api/admin/drafts/${done!.id}/unschedule`}>
             <input type="hidden" name="version" value={done!.updatedAt} />
             <input type="hidden" name="page_user" value={user.id} />
-            <input type="hidden" name="back" value="review" />
+            <input type="hidden" name="back" value="review" />{group && <input type="hidden" name="back_group" value={group} />}
             <button type="submit" class="cms-btn secondary">Undo: remove the publish time</button>
           </form>
         )}
@@ -263,7 +263,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
           <form class="rv-form" id="rv-form" method="post" action={`${api}/save`} autocomplete="off" data-draft={draft.id}>
             <input type="hidden" name="version" value={draft.updatedAt} />
             <input type="hidden" name="page_user" value={user.id} />
-            <input type="hidden" name="back" value="review" />
+            <input type="hidden" name="back" value="review" />{group && <input type="hidden" name="back_group" value={group} />}
             <input type="hidden" name="partial" value="1" />
             {/* Enter in a box presses the form's first button. With no Save words there, that would be Publish: this one, switched off, stops it. */}
             {!editable && <button type="submit" disabled hidden></button>}

@@ -5,6 +5,8 @@ import { getDb } from './db';
 import { audit } from './auth/audit';
 import { featureOn } from './features';
 import { invalidateStories } from './public-cache';
+import { loadActor } from './draft-access';
+import { holdsAll } from './permissions';
 
 export const GROUP_LIMITS = { count: 60, name: 80, shortName: 30, word: 30 } as const;
 export const DEFAULT_WORDS = { word: 'Conference', plural: 'Conferences' } as const;
@@ -27,15 +29,16 @@ export const listGroups = (): Group[] =>
 /** The groups that can be chosen now. */
 export const currentGroups = (): Group[] => listGroups().filter((g) => !g.retired);
 export const groupNames = (): Map<string, string> => new Map(listGroups().map((g) => [g.key, g.name]));
+/** The names readers and feeds may see: none while the feature is off. A list reads them once and passes them on. */
+export const publicGroupNames = (): Map<string, string> => (groupsOn() ? groupNames() : new Map());
 /** A story's group as readers and feeds see it: only while the feature is on and the group is still listed. */
-export function publicGroup(key: string | undefined): { key: string; name: string } | undefined {
-  if (!key || !groupsOn()) return undefined;
-  const name = groupNames().get(key);
-  return name ? { key, name } : undefined;
+export function publicGroup(key: string | undefined, names = publicGroupNames()): { key: string; name: string } | undefined {
+  const name = key && names.get(key);
+  return key && name ? { key, name } : undefined;
 }
 /** What a list row shows before its other words: "Name · ", or nothing (none set, or the feature off). */
 export function groupPrefixes(): (key: string) => string {
-  const names = groupsOn() ? groupNames() : new Map<string, string>();
+  const names = publicGroupNames();
   return (key) => (names.has(key) ? `${names.get(key)} · ` : '');
 }
 /** The words on a filter chip ("Conference: Name"). */
@@ -93,7 +96,7 @@ class Refused extends Error {}
 const refuse = (text: string): never => { throw new Refused(text); };
 
 function checkName(name: string, shortName: string, word: string): void {
-  if (!name) refuse(`Give every ${word.toLowerCase()} a name.`);
+  if (!/[\p{L}\p{N}]/u.test(name)) refuse(`Give every ${word.toLowerCase()} a name.`);
   if (name.length > GROUP_LIMITS.name) refuse(`A name is longer than ${GROUP_LIMITS.name} characters.`);
   if (shortName.length > GROUP_LIMITS.shortName) refuse(`A short name is longer than ${GROUP_LIMITS.shortName} characters.`);
 }
@@ -102,7 +105,8 @@ function checkName(name: string, shortName: string, word: string): void {
 function newKey(name: string): string {
   const base = name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'group';
   const taken = getDb().prepare('SELECT 1 FROM site_groups WHERE key = ?');
-  let key = base;
+  // "none" is what the menus and filters call having no group.
+  let key = base === 'none' ? 'none-group' : base;
   for (let n = 2; taken.get(key); n++) key = `${base}-${n}`;
   return key;
 }
@@ -162,6 +166,14 @@ export function saveGroups(change: GroupsChange, expected: number, userId: numbe
           fields.add('removed');
           ids.add(g.key);
         } else if (g.retired !== (a.do === 'retire')) {
+          // Retiring takes rights from everyone in the group and using it again gives them back, so it is a change of their
+          // rights: nobody makes it for themselves, or for someone who holds more (administrators may).
+          const actor = loadActor(userId);
+          if (actor?.role !== 'admin') {
+            const people = (db.prepare('SELECT user_id FROM user_groups WHERE group_key = ?').all(g.key) as { user_id: number }[]).map((r) => Number(r.user_id));
+            if (people.includes(userId)) refuse(`You are in ${g.name}, so this would change your own rights. Ask an administrator.`);
+            if (!people.every((id) => { const p = loadActor(id); return !p || holdsAll(actor, p); })) refuse(`Someone in ${g.name} holds more than you do. Ask an administrator.`);
+          }
           db.prepare('UPDATE site_groups SET retired_at = ? WHERE key = ?').run(a.do === 'retire' ? Date.now() : null, g.key);
           fields.add(a.do === 'retire' ? 'retired' : 'restored');
           ids.add(g.key);

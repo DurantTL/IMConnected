@@ -309,9 +309,13 @@ export function setExtra(actorId: number, targetId: number, key: string, change:
     const usedSections = roleUsesSections(roleIdOf(targetId)!) || keepsSections(targetId);
     const sections = usedSections ? target.sections : [];
     const usedGroups = roleUsesGroups(roleIdOf(targetId)!) || keepsGroups(targetId);
-    const groups = usedGroups ? target.groups : [];
-    const next: Actor = { ...target, sections, groups, extras: [...(target.extras ?? []).filter(([p]) => p !== key), ...(change ? [[key, change.effect, scope, endsAt] as const] : [])] };
-    const touched: Actor = roleActor('touched', [[key, change?.effect === 'grant' ? scope : known.scoped ? 'sections' : 'all']], sectionKeys(sections), groups);
+    const groups = usedGroups ? target.groupsStored ?? target.groups : [];
+    const next: Actor = { ...target, sections, groups, groupsStored: groups, extras: [...(target.extras ?? []).filter(([p]) => p !== key), ...(change ? [[key, change.effect, scope, endsAt] as const] : [])] };
+    // How far what is touched reaches: what is given; what an extra being cleared gave; else what the role gives them.
+    const had = listExtras(targetId).find((e) => e.permission === key);
+    const byRole = [...(rightsOf({ ...target, extras: [] }).get(key) ?? [])];
+    const reach = change?.effect === 'grant' ? scope : had?.effect === 'grant' && validScope(key, had.scope) ? had.scope : byRole[0] ?? (known.scoped ? 'sections' : 'all');
+    const touched: Actor = roleActor('touched', [[key, reach]], sectionKeys(sections), groups);
     if (!holdsAll(actor, next) || !holdsAll(actor, touched)) return fail(NOT_HELD + lackingWords(actor, next, touched), 403);
     // Sections nothing uses any more (an extra that ran out, a role edited since) must not come back with a new one.
     if (!usedSections) db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(targetId);
