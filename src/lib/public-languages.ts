@@ -24,7 +24,8 @@ const shown = (r: Row): boolean => {
   return kindOn(typeof kind === 'string' ? kind : undefined) && kindOn(r.content_type || undefined);
 };
 
-const COLUMNS = `s.id, s.slug, s.language, ${storySetSql('s')} AS tset, COALESCE(s.first_live_at, s.published_at) AS first, s.announcement, s.content_type`;
+// Asked for when used: these modules import each other in a circle, so nothing may be read from another while loading.
+const columns = (): string => `s.id, s.slug, s.language, ${storySetSql('s')} AS tset, COALESCE(s.first_live_at, s.published_at) AS first, s.announcement, s.content_type`;
 const LIVE = "s.status = 'live' AND s.draft = 0";
 
 /** Every live set with more than one version, or (with `only`) the sets named. */
@@ -35,10 +36,10 @@ export function languageLinks(only?: readonly string[]): LanguageLinks {
   const rows: Row[] = [];
   if (keys.length) {
     const json = JSON.stringify(keys);
-    rows.push(...db.prepare(`SELECT ${COLUMNS} FROM stories s WHERE s.translation_set IN (SELECT value FROM json_each(?)) AND ${LIVE}`).all(json) as unknown as Row[]);
+    rows.push(...db.prepare(`SELECT ${columns()} FROM stories s WHERE s.translation_set IN (SELECT value FROM json_each(?)) AND ${LIVE}`).all(json) as unknown as Row[]);
     // The story that lends its own set (translation_set still '').
     const own = JSON.stringify(keys.filter((k) => /^s:\d+$/.test(k)).map((k) => Number(k.slice(2))));
-    rows.push(...db.prepare(`SELECT ${COLUMNS} FROM stories s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.translation_set = '' AND ${LIVE}`).all(own) as unknown as Row[]);
+    rows.push(...db.prepare(`SELECT ${columns()} FROM stories s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.translation_set = '' AND ${LIVE}`).all(own) as unknown as Row[]);
   }
   const sets = new Map<string, Row[]>();
   for (const r of rows) if (shown(r)) { const list = sets.get(r.tset); if (list) list.push(r); else sets.set(r.tset, [r]); }
