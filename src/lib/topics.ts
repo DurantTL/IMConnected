@@ -11,6 +11,8 @@ import { userMay } from './draft-access';
 import { can, type Actor } from './permissions';
 import { bylineKey, validProfileSlug } from './byline';
 import { freshSlug, inTransaction, oneLine, rememberSlug } from './profile-store';
+import { byRank } from './public-languages';
+import { effective, languagesOn, mainLanguage, storySetSql } from './translations';
 import { TAG_LIMITS, TOPICS_MAX, tagIds, tagNameKey } from './topic-rules';
 
 export type TagKind = 'topic' | 'series';
@@ -62,6 +64,34 @@ export interface SeriesPlace extends PublicTag {
   next?: { slug: string; title: string };
 }
 
+interface PartRow { id: number; slug: string; title: string; series_id: number; part: number; date: string; language: string; tset: string; first: number }
+/** One place in a series: the version that stands for the story (the main-language one, else the oldest), and all of them. */
+interface Place { shown: PartRow; versions: PartRow[] }
+
+/**
+ * The live parts of every series (or of one) in their public order. Issue #271: versions of one story in the same series
+ * are one part, at the place of the version that stands for it.
+ */
+function seriesRuns(only?: number): Map<number, Place[]> {
+  const versions = languagesOn(), main = versions ? mainLanguage() : '';
+  const rows = getDb().prepare(`SELECT s.id, s.slug, s.title, s.series_id, s.series_part AS part, s.date, s.language, ${storySetSql('s')} AS tset, COALESCE(s.first_live_at, s.published_at) AS first
+    FROM stories s WHERE ${only === undefined ? 's.series_id > 0' : 's.series_id = ?'} AND s.status = 'live' AND s.draft = 0${hiddenKindSql('s.')} ORDER BY s.series_id, s.series_part, s.date, s.published_at, s.slug`)
+    .all(...(only === undefined ? [] : [only])) as unknown as PartRow[];
+  const code = (r: PartRow) => ({ ...r, code: effective(r.language, main) });
+  const sets = new Map<string, PartRow[]>();
+  const key = (r: PartRow) => `${r.series_id} ${versions ? r.tset : r.id}`;
+  for (const r of rows) { const list = sets.get(key(r)); if (list) list.push(r); else sets.set(key(r), [r]); }
+  for (const list of sets.values()) if (list.length > 1) list.sort((a, b) => byRank(code(a), code(b), main));
+  const runs = new Map<number, Place[]>();
+  for (const r of rows) {
+    const list = sets.get(key(r))!;
+    if (list[0] !== r) continue;
+    const run = runs.get(Number(r.series_id));
+    if (run) run.push({ shown: r, versions: list }); else runs.set(Number(r.series_id), [{ shown: r, versions: list }]);
+  }
+  return runs;
+}
+
 /**
  * What public stories are marked with. Parts of a series are ordered by part number, then date (earlier first), then when
  * published; "Part 2 of 4" is the place in that order among live parts, never the typed number.
@@ -69,16 +99,12 @@ export interface SeriesPlace extends PublicTag {
 export function publicTagLinks(): { topics: Map<number, PublicTag>; series: Map<string, SeriesPlace> } {
   if (!featureOn('topics')) return { topics: new Map(), series: new Map() }; // issue #296
   const topics = new Map(listTags('topic').filter((t) => !t.hidden).map((t) => [t.id, { slug: t.slug, name: t.name }]));
-  const runs = new Map<number, { slug: string; title: string }[]>();
-  for (const r of getDb().prepare(`SELECT slug, title, series_id FROM stories WHERE series_id > 0 AND status = 'live' AND draft = 0${hiddenKindSql()} ORDER BY series_id, series_part, date, published_at, slug`).all() as { slug: string; title: string; series_id: number }[]) {
-    let run = runs.get(Number(r.series_id));
-    if (!run) runs.set(Number(r.series_id), (run = []));
-    run.push({ slug: r.slug, title: r.title });
-  }
+  const runs = seriesRuns();
   const series = new Map<string, SeriesPlace>();
+  const link = (p: Place | undefined) => p && { slug: p.shown.slug, title: p.shown.title };
   for (const t of listTags('series')) {
     const run = t.hidden ? [] : runs.get(t.id) ?? [];
-    run.forEach((story, i) => series.set(story.slug, { slug: t.slug, name: t.name, part: i + 1, total: run.length, prev: run[i - 1], next: run[i + 1] }));
+    run.forEach((place, i) => { for (const v of place.versions) series.set(v.slug, { slug: t.slug, name: t.name, part: i + 1, total: run.length, prev: link(run[i - 1]), next: link(run[i + 1]) }); });
   }
   return { topics, series };
 }
@@ -107,13 +133,16 @@ export function liveCounts(kind: TagKind): Map<number, number> {
   return out;
 }
 
-/** Live parts of one series in their public order, with the typed part number. */
+/** Live parts of one series in their public order, with the typed part number; versions of one story are one part. */
 export const seriesParts = (id: number): { slug: string; title: string; part: number; date: string }[] =>
-  (getDb().prepare(`SELECT slug, title, series_part AS part, date FROM stories WHERE series_id = ? AND status = 'live' AND draft = 0${hiddenKindSql()} ORDER BY series_part, date, published_at, slug`).all(id) as { slug: string; title: string; part: number; date: string }[]);
+  (seriesRuns(id).get(id) ?? []).map(({ shown: { slug, title, part, date } }) => ({ slug, title, part, date }));
 
-/** Another live story already numbered `part` in this series? (Public information, so anyone editing may be warned.) */
-export const partTaken = (seriesId: number, part: number, slug: string | null): boolean =>
-  !!getDb().prepare("SELECT 1 FROM stories WHERE series_id = ? AND series_part = ? AND status = 'live' AND draft = 0 AND slug <> ?").get(seriesId, part, slug ?? '');
+/**
+ * Another live story already numbered `part` in this series? (Public information, so anyone editing may be warned.) A
+ * version of the same story (`set`) shares its part, so it is not another one.
+ */
+export const partTaken = (seriesId: number, part: number, slug: string | null, set = ''): boolean =>
+  !!getDb().prepare(`SELECT 1 FROM stories s WHERE s.series_id = ? AND s.series_part = ? AND s.status = 'live' AND s.draft = 0 AND s.slug <> ? AND ${storySetSql('s')} <> ?`).get(seriesId, part, slug ?? '', languagesOn() ? set : '');
 
 /** The number after the highest one any story or draft uses in this series (at most 99). */
 export function nextPart(seriesId: number): number {

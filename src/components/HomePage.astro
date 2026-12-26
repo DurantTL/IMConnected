@@ -8,7 +8,8 @@ import { formatDate } from '../lib/site';
 import { sections, getSection, hasDefaultName, sectionBlurb, visibleAreas } from '../lib/sections';
 import { homepageStories, HOMEPAGE_RECENT_DAYS, type getPublicStories } from '../lib/public-stories';
 import { archiveRail, ARCHIVE_LINK, ARCHIVE_LINK_LABEL } from '../lib/archive-rail';
-import { bySection, onePerSet } from '../lib/stories';
+import { bySection } from '../lib/stories';
+import { oneOfEach, shareFeatured, storyKey } from '../lib/one-per-story';
 import { featuredPanelStory, statline } from '../lib/home-featured';
 import { latestIssue, issueHref, PREVIEW_COUNT } from '../lib/issue-pages';
 import { isRailKey, railMoreLabel, railSkipsShown, type HomepageBlock, type HomepageDesign } from '../lib/homepage-layout';
@@ -20,10 +21,10 @@ import { storyMagazine } from '../lib/organization-rules';
 // `blocks` is the saved or staged layout and `design` the front page design; the stories are the live public ones.
 interface Props { stories: Awaited<ReturnType<typeof getPublicStories>>; blocks: HomepageBlock[]; design: HomepageDesign }
 const props = Astro.props, design = props.design;
-let stories = props.stories;
 // Every block below draws from the recent pool only (last 90 days plus featured); section pages still list everything.
-const allStories = onePerSet(stories); // issue #271: a story in several languages appears once
-stories = homepageStories(allStories);
+// Issue #271: both hold every version of a story; each block below filters first and then shows one of each.
+const allStories = shareFeatured(props.stories);
+const stories = homepageStories(allStories);
 
 // Issue #155: the saved block order and visibility (the default when nothing is saved or it can't be read).
 const layout = { blocks: props.blocks };
@@ -34,14 +35,14 @@ const on = (key: string) => layout.blocks.some((b) => b.key === key && b.visible
 const panel = on('featured') ? featuredPanelStory(stories) : undefined;
 const statlineText = statline(allStories, organization().areaServed, inPlaceWords);
 // Hero: other featured stories first, then newest
-const heroStories = stories.filter((s) => s !== panel);
+const heroStories = oneOfEach(stories, (s) => !panel || storyKey(s) !== storyKey(panel));
 const featured = heroStories.filter((s) => s.data.featured);
 const heroPool = [...featured, ...heroStories.filter((s) => !s.data.featured)];
 const [heroLead, ...rest] = heroPool;
 const lead = on('hero') ? heroLead : undefined;
 const side = on('hero') ? rest.slice(0, 3) : [];
-const used = new Set([panel, lead, ...side].filter(Boolean).map((s) => s.id));
-const fresh = (list: typeof stories) => list.filter((s) => !used.has(s.id));
+const used = new Set([panel, lead, ...side].filter(Boolean).map((s) => storyKey(s)));
+const fresh = (list: typeof stories) => list.filter((s) => !used.has(storyKey(s)));
 
 const news = getSection('news')!;
 // Issue #187: built-in headings that name News are used only while it keeps its name.
@@ -60,11 +61,11 @@ const spotlight = on('spotlight') ? upcomingEvents(allStories) : [];
 // The module skips the panel's story unless that would leave it with fewer previews than it has stories to show.
 const issuePreviews = (() => {
   if (!latest || !on('latest_issue')) return [];
-  const without = latest.stories.filter((s) => s !== panel).slice(0, PREVIEW_COUNT);
+  const without = latest.stories.filter((s) => !panel || storyKey(s) !== storyKey(panel)).slice(0, PREVIEW_COUNT);
   return without.length >= Math.min(PREVIEW_COUNT, latest.stories.length) ? without : latest.stories.slice(0, PREVIEW_COUNT);
 })();
 // "From the archive" (issue #100): older stories, never one already shown above.
-const shownAbove = [...spotlight, ...issuePreviews, panel, lead, ...side, ...rails.flatMap((r) => r.items), ...(on('community') ? newsAreas.flatMap((a) => a.items) : [])].filter(Boolean).map((s) => s!.id);
+const shownAbove = [...spotlight, ...issuePreviews, panel, lead, ...side, ...rails.flatMap((r) => r.items), ...(on('community') ? newsAreas.flatMap((a) => a.items) : [])].filter(Boolean).map((s) => storyKey(s!));
 // Issue #296: the archive is the newsletter's past issues; the invitations to send something need the public form.
 const takesStories = featureOn('form');
 const archive = on('archive') && featureOn('newsletter') ? archiveRail(allStories, { today: conferenceDay(), recentDays: HOMEPAGE_RECENT_DAYS, exclude: shownAbove }) : [];

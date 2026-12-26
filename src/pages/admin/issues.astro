@@ -21,7 +21,7 @@ const editing = rawIssue === null ? null : parseIssueNumber(rawIssue);
 /** The live stories of one issue, in the issue's order: the only ones that can be chosen as its cover story. */
 async function liveStories(n: number): Promise<{ slug: string; title: string }[]> {
   try {
-    const group = groupByIssue(await getPublicStories()).find((g) => g.number === n);
+    const group = groupByIssue(await getPublicStories(), true).find((g) => g.number === n);
     return group ? group.stories.map((s) => ({ slug: s.id, title: s.data.title })) : [];
   } catch (err) {
     if (err instanceof StoriesUnavailable) return [];
@@ -99,7 +99,7 @@ const issues = one ? [] : listIssuesWithCounts();
 const liveSlugs = new Map<number, Set<string>>();
 if (issues.some((i) => i.coverStory)) {
   try {
-    for (const g of groupByIssue(await getPublicStories())) liveSlugs.set(g.number, new Set(g.stories.map((s) => s.id)));
+    for (const g of groupByIssue(await getPublicStories(), true)) liveSlugs.set(g.number, new Set(g.stories.map((s) => s.id)));
   } catch (err) { if (!(err instanceof StoriesUnavailable)) throw err; }
 }
 ---

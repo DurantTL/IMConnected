@@ -10,7 +10,7 @@ import type { Section } from '../../lib/site';
 import type { PublicStory } from '../../lib/stories';
 import type { GroupChoices } from '../../lib/group-route';
 import { asUnavailable, getPublicStories } from '../../lib/public-stories';
-import { bySection } from '../../lib/stories';
+import { inSection } from '../../lib/stories';
 import { PAGE_SIZE, pageCount } from '../../lib/pagination';
 
 // Rendered on the server from the stories table (epic #25, step 2); the middleware caches the result.
@@ -32,7 +32,7 @@ if (!groups && !inLanguage) {
   if (!section || !area) return new Response(null, { status: 404 });
   let narrowed: ReturnType<typeof groupFiltered>;
   try {
-    narrowed = groupFiltered(bySection(await getPublicStories(), section.key, area.key), Astro.url);
+    narrowed = groupFiltered(inSection(await getPublicStories(), section.key, area.key), Astro.url);
   } catch (err) {
     return asUnavailable(err);
   }

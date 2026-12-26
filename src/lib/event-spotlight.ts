@@ -1,5 +1,6 @@
 import type { PublicStory } from './stories';
 import { zoneDay } from './organization.ts';
+import { oneOfEach } from './one-per-story.ts';
 /** Today's day in the organization's time zone (issue #255). */
 export function conferenceDay(now = new Date()): string {
   return zoneDay(now.getTime());
@@ -12,5 +13,5 @@ export const byEventDate = (a: PublicStory, b: PublicStory): number =>
   (a.data.announcement!.eventDate || '9999').localeCompare(b.data.announcement!.eventDate || '9999') || a.id.localeCompare(b.id);
 /** Public list supplied by the database reader; a flyer is never cropped to fill the rail. */
 export function upcomingEvents(stories: PublicStory[], today = conferenceDay()): PublicStory[] {
-  return stories.filter((s) => isUpcomingEvent(s, today)).sort(byEventDate).slice(0, 6);
+  return oneOfEach(stories, (s) => isUpcomingEvent(s, today)).sort(byEventDate).slice(0, 6);
 }

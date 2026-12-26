@@ -1,4 +1,4 @@
-import { onePerSet } from './stories';
+import { oneOfEach } from './one-per-story';
 import { organization } from './organization';
 import type { ContentType, LiveDetails } from './content-types';
 import type { Announcement } from './announcement';
@@ -168,6 +168,6 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
 /** `onePerStory`: a story with versions in several languages appears once (RSS). The JSON feed keeps every version. */
 export async function getFeedItems(site: URL, onePerStory = false): Promise<FeedItem[]> {
   const all = await getPublicStories();
-  const stories = onePerStory ? onePerSet(all) : all;
+  const stories = onePerStory ? oneOfEach(all, () => true) : all;
   return stories.slice(0, FEED_LIMIT).map((s) => feedItem(s, site));
 }

@@ -9,7 +9,8 @@ import { isMainMedia } from './content-types';
 // (story-adopt.ts) the database is the truth, and an empty table is a real empty site. If the table can't be read,
 // pages answer 503 (StoriesUnavailable / unavailableResponse) instead of showing stale built content.
 // Photo addresses on these pages are the row's /media copy when we hold the file, else the photo's own address.
-import { onePerSet, type PublicStory } from './stories';
+import type { PublicStory } from './stories';
+import { oneOfEach } from './one-per-story';
 import { effective, languagesOn } from './translations';
 import { languageLinks, type LanguageLinks } from './public-languages';
 import { getStoryBySlug, listStories, LIST_MAX, type Story } from './story-store';
@@ -191,7 +192,7 @@ export async function getPublicAuthor(slug: string | undefined): Promise<{ autho
   try {
     const author = visibleAuthor(slug);
     if (!author) return null;
-    const stories = onePerSet(all.filter((s) => s.data.authorPage === author.slug));
+    const stories = oneOfEach(all, (s) => s.data.authorPage === author.slug);
     return stories.length ? { author, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
@@ -207,7 +208,7 @@ export async function getPublicChurch(slug: string | undefined): Promise<{ churc
   try {
     const church = visibleChurch(slug);
     if (!church) return null;
-    const stories = onePerSet(all.filter((s) => s.data.churchPage === church.slug));
+    const stories = oneOfEach(all, (s) => s.data.churchPage === church.slug);
     return stories.length ? { church, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
@@ -223,9 +224,9 @@ export async function getPublicTag(kind: TagKind, slug: string | undefined): Pro
   try {
     const tag = visibleTag(kind, slug);
     if (!tag) return null;
-    const stories = onePerSet(kind === 'topic'
-      ? all.filter((s) => s.data.topics?.some((t) => t.slug === tag.slug))
-      : all.filter((s) => s.data.series?.slug === tag.slug).sort((a, b) => a.data.series!.part - b.data.series!.part));
+    const stories = kind === 'topic'
+      ? oneOfEach(all, (s) => !!s.data.topics?.some((t) => t.slug === tag.slug))
+      : oneOfEach(all, (s) => s.data.series?.slug === tag.slug).sort((a, b) => a.data.series!.part - b.data.series!.part);
     return stories.length ? { tag, stories } : null;
   } catch (err) {
     throw new StoriesUnavailable(err);
@@ -279,7 +280,8 @@ export async function renderStoryContent(story: PublicStory): Promise<{ html: st
  */
 export const HOMEPAGE_RECENT_DAYS = 90;
 
-/** The home page pool: stories dated in the last HOMEPAGE_RECENT_DAYS days (inclusive) or featured. Keeps the input order. */
+/** The home page pool: stories dated in the last HOMEPAGE_RECENT_DAYS days (inclusive) or featured. Keeps the input order, and every
+ * version of a story: each block reduces what it shows with oneOfEach(), after its own filter. */
 export function homepageStories<T extends PublicStory>(stories: T[], today = conferenceDay()): T[] {
   const [y, m, d] = today.split('-').map(Number);
   const cutoff = new Date(Date.UTC(y, m - 1, d - HOMEPAGE_RECENT_DAYS)).toISOString().slice(0, 10);

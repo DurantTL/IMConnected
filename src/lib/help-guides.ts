@@ -236,7 +236,7 @@ export const GUIDES: Guide[] = [
   g('versions', 'content', 'Make a version of a story in another language', 'translate translation language spanish version machine checked', '/admin', [
     'Open the story and go to “Languages”. Choose a language and press “Make the version”. You get a copy to translate.',
     'Translate the words, check the photo descriptions, then publish it like any other story.',
-    'A translation made by a machine can’t be published until an editor presses “I have checked this translation”.',
+    'A translation made by a machine can’t be published until an editor presses “I have checked this translation”. If someone else changes it after that, an editor checks it again.',
     'Readers of either story see “Read this in” once both are live.',
   ]),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [

@@ -2,7 +2,8 @@
 import { featureOn } from '../lib/features';
 import Base from '../layouts/Base.astro';
 import { asUnavailable, getPublicStories } from '../lib/public-stories';
-import { langAttrs, onePerSet } from '../lib/stories';
+import { langAttrs } from '../lib/stories';
+import { oneOfEach } from '../lib/one-per-story';
 import { ownName } from '../lib/languages';
 import { formatDate } from '../lib/site';
 import { organization } from '../lib/organization';
@@ -11,7 +12,7 @@ import { storyExcerpt } from '../lib/excerpt';
 export const prerender = false;
 let all: Awaited<ReturnType<typeof getPublicStories>>;
 try { all = await getPublicStories(); } catch (err) { return asUnavailable(err); }
-const notices = onePerSet(all).filter((s) => s.data.announcement);
+const notices = oneOfEach(all, (s) => !!s.data.announcement);
 const events = notices.filter((s) => s.data.announcement?.kind === 'event').length;
 // Issue #296: the board names only what is on (with both off it is not there), and invites only while the form is.
 const both = featureOn('announcements') && featureOn('events');

@@ -1,5 +1,6 @@
 import type { ContentType, LiveDetails } from './content-types';
 import { belongsToSection } from './site';
+import { oneOfEach } from './one-per-story';
 import type { Announcement } from './announcement';
 import type { StoryBlock } from './story-blocks';
 import { getCollection, type CollectionEntry } from 'astro:content';
@@ -85,18 +86,8 @@ export interface PublicStory {
 /** `lang` for an element that holds a story's own words; nothing when the story is in the site's main language. */
 export const langAttrs = (d: { lang?: string }): { lang?: string } => (d.lang ? { lang: d.lang } : {});
 
-/**
- * One story per set of versions (issue #271), in the order given: the lowest rank present stands for its set. Stories with
- * no other version pass through, so with languages off this changes nothing.
- */
-export function onePerSet<T extends PublicStory>(stories: T[]): T[] {
-  const best = new Map<string, number>();
-  for (const s of stories) if (s.data.versionSet) best.set(s.data.versionSet, Math.min(best.get(s.data.versionSet) ?? Infinity, s.data.versionRank ?? 0));
-  return best.size ? stories.filter((s) => !s.data.versionSet || (s.data.versionRank ?? 0) === best.get(s.data.versionSet)) : stories;
-}
+/** Every version of the stories in a section or area. For a list of stories use bySection(). */
+export const inSection = <T extends PublicStory>(stories: T[], section: string, area?: string): T[] => stories.filter(isIn(section, area));
+const isIn = (section: string, area?: string) => (s: PublicStory): boolean => belongsToSection(s.data, section) && (!area || (s.data.section === section && s.data.area === area));
 
-export function bySection<T extends PublicStory>(stories: T[], section: string, area?: string): T[] {
-  return onePerSet(stories.filter(
-    (s) => belongsToSection(s.data, section) && (!area || s.data.section === section && s.data.area === area),
-  ));
-}
+export const bySection = <T extends PublicStory>(stories: T[], section: string, area?: string): T[] => oneOfEach(stories, isIn(section, area));

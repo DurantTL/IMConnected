@@ -5,7 +5,8 @@ import { asUnavailable, getPublicStories } from '../../lib/public-stories';
 import { bySectionOfIssue, groupByIssue, issueHref, neighbours, noteParagraphs, parseIssueNumber } from '../../lib/issue-pages';
 import { getIssue, readIssuesForPublic } from '../../lib/newsletter-issues';
 import { coverUrl } from '../../lib/issue-covers';
-import { langAttrs, onePerSet, storyUrl } from '../../lib/stories';
+import { langAttrs, storyUrl } from '../../lib/stories';
+import { storyKey } from '../../lib/one-per-story';
 import { formatDate } from '../../lib/site';
 import '../../styles/issue-covers.css';
 import { organization } from '../../lib/organization';
@@ -21,7 +22,7 @@ try {
 } catch (err) {
   return asUnavailable(err);
 }
-const groups = groupByIssue(onePerSet(all));
+const groups = groupByIssue(all);
 const issue = groups.find((g) => g.number === n);
 if (!issue) return new Response(null, { status: 404 });
 const { older, newer } = neighbours(groups, n);
@@ -36,7 +37,9 @@ const read = readIssuesForPublic(() => getIssue(n));
 if (read.failed) Astro.response.headers.set('Cache-Control', 'no-store');
 const extra = read.value;
 const cover = extra?.coverFile ? coverUrl(extra.coverFile) : '';
-const coverStory = issue.stories.find((s) => s.id === extra?.coverStory);
+// Chosen in one language, it is shown as the version this list shows.
+const chosen = all.find((s) => s.id === extra?.coverStory && s.data.newsletterIssue?.number === n);
+const coverStory = chosen && issue.stories.find((s) => storyKey(s) === storyKey(chosen));
 const note = noteParagraphs(extra?.note ?? '');
 const headline = extra?.headline ?? '';
 const opening = !!(cover || headline || note.length || coverStory);

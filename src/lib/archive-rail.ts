@@ -1,4 +1,5 @@
 import type { PublicStory } from './stories';
+import { oneOfEach, storyKey } from './one-per-story.ts';
 
 /**
  * Homepage "From the archive" rail (issue #100).
@@ -36,7 +37,7 @@ export interface ArchiveRailOptions {
   today: string;
   /** The homepage recency window in days (`HOMEPAGE_RECENT_DAYS`); only stories older than this qualify. */
   recentDays: number;
-  /** Story ids already shown higher on the page; never repeated. */
+  /** Stories already shown higher on the page (storyKey(), so no version of one either); never repeated. */
   exclude?: Iterable<string>;
   count?: number;
 }
@@ -52,8 +53,7 @@ export function archiveRail<T extends PublicStory>(stories: T[], { today, recent
   const [y, m, d] = today.split('-').map(Number);
   const cutoff = new Date(Date.UTC(y, m - 1, d - recentDays)).toISOString().slice(0, 10);
   const skip = new Set(exclude);
-  const pool = stories
-    .filter((s) => !s.data.announcement && !skip.has(s.id) && s.data.date.toISOString().slice(0, 10) < cutoff)
+  const pool = oneOfEach(stories, (s) => !s.data.announcement && !skip.has(storyKey(s)) && s.data.date.toISOString().slice(0, 10) < cutoff)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const next = rng(seedOf(today));
   // Fisher-Yates over the id-sorted pool.

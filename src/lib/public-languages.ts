@@ -6,6 +6,10 @@ import { kindOn } from './features';
 import { effective, mainLanguage, storySetSql } from './translations';
 
 export interface VersionLink { slug: string; code: string }
+/** The order of versions: the main language first, then the one live longest. */
+export const byRank = (a: { code: string; first: number; id: number }, b: { code: string; first: number; id: number }, main: string): number =>
+  Number(b.code === main) - Number(a.code === main) || a.first - b.first || a.id - b.id;
+
 export interface LanguageLinks {
   main: string;
   /** Only stories with another live version. */
@@ -37,12 +41,12 @@ export function languageLinks(only?: readonly string[]): LanguageLinks {
     rows.push(...db.prepare(`SELECT ${COLUMNS} FROM stories s WHERE s.id IN (SELECT value FROM json_each(?)) AND s.translation_set = '' AND ${LIVE}`).all(own) as unknown as Row[]);
   }
   const sets = new Map<string, Row[]>();
-  for (const r of rows) if (shown(r)) sets.set(r.tset, [...(sets.get(r.tset) ?? []), r]);
+  for (const r of rows) if (shown(r)) { const list = sets.get(r.tset); if (list) list.push(r); else sets.set(r.tset, [r]); }
   const bySlug = new Map<string, { set: string; rank: number; translations: VersionLink[] }>();
   for (const [set, members] of sets) {
     if (members.length < 2) continue;
     const code = (r: Row) => effective(r.language, main);
-    members.sort((a, b) => Number(code(b) === main) - Number(code(a) === main) || a.first - b.first || a.id - b.id);
+    members.sort((a, b) => byRank({ ...a, code: code(a) }, { ...b, code: code(b) }, main));
     const translations = members.map((r) => ({ slug: r.slug, code: code(r) }));
     members.forEach((r, rank) => bySlug.set(r.slug, { set, rank, translations }));
   }
