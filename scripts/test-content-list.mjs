@@ -596,7 +596,7 @@ async function browser() {
 
   page = await open('admin', 390, { javaScriptEnabled: false });
   await page.goto(`${BASE}/admin/content`);
-  await page.locator('input[name=q].fill('adopted');
+  await page.locator('input[name=q]').fill('adopted');
   await Promise.all([page.waitForURL(/q=adopted/), page.getByRole('button', { name: 'Search' }).click()]);
   check('no JavaScript: search works', await page.locator('.ct-row').count() === 3, String(await page.locator('.ct-row').count()));
   await page.locator('.ct-search summary').click();
