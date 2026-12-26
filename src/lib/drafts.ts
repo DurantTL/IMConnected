@@ -1,4 +1,7 @@
 import { CONTENT_TYPES, NOTICE_SQL, isContentType, readContentType, readLiveDetails, readDocument, readEpisode, type DocumentFile, type Episode, settleType, type ContentType, type ContentTypeValue, type LiveDetails } from './content-types';
+import { agentTranslation } from './agent-translation';
+import { draftTranslation, dropMachine, effective, languageAllowed, markMachine, storedCode, writeDraftLanguage, writeDraftSet } from './translations';
+import { isLanguageCode } from './languages';
 import { featureOn, hiddenKindSql, kindOn } from './features';
 import { draftExtraSql, sectionMembershipSql } from './site';
 import { usesAllowedAudio } from './audio-files';
@@ -57,6 +60,12 @@ export const REJECTED_PHOTO_DAYS = 30;
 export const FIELD_MAX = { title: 300, dek: 600, short: 200, body: 100_000 };
 
 export interface DraftFields {
+  /** Issue #271: '' = the site's main language, else a code; undefined = not said (the story's). */
+  language?: string;
+  /** The version set (translations.ts); undefined = not said. */
+  translationSet?: string;
+  /** A person's tick "translated by a machine"; only raised here, lowered by someone who may check translations. */
+  machineTranslated?: boolean;
   announcement?: Announcement | null;
   /** The content type (issue #259, src/lib/content-types.ts). undefined = not sent (a save keeps the stored one); '' = none. */
   contentType?: ContentTypeValue;
@@ -240,6 +249,8 @@ function toDraft(r: Row): Draft {
     authorId: r.author_id == null ? undefined : n(r.author_id),
     churchId: r.church_id == null ? undefined : n(r.church_id),
     groupKey: r.group_key == null ? undefined : s(r.group_key),
+    language: r.language == null ? undefined : s(r.language),
+    translationSet: r.translation_set == null ? undefined : s(r.translation_set),
     church: s(r.church),
     topics: r.topics == null ? undefined : tagIds(r.topics),
     seriesId: r.series_id == null ? undefined : n(r.series_id),
@@ -364,6 +375,9 @@ export function createDraft(opts: NewDraft): number {
   if (f.authorId !== undefined) writeDraftAuthor(id, f.authorId);
   if (f.churchId !== undefined) writeDraftChurch(id, f.churchId);
   if (f.groupKey !== undefined) writeDraftGroup(id, f.groupKey);
+  if (f.language !== undefined) writeDraftLanguage(id, f.language);
+  if (f.translationSet !== undefined) writeDraftSet(id, f.translationSet);
+  if (f.machineTranslated) markMachine(id);
   if (f.newsletterIssue) writeDraftIssue(id, f.newsletterIssue);
   if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
   if (blocks !== undefined) getDb().prepare('UPDATE drafts SET story_blocks = ?, body = ? WHERE id = ?').run(JSON.stringify(blocks), blocks.length ? storyBlocksToMarkdown(blocks) : f.body, id);
@@ -850,8 +864,8 @@ export function takeVersion(id: number, expected: number, userId: number, extra 
   const next = Math.max(Date.now(), expected + 1);
   const before = getDb().prepare('SELECT review_state, review_version FROM drafts WHERE id = ?').get(id) as { review_state: string; review_version: number | null } | undefined;
   const r = getDb()
-    .prepare(`UPDATE drafts SET updated_at = ?, updated_by = ?${extra ? ', ' + extra : ''} WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')`)
-    .run(next, userId, id, expected);
+    .prepare(`UPDATE drafts SET translation_checked_version = CASE WHEN translation_checked_version = updated_at THEN ? ELSE translation_checked_version END, updated_at = ?, updated_by = ?${extra ? ', ' + extra : ''} WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')`)
+    .run(next, next, userId, id, expected);
   if (Number(r.changes) !== 1) return null;
   // Issue #179: an approval moves to the new version only when the person making the change may publish the draft where it
   // is; anyone else's change sends it back to review. (Without this the version mismatch would end it anyway.)
@@ -1001,6 +1015,14 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (link !== null) writeDraftAuthor(id, link);
     if (church !== null) writeDraftChurch(id, church);
     if (group !== null) writeDraftGroup(id, group);
+    // Issue #271: a language that isn't offered is not stored (the caller says so); a revision puts its own back.
+    if (f.language !== undefined) {
+      const held = draftTranslation(id).language;
+      const code = effective(f.language);
+      if (forceRevision ? isLanguageCode(code) : languageAllowed(code, held)) writeDraftLanguage(id, storedCode(code));
+    }
+    if (f.machineTranslated) markMachine(id);
+    else if (f.machineTranslated === false && !forceRevision && can(actor, 'translation.check')) dropMachine(id);
     if (topics !== null) writeDraftTopics(id, topics);
     if (series !== null) writeDraftSeries(id, series.id, series.part);
     getDb().prepare('UPDATE drafts SET additional_sections = ?, extra_sections = ? WHERE id = ?').run(...splitAdditionalSections(parseAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
@@ -1221,6 +1243,8 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     if (keptGroup) delete rest.groupKey;
     const saved = saveDraftInTransaction(id, expected, rest, alts, userId, fields.photoLayout, focus, true, captions);
     if (!saved.ok) return saved;
+    // Issue #271: an earlier state is not what was checked, so the check ends.
+    getDb().prepare('UPDATE drafts SET translation_checked_version = NULL WHERE id = ?').run(id);
     // The snapshot holds the effective choice. Writing it only when it differs leaves a draft that follows its story alone.
     if (was !== undefined) {
       const want = was && getAuthor(was) ? was : 0;
@@ -1523,8 +1547,8 @@ export function publishDraftRow(id: number, expected: number, info: { slug: stri
     // issue #121: every draft records its first publish here, in the publish transaction, whether or not an email will be sent.
     const firstPublish = (getDb().prepare('SELECT submitter_notified_at FROM drafts WHERE id = ?').get(id) as { submitter_notified_at: number | null } | undefined)?.submitter_notified_at == null;
     const r = getDb()
-      .prepare("UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', slug = ?, published_commit = ?, published_at = ?, published_by = ?, updated_at = ?, updated_by = ?, rejected_at = NULL, unpublished_at = NULL, studio_overwrote_at = NULL, published_via_studio = 0, review_state = 'draft', review_version = NULL, review_note = NULL, review_note_by = NULL, review_note_at = NULL WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')" + (scheduled ? ' AND publish_at IS NOT NULL AND publish_at <= ? AND studio_overwrote_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE users.id = drafts.publish_at_by AND ' + activeSql('users') + ')' : ''))
-      .run(now, info.slug, DB_PUBLISH_MARKER, now, info.userId, next, info.userId, id, expected, ...(scheduled ? [scheduled.now] : []));
+      .prepare("UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', slug = ?, published_commit = ?, published_at = ?, published_by = ?, updated_at = ?, updated_by = ?, rejected_at = NULL, unpublished_at = NULL, studio_overwrote_at = NULL, published_via_studio = 0, review_state = 'draft', review_version = NULL, review_note = NULL, review_note_by = NULL, review_note_at = NULL, translation_checked_version = CASE WHEN translation_checked_version = updated_at THEN ? ELSE NULL END WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')" + (scheduled ? ' AND publish_at IS NOT NULL AND publish_at <= ? AND studio_overwrote_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE users.id = drafts.publish_at_by AND ' + activeSql('users') + ')' : ''))
+      .run(now, info.slug, DB_PUBLISH_MARKER, now, info.userId, next, info.userId, next, id, expected, ...(scheduled ? [scheduled.now] : []));
     if (Number(r.changes) === 1) return { ok: true, updatedAt: next, firstPublish };
     if (scheduled) {
       // The scheduler's guard (issue #124): said no, so find out why, inside this same transaction.
@@ -1574,8 +1598,8 @@ export function markUnpublished(slug: string, userId: number): void {
   }
   getDb()
     // Issue #179: a story back from the site waits for review; an open draft loses any approval.
-    .prepare("UPDATE drafts SET status = CASE WHEN status = 'published' THEN 'in_review' ELSE status END, review_state = CASE WHEN status = 'published' OR review_state = 'approved' THEN 'submitted' ELSE review_state END, review_version = NULL, unpublished_at = ?, updated_at = MAX(?, updated_at + 1), updated_by = ? WHERE slug = ?")
-    .run(now, now, userId, slug);
+    .prepare("UPDATE drafts SET status = CASE WHEN status = 'published' THEN 'in_review' ELSE status END, review_state = CASE WHEN status = 'published' OR review_state = 'approved' THEN 'submitted' ELSE review_state END, review_version = NULL, unpublished_at = ?, translation_checked_version = CASE WHEN translation_checked_version = updated_at THEN MAX(?, updated_at + 1) ELSE translation_checked_version END, updated_at = MAX(?, updated_at + 1), updated_by = ? WHERE slug = ?")
+    .run(now, now, now, userId, slug);
 }
 
 /**
@@ -1587,8 +1611,8 @@ export function syncPublishedDraftFields(slug: string, draftId: number | undefin
   const now = Date.now();
   // `announcement` undefined keeps the closed draft's value; null or an object (a bulk content-type change, issue #154) replaces it.
   getDb()
-    .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, extra_sections = ?, featured = COALESCE(?, featured), date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, content_type = CASE WHEN ? THEN '' ELSE content_type END, content_details = CASE WHEN ? THEN NULL ELSE content_details END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
-    .run(f.section, f.area, '', ...splitAdditionalSections(f.additionalSections), f.featured === undefined ? null : f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), f.clearsType ? 1 : 0, f.clearsType ? 1 : 0, now, slug, draftId ?? -1);
+    .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, extra_sections = ?, featured = COALESCE(?, featured), date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, content_type = CASE WHEN ? THEN '' ELSE content_type END, content_details = CASE WHEN ? THEN NULL ELSE content_details END, translation_checked_version = CASE WHEN translation_checked_version = updated_at THEN MAX(?, updated_at + 1) ELSE translation_checked_version END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
+    .run(f.section, f.area, '', ...splitAdditionalSections(f.additionalSections), f.featured === undefined ? null : f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), f.clearsType ? 1 : 0, f.clearsType ? 1 : 0, now, now, slug, draftId ?? -1);
   // Issue #267: a changed conference or group is the story's; the closed draft follows it again.
   if (f.group !== undefined) getDb().prepare("UPDATE drafts SET group_key = NULL WHERE status = 'published' AND (slug = ? OR id = ?)").run(slug, draftId ?? -1);
 }
@@ -1639,6 +1663,7 @@ export function reloadDraftFromStory(id: number, userId: number, f: DraftFields,
 export function resetDraftFromStory(id: number, userId: number | null, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): string[] {
     if (hasUnreadableModules(id)) throw new EditorError('modules_newer');
     const now = Date.now();
+    const wasChecked = userId !== null && draftTranslation(id).checked;
     getDb()
       .prepare(
         "UPDATE drafts SET status = 'in_review', rejected_at = NULL, studio_overwrote_at = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = ?, author = ?, author_title = ?, church = ?, date = ?, photo_credit = ?, photo_layout = ?, featured = ?, body = ?, updated_at = MAX(?, updated_at + 1), updated_by = ? WHERE id = ?",
@@ -1650,6 +1675,9 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     writeDraftAuthor(id, f.authorId ?? null); // a reopened draft mirrors the story
     writeDraftChurch(id, f.churchId ?? null);
     writeDraftGroup(id, f.groupKey ?? null); // issue #267: the same
+    writeDraftLanguage(id, f.language ?? null); // issue #271: the same
+    writeDraftSet(id, f.translationSet ?? null);
+    if (wasChecked) getDb().prepare('UPDATE drafts SET translation_checked_version = updated_at WHERE id = ?').run(id);
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
     writeDraftSeries(id, null, null);
     getDb().prepare('UPDATE drafts SET search_title = NULL, search_description = NULL, focus_words = NULL WHERE id = ?').run(id); // the story's (issue #264)
@@ -1828,7 +1856,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           getDb().prepare('UPDATE drafts SET publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL WHERE id = ?').run(id);
           audit('draft.unschedule', { userId: null, target: `draft:${id}`, detail: { reason: 'studio_publish', was: new Date(cur.publishAt).toISOString() } });
         }
-        getDb().prepare('UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, review_version = CASE WHEN review_version = updated_at THEN MAX(?, updated_at + 1) ELSE review_version END, studio_overwrote_at = MAX(?, updated_at + 1), updated_at = MAX(?, updated_at + 1) WHERE id = ?').run(now, commit, now, now, now, now, id);
+        getDb().prepare('UPDATE drafts SET submitter_notified_at = COALESCE(submitter_notified_at, ?), published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, review_version = CASE WHEN review_version = updated_at THEN MAX(?, updated_at + 1) ELSE review_version END, translation_checked_version = CASE WHEN translation_checked_version = updated_at THEN MAX(?, updated_at + 1) ELSE translation_checked_version END, studio_overwrote_at = MAX(?, updated_at + 1), updated_at = MAX(?, updated_at + 1) WHERE id = ?').run(now, commit, now, now, now, now, now, id);
         // The version moves, so a tab opened before this cannot save over it without being told. updated_at and
         // studio_overwrote_at get the same value: that is how last-change.ts knows Studio made this version. An approval
         // still counts (the draft itself did not change), and updated_by stays. A scheduled publish in flight is stopped
@@ -1844,7 +1872,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           if (cur.storyBlocks?.length) recordDraftRevision(id, null, editorialSnapshot(id, cur));
           getDb()
             .prepare(
-              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, group_key = NULL, topics = NULL, series_id = NULL, series_part = NULL, search_title = NULL, search_description = NULL, focus_words = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
+              "UPDATE drafts SET assignee_id = NULL, assigned_by = NULL, assigned_at = NULL, due_date = NULL, work_version = work_version + 1, submitter_notified_at = COALESCE(submitter_notified_at, ?), publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, suggested_publish_at = NULL, status = 'published', author_id = NULL, church_id = NULL, group_key = NULL, language = NULL, translation_set = NULL, machine_translated = 0, translation_checked_version = NULL, topics = NULL, series_id = NULL, series_part = NULL, search_title = NULL, search_description = NULL, focus_words = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = '', author = ?, author_title = '', church = '', date = ?, photo_credit = ?, photo_layout = ?, featured = 0, body = ?, story_blocks = '[]', key_points = ?, review_state = 'draft', review_version = NULL, review_note = NULL, published_commit = ?, published_at = ?, published_by = NULL, published_via_studio = 1, unpublished_at = NULL, rejected_at = NULL, studio_overwrote_at = NULL, updated_at = MAX(?, updated_at + 1), updated_by = NULL WHERE id = ?",
             )
             .run(now, fields.title, fields.dek, fields.section, fields.area, fields.author, fields.date, fields.photoCredit, fields.photoLayout, fields.body, liveKeyPoints, commit, now, now, id);
         } else {
@@ -1885,6 +1913,9 @@ export function resolveAgentIssue(input: { number: number; date: string; title: 
 }
 
 export interface AgentDraftInput {
+  /** Issue #271: see agent-translation.ts. */
+  language?: string;
+  translationOf?: string;
   announcement?: Announcement | null;
   /** A partial announcement merged into the stored one (create: must carry `kind`). */
   announcementPatch?: Record<string, unknown>;
@@ -2055,6 +2086,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
           ins.run(id, rel, p.ext, p.alt, p.caption ?? '', i, Date.now(), p.focalX ?? 50, p.focalY ?? 50, p.zoom ?? 1, p.fit ?? 'cover', p.fitFill ?? 'blur');
         });
       }
+      if (featureOn('languages')) agentTranslation(id, input);
       if (requestHash) db.prepare('INSERT INTO agent_requests (request_hash, payload_hash, draft_id, result, created_at) VALUES (?, ?, ?, ?, ?)').run(requestHash, payloadHash, id, status, Date.now());
       return { ok: true, id, status };
     });

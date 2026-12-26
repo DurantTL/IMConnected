@@ -1,4 +1,5 @@
 import { typeProblem } from './content-types';
+import { translationBlocked, writeDraftLanguage, writeDraftSet } from './translations';
 import { kindOn } from './features';
 import { contentProblems, draftRuleCodes, publishingRules } from './publishing';
 import { walkStoryBlocks, mapStoryBlocks, AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY, storyBlockPhotos, mapStoryPhotos } from './story-blocks';
@@ -297,6 +298,7 @@ export async function draftProblems(draft: Draft, photos: readonly DraftPhoto[])
   if (photos.length > LIMITS.maxPhotos) out.push('photos_many');
   if (body && !long && (await renderMarkdownSafe(body)).unsafeLinks) out.push('link_unsafe');
   out.push(...draftRuleCodes({ ...draft, storyBlocks: blocks }, photos)); // issue #304
+  if (translationBlocked(draft.id)) out.push('translation_unchecked'); // issue #271
   return [...new Set(out)];
 }
 
@@ -363,6 +365,8 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     authorId: draft.authorId, // issue #184: no choice on the draft keeps the story's link
     churchId: draft.churchId, // issue #185: the same
     ...(draft.groupKey === undefined ? {} : { groupKey: draft.groupKey }), // issue #267: the same
+    ...(draft.language === undefined ? {} : { language: draft.language }), // issue #271: the same
+    ...(draft.translationSet === undefined ? {} : { translationSet: draft.translationSet }),
     topics: draft.topics, seriesId: draft.seriesId, seriesPart: draft.seriesPart, // issue #190: the same
     ...photoFields(stored, alts, title),
     announcement: draft.announcement, ...(draft.contentType === undefined ? {} : { contentType: draft.contentType, liveDetails: draft.liveDetails ?? null }), photoLayout: draft.photoLayout, storyDesign: draft.storyDesign,
@@ -383,6 +387,8 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       // A new address may have been taken since freshSlug looked (another process); never take another story's.
       if (!draft.slug && (storyExists(slug) || getDraftBySlug(slug))) throw new EditorError('slug_taken');
       if (scheduled) requireLastChangeAllowed(draft.id);
+      // Issue #271: asked again under the write lock, whatever was true when the problems were listed.
+      if (translationBlocked(draft.id)) throw new EditorError('translation_unchecked');
       // Issue #304: the publishing rules as they are at this moment, before publishing starts the count of authors again.
       const [held] = draftRuleCodes(draft, photos, userId, !!scheduled);
       if (held) throw new EditorError(held);
@@ -416,6 +422,8 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       writeDraftAuthor(draft.id, null); // the story now holds the choice; the draft follows it
       writeDraftChurch(draft.id, null);
       writeDraftGroup(draft.id, null);
+      writeDraftLanguage(draft.id, null);
+      writeDraftSet(draft.id, null);
       writeDraftTopics(draft.id, null);
       writeDraftSeries(draft.id, null, null);
       db.prepare('UPDATE drafts SET search_title = NULL, search_description = NULL, focus_words = NULL WHERE id = ?').run(draft.id);

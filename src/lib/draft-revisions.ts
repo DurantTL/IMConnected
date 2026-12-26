@@ -3,6 +3,7 @@ import { getDb } from './db';
 import { publishingRules } from './publishing';
 import type { DraftFields } from './drafts';
 import { DRAFT_GROUP_SQL } from './work-sql';
+import { draftTranslation } from './translations';
 import { normalizeStoryBlocks, photoFit, photoFitFill, type PhotoFit, type PhotoFitFill } from './story-blocks';
 import { normalizeAnnouncement } from './announcement';
 import { readContentType, readDocument, readEpisode, readLiveDetails } from './content-types';
@@ -35,6 +36,8 @@ export function editorialSnapshot(id: number, f: DraftFields): EditorialSnapshot
   fields.churchId = Number(links?.c ?? 0);
   // Issue #267: the conference or group in effect. A revision saved before groups has no key, so restoring it keeps the group.
   fields.groupKey = (getDb().prepare(`SELECT ${DRAFT_GROUP_SQL} AS g FROM drafts d WHERE d.id = ?`).get(id) as { g: string } | undefined)?.g ?? '';
+  // Issue #271: the language in effect (stored form). A revision saved before languages has no key and keeps it.
+  fields.language = draftTranslation(id).language;
   // Topics and series (issue #190), the same way: what is in effect, so a revision saved before them (no key) keeps them.
   const tags = getDb().prepare('SELECT d.topics AS t, d.series_id AS i, d.series_part AS p, s.topics AS st, s.series_id AS si, s.series_part AS sp FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(id) as { t: string | null; i: number | null; p: number | null; st: string | null; si: number | null; sp: number | null } | undefined;
   fields.topics = tagIds(tags?.t ?? tags?.st);

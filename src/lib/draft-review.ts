@@ -45,7 +45,7 @@ export function changeReview(id: number, expected: number, userId: number, actio
     // A review step changes no content. updated_by stays the last content changer while a publish is scheduled (the scheduler
     // judges that person, issue #178) and on a draft linked to a story (unpublish judges it for Featured). Otherwise it is
     // set, which also marks the draft as touched so the AI agent can no longer update it.
-    getDb().prepare('UPDATE drafts SET updated_at = ?, updated_by = CASE WHEN publish_at IS NULL AND slug IS NULL THEN ? ELSE updated_by END WHERE id = ?').run(version, userId, id);
+    getDb().prepare('UPDATE drafts SET translation_checked_version = CASE WHEN translation_checked_version = updated_at THEN ? ELSE translation_checked_version END, updated_at = ?, updated_by = CASE WHEN publish_at IS NULL AND slug IS NULL THEN ? ELSE updated_by END WHERE id = ?').run(version, version, userId, id);
     setReviewState(id, next.state, next.state === 'approved' ? version : null);
     // Issue #304: who approved it, for "a second person must approve".
     if (action === 'approve') noteApproval(id, userId);
@@ -77,7 +77,8 @@ export async function submitForReview(id: number, expected: number, userId: numb
   const draft = getDraft(id);
   // Anything about rights, version or step is changeReview's to answer; only a draft this person may submit is checked.
   if (draft && draft.updatedAt === expected && isEditable(draft) && !draft.modulesUnreadable && can(loadActor(userId), 'draft.submit', loadDraftItem(id))) {
-    const missing = await draftProblems(draft, listPhotos(id));
+    // Issue #271: a machine translation waits for its check until publishing, not review (the checker is often the reviewer).
+    const missing = (await draftProblems(draft, listPhotos(id))).filter((c) => c !== 'translation_unchecked');
     if (missing.length) return { ...fail('invalid', 'review_incomplete'), missing };
   }
   return changeReview(id, expected, userId, 'submit', ip);
