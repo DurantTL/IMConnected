@@ -154,6 +154,7 @@ const CASES = {
   'redirects.manage': [[], page(() => '/admin/redirects')],
   'search.manage': [[], page(() => '/admin/search')],
   'google.manage': [[], page(() => '/admin/google')],
+  'sitecheck.view': [[], page(() => '/admin/site-check')],
   'homepage.manage': [[], page(() => '/admin/homepage')],
   'chrome.manage': [[], page(() => '/admin/header-footer')],
   'appearance.manage': [[], page(() => '/admin/appearance')],

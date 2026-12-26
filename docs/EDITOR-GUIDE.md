@@ -188,6 +188,15 @@ Administrators open **Old links** (Settings, **Google and search**, or the Site 
 - **Missed addresses** is off until you press **Start keeping them**. It keeps only the address, how often and the first and last day (never who asked), at most 500 for 90 days, and leaves out robots' probes and anything that looks like an email address, a phone number or a personal code (most of them; a short one can slip through). **Forward it** fills in the form.
 - Forwards never apply to the dashboard, the APIs or files.
 
+## Site check: things to fix
+
+**Site check** (Settings, **Backups and upkeep**, or the Site menu) lists what could trip up a reader on the live site, with a button beside each line. Administrators and Editors have it; a custom role can be given it. You see only what you can fix yourself.
+
+- It lists **photos with no description**, **stories with no author**, **past events still featured**, **broken links** inside this site (in stories, pages, the website menu, header and footer), **large photos** (over 3 MB) and, for those who manage backups, **backups that are off or failing**.
+- **Open** takes you to the place to fix it. For a story it opens an editable draft: fix it and publish, and the line leaves the list.
+- **Forward it** (for those who have Old links) sends the broken address somewhere else instead.
+- Links to other websites are not checked. The list is made again when something on the site changes, and every minute. Drafts are not checked, and neither is the size of photos on simple pages.
+
 ## Appearance: color themes
 
 Administrators only, under **Site → Appearance**.
