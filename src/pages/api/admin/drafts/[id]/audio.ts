@@ -44,7 +44,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const id = intParam(params.id);
   const json = /application\/json/i.test(request.headers.get('accept') ?? '');
   const page = `/admin/drafts/${id}`;
-  const discard = async () => { const reader = request.body && !request.bodyUsed ? request.body.getReader() : null; try { while (reader && !(await readWithin(reader)).done) { /* so the answer can be read */ } } catch { /* gone */ } };
+  const discard = async () => { const reader = request.body && !request.bodyUsed ? request.body.getReader() : null; const until = Date.now() + 300_000; try { while (reader && Date.now() < until && !(await readWithin(reader)).done) { /* so the answer can be read */ } } catch { /* gone */ } };
   const refuse = async (code: ErrorCode, status = 400) => {
     await discard();
     return json ? jsonResponse(status, { ok: false, error: ERRORS[code] }) : redirectTo(id === null ? '/admin' : page, { e: code });
