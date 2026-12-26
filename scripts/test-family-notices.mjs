@@ -453,7 +453,7 @@ async function dashboard({ id, file }) {
   const shown = await req(null, 'GET', '/');
   check('shown after saving, with no contacts', shown.text.includes('family-block') && shown.text.includes('Synthetic Renamed') && !leaks(shown.text).length, `${r.status}`);
 
-  check('...which search engines are asked not to quote, as the layout screen says', /<section class="block family-block"[^>]*data-nosnippet/.test(shown.text) && lay.text.includes('Search engines are asked not to quote it'));
+  check('...which search engines are asked not to quote, as the layout screen says', /<section class="block family-block"[^>]*data-nosnippet/.test(shown.text) && /approved family notices \(shown only when there are some\)\. Search engines are asked not to quote it/.test(lay.text) && lay.text.split('asked not to quote it').length === 2);
 
   // Magazine.
   const month = (await req('admin', 'GET', '/admin/magazine/notices')).text.match(/option value="(\d{4}-\d{2})"/)[1];
