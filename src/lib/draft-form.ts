@@ -84,6 +84,9 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
     if (!isStoryDesign(design)) throw new Error('That story design is not one of the choices.');
     fields.storyDesign = design;
   }
+  // Issue #274: the design that opens the story. A form without the field keeps the choice.
+  const opening = form.get('openingDesign');
+  if (opening !== null && /^\d{1,12}$/.test(String(opening))) fields.openingDesign = Number(opening);
   // A hidden "0" comes before the checkbox (value "1"), so the last value wins and an unchecked box means off.
   const dropCap = form.getAll('dropCap').at(-1);
   if (dropCap !== undefined) fields.dropCap = dropCap === '1';

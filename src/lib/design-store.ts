@@ -8,6 +8,8 @@ import { organization } from './organization';
 import { loadActor, loadDraftItem } from './draft-access';
 import { getDraft, isEditable, listPhotos, scopeSql, tx } from './drafts';
 import { adminPhotoSrc } from './admin-photo';
+import { cleanImage } from './photo-clean.mjs';
+import { imageSizeOfBytes } from './image-size';
 import { hiddenKindSql } from './features';
 import { shownName } from './last-change';
 import { DESIGN_LIMITS, checkDesign, readDesign, type Design } from './design-data';
@@ -253,3 +255,46 @@ export function renameTemplate(userId: number, id: number, version: number, name
 
 export const deleteTemplate = (userId: number, id: number, version: number): DesignResult<number> =>
   changeTemplate(userId, id, version, () => getDb().prepare('DELETE FROM design_templates WHERE id = ?').run(id), 'design.template_delete');
+
+// ---------- small copies (issue #274) ----------
+/** A design saved in the browser also keeps a small picture of itself, for the lists and the newsletter. */
+export const SMALL = { bytes: 300 * 1024, width: 640 } as const;
+export interface DesignPicture { bytes: Uint8Array; type: 'image/png' | 'image/webp'; version: number; width: number; height: number }
+
+const keysOf = (design: Design): string => JSON.stringify([design.bg.photo ? design.bg.key : '', ...design.layers.flatMap((l) => (l.type === 'photo' ? [l.key] : []))]);
+
+/**
+ * The stored picture of a design, only while it is of the design as it is now (the same version and photos). For the
+ * dashboard's lists and anything that wants a saved design's picture: the caller decides who may see it (designAccess()).
+ */
+export function designPicture(id: number): DesignPicture | null {
+  const found = getDesign(id);
+  const r = found && (getDb().prepare('SELECT version, photo_keys, type, bytes FROM design_thumbs WHERE design_id = ?').get(id) as Row | undefined);
+  if (!found || !r || Number(r.version) !== found.version || String(r.photo_keys) !== keysOf(found.design)) return null;
+  const bytes = r.bytes as Uint8Array;
+  const size = imageSizeOfBytes(Buffer.from(bytes));
+  return { bytes, type: String(r.type) as DesignPicture['type'], version: found.version, width: size?.width ?? SMALL.width, height: size?.height ?? 360 };
+}
+
+/** Which designs have a current picture, without reading the pictures into a list. */
+export const pictureVersion = (id: number): number | null => designPicture(id)?.version ?? null;
+
+/** Takes the browser's picture through the same checks as any photo. */
+export function savePicture(userId: number, id: number, version: number, sent: Uint8Array): DesignResult<number> {
+  if (!sent.length || sent.length > SMALL.bytes) return fail('invalid', 'That picture is too large.');
+  const clean = cleanImage(sent);
+  if (!clean.ok || (clean.ext !== 'png' && clean.ext !== 'webp')) return fail('invalid', 'That is not a PNG or WebP picture.');
+  const size = imageSizeOfBytes(Buffer.from(clean.bytes));
+  if (!size || size.width > SMALL.width || size.height > SMALL.width * 2) return fail('invalid', 'That picture is too large.');
+  return tx((): DesignResult<number> => {
+    const now = held(id);
+    if (!now) return fail('hidden');
+    const no = writable(userId, now.draft_id);
+    if (no) return no;
+    if (now.version !== version) return fail('conflict');
+    const found = getDesign(id)!;
+    getDb().prepare('INSERT OR REPLACE INTO design_thumbs (design_id, version, photo_keys, type, bytes) VALUES (?, ?, ?, ?, ?)')
+      .run(id, version, keysOf(found.design), `image/${clean.ext}`, clean.bytes);
+    return { ok: true, value: version };
+  });
+}

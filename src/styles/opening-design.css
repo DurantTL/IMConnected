@@ -1,0 +1,23 @@
+/* A design as a story's opening (issue #274). Inlined only on a page that has one. Every color and size of the design
+   itself comes from its data; here is only where the block sits. */
+main:has(.opening-design) { container-type: inline-size; }
+.opening-design { container: opening / inline-size; width: min(1200px, 100cqw - 32px); margin: 0 0 28px calc(50% - min(600px, 50cqw - 16px)); }
+.opening-design .ds-canvas { border-radius: var(--radius); }
+.opening-design a { display: block; width: 100%; height: 100%; cursor: zoom-in; }
+.opening-design a:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
+.opening-design .ds-dim { pointer-events: none; }
+/* The words are the design's own: nothing of the page's heading or paragraph styles reaches them. */
+body:not(.admin) .article .opening-design .ds-words { margin: 0; padding: 0; max-width: none; font-style: normal; text-wrap: wrap; word-spacing: normal; }
+.opening-design .ds-drawn::before { content: attr(data-words); white-space: pre-wrap; }
+.opening-design .ds-ptitle { font-family: 'ds-fraunces', serif; font-weight: 700; line-height: 1.1; overflow-wrap: break-word; }
+.opening-design .ds-pdek { font-family: 'ds-sourcesans', sans-serif; line-height: 1.35; overflow-wrap: break-word; }
+.opening-notes { margin: -16px 0 28px; }
+.opening-notes p { margin: 0 0 4px; }
+@media (max-width: 620px) {
+  .opening-design { width: 100cqw; margin: 0 0 24px calc(50% - 50cqw); }
+  .opening-design .ds-canvas { border-radius: 0; }
+}
+@media print {
+  .opening-design { width: auto; margin: 0 0 16px; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .opening-notes { margin: 0 0 16px; }
+}

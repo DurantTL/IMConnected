@@ -43,7 +43,7 @@ const stories = defineCollection({
     /** How the story page arranges the photos (Studio's story layouts). Missing means one: the lead photo, the others in a row. Values live in src/lib/photo-layouts.ts. */
     photoLayout: z.enum(['one', 'twoUp', 'heroGrid', 'mosaic', 'stack', 'carousel', 'threeUp']).default('one'),
     // The story page design (issue #193, src/lib/story-design.ts).
-    storyDesign: z.enum(['standard', 'feature', 'photoEssay']).default('standard'),
+    storyDesign: z.enum(['standard', 'feature', 'photoEssay', 'scrollScenes']).default('standard'),
     /** Issue #259: video, audio, gallery or live; absent is an ordinary story, announcement or event. */
     contentType: z.enum(['video', 'audio', 'gallery', 'live', 'document']).optional(),
     liveStream: z.object({ start: z.string().optional(), end: z.string().optional(), url: z.string().optional() }).optional(),

@@ -233,6 +233,8 @@ if (form) {
       void loadRevisions();
       form!.dispatchEvent(new CustomEvent('editor:saved', { detail: data }));
       if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
+      const openingNote = document.getElementById('opening-note');
+      if (openingNote && typeof data.openingNote === 'string') openingNote.textContent = data.openingNote;
       if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: { ...data.author, posted: sent.get('authorProfile') } }));
       if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
       if (data.topics) form!.dispatchEvent(new CustomEvent('editor:topics', { detail: { ...data.topics, posted: sent.getAll('topic') } }));

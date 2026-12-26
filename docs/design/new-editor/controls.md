@@ -61,6 +61,7 @@ Who: **All** = everyone who may edit the draft. **Pub** = may publish it (Editor
 | Conference or group (issue #267, only when on) | Settings | Details | All (communicators: their own) |
 | Feature on the home page | Settings | Details | Editor, Admin |
 | Story design, drop cap | Settings | Details | All |
+| Opening design from Studio (issue #274, only when on and the story has a design) | Settings, with Story design | Details, with Story design | All who can edit |
 | Author, author profile, author title, date, photo credit | Settings | Details | All |
 | Church, church page | Settings | Details | All |
 | Topics, series and part | Settings | Details | All |
