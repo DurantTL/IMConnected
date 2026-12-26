@@ -123,7 +123,6 @@ body.nd .nd-more { display: inline-flex; align-items: center; min-height: 44px; 
 body.nd .nd-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
 body.nd .nd-settings h2 { margin: 0; }
 body.nd .nd-settings > section { min-width: 0; }
-body.nd .nd-settings h2 + p { margin: 2px 0 0; color: var(--adm-muted); }
 body.nd .nd-settings > .nd-yours { grid-column: 1 / -1; border-top: 2px solid var(--adm-line); padding-top: 20px; }
 body.nd .nd-find { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; max-width: 640px; margin: 0 0 24px; }
 body.nd .nd-find label { flex: 1 0 100%; font-weight: 700; }

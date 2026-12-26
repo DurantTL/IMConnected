@@ -1,41 +1,42 @@
 // Settings of the new dashboard (issue #254): the eight groups, the screens in each and the single settings the search
 // finds. It decides no access: every function takes the items newMenu() already allowed, so a screen nobody may open is
 // never named. A later issue that adds a settings screen adds it to adminMenu(), to one group here, to SCREENS, and its
-// settings to SETTINGS; scripts/test-settings-groups.mjs fails otherwise. No imports of values, so tests can load it.
+// settings to SETTINGS. scripts/test-settings-groups.mjs fails on a menu screen in no group, a grouped screen without
+// words and a dead address or #id; it can't know about a setting left out of SETTINGS. No imports of values, so tests can load it.
 import type { MenuItem } from './admin-menu';
 import type { Action } from './permissions';
 
-export interface SettingsGroup { id: string; label: string; hint: string; keys: string[]; personal?: boolean }
+export interface SettingsGroup { id: string; label: string; keys: string[]; personal?: boolean }
 
 /** `keys` are adminMenu()'s. A group with nothing the person may open is left out, so an empty one is simply not there yet. */
 export const SETTINGS_GROUPS: SettingsGroup[] = [
-  { id: 'organization', label: 'Your organization', hint: 'Sections and the website menu', keys: ['sections', 'navigation'] },
-  { id: 'brand', label: 'Brand and style guide', hint: 'Colors, and the wording around every page', keys: ['appearance', 'header-footer'] },
-  { id: 'people', label: 'People and roles', hint: 'Who can sign in, what they can do, and what the site emails', keys: ['editors', 'roles', 'notices', 'security'] },
-  { id: 'publishing', label: 'Publishing', hint: 'What readers see first', keys: ['homepage'] },
-  { id: 'features', label: 'Features', hint: 'Turn parts of your site on or off', keys: [] },
-  { id: 'search', label: 'Google and search', hint: 'How people find you', keys: [] },
-  { id: 'connections', label: 'Connections', hint: 'Email and other services', keys: ['services'] },
-  { id: 'upkeep', label: 'Backups and upkeep', hint: 'Keep everything safe and working', keys: ['backups', 'audit'] },
+  { id: 'organization', label: 'Your organization', keys: ['sections', 'navigation'] },
+  { id: 'brand', label: 'Brand and style guide', keys: ['appearance', 'header-footer'] },
+  { id: 'people', label: 'People and roles', keys: ['editors', 'roles', 'notices', 'security'] },
+  { id: 'publishing', label: 'Publishing', keys: ['homepage'] },
+  { id: 'features', label: 'Features', keys: [] },
+  { id: 'search', label: 'Google and search', keys: [] },
+  { id: 'connections', label: 'Connections', keys: ['services'] },
+  { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'audit'] },
   // A person's own things, apart from the organization's.
-  { id: 'you', label: 'Just for you', hint: 'Your own sign-in, emails and profile', keys: ['account', 'profile'], personal: true },
+  { id: 'you', label: 'Just for you', keys: ['account', 'profile'], personal: true },
 ];
 
 /** Each screen: what it is for, and the everyday words people might search for. */
 export const SCREENS: Record<string, { hint: string; words: string }> = {
-  sections: { hint: 'Names, order and categories', words: 'rename reorder retire category areas topics of the site' },
+  sections: { hint: 'Names, order and categories', words: 'rename reorder retire remove hide category categories areas topics of the site' },
   navigation: { hint: 'The links at the top of the website', words: 'navigation links header nav' },
-  appearance: { hint: 'Colors of the public site', words: 'colour theme look style brand' },
+  appearance: { hint: 'Colors of the public site', words: 'colour colours theme look style brand' },
   'header-footer': { hint: 'The wording at the top and bottom of every page', words: 'footer header masthead banner wording' },
-  homepage: { hint: 'What the front page shows', words: 'home front page blocks order hide layout' },
-  editors: { hint: 'Who can sign in, and what they can do', words: 'users accounts editors team disable reset two step 2fa pause' },
+  homepage: { hint: 'What the front page shows', words: 'homepage home front page blocks order hide layout' },
+  editors: { hint: 'Who can sign in, and what they can do', words: 'users accounts editors team disable remove delete reset two step factor 2fa pause' },
   roles: { hint: 'What each role may do', words: 'permissions rights access see the dashboard as view as' },
-  notices: { hint: 'Which emails go out, to whom, and their wording', words: 'email notifications messages words template' },
-  security: { hint: 'How people sign in', words: 'login sign in password passkey google microsoft safety' },
+  notices: { hint: 'Which emails go out, to whom, and their wording', words: 'email notifications messages words template turn off on stop' },
+  security: { hint: 'How people sign in', words: 'login signin sign in password passkey google microsoft safety two step factor 2fa mfa' },
   services: { hint: 'Keys for email and other services', words: 'api key secret resend amazon ses smtp microsoft gmail integration' },
   backups: { hint: 'Copies kept in case something is lost', words: 'backup restore google drive' },
   audit: { hint: 'What was done, and by whom', words: 'activity history log who changed' },
-  account: { hint: 'Sign-in, password and emails', words: 'me my account login' },
+  account: { hint: 'Sign-in, password and emails', words: 'me my account login signin' },
   profile: { hint: 'How your name shows on the site', words: 'me byline photo biography author name' },
 };
 
@@ -46,50 +47,50 @@ const s = (screen: string, label: string, href: string, words: string, need?: Ac
 export const SETTINGS: Setting[] = [
   s('sections', 'Add a section', '/admin/sections/new', 'new section create'),
   s('navigation', 'Newsletter signup link', '/admin/navigation#newsletter-signup', 'subscribe sign up email list'),
-  s('appearance', 'Color theme', '/admin/appearance', 'colour palette wheat cedar brick accent'),
-  s('appearance', 'Section accent colors', '/admin/appearance#accents-note', 'colour labels'),
+  s('appearance', 'Color theme', '/admin/appearance', 'colour colours palette wheat cedar brick accent'),
+  s('appearance', 'Section accent colors', '/admin/appearance#accents-note', 'colour colours labels'),
   s('header-footer', 'Footer wording and links', '/admin/header-footer', 'footer bottom of every page copyright get involved statement'),
   s('header-footer', 'Contact email on the site', '/admin/header-footer', 'footer contact address'),
   s('header-footer', 'Top line and masthead note beside the logo', '/admin/header-footer', 'logo header banner tagline'),
-  s('homepage', 'Front page design', '/admin/homepage#design-help', 'newspaper cover classic top stories layout'),
-  s('homepage', 'Event spotlight on the home page', '/admin/homepage#block-spotlight', 'events show hide'),
-  s('homepage', 'Featured story on the home page', '/admin/homepage#block-featured', 'feature show hide'),
-  s('editors', 'Invite someone', '/admin/editors#ec-invite', 'add new person user editor invitation', 'people.manage'),
+  s('homepage', 'Front page design', '/admin/homepage#design-help', 'homepage newspaper cover classic top stories layout'),
+  s('homepage', 'Event spotlight on the home page', '/admin/homepage#block-spotlight', 'homepage events show hide'),
+  s('homepage', 'Featured story on the home page', '/admin/homepage#block-featured', 'homepage feature show hide'),
+  s('editors', 'Invite someone', '/admin/editors#inv-name', 'add new person user editor invitation', 'people.manage'),
   s('roles', 'Make a new role', '/admin/roles#rl-new', 'custom role create permissions'),
   s('notices', 'Invitation and security emails', '/admin/notices#ntc-security', 'sign in invite backup warning'),
   s('notices', 'Emails to editors', '/admin/notices#ntc-editorial', 'review approved changes assigned submitted notification'),
   s('notices', 'Emails to people who sent stories', '/admin/notices#ntc-people', 'thank you confirm submitter'),
-  s('security', 'Session length: how long a sign-in lasts', '/admin/security#sec-lifetimeDays', 'session timeout expire sign in again'),
-  s('security', 'Sign out when not used', '/admin/security#sec-idleHours', 'session idle timeout inactive'),
-  s('security', 'Ask for the second step again', '/admin/security#sec-freshMinutes', 'two step 2fa sensitive changes code'),
+  s('security', 'Session length: how long a sign-in lasts', '/admin/security#sec-lifetimeDays', 'how long am i signed in stay signin session timeout expire again'),
+  s('security', 'Sign out when not used', '/admin/security#sec-idleHours', 'session idle timeout inactive logout signout log'),
+  s('security', 'Ask for the second step again', '/admin/security#sec-freshMinutes', 'two step factor 2fa mfa sensitive changes code'),
   s('security', 'Who may be invited', '/admin/security#sec-domains', 'allowed email domains'),
-  s('security', 'Sign everyone out', '/admin/security', 'log out all sessions'),
-  s('services', 'Reply-to address', '/admin/services/email#mail-general-replyTo', 'reply to replyto answers email'),
-  s('services', 'Sender name and address', '/admin/services/email#mail-general-address', 'from email sender'),
+  s('security', 'Sign everyone out', '/admin/security', 'log out logout signout all sessions'),
+  s('services', 'Reply-to address', '/admin/services/email#mail-settings', 'reply to replyto answers email'),
+  s('services', 'Sender name and address', '/admin/services/email#mail-settings', 'from email sender'),
   s('services', 'Which email service sends', '/admin/services/email#mail-service', 'provider backup email resend smtp'),
   s('services', 'Most messages an hour', '/admin/services/email#mail-limit', 'email limit hourly rate'),
   s('services', 'Send a test email', '/admin/services/email#mail-test', 'try check email'),
   s('backups', 'Whether backups are on', '/admin/backups#backup-state', 'last backup status'),
-  s('account', 'Change password', '/admin/account#pw', 'my password'),
-  s('account', 'Recovery codes', '/admin/account#rc', 'lost phone two step 2fa'),
+  s('account', 'Password', '/admin/account#password', 'my change set new reset'),
+  s('account', 'Recovery codes', '/admin/account#rc', 'lost phone authenticator two step factor 2fa mfa'),
   s('account', 'Passkeys', '/admin/account#pk', 'fingerprint face security key'),
-  s('account', 'Your devices', '/admin/account#sess', 'sessions signed in sign out'),
-  s('account', 'My email notifications', '/admin/account#nt', 'emails daily summary only my sections'),
+  s('account', 'Your devices', '/admin/account#sess', 'sessions signed in sign out signout logout log'),
+  s('account', 'My email notifications', '/admin/account#nt', 'emails daily summary only my sections turn off on stop'),
   s('account', 'Quiet hours', '/admin/account#quiet_start', 'do not disturb night email pause'),
 ];
 
-export interface ShownGroup { id: string; label: string; hint: string; personal: boolean; items: MenuItem[] }
+export interface ShownGroup { id: string; label: string; personal: boolean; items: MenuItem[] }
 
 /** The groups holding something in `allowed` (newMenu()'s settings items), in order. */
 export function settingsGroups(allowed: MenuItem[]): ShownGroup[] {
   const by = new Map(allowed.map((i) => [i.key, i]));
-  return SETTINGS_GROUPS.map((g) => ({ id: g.id, label: g.label, hint: g.hint, personal: !!g.personal, items: g.keys.flatMap((k) => (by.has(k) ? [by.get(k)!] : [])) })).filter((g) => g.items.length);
+  return SETTINGS_GROUPS.map((g) => ({ id: g.id, label: g.label, personal: !!g.personal, items: g.keys.flatMap((k) => (by.has(k) ? [by.get(k)!] : [])) })).filter((g) => g.items.length);
 }
 
 export interface Found { label: string; href: string; where: string }
 export const SEARCH_MAX = 100;
 const SKIP = new Set(['a', 'an', 'the', 'of', 'to', 'for', 'my']);
-const words = (v: string): string[] => v.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+const words = (v: string): string[] => v.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\be-mail/g, 'email').match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /** Every word typed must start a word of the entry. Matches in the name itself come first. */
 export function findSettings(query: string, allowed: MenuItem[], may: (action: Action) => boolean): Found[] {
