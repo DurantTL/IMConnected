@@ -15,7 +15,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'people', label: 'People and roles', keys: ['editors', 'roles', 'notices', 'security'] },
   { id: 'publishing', label: 'Publishing', keys: ['publishing-rules', 'homepage'] },
   { id: 'features', label: 'Features', keys: ['features'] },
-  { id: 'search', label: 'Google and search', keys: ['redirects'] },
+  { id: 'search', label: 'Google and search', keys: ['search', 'redirects'] },
   { id: 'connections', label: 'Connections', keys: ['services'] },
   { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'storage', 'audit'] },
   // A person's own things, apart from the organization's.
@@ -26,6 +26,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 export const SCREENS: Record<string, { hint: string; words: string }> = {
   'publishing-rules': { hint: 'What has to happen before readers see a story', words: 'publish rules second person approve approval required summary description alt transcript confirm ask before two editors' },
   features: { hint: 'Which parts of the site are on', words: 'turn on off switch hide disable enable modules parts announcements events public submit form listen churches schools topics series calendar newsletter issues' },
+  search: { hint: 'Typing mistakes, words that mean the same and searches that found nothing', words: 'reader search typo spelling synonyms first result pinned found nothing' },
   organization: { hint: 'Name, publisher, contact email and time zone', words: 'organisation site name conference church school title rename about' },
   sections: { hint: 'Names, order and categories', words: 'rename reorder retire remove hide category categories areas topics of the site' },
   navigation: { hint: 'The links at the top of the website', words: 'navigation links header nav' },
@@ -52,6 +53,10 @@ const s = (screen: string, label: string, href: string, words: string, need?: Ac
 
 /** Single settings. `screen` ties each to that screen's permission; `need` when part of a screen needs more. */
 export const SETTINGS: Setting[] = [
+  s('search', 'Forgive typing mistakes', '/admin/search#search-typo', 'typo spelling correct readers'),
+  s('search', 'Words that mean the same', '/admin/search#search-words', 'synonyms same meaning'),
+  s('search', 'Show a story first', '/admin/search#search-first', 'pin chosen first result word'),
+  s('search', 'Searches that found nothing', '/admin/search#search-nothing', 'log missed no results privacy'),
   s('organization', 'Site name', '/admin/organization#org-name', 'title brand rename website'),
   s('organization', 'Tagline', '/admin/organization#org-tagline', 'slogan motto home page'),
   s('organization', 'Description', '/admin/organization#org-description', 'about search engines summary'),

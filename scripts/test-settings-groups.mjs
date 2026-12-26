@@ -120,7 +120,7 @@ const GROUPS = [
   ['People and roles', ['/admin/editors', '/admin/roles', '/admin/notices', '/admin/security']],
   ['Publishing', ['/admin/publishing-rules', '/admin/homepage']],
   ['Features', ['/admin/features']],
-  ['Google and search', ['/admin/redirects']],
+  ['Google and search', ['/admin/search', '/admin/redirects']],
   ['Connections', ['/admin/services']],
   ['Backups and upkeep', ['/admin/backups', '/admin/storage', '/admin/audit']],
   ['Just for you', ['/admin/account', '/admin/profile']],
