@@ -81,6 +81,13 @@ function seed() {
   photo(D.full, 1, '', { fit: 'contain', fill: 'navy' });
   run(`UPDATE drafts SET featured = 1, author_title = 'Made-up role', church = 'Synthetic Oak Church', photo_credit = 'Synthetic Photographer', photo_layout = 'twoUp', key_points = '["A made-up point"]',
     additional_sections = '["youth"]', newsletter_issue = 5, newsletter_position = 3, story_design = 'feature', drop_cap = 1, topics = '[]', assignee_id = ?, due_date = '2027-01-01' WHERE id = ?`, P.editor.id, D.full);
+  // Links, topics, a series and an announcement: a form that doesn't hold them must keep every one.
+  const now = Date.now();
+  const authorId = add("INSERT INTO authors (slug, name, visible, created_at, updated_at) VALUES ('synthetic-author', 'Synthetic Author', 1, ?, ?)", now, now);
+  const churchId = add("INSERT INTO churches (slug, name, visible, created_at, updated_at) VALUES ('synthetic-oak', 'Synthetic Oak Church', 1, ?, ?)", now, now);
+  const topicId = add("INSERT INTO topics (slug, name, name_key, created_at, updated_at) VALUES ('synthetic-topic', 'Synthetic topic', 'synthetic topic', ?, ?)", now, now);
+  const seriesId = add("INSERT INTO series (slug, name, name_key, created_at, updated_at) VALUES ('synthetic-series', 'Synthetic series', 'synthetic series', ?, ?)", now, now);
+  run('UPDATE drafts SET author_id = ?, church_id = ?, topics = ?, series_id = ?, series_part = 4, announcement = ? WHERE id = ?', authorId, churchId, `[${topicId}]`, seriesId, JSON.stringify({ kind: 'announcement', location: 'A made-up hall' }), D.full);
   D.youth = draft('Synthetic youth waiting', { s: 'youth' });
   D.blocks = draft('Synthetic module story', { blocks: [{ id: 'a1', type: 'text', text: 'Made-up module words.' }], body: 'Made-up module words.' });
   D.third = draft('Synthetic third in line');
@@ -170,6 +177,9 @@ async function access() {
   run(`UPDATE drafts SET submitter_name = 'Sam Sample', submitter_email = 'sam.sample@synthetic.invalid' WHERE id = ?`, D.youth);
   const mine = await page('editor', D.youth), theirs = await page('extra', D.youth);
   check('submitter details only for those who may see them', mine.includes('sam.sample@synthetic.invalid') && !theirs.includes('sam.sample@') && !theirs.includes('Sam Sample'), `${mine.includes('sam.sample@')} ${theirs.includes('sam.sample@')}`);
+  run("UPDATE drafts SET agent_note = 'Made-up agent note', source_url = 'https://synthetic.invalid/post' WHERE id = ?", D.fifth);
+  const full = await page('editor', D.fifth), part = await page('extra', D.fifth);
+  check('the AI agent’s note only for those who may see it', full.includes('Made-up agent note') && full.includes('synthetic.invalid/post') && shownOf(part) === D.fifth && !part.includes('Made-up agent note') && !part.includes('agent’s note') && !part.includes('synthetic.invalid/post'));
   const before = snapshot();
   await page('editor'); await page('section'); await get('editor', `/admin/review?draft=${D.full}&n=published`);
   check('looking writes nothing', snapshot() === before);
@@ -181,6 +191,7 @@ async function drawing() {
   const form = html.split('id="rv-form"')[1].split('</form>')[0];
   const first = /<button[^>]*type="submit"[^>]*>([^<]*)</.exec(form)?.[1];
   check('Enter in a box saves, it never publishes', first === 'Save words', first);
+  check('a first publish says that Featured is on', html.includes('marked “Featured”') && !(await page('editor', D.youth)).includes('marked “Featured”'));
   check('a missing photo description has a box, a written one does not', /name="photo_\d+_alt"/.test(html) && (html.match(/name="photo_\d+_alt"/g) ?? []).length === 1);
   check('no public photo address for a draft', !/src="\/(media|images)\//.test(html));
   const m = await page('editor', D.blocks);
@@ -231,6 +242,20 @@ async function twoPeople() {
     check(`...${action}: says who changed it and keeps the typed words`, t.includes('Synthetic second saved this') && t.includes('What you typed, not saved') && t.includes('Editor’s made-up words.') && t.includes('Editor’s made-up headline'));
     check(`...${action}: nobody else is shown them`, !(await get('second', r.loc)).text.includes('Editor’s made-up words.'));
   }
+  // A note or a time typed for a step that is refused comes back too, with the whole form and (as the script posts it) without the words.
+  const old = { version: '1', page_user: String(P.editor.id), back: 'review', partial: '1' };
+  for (const [action, name, text] of [['changes', 'review_note', 'Made-up note: <b>which</b> hall?'], ['reject', 'note', 'Made-up reason, long enough to miss.'], ['schedule', 'publish_at', new Date(Date.now() + 3 * DAY).toISOString().slice(0, 16)]]) {
+    for (const [how, fields] of [['the whole form', [...opened.filter(([n]) => n !== name), [name, text]]], ['no words', { ...old, [name]: text }]]) {
+      const before = snapshot();
+      const r = await post('editor', D.third, action, fields);
+      const t = (await get('editor', r.loc)).text;
+      check(`${action} refused, ${how}: what was typed for it is shown`, r.loc.includes('e=conflict') && snapshot() === before && unescape(t).includes(text) && !t.includes('<b>which'), r.loc);
+      check(`...${action}, ${how}: back in its own box, open`, new RegExp(`data-confirm="${action}" open`).test(t) && formOf(t).some(([n, v]) => n === name && v === text));
+      check(`...${action}, ${how}: the headline only when it was posted`, t.includes('Editor’s made-up headline') === (how === 'the whole form'));
+      const other = unescape((await get('second', r.loc)).text);
+      check(`...${action}, ${how}: to nobody else`, !other.includes('What you typed') && !other.includes(text));
+    }
+  }
   const j = await post('editor', D.third, 'save', opened, { json: true });
   check('with JavaScript the refusal names who', j.status === 409 && j.text.includes('Synthetic second'), `${j.status} ${j.text}`);
   // Someone else finishes it.
@@ -248,9 +273,15 @@ async function actions() {
   let r = await post('admin', D.full, 'publish', formOf(await page('admin', D.full), { title: 'Synthetic published from Review' }));
   check('publish comes back to Review', r.status === 303 && r.loc === `/admin/review?done=${D.full}&n=published`, r.loc);
   check('...with what was typed', one('SELECT title FROM stories WHERE slug = ?', row(D.full).slug)?.title === 'Synthetic published from Review');
+  // The same post again (a second press on a slow connection): one publish, and no false "someone else" or "not saved".
+  const again = formOf(await page('admin', D.sixth), { title: 'Synthetic pressed twice' });
+  const once = await post('admin', D.sixth, 'reject', again), twice = await post('admin', D.sixth, 'reject', again);
+  const second = (await get('admin', twice.loc)).text;
+  check('a second press changes nothing and is not called a conflict or lost words', once.loc.includes('n=rejected') && twice.loc.includes('e=') && second.includes('is no longer waiting') && !second.includes('Someone else changed') && !second.includes('What you typed'), twice.loc);
+  run("UPDATE drafts SET status = 'new', review_state = 'submitted', title = 'Synthetic sixth in line', updated_at = updated_at + 1 WHERE id = ?", D.sixth);
   let t = (await get('admin', r.loc)).text;
   check('...says so with a link to the story', t.includes('“Synthetic published from Review” was published.') && t.includes(`/stories/${row(D.full).slug}/`));
-  check('...and opens the next one, with its heading focused', shownOf(t) === D.youth && /<h2 class="rv-title" tabindex="-1" autofocus/.test(t), `${shownOf(t)}`);
+  check('...and opens the next one, with its heading focused', shownOf(t) === D.youth && /<h2 class="rv-title" tabindex="-1" aria-describedby="rv-said-text" autofocus/.test(t), `${shownOf(t)}`);
   // Publishing a module story, and a refusal that stays put.
   r = await post('admin', D.fourth, 'publish', formOf(await page('admin', D.fourth)));
   check('a publish the checks refuse stays on the draft', r.loc === `/admin/review?draft=${D.fourth}&e=author_required` && row(D.fourth).status !== 'published', r.loc);
@@ -297,7 +328,7 @@ async function actions() {
   await req('admin', 'POST', '/admin/roles', { action: 'view', role: 'editor', page_user: String(P.admin.id) }, { jar });
   const v = await get('admin', '/admin/review', { jar });
   const snap = snapshot();
-  check('see-as: the screen is read only', v.status === 200 && v.text.includes('Read only') && !v.text.includes('name="title"') && !v.text.includes('data-confirm=') && !v.text.includes('data-presence='), `${v.status}`);
+  check('see-as: the screen is read only', v.status === 200 && v.text.includes('Read only') && !v.text.includes('name="title"') && !/<details[^>]*data-confirm=/.test(v.text) && !v.text.includes('data-presence='), `${v.status}`);
   await get('admin', `/admin/review?draft=${D.fourth}`, { jar });
   check('...and writes nothing', snapshot() === snap);
 }
@@ -376,6 +407,84 @@ async function browser() {
     await sleep(600);
     check('...and publishing those words is stopped before it is sent', row(D.b1).status !== 'published' && (await other.locator('#rv-title').inputValue()) === 'Synthetic other words');
     await c2.close();
+    // After Save words the drawn story and the checks are the saved ones.
+    D.b6 = draft('Synthetic browser draft b6', { body: `## ed dock\n\n## rv status\n\n${BODY}` });
+    await p.goto(`${BASE}/admin/review?draft=${D.b6}`);
+    await p.locator('#rv-words summary').click();
+    await p.locator('textarea[name="body"]').fill(`## ed dock\n\n## rv status\n\nA made-up sentence written here. ${BODY}`);
+    await p.locator('#rv-title').fill('');
+    await p.getByRole('button', { name: 'Save words' }).click();
+    check('the drawn story follows a save', await p.locator('.rv-text', { hasText: 'A made-up sentence written here.' }).waitFor({ timeout: 8000 }).then(() => true, () => false));
+    check('...and so do the checks', (await p.locator('.rv-checks').textContent()).includes('headline') && await p.locator('.rv-bad').count() === 1, await p.locator('.rv-checks').textContent());
+    check('a heading in the draft can’t take the place of the page’s own messages', (await p.locator('.rv-status').textContent()) === 'Saved.' && !(await p.locator('.rv-text').textContent()).includes('Saved.'));
+    await p.locator('#rv-title').fill('Synthetic browser draft b6');
+    await p.getByRole('button', { name: 'Save words' }).click();
+    await p.waitForFunction(() => !document.querySelector('.rv-bad'), undefined, { timeout: 8000 }).catch(() => {});
+    // Typed while a save is on its way: never dropped, and nothing goes out that isn't on the screen.
+    await p.route('**/save', async (route) => { await sleep(900); await route.continue(); });
+    await p.locator('#rv-title').fill('Synthetic first');
+    await p.getByRole('button', { name: 'Save words' }).click();
+    await p.locator('#rv-title').pressSequentially(' and more');
+    await p.locator('.rv-status', { hasText: 'not saved yet' }).waitFor({ timeout: 8000 }).catch(() => {});
+    check('words typed during a save are said to be unsaved', (await p.locator('.rv-status').textContent()).includes('not saved yet') && await p.locator('#rv-title').inputValue() === 'Synthetic first and more' && row(D.b6).title === 'Synthetic first', row(D.b6).title);
+    await p.locator('[data-confirm="publish"] summary').click();
+    await p.getByRole('button', { name: 'Yes, publish now' }).click();
+    await p.locator('#rv-title').pressSequentially(' again');
+    await p.locator('.rv-status', { hasText: 'Press the button again' }).waitFor({ timeout: 8000 }).catch(() => {});
+    check('...and a publish waits until what is on the screen is what goes out', row(D.b6).status !== 'published' && row(D.b6).title === 'Synthetic first and more' && await p.locator('#rv-title').inputValue() === 'Synthetic first and more again', `${row(D.b6).status} ${row(D.b6).title}`);
+    await p.unroute('**/save');
+    await p.getByRole('button', { name: 'Save words' }).click();
+    for (let i = 0; i < 40 && row(D.b6).title !== 'Synthetic first and more again'; i++) await sleep(100);
+    // A slow redraw doesn't hold the buttons.
+    await p.locator('.rv-status', { hasText: /^Saved\.$/ }).waitFor();
+    // Pressed twice while the page is on its way: one post.
+    let posts = 0;
+    await p.route('**/reject', async (route) => { posts++; await sleep(1200); await route.continue(); });
+    await p.locator('[data-confirm="reject"] summary').click();
+    const no = p.getByRole('button', { name: 'Reject draft' });
+    await no.click();
+    await sleep(500);
+    await no.click({ timeout: 1000, noWaitAfter: true }).catch(() => {});
+    await p.waitForURL(/done=/, { timeout: 15000 });
+    check('a second press on a slow connection sends nothing more', posts === 1 && row(D.b6).status === 'rejected' && p.url().includes('n=rejected'), `${posts} ${p.url()}`);
+    await p.unroute('**/reject');
+    // With "also editing" (and "sign in again") on screen, nothing that has focus is under it, forwards and back.
+    for (const [width, height] of [[320, 640], [390, 780], [768, 900], [1024, 700], [1280, 800], [640, 360], [320, 256]]) {
+      const one_ = await open('admin', width), two = await open('second', 1280);
+      const a = await one_.newPage(), z = await two.newPage();
+      await a.setViewportSize({ width, height });
+      await z.goto(`${BASE}/admin/review?draft=${D.b2}`);
+      await a.goto(`${BASE}/admin/review?draft=${D.b2}`);
+      const shown = await a.locator('#presence-note').waitFor({ timeout: 10000 }).then(() => true, () => false);
+      for (const key of ['changes', 'reject', 'schedule']) await a.locator(`[data-confirm="${key}"] summary`).click();
+      for (const which of ['also editing', 'sign in again']) {
+        if (which === 'sign in again') { run('UPDATE sessions SET mfa_passed = 0 WHERE user_id = ?', P.admin.id); await a.locator('#signed-out').waitFor({ timeout: 10000 }).catch(() => {}); }
+        const lost = [];
+        for (const key of ['Tab', 'Shift+Tab']) {
+          await a.evaluate((back) => { const all = [...document.querySelectorAll('.rv-form a, .rv-form button, .rv-form summary, .rv-form textarea')].filter((e) => e.checkVisibility()); (back ? all.at(-1) : all[0]).focus(); }, key !== 'Tab');
+          for (let i = 0; i < 40; i++) {
+            await a.keyboard.press(key);
+            // Until the page has stopped moving.
+            await a.evaluate(async () => { let last = NaN, still = 0; for (let n = 0; n < 60 && still < 3; n++) { await new Promise((r) => requestAnimationFrame(r)); still = scrollY === last ? still + 1 : 0; last = scrollY; } });
+            const under = await a.evaluate(() => {
+              const e = document.activeElement;
+              if (!e || !e.closest('.rv-form')) return '';
+              const r = e.getBoundingClientRect();
+              // Hidden: not one of these points of it can be seen (off the window, or under a message or the bar).
+              const seen = [[.5, .5], [.03, .1], [.97, .1], [.03, .9], [.97, .9]].some(([x, y]) => { const at = document.elementFromPoint(r.left + r.width * x, r.top + r.height * y); return !!at && !at.closest('.rv-dock, .nd-bar'); });
+              const hidden = !seen;
+              return hidden ? `${e.tagName} ${e.textContent.trim().slice(0, 24)} ${Math.round(r.top)}` : '';
+            });
+            if (under) lost.push(under);
+          }
+        }
+        check(`${width}x${height}, "${which}" showing: focus is never under it`, shown && !lost.length, `${shown} ${lost.join('; ')}`);
+      }
+      if (width === 390) check('signed out here: press the button again, nothing about saving by itself', (await a.locator('#signed-out').textContent()).includes('press the button again') && !(await a.locator('#signed-out').textContent()).includes('by itself'));
+      run('UPDATE sessions SET mfa_passed = 1 WHERE user_id = ?', P.admin.id);
+      await one_.close(); await two.close();
+    }
+    await p.goto(`${BASE}/admin/review?draft=${D.b1}`);
     // Enter in the schedule box never publishes.
     await p.locator('[data-confirm="schedule"] summary').click();
     await p.locator('input[name="publish_at"]').press('Enter');
