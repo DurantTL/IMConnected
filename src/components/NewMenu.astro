@@ -16,7 +16,7 @@ const { groups, active, current, waiting } = Astro.props as { groups: NewGroup[]
       {g.items.length > 0 && (
         <ul class="nd-sub">
           {g.items.map((n) => (
-            <li><a href={n.href} title={n.label} aria-current={current === n.key ? 'page' : undefined}><span class="adm-label">{n.label}</span><NewCount name={n.key} count={waiting[n.key]} /></a></li>
+            <li><a href={n.href} title={n.label} aria-current={g.key === active && current === n.key ? 'page' : undefined}><span class="adm-label">{n.label}</span><NewCount name={n.key} count={waiting[n.key]} /></a></li>
           ))}
         </ul>
       )}

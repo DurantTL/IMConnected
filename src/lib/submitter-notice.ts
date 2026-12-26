@@ -4,6 +4,7 @@
 import { getDb } from './db';
 import { buildPublishedEmail, emailConfigured, postEmail } from './email';
 import { audit } from './auth/audit';
+import { noticeSettings, withWords } from './notice-settings';
 
 /**
  * Called after the publish transaction committed, only when that publish was the draft's first (the transaction records
@@ -20,6 +21,9 @@ export async function notifySubmitterOfPublication(
   env = process.env,
 ): Promise<'sent' | 'failed' | 'skipped'> {
   if (!emailConfigured(env, 'people')) return 'skipped';
+  // Turned off under Email notices: the first publish is still recorded, so nothing is sent for it later either.
+  const notice = noticeSettings().published;
+  if (notice.off) return 'skipped';
   let to: string | null = null;
   try {
     const row = getDb()
@@ -40,7 +44,7 @@ export async function notifySubmitterOfPublication(
   };
   note('draft.submitter_notify_claimed', { slug });
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
-  const res = await postEmail({ to, purpose: 'people', ...buildPublishedEmail(title, `${site}/stories/${slug}/`) }, env);
+  const res = await postEmail({ to, purpose: 'people', ...withWords(buildPublishedEmail(title, `${site}/stories/${slug}/`), notice) }, env);
   if (res.sent) note('draft.submitter_notified', { slug });
   else {
     note('draft.submitter_notify_failed', { slug, reason: res.reason });

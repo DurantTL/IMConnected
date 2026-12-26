@@ -33,6 +33,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('appearance.manage'), 'appearance', '/admin/appearance', 'Appearance'),
       ...when(may('security.manage'), 'security', '/admin/security', 'Sign-in and security'),
       ...when(may('services.manage'), 'services', '/admin/services', 'Connections'),
+      ...when(may('notices.manage'), 'notices', '/admin/notices', 'Email notices'),
       ...when(may('editors.view') || may('people.manage'), 'editors', '/admin/editors', 'People'),
       ...when(may('roles.manage'), 'roles', '/admin/roles', 'Roles'),
       ...when(may('activity.view'), 'audit', '/admin/audit', 'Audit log'),
@@ -55,7 +56,7 @@ export const REVIEW_HREF = '/admin?kind=all&check=yes&sort=created_asc';
 export const SETTINGS_GROUPS: { label: string; keys: string[] }[] = [
   { label: 'Website', keys: ['navigation', 'sections', 'homepage', 'header-footer', 'appearance'] },
   { label: 'People', keys: ['editors', 'roles', 'audit'] },
-  { label: 'Connections and safety', keys: ['services', 'security', 'backups'] },
+  { label: 'Connections and safety', keys: ['services', 'notices', 'security', 'backups'] },
   { label: 'You', keys: ['account', 'profile'] },
 ];
 // The new dashboard's one list (issue #251) stands for the four current ones, which keep their addresses and still

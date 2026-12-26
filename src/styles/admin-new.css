@@ -33,10 +33,10 @@ body.nd .nd-start button, body.nd .nd-start a { display: grid; width: 100%; min-
 body.nd .nd-start button:hover, body.nd .nd-start a:hover { background: var(--nd-tint); }
 body.nd .nd-start span { font-size: .85rem; color: var(--adm-muted); }
 
-/* ---------- phone bar ---------- */
+/* ---------- bar for small windows ---------- */
 body.nd .nd-bar { display: none; }
 
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   body.nd .adm-shell { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
   body.nd .adm-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; overflow-y: auto; }
   body.nd .admin-brand { min-height: 72px; padding: 16px 16px; }
@@ -60,38 +60,22 @@ body.nd .nd-bar { display: none; }
   body.nd.adm-compact .adm-side .adm-user .adm-site-link span { font-size: 1.1rem; }
 }
 
-/* Tablets: a narrow rail, so wide tables keep their room. */
-@media (min-width: 768px) and (max-width: 1023px) {
-  body.nd .adm-shell { grid-template-columns: 72px minmax(0, 1fr); }
-  body.nd .adm-side .nd-sub { display: none; }
-  body.nd .adm-side .adm-brand-text, body.nd .adm-side .adm-label, body.nd .adm-side .adm-who-text { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  body.nd .adm-side .admin-brand { justify-content: center; padding: 16px 0; }
-  body.nd .adm-side .adm-panel { padding: 4px 10px 16px; }
-  body.nd .adm-side .adm-group a, body.nd .adm-side .adm-site-link { justify-content: center; padding: 8px 0; }
-  body.nd .adm-side .nav-count { position: absolute; top: 2px; right: 2px; min-width: 1.4em; padding: 0 5px; font-size: .68rem; margin: 0; }
-  body.nd .adm-side .adm-who { justify-content: center; padding: 0; }
-  body.nd .adm-side .adm-user button { width: 100%; min-width: 0; padding: 8px 0; min-height: 44px; font-size: 1.1rem; }
-  body.nd .adm-side .adm-user button::after { content: '⇄'; }
-  body.nd .adm-side .adm-user form[action$='logout'] button::after { content: '↩'; }
-  body.nd .adm-side .adm-user .adm-site-link { font-size: 0; min-height: 44px; }
-  body.nd .adm-side .adm-user .adm-site-link span { font-size: 1.1rem; }
-}
-
-@media (max-width: 767px) {
+/* Under 1024px (tablets and zoomed-in windows too): the bar, whose More holds the whole menu. */
+@media (width < 1024px) {
   body.nd .adm-side { display: none; }
   body.nd .nd-new { display: none; }
   body.nd:not(.adm-compact) .nd-top-brand { display: grid; }
   body.nd .adm-trail-root, body.nd .adm-trail-sep { display: none; }
   body.nd .nd-bar { display: block; position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; background: var(--nd-side); color: var(--nd-on-side); padding: 0 env(safe-area-inset-right, 0px) var(--nd-safe-b) env(safe-area-inset-left, 0px); }
-  body.nd .nd-bar > ul { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  body.nd .nd-bar > ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   body.nd .nd-bar > ul > li { display: grid; min-width: 0; }
   body.nd .nd-bar > ul > li > a, body.nd .nd-bar > ul > li > details > summary { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-height: var(--nd-bar-h); padding: 6px 2px; color: var(--nd-on-side); font-size: .75rem; font-weight: 700; text-align: center; text-decoration: none; }
   body.nd .nd-bar > ul > li > a[aria-current], body.nd .nd-bar summary.is-current, body.nd .nd-bar details[open] > summary { background: rgb(255 255 255 / .14); box-shadow: inset 0 3px 0 var(--adm-gold); }
   body.nd .nd-bar > ul > li > a .nav-count { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; }
   body.nd .nd-bar :focus-visible { outline: 3px solid var(--adm-gold); outline-offset: -3px; }
-  body.nd .nd-bar .nd-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--nd-bar-h) + var(--nd-safe-b) + 8px); color: var(--adm-ink); }
+  body.nd .nd-bar .nd-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--nd-bar-h) + var(--nd-safe-b) + 8px); max-width: 560px; max-height: calc(100dvh - var(--nd-bar-h) - var(--nd-safe-b) - 16px); margin-inline: auto; overflow-y: auto; overscroll-behavior: contain; color: var(--adm-ink); }
   body.nd .nd-bar .nd-sheet :focus-visible { outline-color: var(--adm-navy); }
-  body.nd .nd-bar .nd-sheet-more { top: 8px; overflow-y: auto; overscroll-behavior: contain; background: var(--nd-side); color: var(--nd-on-side); }
+  body.nd .nd-bar .nd-sheet-more { top: 8px; background: var(--nd-side); color: var(--nd-on-side); }
   body.nd .nd-bar .nd-sheet-more :focus-visible { outline-color: var(--adm-gold); }
   body.nd .nd-bar .nd-sheet-more .adm-user { margin-top: 12px; }
   /* Room for the bar, so it never covers the end of a page or a focused field. */
@@ -102,7 +86,7 @@ body.nd .nd-bar { display: none; }
   body.nd.adm-compact .nd-bar > ul { display: flex; justify-content: space-between; }
   body.nd.adm-compact .nd-bar > ul > li > a, body.nd.adm-compact .nd-bar > ul > li > details > summary { flex-direction: row; gap: 8px; min-height: 48px; min-width: 88px; }
   body.nd.adm-compact .nd-bar-second, body.nd.adm-compact .nd-bar-new, body.nd.adm-compact .nd-bar-content { display: none; }
-  body.nd.adm-compact .nd-bar .nd-sheet-more { bottom: 8px; top: 56px; }
+  body.nd.adm-compact .nd-bar .nd-sheet-more { bottom: 8px; top: 56px; max-height: none; }
 }
 
 /* ---------- Home ---------- */
@@ -112,6 +96,7 @@ body.nd .nd-problems h2 { margin: 0 0 4px; }
 body.nd .nd-lead { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; margin-bottom: 32px; }
 body.nd .nd-next { background: var(--nd-tint); border-radius: var(--adm-radius); overflow: hidden; }
 body.nd .nd-next img { display: block; width: 100%; height: auto; max-height: 340px; object-fit: cover; }
+body.nd .nd-next img.is-flyer { object-fit: contain; }
 body.nd .nd-next-body { display: grid; gap: 10px; padding: 22px; overflow-wrap: anywhere; }
 body.nd .nd-next-body h2 { font-size: 1.45rem; margin: 0; }
 body.nd .nd-next-body p { margin: 0; }

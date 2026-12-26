@@ -17,6 +17,7 @@ import { fmtDay, sectionLabel } from '../../lib/admin-ui';
 import { fmtChicago } from '../../lib/scheduled-publish';
 import { adminPhotoSrc } from '../../lib/admin-photo';
 import { siteUrl } from '../../lib/draft-http';
+import { driveConfig } from '../../lib/db/gdrive.mjs';
 export const prerender = false;
 
 const user = Astro.locals.user!;
@@ -66,6 +67,8 @@ const monthOf = (day: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'U
 let latest: ReturnType<typeof listRecentPublished> = [];
 if (can(user, 'story.list')) try { latest = listRecentPublished(3, storyScope(user)); } catch { latest = []; }
 const base = siteUrl();
+// As on the drafts list: no email is sent when nightly backups were never set up, so it is said where they start.
+const backupsOff = can(user, 'backups.manage') && !driveConfig().configured;
 
 const total = check?.total ?? 0;
 const heading = !reviews ? 'Your drafts' : total === 0 ? 'You’re all caught up' : total === 1 ? '1 draft is ready for you to check' : `${total} drafts are ready for you to check`;
@@ -74,6 +77,10 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
 <Admin title="Home" current="home" wide>
   <div class="nd-home">
     <h1>{heading}</h1>
+
+    {backupsOff && (
+      <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Stories, photos and editor accounts live only on this server, and the database is now the only copy of the published stories. <a href="/admin/backups">See how</a>.</p>
+    )}
 
     {(failed.length > 0 || changes.total > 0) && (
       <section class="nd-problems" id="problems" aria-labelledby="problems-h">
@@ -93,7 +100,7 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
     <div class="nd-lead">
       {next ? (
         <section class="nd-next" id="next" aria-labelledby="next-h">
-          {nextPhoto && <img src={adminPhotoSrc(nextPhoto.id)} alt={nextPhoto.alt} />}
+          {nextPhoto && <img class:list={{ 'is-flyer': next.kind !== 'story' }} src={adminPhotoSrc(nextPhoto.id)} alt={nextPhoto.alt} />}
           <div class="nd-next-body">
             <p class="nd-meta">Next up · {KIND_LABEL[next.kind]} · {sectionLabel(next.section)} · {next.source === 'agent' ? 'From AI agent' : `From ${SOURCE_LABEL[next.source]}`}{next.church && ` · ${next.church}`}</p>
             <h2 id="next-h">{title(next)}</h2>

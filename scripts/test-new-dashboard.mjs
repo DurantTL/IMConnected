@@ -139,7 +139,7 @@ const draftIds = (html) => uniq([...html.matchAll(/href="\/admin\/drafts\/(\d+)"
 const mainOf = (html) => html.split('<main')[1]?.split('</main>')[0] ?? '';
 
 /** Every address the dashboard's menus can name. */
-const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
+const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
 
 async function agreement() {
   const people = Object.keys(P).filter((k) => k !== 'paused');
@@ -263,6 +263,18 @@ async function theSwitch() {
   check('the Review list says what it is filtered to and keeps it in its form', filtered.text.includes('Waiting for my review') && filtered.text.includes('name="check" value="yes"'));
   check('...and Review is the current menu item there', /class="nd-top"[^>]*href="\/admin\?kind=all&#38;check=yes&#38;sort=created_asc"[^>]*aria-current="page"|href="\/admin\?kind=all&(amp|#38);check=yes[^>]*aria-current="page"/.test(navOf(filtered.text)), navOf(filtered.text).slice(0, 600));
 
+  const more = filtered.text.split('aria-label="All of the dashboard"')[1].split('</nav>')[0];
+  check('...the only one, in More as well', (more.match(/aria-current="page"/g) ?? []).length === 1 && (navOf(filtered.text).match(/aria-current="page"/g) ?? []).length === 1);
+  const waiting = draftIds(mainOf(filtered.text));
+  const bulk = await req('admin', 'POST', '/admin/bulk', [['action', 'reject'], ['kind', 'draft'], ['back', '/admin?kind=all&check=yes&sort=created_asc'], ...waiting.slice(0, 1).flatMap((id) => [['id', String(id)], [`v_${id}`, String(one('SELECT updated_at u FROM drafts WHERE id = ?', id).u)]])]);
+  check('bulk actions from Review lead back to Review', bulk.status === 200 && mainOf(bulk.text).includes('check=yes'), `${bulk.status} ${bulk.loc} ${mainOf(bulk.text).slice(0, 400)}`);
+  const jar3 = {};
+  await get(null, '/admin?kind=all&check=yes&sort=created_asc', { jar: jar3 });
+  check('...and so does signing in for it', (await get('admin', '/admin/login', { jar: jar3 })).loc === '/admin?kind=all&check=yes&sort=created_asc', (await get('admin', '/admin/login', { jar: jar3 })).loc);
+  check('Home says when backups were never set up, to those who manage them', (await get('admin', '/admin/home')).text.includes('id="backups-notice"'));
+  setNew('editor', true);
+  check('...and to nobody else', !(await get('editor', '/admin/home')).text.includes('id="backups-notice"'));
+
   // "See the dashboard as this role".
   const jar2 = {};
   const viewed = await req('admin', 'POST', '/admin/roles', { action: 'view', role: 'contributor', page_user: String(P.admin.id) }, { jar: jar2 });
@@ -304,7 +316,7 @@ async function unchanged() {
   // Allowed differences: the one new form, the menu link #246 added, asset names and the space between tags.
   const normal = (s) => s.replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '<script></script>').replace(/<script type="module">[\s\S]*?<\/script>/g, '<script></script>')
-    .replace(/\/\/[^\n]*\n/g, '\n').replace(/\s+/g, ' ').replace(/> </g, '><').replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/data-astro-cid-\w+(="true")?/g, '');
+    .replace(/(^|[\s;{}])\/\/ [^\n]*\n/g, '$1\n').replace(/\s+/g, ' ').replace(/> </g, '><').replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/data-astro-cid-\w+(="true")?/g, '');
   for (const who of ['admin', 'writer']) {
     for (const url of ['/admin', '/admin/announcements', '/admin/events', '/admin/my-work', '/admin/calendar', '/admin/published', '/admin/media', `/admin/drafts/${id}`, '/admin/pages', '/admin/login']) {
       const a = await get(who, url), b = await get(who, url, { base: OLD });
@@ -339,7 +351,7 @@ async function browser() {
   const draftId = one("SELECT id FROM drafts WHERE title = 'Synthetic writer unfinished'").id;
   const pages = ['/admin/home', '/admin/settings', '/admin?kind=all&check=yes&sort=created_asc', '/admin', '/admin/published', '/admin/calendar', '/admin/media', '/admin/my-work', '/admin/editors', `/admin/drafts/${draftId}`];
   const problems = [];
-  for (const width of [360, 390, 768, 1280]) {
+  for (const width of [360, 390, 768, 911, 1023, 1024, 1280]) {
     const page = await open('admin', width);
     page.on('pageerror', (e) => problems.push(e.message));
     for (const url of pages) {
@@ -354,14 +366,44 @@ async function browser() {
       } else check(`${width}px ${url}: no sideways scrolling`, true);
       const bar = await page.evaluate(() => { const n = document.querySelector('.nd-bar'); const s = getComputedStyle(n); return { shown: s.display !== 'none', position: s.position, items: [...n.querySelectorAll(':scope > ul > li > a, :scope > ul > li > details > summary')].filter((e) => e.offsetParent || getComputedStyle(n).position === 'fixed').map((e) => { const r = e.getBoundingClientRect(); return { t: e.textContent.trim().replace(/\s.*/, ''), w: r.width, h: r.height }; }).filter((e) => e.w > 0) }; });
       const editor = url.startsWith('/admin/drafts/');
-      check(`${width}px ${url}: the bottom bar is for phones`, bar.shown === width < 768);
-      if (width < 768 && !editor) {
+      check(`${width}px ${url}: the bottom bar is for windows under 1024px`, bar.shown === width < 1024);
+      if (width < 1024 && !editor) {
         check(`${width}px ${url}: Home, Review, New, Content, More, 44px each`, bar.position === 'fixed' && bar.items.map((i) => i.t.replace(/\d.*/, '')).join() === 'Home,Review,New,Content,More' && bar.items.every((i) => i.w >= 44 && i.h >= 44), JSON.stringify(bar));
         await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
         const gap = await page.evaluate(() => { const all = [...document.querySelectorAll('main *')].filter((e) => e.checkVisibility() && !e.closest('.visually-hidden')).map((e) => [e.getBoundingClientRect().bottom, `${e.tagName}.${e.className}`]).sort((a, b) => b[0] - a[0]); return [document.querySelector('.nd-bar').getBoundingClientRect().top - all[0][0], all[0][1]]; });
         check(`${width}px ${url}: the bar covers nothing at the end of the page`, gap[0] >= -0.5, gap.join(' '));
       }
-      if (width < 768 && editor) check(`${width}px editor: no fixed bar of ours`, bar.position !== 'fixed' && bar.items.map((i) => i.t).join() === 'Home,More', JSON.stringify(bar));
+      if (width < 1024 && editor) check(`${width}px editor: no fixed bar of ours`, bar.position !== 'fixed' && bar.items.map((i) => i.t).join() === 'Home,More', JSON.stringify(bar));
+    }
+    // What the menu lists can be reached on screen at this size, not only in the HTML.
+    await page.goto(BASE + '/admin/home');
+    const seen = new Set();
+    const look = async () => { for (const h of await page.evaluate(() => [...document.querySelectorAll('.adm-side a, .nd-bar a')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && ((l) => l && l.getBoundingClientRect().width > 1)(e.querySelector('.adm-label') ?? e)).map((e) => e.getAttribute('href')))) seen.add(h); };
+    await look();
+    if (width < 1024) { await page.locator('.nd-bar-more summary').click(); await look(); }
+    else for (const url of ['/admin', '/admin/settings']) { await page.goto(BASE + url); await look(); }
+    const missing = PLACES.filter((x) => x !== '/admin/profile' && !seen.has(x));
+    check(`${width}px: every screen in the menu can be reached by a visible, named link`, missing.length === 0, missing.join());
+    await page.context().close();
+  }
+  // Short windows: a phone held sideways, and 400% zoom. Everything in New and More can be scrolled to.
+  for (const [width, height] of [[667, 331], [740, 360], [320, 256]]) {
+    const page = await open('admin', width);
+    await page.setViewportSize({ width, height });
+    await page.goto(BASE + '/admin/home');
+    for (const which of ['new', 'more']) {
+      await page.locator(`.nd-bar-${which} summary`).click();
+      const lost = await page.evaluate((which) => {
+        const sheet = document.querySelector(`.nd-sheet-${which}`), out = [];
+        for (const e of sheet.querySelectorAll('a, button')) {
+          e.scrollIntoView({ block: 'nearest' });
+          const r = e.getBoundingClientRect(), b = sheet.getBoundingClientRect();
+          if (r.top < Math.max(0, b.top) - 1 || r.bottom > b.bottom + 1 || b.top < 0) out.push(`${e.textContent.trim().slice(0, 20)} ${r.top}`);
+        }
+        return out;
+      }, which);
+      check(`${width}x${height}: everything in ${which} can be reached`, lost.length === 0, lost.join('; '));
+      await page.locator(`.nd-bar-${which} summary`).click();
     }
     await page.context().close();
   }
@@ -424,7 +466,7 @@ async function browser() {
         await page.goto(BASE + url);
         await page.screenshot({ path: path.join(shots, `${name}-${width}.png`), fullPage: name.startsWith('home') || name === 'settings' });
         if (name === 'home-admin') {
-          await page.locator(width < 768 ? '.nd-bar-more summary' : '.nd-new summary').click();
+          await page.locator(width < 1024 ? '.nd-bar-more summary' : '.nd-new summary').click();
           await page.screenshot({ path: path.join(shots, `${width < 768 ? 'phone-menu' : 'new-menu'}-${width}.png`) });
         }
         await page.context().close();

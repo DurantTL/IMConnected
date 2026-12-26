@@ -4,6 +4,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { SITE } from './site';
 import { configProblem, deliver, deliverBatch, type Mail, type SendResult } from './mail/send';
 import type { Purpose } from './mail/types';
+import { noticeSettings, withWords } from './notice-settings';
 
 export { emailEnv } from './mail/resend';
 export type { Purpose, SendResult };
@@ -86,6 +87,8 @@ export const postEmailBatch = (msgs: Mail[], settings: Env, purpose: Purpose): P
 /** Sends the confirmation email for a draft (kind 'pr': for the old pull-request path). Never throws; never logs the address. */
 export async function sendConfirmationEmail(opts: { to: string; title: string; id: number; kind?: 'draft' | 'pr' }, settings: Env = process.env): Promise<SendResult> {
   const env = settings;
+  const notice = noticeSettings().confirm;
+  if (notice.off) return { sent: false, reason: 'turned off under Email notices' };
   const problem = configProblem('people', env);
   if (problem) return { sent: false, reason: problem };
   const secret = confirmSecret(env);
@@ -93,7 +96,7 @@ export async function sendConfirmationEmail(opts: { to: string; title: string; i
 
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
   const url = `${site}/confirm/?t=${makeConfirmToken(opts.id, secret, Date.now(), opts.kind ?? 'draft')}`;
-  return postEmail({ to: opts.to, purpose: 'people', ...buildConfirmEmail(opts.title, url) }, env);
+  return postEmail({ to: opts.to, purpose: 'people', ...withWords(buildConfirmEmail(opts.title, url), notice) }, env);
 }
 
 /** The "new story" email to an editor: only the title and church (escaped in the HTML), plus a link. `fromAgent` says the AI agent sent it. */
@@ -250,4 +253,32 @@ export function buildWorkflowEmail(kind: WorkflowKind, title: string, link: stri
 <p style="font-size:14px;color:#555">${escHtml(why)}</p>
 </body></html>`;
   return { subject: `${subject}: ${t}`, text, html };
+}
+
+/** The most drafts a summary names; the rest are only counted. */
+export const SUMMARY_LINES = 30;
+
+/**
+ * One message for several notices (issue #249): the daily summary, or what waited for quiet hours to end. Grouped by
+ * kind; each line is a title and a dashboard link, nothing else.
+ */
+export function buildSummaryEmail(groups: { name: string; lines: { title: string; link: string }[] }[], daily: boolean, moreLink: string) {
+  const total = groups.reduce((n, g) => n + g.lines.length, 0);
+  let left = SUMMARY_LINES;
+  const shown = groups.flatMap((g) => {
+    const lines = g.lines.slice(0, left).map((l) => ({ title: mailTitle(l.title), link: l.link }));
+    left -= lines.length;
+    return lines.length ? [{ name: g.name, lines }] : [];
+  });
+  const more = total - Math.min(total, SUMMARY_LINES);
+  const count = `${total} notice${total === 1 ? '' : 's'}`;
+  const what = daily ? `Your daily summary from ${SITE.name}: ${count}.` : `Held for you: ${count} from ${SITE.name}.`;
+  const why = 'You get this email because you chose a daily summary or quiet hours on My account.';
+  const text = [what, '', ...shown.flatMap((g) => [g.name, ...g.lines.map((l) => `- ${l.title}: ${l.link}`), '']), ...(more ? [`...and ${more} more: ${moreLink}`, ''] : []), why].join('\n');
+  const html = `<!doctype html><html><body style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d2433;max-width:560px;margin:0 auto;padding:24px;line-height:1.5">
+<p>${escHtml(what)}</p>
+${shown.map((g) => `<h2 style="font-size:16px;margin:20px 0 8px">${escHtml(g.name)}</h2>\n<ul>${g.lines.map((l) => `<li style="overflow-wrap:anywhere;margin-bottom:8px"><a href="${escHtml(l.link)}">${escHtml(l.title)}</a></li>`).join('')}</ul>`).join('\n')}
+${more ? `<p><a href="${escHtml(moreLink)}">&hellip;and ${more} more</a></p>\n` : ''}<p style="font-size:14px;color:#555">${escHtml(why)}</p>
+</body></html>`;
+  return { subject: `${SITE.name}: ${daily ? 'your daily summary' : 'notices held for you'} (${total})`, text, html };
 }
