@@ -136,7 +136,8 @@ export function unlinkVersion(id: number, version: number, userId: number, ip: s
     if (!draft || !can(actor, 'draft.view', item)) return { ok: false as const, code: 'draft_gone' as const };
     if (!isEditable(draft)) return { ok: false as const, code: 'closed' as const };
     const set = draftTranslation(id).set;
-    const others = versionsOf(set).filter((v) => v.draftId !== id && !(v.draftId === null && v.slug === draft.slug));
+    // Only a version this person may be told about makes it unlinkable: a hidden one is not hinted at.
+    const others = versionsFor(userId, draft);
     if (!others.length) return { ok: false as const, code: 'draft_gone' as const };
     const story = draft.slug ? (db.prepare("SELECT status, draft FROM stories WHERE slug = ?").get(draft.slug) as { status: string; draft: number } | undefined) : undefined;
     const live = story?.status === 'live' && !story.draft && others.some((v) => v.state === 'live');

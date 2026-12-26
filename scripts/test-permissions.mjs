@@ -43,10 +43,10 @@ function unit() {
   }
   for (const actor of [admin, editor, writer]) for (const action of ['draft.destroy', 'admin', '', 'toString', 'constructor', '__proto__']) check(`unknown action ${JSON.stringify(action)} is refused (${actor.id})`, !P.can(actor, action, own));
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
-  check('administrators may do every action (the groups screen only while that feature is on; it starts off)', P.ACTIONS.every((a) => P.can(admin, a, own) === (a !== 'groups.manage' && a !== 'language.manage')));
+  check('administrators may do every action (the groups screen only while that feature is on; it starts off)', P.ACTIONS.every((a) => P.can(admin, a, own) === (a !== 'groups.manage' && a !== 'language.manage' && a !== 'translation.check')));
   // Issue #244 named each administrator area; an Editor holds none of them (only the calendar, which everyone has).
   const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage'];
-  check('editors may do everything but what only administrators may', P.ACTIONS.every((a) => P.can(editor, a, own) === !ADMINS_ONLY.includes(a)), P.ACTIONS.filter((a) => !P.can(editor, a, own)).join());
+  check('editors may do everything but what only administrators may', P.ACTIONS.every((a) => P.can(editor, a, own) === (!ADMINS_ONLY.includes(a) && a !== 'translation.check')), P.ACTIONS.filter((a) => !P.can(editor, a, own)).join());
   // Issue #244: roles are data. A role's screens open only with that screen's permission; the built-in proof and the
   // store's rules are in test-roles.mjs.
   const roleWith = (...keys) => ({ id: 12, role: 'editor', access: 'contributor', roleId: 'r_synthetic', roleName: 'Synthetic role', rolePermissions: keys.map((k) => [k, 'all']) });
@@ -304,6 +304,13 @@ const ACTION_CASES = {
     { name: 'library', fields: (d) => ({ version: ver(d.id), op: `library:${LIB}` }), prepare: () => libraryPhoto() },
     { name: 'replace', fields: (d) => { const f = new FormData(); f.set('version', ver(d.id)); f.set('op', `replace:${d.photoIds[0] ?? 999999}`); f.set(`replacement_${d.photoIds[0] ?? 999999}`, new Blob([PNG], { type: 'image/png' }), 'y.png'); return f; } },
   ],
+  // Versions in other languages (issue #271): the suite turns the feature on for these (actionMatrix).
+  translation: [
+    // A published draft may have a version made of it, so there is no "closed draft" case here.
+    { name: 'make', fields: (d) => ({ version: ver(d.id), op: 'make', new_language: 'es' }), kinds: (k) => k !== 'live' },
+    { name: 'check', fields: (d) => ({ version: ver(d.id), op: 'check' }), prepare: (d) => run('UPDATE drafts SET machine_translated = 1 WHERE id = ?', d.id) },
+    { name: 'unlink', fields: (d) => ({ version: ver(d.id), op: 'unlink' }), prepare: (d) => anotherVersion(d) },
+  ],
   // Review (issue #179): each from a step it is allowed from. `writerOnly`: someone who may publish is refused by the step rules.
   // "Choose from library" (issue #183): without the editor's fields it only opens the picker.
   library: [{ name: 'library', fields: (d) => ({ version: ver(d.id) }), readOnly: true }],
@@ -313,11 +320,23 @@ const ACTION_CASES = {
   changes: [{ name: 'changes', fields: (d) => ({ version: ver(d.id), review_note: 'Synthetic note' }), prepare: (d) => atStep(d, 'submitted') }],
 };
 const atStep = (d, state) => run("UPDATE drafts SET review_state = ? WHERE id = ? AND status <> 'published'", state, d.id);
-const WRITER_ALLOWED = new Set(['save', 'preview', 'upload', 'up', 'down', 'lead', 'delete', 'move', 'replace', 'library', 'submit', 'withdraw']);
+/** A second version in the same set, owned by whoever owns the first. */
+const anotherVersion = (d) => {
+  const set = `t:synthetic-${d.id}`;
+  run("INSERT INTO drafts (status, source, title, section, area, author, date, body, created_at, created_by, updated_at, language) SELECT status, source, title, section, area, author, date, body, created_at, created_by, updated_at, 'es' FROM drafts WHERE id = ?", d.id);
+  run('UPDATE drafts SET translation_set = ? WHERE id IN (?, (SELECT max(id) FROM drafts))', set, d.id);
+};
+const WRITER_ALLOWED = new Set(['make', 'unlink', 'save', 'preview', 'upload', 'up', 'down', 'lead', 'delete', 'move', 'replace', 'library', 'submit', 'withdraw']);
 
 async function actionMatrix() {
   for (const [action, cases] of Object.entries(ACTION_CASES)) {
-    for (const c of cases) for (const who of WHO) for (const kind of KINDS) {
+    const languages = action === 'translation';
+    if (languages) {
+      run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["languages"]}', 1)`);
+      run(`INSERT INTO language_settings (id, version, main, offered, updated_at) VALUES (1, 1, 'en', '["es"]', 1)`);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    for (const c of cases) for (const who of WHO) for (const kind of KINDS.filter(c.kinds ?? (() => true))) {
       const d = await fixture(kind);
       c.prepare?.(d);
       const fields = c.fields(d);
@@ -338,6 +357,11 @@ async function actionMatrix() {
       } else {
         check(`allowed: ${who} ${c.name} on ${kind}`, (r.status === 200 || r.status === 303) && !r.loc.includes('e=') && changed === !c.readOnly, label);
       }
+    }
+    if (languages) {
+      run('DELETE FROM feature_settings');
+      run('DELETE FROM language_settings');
+      await new Promise((r) => setTimeout(r, 1500));
     }
     section(`action ${action}`);
   }
@@ -875,7 +899,8 @@ const extrasOf = (id) => JSON.parse(draftRow(id).additional_sections).sort().joi
 /** Every draft action, for one person, on every kind of draft, inside, outside and listed there through additionalSections only. */
 async function sectionMatrix(who, mine, away) {
   const PLACES = { inside: {}, outside: { secret: OUT }, extraOnly: { secret: OUT, extras: ['youth'] } };
-  for (const [action, cases] of Object.entries(ACTION_CASES)) {
+  // Versions in other languages are off here; the main matrix covers them.
+  for (const [action, cases] of Object.entries(ACTION_CASES).filter(([a]) => a !== 'translation')) {
     for (const c of cases) for (const [place, opts] of Object.entries(PLACES)) for (const kind of KINDS) {
       const section = place === 'inside' ? mine : away;
       const d = await fixture(kind, { ...opts, section, owner: who });
@@ -960,7 +985,7 @@ async function sectionEditors(covered) {
   person('none', ['retired-section']);
 
   // With no valid section left: exactly a Contributor, on every draft action and route.
-  for (const [action, cases] of Object.entries(ACTION_CASES)) for (const kind of ['own', 'other', 'form']) {
+  for (const [action, cases] of Object.entries(ACTION_CASES).filter(([a]) => a !== 'translation')) for (const kind of ['own', 'other', 'form']) {
     const c = cases[0];
     const d = await fixture(kind, { owner: 'none', secret: kind === 'own' ? SECRET : OUT });
     c.prepare?.(d);
