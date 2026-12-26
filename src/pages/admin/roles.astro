@@ -11,7 +11,7 @@ import { readFormLimited } from '../../lib/draft-http';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
 import { PERMISSION_GROUPS, PERMISSIONS, SCOPES, permission, type Grant } from '../../lib/permission-catalogue';
 import { can, holdsAll, homePath, viewingAs } from '../../lib/permissions';
-import { scopeLabel, grantsFromForm, rolePreview, switchable } from '../../lib/role-preview';
+import { scopeLabel, grantsFromForm, rolePreview, switchable, listedPermissions } from '../../lib/role-preview';
 import { createRole, deleteRole, getRole, holdersWords, lackingWords, listRoles, renameRole, roleActor, roleUsesSections, setRolePermissions, type RoleResult } from '../../lib/roles';
 import { startViewing } from '../../lib/view-as';
 import { listEditors } from '../../lib/editors';
@@ -231,10 +231,10 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
 
     <form method="post" action={`/admin/roles?role=${role.id}`} id="rl-form" {...freshAttrs}>
       {changeable && <><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="save" /><input type="hidden" name="shown" value={switchable().join(',')} /><input type="hidden" name="role" value={role.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="assertion" value="" /></>}
-      {PERMISSION_GROUPS.filter((g) => PERMISSIONS.some((p) => p.group === g)).map((g) => (
+      {PERMISSION_GROUPS.filter((g) => listedPermissions().some((p) => p.group === g)).map((g) => (
         <fieldset class="rl-group" disabled={!changeable}>
           <legend>{g}</legend>
-          {PERMISSIONS.filter((p) => p.group === g).map((p) => {
+          {listedPermissions().filter((p) => p.group === g).map((p) => {
             const id = `perm-${p.key.replaceAll('.', '-')}`;
             const notMine = changeable && !p.adminOnly && !holdsAll(me, roleActor('r_one', [[p.key, 'all']]));
             const note = [p.hint, p.floor ? 'Every role has this' : '', notMine ? 'You don’t hold all of this' : ''].filter(Boolean).join('. ');
