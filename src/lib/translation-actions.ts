@@ -80,8 +80,9 @@ export function makeVersion(sourceId: number, code: string, userId: number, ip: 
           document: source.document, groupKey: draftGroup(sourceId), language: storedCode(code), translationSet: set,
         },
       });
-      // Words a machine wrote and nobody has checked stay that in a copy, whatever its language is set to later.
-      if (from.machine && !from.checked && source.status !== 'published') markMachine(id);
+      // Words a machine wrote stay that in a copy, to be checked there: a check is of one draft's version, not of a copy that
+      // can then be given any language.
+      if (from.machine) markMachine(id);
       // Topics in effect: the draft's choice, else its story's.
       const tags = db.prepare('SELECT COALESCE(d.topics, s.topics) AS t FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(sourceId) as { t: string | null } | undefined;
       writeDraftTopics(id, tagIds(tags?.t));
