@@ -149,7 +149,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
       </div>
       {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>{organization().name} Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}
       {d.series && <p class="article-series">Part {d.series.part} of {d.series.total} in <a href={`/series/${d.series.slug}/`}>{d.series.name}</a></p>}
-      <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>
+      {!(documentBox && !story.body?.trim()) && <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>}
       {featureOn('listen') && (
       <div class="listen" data-listen role="group" aria-label="Listen" hidden>
         <button type="button" data-listen-start>Listen to this story</button>

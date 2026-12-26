@@ -1,0 +1,112 @@
+---
+// The podcast feed's settings (issue #310). One plain form post, no JavaScript needed. The rules are in lib/podcast.ts.
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../lib/permissions';
+import { CATEGORIES, FEED_PATH, FIELD_LABEL, LANGUAGES, PICTURE_MB, TEXT_FIELDS, podcastMissing, podcastView, savePodcast, type TextField } from '../../lib/podcast';
+import { featureOn } from '../../lib/features';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited, siteUrl } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+import { centralTime } from '../../lib/central-time';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'podcast.manage')) return new Response('Administrators only.', { status: 403 });
+
+let error = '', success = '', invalid = '', conflict = false;
+let typed: (Record<TextField, string> & { explicit: boolean }) | null = null;
+let sentVersion = 0;
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, (PICTURE_MB + 1) * 1024 * 1024);
+  if (!form || form === 'too_big') fail(400, `The form is unreadable, or the picture is larger than ${PICTURE_MB} MB.`);
+  else {
+    sentVersion = Number(form.get('version')) || 0;
+    typed = { ...(Object.fromEntries((Object.keys(TEXT_FIELDS) as TextField[]).map((k) => [k, String(form.get(k) ?? '').slice(0, 5000)])) as Record<TextField, string>), explicit: form.get('explicit') === '1' };
+    const file = form.get('picture');
+    if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+    else {
+      const picture = file instanceof File && file.size ? new Uint8Array(await file.arrayBuffer()) : null;
+      const saved = savePodcast(typed, typed.explicit, picture, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
+      if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/podcast?n=${saved.status}`, 303);
+      if (saved.status === 'invalid') { fail(400, `${saved.error} Nothing was saved.`); invalid = saved.field; }
+      else {
+        conflict = true;
+        fail(409, 'Someone else saved these settings while you were editing, so nothing was saved. Your text is still here: check what is saved now, then save again.');
+      }
+    }
+  }
+}
+
+const view = podcastView();
+const version = !conflict && typed ? sentVersion : view.version;
+const value = typed ?? view.value;
+const missing = podcastMissing(view.value);
+const on = featureOn('podcastfeed');
+const feed = siteUrl() + FEED_PATH;
+const field = (k: TextField) => ({ id: `pod-${k}`, name: k, 'aria-invalid': invalid === k ? 'true' as const : undefined });
+---
+<Admin title="Podcast feed" current="podcast">
+  <p class="admin-eyebrow">Site</p>
+  <h1>Podcast feed</h1>
+  <p>An address that Apple Podcasts, Spotify and other podcast apps can follow. It lists the published “Podcast or audio” items that have an uploaded recording.</p>
+  {view.changedAt && <p class="admin-note">Last changed by {view.changedBy}, {centralTime(view.changedAt)}.</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  <div class="admin-card pod-state">
+    {!on ? <p>The feed is off. Turn on “Podcast feed” under <a href="/admin/features">Settings, Features</a>.</p>
+      : missing.length ? <><p>The feed is not open yet. Still needed:</p><ul>{missing.map((m) => <li>{m}</li>)}</ul></>
+      : <><p>The feed is open. Give this address to Apple Podcasts and Spotify:</p><p class="pod-address"><a href={feed}>{feed}</a></p></>}
+  </div>
+  <form class="admin-card pod-form" method="post" action="/admin/podcast" enctype="multipart/form-data">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <div><label for="pod-title">{FIELD_LABEL.title}</label><input {...field('title')} type="text" maxlength={TEXT_FIELDS.title} value={value.title} /></div>
+    <div><label for="pod-description">{FIELD_LABEL.description}</label><textarea {...field('description')} rows="4" maxlength={TEXT_FIELDS.description}>{value.description}</textarea></div>
+    <div>
+      <label for="pod-picture">{view.value.picture ? 'Replace the picture' : FIELD_LABEL.picture}</label>
+      {view.value.picture && on && <img class="pod-picture" src={`/media/podcast/${view.value.picture}`} alt="The show’s picture" width="160" height="160" />}
+      {view.value.picture && !on && <p class="admin-note">A picture is saved. It is shown here while the feed is on.</p>}
+      <input id="pod-picture" name="picture" type="file" accept="image/jpeg,image/png" aria-invalid={invalid === 'picture' ? 'true' : undefined} aria-describedby="pod-picture-note" />
+      <p class="admin-note" id="pod-picture-note">Square JPEG or PNG, 1400 to 3000 pixels on each side, up to {PICTURE_MB} MB. 3000 pixels is best. Use ordinary screen colors (RGB) without transparent parts.</p>
+    </div>
+    <div><label for="pod-language">{FIELD_LABEL.language}</label><select {...field('language')}>{LANGUAGES.map(([v, l]) => <option value={v} selected={value.language === v}>{l}</option>)}</select></div>
+    <div>
+      <label for="pod-category">{FIELD_LABEL.category}</label>
+      <select {...field('category')}>
+        <option value="" selected={!value.category}>Choose one</option>
+        {Object.entries(CATEGORIES).map(([name, subs]) => (
+          <optgroup label={name}>
+            <option value={name} selected={value.category === name}>{name}</option>
+            {subs.map((s) => <option value={`${name}|${s}`} selected={value.category === `${name}|${s}`}>{name}: {s}</option>)}
+          </optgroup>
+        ))}
+      </select>
+    </div>
+    <div><label for="pod-contactName">{FIELD_LABEL.contactName}</label><input {...field('contactName')} type="text" maxlength={TEXT_FIELDS.contactName} value={value.contactName} /></div>
+    <div>
+      <label for="pod-contactEmail">{FIELD_LABEL.contactEmail}</label>
+      <input {...field('contactEmail')} type="email" maxlength={TEXT_FIELDS.contactEmail} value={value.contactEmail} aria-describedby="pod-email-note" />
+      <p class="admin-note" id="pod-email-note">This name and address become public: they are written in the feed, and podcast services use the address to check who owns the show. Use an office address, not a personal one.</p>
+    </div>
+    <div><label class="pod-check"><input type="checkbox" name="explicit" value="1" checked={value.explicit} /> The show has explicit content</label></div>
+    <button type="submit">Save</button>
+  </form>
+</Admin>
+<style is:global>
+  .pod-state, .pod-form { max-width: 40rem; }
+  .pod-state { margin-bottom: 16px; }
+  .pod-state ul { margin: 0; }
+  .pod-address { overflow-wrap: anywhere; }
+  .pod-address a { display: inline-flex; align-items: center; min-height: 44px; }
+  .pod-form > div { margin-bottom: 14px; min-width: 0; }
+  .pod-form label { display: block; font-weight: 700; }
+  .pod-form .pod-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  .pod-form .pod-check input { width: 22px; height: 22px; flex: none; }
+  .pod-form input:not([type="hidden"], [type="checkbox"]), .pod-form select, .pod-form textarea { width: 100%; max-width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+  .pod-picture { display: block; margin: 6px 0; width: 160px; height: 160px; object-fit: cover; }
+  .pod-form button { min-height: 44px; }
+</style>

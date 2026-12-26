@@ -1,4 +1,5 @@
-import { sitePathOff } from '../../lib/features';
+import { featureOn, sitePathOff } from '../../lib/features';
+import { PICTURE_FILE, podcastView } from '../../lib/podcast';
 import type { APIRoute } from 'astro';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,6 +39,12 @@ async function serve(request: Request, head: boolean): Promise<Response> {
   let rel: string;
   try { rel = decodeURIComponent(pathname.slice('/media/'.length)); } catch { return notFound(); }
   const parts = rel.split('/');
+  // The podcast feed's picture (issue #310): public by design, while the feed is on.
+  if (parts.length === 2 && parts[0] === 'podcast') {
+    const picture = featureOn('podcastfeed') && PICTURE_FILE.test(parts[1]) && podcastView().value.picture === parts[1] && resolveMediaFile(pathname.slice('/media/'.length));
+    const sent = picture && await sendAudio(picture.file, request, { 'Content-Type': picture.type, 'Cache-Control': PHOTO_CACHE_CONTROL, ETag: `"${parts[1]}"` });
+    return sent || notFound();
+  }
   const story = parts.length === 3 && parts[0] === 'stories';
   if (!story && !(parts.length === 3 && parts[0] === 'issues')) return notFound();
   if (!story && sitePathOff(`/media/${rel}`)) return notFound(); // newsletter covers while newsletter issues are off
