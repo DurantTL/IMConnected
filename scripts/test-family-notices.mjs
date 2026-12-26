@@ -77,7 +77,6 @@ function upgrade() {
     if (id !== 'synthetic-copy') run("INSERT INTO role_permissions VALUES (?, 'people.manage', 'all')", id);
   };
   roleOf('synthetic-copy'); roleOf('synthetic-manager'); roleOf('synthetic-less', 'media.manage');
-  run("INSERT OR IGNORE INTO role_permissions VALUES ('editor', 'translation.check', 'all')"); // as migration 081 will
   const tables = () => JSON.stringify([q('SELECT id, email, role, access, status, role_id FROM users'), q('SELECT id, title, updated_at FROM drafts'), q('SELECT slug, rev FROM stories'), q('SELECT * FROM homepage_layout'), q('SELECT * FROM feature_settings')]);
   const was = tables();
   const applied = runMigrations(db, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
@@ -86,7 +85,6 @@ function upgrade() {
   check('...seeds no notice', ['family_notices', 'family_notice_contacts', 'family_settings'].every((t) => q(`SELECT 1 FROM ${t}`).length === 0));
   const grants = (role) => q("SELECT permission p FROM role_permissions WHERE role_id = ? AND permission LIKE 'family.%' ORDER BY 1", role).map((r) => r.p).join();
   check('...a custom role that managed people and held all an Editor did can still give that role; no other gains', grants('synthetic-manager') === 'family.manage' && grants('synthetic-less') === '' && grants('synthetic-copy') === '', ['synthetic-manager', 'synthetic-less', 'synthetic-copy'].map(grants).join(' | '));
-  run("DELETE FROM role_permissions WHERE permission = 'translation.check'");
   // An Editor role an administrator has narrowed: a role is compared with what the Editor role holds now.
   const narrow = openDatabase(path.join(scratch, 'narrow')), all = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations'));
   runMigrations(narrow, all.filter((m) => m.name < '082'));
