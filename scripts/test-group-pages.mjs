@@ -236,6 +236,8 @@ async function filter() {
   check('...page 2 is noindex too, canonical the whole list', meta(p2.text, 'robots') === 'noindex, follow' && canonical(p2.text) === '/news/');
   check('a page past the filtered end is 404', (await get('/news/page/2/?group=south')).status === 404 && (await get('/news/churches/page/2/?group=south')).status === 404);
   check('an area filters and pages', cardSlugs((await get('/news/churches/?group=south')).text).join() === 'south-one' && (await get('/news/churches/page/2/?group=north')).status === 200);
+  const area2 = (await get('/news/churches/page/2/?group=north')).text;
+  check('...its page 2 is whole and keeps the filter', area2.includes('</html>') && cardSlugs(area2).length === 4 && area2.includes('href="/news/churches/?group=north"'), `${cardSlugs(area2).length}`);
 }
 
 async function menusAndSitemap() {
