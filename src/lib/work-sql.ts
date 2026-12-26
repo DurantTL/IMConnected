@@ -4,7 +4,7 @@
 import { SECTION_KEYS } from './site.ts';
 
 /** As permissions.ts: an assignment to a section this version does not know gives no right to publish there. */
-const KNOWN_SECTION_SQL = `d.section IN (${SECTION_KEYS.map((k) => `'${k}'`).join(', ')})`;
+const KNOWN_SECTION_SQL = `(d.section IN (${SECTION_KEYS.map((k) => `'${k}'`).join(', ')}) OR d.section IN (SELECT added.key FROM added_sections added WHERE added.retired_at IS NULL))`;
 
 /** Today's date in America/Chicago as YYYY-MM-DD. `now` is injectable for tests. */
 export function chicagoDay(now: number = Date.now()): string {

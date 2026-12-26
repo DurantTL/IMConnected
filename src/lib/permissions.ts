@@ -7,7 +7,8 @@
 // Featured), Contributor rights on drafts they started elsewhere, nothing else. With no valid section they are a
 // Contributor. Additional sections never grant anything.
 import { writerMayEdit } from './review-state.ts';
-import { SECTION_KEYS, canonicalSectionKey } from './site.ts';
+import { canonicalSectionKey } from './site.ts';
+import { sections } from './sections.ts';
 
 export type Level = 'admin' | 'editor' | 'section' | 'contributor';
 
@@ -73,12 +74,16 @@ export function mayReview(actor: Actor | null | undefined): boolean {
   return level !== null && level !== 'contributor';
 }
 
-/** The valid section keys in a stored or posted value: retired keys mapped, unknown ones dropped, in site.ts order. */
+/** The valid section keys in a stored or posted value: the columns alias mapped, unknown and retired ones dropped, in the order shown. */
 export function sectionKeys(value: unknown): string[] {
   const list = typeof value === 'string' ? value.split(',') : Array.isArray(value) ? value : [];
   const found = new Set(list.map((k) => canonicalSectionKey(k)));
-  return SECTION_KEYS.filter((k) => found.has(k));
+  // The sections in use now. A retired one is NOT read as its replacement: a retirement never gives anyone a section.
+  return sections().map((s) => s.key).filter((k) => found.has(k));
 }
+
+/** The same person once a section has been retired: it is gone from what they hold (issue #188). */
+export const withoutSection = (actor: Actor, retired: string): Actor => ({ ...actor, sections: (typeof actor.sections === 'string' ? actor.sections.split(',') : actor.sections ?? []).filter((k) => k !== retired) });
 
 /** The sections a section editor looks after; empty for everyone else. */
 export const sectionsOf = (actor: Actor | null | undefined): string[] => (effectiveLevel(actor) === 'section' ? sectionKeys(actor!.sections) : []);

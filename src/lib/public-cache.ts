@@ -3,7 +3,6 @@
 // and each entry expires after TTL_MS as a safety net. invalidateStories() clears everything; the story store's
 // write functions call it, so an edited, published or unpublished story shows on the next request.
 // No Astro or database imports here: story-store.ts imports this file.
-import { SECTION_KEYS } from './site';
 import { getSection, onSectionsChanged, sections } from './sections';
 import { parseIssueNumber } from './issue-pages';
 import { validProfileSlug } from './byline';
@@ -77,7 +76,7 @@ function cacheKeyFor(pathname: string): string | null {
   if (PROFILE_PATHS.includes(parts[1])) return (parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && validProfileSlug(parts[2]) ? path : null;
   if (parts.length === 3 && parts[1] === 'stories') return SLUG.test(parts[2]) ? path : null;
   if (parts.length >= 2 && parts.length <= 5) {
-    if (!(SECTION_KEYS as readonly string[]).includes(parts[1])) return null;
+    if (!getSection(parts[1])) return null;
     // /<section>/, /<section>/page/<n>, /<section>/<area>, /<section>/<area>/page/<n> (issue #96); n is a canonical number.
     const pageAt = (i: number) => parts[i] === 'page' && parts.length === i + 2 && PAGE_NUMBER.test(parts[i + 1]);
     if (parts.length === 2) return path;

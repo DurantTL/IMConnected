@@ -45,7 +45,7 @@ const shown = sectionsFor(Astro.isPrerendered);
         {shown.map((s, i) => (
           <li data-sec={s.key}>
             <a href={`/${s.key}/`}>
-              <span class="search-section-number" aria-hidden="true">0{i + 1}</span>
+              <span class="search-section-number" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
               <span><strong>{s.label}</strong><span class="search-section-blurb">{s.blurb}</span></span>
               <svg class="search-section-arrow" aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 18 18 6M6 6h12v12" /></svg>
             </a>
@@ -81,12 +81,20 @@ const shown = sectionsFor(Astro.isPrerendered);
     for (const s of named) sectionLabels[s.key] = s.label;
     const links = explore.querySelector('.search-section-links')!;
     if (links.contains(document.activeElement)) return;
+    // A retired section leaves the list; an added one (issue #188) is copied from the first entry.
+    for (const old of [...links.querySelectorAll('li[data-sec]')]) if (!named.some((s) => s.key === old.getAttribute('data-sec'))) old.remove();
+    const model = links.querySelector('li[data-sec]');
     named.forEach((s, i) => {
-      const li = links.querySelector(`li[data-sec="${s.key}"]`);
+      let li = links.querySelector(`li[data-sec="${s.key}"]`);
+      if (!li && model) {
+        li = model.cloneNode(true) as Element;
+        li.setAttribute('data-sec', s.key);
+        li.querySelector('a')!.setAttribute('href', `/${s.key}/`);
+      }
       if (!li) return;
       li.querySelector('strong')!.textContent = s.label;
       li.querySelector('.search-section-blurb')!.textContent = s.blurb;
-      li.querySelector('.search-section-number')!.textContent = `0${i + 1}`;
+      li.querySelector('.search-section-number')!.textContent = String(i + 1).padStart(2, '0');
       links.append(li);
     });
   }

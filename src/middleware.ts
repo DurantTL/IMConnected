@@ -99,7 +99,7 @@ function harden(res: Response): Response {
 // /admin/editors (names only). The pages and the actions check the role again.
 const adminOnly = (path: string, method: string) =>
   path === '/admin/navigation' ||
-  path === '/admin/sections' ||
+  path === '/admin/sections' || path.startsWith('/admin/sections/') ||
   path === '/admin/appearance' ||
   path === '/admin/appearance/preview' ||
   path === '/admin/homepage' ||

@@ -1,0 +1,81 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import '../../../styles/admin-section-steps.css';
+import { addSection, planNewSection, SECTION_MAX, type NewSectionInput } from '../../../lib/section-lifecycle';
+import { readSectionSettings } from '../../../lib/section-store';
+import { SECTION_LIMITS } from '../../../lib/section-settings';
+import type { Section } from '../../../lib/site';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+
+// Issue #188. Two steps, no JavaScript: the form, then what will be made (with the web address, still editable).
+const saved = readSectionSettings();
+let version = saved.version, error = '', planned: Section | null = null;
+const input: NewSectionInput = { label: '', short: '', blurb: '', key: '', submittable: false, areaRequired: false, categories: [] };
+let categoriesText = '';
+if (Astro.request.method === 'POST') {
+  try {
+    const form = await readFormLimited(Astro.request, 32 * 1024);
+    if (!form || form === 'too_big') throw new Error('The form is unreadable or too large.');
+    const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    categoriesText = text('categories');
+    Object.assign(input, { label: text('label'), short: text('short'), blurb: text('blurb'), key: text('key').trim(), submittable: form.has('submittable'), areaRequired: form.has('areaRequired'), categories: categoriesText.split('\n') });
+    if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+    else if (!/^\d{1,12}$/.test(text('version'))) throw new Error('Reload the page before saving.');
+    else if (text('action') === 'confirm') {
+      version = Number(text('version'));
+      const made = addSection(input, version, user.id, clientIp(Astro.request, Astro.clientAddress));
+      if (made) return Astro.redirect(`/admin/sections?added=${encodeURIComponent(made.key)}`, 303);
+      Astro.response.status = 409; error = 'Someone else changed the sections, so nothing was saved. What you typed is still here.';
+      version = readSectionSettings().version;
+    } else if (text('action') === 'review') {
+      planned = planNewSection(input);
+      input.key = planned.key;
+    }
+  } catch (e) { Astro.response.status = 400; error = e instanceof Error ? e.message : 'The section could not be added.'; }
+}
+const full = saved.sections.length >= SECTION_MAX;
+---
+<Admin title="Add a section" current="sections">
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Add a section</h1><p class="admin-note">A new section gets its own page at once, and can be chosen for stories, home page rails and section editors. Its web address is chosen now and never changes.</p></div></div>
+  <p><a href="/admin/sections">Back to Sections</a></p>
+  {error && <p class="admin-error step-status" role="alert" tabindex="-1" autofocus>{error}</p>}
+  {full ? <p class="step-card">There are {SECTION_MAX} sections, which is the most there can be. Retire one first.</p> : (
+  <form method="post" action="/admin/sections/new" class="step-card" autocomplete="off">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    {planned ? (
+      <>
+        <h2 tabindex="-1" autofocus>Check the new section</h2>
+        <ul>
+          <li>Name: {planned.label} (short name: {planned.short})</li>
+          <li>Description: {planned.blurb}</li>
+          <li>{planned.submittable ? 'The public can submit to it.' : 'Closed to submissions from the public.'}</li>
+          <li>{planned.areas?.length ? `Categories: ${planned.areas.map((a) => a.label).join(', ')}. ${planned.areaRequired ? 'Every story needs one.' : 'A category is optional.'}` : 'No categories.'}</li>
+        </ul>
+        <label>Web address (change it now if you want another; it is fixed once saved)<input type="text" name="key" value={planned.key} maxlength="40" required spellcheck="false" autocapitalize="none" /></label>
+        <p class="admin-note">The page will be at /{planned.key}/. Without JavaScript, the public submission form offers only the four original sections.</p>
+        <input type="hidden" name="label" value={input.label} /><input type="hidden" name="short" value={input.short} /><input type="hidden" name="blurb" value={input.blurb} />
+        {input.submittable && <input type="hidden" name="submittable" value="1" />}{input.areaRequired && <input type="hidden" name="areaRequired" value="1" />}
+        <textarea name="categories" hidden>{categoriesText}</textarea>
+        <div class="step-actions"><button class="cms-btn" type="submit" name="action" value="confirm">Add this section</button><button class="cms-btn secondary" type="submit" name="action" value="edit" formnovalidate>Keep editing</button></div>
+      </>
+    ) : (
+      <>
+        <label>Name<input type="text" name="label" value={input.label} maxlength={SECTION_LIMITS.label} required /></label>
+        <label>Short name (optional; used in the home page's section list)<input type="text" name="short" value={input.short} maxlength={SECTION_LIMITS.short} /></label>
+        <label>Description<textarea name="blurb" rows="2" maxlength={SECTION_LIMITS.blurb} required>{input.blurb}</textarea></label>
+        <label>Web address (optional; left empty, it is made from the name)<input type="text" name="key" value={input.key} maxlength="40" spellcheck="false" autocapitalize="none" /></label>
+        <label>Categories (optional; one on each line)<textarea name="categories" rows="4">{categoriesText}</textarea></label>
+        <label class="step-check"><input type="checkbox" name="areaRequired" value="1" checked={input.areaRequired} /> Every story needs a category (this cannot be changed later)</label>
+        <label class="step-check"><input type="checkbox" name="submittable" value="1" checked={input.submittable} /> The public can submit to it</label>
+        <div class="step-actions"><button class="cms-btn" type="submit" name="action" value="review">Review the new section</button></div>
+      </>
+    )}
+  </form>
+  )}
+</Admin>

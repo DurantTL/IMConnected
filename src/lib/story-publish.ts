@@ -21,7 +21,7 @@ import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
 import { getDb } from './db';
 import { loadActor, loadDraftItem, userMay } from './draft-access';
-import { can, mayMoveStory, mergeAdditional } from './permissions';
+import { can, mayMoveStory, mergeAdditional, withoutSection } from './permissions';
 import { invalidateStories } from './public-cache';
 import { recordNote, type PublicNote } from './story-notes';
 import { conferenceDay } from './event-spotlight';
@@ -291,6 +291,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
 
   const existing = getStoryBySlug(slug, { includeUnpublished: true });
   const stored = await storePhotos(slug, items, existing);
+  await holdForTest();
   const storyBlocks: StoryBlock[] = mapStoryPhotos(draftBlocks, (block) => {
     const index = photos.findIndex((p) => p.id === block.photoId);
     if (index < 0) { removeFiles(stored.created); throw new EditorError('photo_missing'); }
@@ -373,13 +374,23 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
  * (their edit does not become suspect when they leave; the scheduler must still be active). A missing user passes.
  */
 function requireLastChangeAllowed(draftId: number): void {
+  if (lastChangeBlocks(draftId)) throw new EditorError('schedule_changed_not_allowed');
+}
+
+/**
+ * The rule above as a question, also asked by the retirement preview (issue #188): `after` is the world once a section is
+ * retired (the person has lost it, and the draft and its story are filed where they will be).
+ */
+export function lastChangeBlocks(draftId: number, after?: { retired: string; section: string; live?: string }): boolean {
   const d = getDb().prepare('SELECT updated_by, publish_at_by, slug FROM drafts WHERE id = ?').get(draftId) as { updated_by: number | null; publish_at_by: number | null; slug: string | null } | undefined;
-  if (!d || d.updated_by === null || d.publish_at_by === null || d.updated_by === d.publish_at_by) return;
+  if (!d || d.updated_by === null || d.publish_at_by === null || d.updated_by === d.publish_at_by) return false;
   const found = loadActor(d.updated_by);
-  if (!found) return;
-  const editor = { ...found, status: undefined };
+  if (!found) return false;
+  const editor = { ...(after ? withoutSection(found, after.retired) : found), status: undefined };
   const live = d.slug ? (getDb().prepare('SELECT section FROM stories WHERE slug = ?').get(d.slug) as { section: string } | undefined) : undefined;
-  if (!can(editor, 'draft.publish', loadDraftItem(draftId)) || (live && !can(editor, 'story.edit', { section: live.section }))) throw new EditorError('schedule_changed_not_allowed');
+  const item = loadDraftItem(draftId);
+  const liveSection = after?.live ?? live?.section;
+  return !can(editor, 'draft.publish', after && item ? { ...item, section: after.section } : item) || (liveSection !== undefined && !can(editor, 'story.edit', { section: liveSection }));
 }
 
 // ---- unpublish and edit ----
@@ -480,6 +491,12 @@ export interface StudioPublished {
   status: 'created' | 'updated';
 }
 
+/** Tests only: wait while this file exists, between preparing a publish and writing it, so that something can change. */
+async function holdForTest(): Promise<void> {
+  const hold = process.env.STORY_SYNC_TEST === '1' ? process.env.PUBLISH_TEST_HOLD_FILE : undefined;
+  for (let i = 0; hold && i < 200 && fs.existsSync(hold); i++) await new Promise((r) => setTimeout(r, 50));
+}
+
 function photoIdentity(photo: StoryPhoto): string {
   if (photo.path) return `file:${photo.path}:${photo.sha256}`;
   try { return photo.url && new URL(photo.url).protocol === 'https:' ? `url:${new URL(photo.url).href}` : ''; }
@@ -501,6 +518,7 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
       created.push(...stored.created);
       planned.push({ p, stored, existed: !!existing });
     }
+    await holdForTest();
     const now = Date.now();
     let ids: number[] = [];
     let overwrote: number[] = [];

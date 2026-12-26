@@ -1,0 +1,114 @@
+---
+import Admin from '../../../layouts/Admin.astro';
+import '../../../styles/admin-section-steps.css';
+import { planRetirement, retireSection, type MovedItem, type RetirementPlan } from '../../../lib/section-lifecycle';
+import { readSectionSettings } from '../../../lib/section-store';
+import { visibleAreas } from '../../../lib/sections';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+
+// Issue #188. Choose the replacement, read exactly what will move, then confirm. The confirmation carries a fingerprint
+// of what was shown: if anything changed, it is shown again. No JavaScript needed.
+const saved = readSectionSettings();
+let key = Astro.url.searchParams.get('key') ?? '', target = '', version = saved.version, error = '';
+let plan: RetirementPlan | null = null;
+const choices: Record<string, string> = {};
+if (Astro.request.method === 'POST') {
+  try {
+    const form = await readFormLimited(Astro.request, 16 * 1024);
+    if (!form || form === 'too_big') throw new Error('The form is unreadable or too large.');
+    const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    key = text('key'); target = text('to');
+    for (const [name, value] of form.entries()) if (name.startsWith('area.') && typeof value === 'string') choices[name.slice(5)] = value;
+    if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+    else if (text('action') === 'confirm') {
+      if (!/^\d{1,12}$/.test(text('version'))) throw new Error('Reload the page before saving.');
+      const result = retireSection(key, target, choices, text('fingerprint'), Number(text('version')), user.id, clientIp(Astro.request, Astro.clientAddress));
+      if (result === 'retired') return Astro.redirect(`/admin/sections?into=${encodeURIComponent(target)}`, 303);
+      Astro.response.status = 409;
+      error = 'Something changed since this list was made, so nothing was moved. Read the list again before you confirm.';
+      version = readSectionSettings().version;
+      plan = planRetirement(key, target, choices);
+    } else plan = planRetirement(key, target, choices);
+  } catch (e) {
+    Astro.response.status = 400; error = e instanceof Error ? e.message : 'The section could not be retired.';
+    try { plan = target ? planRetirement(key, target, choices) : null; } catch { plan = null; }
+  }
+}
+const from = saved.sections.find((s) => s.key === key);
+const others = saved.sections.filter((s) => s.key !== key);
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const STATUS: Record<string, string> = { live: 'live', unpublished: 'off the site', new: 'new draft', in_review: 'open draft', published: 'record of a published story', rejected: 'rejected' };
+const named = (items: MovedItem[]) => items.slice(0, 50);
+const nothing = !!plan && ![plan.stories, plan.drafts, plan.scheduled, plan.rails, plan.editors, plan.menu].some((list) => list.length) && !plan.revisions;
+---
+<Admin title="Retire a section" current="sections">
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Retire a section</h1></div></div>
+  <p><a href="/admin/sections">Back to Sections</a></p>
+  {error && <p class="admin-error step-status" role="alert" tabindex="-1" autofocus>{error}</p>}
+  {!from?.added ? (
+    <p class="step-card">{from ? `${from.label} is one of the four original sections. It can be renamed, not retired.` : 'That section does not exist, or is already retired.'}</p>
+  ) : (
+  <form method="post" action={`/admin/sections/retire?key=${key}`} class="step-card">
+    <input type="hidden" name="page_user" value={user.id} />
+    <input type="hidden" name="key" value={key} />
+    <input type="hidden" name="version" value={version} />
+    <h2>Retire {from.label}</h2>
+    <p class="step-warning"><strong>This cannot be undone.</strong> The web address /{key}/ is never used again.</p>
+    <label>Section that takes its place<select name="to" required>
+      <option value="">Choose a section</option>
+      {others.map((s) => <option value={s.key} selected={s.key === target}>{s.label}</option>)}
+    </select></label>
+    <div class="step-actions"><button class="cms-btn secondary" type="submit" name="action" value="preview" formnovalidate>Show what will move</button></div>
+    {plan && (
+      <>
+        <h2 class="step-result" tabindex="-1" autofocus={error ? undefined : true}>What moving {plan.from.label} into {plan.to.label} does</h2>
+        <input type="hidden" name="fingerprint" value={plan.fingerprint} />
+        {plan.stories.length > 0 && <>
+          <h3>{plural(plan.stories.length, 'story', 'stories')} (live and off the site)</h3>
+          <ul>{named(plan.stories).map((s) => <li>{s.title || 'Untitled'} ({STATUS[s.status] ?? s.status}{s.primary ? '' : ', listed there as an additional section'})</li>)}{plan.stories.length > 50 && <li>and {plan.stories.length - 50} more</li>}</ul>
+        </>}
+        {plan.drafts.length > 0 && <>
+          <h3>{plural(plan.drafts.length, 'draft or draft record', 'drafts and draft records')}</h3>
+          <ul>{named(plan.drafts).map((s) => <li>{s.title || 'Untitled'} ({STATUS[s.status] ?? s.status}{s.primary ? '' : ', additional section'})</li>)}{plan.drafts.length > 50 && <li>and {plan.drafts.length - 50} more</li>}</ul>
+        </>}
+        {plan.revisions > 0 && <p>{plural(plan.revisions, 'saved draft version')} in History will restore into {plan.to.label}.</p>}
+        {plan.scheduled.length > 0 && <>
+          <h3>{plural(plan.scheduled.length, 'scheduled publish', 'scheduled publishes')}</h3>
+          <ul>{plan.scheduled.map((s) => <li>{s.title || 'Untitled'}: {s.stops === 'owner' ? `will STOP, because the person who scheduled it may not publish it in ${plan!.to.label}. Schedule it again afterwards.` : s.stops === 'changed' ? `will STOP, because the last person to change it may not publish it in ${plan!.to.label}. Review it and schedule it again afterwards.` : s.stops === 'stopped' ? 'has already stopped after failing; schedule it again when it is ready.' : 'stays scheduled.'}</li>)}</ul>
+        </>}
+        {plan.rails.length > 0 && <>
+          <h3>{plural(plan.rails.length, 'home page rail')}</h3>
+          {plan.rails.map((r) => <p>{r.removed ? `The rail is removed: ${plan!.to.label} already has one.` : r.replacesHidden ? `This rail now shows ${plan!.to.label}, in place of the hidden rail ${plan!.to.label} had.` : `The rail now shows ${plan!.to.label}.`}</p>)}
+        </>}
+        {plan.editors.length > 0 && <>
+          <h3>{plural(plan.editors.length, 'section editor')} to review</h3>
+          <p>They lose {plan.from.label}. <strong>Nobody is given {plan.to.label}.</strong> Add it at Editors for anyone who should have it.</p>
+          <ul>{plan.editors.map((p) => <li>{p.name}: {p.keeps.length ? `keeps ${p.keeps.join(', ')}` : 'no section left, so Contributor rights only'}</li>)}</ul>
+        </>}
+        {plan.menu.length > 0 && <>
+          <h3>{plural(plan.menu.length, 'website menu link')}</h3>
+          <ul>{plan.menu.map((label) => <li>“{label}” will lead to {plan!.to.label}. The menu itself does not change.</li>)}</ul>
+        </>}
+        <p>{nothing ? `Nothing is filed under ${plan.from.label}, so nothing else is affected.` : 'Nothing else is affected.'} Dates do not change, so stories keep their places in lists, and open editor tabs can still save.{plan.approvals > 0 && ` ${plural(plan.approvals, 'approval')} will stand.`}</p>
+        <h3>Categories</h3>
+        <ul>{plan.categories.map((c) => <li>
+          {c.choose ? (
+            <label>{c.fromLabel}: every story in {plan!.to.label} needs a category<select name={`area.${c.from}`} required>
+              <option value="">Choose a category</option>
+              {visibleAreas(plan!.to).map((a) => <option value={a.key} selected={a.key === c.to}>{a.label}</option>)}
+            </select></label>
+          ) : <span>{c.fromLabel} becomes {c.to ? plan!.to.areas?.find((a) => a.key === c.to)?.label : 'no category'}</span>}
+        </li>)}</ul>
+        <p class="admin-note">The old addresses /{key}/ and its pages lead to /{plan.to.key}/ from then on, and anything still sending “{key}” is filed under {plan.to.label}.</p>
+        <p class="step-warning" id="retire-final"><strong>This cannot be undone.</strong></p>
+        <div class="step-actions"><button class="cms-btn" type="submit" name="action" value="confirm" aria-describedby="retire-final">Retire {plan.from.label} and move everything</button></div>
+      </>
+    )}
+  </form>
+  )}
+</Admin>

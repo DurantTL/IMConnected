@@ -164,7 +164,8 @@ try {
   check('changing only zoom updates imported metadata', /update\s+zz-crop-good/.test(r.out) && q("SELECT p.zoom FROM story_photos p JOIN stories s ON s.id = p.story_id WHERE s.slug = 'zz-crop-good'")[0]?.zoom === 2.2, r.out);
 
   // issue #188: sections a newer version added ("mission" here) are never dropped by an import
-  const extra = (slug) => q('SELECT section, additional_sections a, title FROM stories WHERE slug = ?', slug)[0];
+  // Both columns as one list: keys beyond the original four are kept in the second (migration 058).
+  const extra = (slug) => { const r = q('SELECT section, additional_sections a, extra_sections x, title FROM stories WHERE slug = ?', slug)[0]; return { ...r, a: JSON.stringify([...JSON.parse(r.a), ...JSON.parse(r.x)]) }; };
   const setExtra = (slug, list) => run('UPDATE stories SET rev = rev + 1, additional_sections = ? WHERE slug = ?', JSON.stringify(list), slug);
   write('zz-extra-omitted', md('Extra Omitted'));
   write('zz-extra-listed', md('Extra Listed', 'additionalSections: [kids]\n'));

@@ -1,7 +1,10 @@
 ---
 import Admin from '../../layouts/Admin.astro';
 import { planSections, readSectionSettings, saveSections } from '../../lib/section-store';
-import { SECTION_LIMITS, carriesDefaultName, noScriptDeadEnds, readSectionsForm, requiresArea, sectionInputs, type SectionChange, type SectionInput } from '../../lib/section-settings';
+import { SECTION_MAX } from '../../lib/section-lifecycle';
+import { requiresArea, getSection } from '../../lib/sections';
+import { readAppearance } from '../../lib/appearance-store';
+import { SECTION_LIMITS, carriesDefaultName, noScriptDeadEnds, readSectionsForm, sectionInputs, type SectionChange, type SectionInput } from '../../lib/section-settings';
 import type { Section } from '../../lib/site';
 import { readNavigation } from '../../lib/navigation-store';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
@@ -26,7 +29,7 @@ if (Astro.request.method === 'POST') {
       const sent = String(form.get('version'));
       if (!/^\d{1,12}$/.test(sent)) throw new Error('Reload the page before saving.');
       version = Number(sent);
-      input = readSectionsForm(form);
+      input = readSectionsForm(form, saved.sections.map((s) => s.key));
       if (!input.length) throw new Error('The sections form was empty. Reload the page.');
       staged = true;
       const [verb, a = '', b = ''] = String(form.get('action') ?? 'review').split(':');
@@ -81,6 +84,16 @@ if (Astro.request.method === 'POST') {
   } catch (e) { fail(400, e instanceof Error ? e.message : 'The sections could not be saved.'); }
 }
 
+// What adding or retiring a section just did (both redirect here; the key is only used to find the current name).
+const added = getSection(Astro.url.searchParams.get('added') ?? ''), into = getSection(Astro.url.searchParams.get('into') ?? '');
+if (Astro.request.method === 'GET' && added) {
+  status = `${added.label} was added at /${added.key}/. A saved website menu does not change: add it at Website menu.${readAppearance().sectionAccents ? ' It uses the ordinary label color: only the original four have accent colors.' : ''}`;
+  focusId = 'staged-status';
+} else if (Astro.request.method === 'GET' && into) {
+  status = `The section was retired. Everything in it is now in ${into.label}, and its old addresses lead there.`;
+  focusId = 'staged-status';
+}
+
 // Built-in wording that names a section, shown only while the section has its original name.
 const WORDING: Record<string, string> = { news: '“All news”', youth: '“More youth news”', features: '“All features”', kids: '“More for kids”' };
 // What the changes mean elsewhere. A saved website menu keeps its own wording and order: say what it will still show.
@@ -112,6 +125,7 @@ if (changes) {
     {status && <p class={staged ? 'admin-note' : 'admin-ok'}>{status}</p>}
     {staged && !changes && <p class="sections-unsaved"><strong>Unsaved changes.</strong> Review changes, then save them.</p>}
   </div>
+  {!staged && <p class="sections-actions">{saved.sections.length < SECTION_MAX ? <a class="cms-btn secondary" href="/admin/sections/new">Add a section</a> : <span class="admin-note">There are {SECTION_MAX} sections, which is the most there can be.</span>}</p>}
   <form method="post" action="/admin/sections" class="sections-editor" data-focus={focusId || undefined} autocomplete="off">
     <input type="hidden" name="version" value={version} />
     <input type="hidden" name="page_user" value={user.id} />
@@ -141,7 +155,7 @@ if (changes) {
           return <li class="sections-card" id={`section-${k}`}>
             <input type="hidden" name="section" value={k} />
             <div class="sections-head">
-              <div><h2>{name}</h2><p class="admin-note">Web address /{k}/ (fixed)</p></div>
+              <div><h2>{name}</h2><p class="admin-note">Web address /{k}/ (fixed)</p>{!staged && saved.sections.find((o) => o.key === k)?.added && <p><a class="sections-retire" href={`/admin/sections/retire?key=${k}`}>Retire this section<span class="sr-only">: {name}</span></a></p>}</div>
               <div class="sections-order">
                 <button type="submit" id={`act-${k}-up`} name="action" value={`up:${k}`} class="cms-btn secondary" formnovalidate disabled={at === 0}>Move up<span class="sr-only"> {name}</span></button>
                 <button type="submit" id={`act-${k}-down`} name="action" value={`down:${k}`} class="cms-btn secondary" formnovalidate disabled={at === input.length - 1}>Move down<span class="sr-only"> {name}</span></button>
@@ -185,7 +199,7 @@ if (changes) {
   if (target && !(target as HTMLButtonElement).disabled) target.focus({ preventScroll: false });
 </script>
 <style>
-  .sections-status{margin:8px 0}.sections-status:focus{outline:2px solid var(--navy,#143f48);outline-offset:4px}.sections-unsaved{margin:6px 0;padding:10px 14px;border-left:4px solid var(--accent,#e8bb72);background:var(--surface);border-radius:6px}
+  .sections-status{margin:8px 0;overflow-wrap:anywhere}.sections-retire{display:inline-flex;align-items:center;min-height:44px}.sections-status:focus{outline:2px solid var(--navy,#143f48);outline-offset:4px}.sections-unsaved{margin:6px 0;padding:10px 14px;border-left:4px solid var(--accent,#e8bb72);background:var(--surface);border-radius:6px}
   .sections-actions{display:flex;flex-wrap:wrap;gap:12px;margin:12px 0}
   .sections-list{list-style:none;padding:0;margin:0;display:grid;gap:16px}
   .sections-card{padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);min-width:0;overflow-wrap:anywhere}.sections-card h2{margin:0;font-size:1.15rem}
@@ -200,6 +214,6 @@ if (changes) {
   .sections-areas ol{list-style:none;margin:0;padding:0;display:grid;gap:12px}
   .sections-area{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:end;padding-bottom:12px;border-bottom:1px solid var(--line)}
   .sections-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;margin-top:12px}
-  .sections-changes{padding-left:20px;display:grid;gap:8px}
+  .sections-changes{padding-left:20px;display:grid;gap:8px}.sections-actions a.cms-btn{display:inline-flex;align-items:center;min-height:44px}
   @media(max-width:900px){.sections-area{grid-template-columns:minmax(0,1fr)}.sections-fields{grid-template-columns:minmax(0,1fr)}.sections-add{grid-template-columns:minmax(0,1fr)}}
 </style>

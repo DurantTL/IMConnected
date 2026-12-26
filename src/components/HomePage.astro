@@ -144,7 +144,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
   {key === 'topics' && (
   <nav class="topic-directory" aria-label="Explore story sections">
     <span class="topic-directory-label">Find your next story</span>
-    {sections().map((s) => <a href={`/${s.key}/`} data-sec={s.key}><span>{s.short}</span><span class="topic-count">{bySection(allStories, s.key).length} {bySection(allStories, s.key).length === 1 ? 'story' : 'stories'} <span aria-hidden="true">↗</span></span></a>)}
+    {sections().filter((s) => !s.added || bySection(allStories, s.key).length > 0).map((s) => <a href={`/${s.key}/`} data-sec={s.key}><span>{s.short}</span><span class="topic-count">{bySection(allStories, s.key).length} {bySection(allStories, s.key).length === 1 ? 'story' : 'stories'} <span aria-hidden="true">↗</span></span></a>)}
   </nav>
   )}
 

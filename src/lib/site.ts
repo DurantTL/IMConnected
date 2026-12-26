@@ -10,7 +10,10 @@ export const SITE = {
     'News, features and stories from the churches, schools and ministries of the Iowa-Missouri Conference of Seventh-day Adventists.',
 };
 
-export type SectionKey = 'news' | 'features' | 'youth' | 'kids';
+/** The four sections the site is built with. Their keys never change and they cannot be retired. */
+export type BuiltInSectionKey = 'news' | 'features' | 'youth' | 'kids';
+/** Any section: administrators add more (issue #188), so a key from outside is just text. */
+export type SectionKey = string;
 
 export interface Area {
   key: string;
@@ -29,6 +32,10 @@ export interface Section {
   areas?: Area[];
   /** Can the public submit to this section? */
   submittable: boolean;
+  /** Added by an administrator (issue #188). Absent for the four the site is built with. */
+  added?: boolean;
+  /** Added sections only: every story in it has a category. For the built-in ones this follows the defaults. */
+  areaRequired?: boolean;
 }
 
 /**
@@ -80,6 +87,7 @@ export const DEFAULT_SECTIONS: readonly Section[] = [
 
 /** Issue #136: the Columns section was merged into Features. Older clients, saved forms and archive files that still say "columns" are read as "features". */
 export const LEGACY_SECTION_KEYS: Record<string, SectionKey> = { columns: 'features' };
+/** The fixed aliases only. A client's or a story's key goes through currentSectionKey() in sections.ts, which also knows retired ones. */
 export function canonicalSectionKey<T>(value: T): T | SectionKey {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_SECTION_KEYS, value) ? LEGACY_SECTION_KEYS[value] : value;
 }
@@ -91,14 +99,20 @@ export function legacySectionPath(pathname: string): string | null {
 }
 
 /** The section keys, fixed in code. This is the default order; the order shown comes from `sections()`. */
-export const SECTION_KEYS = DEFAULT_SECTIONS.map((s) => s.key) as [SectionKey, ...SectionKey[]];
+export const SECTION_KEYS = DEFAULT_SECTIONS.map((s) => s.key) as [BuiltInSectionKey, ...BuiltInSectionKey[]];
 
 export const belongsToSection = (story: { section: string; additionalSections?: string[] }, section: string) =>
   story.section === section || !!story.additionalSections?.includes(section);
 
-/** Aliases come only from fixed SQL in this repository; values are always bound parameters. */
-export const sectionMembershipSql = (prefix = '') =>
-  `(${prefix}section = ? OR EXISTS (SELECT 1 FROM json_each(${prefix}additional_sections) memberships WHERE memberships.value = ?))`;
+/**
+ * The added sections of a draft row (issue #188): its own list, or, when it was made by a release that does not have the
+ * column, its story's. `draft` is the table's name or alias, from fixed SQL only.
+ */
+export const draftExtraSql = (draft: string) => `COALESCE(${draft}.extra_sections, (SELECT linked.extra_sections FROM stories linked WHERE linked.slug = ${draft}.slug), '[]')`;
+
+/** Aliases come only from fixed SQL in this repository; the two values (the same key twice) are always bound parameters. */
+export const sectionMembershipSql = (prefix = '', extra = `${prefix}extra_sections`) =>
+  `(${prefix}section = ? OR ? IN (SELECT value FROM json_each(${prefix}additional_sections) UNION ALL SELECT value FROM json_each(${extra})))`;
 
 export function formatDate(d: Date): string {
   return d.toLocaleDateString('en-US', {

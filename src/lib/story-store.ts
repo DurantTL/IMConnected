@@ -1,7 +1,7 @@
 import { EditorError } from './messages';
 import type { StoryScope } from './permissions';
-import { canonicalSectionKey, sectionMembershipSql } from './site';
-import { sections, getSection, keepUnknownSections, parseAdditionalSections } from './sections';
+import { sectionMembershipSql } from './site';
+import { sections, getSection, keepUnknownSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, currentSectionKey, settleSections } from './sections';
 import { parseAnnouncement, announcementJson, type Announcement } from './announcement';
 import { refFromRow, type NewsletterRef } from './newsletter-issues';
 // Stories and their photos in the database. Since epic #25 step 4 this is the source of truth: publishing, editing and
@@ -126,7 +126,7 @@ function fromRow(r: Row, photoRows: StoryPhoto[]): Story {
     title: String(r.title),
     dek: opt(r.dek),
     section: String(r.section),
-    additionalSections: parseAdditionalSections(r.additional_sections, String(r.section)),
+    additionalSections: readAdditionalSections(r.additional_sections, r.extra_sections, String(r.section)),
     newsletterIssue: refFromRow(r.newsletter_issue === null || r.newsletter_issue === undefined ? r : { ...r, ...(getDb().prepare('SELECT date AS issue_date, title AS issue_title FROM newsletter_issues WHERE number = ?').get(Number(r.newsletter_issue)) as Row | undefined) }),
     keyPoints: normalizeKeyPoints(r.key_points),
     area: opt(r.area),
@@ -261,12 +261,13 @@ export type WriteOutcome = 'inserted' | 'updated' | 'unchanged';
  * (BEGIN IMMEDIATE), so a publish can change several tables, or several stories, all or nothing. `mode: 'insert'`
  * fails with a UNIQUE error when the slug exists (a new story must never silently take another's address).
  */
-export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert' = 'upsert'): { outcome: WriteOutcome; id: number } {
+export function writeStory(input: StoryInput, now: number, mode: 'upsert' | 'insert' = 'upsert'): { outcome: WriteOutcome; id: number } {
   const db = getDb();
+  const s = settleSections(db, input); // never filed under a section retired while this write was being prepared
   // draft_id and published_by are plain columns (no foreign keys, see migration 011), so check them here.
   if (s.draftId !== undefined && !db.prepare('SELECT 1 FROM drafts WHERE id = ?').get(s.draftId)) throw new Error('writeStory: unknown draft');
   if (s.publishedBy !== undefined && !db.prepare('SELECT 1 FROM users WHERE id = ?').get(s.publishedBy)) throw new Error('writeStory: unknown user');
-  const cur = mode === 'insert' ? undefined : (db.prepare('SELECT id, content_hash, status, source, announcement, additional_sections, newsletter_issue, newsletter_position, key_points, story_blocks, story_design, drop_cap, author_id, church_id, topics, series_id, series_part FROM stories WHERE slug = ?').get(s.slug) as
+  const cur = mode === 'insert' ? undefined : (db.prepare('SELECT id, content_hash, status, source, announcement, additional_sections, extra_sections, newsletter_issue, newsletter_position, key_points, story_blocks, story_design, drop_cap, author_id, church_id, topics, series_id, series_part FROM stories WHERE slug = ?').get(s.slug) as
     { topics: string; series_id: number | null; series_part: number | null; church_id: number | null; author_id: number | null; story_design: string; drop_cap: number; story_blocks: string | null; key_points: string; id: number; content_hash: string | null; status: string; source: string; announcement: string | null; additional_sections: string; newsletter_issue: number | null; newsletter_position: number | null } | undefined);
   // undefined keeps the stored issue (Studio, adoption and the import script never send one); null clears it.
   const issue = s.newsletterIssue === undefined ? (cur?.newsletter_issue == null ? null : { number: Number(cur.newsletter_issue), position: cur.newsletter_position == null ? null : Number(cur.newsletter_position) }) : s.newsletterIssue;
@@ -274,9 +275,9 @@ export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert'
   // undefined keeps the stored key points (Studio, bulk edit, adoption and the import script never send them); [] clears.
   const keyPoints = normalizeKeyPoints(s.keyPoints === undefined ? cur?.key_points : s.keyPoints);
   // What a client sent was checked where it came in; keys the row holds that this version does not know stay.
-  const held = parseAdditionalSections(cur?.additional_sections);
+  const held = readAdditionalSections(cur?.additional_sections, cur?.extra_sections);
   const additionalSections = keepUnknownSections(parseAdditionalSections(s.additionalSections === undefined ? held : s.additionalSections, s.section), held, s.section);
-  if (cur && s.contentHash && cur.content_hash === s.contentHash && cur.status === s.status && cur.source === s.source && JSON.stringify(parseAdditionalSections(cur.additional_sections, s.section)) === JSON.stringify(additionalSections) && (cur.newsletter_issue ?? null) === (issue?.number ?? null) && (cur.newsletter_position ?? null) === (issue?.position ?? null) && JSON.stringify(normalizeKeyPoints(cur.key_points)) === JSON.stringify(keyPoints)) return { outcome: 'unchanged', id: Number(cur.id) };
+  if (cur && s.contentHash && cur.content_hash === s.contentHash && cur.status === s.status && cur.source === s.source && JSON.stringify(readAdditionalSections(cur.additional_sections, cur.extra_sections, s.section)) === JSON.stringify(additionalSections) && (cur.newsletter_issue ?? null) === (issue?.number ?? null) && (cur.newsletter_position ?? null) === (issue?.position ?? null) && JSON.stringify(normalizeKeyPoints(cur.key_points)) === JSON.stringify(keyPoints)) return { outcome: 'unchanged', id: Number(cur.id) };
   // Every writer comes through here (publish, edit-live, bulk edit, Studio, adoption): modules this version can't read are never replaced.
   if (cur && readStoredStoryBlocks(cur.story_blocks) === null) throw new EditorError('modules_newer');
   // Module text follows the body contract (every "<" is &lt;), and an image module may only show this story's own photos.
@@ -284,7 +285,7 @@ export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert'
   assertOwnStoryImages(blocks, [...(s.image ? [s.image] : []), ...s.photos]);
   const cols = [s.title, nul(s.dek), s.section, nul(s.area), '', s.author, nul(s.authorTitle), nul(s.church), s.date, nul(s.image), nul(s.imageAlt), nul(s.photoCredit),
     JSON.stringify(s.photos), JSON.stringify(s.photoAlts), s.featured ? 1 : 0, s.draft ? 1 : 0, s.body, s.status, s.source, s.draftId ?? null,
-    s.publishedAt, now, s.publishedBy ?? null, s.contentHash ?? null, photoLayoutOrDefault(s.photoLayout), JSON.stringify(blocks), s.announcement === undefined ? cur?.announcement ?? null : announcementJson(s.announcement), JSON.stringify(additionalSections), issue?.number ?? null, issue?.position ?? null, JSON.stringify(keyPoints)];
+    s.publishedAt, now, s.publishedBy ?? null, s.contentHash ?? null, photoLayoutOrDefault(s.photoLayout), JSON.stringify(blocks), s.announcement === undefined ? cur?.announcement ?? null : announcementJson(s.announcement), ...splitAdditionalSections(additionalSections), issue?.number ?? null, issue?.position ?? null, JSON.stringify(keyPoints)];
   // undefined keeps the stored design (Studio, bulk edit, adoption and the import script may not send it).
   const design = [s.storyDesign ?? cur?.story_design ?? 'standard', s.dropCap === undefined ? cur?.drop_cap ?? 0 : s.dropCap ? 1 : 0];
   // undefined keeps the stored profile link (Studio, bulk edit, adoption and the import script never send one).
@@ -300,11 +301,11 @@ export function writeStory(s: StoryInput, now: number, mode: 'upsert' | 'insert'
   if (cur) {
     id = Number(cur.id);
     db.prepare(`UPDATE stories SET title=?, dek=?, section=?, area=?, story_column=?, author=?, author_title=?, church=?, date=?, image=?, image_alt=?, photo_credit=?,
-      photos=?, photo_alts=?, featured=?, draft=?, body=?, status=?, source=?, draft_id=?, published_at=?, updated_at=?, published_by=?, content_hash=?, photo_layout=?, story_blocks=?, announcement=?, additional_sections=?, newsletter_issue=?, newsletter_position=?, key_points=?, story_design=?, drop_cap=?, author_id=?, church_id=?, topics=?, series_id=?, series_part=?, edited_at=COALESCE(?, edited_at), first_live_at=COALESCE(first_live_at, ?), rev=rev+1 WHERE id = ?`).run(...cols, ...design, authorId, churchId, topics, seriesId, seriesPart, editedAt, s.publishedAt, id);
+      photos=?, photo_alts=?, featured=?, draft=?, body=?, status=?, source=?, draft_id=?, published_at=?, updated_at=?, published_by=?, content_hash=?, photo_layout=?, story_blocks=?, announcement=?, additional_sections=?, extra_sections=?, newsletter_issue=?, newsletter_position=?, key_points=?, story_design=?, drop_cap=?, author_id=?, church_id=?, topics=?, series_id=?, series_part=?, edited_at=COALESCE(?, edited_at), first_live_at=COALESCE(first_live_at, ?), rev=rev+1 WHERE id = ?`).run(...cols, ...design, authorId, churchId, topics, seriesId, seriesPart, editedAt, s.publishedAt, id);
     db.prepare('DELETE FROM story_photos WHERE story_id = ?').run(id);
   } else {
     const r = db.prepare(`INSERT INTO stories (title, dek, section, area, story_column, author, author_title, church, date, image, image_alt, photo_credit,
-      photos, photo_alts, featured, draft, body, status, source, draft_id, published_at, updated_at, published_by, content_hash, photo_layout, story_blocks, announcement, additional_sections, newsletter_issue, newsletter_position, key_points, story_design, drop_cap, author_id, church_id, topics, series_id, series_part, edited_at, first_live_at, slug)
+      photos, photo_alts, featured, draft, body, status, source, draft_id, published_at, updated_at, published_by, content_hash, photo_layout, story_blocks, announcement, additional_sections, extra_sections, newsletter_issue, newsletter_position, key_points, story_design, drop_cap, author_id, church_id, topics, series_id, series_part, edited_at, first_live_at, slug)
       VALUES (${Array(cols.length + 10).fill('?').join(',')})`).run(...cols, ...design, authorId, churchId, topics, seriesId, seriesPart, editedAt, s.publishedAt, s.slug);
     id = Number(r.lastInsertRowid);
   }
@@ -442,7 +443,7 @@ export function chicagoMonthStart(now = Date.now()): { year: string; startMs: nu
 /** Turn query-string parameters into a filter. Anything unknown or malformed falls back to its default. */
 export function parsePublishedFilter(params: URLSearchParams): PublishedFilter {
   const one = (k: string) => params.get(k) ?? '';
-  const sec = getSection(canonicalSectionKey(one('section').trim()));
+  const sec = getSection(currentSectionKey(one('section').trim()));
   const area = sec?.areas?.some((a) => a.key === one('area')) ? one('area') : '';
   const issueRaw = one('issue');
   const sort = (PUBLISHED_SORTS as readonly string[]).includes(one('sort')) ? (one('sort') as PublishedSort) : 'published_desc';
@@ -607,11 +608,13 @@ export function publishedSectionCounts(scope: StoryScope, kind: PublishedKind = 
   const mine = scopeCond(scope);
   const cond = `s.status = 'live' AND s.draft = 0${andScope(mine)}${kind === 'all' ? '' : ` AND ${PUB_KIND_SQL} = ?`}`;
   const one = [...mine.args, ...(kind === 'all' ? [] : [kind])];
-  const args = [...one, ...one];
+  const args = [...one, ...one, ...one];
   const rows = getDb().prepare(`SELECT m.k AS k, COUNT(*) AS n FROM (
       SELECT s.id AS id, s.section AS k FROM stories s WHERE ${cond}
       UNION
       SELECT s.id AS id, je.value AS k FROM stories s, json_each(s.additional_sections) je WHERE ${cond}
+      UNION
+      SELECT s.id AS id, je.value AS k FROM stories s, json_each(s.extra_sections) je WHERE ${cond}
     ) m GROUP BY m.k`).all(...args) as { k: string; n: number }[];
   const out: Record<string, number> = Object.fromEntries(sections().map((x) => [x.key, 0]));
   for (const r of rows) if (Object.hasOwn(out, r.k)) out[r.k] = Number(r.n);

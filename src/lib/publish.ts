@@ -1,6 +1,5 @@
-import { canonicalSectionKey } from './site';
 // Validates a Studio publish request and turns it into stories ready to write to the database (story-publish.ts).
-import { getSection, isValidArea, normalizeAdditionalSections } from './sections';
+import { getSection, isValidArea, normalizeAdditionalSections, currentPlace } from './sections';
 import { LIMITS } from './limits';
 import { slugify, textToMarkdown } from './submission';
 import { UNCLEAN_MESSAGE } from './photo-clean.mjs';
@@ -121,8 +120,8 @@ export function prepareStudioPublish(input: unknown) {
       const storyBody = clean(r.body).trim();
       const quote = clean(r.quote).trim();
       const attribution = clean(r.attribution).trim();
-      const section = canonicalSectionKey(typeof r.section === 'string' ? r.section.trim() : '');
-      const area = typeof r.area === 'string' && r.area.trim() ? r.area.trim() : undefined;
+      const place = currentPlace(typeof r.section === 'string' ? r.section.trim() : '', typeof r.area === 'string' ? r.area.trim() : '');
+      const section = place.section, area = place.area || undefined;
 
       if (!title) throw fail('Every story needs a title.');
       if (title.length > LIMITS.title) throw fail(`The title is longer than ${LIMITS.title} characters.`);
