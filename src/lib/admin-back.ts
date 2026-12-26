@@ -8,6 +8,7 @@ import { parsePublishedFilter, type PublishedFilter } from './story-store';
 import { normalizeDraftFilter, DRAFT_SORTS, type DraftListFilter } from './drafts';
 import { KIND_PATH, listHref, type ListView } from './draft-list-ui';
 import { CONTENT_PATH, contentHref, parseContentFilter } from './content-list';
+import { MAGAZINE_PATH, magazineHref, parseMagazineView } from './magazine';
 
 export const PUBLISHED_PATH = '/admin/published';
 const BACK_MAX = 2000;
@@ -100,4 +101,17 @@ export function safeLiveBack(raw: unknown): string {
 export function isLiveSectionPage(rebuilt: string): boolean {
   const path = rebuilt.split('?')[0];
   return path === '/admin/announcements' || path === '/admin/events';
+}
+
+/** The Magazine screen's address for a `back` value that is one, rebuilt from its parsed parts, else the plain screen (issue #269). */
+export function safeMagazineBack(raw: unknown): string {
+  const { ok, path, query } = splitBack(raw, [MAGAZINE_PATH]);
+  return ok && path === MAGAZINE_PATH ? magazineHref(parseMagazineView(query)) : MAGAZINE_PATH;
+}
+
+/** Where a change of an item's month returns to: the editor or Review on that draft, the Content list or the Magazine screen. */
+export function magazinePlaceBack(raw: unknown): string {
+  const m = typeof raw === 'string' ? /^(draft|review):(\d{1,12})$/.exec(raw) : null;
+  if (m) return m[1] === 'draft' ? `/admin/drafts/${Number(m[2])}` : `/admin/review?draft=${Number(m[2])}`;
+  return safeContentBack(raw) ?? safeMagazineBack(raw);
 }

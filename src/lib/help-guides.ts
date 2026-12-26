@@ -158,6 +158,22 @@ export const GUIDES: Guide[] = [
     'Type a title and press “New page”.',
     'Write it, then press “Publish…” and confirm. Every photo needs a description first.',
   ]),
+  g('magazine', 'magazine', 'Plan the monthly magazine', 'print magazine month issue layout copy sections order deadline', '/admin/magazine', [
+    'Choose the month along the top.',
+    { text: 'Under “Not in an issue yet”, press “Add” beside each item you want.' },
+    { text: 'Choose a section beside an item and press “Move”. “Move up” and “Move down” set the order.', need: 'magazine.manage' },
+    'Press “Copy all text for layout” and paste it into your design program.',
+  ]),
+  g('magazine-dates', 'magazine', 'Set a magazine theme and deadlines', 'print magazine theme stories due ads due date calendar', '/admin/magazine?tab=dates', [
+    'Open “Themes and deadlines”.',
+    'Type the “Theme” and choose the dates for each issue.',
+    'Press “Save themes and deadlines”. The dates show on the calendar.',
+  ], 'magazine.manage'),
+  g('magazine-sections', 'magazine-sections', 'Set up magazine sections', 'print magazine sections order rename hide', '/admin/magazine/sections', [
+    'Type a name under “New section” and press “Add”, or press “Start with a common set” while the list is empty.',
+    'Use “Move up” and “Move down” to set the printed order.',
+    'A section that items use can be hidden with “Hide”, not removed.',
+  ], 'magazine.manage'),
   g('issue-cover', 'issues', 'Give a newsletter issue a cover', 'newsletter magazine issue editor note headline', '/admin/issues', [
     'Press “Cover and note” on the issue.',
     'Add a cover photo and describe it. A headline, a note and a cover story are optional.',

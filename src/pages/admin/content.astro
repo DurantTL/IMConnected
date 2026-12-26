@@ -20,6 +20,7 @@ import { errorText } from '../../lib/messages';
 import { listIssues } from '../../lib/newsletter-issues';
 import { sections, getSection } from '../../lib/sections';
 import { can, draftScope, sectionsOf, storyScope } from '../../lib/permissions';
+import { comingMonths, monthName, nextMonth, usedMonths } from '../../lib/magazine';
 import { isOverdue } from '../../lib/work-sql';
 import { fmtChicago } from '../../lib/scheduled-publish';
 import { siteUrl } from '../../lib/draft-http';
@@ -37,6 +38,7 @@ const assignIn = assignReach(user);
 const assigns = assignIn.any;
 const mayAssignHere = (section: string, groupKey: string) => assignIn.here({ section, groupKey });
 
+const seesMagazine = can(user, 'magazine.view');
 // What the person can't have is dropped from the address, as the lists do.
 const asked = parseContentFilter(q);
 const filter: ContentFilter = {
@@ -45,6 +47,7 @@ const filter: ContentFilter = {
   assigned: assigns || asked.assigned === 'me' || asked.assigned === 'nobody' ? asked.assigned : '',
   issue: seesBulk && featureOn('newsletter') ? asked.issue : '',
   featured: seesLive && asked.featured,
+  mag: seesMagazine ? asked.mag : '',
 };
 
 let result: ContentPage | null = null;
@@ -63,7 +66,7 @@ const pages = result?.pages ?? 1;
 /** A link to the same view with something changed; anything but the page goes back to page 1. */
 const href = (over: Partial<ContentFilter>) => contentHref({ ...f, page: 1, ...over });
 const here = contentHref(f);
-const CLEARED: Partial<ContentFilter> = { q: '', section: '', area: '', group: '', issue: '', year: '', source: '', featured: false, assigned: '', overdue: '', work: '', sort: '', perPage: 25 };
+const CLEARED: Partial<ContentFilter> = { q: '', section: '', area: '', group: '', issue: '', year: '', mag: '', source: '', featured: false, assigned: '', overdue: '', work: '', sort: '', perPage: 25 };
 const clearHref = href(CLEARED);
 
 const TYPE_TABS: { key: ContentType; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'story', label: 'Stories' }, { key: 'announcement', label: 'Announcements' }, { key: 'event', label: 'Events' }, ...KINDS.map((t) => ({ key: t, label: TYPE_PLURAL[t] }))];
@@ -76,7 +79,8 @@ const sec = f.section ? getSection(f.section) : undefined;
 const issues = seesBulk && featureOn('newsletter') ? listIssues() : [];
 const assignees = assigns ? assignedPeople(user) : [];
 const inGroup = groupPrefixes();
-const inFilters = [f.section, f.area, f.group, f.issue, f.year, f.source, f.featured, f.assigned, f.overdue, f.work, f.sort, f.perPage !== 25].filter(Boolean).length;
+const months = seesMagazine ? [...new Set([...comingMonths(6), ...usedMonths(user), ...(f.mag && f.mag !== 'none' ? [f.mag] : [])])].sort() : [];
+const inFilters = [f.section, f.area, f.group, f.issue, f.year, f.mag, f.source, f.featured, f.assigned, f.overdue, f.work, f.sort, f.perPage !== 25].filter(Boolean).length;
 const narrowed = !!f.q || inFilters > 0;
 
 const first = total === 0 ? 0 : (f.page - 1) * f.perPage + 1;
@@ -201,6 +205,13 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                 {years.map((y) => <option value={y} selected={f.year === y}>{y}</option>)}
               </select>
             </label>
+            {seesMagazine && <label>Magazine
+              <select name="mag">
+                <option value="">Any or none</option>
+                <option value="none" selected={f.mag === 'none'}>Not in an issue yet</option>
+                {months.map((m) => <option value={m} selected={f.mag === m}>{monthName(m)} issue</option>)}
+              </select>
+            </label>}
             <label>Source
               <select name="source">
                 <option value="">All sources</option>
@@ -258,7 +269,8 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
         </div>
       ) : (
         <>
-        {rows.some(pickable) && <BulkBar action={BUTTONS[0].action} label={BUTTONS[0].label} noun="items" back={here} more={BUTTONS.slice(1).map(({ action, label, danger }) => ({ action, label, danger }))} />}
+        {rows.some(pickable) && <BulkBar action={BUTTONS[0].action} label={BUTTONS[0].label} noun="items" back={here} more={BUTTONS.slice(1).map(({ action, label, danger }) => ({ action, label, danger }))}
+          magazine={seesMagazine ? { month: nextMonth(), label: `Add to ${monthName(nextMonth())} magazine`, userId: user.id } : undefined} />}
         <h2 class="visually-hidden" id="ct-list-h">Content, {first} to {last} of {total}</h2>
         <ul class="ct-list" aria-labelledby="ct-list-h" data-buttons={JSON.stringify(Object.fromEntries(BUTTONS.map((b) => [b.action, b.need])))}>
           {rows.map((r) => {

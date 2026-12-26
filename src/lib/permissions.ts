@@ -76,6 +76,7 @@ export interface StoryItem {
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
   'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'translation.check', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
+  'magazine.view', 'magazine.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -253,6 +254,21 @@ function canStory(h: Holder, action: (typeof STORY_ACTIONS)[number], item: Story
   return on('stories.edit') && on('stories.publish');
 }
 
+/**
+ * Putting an item in a month of the print magazine (issue #269). The item is its open draft, its live story or both.
+ * 'hidden' = the person may open neither. Otherwise it takes seeing the magazine, and then planning it or being able to
+ * edit that item (so a communicator places their own conference's).
+ */
+export function decidePlacing(actor: Actor | null | undefined, draft: DraftItem | null, story: StoryItem | null): 'ok' | 'refused' | 'hidden' {
+  const h = holder(actor);
+  if (!h) return 'hidden';
+  const sees = (!!draft && can(actor, 'draft.view', draft))
+    || (!!story && ['stories.edit', 'stories.publish'].some((key) => covers(h, key, story, story.createdBy === h.actor.id)));
+  if (!sees) return 'hidden';
+  if (!can(actor, 'magazine.view') || draft?.off || story?.off) return 'refused';
+  return can(actor, 'magazine.manage') || (!!draft && can(actor, 'draft.edit', draft)) || (!!story && can(actor, 'story.edit', story)) ? 'ok' : 'refused';
+}
+
 /** The live-story decisions for a long list (Site check, issue #265): the person's rights are worked out once. */
 export function storyCan(actor: Actor | null | undefined): (action: (typeof STORY_ACTIONS)[number], item: StoryItem) => boolean {
   const h = holder(actor);
@@ -275,6 +291,9 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     if (action === 'draft.create') return has(h, 'stories.write');
     // Lists, bulk actions and submission notices, each still checked per item.
     if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
+    // Planning the magazine shows it, and so does editing other people's items anywhere (section editors, Communicators):
+    // not a stored grant for them, so that a manager who could give those roles before the magazine still can.
+    if (action === 'magazine.view') return has(h, 'magazine.view') || has(h, 'magazine.manage') || editorial(h);
     return !!permission(action) && has(h, action);
   }
   if (!item) return false;
@@ -466,6 +485,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
   /^\/admin\/authors\/\d{1,12}\/photo$/,
   /^\/admin\/topics\/series\/\d{1,12}$/,
+  /^\/admin\/magazine(\/sections|\/text)?$/,
   /^\/admin\/(issues|navigation|sections|groups|languages|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
@@ -510,6 +530,8 @@ const ROUTES: Route[] = [
   route(/^\/admin\/topics(\/.*)?$/, ['topic.manage']),
   route(/^\/(api\/)?admin\/pages(\/.*)?$/, ['page.manage']),
   route(/^\/admin\/issues$/, ['issue.manage']),
+  route(/^\/admin\/magazine\/sections$/, ['magazine.manage']),
+  route(/^(\/api\/admin\/magazine\/place|\/admin\/magazine(\/text)?)$/, ['magazine.view', 'magazine.manage']),
   route(/^\/admin\/navigation$/, ['navigation.manage']),
   route(/^\/admin\/sections(\/.*)?$/, ['sections.manage']),
   route(/^\/admin\/groups$/, ['groups.manage']),
@@ -549,7 +571,7 @@ export function mayReachPath(actor: Actor | null | undefined, path: string, meth
   const need = found.write && !['GET', 'HEAD', 'OPTIONS'].includes(method) ? found.write : found.need;
   if (need === 'signed-in') return true;
   if (need === 'editorial') return editorial(h);
-  return (need as string[]).some((key) => h.admin || has(h, key));
+  return (need as string[]).some((key) => h.admin || has(h, key) || (key === 'magazine.view' && editorial(h)));
 }
 
 /** The built-in role a person has when none is stored (the same rule as actor-sql.ts). */

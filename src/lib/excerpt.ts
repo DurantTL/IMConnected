@@ -12,7 +12,7 @@ function okCodePoint(n: number): boolean {
   return true;
 }
 
-function decodeEntities(s: string): string {
+export function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
     const k = e.toLowerCase();
     if (k[0] === '#') {

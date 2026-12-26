@@ -36,3 +36,13 @@ INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('admin', 'language.manage', 'all'),
   ('admin', 'translation.check', 'all'),
   ('editor', 'translation.check', 'all');
+
+-- As in 080: people whose custom role runs other people's accounts and held everything the Editor role holds must go on
+-- being able to give that role.
+INSERT OR IGNORE INTO role_permissions (role_id, permission, scope)
+SELECT m.role_id, 'translation.check', 'all'
+FROM role_permissions m JOIN roles r ON r.id = m.role_id AND r.builtin = 0
+WHERE m.permission = 'people.manage' AND NOT EXISTS (
+  SELECT 1 FROM role_permissions e
+  WHERE e.role_id = 'editor' AND e.permission <> 'translation.check'
+    AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = m.role_id AND h.permission = e.permission AND h.scope IN ('all', e.scope)));

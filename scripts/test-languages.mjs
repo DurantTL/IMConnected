@@ -134,6 +134,20 @@ const snapshot = async () => {
 
 async function upgradeAndOff() {
   section('upgrade, feature off');
+  {
+    // A custom role that runs people's accounts and held all an Editor does must still be able to give that role.
+    const all = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-lang-roles-')), old = openDatabase(dir);
+    runMigrations(old, all.filter((m) => m.name < '081'));
+    for (const [id, manages, less] of [['whole', true, ''], ['copy', false, ''], ['less', true, 'media.manage']]) {
+      old.prepare('INSERT INTO roles (id, name, created_at, updated_at) VALUES (?, ?, 1, 1)').run(id, `Synthetic ${id}`);
+      old.prepare("INSERT INTO role_permissions SELECT ?, permission, scope FROM role_permissions WHERE role_id = 'editor' AND permission <> ?").run(id, less);
+      if (manages) old.prepare("INSERT INTO role_permissions VALUES (?, 'people.manage', 'all')").run(id);
+    }
+    runMigrations(old, all);
+    const got = old.prepare("SELECT role_id r FROM role_permissions WHERE permission = 'translation.check' ORDER BY 1").all().map((r) => r.r).join();
+    old.close(); fs.rmSync(dir, { recursive: true, force: true });
+    check('081 gives the check to administrators, Editors and a role that could give the Editor role', got === 'admin,editor,whole', got);
+  }
   let before;
   if (BASE_ROOT) {
     await start(BASE_ROOT);
