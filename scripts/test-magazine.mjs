@@ -65,8 +65,9 @@ function upgrade() {
   const roleOf = (id, skip = '') => {
     run("INSERT INTO roles (id, name, created_at, updated_at) VALUES (?, ?, 1, 1)", id, `Synthetic ${id}`);
     run("INSERT INTO role_permissions SELECT ?, permission, scope FROM role_permissions WHERE role_id = 'editor' AND permission <> 'sitecheck.view' AND permission <> ?", id, skip);
-    run("INSERT INTO role_permissions VALUES (?, 'people.manage', 'all')", id);
+    if (id !== 'synthetic-copy') run("INSERT INTO role_permissions VALUES (?, 'people.manage', 'all')", id);
   };
+  roleOf('synthetic-copy');
   roleOf('synthetic-manager');
   roleOf('synthetic-less', 'media.manage');
   const tables = () => JSON.stringify([q('SELECT id, email, role, access, status, role_id FROM users'), q('SELECT id, title, updated_at FROM drafts'), q('SELECT slug, rev FROM stories')]);
@@ -78,6 +79,15 @@ function upgrade() {
   const grants = (role) => q("SELECT permission p FROM role_permissions WHERE role_id = ? AND permission LIKE 'magazine.%' ORDER BY 1", role).map((r) => r.p).join();
   check('...a custom role that held all an Editor does still does, one that held less gains nothing', grants('synthetic-manager') === 'magazine.manage,magazine.view' && grants('synthetic-less') === ''
     && q("SELECT 1 FROM role_permissions e WHERE role_id = 'editor' AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = 'synthetic-manager' AND h.permission = e.permission)").length === 0, grants('synthetic-manager'));
+  check('...nor does one that manages nobody', grants('synthetic-copy') === '' && !one("SELECT 1 FROM role_permissions WHERE role_id = 'synthetic-copy' AND permission = 'sitecheck.view'"));
+  // An Editor role an administrator has narrowed: what was taken from it is given to nobody.
+  const dir = path.join(scratch, 'narrow'), narrow = openDatabase(dir), all = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations'));
+  runMigrations(narrow, all.filter((m) => m.name < '080'));
+  narrow.exec("DELETE FROM role_permissions WHERE role_id = 'editor' AND permission = 'sitecheck.view'; INSERT INTO roles (id, name, created_at, updated_at) VALUES ('m', 'Synthetic', 1, 1); INSERT INTO role_permissions SELECT 'm', permission, scope FROM role_permissions WHERE role_id = 'editor'; INSERT INTO role_permissions VALUES ('m', 'people.manage', 'all')");
+  runMigrations(narrow, all);
+  const got = narrow.prepare("SELECT permission p FROM role_permissions WHERE role_id = 'm' AND permission IN ('magazine.view', 'magazine.manage', 'sitecheck.view') ORDER BY 1").all().map((r) => r.p).join();
+  narrow.close();
+  check('...a right taken from the Editor role reaches nobody', got === 'magazine.manage,magazine.view', got);
   check('...gives the built-in roles their rights', grants('admin') === 'magazine.manage,magazine.view' && grants('editor') === 'magazine.manage,magazine.view'
     && grants('section') === '' && grants('communicator') === '' && grants('contributor') === '', ['admin', 'editor', 'section', 'communicator', 'contributor'].map(grants).join(' | '));
 }
@@ -230,13 +240,19 @@ function words() {
   same('an address with double marks', 'See https://example.org/a__b__c now', 'See https://example.org/a__b__c now');
   same('an address with single marks', 'https://example.org/_x_/y*z*', 'https://example.org/_x_/y*z*');
   same('an address inside bold', 'Go to **https://example.org/a_b_c** today', 'Go to https://example.org/a_b_c today');
+  same('a bold address that ends a sentence', 'Go to **https://example.org/a_b**. Or *see https://example.org/k*, then', 'Go to https://example.org/a_b. Or see https://example.org/k, then');
+  same('a bold sentence that ends in an address', '**Go to https://example.org/a_b.** Now', 'Go to https://example.org/a_b. Now');
+  same('an address in brackets', '(see https://example.org/a_b_c)', '(see https://example.org/a_b_c)');
+  same('an address without https', 'Visit www.example.org/a__b__c.', 'Visit www.example.org/a__b__c.');
+  same('a link target in angle brackets', '[a](<https://example.org/z_z_z>)', 'a (https://example.org/z_z_z)');
+  same('a link with brackets in its words', '[x [y]](https://example.org/z)', 'x [y] (https://example.org/z)');
   same('a link target with brackets', '[Wiki](https://example.org/wiki/A_(b)) and **more**', 'Wiki (https://example.org/wiki/A_(b)) and more');
   same('a link that is its own address', '[https://example.org/a_b](https://example.org/a_b)', 'https://example.org/a_b');
   same('an email link', '[Write to us](mailto:office_a@synthetic.invalid)', 'Write to us (office_a@synthetic.invalid)');
   same('escaped marks in an address', 'https://example.org/a\\_b?x=1&amp;y=2', 'https://example.org/a_b?x=1&y=2');
   same('marks made up to look like ours', 'a \uf8fe0\uf8ff b', 'a  0  b');
   same('direction marks', 'ab\u202ecd\u200f', 'ab cd');
-  for (const [name, text] of [['spaces', ' '.repeat(20000) + 'x'], ['brackets', '['.repeat(20000)], ['open links', '[a]('.repeat(5000)], ['nested', '[a](' + '('.repeat(19990)], ['pictures', '!['.repeat(10000)], ['stars', '*a '.repeat(6600)], ['lows', '_'.repeat(20000)], ['dashes', '- '.repeat(10000)], ['addresses', 'https://a.b/_ '.repeat(1400)]]) {
+  for (const [name, text] of [['spaces', ' '.repeat(20000) + 'x'], ['brackets', '['.repeat(20000)], ['open links', '[a]('.repeat(5000)], ['bracket pairs', '[[]'.repeat(6600)], ['pairs in one', '[' + '[]'.repeat(9999)], ['www', 'www.'.repeat(5000)], ['nested', '[a](' + '('.repeat(19990)], ['pictures', '!['.repeat(10000)], ['stars', '*a '.repeat(6600)], ['lows', '_'.repeat(20000)], ['dashes', '- '.repeat(10000)], ['addresses', 'https://a.b/_ '.repeat(1400)]]) {
     const t = performance.now(); T.readableText(text); const ms = performance.now() - t;
     check(`text: 20,000 characters of ${name} stay quick`, ms < 150, `${Math.round(ms)} ms`);
   }

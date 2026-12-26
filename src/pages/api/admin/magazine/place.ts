@@ -21,7 +21,8 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   const user = locals.user!;
   const form = await readFormLimited(request, 64 * 1024);
   if (!form || form === 'too_big') return say(400, 'The form could not be read.');
-  if (otherUser(form.get('page_user'), user.id)) return say(409, OTHER_USER);
+  const json = (request.headers.get('accept') ?? '').startsWith('application/json');
+  if (otherUser(form.get('page_user'), user.id)) return json ? Response.json({ ok: false, error: OTHER_USER }, { status: 409, headers: { 'Cache-Control': 'no-store' } }) : say(409, OTHER_USER);
   if (!can(user, 'magazine.view')) return say(403, ERRORS.not_allowed);
   const read = (name: string) => String(form.get(name) ?? '').slice(0, 300);
   const back = magazinePlaceBack(form.get('back'));
@@ -48,7 +49,7 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   const done: Placed = doing === 'up' || doing === 'down' ? move(user.id, work, doing, ip, was)
     : place(user.id, work, { month: doing === 'remove' ? '' : read('month'), ...(form.has('section') && doing !== 'remove' ? { section: read('section') } : {}) }, ip, was);
   // The editor and Review save a changed choice before another button leaves the page (magazine-choice.ts).
-  if ((request.headers.get('accept') ?? '').startsWith('application/json')) {
+  if (json) {
     const now = placing(user, work);
     const ok = done === 'saved' || done === 'unchanged';
     return Response.json({ ok, was: now ? placementToken(now.placement) : '', error: ok ? '' : done === 'hidden' ? 'Not found.' : done === 'conflict' ? 'Someone else changed the magazine choice since you opened this page. Press the button again to save yours, or reload to see theirs.' : ERRORS[PROBLEM[done]!] },

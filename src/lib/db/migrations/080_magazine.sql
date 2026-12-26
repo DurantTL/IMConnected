@@ -44,12 +44,14 @@ INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('editor', 'magazine.manage', 'all');
 -- Section editors and Communicators see the magazine because they edit other people's items (permissions.ts).
 
--- Nobody can give or take away a role that holds more than they do. A custom role that until now held everything the
--- Editor role holds must go on being able to, so it gets what the Editor role has gained here and in 078.
+-- Nobody can give or take away a role that holds more than they do. People whose custom role runs other people's accounts
+-- and until now held everything the Editor role holds must go on being able to give it, so such a role gets what the
+-- Editor role has gained here and in 078, as far as the Editor role holds it now. No other custom role gains anything.
 INSERT OR IGNORE INTO role_permissions (role_id, permission, scope)
-SELECT r.id, gained.permission, 'all'
-FROM roles r CROSS JOIN (SELECT 'magazine.view' AS permission UNION ALL SELECT 'magazine.manage' UNION ALL SELECT 'sitecheck.view') gained
-WHERE r.builtin = 0 AND NOT EXISTS (
+SELECT m.role_id, g.permission, g.scope
+FROM role_permissions m JOIN roles r ON r.id = m.role_id AND r.builtin = 0
+  JOIN role_permissions g ON g.role_id = 'editor' AND g.permission IN ('magazine.view', 'magazine.manage', 'sitecheck.view')
+WHERE m.permission = 'people.manage' AND NOT EXISTS (
   SELECT 1 FROM role_permissions e
   WHERE e.role_id = 'editor' AND e.permission NOT IN ('magazine.view', 'magazine.manage', 'sitecheck.view')
-    AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = r.id AND h.permission = e.permission AND h.scope IN ('all', e.scope)));
+    AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = m.role_id AND h.permission = e.permission AND h.scope IN ('all', e.scope)));

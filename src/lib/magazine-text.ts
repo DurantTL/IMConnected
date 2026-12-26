@@ -27,12 +27,13 @@ export function readableText(markdown: string): string {
     .replace(/^\s{0,3}(```|~~~).*$/gm, '')
     .replace(/!\[[^[\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, '')
     // Nobody can press a link on paper: its address follows its words, unless they are the address.
-    .replace(/\[([^[\]]*)\]\(((?:[^()\s]|\([^()\s]*\))*)(?:[ \t][^()\n]*)?\)/g, (_, words: string, to: string) => {
+    .replace(/\[((?:[^[\]]|\[[^[\]]*\])*)\]\(<?((?:[^()\s<>]|\([^()\s<>]*\))*)>?(?:[ \t][^()\n]*)?\)/g, (_, words: string, to: string) => {
       const address = to.replace(/^mailto:/i, '');
       return !/^(https?:|mailto:)/i.test(to) || words.trim() === address ? words : `${words} (${hold(address)})`;
     })
-    .replace(/\bhttps?:\/\/[^\s<>\uf8fe\uf8ff]+/gi, (address) => {
-      const end = /[*_~`]*$/.exec(address.slice(-20))![0];
+    .replace(/\b(?:https?:\/\/|www\.)[^\s<>\uf8fe\uf8ff]+/gi, (address) => {
+      // Marks at its very end, with or without the sentence's own punctuation around them, are not part of it.
+      const end = /[).,;:!?"'”’]*[*_~`]+[).,;:!?"'”’*_~`]*$/.exec(address.slice(-20))?.[0] ?? '';
       return hold(address.slice(0, address.length - end.length)) + end;
     })
     .replace(/^[ \t]{0,3}([-*_][ \t]*){3,}$/gm, '* * *')
