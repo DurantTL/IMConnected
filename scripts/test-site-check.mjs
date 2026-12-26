@@ -119,7 +119,8 @@ async function rules() {
       hosts: new Set(['stories.example.org']),
       off: (p) => p.startsWith('/issues'),
       moved: (p) => (p.startsWith('/oldsection/') ? p.replace('/oldsection/', '/news/') : p === '/gonesection/' ? '/nowhere-at-all/' : null),
-      forward: (read) => ({ '/was-here': '/stories/live-one', '/to-nothing': '/stories/gone', '/to-outside': 'https://elsewhere.example/x', '/news/forwarded': '/stories/live-one' })[read.key] ?? null,
+      unread: new Set(['churches']),
+      forward: (read) => { const to = ({ '/was-here': '/stories/live-one', '/to-nothing': '/stories/gone', '/to-outside': 'https://elsewhere.example/x', '/news/forwarded': '/stories/live-one', '/oldsection/own-forward': '/stories/live-one' })[read.key]; return to ? { location: to, id: 7 } : null; },
       stories: new Map([['live-one', ''], ['café', ''], ['doc', 'a'.repeat(64) + '.pdf']]),
       sections: new Map([['news', new Set(['churches'])], ['kids', new Set()]]),
       sectionCounts: new Map([['news', 41], ['news/churches', 2]]),
@@ -128,7 +129,7 @@ async function rules() {
     };
     const fine = ['/', '/stories/live-one/', '/stories/live-one', '/stories/live-one?x=1#top', 'https://stories.example.org/stories/live-one/', 'http://STORIES.example.org./stories/live-one',
       '//stories.example.org/stories/live-one', '/stories/caf%C3%A9/', '/stories/cafe%CC%81', '../stories/live-one', './', '#part', '?q=1', '', 'mailto:a@b.example', 'tel:+15550100',
-      'https://elsewhere.example/stories/gone', '//elsewhere.example/x', 'ftp://stories.example.org/x', 'javascript:alert(1)', '/news/', '/news/churches/', '/news/page/3/', '/news/churches/page/1', '/kids', '/submit/index.html', '/404.html', '/stories/live-one.html', '/oldsection/forwarded',
+      'https://elsewhere.example/stories/gone', '//elsewhere.example/x', 'ftp://stories.example.org/x', 'javascript:alert(1)', '/news/', '/news/churches/', '/news/page/3/', '/news/churches/page/1', '/kids', '/submit/index.html', '/404.html', '/stories/live-one.html', '/news.html', '/news/churches.html', '/pages/about.html', '/authors/pat.html', '/churches/could-not-be-read', '/oldsection/forwarded',
       '/rss.xml', '/stories.json', '/sitemap.xml', '/news-sitemap.xml', '/robots.txt', '/search?q=x', '/submit/', '/announcements', '/churches/?q=a', '/favicon.svg', '/pages/about/',
       '/authors/pat/', '/topics/prayer/page/2', '/topics/praying/', '/oldsection/', '/oldsection/churches', '/was-here', '/WAS-HERE/', '/to-outside',
       '/admin/nothing', '/api/agent/x', '/_astro/x.js', '/sitemaps/stories-9.xml', '/images/brand/nope.png', '/media/issues/3/x.jpg', '/images/stories/live-one/a.jpg', '/media/stories/live-one/a.jpg',
@@ -136,10 +137,11 @@ async function rules() {
       '/a%2fb', '/a%5cb', '/a//b', '/%zz', '/' + 'a'.repeat(600), 'http://[bad', 'https://%/x', '/a%00b'];
     for (const href of fine) check(`fine or not judged: ${JSON.stringify(href).slice(0, 60)}`, L.deadEnd(k, href) === '', L.deadEnd(k, href));
     const dead = ['/stories/gone/', '/stories/live-one/extra', '/stories', 'https://stories.example.org/stories/gone?utm=1', '/nothing', 'nothing', '/pages/nothing', '/pages', '/news/page/4', '/news/page/0', '/news/page/x',
-      '/news/nope', '/news/churches/page/2', '/authors/hidden/', '/authors/pat/page/2', '/authors', '/churches/none', '/topics/prayer/page/3', '/topics/none', '/series/none', '/issues', '/issues/3',
+      '/news/nope', '/news/churches/page/2', '/authors/hidden/', '/authors/pat/page/2', '/authors', '/topics/prayer/page/3', '/topics/none', '/series/none', '/issues', '/issues/3',
       '/gonesection', '/to-nothing', '/podcast.xml', '/style-guide', '/media/stories/doc/' + 'c'.repeat(64) + '.pdf', '/media/podcast/x.jpg', '/media/other/a.jpg', '/page-media/2/' + 'b'.repeat(64) + '.jpg',
-      '/%3Cscript%3E', '/stories/LIVE-ONE', '/stories/gone.html'];
+      '/%3Cscript%3E', '/stories/LIVE-ONE', '/stories/gone.html', '/nothing.html', '/oldsection/own-forward'];
     for (const href of dead) check(`dead: ${href.slice(0, 60)}`, L.deadEnd(k, href) !== '');
+    check('a forward is offered for the address the site stops at', JSON.stringify([L.repair(k, '/oldsection/x'), L.repair(k, '/to-nothing'), L.repair(k, '/nothing'), L.repair(k, '/api/x')]) === JSON.stringify([{ from: '/news/x' }, { forward: 7 }, { from: '/nothing' }, {}]));
     check('a relative link is read from its own page', L.deadEnd(k, 'live-one', '/stories/x/') !== '' && L.deadEnd(k, '../live-one', '/stories/x/') === '' && L.deadEnd(k, '../pages/about', '/stories/x/') !== '');
     check('a photo of a story that is not live is a dead link in the menu only', L.deadEnd(k, '/media/stories/gone/a.jpg', '/', 'menu') !== '' && L.deadEnd(k, '/media/stories/gone/a.jpg', '/', 'text') === '');
     check('the path named is the one the reader is stopped at', L.deadEnd(k, 'https://stories.example.org/stories/gone/?a=1#b') === '/stories/gone');
@@ -270,7 +272,7 @@ async function fixed() {
   run("INSERT INTO redirects (source, source_key, folder, target, permanent, created_at, updated_at) VALUES ('/in-column', '/in-column', 0, '/stories/never-there/', 1, 1, 1)");
   run('UPDATE redirect_settings SET revision = revision + 1');
   const line = kind((await screen()).text, 'links').html;
-  check('a forward to nowhere is changed, not added again', line.includes('/in-column, which is forwarded to an address that is not there') && line.includes('/admin/redirects?q=%2Fin-column') && !line.includes('from=%2Fin-column'));
+  check('a forward to nowhere is changed, not added again', line.includes('/in-column, which is forwarded to an address that is not there') && /\/admin\/redirects\?edit=\d+#add/.test(line) && !line.includes('from=%2Fin-column'));
   story('many-dead', { body: Array.from({ length: 30 }, (_, i) => link(`/dead-${i}`)).join('\n\n') });
   run("UPDATE stories SET featured = 0, rev = rev + 1 WHERE slug = 'over'");
   run("UPDATE stories SET body = 'No link now.', rev = rev + 1 WHERE slug = 'broken-notice'");
@@ -288,6 +290,7 @@ async function broken() {
     await restart();
     const r = await screen();
     check(`without ${table} the rest is shown`, r.status === 200 && kind(r.text, 'author')?.total === 1 && /could not be checked just now/.test(r.text) && /could( not)? be checked/.test(kind(r.text, gone).html), `${r.status}`);
+    check(`...and the server's log says which`, logs.join('').includes('[site-check]') && logs.join('').includes(table));
     db.exec(`ALTER TABLE ${table}_away RENAME TO ${table}`);
   }
   await restart();

@@ -9,7 +9,6 @@ import { sections, movedSectionPath, readAdditionalSections } from './sections';
 import { belongsToSection } from './site';
 import { zoneDay } from './organization';
 import { findForward, forwardsRevision } from './redirect-store';
-import { neverForwarded } from './redirect-rules';
 import { sameByline } from './byline';
 import { publicLinks } from './authors';
 import { publicChurchLinks } from './churches';
@@ -26,7 +25,7 @@ import { readGuide } from './style-guide-store';
 import { siteUrl } from './draft-http';
 import { getBackupStatus } from './backup';
 import { can, storyCan, type Actor } from './permissions';
-import { deadEnd, deadForward, type Known, type LinkFrom } from './site-check-links';
+import { deadEnd, repair, type Known, type LinkFrom } from './site-check-links';
 
 export const LARGE_PHOTO = 3 * 1024 * 1024;
 export const PER_PAGE = 50;
@@ -51,9 +50,11 @@ type Place =
   | { type: 'page'; id: number }
   | { type: 'menu' }
   | { type: 'chrome' };
-interface Problem { check: Exclude<CheckKey, 'backups'>; at: Place; title: string; note: string; /** a dead address */ path?: string; /** it already has a forward, to a dead address */ forwarded?: boolean }
+interface Problem { check: Exclude<CheckKey, 'backups'>; at: Place; title: string; note: string; /** a dead address */ path?: string; /** the forward it already has, to a dead address */ forwarded?: number; /** the address a forward would work for */ from?: string }
 type Scan = { problems: Problem[]; /** what could not be read this time */ failed: Set<CheckKey> }
 
+/** Which part could not be read, for the server's log: never what a story says. */
+const note = (what: string, err: unknown) => console.error(`[site-check] ${what} could not be read: ${err instanceof Error ? err.message.slice(0, 200) : 'unknown error'}`);
 const breathe = () => new Promise<void>((done) => setImmediate(done));
 const count = <K>(map: Map<K, number>, key: K) => map.set(key, (map.get(key) ?? 0) + 1);
 
@@ -110,8 +111,8 @@ function undescribed(s: Row, photos: Photo[], blocks: StoryBlock[] | null): numb
     if (p.alt.trim() && !(p.position === 0 && p.alt.trim() === s.title.trim())) continue;
     const shown = (p.position === 0 ? s.image_alt ?? '' : String(list(s.photo_alts)[p.position - 1] ?? '')).trim();
     if (shown && shown !== s.title.trim()) continue;
-    // An image module may describe the photo where it shows it.
-    if (blocks && walkStoryBlocks(blocks).some((b) => [b, ...(b.photos ?? [])].some((x) => x.photoIndex === p.position && !!x.alt?.trim()))) continue;
+    // An image module may describe the photo where it shows it (publishing copies the title there too).
+    if (blocks && walkStoryBlocks(blocks).some((b) => [b, ...(b.photos ?? [])].some((x) => x.photoIndex === p.position && !!x.alt?.trim() && !(p.position === 0 && x.alt.trim() === s.title.trim())))) continue;
     n++;
   }
   return n;
@@ -124,18 +125,19 @@ export async function scan(now = Date.now()): Promise<Scan> {
   const problems: Problem[] = [];
   // One part that can't be read must not take the rest away, and is never shown as "nothing to fix".
   const failed = new Set<CheckKey>();
-  const part = <T>(checks: CheckKey[], read: () => T, otherwise: T): T => {
-    try { return read(); } catch { for (const c of checks) failed.add(c); return otherwise; }
+  const unread = new Set<string>();
+  const part = <T>(checks: CheckKey[], read: () => T, otherwise: T, address?: string): T => {
+    try { return read(); } catch (err) { note(checks.join(), err); for (const c of checks) failed.add(c); if (address) unread.add(address); return otherwise; }
   };
   const found: { at: Place; title: string; base: string; from: LinkFrom; links: string[]; label?: string }[] = [];
 
   const stories = new Map<string, string>(), sectionCounts = new Map<string, number>(), issues = new Set<number>();
   const defs = sections();
-  const profiles = { authors: part(['links'], publicLinks, new Map() as ReturnType<typeof publicLinks>), churches: part(['links'], publicChurchLinks, new Map() as ReturnType<typeof publicChurchLinks>) };
+  const profiles = { authors: part(['links'], publicLinks, new Map() as ReturnType<typeof publicLinks>, 'authors'), churches: part(['links'], publicChurchLinks, new Map() as ReturnType<typeof publicChurchLinks>, 'churches') };
   const shown = { authors: new Map<string, number>(), churches: new Map<string, number>() };
   const tagCounts = { topic: new Map<number, number>(), series: new Map<number, number>() };
   const creators = new Map((db.prepare("SELECT slug, created_by FROM drafts WHERE source = 'editor' AND slug IS NOT NULL").all() as { slug: string; created_by: number | null }[]).map((r) => [r.slug, r.created_by]));
-  const knownIssues = part(['links'], () => new Set((db.prepare('SELECT number FROM newsletter_issues').all() as { number: number }[]).map((r) => Number(r.number))), new Set<number>());
+  const knownIssues = part(['links'], () => new Set((db.prepare('SELECT number FROM newsletter_issues').all() as { number: number }[]).map((r) => Number(r.number))), new Set<number>(), 'issues');
   // `+` keeps the walk on the id: by the status index every batch would sort all the stories again.
   const readStories = db.prepare(`SELECT id, rev, slug, title, section, area, additional_sections, extra_sections, author, author_id, church, church_id, topics, series_id,
       newsletter_issue AS issue, featured, image_alt, photo_alts, body, story_blocks, announcement, document
@@ -192,7 +194,7 @@ export async function scan(now = Date.now()): Promise<Scan> {
   }
   linksKept = links;
 
-  try { await deadLinks(); } catch { failed.add('links'); }
+  try { await deadLinks(); } catch (err) { note('links', err); failed.add('links'); }
   return { problems: problems.reverse(), failed }; // the newest stories first
 
   async function deadLinks() {
@@ -218,27 +220,28 @@ export async function scan(now = Date.now()): Promise<Scan> {
     const forwards = !!db.prepare('SELECT 1 FROM redirects LIMIT 1').get();
     const guide = readGuide();
     const known: Known = {
-      hosts, stories, sectionCounts, issues, pages: pageSlugs, pageMedia, topics, series: byAddress('series'),
+      hosts, unread, stories, sectionCounts, issues, pages: pageSlugs, pageMedia, topics, series: byAddress('series'),
       authors: shown.authors, churches: shown.churches,
       mergedTopics: new Set(merged.filter((m) => topics.has(m.target)).map((m) => m.slug)),
       sections: new Map(defs.map((d) => [d.key, new Set((d.areas ?? []).map((a) => a.key))])),
       off: sitePathOff, moved: movedSectionPath,
-      forward: (read, query) => (forwards ? findForward(read, query)?.location ?? null : null),
+      forward: (read, query) => (forwards ? findForward(read, query) : null),
       podcast: featureOn('podcastfeed'), styleGuide: guide.on && !!guide.publicLink,
     };
 
     let from = performance.now();
     for (const source of found) {
-      const dead = new Map<string, boolean>();
+      const dead = new Set<string>();
       for (const href of source.links) {
         const path = deadEnd(known, href, source.base, source.from);
-        if (path && !dead.has(path)) dead.set(path, forwards && deadForward(known, path));
+        if (path) dead.add(path);
         if (performance.now() - from > 25) { await breathe(); from = performance.now(); }
       }
-      [...dead].slice(0, MAX_DEAD).forEach(([path, forwarded], i) => {
+      [...dead].slice(0, MAX_DEAD).forEach((path, i) => {
+        const { forward: forwarded, from } = repair(known, path);
         const more = i === MAX_DEAD - 1 && dead.size > MAX_DEAD ? `. ${(dead.size - MAX_DEAD).toLocaleString('en-US')} more like it are not listed` : '';
         const where = forwarded ? `${path}, which is forwarded to an address that is not there` : `${path}, which goes nowhere`;
-        problems.push({ check: 'links', at: source.at, title: source.title, path, forwarded, note: `${source.label ? `“${source.label}” links` : 'Links'} to ${where}${more}` });
+        problems.push({ check: 'links', at: source.at, title: source.title, path, forwarded, from, note: `${source.label ? `“${source.label}” links` : 'Links'} to ${where}${more}` });
       });
     }
   }
@@ -258,12 +261,13 @@ function problemsNow(now = Date.now()): Promise<Scan> {
   return problems;
 }
 
-export interface Item { title: string; note: string; slug?: string; href?: string; action: string; forward?: string; forwarded?: string }
+export interface Item { title: string; note: string; slug?: string; href?: string; action: string; forward?: string; forwarded?: number; path?: string }
 export interface Result { key: CheckKey; title: string; total: number; page: number; pages: number; items: Item[]; /** it could not be checked, or not all of it */ failed: boolean }
 
 /** What this person can fix, kind by kind. `page` is the page asked for of each kind. */
 export async function siteCheck(actor: Actor, page: (key: CheckKey) => number): Promise<Result[]> {
-  const { problems: all, failed } = await problemsNow().catch((): Scan => ({ problems: [], failed: new Set(CHECKS.map((c) => c.key)) }));
+  const { problems: all, failed } = await problemsNow()
+    .catch((err): Scan => { note('the site', err); return { problems: [], failed: new Set(CHECKS.map((c) => c.key)) }; });
   let backupsFailed = false;
   const story = storyCan(actor);
   const may = { page: can(actor, 'page.manage'), menu: can(actor, 'navigation.manage'), chrome: can(actor, 'chrome.manage') };
@@ -276,8 +280,7 @@ export async function siteCheck(actor: Actor, page: (key: CheckKey) => number): 
   const item = (p: Problem): Item => ({
     title: p.title, note: p.note, action: 'Open',
     ...(p.at.type === 'story' ? { slug: p.at.slug } : { href: p.at.type === 'page' ? `/admin/pages/${p.at.id}` : p.at.type === 'menu' ? '/admin/navigation' : '/admin/header-footer' }),
-    // A forward never applies to the dashboard, the APIs or files.
-    ...(p.path && forwarding && !neverForwarded(p.path.toLowerCase()) ? p.forwarded ? { forwarded: p.path } : { forward: p.path } : {}),
+    ...(forwarding && p.forwarded ? { forwarded: p.forwarded, path: p.path } : forwarding && p.from ? { forward: p.from } : {}),
   });
   const backups: Item[] = [];
   if (can(actor, 'backups.manage')) {
@@ -286,7 +289,7 @@ export async function siteCheck(actor: Actor, page: (key: CheckKey) => number): 
       const status = getBackupStatus();
       const note = !status.configured ? 'No daily copy is being kept' : status.overdue ? 'No successful backup in the last 48 hours' : '';
       if (note) backups.push({ title: 'Backups', note, href: '/admin/backups', action: status.configured ? 'Open' : 'Set up' });
-    } catch { backupsFailed = true; }
+    } catch (err) { note('backups', err); backupsFailed = true; }
   }
   return CHECKS.filter((c) => c.key !== 'backups' || can(actor, 'backups.manage')).map((c) => {
     const rows = c.key === 'backups' ? null : mine.get(c.key)!;

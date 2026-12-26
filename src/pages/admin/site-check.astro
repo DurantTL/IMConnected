@@ -46,7 +46,7 @@ const href = (key: CheckKey, page: number) => {
             <li>
               <span class="sc-what"><strong>{i.title || 'Untitled'}</strong><small>{i.note}</small></span>
               {i.forward && <a class="sc-link" href={`/admin/redirects?from=${encodeURIComponent(sourceText(i.forward))}#add`} aria-label={`Forward it: ${i.forward}`}>Forward it</a>}
-              {i.forwarded && <a class="sc-link" href={`/admin/redirects?q=${encodeURIComponent(i.forwarded)}`} aria-label={`Change its forward: ${i.forwarded}`}>Change its forward</a>}
+              {i.forwarded && <a class="sc-link" href={`/admin/redirects?edit=${i.forwarded}#add`} aria-label={`Change its forward: ${i.path}`}>Change its forward</a>}
               {i.slug ? (
                 <form method="post" action="/api/admin/stories/edit">
                   <input type="hidden" name="slug" value={i.slug} />
