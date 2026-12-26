@@ -2,6 +2,7 @@
 // no file is read (sizes are the ones stored). One scan of the whole site is made in small batches, kept in memory until
 // something on the site changes (cacheGeneration()) or for a minute, and shared by requests that arrive together. What
 // each person is shown is filtered from it with their own rights, so nothing they can't fix is listed or counted.
+import { groupPagesOn, listGroups } from './groups';
 import { getDb } from './db';
 import { cacheGeneration } from './public-cache';
 import { featureOn, hiddenKindSql, sitePathOff } from './features';
@@ -135,6 +136,7 @@ export async function scan(now = Date.now()): Promise<Scan> {
   const defs = sections();
   const profiles = { authors: part(['links'], publicLinks, new Map() as ReturnType<typeof publicLinks>, 'authors'), churches: part(['links'], publicChurchLinks, new Map() as ReturnType<typeof publicChurchLinks>, 'churches') };
   const shown = { authors: new Map<string, number>(), churches: new Map<string, number>() };
+  const groupCounts = new Map<string, number>();
   const tagCounts = { topic: new Map<number, number>(), series: new Map<number, number>() };
   const creators = new Map((db.prepare("SELECT slug, created_by FROM drafts WHERE source = 'editor' AND slug IS NOT NULL").all() as { slug: string; created_by: number | null }[]).map((r) => [r.slug, r.created_by]));
   const knownIssues = part(['links'], () => new Set((db.prepare('SELECT number FROM newsletter_issues').all() as { number: number }[]).map((r) => Number(r.number))), new Set<number>(), 'issues');
@@ -153,6 +155,7 @@ export async function scan(now = Date.now()): Promise<Scan> {
     after = rows[rows.length - 1].id;
     let from = performance.now();
     for (const s of rows) {
+      if (s.group_key) groupCounts.set(s.group_key, (groupCounts.get(s.group_key) ?? 0) + 1);
       const at: Place = { type: 'story', slug: s.slug, section: s.section, group: s.group_key, createdBy: creators.get(s.slug) ?? null };
       const add = (check: Problem['check'], note: string) => problems.push({ check, at, title: s.title, note });
       const kind = jsonText(s.announcement, 'kind');
@@ -219,9 +222,10 @@ export async function scan(now = Date.now()): Promise<Scan> {
     const merged = db.prepare("SELECT p.slug, t.slug AS target FROM profile_slugs p JOIN topics t ON t.id = p.profile_id WHERE p.kind = 'topic' AND p.slug <> t.slug").all() as { slug: string; target: string }[];
     const forwards = !!db.prepare('SELECT 1 FROM redirects LIMIT 1').get();
     const guide = readGuide();
+    const listed = groupPagesOn() ? new Set(listGroups().map((g) => g.key)) : null;
     const known: Known = {
       hosts, unread, stories, sectionCounts, issues, pages: pageSlugs, pageMedia, topics, series: byAddress('series'),
-      authors: shown.authors, churches: shown.churches,
+      authors: shown.authors, churches: shown.churches, groups: listed && new Map([...groupCounts].filter(([key]) => listed.has(key))),
       mergedTopics: new Set(merged.filter((m) => topics.has(m.target)).map((m) => m.slug)),
       sections: new Map(defs.map((d) => [d.key, new Set((d.areas ?? []).map((a) => a.key))])),
       off: sitePathOff, moved: movedSectionPath,

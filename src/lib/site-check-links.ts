@@ -29,6 +29,8 @@ export interface Known {
   churches: ReadonlyMap<string, number>;
   topics: ReadonlyMap<string, number>;
   series: ReadonlyMap<string, number>;
+  /** Live stories under each conference or group (issue #268), by key; null while there are no such pages. */
+  groups: ReadonlyMap<string, number> | null;
   /** Old topic addresses that redirect to a topic with a page. */
   mergedTopics: ReadonlySet<string>;
   issues: ReadonlySet<number>;
@@ -73,8 +75,9 @@ function answers(k: Known, path: string, from: LinkFrom, moves: number): Answer 
     return yes(k.stories.has(slug) || from === 'text');
   }
   if (first === 'issues') return yes(parts.length === 2 && NUMBER.test(second) && k.issues.has(Number(second)));
-  const listed = first === 'authors' ? k.authors : first === 'churches' ? k.churches : first === 'topics' ? k.topics : first === 'series' ? k.series : null;
+  const listed = first === 'authors' ? k.authors : first === 'churches' ? k.churches : first === 'topics' ? k.topics : first === 'series' ? k.series : first === 'groups' ? k.groups : null;
   if (listed) {
+    if (first === 'groups' && parts.length === 1) return yes(listed.size);
     const count = listed.get(second) ?? 0;
     if (first === 'authors' && parts.length === 3 && parts[2] === 'photo') return count ? 'unknown' : 'no';
     if (first === 'topics' && !count && k.mergedTopics.has(second)) return 'yes';
