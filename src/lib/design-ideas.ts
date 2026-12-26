@@ -55,12 +55,12 @@ const IDEA: Record<IdeaKey, (p: Palette) => Idea> = {
     { photo: 'arch', boxes: { wide: [52, 10, 43, 1], phone: [20, 49, 60, 1], square: [26, 50, 48, 1] } },
     { shape: 'ring', color: p[1], op: 0.9, boxes: { wide: [46, 54, 20, 1], phone: [8, 79, 22, 1], square: [8, 78, 18, 1] } },
     { text: 'title', font: 'dmserif', color: textOn(p[0]), lh: 1.05, boxes: { wide: [5, 14, 41, 58, 6], phone: [6, 5, 88, 29, 9.4], tall: [6, 7, 88, 27, 10.2], square: [6, 5, 88, 31, 7.5] } },
-    { text: 'summary', font: 'sourcesans', color: textOn(p[0]), lh: 1.3, boxes: { wide: [5, 75, 38, 22, 2], phone: [6, 37, 84, 11, 3.8], tall: [6, 38, 84, 11, 4.1], square: [6, 38, 84, 11, 3] } },
+    { text: 'summary', font: 'sourcesans', color: textOn(p[0]), lh: 1.3, boxes: { wide: [5, 75, 38, 22, 2], phone: [6, 37, 84, 11, 3.8], tall: [6, 40, 84, 9, 4.1], square: [6, 38, 84, 11, 3] } },
   ] }),
   split: (p) => ({ bg: { color: p[0], photo: true, dim: 0 }, parts: [
     { shape: 'rect', color: p[0], boxes: { wide: [0, 0, 46, 1.23], phone: [0, 0, 100, 0.64], cover: [0, 0, 100, 0.68], tall: [0, 0, 100, 0.91], square: [0, 0, 100, 0.51] } },
     { text: 'title', font: 'outfit', color: textOn(p[0]), lh: 1.04, boxes: { wide: [4, 9, 39, 60, 5.4], phone: [6, 5, 88, 29, 9.2], tall: [6, 7, 88, 27, 10], square: [6, 4, 88, 31, 7.4] } },
-    { text: 'summary', font: 'worksans', color: textOn(p[0]), lh: 1.3, boxes: { wide: [4, 72, 38, 26, 1.9], phone: [6, 37, 72, 11, 3.8], tall: [6, 38, 72, 11, 4.1], square: [6, 37, 72, 12, 3] } },
+    { text: 'summary', font: 'worksans', color: textOn(p[0]), lh: 1.3, boxes: { wide: [4, 72, 38, 26, 1.9], phone: [6, 37, 72, 11, 3.8], tall: [6, 40, 72, 9, 4.1], square: [6, 37, 72, 12, 3] } },
     { shape: 'arrow', color: p[1], boxes: { wide: [48, 80, 9, 1], phone: [80, 40, 14, 1], square: [80, 39, 14, 1] } },
   ] }),
   quiet: () => ({ bg: all('#f7f3ea'), parts: [

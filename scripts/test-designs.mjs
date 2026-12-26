@@ -772,9 +772,11 @@ async function browserChecks() {
     const { context, page } = await open('editor', { width: 1280, height: 900 });
     await page.goto(`${BASE}/admin/drafts/${draftId}`);
     check('the classic editor has the Designs link', await page.isVisible('#designs-link'));
-    await page.click('[data-canvas-toggle], text=Try the new editor').catch(() => {});
-    await page.waitForTimeout(1500);
+    await page.click('[data-canvas-toggle]');
+    await page.waitForSelector('#canvas-editor:not([hidden])');
+    await page.waitForTimeout(800);
     check('the new editor has it too', await page.isVisible('#designs-link'));
+    await shot(page, 'new-editor');
     await context.close();
   }
   check('no script errors', errors.length === 0, errors.slice(0, 5).join(' | '));
