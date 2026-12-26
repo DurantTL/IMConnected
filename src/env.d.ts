@@ -9,7 +9,5 @@ declare namespace App {
     viewAs?: { roleName: string; sections: string[] };
     /** Set only by /admin/appearance/preview: Base shows the "Preview: not saved" banner and noindex. */
     appearancePreview?: boolean;
-    /** The styles of a card that links to its group were already sent on this page (issue #268). */
-    groupCardCss?: boolean;
   }
 }

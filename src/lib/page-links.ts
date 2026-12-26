@@ -3,7 +3,7 @@
 import { featureOn, sitePathOff } from './features';
 import { getDb } from './db';
 import { GROUPS_SLUG, liveGroupKeys } from './groups';
-import { getSection } from './sections';
+import { addressFree } from './sections';
 import { siteUrl } from './draft-http';
 import type { Navigation } from './site-navigation';
 import type { PublicChrome } from './site-chrome';
@@ -38,7 +38,7 @@ export function pageOfLink(href: string): string | null {
 /** The group a link points at: '' for the list of groups, a key, '/' for any other address under /groups/, else null. */
 function groupOfLink(href: string): string | null {
   const url = ownLink(href);
-  if (!url || !(url.pathname === `/${GROUPS_SLUG}` || url.pathname.startsWith(`/${GROUPS_SLUG}/`)) || getSection(GROUPS_SLUG)) return null;
+  if (!url || !(url.pathname === `/${GROUPS_SLUG}` || url.pathname.startsWith(`/${GROUPS_SLUG}/`)) || !addressFree(GROUPS_SLUG)) return null;
   const m = /^\/[^/]+(?:\/(?:([^/]+)(?:\/page\/\d+)?\/?)?)?$/.exec(url.pathname);
   return m ? m[1] ?? '' : '/';
 }

@@ -1,5 +1,5 @@
 import { GROUPS_SLUG, groupHref, publicGroup, publicGroupNames } from './groups';
-import { getSection } from './sections';
+import { addressFree } from './sections';
 import { featureOn, kindOn } from './features';
 import { storyBlockPhotos, mapStoryPhotos, walkStoryBlocks, withoutBlock, type StoryBlock } from './story-blocks';
 import { isMainMedia } from './content-types';
@@ -30,7 +30,7 @@ function photoUrl(s: Story, index: number, original: string): string {
 }
 
 /** The visible authors and churches a story may link to, and the group names (read once for a whole list, issue #268). */
-const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks(), groups: publicGroupNames(), groupPages: !getSection(GROUPS_SLUG) });
+const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks(), groups: publicGroupNames(), groupPages: addressFree(GROUPS_SLUG) });
 
 export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets(), corrections: Correction[] = listCorrections(s.id)): PublicStory {
   const lead = s.image ? 1 : 0;

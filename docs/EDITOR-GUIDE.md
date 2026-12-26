@@ -44,7 +44,7 @@ Under **Settings, Your organization** (or the menu item named after your word), 
 
 ### Their pages on the site
 
-Each one with at least one published story has a page, `/groups/<name>/`, with what is coming up first and then everything else, and `/groups/` lists them all. The addresses start with `/groups/` whatever word you use. A retired one keeps its page while it has stories. Press **View page** on the screen above to see one. The name on a story, and on its cards, leads there.
+Each one with at least one published story has a page, `/groups/<name>/`, with what is coming up first and then everything else, and `/groups/` lists them all. The addresses start with `/groups/` whatever word you use. A retired one keeps its page while it has stories. Press **View page** on the screen above to see one. The name on a story leads there. Cards show the name as text.
 
 Nothing in the menu leads to these pages until you add one under **Website menu**, such as `/groups/`. A link to a page with no stories yet is not shown to visitors.
 

@@ -28,16 +28,15 @@ if (!groups) {
   if (!section || !area || n === null) return new Response(null, { status: 404 });
   const base = `/${section.key}/${area.key}/`;
   if (n === 1) return Astro.redirect(base, 301);
-  let all: PublicStory[];
+  let narrowed: ReturnType<typeof groupFiltered>;
   try {
-    all = await getPublicStories();
+    narrowed = groupFiltered(bySection(await getPublicStories(), section.key, area.key), Astro.url);
   } catch (err) {
     return asUnavailable(err);
   }
-  const { list, filter } = groupFiltered(bySection(all, section.key, area.key), Astro.url);
+  const { list, filter } = narrowed;
   const pages = pageCount(list.length);
   if (n > pages) return new Response(null, { status: 404 });
-  if (filter?.selected) Astro.response.headers.set('Cache-Control', 'no-store');
   view = { section, area, stories: list.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE), page: n, pages, filter };
 }
 ---

@@ -55,11 +55,15 @@ export interface GroupChoices { label: string; all: string; options: { key: stri
  * with a story in this list can be chosen; any other value shows the whole list.
  */
 export function groupFiltered(matching: PublicStory[], url: URL): { list: PublicStory[]; filter?: GroupChoices } {
-  if (!groupsOn()) return { list: matching };
-  const words = groupSettings();
-  if (!words.sectionFilter) return { list: matching };
+  let words, all;
+  try {
+    if (!groupsOn() || !(words = groupSettings()).sectionFilter) return { list: matching };
+    all = listGroups();
+  } catch (err) {
+    throw new StoriesUnavailable(err);
+  }
   const here = new Set(matching.map((s) => s.data.group?.key));
-  const options = listGroups().filter((g) => here.has(g.key)).map((g) => ({ key: g.key, name: g.shortName || g.name }));
+  const options = all.filter((g) => here.has(g.key)).map((g) => ({ key: g.key, name: g.shortName || g.name }));
   if (!options.length) return { list: matching };
   const selected = options.find((g) => g.key === url.searchParams.get('group'))?.key ?? '';
   return {

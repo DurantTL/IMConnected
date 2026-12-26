@@ -5,7 +5,7 @@ import { getDb } from './db';
 import { audit } from './auth/audit';
 import { featureOn, hiddenKindSql } from './features';
 import { invalidateStories } from './public-cache';
-import { getSection } from './sections';
+import { addressFree } from './sections';
 import { loadActor } from './draft-access';
 import { holdsAll } from './permissions';
 
@@ -40,8 +40,12 @@ export function publicGroup(key: string | undefined, names = publicGroupNames())
 // ---------- public pages (issue #268) ----------
 /** Every group page is under this address, whatever the organization calls its groups. */
 export const GROUPS_SLUG = 'groups';
-/** Are there group pages at all? A section added earlier with the address /groups/ keeps it. */
-export const groupPagesOn = (): boolean => groupsOn() && !getSection(GROUPS_SLUG);
+/** Are there group pages at all? A section added earlier with the address /groups/ keeps it, retired too (it leads on). */
+export const groupPagesOn = (): boolean => groupsOn() && addressFree(GROUPS_SLUG);
+/** Is the filter on section pages on? Unreadable counts as on, so nothing doubtful is kept in the page cache. */
+export function groupFilterOn(): boolean {
+  try { return groupsOn() && groupSettings().sectionFilter; } catch { return true; }
+}
 export const groupHref = (key: string): string => `/${GROUPS_SLUG}/${key}/`;
 /** The listed groups, retired ones too, that have a live story: the ones with a page. */
 export function liveGroupKeys(): Set<string> {

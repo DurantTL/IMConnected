@@ -24,14 +24,13 @@ if (groups instanceof Response) return groups;
 let view: { section: Section; area: { key: string; label: string }; stories: PublicStory[]; pages: number; filter?: GroupChoices } | undefined;
 if (!groups) {
   if (!section || !area) return new Response(null, { status: 404 });
-  let all: PublicStory[];
+  let narrowed: ReturnType<typeof groupFiltered>;
   try {
-    all = await getPublicStories();
+    narrowed = groupFiltered(bySection(await getPublicStories(), section.key, area.key), Astro.url);
   } catch (err) {
     return asUnavailable(err);
   }
-  const { list, filter } = groupFiltered(bySection(all, section.key, area.key), Astro.url);
-  if (filter?.selected) Astro.response.headers.set('Cache-Control', 'no-store');
+  const { list, filter } = narrowed;
   view = { section, area, stories: list.slice(0, PAGE_SIZE), pages: pageCount(list.length), filter };
 }
 ---

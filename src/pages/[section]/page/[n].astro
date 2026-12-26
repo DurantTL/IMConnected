@@ -17,16 +17,15 @@ const n = parsePageNumber(Astro.params.n);
 if (!section || n === null) return new Response(null, { status: 404 });
 const base = `/${section.key}/`;
 if (n === 1) return Astro.redirect(base, 301);
-let all: Awaited<ReturnType<typeof getPublicStories>>;
+let narrowed: ReturnType<typeof groupFiltered>;
 try {
-  all = await getPublicStories();
+  narrowed = groupFiltered(bySection(await getPublicStories(), section.key), Astro.url);
 } catch (err) {
   return asUnavailable(err);
 }
-const { list: matching, filter } = groupFiltered(bySection(all, section.key), Astro.url);
+const { list: matching, filter } = narrowed;
 const pages = pageCount(matching.length);
 if (n > pages) return new Response(null, { status: 404 });
 const stories = matching.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE);
-if (filter?.selected) Astro.response.headers.set('Cache-Control', 'no-store');
 ---
 <SectionList section={section} stories={stories} page={n} pages={pages} filter={filter} />

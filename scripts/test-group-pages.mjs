@@ -180,15 +180,15 @@ async function pages() {
   const data = JSON.parse(a.text.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
   check('breadcrumb data: Home, the list, the group', data['@graph'][1].itemListElement.map((x) => x.name).join() === 'Home,Conferences,Synthetic North');
   check('previous and next are linked', /rel="next" href="https:\/\/[^/]+\/groups\/north\/page\/2\/"/.test(a.text) && /rel="prev" href="https:\/\/[^/]+\/groups\/north\/"/.test(b.text) && canonical(b.text) === '/groups/north/page/2/');
-  check('its own cards do not repeat its name or link to it', !a.text.includes('card-group') && !a.text.includes('card-split'));
+  check('its own cards do not repeat its name', !a.text.split('</main>')[0].split('class="card ').slice(1).join('').includes('Synthetic North'));
   const index = await get('/groups/');
   const entries = [...index.text.matchAll(/<li><a href="\/groups\/([^"/]+)\/"><strong>([^<]*)<\/strong><span>([^<]*)<\/span>/g)].map((m) => `${m[1]}:${m[3]}`);
   check('the list: groups with stories, in their order, with counts; retired too', entries.join() === 'south:2 stories,north:24 stories,old:1 story', entries.join());
   check('...headed by the plural word', index.text.includes('<h1>Conferences</h1>') && !index.text.includes('Synthetic Empty') && !index.text.includes('Synthetic Gone'));
 
   const news = await get('/news/');
-  check('a card names its group with a link beside the headline link, never inside a link', news.text.includes('class="card-group" href="/groups/south/"') && news.text.includes('class="card-main" href="/stories/south-one/"') && !nested(news.text));
-  check('...the card styles are sent once', news.text.split('.card-split{position:relative}').length === 2);
+  const card = news.text.match(/<a class="card [^"]*" href="\/stories\/south-one\/"[\s\S]*?<\/a>/)?.[0] ?? '';
+  check('a card is one link that names its group as text', card.includes('Synthetic South') && !news.text.split('<main')[1].split('</main>')[0].includes('href="/groups/') && !nested(news.text));
   check('a card without a group is one link as before', /<a class="card [^"]*" href="\/stories\/plain-one\/"/.test(news.text));
   const home = await get('/');
   check('the home page has no link inside a link', !nested(home.text));
@@ -230,6 +230,18 @@ async function filter() {
     const x = await get(`/news/?group=${bad}`);
     check(`?group=${bad} is not a choice: the whole list, not kept, no echo`, x.status === 200 && cardSlugs(x.text).length === 20 && !x.headers.get('x-page-cache') && !x.text.includes('"><x>') && !meta(x.text, 'robots'));
   }
+  check('the category links keep the choice', f.text.includes('href="/news/churches/?group=south"') && r.text.includes('href="/news/churches/"'));
+  for (const u of ['/', '/stories/south-one/', '/groups/south/', '/stories.json']) {
+    await get(u);
+    const x = await get(`${u}?group=south`);
+    check(`${u}?group= is the ordinary kept page`, x.headers.get('x-page-cache') === 'hit' && (x.headers.get('cache-control') ?? '').includes('max-age'), `${x.headers.get('cache-control')}`);
+  }
+  const gone404 = await get('/news/page/99/?group=south');
+  check('a filtered address that is not there: 404, not kept', gone404.status === 404 && gone404.headers.get('cache-control') === 'no-store');
+  run('ALTER TABLE site_groups RENAME TO site_groups_away');
+  const broken = [await get('/news/?group=south'), await get('/groups/south/page/2/')];
+  run('ALTER TABLE site_groups_away RENAME TO site_groups');
+  check('groups that cannot be read: 503, not kept', broken.every((x) => x.status === 503 && x.headers.get('cache-control') === 'no-store'), broken.map((x) => x.status).join());
   const p1 = await get('/news/?group=north');
   const p2 = await get('/news/page/2/?group=north');
   check('paging keeps the filter', p1.text.includes('href="/news/page/2/?group=north"') && p2.status === 200 && p2.text.includes('href="/news/?group=north"') && cardSlugs(p1.text).length === 20 && cardSlugs(p2.text).length === 4, `${p2.status} ${cardSlugs(p2.text).length}`);
@@ -298,6 +310,17 @@ async function sectionWithTheAddress() {
   check('...no group page or link to one', gp.status === 404 && !/<a class="kicker" href="\/groups/.test(st.text) && st.text.includes('Synthetic North'), `${gp.status} ${st.status} ${st.text.includes('Synthetic North')}`);
   run("DELETE FROM added_sections WHERE key = 'groups'");
   await restart();
+  // ...and one that was retired still leads to what replaced it (issue #268 review).
+  run("INSERT INTO added_sections (key, data, position, created_at, retired_at, replaced_by) VALUES ('groups', ?, 9, 1, 2, 'features')", JSON.stringify({ label: 'Small groups', short: 'Groups', blurb: 'A made-up section.', submittable: false, areaRequired: false, areas: [] }));
+  await restart();
+  const [old, stale, map] = [await get('/groups/north/'), await get('/stories/north-01/'), await get('/sitemap.xml')];
+  check('a retired one still leads on, and nothing links to a group page', old.status === 301 && old.loc.endsWith('/features/') && !/<a class="kicker" href="\/groups/.test(stale.text) && stale.text.includes('Synthetic North') && !map.text.includes('/groups/'), `${old.status} ${old.loc}`);
+  feature(false);
+  await restart();
+  check('...with the feature off too, and a menu link to it stays', (await get('/groups/')).status === 301 && JSON.parse((await get('/api/navigation')).text).items.some((i) => i.href === '/groups/'));
+  feature(true);
+  run("DELETE FROM added_sections WHERE key = 'groups'");
+  await restart();
   const made = await post('/admin/sections/new', { version: '0', page_user: String(adminId), label: 'Groups', short: 'Groups', blurb: 'x', key: 'groups', action: 'review' });
   check('a new section cannot take the address now', /is already used by the site/.test(made.text), `${made.status}`);
 }
@@ -344,10 +367,19 @@ async function screens() {
     }
     const small = async (selector) => page.$$eval(selector, (els) => els.filter((e) => e.getClientRects().length).map((e) => [e.className, e.textContent.trim(), Math.round(e.getBoundingClientRect().width), e.getBoundingClientRect().height]).filter((r) => r[3] < 43.5 || r[2] < 43.5));
     await page.goto(BASE + '/news/', { waitUntil: 'load' });
-    const tiny = await small('[data-group-filter] a, a.card-group');
-    check(`at ${width}: the filter and the names on cards are 44px`, !tiny.length, JSON.stringify(tiny));
+    const tiny = await small('[data-group-filter] a');
+    check(`at ${width}: the filter is 44px`, !tiny.length, JSON.stringify(tiny));
     await page.goto(BASE + '/stories/south-one/', { waitUntil: 'load' });
     check(`at ${width}: the name on the story page is 44px`, !(await small('a.kicker[href^="/groups/"]')).length);
+    // A long name wraps; it must not lie over the links beside it.
+    const covered = await page.evaluate(() => {
+      document.querySelector('a.kicker[href^="/groups/"]').textContent = 'Synthetic Northern Conference of Everything';
+      return [...document.querySelectorAll('.article-categories a, .article h1')].filter((el) => [...el.getClientRects()].some((b) => [0.1, 0.5, 0.9].some((x) => [2, b.height / 2, b.height - 2].some((y) => {
+        const top = document.elementFromPoint(b.left + b.width * x, b.top + y);
+        return top && !el.contains(top) && !top.contains(el);
+      })))).map((el) => el.textContent.trim());
+    });
+    check(`at ${width}: the name covers no other link and not the headline`, !covered.length, covered.join());
     await page.goto(BASE + '/groups/north/', { waitUntil: 'load' });
     check(`at ${width}: the breadcrumb links are 44px`, !(await small('.article-breadcrumb a')).length);
     await context.close();
@@ -356,26 +388,10 @@ async function screens() {
   await page.goto(BASE + '/news/');
   await page.click('[data-group-filter] a:has-text("South")');
   check('the filter works without JavaScript', new URL(page.url()).search === '?group=south');
-  const card = page.locator('.card-split').first();
-  await card.locator('a.card-group').click();
+  await page.goto(BASE + '/stories/south-one/');
+  await page.click('a.kicker[href="/groups/south/"]');
   await page.waitForURL('**/groups/south/');
-  check('the name on a card leads to the group', true);
-  await page.goto(BASE + '/news/?group=south');
-  const box = await page.locator('.card-split').first().boundingBox();
-  await page.mouse.click(box.x + box.width / 2, box.y + 30);
-  await page.waitForURL('**/stories/south-one/');
-  check('the rest of the card leads to the story', true);
-  await page.goto(BASE + '/news/?group=south');
-  const stops = [];
-  for (let i = 0; i < 60; i++) {
-    await page.keyboard.press('Tab');
-    const at = await page.evaluate(() => (document.activeElement.closest('.card-split') ? `${document.activeElement.className} ${document.activeElement.getAttribute('href')}` : ''));
-    if (at) stops.push(at);
-    if (stops.length === 2) break;
-  }
-  check('by keyboard: the name, then the headline', stops.join('|') === 'card-group /groups/south/|card-main /stories/south-one/', stops.join('|'));
-  await page.evaluate(() => 1).catch(() => {});
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'card-focus-1280.png') });
+  check('the name on a story leads to the group', true);
   await context.close();
 }
 
@@ -395,7 +411,7 @@ try {
   await screens();
   await sectionWithTheAddress();
   await big();
-  check('the server logged no error', !/\[stories\]|TypeError|ReferenceError/.test(logs.join('')), logs.join('').slice(-1500));
+  check('the server logged no error', !/\[stories\]|TypeError|ReferenceError/.test(logs.join('').replace(/\[stories\] could not read the stories table: no such table: site_groups/g, '')), logs.join('').slice(-1500));
 } finally {
   await browser?.close();
   await stop();
