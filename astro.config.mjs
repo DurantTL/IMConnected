@@ -19,6 +19,8 @@ const themeStatic = fileURLToPath(new URL('./src/lib/theme-static.ts', import.me
 // The same hook also answers the older /images/stories/ files (src/lib/photo-static.ts): the build's static files would
 // otherwise be sent with their hidden information, and for unpublished stories too.
 const photoStatic = fileURLToPath(new URL('./src/lib/photo-static.ts', import.meta.url));
+// Forwarding old addresses (issue #263): around the answer the app has made, so only a "not found" is ever looked up.
+const redirectServe = fileURLToPath(new URL('./src/lib/redirect-serve.ts', import.meta.url));
 const slowUploads = fileURLToPath(new URL('./src/lib/slow-uploads.ts', import.meta.url)); // recordings on a slow line (issue #257)
 const patch = (/** @type {string} */ code, /** @type {string} */ find, /** @type {string} */ put) => {
   // Exactly once: patching the first of two would leave the real call alone without a word.
@@ -51,7 +53,11 @@ const themeStaticPlugin = {
     if (/@astrojs[\\/]node[\\/]dist[\\/]serve-app\.js$/.test(file)) {
       const out = patch(code, 'const webStream = Readable.toWeb(stream);', 'const themed = themedHtmlFile(fullPath);\n\t\t\tconst webStream = themed ?? Readable.toWeb(stream);\n\t\t\tif (themed !== null) stream.destroy();');
       done('serve-app.js');
-      return { code: `import { themedHtmlFile } from ${JSON.stringify(themeStatic)};\n${out}`, map: null };
+      // Both places the app's answer is written (a matched route and no route at all).
+      const answer = 'await writeResponse(response, res);';
+      const found = out.split(answer).length - 1;
+      if (found !== 2) throw new Error(`theme-static: the Node adapter contains "${answer}" ${found} times instead of twice`);
+      return { code: `import { themedHtmlFile } from ${JSON.stringify(themeStatic)};\nimport { forwardMissing } from ${JSON.stringify(redirectServe)};\n${out.replaceAll(answer, 'await writeResponse(forwardMissing(req, response), res);')}`, map: null };
     }
   },
 };

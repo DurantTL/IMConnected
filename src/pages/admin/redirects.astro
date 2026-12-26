@@ -1,0 +1,343 @@
+---
+// Old links (issue #263): forward old addresses, import them from a file, see what people could not find, and try an
+// address. Plain forms and links, so it works without JavaScript. Every change is version-checked and audited with ids
+// and counts only; redirect-store.ts is the only writer.
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../lib/permissions';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+import {
+  MISSED_DAYS, MISSED_LIMIT, applyImport, findForward, forwardById, forwardsCsv, listForwards, listMissed, previewImport, removeForward,
+  removeMissed, saveForward, setMissed, settings, type Plan, type PlanRow,
+} from '../../lib/redirect-store';
+import { IMPORT_MAX_BYTES, neverForwarded, readPath, readSource } from '../../lib/redirect-rules';
+import { askAsReader } from '../../lib/redirect-serve';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'redirects.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
+const ip = clientIp(Astro.request, Astro.clientAddress);
+const host = Astro.request.headers.get('host') ?? Astro.url.host;
+const PATH = '/admin/redirects';
+const params = Astro.url.searchParams;
+
+if (Astro.request.method === 'GET' && params.get('download') === '1') {
+  return new Response(forwardsCsv(), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="old-links.csv"' } });
+}
+
+const q = (params.get('q') ?? '').slice(0, 200);
+let error = '', success = '';
+let form: FormData | null = null;
+let plan: Plan | null = null;
+let planText = '';
+const typed = { id: 0, version: 0, from: (params.get('from') ?? '').slice(0, 510), to: '', permanent: true };
+
+const editing = Number(params.get('edit') ?? 0);
+if (editing) {
+  const row = forwardById(editing);
+  if (row) Object.assign(typed, { id: row.id, version: row.version, from: row.source, to: row.target, permanent: row.permanent === 1 });
+  else error = 'That forward is no longer there.';
+}
+
+const NOTICES: Record<string, string> = {
+  added: 'Added.', saved: 'Saved.', unchanged: 'No changes to save.', removed: 'Removed.', 'missed-on': 'Missed addresses are now kept.',
+  'missed-off': 'Missed addresses are no longer kept.', cleared: 'Removed from the list.', occupied: 'Saved. There is a page at the old address now, so readers still see that page. The forward starts working if the page goes.',
+};
+if (Astro.request.method === 'GET') {
+  const n = params.get('n') ?? '';
+  success = Object.hasOwn(NOTICES, n) ? NOTICES[n] : '';
+  const added = Number(params.get('added') ?? -1), changed = Number(params.get('changed') ?? -1);
+  if (n === 'imported' && Number.isSafeInteger(added) && Number.isSafeInteger(changed) && added >= 0 && changed >= 0) success = `Imported. ${added} added, ${changed} changed.`;
+}
+
+const done = (query: string) => Astro.redirect(`${PATH}?${query}`, 303);
+const STALE = 'Someone else changed this while you were looking at it, so nothing was saved. Check what is there now, then try again.';
+
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const read = await readFormLimited(Astro.request, 2 * IMPORT_MAX_BYTES);
+  form = read && read !== 'too_big' ? read : null;
+  const text = (name: string) => String(form?.get(name) ?? '');
+  if (read === 'too_big') fail(413, 'That file is too large. A file can be at most 1 MB.');
+  else if (!form) fail(400, 'The form is unreadable.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const action = text('action');
+    const id = Number(text('id') || 0), version = Number(text('version') || 0);
+    if (action === 'save') {
+      Object.assign(typed, { id, version, from: text('from').slice(0, 510), to: text('to').slice(0, 2100), permanent: text('type') !== '302' });
+      // What a reader gets at the two addresses now: the new one must not itself lead on, and a page at the old one wins.
+      const source = readSource(typed.from);
+      const target = typed.to.trim();
+      const ahead = target.startsWith('/') && !target.startsWith('//') && !target.includes('*') ? readPath(target.split(/[?#]/)[0]) : null;
+      const onward = ahead && !neverForwarded(ahead.key) ? await askAsReader(ahead.path, host) : null;
+      // A built page's address may only add its closing slash; that is the same address.
+      const leadsOn = onward && onward.status >= 300 && onward.status < 400 && onward.location.replace(/\/(?=$|[?#])/, '') !== ahead!.path;
+      const now = !('error' in source) && !source.folder ? await askAsReader(source.source, host) : null;
+      // One of our own forwards is judged by the rules below, which say it better.
+      if (leadsOn && !findForward(ahead!, '')) fail(400, `That new address sends readers on to ${onward!.location}. Use the final address.`);
+      else {
+        const result = saveForward({ id, version, from: typed.from, to: typed.to, permanent: typed.permanent }, user.id, ip);
+        if (result.status === 'saved') return done(`n=${now?.status === 200 ? 'occupied' : result.added ? 'added' : 'saved'}`);
+        if (result.status === 'unchanged') return done('n=unchanged');
+        if (result.status === 'conflict') fail(409, STALE);
+        else fail(400, result.error);
+      }
+    } else if (action === 'remove') {
+      if (removeForward(id, version, user.id, ip) === 'removed') return done(`n=removed${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+      fail(409, STALE);
+    } else if (action === 'preview') {
+      const file = form.get('file');
+      if (!(file instanceof File) || !file.size) fail(400, 'Choose a file first.');
+      else if (file.size > IMPORT_MAX_BYTES) fail(413, 'That file is too large. A file can be at most 1 MB.');
+      else {
+        planText = await file.text();
+        const result = previewImport(planText);
+        if ('error' in result) fail(400, result.error);
+        else plan = result;
+      }
+    } else if (action === 'apply') {
+      planText = Buffer.from(text('data'), 'base64').toString('utf8');
+      let result: ReturnType<typeof applyImport>;
+      try {
+        result = applyImport(planText, Number(text('revision') || -1), user.id, ip);
+      } catch (err) {
+        console.error('[redirects] an import could not be saved:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
+        Astro.response.status = 500;
+        result = { status: 'invalid', error: 'The import could not be saved, so nothing was imported. Try again.' };
+      }
+      if (result.status === 'done') return done(`n=imported&added=${result.added}&changed=${result.changed}`);
+      if (result.status === 'invalid') fail(Astro.response.status === 500 ? 500 : 400, result.error);
+      else {
+        fail(409, 'The forwards changed after this preview was made, so nothing was imported. Here is the preview as things are now.');
+        const again = previewImport(planText);
+        if (!('error' in again)) plan = again;
+      }
+    } else if (action === 'missed') {
+      const on = text('on') === '1';
+      if (setMissed(on, version, user.id, ip) === 'saved') return done(`n=missed-${on ? 'on' : 'off'}`);
+      fail(409, STALE);
+    } else if (action === 'miss_remove') {
+      removeMissed(text('path'), user.id, ip);
+      return done('n=cleared');
+    } else if (action === 'miss_clear') {
+      if (text('confirm') !== 'yes') fail(400, 'Tick the box to remove all missed addresses.');
+      else { removeMissed(null, user.id, ip); return done('n=cleared'); }
+    } else fail(400, 'That is not something this page can do.');
+  }
+}
+
+// "Try an address": what someone who is not signed in gets, and which forward that is.
+const tried = (params.get('try') ?? '').trim().slice(0, 510);
+let answer = '';
+if (tried) {
+  const read = readPath(tried.split(/[?#]/)[0]);
+  const query = tried.includes('?') ? tried.slice(tried.indexOf('?') + 1).split('#')[0] : '';
+  if (!tried.startsWith('/') || !read) answer = 'That is not an address on this site. Start with one /, such as /old-page.';
+  else if (neverForwarded(read.key)) answer = 'Forwards never apply to the dashboard, the APIs or files.';
+  else {
+    const forward = findForward(read, query);
+    const got = await askAsReader(read.path, host);
+    const kind = (permanent: boolean) => (permanent ? 'for good (301)' : 'for now (302)');
+    const to = forward ? `${forward.location}, ${kind(forward.permanent)}` : '';
+    if (!got) answer = forward ? `If there is no page there, readers are sent to ${to}.` : 'No forward covers this address.';
+    else if (got.status === 200) answer = `Readers see a page at this address.${forward ? ' A forward never replaces a page, so yours waits until that page is gone.' : ''}`;
+    else if (got.status >= 300 && got.status < 400) {
+      answer = forward && got.location.split('?')[0] === forward.location.split('?')[0]
+        ? `Readers are sent to ${to}.`
+        : `The site itself sends readers to ${got.location}.`;
+    } else if (got.status === 404) answer = 'Readers see “We couldn’t find that page”. No forward covers this address.';
+    else answer = `The site answered ${got.status} just now. Try again in a moment.`;
+  }
+}
+
+const list = listForwards(q, Number(params.get('page') ?? 1));
+const prefs = settings();
+const missed = listMissed();
+const pageHref = (n: number) => `${PATH}?${new URLSearchParams({ ...(q ? { q } : {}), ...(n > 1 ? { page: String(n) } : {}) })}#list`;
+const GROUPS: { key: 'add' | 'change' | 'skip' | 'refuse'; title: string; empty: string }[] = [
+  { key: 'add', title: 'Will be added', empty: 'Nothing new.' },
+  { key: 'change', title: 'Will be changed', empty: 'Nothing changes.' },
+  { key: 'skip', title: 'Skipped', empty: 'Nothing skipped.' },
+  { key: 'refuse', title: 'Refused', empty: 'Nothing refused.' },
+];
+const willDo = plan ? plan.add.length + plan.change.length : 0;
+const words = (r: PlanRow) => (r.to ? `${r.from} goes to ${r.to}` : r.from);
+const data = plan ? Buffer.from(planText, 'utf8').toString('base64') : '';
+---
+<Admin title="Old links" current="redirects">
+  <p class="admin-eyebrow">Google and search</p>
+  <h1>Old links</h1>
+  <p>Send old links to the right page, so nobody hits a dead end. A page that exists is always shown: a forward only works where readers would otherwise find nothing.</p>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+
+  {plan && (
+    <section class="admin-card rd-card" id="preview" aria-labelledby="preview-h">
+      <h2 id="preview-h">Preview of the import</h2>
+      <p>{`${plan.add.length} to add, ${plan.change.length} to change, ${plan.skip.length} skipped, ${plan.refuse.length} refused. Nothing has been saved yet.`}</p>
+      <div class="rd-actions">
+        {willDo > 0 && (
+          <form method="post" action={PATH}>
+            <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="apply" />
+            <input type="hidden" name="revision" value={plan.revision} /><input type="hidden" name="data" value={data} />
+            <button type="submit">{`Import ${willDo} ${willDo === 1 ? 'forward' : 'forwards'}`}</button>
+          </form>
+        )}
+        <a class="rd-link" href={PATH}>Cancel</a>
+      </div>
+      {GROUPS.map((g) => (
+        <details open={plan![g.key].length > 0}>
+          <summary>{g.title} ({plan![g.key].length})</summary>
+          {plan![g.key].length ? (
+            <ul class="rd-list">
+              {plan![g.key].map((r) => (
+                <li><span class="rd-what"><strong>Line {r.line}:</strong> {words(r)}{r.was && <small>Now goes to {r.was}</small>}{r.reason && <small>{r.reason}</small>}</span></li>
+              ))}
+            </ul>
+          ) : <p class="admin-note">{g.empty}</p>}
+        </details>
+      ))}
+    </section>
+  )}
+
+  <section class="admin-card rd-card" id="add" aria-labelledby="add-h">
+    <h2 id="add-h">{typed.id ? 'Change this forward' : 'Add a forward'}</h2>
+    <form method="post" action={`${PATH}${typed.id ? `?edit=${typed.id}` : ''}`} class="rd-form">
+      <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="save" />
+      <input type="hidden" name="id" value={typed.id} /><input type="hidden" name="version" value={typed.version} />
+      <label for="rd-from">Old address</label>
+      <input id="rd-from" name="from" required maxlength="510" placeholder="/old-page" value={typed.from} aria-describedby="rd-from-help" autocapitalize="off" spellcheck="false" />
+      <p class="admin-note" id="rd-from-help">The part after your site’s name. For everything inside an old folder, end with /* such as /old-news/*.</p>
+      <label for="rd-to">New address</label>
+      <input id="rd-to" name="to" required maxlength="2050" placeholder="/new-page" value={typed.to} aria-describedby="rd-to-help" autocapitalize="off" spellcheck="false" />
+      <p class="admin-note" id="rd-to-help">A page on this site, or a full https:// address. After an old folder, /news/* keeps the rest of the address.</p>
+      <label for="rd-type">Kind</label>
+      <select id="rd-type" name="type">
+        <option value="301" selected={typed.permanent}>Permanent: the page has moved for good</option>
+        <option value="302" selected={!typed.permanent}>Temporary: it will come back</option>
+      </select>
+      <div class="rd-actions">
+        <button type="submit">{typed.id ? 'Save the forward' : 'Add forward'}</button>
+        {typed.id > 0 && <a class="rd-link" href={PATH}>Cancel</a>}
+      </div>
+    </form>
+  </section>
+
+  <section class="admin-card rd-card" id="try" aria-labelledby="try-h">
+    <h2 id="try-h">Try an address</h2>
+    <form method="get" action={`${PATH}#try`} class="rd-form">
+      <label for="rd-try">Address</label>
+      <input id="rd-try" name="try" required maxlength="510" placeholder="/old-page" value={tried} autocapitalize="off" spellcheck="false" />
+      <div class="rd-actions"><button type="submit">Try it</button></div>
+    </form>
+    {answer && <p class="rd-answer" role="status">{answer}</p>}
+  </section>
+
+  <section class="admin-card rd-card" id="list" aria-labelledby="list-h">
+    <h2 id="list-h">{`Forwards (${list.all.toLocaleString('en-US')})`}</h2>
+    {list.all > 0 && (
+      <form method="get" action={`${PATH}#list`} class="rd-search" role="search">
+        <label for="rd-q">Find a forward</label>
+        <input id="rd-q" name="q" type="search" maxlength="200" value={q} />
+        <button type="submit">Search</button>
+      </form>
+    )}
+    {list.rows.length ? (
+      <ul class="rd-list">
+        {list.rows.map((r) => (
+          <li>
+            <span class="rd-what">
+              <strong>{r.source}</strong> goes to {r.target}
+              <small>{r.permanent ? 'Permanent' : 'Temporary'}. {r.hits ? `Used ${r.hits.toLocaleString('en-US')} ${r.hits === 1 ? 'time' : 'times'}, last on ${r.last_day}.` : 'Not used yet.'}</small>
+            </span>
+            <a class="rd-link" href={`${PATH}?edit=${r.id}#add`} aria-label={`Edit ${r.source}`}>Edit</a>
+            <form method="post" action={`${PATH}${q ? `?q=${encodeURIComponent(q)}` : ''}`}>
+              <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="remove" />
+              <input type="hidden" name="id" value={r.id} /><input type="hidden" name="version" value={r.version} />
+              <button type="submit" class="rd-remove" aria-label={`Remove ${r.source}`}>Remove</button>
+            </form>
+          </li>
+        ))}
+      </ul>
+    ) : <p class="admin-note">{q ? 'No forward matches that.' : 'None yet.'}</p>}
+    {list.pages > 1 && (
+      <nav class="rd-pager" aria-label="Pages of forwards">
+        {list.page > 1 && <a class="rd-link" href={pageHref(list.page - 1)}>Previous</a>}
+        <span>Page {list.page} of {list.pages}</span>
+        {list.page < list.pages && <a class="rd-link" href={pageHref(list.page + 1)}>Next</a>}
+      </nav>
+    )}
+    {list.all > 0 && <p><a class="rd-link" href={`${PATH}?download=1`} download>Download the list (CSV)</a></p>}
+  </section>
+
+  <section class="admin-card rd-card" id="import" aria-labelledby="import-h">
+    <h2 id="import-h">Import from a file</h2>
+    <p>A CSV file with the columns old and new, or one “old new” pair on each line. At most 1 MB and 5,000 rows. You see what will happen first.</p>
+    <form method="post" action={`${PATH}#preview`} enctype="multipart/form-data" class="rd-form">
+      <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="preview" />
+      <label for="rd-file">File</label>
+      <input id="rd-file" name="file" type="file" accept=".csv,.txt,text/csv,text/plain" required />
+      <div class="rd-actions"><button type="submit">Preview the import</button></div>
+    </form>
+  </section>
+
+  <section class="admin-card rd-card" id="missed" aria-labelledby="missed-h">
+    <h2 id="missed-h">Missed addresses</h2>
+    <p>Addresses people asked for that led nowhere. Only the address is kept, with a count and the first and last day: nothing about who asked. The list holds at most {MISSED_LIMIT} addresses for {MISSED_DAYS} days.</p>
+    <p><strong>{prefs.missed_on ? 'Missed addresses are being kept.' : 'Missed addresses are not being kept.'}</strong></p>
+    <form method="post" action={`${PATH}#missed`}>
+      <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="missed" />
+      <input type="hidden" name="version" value={prefs.version} /><input type="hidden" name="on" value={prefs.missed_on ? '0' : '1'} />
+      <button type="submit">{prefs.missed_on ? 'Stop keeping them' : 'Start keeping them'}</button>
+    </form>
+    {missed.length ? (
+      <>
+        <ul class="rd-list">
+          {missed.map((m) => (
+            <li>
+              <span class="rd-what"><strong>{m.path}</strong><small>{`Asked for ${m.hits.toLocaleString('en-US')} ${m.hits === 1 ? 'time' : 'times'}, first on ${m.first_day}, last on ${m.last_day}.`}</small></span>
+              <a class="rd-link" href={`${PATH}?from=${encodeURIComponent(m.path)}#add`} aria-label={`Forward it: ${m.path}`}>Forward it</a>
+              <form method="post" action={`${PATH}#missed`}>
+                <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="miss_remove" />
+                <input type="hidden" name="path" value={m.path_key} />
+                <button type="submit" class="rd-remove" aria-label={`Remove ${m.path}`}>Remove</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+        <form method="post" action={`${PATH}#missed`} class="rd-actions">
+          <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="miss_clear" />
+          <label class="rd-check"><input type="checkbox" name="confirm" value="yes" required /> Yes, remove the whole list</label>
+          <button type="submit" class="rd-remove">Remove all</button>
+        </form>
+      </>
+    ) : <p class="admin-note">Nothing in the list.</p>}
+  </section>
+</Admin>
+<style is:global>
+  .rd-card { max-width: 52rem; min-width: 0; }
+  .rd-card h2 { margin-top: 0; }
+  .rd-form { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+  .rd-form input, .rd-form select, .rd-search input { min-height: 44px; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
+  .rd-form .admin-note { margin: 0 0 8px; }
+  .rd-card button { min-height: 44px; }
+  .rd-list button, .rd-actions button, .rd-search button { margin: 0; }
+  .rd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; }
+  .rd-actions form { margin: 0; }
+  .rd-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .rd-search input { flex: 1 1 12rem; width: auto; }
+  .rd-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 700; }
+  .rd-list { list-style: none; margin: 8px 0; padding: 0; }
+  .rd-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--adm-line); }
+  .rd-list form { margin: 0; }
+  .rd-what { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+  .rd-what small { display: block; color: var(--adm-muted); }
+  .rd-card .rd-remove { background: var(--adm-coral-soft); color: var(--adm-ink); border: 1px solid var(--adm-coral); }
+  .rd-check { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 44px; }
+  .rd-card .rd-check input { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; }
+  .rd-card summary { min-height: 44px; display: list-item; padding-top: 12px; box-sizing: border-box; font-weight: 700; cursor: pointer; }
+  .rd-answer { overflow-wrap: anywhere; padding: 10px 14px; border-left: 4px solid var(--adm-line); }
+  .rd-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+</style>

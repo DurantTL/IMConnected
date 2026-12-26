@@ -54,7 +54,7 @@ function customRole(id, grants) {
   run('INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES (?, ?, 0, 1, 1, 1)', id, `Synthetic ${id}`);
   for (const [p, s] of [['stories.write', 'all'], ...grants]) run('INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES (?, ?, ?)', id, p, s);
 }
-const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all'], ['organization.manage', 'all'], ['guide.manage', 'all']];
+const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all'], ['organization.manage', 'all'], ['guide.manage', 'all'], ['redirects.manage', 'all']];
 function seed(dir, root) {
   db = openDatabase(dir);
   runMigrations(db, readMigrationsFromDir(path.join(root, 'src/lib/db/migrations')));
@@ -120,7 +120,7 @@ const GROUPS = [
   ['People and roles', ['/admin/editors', '/admin/roles', '/admin/notices', '/admin/security']],
   ['Publishing', ['/admin/publishing-rules', '/admin/homepage']],
   ['Features', ['/admin/features']],
-  ['Google and search', []],
+  ['Google and search', ['/admin/redirects']],
   ['Connections', ['/admin/services']],
   ['Backups and upkeep', ['/admin/backups', '/admin/storage', '/admin/audit']],
   ['Just for you', ['/admin/account', '/admin/profile']],
@@ -195,7 +195,7 @@ async function everyone() {
     check(`${who}: Settings lists exactly the settings screens that open`, listed.slice().sort().join() === opens.slice().sort().join(), `${listed} / ${opens}`);
     const want = GROUPS.filter((g) => g[1].some((u) => opens.includes(u))).map((g) => g[0]);
     check(`${who}: only groups with something in them are shown`, headings(index.text).join('; ') === want.join('; '), headings(index.text).join('; '));
-    check(`${who}: nothing is "coming soon"`, !/coming soon|not yet|>Google and search</i.test(mainOf(index.text)));
+    check(`${who}: nothing is "coming soon"`, !/coming soon|not yet/i.test(mainOf(index.text)));
     const hidden = SCREEN_URLS.filter((u) => !opens.includes(u));
     const names = (html) => hidden.filter((u) => new RegExp(`href="${u}([#?/"])`).test(html));
     check(`${who}: the page's source never names a hidden screen`, names(index.text).length === 0, names(index.text).join());
@@ -247,7 +247,7 @@ async function search_() {
   }
   check('the check of places would catch a missing place or screen', !!(await broken('admin', '/admin/security#no-such-place')) && !!(await broken('admin', '/admin/no-such-screen')) && !(await broken('admin', '/admin/security#sec-idleHours')));
   const none = await search('admin', 'zebra crossing');
-  check('nothing found says so and offers every group', resultsOf(none.text).includes('No setting matches') && headings(none.text).length === 8 && h1s(none.text) === 1, headings(none.text).join());
+  check('nothing found says so and offers every group', resultsOf(none.text).includes('No setting matches') && headings(none.text).length === 9 && h1s(none.text) === 1, headings(none.text).join());
   for (const text of ['"><script>alert(1)</script>', "' OR 1=1 --", '<img src=x onerror=alert(1)>', '%', '\u0000', '__proto__', 'constructor', 'x'.repeat(4000), '‮gnp.exe']) {
     const r = await search('admin', text);
     check(`hostile search ${JSON.stringify(text.slice(0, 24))}`, r.status === 200 && !visible(r.text).includes('<script>alert') && !visible(r.text).includes('<img src=x') && h1s(r.text) === 1 && links(r.text).length === 0, `${r.status} ${links(r.text).length}`);

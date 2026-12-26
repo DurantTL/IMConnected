@@ -18,7 +18,7 @@ import { organization, inPlaceWords, zoneShortWords } from '../lib/organization'
 
 interface Props {
   title: string;
-  current?: 'notices' | 'home' | 'review' | 'settings' | 'content' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'organization' | 'features' | 'publishing-rules' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'style-guide' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'storage' | 'audit' | 'find' | 'help';
+  current?: 'notices' | 'home' | 'review' | 'settings' | 'content' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'organization' | 'features' | 'publishing-rules' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'style-guide' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'storage' | 'redirects' | 'audit' | 'find' | 'help';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -79,6 +79,7 @@ const ICONS: Record<string, string> = {
   services: 'M9 7H6a5 5 0 000 10h3M15 7h3a5 5 0 010 10h-3M8 12h8',
   notices: 'M4 6h16v12H4zM4 7l8 6 8-6',
   storage: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01',
+  redirects: 'M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4',
   backups: 'M4 7c0-2 16-2 16 0v10c0 2-16 2-16 0zM4 12c0 2 16 2 16 0',
   roles: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4',
   editors: 'M9 11a3 3 0 100-6 3 3 0 000 6zM3 20c0-3 3-5 6-5s6 2 6 5M16 5a3 3 0 010 6M18 15c2 1 3 3 3 5',
