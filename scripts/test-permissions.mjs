@@ -43,7 +43,7 @@ function unit() {
   }
   for (const actor of [admin, editor, writer]) for (const action of ['draft.destroy', 'admin', '', 'toString', 'constructor', '__proto__']) check(`unknown action ${JSON.stringify(action)} is refused (${actor.id})`, !P.can(actor, action, own));
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
-  check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
+  check('administrators may do every action (the groups screen only while that feature is on; it starts off)', P.ACTIONS.every((a) => P.can(admin, a, own) === (a !== 'groups.manage')));
   // Issue #244 named each administrator area; an Editor holds none of them (only the calendar, which everyone has).
   const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage'];
   check('editors may do everything but what only administrators may', P.ACTIONS.every((a) => P.can(editor, a, own) === !ADMINS_ONLY.includes(a)), P.ACTIONS.filter((a) => !P.can(editor, a, own)).join());
@@ -435,7 +435,7 @@ async function routeMatrix() {
     'admin/backups.astro': ['/admin/backups', adminOnly],
     'admin/security.astro': ['/admin/security', adminOnly],
     'admin/organization.astro': ['/admin/organization', adminOnly],
-    'admin/groups.astro': ['/admin/groups', adminOnly],
+    'admin/groups.astro': ['/admin/groups', s('login', 404, 404, 404)], // conferences and groups start off (issue #267)
     'admin/features.astro': ['/admin/features', adminOnly], 'admin/publishing-rules.astro': ['/admin/publishing-rules', adminOnly],
     'admin/storage.astro': ['/admin/storage', adminOnly],
     'admin/search.astro': ['/admin/search', adminOnly], 'admin/google.astro': ['/admin/google', adminOnly],

@@ -81,7 +81,7 @@ function migration() {
   check('...changes no existing account', JSON.stringify(d.prepare(`SELECT ${cols} FROM users ORDER BY id`).all()) === rows && d.prepare('SELECT COUNT(*) n FROM users WHERE role_id IS NOT NULL').get().n === 0);
   check('...and gives nobody anything extra', d.prepare('SELECT COUNT(*) n FROM user_permissions').get().n === 0);
   const seeded = d.prepare('SELECT id, name, builtin FROM roles ORDER BY id').all();
-  check('the four built-in roles are seeded', seeded.map((r) => r.id).join() === 'admin,contributor,editor,section' && seeded.every((r) => r.builtin === 1 && r.name === C.BUILTIN_ROLES[r.id].name));
+  check('the five built-in roles are seeded', seeded.map((r) => r.id).join() === 'admin,communicator,contributor,editor,section' && seeded.every((r) => r.builtin === 1 && r.name === C.BUILTIN_ROLES[r.id].name));
   for (const id of C.BUILTIN_ROLE_IDS) {
     const stored = d.prepare('SELECT permission p, scope s FROM role_permissions WHERE role_id = ?').all(id).map((r) => `${r.p} ${r.s}`).sort();
     check(`the seeded rows of ${id} are the ones the code holds`, stored.join() === C.BUILTIN_ROLES[id].grants.map(([p, s]) => `${p} ${s}`).sort().join(), stored.join());
@@ -100,14 +100,15 @@ function catalogue() {
   check('the administrator holds every permission', C.BUILTIN_ROLES.admin.grants.length === keys.length);
   check('only writing your own drafts is fixed; a Contributor also has the calendar and the photo library', C.FLOOR.join() === 'stories.write' && C.BUILTIN_ROLES.contributor.grants.map(([k]) => k).join() === 'stories.write,calendar.view,media.use');
   check('the older levels match what the previous release granted', C.olderAccessFor(C.BUILTIN_ROLES.admin.grants) === 'full' && C.olderAccessFor(C.BUILTIN_ROLES.editor.grants) === 'full' && C.olderAccessFor(C.BUILTIN_ROLES.section.grants) === 'section' && C.olderAccessFor(C.BUILTIN_ROLES.contributor.grants) === 'contributor' && C.olderAccessFor([]) === 'contributor');
+  check('an older release reads a Communicator as a Contributor, nothing more', C.olderAccessFor(C.BUILTIN_ROLES.communicator.grants) === 'contributor');
   check('a role short of one editor permission is not stored as full', C.OLDER_IMAGE_GRANTS.full.every(([k]) => C.FLOOR.includes(k) || C.olderAccessFor(C.BUILTIN_ROLES.editor.grants.filter(([p]) => p !== k)) !== 'full'));
-  check('unknown permissions and scopes are not valid', !C.permission('nope') && !C.permission('__proto__') && !C.permission('toString') && !C.validScope('stories.edit', 'group') && !C.validScope('page.manage', 'sections') && C.validScope('page.manage', 'all'));
+  check('unknown permissions and scopes are not valid', !C.permission('nope') && !C.permission('__proto__') && !C.permission('toString') && !C.validScope('stories.edit', 'planet') && !C.validScope('page.manage', 'sections') && C.validScope('page.manage', 'all'));
 
   const custom = (grants, more = {}) => ({ id: 9, role: 'editor', access: 'contributor', roleId: 'r_x', roleName: 'Synthetic role', rolePermissions: grants, sections: ['youth'], ...more });
   const draft = (over = {}) => ({ createdBy: 1, source: 'form', status: 'new', everLive: false, scheduled: false, section: 'youth', reviewState: 'submitted', ...over });
   const none = custom(null);
   check('a role that is not known grants nothing', P.ACTIONS.every((a) => !P.can(none, a, draft())) && P.draftScope(none) === 'none' && P.storyScope(none) === 'none' && !P.mayReachPath(none, '/admin/media'));
-  const bogus = custom([['stories.destroy', 'all'], ['stories.publish', 'everywhere'], ['page.manage', 'own'], ['stories.publish', 'group']]);
+  const bogus = custom([['stories.destroy', 'all'], ['stories.publish', 'everywhere'], ['page.manage', 'own'], ['stories.publish', 'planet']]);
   check('unknown permissions and scopes grant nothing', !P.can(bogus, 'draft.publish', draft()) && !P.can(bogus, 'page.manage') && !P.can(bogus, 'stories.destroy'));
   const sneaky = custom([['stories.edit', 'all']], { roleId: 'admin' });
   check('a role that claims to be the administrator without being one grants nothing', P.ACTIONS.every((a) => !P.can(sneaky, a, draft())));
@@ -184,7 +185,7 @@ async function store() {
 
   // --- creating, copying, renaming
   check('only people with roles.manage make roles', R.createRole(editor, { name: 'Nope' }, NONE).status === 403);
-  const conf = R.createRole(admin, { name: 'Conference communicator', copyOf: 'section', grants: [['stories.edit', 'all'], ['stories.publish', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all']] }, NONE);
+  const conf = R.createRole(admin, { name: 'Area communicator', copyOf: 'section', grants: [['stories.edit', 'all'], ['stories.publish', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all']] }, NONE);
   check('an administrator makes a role', conf.ok, JSON.stringify(conf));
   check('...with writing added, and the calendar and library left off as asked', ['stories.write', 'calendar.view', 'media.use'].map((k) => R.getRole(conf.id).grants.some(([p]) => p === k)).join() === 'true,false,false');
   check('...audited with permission keys and ids only', lastAudit().action === 'role.create' && !lastAudit().detail.includes('communicator'), lastAudit().detail);
@@ -194,8 +195,8 @@ async function store() {
   const copy = R.createRole(admin, { name: 'Copy of editor', copyOf: 'editor' }, NONE);
   check('a copy has the same rows', copy.ok && R.getRole(copy.id).grants.length === R.getRole('editor').grants.length);
   check('the administrator role cannot be copied', R.createRole(admin, { name: 'Shadow', copyOf: 'admin' }, NONE).ok === false);
-  check('names are unique, whatever the case', R.createRole(admin, { name: 'conference COMMUNICATOR' }, NONE).ok === false && R.createRole(admin, { name: '  ' }, NONE).ok === false);
-  check('unknown permissions and scopes are refused', ['nope', 'stories.edit'].every((k) => R.createRole(admin, { name: `bad ${k}`, grants: [[k, k === 'nope' ? 'all' : 'group']] }, NONE).ok === false));
+  check('names are unique, whatever the case', R.createRole(admin, { name: 'area COMMUNICATOR' }, NONE).ok === false && R.createRole(admin, { name: '  ' }, NONE).ok === false);
+  check('unknown permissions and scopes are refused', ['nope', 'stories.edit'].every((k) => R.createRole(admin, { name: `bad ${k}`, grants: [[k, k === 'nope' ? 'all' : 'planet']] }, NONE).ok === false));
   check('the administrator role cannot be changed, renamed or removed', R.setRolePermissions(admin, 'admin', 1, [], NONE).status === 403 && R.renameRole(admin, 'admin', 1, 'x', NONE).status === 403 && R.deleteRole(admin, 'admin', 1, NONE).status === 403);
   check('built-in roles cannot be renamed or deleted', R.renameRole(admin, 'editor', 1, 'x', NONE).status === 403 && R.deleteRole(admin, 'section', 1, NONE).status === 403);
   check('a stale version is refused', R.renameRole(admin, conf.id, 99, 'Later', NONE).status === 409);
@@ -368,7 +369,9 @@ async function delegation({ admin }) {
   const pick = (l) => l[rnd(l.length)];
   const SETS = [[], ['news'], ['kids'], ['news', 'kids'], ['youth'], ['news', 'youth', 'features', 'kids']];
   const HELD = C.PERMISSIONS.filter((p) => !p.adminOnly);
-  const some = (chance) => HELD.filter(() => rnd(10) < chance).map((p) => [p.key, p.scoped ? pick(C.SCOPES) : 'all']);
+  // Conferences and groups are off here (they start off): passing the group scope on is in scripts/test-groups.mjs.
+  const SCOPES = C.SCOPES.filter((s) => s !== 'group');
+  const some = (chance) => HELD.filter(() => rnd(10) < chance).map((p) => [p.key, p.scoped ? pick(SCOPES) : 'all']);
   const items = SECTION_LIST.flatMap((section) => ['form', 'editor'].map((source) => ({ createdBy: 99999, source, status: 'new', everLive: false, scheduled: false, section, reviewState: 'draft' })));
   const roles = Array.from({ length: 14 }, (_, i) => role(`Random pass-on ${i}`, some(i % 3 ? 2 : 6)));
   const people = Array.from({ length: 12 }, (_, i) => person(`d-r${i}`, 'editor', 'contributor'));
@@ -389,7 +392,7 @@ async function delegation({ admin }) {
     const before = tables();
     const [what, out, touched] = pick([
       () => ['role', E.changeRole({ id: by }, t, pick([...roles, 'editor', 'section', 'contributor']), NONE, pick(SETS)), [t]],
-      () => ['extra', R.setExtra(by, t, p.key, pick([{ effect: 'grant', scope: p.scoped ? pick(C.SCOPES) : 'all', endsAt: ends }, { effect: 'remove', endsAt: ends }, null]), NONE), [t]],
+      () => ['extra', R.setExtra(by, t, p.key, pick([{ effect: 'grant', scope: p.scoped ? pick(SCOPES) : 'all', endsAt: ends }, { effect: 'remove', endsAt: ends }, null]), NONE), [t]],
       () => { const id = pick(roles), had = people.filter((x) => actor(x).roleId === id); return ['edit role', R.setRolePermissions(by, id, R.getRole(id).version, some(4), NONE), had]; },
     ])();
     if (!out.ok && tables() !== before) changed.push(what);

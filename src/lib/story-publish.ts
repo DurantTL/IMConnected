@@ -503,8 +503,8 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
     const from = { section: row.section, group: row.groupKey ?? '' };
     const to = { section: patch.section ?? from.section, group: patch.groupKey ?? from.group };
     if (!groupAllowed(to.group, from.group)) throw new EditorError('bad_group');
-    if (to.section !== from.section && !mayMoveStory(actor, from, { ...from, section: to.section }, storyCreator(slug))) throw new EditorError('section_not_yours');
-    if (to.group !== from.group && !mayMoveStory(actor, from, to, storyCreator(slug))) throw new EditorError('group_not_yours');
+    if (to.section !== from.section && !mayMoveStory(actor, from.section, to.section, storyCreator(slug), { from: from.group })) throw new EditorError('section_not_yours');
+    if (to.group !== from.group && !mayMoveStory(actor, from.section, to.section, storyCreator(slug), { from: from.group, to: to.group })) throw new EditorError('group_not_yours');
     if (patch.featured !== undefined && patch.featured !== row.featured && (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', { ...storyItem(slug, to.section), group: to.group }))) throw new EditorError('not_allowed');
     if (patch.additionalSections) patch.additionalSections = mergeAdditional(actor, row.additionalSections ?? [], patch.additionalSections);
     const now = Date.now();
