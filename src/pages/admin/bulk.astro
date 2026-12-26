@@ -61,7 +61,7 @@ if (!form || form === 'too_big') {
     seen.add(key);
     items.push({ key, title: '', version: draftBased(action) ? Number(m[2]) : 0, missing: false });
   }
-  if (picks.length === 0) for (const raw of form.getAll('left')) if (typeof raw === 'string' && /^(d\d{1,12}|s[a-z0-9-]+)$/.test(raw)) leftOut.push(raw);
+  if (picks.length === 0) for (const raw of new Set(form.getAll('left').slice(0, 100))) if (typeof raw === 'string' && /^(d\d{1,12}|s[a-z0-9-]+)$/.test(raw)) leftOut.push(raw);
   if (picks.length) { /* the rows above are the selection */ }
   else if (draftBased(action)) {
     for (const raw of form.getAll('id')) {

@@ -248,7 +248,8 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
         <ul class="ct-list" aria-labelledby="ct-list-h" data-buttons={JSON.stringify(Object.fromEntries(BUTTONS.map((b) => [b.action, b.need])))}>
           {rows.map((r) => {
             const title = r.title || 'Untitled story';
-            const person = r.open && r.draftId !== null ? assigneeText(r, user.id, mayAssignHere(r.section)) : '';
+            // Nobody assigned is the usual case, so it isn't said on every row (the filter finds them).
+            const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection)) : '';
             return (
               <li class="ct-row" data-slug={r.slug ?? undefined} data-draft={r.draftId ?? undefined} data-kind={r.kind}>
                 <div class="ct-pick">
@@ -267,6 +268,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                 <div class="ct-main">
                   <a class="ct-title" href={titleLink(r)}>{title}</a>
                   <span class="ct-meta">{KIND_LABEL[r.kind]} · {sectionLabel(r.section, r.area)}</span>
+                  {r.waiting && <span class="ct-meta" data-waiting>Waiting draft: {r.waiting.title || 'Untitled story'}{r.waiting.kind !== r.kind && ` (${KIND_LABEL[r.waiting.kind]})`}</span>}
                 </div>
                 <div class="ct-state">
                   <span class={`adm-badge ${tone(r)}`} data-state>{words(r)}</span>
@@ -282,7 +284,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                       <button class="cms-btn secondary" type="submit">Edit<span class="visually-hidden"> {title}</span></button>
                     </form>
                   ) : (
-                    <a class={`cms-btn${r.action === 'review' ? '' : ' secondary'}`} href={r.draftId !== null && (r.action !== 'view' || r.slug === null) ? draftLink(r.draftId) : storyLink(r.slug!)}>{ACTION_WORDS[r.action]}<span class="visually-hidden"> {title}</span></a>
+                    <a class={`cms-btn${r.action === 'review' ? '' : ' secondary'}`} href={titleLink(r)}>{ACTION_WORDS[r.action]}<span class="visually-hidden"> {title}</span></a>
                   )}
                 </div>
               </li>
