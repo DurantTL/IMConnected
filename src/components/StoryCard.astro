@@ -58,7 +58,7 @@ const typeMark = d.contentType ? TYPE_BADGE[d.contentType] : ''; // issue #259
     </div>
   )}
   <div class="card-copy">
-    {kickerShown && <span class="kicker">{kickerSection}{kickerSection && kickerSub && <span class="sep">/</span>}{kickerSub}{typeMark && <><span class="sep">/</span>{typeMark}</>}</span>}{!kickerShown && typeMark && <span class="kicker">{typeMark}</span>}
+    {kickerShown && <span class:list={['kicker', { 'kicker-type': typeMark }]}>{kickerSection}{kickerSection && kickerSub && <span class="sep">/</span>}{kickerSub}{typeMark && <><span class="sep">/</span>{typeMark}</>}</span>}{!kickerShown && typeMark && <span class="kicker kicker-type">{typeMark}</span>}
     <Heading>{d.title}</Heading>
     {showDek && d.dek && <p class="dek">{d.dek}</p>}
     {note && <span class="card-note">{note}</span>}<span class="meta">{d.author}{d.church ? ` · ${d.church}` : ''} · {formatDate(d.date)}</span>

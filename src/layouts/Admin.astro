@@ -333,8 +333,8 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
   .cms-bar h1 { margin: 0; }
   .cms-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: end; margin-bottom: 16px; }
   .cms-filters label { display: grid; gap: 4px; font-size: .85rem; font-weight: 600; }
-  .cms-filters select, .ed select, .ed input[type=text], .ed input[type=date], .ed-photo input[type=text] { min-height: 44px; }
-  .cms-filters select, .ed select, .ed input[type=text], .ed input[type=date], .ed textarea, .ed-photo input[type=text], .ed input[type=file] { font: inherit; padding: 9px 10px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); max-width: 100%; }
+  .cms-filters select, .ed select, .ed input[type=text], .ed input[type=date], .ed input[type=datetime-local], .ed input[type=url], .ed-photo input[type=text] { min-height: 44px; }
+  .cms-filters select, .ed select, .ed input[type=text], .ed input[type=date], .ed input[type=datetime-local], .ed input[type=url], .ed textarea, .ed-photo input[type=text], .ed input[type=file] { font: inherit; padding: 9px 10px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); max-width: 100%; }
   .cms-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; font: inherit; font-weight: 700; line-height: 1.2; border: 1px solid var(--adm-navy-deep); border-radius: var(--adm-field-radius); background: var(--adm-fill, var(--adm-navy-deep)); color: var(--adm-on-fill, #fff); text-decoration: none; cursor: pointer; }
   .cms-btn:hover { background: var(--adm-fill-hover, var(--adm-navy)); }
   .cms-btn.secondary { background: var(--adm-card, #fff); color: var(--adm-navy); border-color: var(--adm-field); }

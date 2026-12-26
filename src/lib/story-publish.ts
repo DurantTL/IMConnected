@@ -273,7 +273,7 @@ export async function draftProblems(draft: Draft, photos: readonly DraftPhoto[])
   if (walkStoryBlocks(blocks).some((b) => b.type === 'audio' && !b.file && !b.url)) out.push('audio_empty');
   if (walkStoryBlocks(blocks).some((b) => b.type === 'clip' && !b.file)) out.push('video_empty');
   // Issue #259: a type is not published without its own media.
-  const missing = typeProblem(draft.contentType ?? '', { blocks: walkStoryBlocks(blocks), photos: photoCount, live: draft.liveDetails ?? null });
+  const missing = typeProblem(draft.contentType ?? '', { blocks: walkStoryBlocks(blocks), photos: photos.length, live: draft.liveDetails ?? null });
   if (missing) out.push(missing);
   if (!title) out.push('title_required');
   if (title.length > LIMITS.title) out.push('title_long');
