@@ -1,0 +1,333 @@
+---
+// The new dashboard's Content list (issue #251): stories, announcements and events, drafts and published, one row for
+// each work. Read only: tabs, search and filters are links and a GET form, a row's Edit is the Published list's own post,
+// and ticked rows go to the existing /admin/bulk confirmation pages. What is in the list comes from lib/content-list.ts.
+import Admin from '../../layouts/Admin.astro';
+import '../../styles/admin-lists.css';
+import '../../styles/admin-content.css';
+import BulkBar from '../../components/BulkBar.astro';
+import SectionNote from '../../components/SectionNote.astro';
+import { CONTENT_PATH, CONTENT_SORTS, contentHref, contentYears, defaultSort, listContent, parseContentFilter, type ContentFilter, type ContentPage, type ContentRow, type ContentStatus, type ContentType } from '../../lib/content-list';
+import { DRAFT_SOURCES, PER_PAGE_CHOICES, SOURCE_LABEL, WORK_LABEL, DRAFT_QUERY_MAX, assignSections, cleanupRejectedPhotos } from '../../lib/drafts';
+import { assignedPeople } from '../../lib/draft-work';
+import { KIND_LABEL, pageWindow } from '../../lib/draft-list-ui';
+import { assigneeText, fmtDay, noticeText, sectionLabel } from '../../lib/admin-ui';
+import { errorText } from '../../lib/messages';
+import { listIssues } from '../../lib/newsletter-issues';
+import { sections, getSection } from '../../lib/sections';
+import { can, draftScope, sectionsOf, storyScope } from '../../lib/permissions';
+import { isOverdue } from '../../lib/work-sql';
+import { fmtChicago } from '../../lib/scheduled-publish';
+import { siteUrl } from '../../lib/draft-http';
+export const prerender = false;
+
+cleanupRejectedPhotos();
+const user = Astro.locals.user!;
+const q = Astro.url.searchParams;
+const notice = noticeText(q.get('n'));
+const error = errorText(q.get('e'));
+const seesLive = can(user, 'story.list');
+const seesBulk = can(user, 'bulk.use');
+const assignIn = assignSections(user);
+const assigns = assignIn === null || assignIn.length > 0;
+const mayAssignHere = (section: string) => assignIn === null || assignIn.includes(section);
+
+// What the person can't have is dropped from the address, as the lists do.
+const asked = parseContentFilter(q);
+const filter: ContentFilter = {
+  ...asked,
+  status: asked.status === 'published' && !seesLive ? 'all' : asked.status,
+  assigned: assigns || asked.assigned === 'me' || asked.assigned === 'nobody' ? asked.assigned : '',
+  issue: seesBulk ? asked.issue : '',
+  featured: seesLive && asked.featured,
+};
+
+let result: ContentPage | null = null;
+let years: string[] = [];
+try {
+  result = listContent(filter, user);
+  years = contentYears(user);
+} catch (err) {
+  console.error('[admin] could not read the content list', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
+}
+const f: ContentFilter = { ...filter, page: result?.page ?? 1 };
+const rows = result?.rows ?? [];
+const total = result?.total ?? 0;
+const pages = result?.pages ?? 1;
+
+/** A link to the same view with something changed; anything but the page goes back to page 1. */
+const href = (over: Partial<ContentFilter>) => contentHref({ ...f, page: 1, ...over });
+const here = contentHref(f);
+const CLEARED: Partial<ContentFilter> = { q: '', section: '', area: '', issue: '', year: '', source: '', featured: false, assigned: '', overdue: '', work: '', sort: '', perPage: 25 };
+const clearHref = href(CLEARED);
+
+const TYPE_TABS: { key: ContentType; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'story', label: 'Stories' }, { key: 'announcement', label: 'Announcements' }, { key: 'event', label: 'Events' }];
+const STATUS_TABS: { key: ContentStatus; label: string }[] = [
+  { key: 'all', label: 'All' }, { key: 'review', label: 'Needs review' }, { key: 'drafts', label: 'Drafts' }, { key: 'scheduled', label: 'Scheduled' },
+  ...(seesLive ? [{ key: 'published' as const, label: 'Published' }] : []), { key: 'rejected', label: 'Rejected' },
+];
+
+const sec = f.section ? getSection(f.section) : undefined;
+const issues = seesBulk ? listIssues() : [];
+const assignees = assigns ? assignedPeople(user) : [];
+const inFilters = [f.section, f.area, f.issue, f.year, f.source, f.featured, f.assigned, f.overdue, f.work, f.sort, f.perPage !== 25].filter(Boolean).length;
+const narrowed = !!f.q || inFilters > 0;
+
+const first = total === 0 ? 0 : (f.page - 1) * f.perPage + 1;
+const last = Math.min(total, f.page * f.perPage);
+const base = siteUrl();
+
+const chicagoDate = (ms: number) => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', year: 'numeric' });
+const REVIEW_WORDS = { draft: 'Draft', submitted: 'Needs review', changes: 'Changes requested', approved: 'Approved' } as const;
+/** The status in words. */
+function words(r: ContentRow): string {
+  const scheduleWords = r.publishAt === null ? '' : r.publishError === 'modules_newer' ? 'Waiting for a site update' : r.publishError ? 'Scheduled publish failed' : 'Scheduled';
+  const draftWords = r.open ? scheduleWords || REVIEW_WORDS[r.review!] : '';
+  if (r.slug !== null) {
+    if (r.open) return `Published, with changes waiting: ${draftWords.charAt(0).toLowerCase()}${draftWords.slice(1)}`;
+    if (r.changesWaiting) return 'Published, with changes waiting';
+    return r.rejectedEdit ? 'Published, an edit was rejected' : 'Published';
+  }
+  if (r.open) return draftWords;
+  return r.draftStatus === 'rejected' ? 'Rejected' : 'Published';
+}
+const tone = (r: ContentRow) => (r.open ? (r.publishAt !== null ? (r.publishError && r.publishError !== 'modules_newer' ? 'rejected' : 'scheduled') : r.review === 'submitted' ? 'new' : r.review === 'changes' ? 'featured' : r.review === 'approved' ? 'live' : '') : r.slug !== null ? 'live' : r.draftStatus === 'rejected' ? 'rejected' : 'live');
+/** The date that matters for that status. */
+function when(r: ContentRow): string {
+  if (r.open && r.publishAt !== null) return `${r.publishError && r.publishError !== 'modules_newer' ? 'Was set for' : 'Goes live'} ${fmtChicago(r.publishAt)}`;
+  if (r.open) return `Changed ${chicagoDate(r.updatedAt!)}`;
+  if (r.draftStatus === 'rejected' && r.slug === null) return r.rejectedAt ? `Rejected ${chicagoDate(r.rejectedAt)}` : '';
+  return r.publishedAt ? `Published ${chicagoDate(r.publishedAt)}` : '';
+}
+const ICONS = {
+  story: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
+  announcement: 'M4 10v4h3l7 4V6L7 10zM17 9a4 4 0 010 6',
+  event: 'M5 5h14v15H5zM5 9h14M9 3v4M15 3v4',
+};
+const ACTION_WORDS = { review: 'Review', continue: 'Continue', edit: 'Edit', view: 'View' } as const;
+const draftLink = (id: number) => `/admin/drafts/${id}?back=${encodeURIComponent(here)}`;
+const storyLink = (slug: string) => `${base}/stories/${slug}/`;
+const titleLink = (r: ContentRow) => (r.draftId !== null && (r.open || r.slug === null) ? draftLink(r.draftId) : storyLink(r.slug!));
+
+// Ticked rows go to the confirmation pages. A button is shown to those the lists show it to; each item is checked again there.
+const unpublishes = seesLive && storyScope(user) !== 'none';
+const BUTTONS = [
+  { action: 'publish', label: 'Publish drafts', need: 'draft' },
+  { action: 'edit', label: 'Edit drafts', need: 'draft' },
+  { action: 'reject', label: 'Reject drafts', need: 'draft', danger: true },
+  ...(unpublishes ? [{ action: 'unpublish', label: 'Unpublish', need: 'live', danger: true }, { action: 'editstory', label: 'Edit published', need: 'live' }] : []),
+];
+const pickDraft = (r: ContentRow) => r.open && r.draftId !== null;
+const pickLive = (r: ContentRow) => unpublishes && r.slug !== null;
+const pickable = (r: ContentRow) => seesBulk && (pickDraft(r) || pickLive(r));
+const newKind = f.type === 'announcement' || f.type === 'event' ? f.type : 'story';
+const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? 'Nothing in your sections or among your own drafts yet.' : 'Nothing here yet.';
+---
+<Admin title="Content" current="content" wide>
+  <div class="ct">
+    <div class="admin-page-head">
+      <div>
+        <h1>Content</h1>
+        <SectionNote list="drafts" />
+      </div>
+      {/* The new dashboard's frame has its own New button. */}
+      {!user.newDashboard && can(user, 'draft.create') && (
+        <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {newKind}</button></form>
+      )}
+    </div>
+    {notice && <p class="admin-ok" role="status">{notice}</p>}
+    {error && <p class="admin-error" role="alert">{error}</p>}
+    {!result ? (
+      <p class="admin-error" role="alert">The list could not be read. Please reload in a minute.</p>
+    ) : (
+      <>
+      <nav class="ct-tabs ct-types" aria-label="Type">
+        {TYPE_TABS.map((t) => <a href={href({ type: t.key })} data-type={t.key} aria-current={f.type === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.typeCounts[t.key]}</span></a>)}
+      </nav>
+      <nav class="ct-tabs" aria-label="Status">
+        {STATUS_TABS.map((t) => <a href={href({ status: t.key, sort: f.sort })} data-status={t.key} aria-current={f.status === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.statusCounts[t.key]}</span></a>)}
+      </nav>
+
+      <form class="ct-search" method="get" action={CONTENT_PATH} role="search" aria-label="Search and filter content">
+        {f.type !== 'all' && <input type="hidden" name="type" value={f.type} />}
+        {f.status !== 'all' && <input type="hidden" name="status" value={f.status} />}
+        {f.work && <input type="hidden" name="work" value={f.work} />}
+        <div class="ct-bar">
+          <label class="ct-q"><span class="visually-hidden">Search</span><input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder="Search titles, churches, authors and text" autocomplete="off" /></label>
+          <button class="cms-btn" type="submit">Search</button>
+        </div>
+        <details open={inFilters > 0}>
+          <summary>Filters{inFilters > 0 ? ` (${inFilters})` : ''}</summary>
+          <div class="ct-filters">
+            <label>Section
+              <select name="section">
+                <option value="">All sections</option>
+                {sections().map((s) => <option value={s.key} selected={s.key === f.section}>{s.label}</option>)}
+              </select>
+            </label>
+            <label>Category
+              <select name="area" disabled={!sec?.areas}>
+                <option value="">{sec?.areas ? 'All categories' : 'Choose a section first'}</option>
+                {sec?.areas?.map((a) => <option value={a.key} selected={f.area === a.key}>{a.label}</option>)}
+              </select>
+            </label>
+            {seesBulk && <label>Newsletter issue
+              <select name="issue">
+                <option value="">Any issue</option>
+                <option value="none" selected={f.issue === 'none'}>No issue</option>
+                {f.issue && f.issue !== 'none' && !issues.some((i) => String(i.number) === f.issue) && <option value={f.issue} selected>Issue #{f.issue}</option>}
+                {issues.map((i) => <option value={String(i.number)} selected={String(i.number) === f.issue}>Issue #{i.number}</option>)}
+              </select>
+            </label>}
+            <label>Year
+              <select name="year">
+                <option value="">Any year</option>
+                {f.year && !years.includes(f.year) && <option value={f.year} selected>{f.year}</option>}
+                {years.map((y) => <option value={y} selected={f.year === y}>{y}</option>)}
+              </select>
+            </label>
+            <label>Source
+              <select name="source">
+                <option value="">All sources</option>
+                {DRAFT_SOURCES.map((s) => <option value={s} selected={s === f.source}>{SOURCE_LABEL[s]}</option>)}
+              </select>
+            </label>
+            <label>Assigned to
+              <select name="assigned">
+                <option value="">Anyone</option>
+                <option value="me" selected={f.assigned === 'me'}>Me</option>
+                <option value="nobody" selected={f.assigned === 'nobody'}>Nobody</option>
+                {assigns && <option value="needs_owner" selected={f.assigned === 'needs_owner'}>Needs a new owner</option>}
+                {assignees.map((p) => <option value={String(p.id)} selected={f.assigned === String(p.id)}>{p.name}</option>)}
+                {/^\d+$/.test(f.assigned) && !assignees.some((p) => String(p.id) === f.assigned) && <option value={f.assigned} selected>Someone</option>}
+              </select>
+            </label>
+            <label>Due date
+              <select name="overdue">
+                <option value="">Any</option>
+                <option value="yes" selected={f.overdue === 'yes'}>Overdue only</option>
+              </select>
+            </label>
+            {seesLive && <label>Featured
+              <select name="featured">
+                <option value="">Any</option>
+                <option value="yes" selected={f.featured}>Featured on the site</option>
+              </select>
+            </label>}
+            <label>Sort by
+              <select name="sort">
+                <option value="" selected={!f.sort}>Default order</option>
+                {CONTENT_SORTS.filter((s) => s.value !== defaultSort(f.status)).map((s) => <option value={s.value} selected={f.sort === s.value}>{s.label}</option>)}
+              </select>
+            </label>
+            <label>Show
+              <select name="perPage">
+                {PER_PAGE_CHOICES.map((n) => <option value={String(n)} selected={f.perPage === n}>{n} a page</option>)}
+              </select>
+            </label>
+          </div>
+          <button class="cms-btn" type="submit">Apply</button>
+        </details>
+      </form>
+
+      <div class="ct-summary">
+        <p role="status" id="ct-count"><strong>{total}</strong> {total === 1 ? 'item' : 'items'}{total > rows.length ? `, showing ${first} to ${last}` : ''}{f.work ? `. My work: ${WORK_LABEL[f.work]}` : ''}</p>
+        {narrowed && <a class="ct-clear" href={clearHref}>Clear</a>}
+      </div>
+
+      {total === 0 ? (
+        <div class="ct-empty">
+          {narrowed ? <p>Nothing matches. <a href={clearHref}>Clear the search and filters</a></p>
+            : f.status !== 'all' || f.type !== 'all' ? <p>Nothing here right now. <a href={CONTENT_PATH}>Show all content</a></p>
+            : <p>{emptyWords}{can(user, 'draft.create') ? ' Start with the New button.' : ''}</p>}
+        </div>
+      ) : (
+        <>
+        {rows.some(pickable) && <BulkBar action={BUTTONS[0].action} label={BUTTONS[0].label} noun="items" back={here} more={BUTTONS.slice(1).map(({ action, label, danger }) => ({ action, label, danger }))} />}
+        <h2 class="visually-hidden" id="ct-list-h">Content, {first} to {last} of {total}</h2>
+        <ul class="ct-list" aria-labelledby="ct-list-h" data-buttons={JSON.stringify(Object.fromEntries(BUTTONS.map((b) => [b.action, b.need])))}>
+          {rows.map((r) => {
+            const title = r.title || 'Untitled story';
+            // Nobody assigned is the usual case, so it isn't said on every row (the filter finds them).
+            const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection)) : '';
+            return (
+              <li class="ct-row" data-slug={r.slug ?? undefined} data-draft={r.draftId ?? undefined} data-kind={r.kind}>
+                <div class="ct-pick">
+                  {pickable(r) && (
+                    <label>
+                      <input class="bulk-item" type="checkbox" name="pick" form="bulk-form" value={`${pickDraft(r) ? `${r.draftId}.${r.version}` : ''}:${r.slug ?? ''}`} data-draft={pickDraft(r) ? '' : undefined} data-live={pickLive(r) ? '' : undefined} />
+                      <span class="visually-hidden">Select {title}</span>
+                    </label>
+                  )}
+                </div>
+                <div class:list={['ct-thumb', { 'ct-flyer': r.kind !== 'story' }]}>
+                  {r.photo
+                    ? <img src={r.photo.src} alt="" width="72" height="54" loading="lazy" decoding="async" style={r.kind === 'story' ? `object-position:${r.photo.focalX}% ${r.photo.focalY}%` : undefined} />
+                    : <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={ICONS[r.kind]} /></svg>}
+                </div>
+                <div class="ct-main">
+                  <a class="ct-title" href={titleLink(r)}>{title}</a>
+                  <span class="ct-meta">{KIND_LABEL[r.kind]} · {sectionLabel(r.section, r.area)}</span>
+                  {r.waiting && <span class="ct-meta" data-waiting>Waiting draft: {r.waiting.title || 'Untitled story'}{r.waiting.kind !== r.kind && ` (${KIND_LABEL[r.waiting.kind]})`}</span>}
+                </div>
+                <div class="ct-state">
+                  <span class={`adm-badge ${tone(r)}`} data-state>{words(r)}</span>
+                  <span class="ct-meta">{when(r)}</span>
+                  {person && <span class="ct-meta">{person}</span>}
+                  {r.open && r.dueDate && <span class="ct-meta">Due {fmtDay(r.dueDate)}{isOverdue(r.dueDate, 'new') && <> <span class="adm-badge rejected">Overdue</span></>}</span>}
+                </div>
+                <div class="ct-act">
+                  {r.action === 'edit' ? (
+                    <form method="post" action="/api/admin/stories/edit">
+                      <input type="hidden" name="slug" value={r.slug} />
+                      <input type="hidden" name="back" value={here} />
+                      <button class="cms-btn secondary" type="submit">Edit<span class="visually-hidden"> {title}</span></button>
+                    </form>
+                  ) : (
+                    <a class={`cms-btn${r.action === 'review' ? '' : ' secondary'}`} href={titleLink(r)}>{ACTION_WORDS[r.action]}<span class="visually-hidden"> {title}</span></a>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {pages > 1 && (
+          <div class="adm-pager">
+            <p>Page {f.page} of {pages}</p>
+            <nav aria-label="Pages">
+              <ul>
+                <li>{f.page > 1 ? <a href={contentHref({ ...f, page: f.page - 1 })} rel="prev">Previous</a> : <span class="adm-disabled">Previous</span>}</li>
+                {pageWindow(f.page, pages).map((p) => <li>{p === null ? <span aria-hidden="true">…</span> : <a href={contentHref({ ...f, page: p })} aria-current={p === f.page ? 'page' : undefined} aria-label={`Page ${p}`}>{p}</a>}</li>)}
+                <li>{f.page < pages ? <a href={contentHref({ ...f, page: f.page + 1 })} rel="next">Next</a> : <span class="adm-disabled">Next</span>}</li>
+              </ul>
+            </nav>
+          </div>
+        )}
+        </>
+      )}
+      </>
+    )}
+  </div>
+</Admin>
+<script is:inline>
+  // With JavaScript each bulk button says how many of the ticked items it fits, and one that fits none of them is not
+  // offered. Without it every button is there, and the next page says what was left out. Runs after BulkBar's own script.
+  document.addEventListener('DOMContentLoaded', function () {
+    var form = document.getElementById('bulk-form'), list = document.querySelector('.ct-list');
+    if (!form || !list) return;
+    var needs = JSON.parse(list.getAttribute('data-buttons'));
+    var buttons = Array.prototype.slice.call(form.querySelectorAll('button[name=action]'));
+    buttons.forEach(function (b) { b.setAttribute('data-label', b.textContent); });
+    function update() {
+      var ticked = Array.prototype.slice.call(list.querySelectorAll('input.bulk-item:checked'));
+      buttons.forEach(function (b) {
+        var need = needs[b.value], fits = ticked.filter(function (i) { return i.hasAttribute('data-' + need); }).length;
+        b.style.display = ticked.length && !fits ? 'none' : '';
+        b.textContent = b.getAttribute('data-label') + (ticked.length && fits < ticked.length ? ' (' + fits + ' of ' + ticked.length + ')' : '');
+      });
+    }
+    form.addEventListener('change', update);
+    list.addEventListener('change', update);
+    update();
+  });
+</script>

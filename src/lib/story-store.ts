@@ -469,7 +469,7 @@ export function parsePublishedFilter(params: URLSearchParams): PublishedFilter {
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => '\\' + c);
 const PUB_LIVE = 'd.published_commit IS NOT NULL AND d.unpublished_at IS NULL';
-const PUB_AT = `COALESCE(CASE WHEN ${PUB_LIVE} THEN d.published_at END, s.published_at)`;
+export const PUB_AT = `COALESCE(CASE WHEN ${PUB_LIVE} THEN d.published_at END, s.published_at)`;
 /** Who a Studio publish is credited to; the same name as STUDIO_NAME in drafts.ts. */
 const STUDIO_PUBLISHER = 'IMConnected Studio';
 const PUB_FROM = 'FROM stories s LEFT JOIN drafts d ON d.slug = s.slug LEFT JOIN users u ON u.id = d.published_by';
@@ -480,7 +480,7 @@ const FIRST_LIVE = 'COALESCE(NULLIF(d.submitter_notified_at, 0), s.published_at)
 export const EDITED_GRACE_MS = 60_000;
 const EDITED_COND = `s.edited_at IS NOT NULL AND s.edited_at > ${FIRST_LIVE} + ${EDITED_GRACE_MS}`;
 /** The content type of a live story: no (or unreadable) announcement is a story. Bound values only ever compare against it. */
-const PUB_KIND_SQL = "CASE WHEN json_valid(s.announcement) AND json_extract(s.announcement,'$.kind') IN ('announcement','event') THEN json_extract(s.announcement,'$.kind') ELSE 'story' END";
+export const PUB_KIND_SQL = "CASE WHEN json_valid(s.announcement) AND json_extract(s.announcement,'$.kind') IN ('announcement','event') THEN json_extract(s.announcement,'$.kind') ELSE 'story' END";
 /** The announcement's event date as text, or NULL (no announcement, unreadable JSON, a missing, empty or non-text value). A constant expression. */
 const EVENT_DATE_SQL = "NULLIF(CASE WHEN json_valid(s.announcement) THEN CASE WHEN json_type(s.announcement,'$.eventDate') = 'text' THEN json_extract(s.announcement,'$.eventDate') END END, '')";
 const OPEN_DRAFT = "d.status IN ('new', 'in_review')";
@@ -514,7 +514,7 @@ function orderFor(sort: PublishedSort, now: number): { sql: string; args: string
  * The live stories a person's lists and counts cover (issue #178): everything, or the ones whose PRIMARY section is one of
  * a section editor's. Every value is bound. Anything else sees nothing.
  */
-function scopeCond(scope: StoryScope): { sql: string; args: (string | number)[] } {
+export function scopeCond(scope: StoryScope): { sql: string; args: (string | number)[] } {
   if (scope === 'all') return { sql: '', args: [] };
   if (scope === 'none') return { sql: '0', args: [] };
   const parts: string[] = [];
@@ -527,7 +527,8 @@ function scopeCond(scope: StoryScope): { sql: string; args: (string | number)[] 
 /** ' AND <scope>' or ''. */
 const andScope = (cond: { sql: string }) => (cond.sql ? ` AND ${cond.sql}` : '');
 
-function publishedWhere(f: PublishedFilter, now: number, scope: StoryScope): { sql: string; args: (string | number)[] } {
+/** The Published list's conditions; also the story side of the Content list (issue #251). */
+export function publishedWhere(f: PublishedFilter, now: number, scope: StoryScope): { sql: string; args: (string | number)[] } {
   const where = ["s.status = 'live'", 's.draft = 0'];
   const args: (string | number)[] = [];
   const mine = scopeCond(scope);

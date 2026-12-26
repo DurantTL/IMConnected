@@ -400,7 +400,7 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
  * not listed here (the page editor, which saves by itself, among them) is refused then, so a new page is closed in that view until someone has checked it.
  */
 const VIEW_AS_OPEN: RegExp[] = [
-  /^\/admin(\/(home|settings|announcements|events|my-work|drafts|calendar|published|account|profile|profile\/photo))?$/,
+  /^\/admin(\/(home|settings|content|announcements|events|my-work|drafts|calendar|published|account|profile|profile\/photo))?$/,
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
   /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
@@ -417,7 +417,7 @@ type Need = 'signed-in' | 'stories' | 'editorial' | string[];
 interface Route { re: RegExp; need: Need; write?: string[] }
 const route = (re: RegExp, need: Need, write?: string[]): Route => ({ re, need, write });
 const ROUTES: Route[] = [
-  route(/^\/admin(\/home|\/settings|\/announcements|\/events|\/my-work|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/, 'signed-in'),
+  route(/^\/admin(\/home|\/settings|\/content|\/announcements|\/events|\/my-work|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/, 'signed-in'),
   route(/^\/admin\/invite\/[^/]+$/, 'signed-in'),
   route(/^\/admin\/profile(\/photo)?$/, 'signed-in'),
   route(/^\/api\/admin\/profile\/check$/, 'signed-in'),

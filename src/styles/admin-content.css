@@ -1,0 +1,55 @@
+/* The Content list (issue #251). Light only, colors from the dashboard's own tokens, no motion. Works in both frames. */
+.ct-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; border-bottom: 1px solid var(--adm-line, #dce6ea); }
+.ct-tabs a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; min-width: 44px; padding: 0 12px; border-bottom: 3px solid transparent; color: var(--adm-muted, #536872); font-weight: 600; text-decoration: none; }
+.ct-tabs a[aria-current="page"] { color: var(--adm-ink, #243640); border-bottom-color: var(--adm-navy, #003b5c); }
+.ct-types a { font-size: 1.02rem; }
+.ct-n { font-weight: 400; font-size: .9em; }
+.ct-search { margin: 14px 0 10px; }
+.ct-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.ct-q { flex: 1 1 220px; min-width: 0; margin: 0; }
+.ct-search input, .ct-search select { box-sizing: border-box; width: 100%; min-height: 44px; margin: 0; padding: 8px 12px; font: inherit; font-weight: 400; color: var(--adm-ink, #243640); background: var(--adm-card, #fff); border: 1px solid var(--adm-field, #6f8591); border-radius: var(--adm-field-radius, 10px); }
+.ct-search .cms-btn { margin: 0; }
+.ct-search summary { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; cursor: pointer; font-weight: 700; color: var(--adm-navy, #003b5c); }
+.ct-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px 14px; margin: 4px 0 12px; }
+.ct-filters label { display: grid; gap: 4px; min-width: 0; margin: 0; font-size: .85rem; font-weight: 600; }
+.ct-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0 0 8px; }
+.ct-summary p { margin: 0; }
+.ct-clear, .ct-empty a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 700; color: var(--adm-navy, #003b5c); }
+.ct-empty { padding: 24px 16px; border: 1px dashed var(--adm-line, #dce6ea); border-radius: var(--adm-radius, 14px); text-align: center; }
+.ct-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--adm-line, #dce6ea); }
+.ct-row { display: grid; grid-template-columns: 44px 72px minmax(0, 1fr) minmax(0, 15rem) 7.5rem; gap: 6px 14px; align-items: center; padding: 10px 0; margin: 0; border-bottom: 1px solid var(--adm-line, #dce6ea); }
+.ct-pick label { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; cursor: pointer; }
+.ct-pick input { width: 20px; height: 20px; margin: 0; }
+.ct-thumb { display: grid; place-items: center; width: 72px; height: 54px; overflow: hidden; border-radius: 8px; background: var(--adm-navy-soft, #e6f0f4); color: var(--adm-navy, #003b5c); }
+.ct-thumb img { display: block; width: 72px; height: 54px; object-fit: cover; }
+.ct-thumb.ct-flyer img { object-fit: contain; }
+.ct-main, .ct-state { display: grid; gap: 3px; justify-items: start; min-width: 0; overflow-wrap: anywhere; }
+.ct-title { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; line-height: 1.3; color: var(--adm-navy, #003b5c); }
+.ct-main { align-content: center; gap: 0; }
+.ct-meta { font-size: .85rem; color: var(--adm-muted, #536872); }
+.ct-state .adm-badge { white-space: normal; }
+.ct-act { justify-self: end; }
+.ct-act form { margin: 0; }
+.ct-act .cms-btn { min-height: 44px; min-width: 5.5rem; margin: 0; }
+.ct-tabs a:focus-visible, .ct-title:focus-visible, .ct-clear:focus-visible, .ct-empty a:focus-visible, .ct-search summary:focus-visible, .ct-search input:focus-visible, .ct-search select:focus-visible, .ct-pick input:focus-visible { outline: 3px solid var(--adm-gold, #f0b323); outline-offset: 2px; }
+/* Narrower: each row becomes a card, the state and the action under the title. */
+@media (max-width: 1099px) {
+  .ct-row { grid-template-columns: 44px 72px minmax(0, 1fr); align-items: start; }
+  .ct-state, .ct-act { grid-column: 3; justify-self: start; }
+}
+@media (max-width: 479px) {
+  .ct-row { grid-template-columns: 44px minmax(0, 1fr); }
+  .ct-thumb { grid-column: 2; }
+  .ct-main, .ct-state, .ct-act { grid-column: 2; }
+  .ct-pick { grid-row: 1; }
+}
+.ct-state .adm-badge { border-radius: 10px; }
+/* The bulk bar (five buttons) stays put until something is ticked, then follows, kept short. The scroll margin keeps a
+   focused row control out from under it at every width. */
+.ct .bulk-bar { position: static; }
+.ct:has(.ct-list input.bulk-item:checked) .bulk-bar { position: sticky; max-height: 45vh; overflow-y: auto; }
+.ct:has(.ct-list input.bulk-item:checked) .bulk-help { display: none; }
+.ct:has(.ct-list input.bulk-item:checked) .ct-row :is(a, button, input) { scroll-margin-top: calc(45vh + 8px); }
+@media (max-width: 767px) {
+  .ct .bulk-buttons .cms-btn { min-height: 44px; padding: 6px 10px; font-size: .85rem; }
+}

@@ -59,7 +59,10 @@ export const SETTINGS_GROUPS: { label: string; keys: string[] }[] = [
   { label: 'Connections and safety', keys: ['services', 'notices', 'security', 'backups'] },
   { label: 'You', keys: ['account', 'profile'] },
 ];
-const CONTENT_KEYS = ['drafts', 'announcements', 'events', 'published', 'pages', 'authors', 'churches', 'topics'];
+// The new dashboard's one list (issue #251) stands for the four current ones, which keep their addresses and still
+// highlight Content when opened.
+const CONTENT_ITEMS = ['pages', 'authors', 'churches', 'topics'];
+const CONTENT_KEYS = ['content', 'drafts', 'announcements', 'events', 'published', ...CONTENT_ITEMS];
 
 export function newMenu(actor: Actor | null | undefined): NewGroup[] {
   const all = new Map(adminMenu(actor).flatMap((g) => g.items).map((i) => [i.key, i]));
@@ -71,7 +74,7 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
   return [
     { key: 'home' as const, label: 'Home', href: '/admin/home', items: pick(['my-work']) },
     ...(mayReview(actor) ? [{ key: 'review' as const, label: 'Review', href: REVIEW_HREF, items: [] }] : []),
-    { key: 'content' as const, label: 'Content', href: '/admin', items: pick(CONTENT_KEYS) },
+    { key: 'content' as const, label: 'Content', href: '/admin/content', items: pick(CONTENT_ITEMS) },
     ...single('calendar', 'Calendar', 'calendar'),
     ...single('photos', 'Photos', 'media'),
     ...single('newsletter', 'Newsletter', 'issues'),

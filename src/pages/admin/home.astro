@@ -37,7 +37,7 @@ const failed = listDraftsPage({ status: 'scheduled', kind: 'all', sort: 'schedul
   .filter((d) => d.publishError && can(user, 'draft.schedule', loadDraftItem(d.id)));
 const groups = myWorkGroups(user).map((key) => ({ key, result: listWork(user, key) }));
 const changes = groups.find((g) => g.key === 'changes')!.result;
-const groupHref = (key: string) => `/admin?kind=all&work=${key}`;
+const groupHref = (key: string) => `/admin/content?work=${key}`;
 
 // Their own unfinished drafts, newest change first (the "My drafts" group).
 const unfinished = listDraftsPage({ work: 'mine', kind: 'all', sort: 'updated' }, scope, user);
@@ -170,7 +170,7 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
               <li><a href={`${base}/stories/${d.slug}/`} rel="noopener"><span class="nd-row-text"><strong>{d.title || d.slug}</strong>{d.publishedByName && <small>by {d.publishedByName}</small>}</span></a></li>
             ))}
           </ul>
-          <a class="nd-more" href="/admin/published">All published</a>
+          <a class="nd-more" href="/admin/content?status=published">All published</a>
         </section>
       )}
     </div>

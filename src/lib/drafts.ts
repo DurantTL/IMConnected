@@ -476,9 +476,9 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   return { q, status, kind, section, source, review, assigned, overdue, work, check, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
 }
 
-const KIND_SQL = "CASE WHEN json_valid(d.announcement) THEN COALESCE(json_extract(d.announcement,'$.kind'),'story') ELSE 'story' END";
+export const KIND_SQL = "CASE WHEN json_valid(d.announcement) THEN COALESCE(json_extract(d.announcement,'$.kind'),'story') ELSE 'story' END";
 /** The same rule as readReviewState(), in SQL. */
-const REVIEW_SQL = "CASE WHEN d.review_state IN ('draft', 'changes') THEN d.review_state WHEN d.review_state = 'approved' AND d.review_version = d.updated_at THEN 'approved' ELSE 'submitted' END";
+export const REVIEW_SQL = "CASE WHEN d.review_state IN ('draft', 'changes') THEN d.review_state WHEN d.review_state = 'approved' AND d.review_version = d.updated_at THEN 'approved' ELSE 'submitted' END";
 const SORT_SQL: Record<DraftSort, string> = {
   updated: 'd.updated_at DESC, d.id DESC',
   created_desc: 'd.created_at DESC, d.id DESC',
@@ -544,7 +544,8 @@ function contactSql(viewer: Actor | null): { sql: string; args: (string | number
   return { sql: `(${parts.join(' OR ')})`, args: [...scope.sections, ...(scope.own !== null ? [scope.own] : [])] };
 }
 
-function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): { sql: string; args: (string | number)[] } {
+/** The drafts list's conditions, bound values only; also the draft side of the Content list (issue #251). */
+export function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): { sql: string; args: (string | number)[] } {
   const where: string[] = [];
   const args: (string | number)[] = [];
   const own = scopeSql(scope);

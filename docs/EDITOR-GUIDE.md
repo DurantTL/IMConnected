@@ -91,9 +91,20 @@ On a story page: a thin line at the top of the window shows how far through the 
 At the bottom of the menu, choose **Try the new dashboard**. It is your own choice: nobody else's screen changes, and it follows your account to your phone. **Back to the current dashboard** is in the same place. Nothing about your drafts or what you may do changes either way.
 
 - **Home** shows what needs you first (a scheduled publish that failed, changes asked for), the next draft to check (the one waiting longest), what is scheduled in the next 7 days, upcoming events, your unfinished drafts and My work.
-- **The menu** is Home, Review, Content, Calendar, Photos, Newsletter and Settings. You see only what you can open. **Review** is the drafts list showing what is waiting for you; **Content** is the lists you know. **Settings** is one page listing the settings screens you may open.
+- **The menu** is Home, Review, Content, Calendar, Photos, Newsletter and Settings. You see only what you can open. **Review** is the drafts list showing what is waiting for you; **Content** is one list of everything (below). **Settings** is one page listing the settings screens you may open.
 - **New** starts a story, announcement or event, and leads to Pages and the photo library if you may use them.
 - **On a phone or tablet**, or in a zoomed-in window, there is a bar along the bottom: Home, Review, New, Content and More. More holds the whole menu. If you don't review, Photos or Calendar takes Review's place. In the story editor the bar is a small row at the top, so it never covers your text.
+
+### Content: one list of everything
+
+Stories, announcements and events, drafts and published, are in one list, one line each. A published story with an edit not yet published is one line, marked **Published, with changes waiting**. You see what you could see in the Drafts and Published lists before, and nothing more.
+
+- **The two rows of tabs** choose the type (All, Stories, Announcements, Events) and the status (All, Needs review, Drafts, Scheduled, Published, Rejected). Each shows how many there are. All leaves out rejected drafts; they have their own tab.
+- **Search** looks in titles, churches, authors and text. **Filters** opens section, category, issue, year, source, assigned, due date, featured, sort order and page size. **Clear** puts them back.
+- **Each line** has one button: **Review**, **Continue**, **Edit** (a published story) or **View**.
+- **Ticking** several lines and choosing an action takes you to the same confirmation page as before. Where the ticked lines are a mix, each button says how many it fits (for example "Publish drafts (2 of 3)"), and the next page names what was left out.
+
+The Drafts, Announcements, Events and Published lists are still at their old addresses.
 
 ## How review works
 

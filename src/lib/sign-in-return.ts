@@ -4,7 +4,7 @@
 // parsed parts, both when it is stored and when it is read. It only chooses where to go: two-step sign-in, the
 // middleware's rules and each page's own permission checks all still apply.
 import type { AstroCookies } from 'astro';
-import { safeDraftBack, safePublishedBack } from './admin-back';
+import { safeContentBack, safeDraftBack, safePublishedBack } from './admin-back';
 import { calendarHref, readCalendarView } from './calendar-dates';
 import { homePath, mayReachPath, type Actor } from './permissions';
 
@@ -29,6 +29,7 @@ export function safeDestination(raw: unknown): string | null {
   path = path.replace(/\/$/, '');
   if (path === '/admin/calendar') return query ? calendarHref(readCalendarView(new URLSearchParams(query))) : path;
   if (LISTS.includes(path)) return safeDraftBack(query ? `${path}?${query}` : path);
+  if (path === '/admin/content') return safeContentBack(query ? `${path}?${query}` : path);
   if (path === '/admin/published') return safePublishedBack(query ? `${path}?${query}` : path);
   if (path === '/admin/issues') {
     const issue = new URLSearchParams(query).get('issue') ?? '';
