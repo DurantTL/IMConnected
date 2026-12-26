@@ -959,3 +959,7 @@ const BAR_NAMES: Record<string, string> = {
 import '../../../scripts/canvas/index';
 import '../../../scripts/photo-reorder';
 import '../../../scripts/profile-suggest';</script>
+<style is:global>
+  /* The live stream's fields (issue #259), like the other fields of the editor. */
+  .ed input[type=datetime-local], .ed input[type=url] { min-height: 44px; font: inherit; padding: 9px 10px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); max-width: 100%; }
+</style>
