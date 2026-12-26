@@ -172,7 +172,7 @@ check('a different recovery code works', r.status === 303 && r.loc === '/admin')
 
 // 7. My account
 r = await e.get('/admin/account');
-check('account page lists sessions and 8 of 10 codes', r.status === 200 && /8 of 10 unused/.test(r.text) && r.text.includes('This session'));
+check('account page lists sessions and 8 of 10 codes', r.status === 200 && /8 of 10 unused/.test(r.text) && r.text.includes('This device'));
 const other = new Client('10.2.0.4');
 await other.post('/admin/login', { email: EMAIL, password: PASSWORD });
 await other.post('/admin/2fa', { code: recovery[2] });
@@ -199,7 +199,7 @@ check('old recovery codes stop working after regenerating', r.status === 401);
 r = await f.post('/admin/2fa', { code: regenerated[0] });
 check('new password + new recovery code sign in', r.status === 303 && r.loc === '/admin');
 r = await f.get('/admin/account');
-const ref = (/name="ref" value="([0-9a-f]{16})"/.exec(r.text) || [])[1];
+const ref = (/name="ref" value="([\w-]{22})"/.exec(r.text) || [])[1];
 check('other sessions listed with a revoke button', !!ref);
 r = await f.post('/admin/account', { action: 'revoke', ref });
 check('session revoked', /Session signed out/.test(r.text));

@@ -9,6 +9,7 @@ import { finishRegistration, parseJson, passkeysEnabled } from '../../../lib/aut
 import { audit } from '../../../lib/auth/audit';
 import { field, readForm } from '../../../lib/auth/form';
 import { clientIp } from '../../../lib/request';
+import { methodAllowed } from '../../../lib/security-settings';
 import { takeDestination } from '../../../lib/sign-in-return';
 export const prerender = false;
 
@@ -26,7 +27,8 @@ if (!canEnrollWithoutMfa(user)) {
   });
 }
 
-const passkeys = passkeysEnabled();
+// With the passkey method turned off, no new passkey is added here either; existing ones still confirm the second step.
+const passkeys = passkeysEnabled() && methodAllowed('passkey');
 let error = '';
 let passkeyError = '';
 let codes: string[] | null = null;

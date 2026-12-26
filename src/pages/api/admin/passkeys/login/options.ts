@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { authenticationOptions, passkeysEnabled } from '../../../../../lib/auth/passkeys';
 import { isIpLocked, reserveOptionsRequest } from '../../../../../lib/auth/ratelimit';
 import { clientIp } from '../../../../../lib/request';
+import { methodAllowed } from '../../../../../lib/security-settings';
 
 export const prerender = false;
 
@@ -12,6 +13,7 @@ const reply = (status: number, body: unknown) =>
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   if (!passkeysEnabled()) return reply(503, { ok: false, error: 'Passkeys are not available on this site.' });
+  if (!methodAllowed('passkey')) return reply(403, { ok: false, error: 'Sign-in with a passkey is turned off on this site.' });
   const ip = clientIp(request, clientAddress);
   // Each request stores a challenge, so it is limited per IP (20 in 15 minutes); the global cap is only a backstop.
   if (isIpLocked(ip) || !reserveOptionsRequest(ip)) return reply(429, { ok: false, error: 'Too many attempts. Please wait 15 minutes and try again.' });

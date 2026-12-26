@@ -6,6 +6,9 @@ import { clearFlowCookie, exchangeCode, isProvider, providerConfig, readFlow, se
 import { isAccountLocked, isIpLocked, releaseAttempt, reserveIpAttempt } from '../../../../lib/auth/ratelimit';
 import { clientIp } from '../../../../lib/request';
 import { getDb } from '../../../../lib/db';
+import { statusSql } from '../../../../lib/actor-sql';
+import { canEnrollWithoutMfa } from '../../../../lib/auth/mfa';
+import { invitationAllowed, methodAllowed } from '../../../../lib/security-settings';
 
 export const prerender = false;
 
@@ -45,7 +48,7 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
   const linking = flow.intent === 'link';
   const dest = linking ? '/admin/account' : '/admin/login';
   const fail = (shown: string) => go(`${dest}?oauth=${shown}`);
-  if (!cfg) return fail('unavailable');
+  if (!cfg || !methodAllowed(provider)) return fail('unavailable');
   if (!linking && me) return go(takeDestination(cookies, me)); // already signed in: nothing to do (a sign-in never replaces a full session)
   if (linking && (!me || me.id !== flow.uid || !locals.session || sessionBinding(locals.session.id) !== flow.sid)) {
     // A link cookie used by another session (even of the same editor, e.g. after signing out and in), another editor or nobody: refused, nothing linked.
@@ -68,6 +71,12 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
   if (!claims) return failed('exchange', linking ? me!.id : null);
   const result = validateClaims(cfg, claims, flow.nonce);
   if (!result.ok) return failed(`claims_${result.reason}`, linking ? me!.id : null, result.reason === 'unverified' ? 'unverified' : !linking && result.reason === 'tenant' ? 'no_account' : 'failed');
+
+  // Asked again: it may have been turned off while the provider was answering.
+  if (!methodAllowed(provider)) {
+    releaseAttempt(attempt); // the site's change, not a sign-in guess
+    return failed('turned_off', linking ? me!.id : null, 'unavailable');
+  }
 
   const db = getDb();
 
@@ -100,7 +109,7 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
 
   // 1. An existing link.
   const linked = db
-    .prepare('SELECT o.user_id, u.status, u.email FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.provider_user_id = ?')
+    .prepare(`SELECT o.user_id, ${statusSql('u')} AS status, u.email FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.provider_user_id = ?`)
     .get(provider, result.subject) as { user_id: number; status: string; email: string } | undefined;
   if (linked) {
     if (linked.status !== 'active') return failed('link_inactive', linked.user_id, 'no_account');
@@ -114,7 +123,8 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
   if (outcome === null) return failed('no_match', null, 'no_account');
   audit('auth.oauth_linked', { userId: outcome, ip, detail: { provider, via: 'invite' } });
   audit('auth.invite_accepted', { userId: outcome, ip, detail: { via: provider } });
-  return finish(outcome, '/admin/2fa/setup', { activated: true });
+  // Someone put back to Invited may still have their second step (issue #246): they prove it instead of setting one up.
+  return finish(outcome, canEnrollWithoutMfa({ id: outcome }) ? '/admin/2fa/setup' : '/admin/2fa', { activated: true });
 };
 
 /** The user id of an invited editor with an open invite for this email, linked and activated in one transaction; null when there is none. */
@@ -126,7 +136,7 @@ function acceptInvite(provider: Provider, subject: string, email: string): numbe
     const user = db.prepare("SELECT id, status FROM users WHERE email = ? AND status = 'invited'").get(email) as UserRow | undefined;
     // An unused, unexpired invite must exist: an expired or revoked invite is not accepted here either.
     const open = user ? db.prepare('SELECT 1 FROM invites WHERE user_id = ? AND used_at IS NULL AND expires_at > ?').get(user.id, now) : undefined;
-    if (!user || !open) {
+    if (!user || !open || !invitationAllowed(email)) {
       db.exec('ROLLBACK');
       return null;
     }

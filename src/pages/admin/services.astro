@@ -2,6 +2,7 @@
 // Connections (issue #247): the keys of outside services. Plain form posts, no JavaScript needed. A saved key is never
 // sent back: its field is always empty. Saving or removing needs a fresh second factor; values the server's environment
 // sets win and are only named here. All reading and writing is in service-secrets.ts.
+import { freshWindowMs } from '../../lib/security-settings';
 import Admin from '../../layouts/Admin.astro';
 import FreshField from '../../components/FreshField.astro';
 import { can } from '../../lib/permissions';
@@ -149,7 +150,7 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
             <button type="submit">Remove</button>
           </form>
         )}
-        {!needFresh && <p class="admin-note">Your recent two-step sign-in covers changes here for 10 minutes.</p>}
+        {!needFresh && <p class="admin-note">Your recent two-step sign-in covers changes here for {freshWindowMs() / 60000} minutes.</p>}
       </section>
     );
   })}
