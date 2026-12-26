@@ -224,7 +224,7 @@ if (Astro.request.method === 'POST') {
       Astro.response.status = 404;
     } else if (otherFirstFactors(user.id, provider, passkeysEnabled(), methodTurnedOn) < 1) {
       audit('auth.oauth_unlink_refused', { userId: user.id, ip, detail: { provider, reason: 'last_first_factor' } });
-      error = `You can’t unlink ${PROVIDER_LABEL[provider]}: it is your only way to sign in. Set a password or add a passkey first.`;
+      error = `You can’t unlink ${PROVIDER_LABEL[provider]}: it is your only way to sign in. ${methodTurnedOn('password') ? 'Set a password or add a passkey first.' : 'Link another work account or add a passkey first.'}`;
       Astro.response.status = 409;
     } else if (await fresh(form)) {
       // Re-check in the delete itself (the factor check awaited), so a concurrent change can't leave no method.
