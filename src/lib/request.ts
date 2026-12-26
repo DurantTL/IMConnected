@@ -30,3 +30,13 @@ export function originAllowed(request: Request): boolean {
     return false;
   }
 }
+
+const TOO_QUICK_MS = 4000;
+/**
+ * Was a public form sent sooner after it was opened than a person could fill it in? `opened` is the time the browser gave.
+ * No time, a bad one or one that is still to come (that computer's clock is ahead of ours) says nothing, so it is no.
+ */
+export function sentTooQuickly(opened: unknown, now = Date.now()): boolean {
+  const took = now - Number(opened || NaN);
+  return took >= 0 && took < TOO_QUICK_MS;
+}
