@@ -145,7 +145,9 @@ const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g,
 /** The dashboard: also without its new menu link, stylesheets and the dashboard's own script names. */
 // Issue #260 adds one menu entry, the Style guide screen.
 // Issue #296 added one menu link, Features.
-const sameAdmin = (s) => same(s).replace(/<option value="search\.manage">Reader search<\/option>/g, '').replace(/<option value="google\.manage">Google and sharing<\/option>/g, '').replace(/<li><a href="\/admin\/google" title="Google and sharing"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/style-guide" title="Style guide"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/search" title="Reader search"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+const sameAdmin = (s) => same(s).replace(/name="seen" value="[\w-]{22}"/g, 'name="seen"') // a mark of what was shown, which now counts a person's conferences
+  .replace(/<option value="communicator">[^<]*<\/option>/g, '') // an earlier release lists the role this one keeps back while conferences are off (issue #267)
+  .replace(/<option value="search\.manage">Reader search<\/option>/g, '').replace(/<option value="groups\.manage">Conferences and groups<\/option>/g, '').replace(/<option value="google\.manage">Google and sharing<\/option>/g, '').replace(/<li><a href="\/admin\/google" title="Google and sharing"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/style-guide" title="Style guide"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/search" title="Reader search"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
 
 async function compare(old) {
@@ -519,6 +521,9 @@ try {
   section('no fixed Iowa, Missouri or conference in the site’s own sentences');
   // Each allowed piece of text, by file, with why. A new sentence goes through placeWords()/inPlaceWords() (or fromAcross()).
   const NAMED = {
+    // The groups an organization may call conferences (issue #267): the starting word, which it changes, and the names of the switch and the right.
+    'src/lib/groups.ts': [/DEFAULT_WORDS = \{ word: 'Conference', plural: 'Conferences' \}/], 'src/lib/features-rules.ts': [/label: 'Conferences or groups'/],
+    'src/lib/permission-catalogue.ts': [/label: 'Conferences and groups'/, /name: 'Conference communicator'/], 'src/pages/admin/groups.astro': [/Conference, Region, Campus, Edition\./],
     'src/lib/site.ts': [/'Stories of faith in action across Iowa and Missouri'/, /'Iowa-Missouri Conference of Seventh-day Adventists'/, /the Iowa-Missouri Conference of Seventh-day Adventists\.'/, /areaServed: 'Iowa and Missouri'/, /orgWord: 'conference'/, // the defaults of the organization's own details
       /What’s happening in our conference, churches, schools and camp\./, /regular voices from across the conference\./, /\{ key: 'conference', label: 'Conference' \}/], // section and category wording: the organization's own settings, /admin/sections
     'src/lib/organization-rules.ts': [/\(\[Cc\]\)onference/, /'The conference story magazine'/, /\|onference/], // the word being replaced
@@ -527,7 +532,7 @@ try {
     'src/lib/organization-static.ts': [/\['Des Moines church hosts', /, /'Des Moines church hosts'/], 'src/pages/submit/index.astro': [/e\.g\. Des Moines church hosts/], // the example headline of the default area, and what replaces it
     'src/lib/auth/password.ts': [/'iowamissouri'/], // a password that is refused
     'src/lib/church-fields.ts': [/IA: 'Iowa', MO: 'Missouri'/], // state names
-    'src/lib/settings-map.ts': [/words: 'organisation [^']*'/, /'conference organisation organization footer'/, /'conference union school magazine wording'/], // words typed into settings search; never shown
+    'src/lib/settings-map.ts': [/words: 'organisation [^']*'/, /'conference organisation organization footer'/, /'conference union school magazine wording'/, /words: 'conference conferences group [^']*'/, /'conference region campus edition word rename'/], // words typed into settings search; never shown
     'src/lib/home-featured.ts': [/t\.includes\('conference'\)/], // which church values are not counted: a rule on data, not wording
     'src/pages/admin/header-footer.astro': [], 'src/styles/global.css': [/\.conference-strip/g], 'src/components/Header.astro': [/conference-strip/g],
   };

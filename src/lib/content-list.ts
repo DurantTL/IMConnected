@@ -99,6 +99,8 @@ export interface ContentRow {
   area: string;
   /** The open draft's own section: who may see its assignee follows that, not the live story's. '' without one. */
   draftSection: string;
+  /** The open draft's group, which may differ from the live story's (issue #267). */
+  draftGroup: string;
   /** Its conference or group (issue #267) as readers or the draft have it: the live story's, else the draft's. '' = none. */
   groupKey: string;
   /** What a live story's open draft would change in the row: its headline and type, or null when the same. */
@@ -299,6 +301,7 @@ function rowsFor(found: { src: number; sid: number | null; did: number | null; h
       section: str(main.section),
       area: str(main.area),
       draftSection: open ? str(draft!.section) : '',
+      draftGroup: open ? str(draft!.group_in) : '',
       groupKey: str(story ? story.group_key : draft!.group_in),
       waiting: story && open && (str(draft!.title) !== str(story.title) || kindOf(draft!.kind) !== kindOf(story.kind)) ? { title: str(draft!.title), kind: kindOf(draft!.kind) } : null,
       open,

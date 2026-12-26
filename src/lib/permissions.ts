@@ -29,6 +29,8 @@ export interface Actor {
   sections?: readonly string[] | string | null;
   /** user_groups that are still in use (issue #267). Only meaningful for group-scoped rights. */
   groups?: readonly string[];
+  /** All of user_groups, retired ones too: only for judging what may be passed on. */
+  groupsStored?: readonly string[];
   /** When given, only 'active' may do anything. */
   status?: string;
   /** The role as loaded from the database (actor-sql.ts). */
@@ -393,9 +395,11 @@ export function lacking(actor: Actor | null | undefined, target: Actor): string[
   if (target.role === 'admin') return 'admin';
   const theirs = rightsOf(target, Date.now(), 'most');
   const targetSections = sectionKeys(target.sections);
-  // Judged by what is stored on both, whether or not the feature is on: turning it on must not reveal a gift.
+  // Judged by what is stored on both, whether or not the feature is on and the group in use: turning it on, or using a
+  // retired group again, must not reveal a gift.
+  const stored = (a: Actor) => a.groupsStored ?? a.groups ?? [];
   const reaches = (scope: Scope) => (scope === 'sections' ? targetSections.every((k) => h!.mine.includes(k))
-    : scope === 'group' ? (target.groups ?? []).every((g) => h!.actor.groups?.includes(g)) : true);
+    : scope === 'group' ? stored(target).every((g) => stored(h!.actor).includes(g)) : true);
   const out = new Set<string>();
   for (const [key, scopes] of theirs) {
     for (const scope of scopes) {

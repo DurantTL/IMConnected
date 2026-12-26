@@ -1,12 +1,12 @@
 ---
 // The conferences or groups of a person (issue #267), beside SectionChecks on the People screen, only while the feature is
 // on. A role that works only in groups needs at least one; the server checks.
-import { currentGroups, groupWord } from '../lib/groups';
+import { groupWord, listGroups } from '../lib/groups';
 
 interface Props { id: string; checked?: readonly string[]; error?: string }
 const { id, checked = [], error } = Astro.props;
 const word = groupWord();
-const groups = currentGroups();
+const groups = listGroups().filter((g) => !g.retired || checked.includes(g.key)); // a retired one they have stays visible
 const invalid = error ? 'true' : undefined;
 ---
 <fieldset class="ec-sections" data-groups aria-invalid={invalid} aria-describedby={error ? `${id}-error ${id}-help` : `${id}-help`}>
@@ -15,6 +15,6 @@ const invalid = error ? 'true' : undefined;
   {error && <p class="admin-error" id={`${id}-error`}>{error}</p>}
   {groups.length === 0 && <p class="admin-note">Nothing is listed yet. <a href="/admin/groups">Add one first</a>.</p>}
   <div class="ec-checks">
-    {groups.map((g, i) => <label><input type="checkbox" name="groups" value={g.key} checked={checked.includes(g.key)} aria-invalid={invalid} aria-describedby={error ? `${id}-error` : undefined} autofocus={!!error && i === 0} /> {g.name}</label>)}
+    {groups.map((g, i) => <label><input type="checkbox" name="groups" value={g.key} checked={checked.includes(g.key)} aria-invalid={invalid} aria-describedby={error ? `${id}-error` : undefined} autofocus={!!error && i === 0} /> {g.name}{g.retired ? ' (retired)' : ''}</label>)}
   </div>
 </fieldset>

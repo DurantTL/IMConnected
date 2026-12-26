@@ -40,6 +40,7 @@ Under **Settings, Your organization** (or the menu item named after your word), 
 - Moving an item to another conference needs rights in both, and takes back an approval.
 - Public submissions arrive with no conference, so an Editor gives them one. The AI agent may set it on its own drafts. IMConnected Studio does not set it and leaves it as it is.
 - While the feature is off, or their conference is retired, they have Contributor rights only.
+- Retiring a conference, or using it again, changes what its people may do. Someone who keeps this list without being an administrator can't do it for their own conference, or for one whose people hold more than they do.
 
 ### Their pages on the site
 

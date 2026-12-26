@@ -1,4 +1,4 @@
-import { GROUPS_SLUG, groupHref, groupNames, groupsOn } from './groups';
+import { GROUPS_SLUG, groupHref, publicGroup, publicGroupNames } from './groups';
 import { getSection } from './sections';
 import { featureOn, kindOn } from './features';
 import { storyBlockPhotos, mapStoryPhotos, walkStoryBlocks, withoutBlock, type StoryBlock } from './story-blocks';
@@ -30,14 +30,13 @@ function photoUrl(s: Story, index: number, original: string): string {
 }
 
 /** The visible authors and churches a story may link to, and the group names (read once for a whole list, issue #268). */
-const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks(), groups: groupsOn() ? groupNames() : new Map<string, string>(), groupPages: !getSection(GROUPS_SLUG) });
+const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks(), groups: publicGroupNames(), groupPages: !getSection(GROUPS_SLUG) });
 
 export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets(), corrections: Correction[] = listCorrections(s.id)): PublicStory {
   const lead = s.image ? 1 : 0;
   const topics = (s.topics ?? []).flatMap((id) => links.tags.topics.get(id) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'en'));
   const series = links.tags.series.get(s.slug);
-  const groupName = s.groupKey ? links.groups.get(s.groupKey) : undefined; // issue #267
-  const group = groupName ? { key: s.groupKey!, name: groupName } : undefined;
+  const group = publicGroup(s.groupKey, links.groups); // issue #267
   return {
     id: s.slug,
     body: s.body,
