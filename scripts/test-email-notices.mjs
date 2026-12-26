@@ -563,6 +563,12 @@ async function waiting() {
   run(`CREATE TRIGGER broken_queue BEFORE INSERT ON notice_queue WHEN NEW.user_id = ${PEOPLE.editor.id} BEGIN SELECT RAISE(ABORT, 'synthetic'); END`);
   got = await caused(() => agentStory('Synthetic unqueued story'));
   check('a notice that can’t be kept is sent now, to everyone', to(got) === 'admin editor newsed', to(got));
+  run('DROP TRIGGER broken_queue');
+  run(`CREATE TRIGGER broken_queue BEFORE INSERT ON notice_queue WHEN NEW.user_id = ${PEOPLE.editor.id} AND EXISTS (SELECT 1 FROM drafts WHERE id = NEW.draft_id AND title LIKE '%second%') BEGIN SELECT RAISE(ABORT, 'synthetic'); END`);
+  got = await caused(() => fetch(`${BASE}/api/agent/stories/batch`, { method: 'POST', headers: AGENT, body: JSON.stringify({ requestId: 'synthetic-batch-half', stories: ['first', 'second'].map((n) => ({ title: `Synthetic batch ${n}`, body: BODY, section: 'news', sourceUrl: `https://example.invalid/half-${n}` })) }) }));
+  check('a batch kept only in part is told once, now, with nothing left to repeat', to(got) === 'admin editor newsed' && queue().length === 0, `${to(got)} ${queue().length}`);
+  run('DROP TRIGGER broken_queue');
+  run(`CREATE TRIGGER broken_queue BEFORE INSERT ON notice_queue WHEN NEW.user_id = ${PEOPLE.editor.id} BEGIN SELECT RAISE(ABORT, 'synthetic'); END`);
   const unkept = draft();
   got = await caused(() => act('writer', unkept, 'submit'));
   check('...for review too', to(got) === 'admin editor newsed', to(got));

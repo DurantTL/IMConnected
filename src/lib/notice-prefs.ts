@@ -86,6 +86,19 @@ export function enqueue(userId: number, kind: NoticeKind, draftId: number, now =
   getDb().prepare('INSERT OR IGNORE INTO notice_queue (user_id, kind, draft_id, created_at) VALUES (?, ?, ?, ?)').run(userId, kind, draftId, now);
 }
 
+/** All of these or none, so a person told now because of an error is not told about some of them again later. */
+export function enqueueAll(userId: number, kind: NoticeKind, draftIds: number[]): void {
+  const db = getDb();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const id of draftIds) enqueue(userId, kind, id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 /**
  * The sections in use now among those ticked. A retired one counts as its replacement (this is a wish about email, not a
  * permission), and when none is left every section counts: nobody silently hears nothing.
