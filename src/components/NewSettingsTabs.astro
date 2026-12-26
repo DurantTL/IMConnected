@@ -1,0 +1,17 @@
+---
+// The settings screens' "tabs" (issue #254): the group a screen belongs to, and links to the group's other screens this
+// person may open. Put once in the new frame, so no screen changes. The items are newMenu()'s: it decides nothing.
+import type { MenuItem } from '../lib/admin-menu';
+import { settingsGroups } from '../lib/settings-map';
+
+const { items, current } = Astro.props as { items: MenuItem[]; current?: string };
+const group = settingsGroups(items).find((g) => g.items.some((i) => i.key === current));
+---
+{group && (
+  <nav class="nd-tabs" aria-label={`Settings: ${group.label}`}>
+    <p><a href="/admin/settings">Settings</a><span aria-hidden="true">/</span><strong>{group.label}</strong></p>
+    <ul>
+      {group.items.map((i) => <li><a href={i.href} aria-current={i.key === current ? 'true' : undefined}>{i.label}</a></li>)}
+    </ul>
+  </nav>
+)}

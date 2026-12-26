@@ -2,6 +2,7 @@
 // Roles screen's "What their menu shows", so the two can never say different things. It asks permissions.ts; it decides
 // nothing of its own.
 import { can, mayReview, type Actor } from './permissions';
+import { SETTINGS_GROUPS } from './settings-map';
 
 export interface MenuItem { key: string; href: string; label: string }
 export interface MenuGroup { label: string; items: MenuItem[] }
@@ -52,13 +53,6 @@ export interface NewGroup { key: NewKey; label: string; href: string; items: Men
 /** The drafts list filtered to what is waiting for this person, oldest first. Written as listHref() writes it. */
 export const REVIEW_HREF = '/admin?kind=all&check=yes&sort=created_asc';
 
-/** The Settings page's plain groups, by the keys of adminMenu() (and My profile, which everyone has). */
-export const SETTINGS_GROUPS: { label: string; keys: string[] }[] = [
-  { label: 'Website', keys: ['navigation', 'sections', 'homepage', 'header-footer', 'appearance'] },
-  { label: 'People', keys: ['editors', 'roles', 'audit'] },
-  { label: 'Connections and safety', keys: ['services', 'notices', 'security', 'backups'] },
-  { label: 'You', keys: ['account', 'profile'] },
-];
 // The new dashboard's one list (issue #251) stands for the four current ones, which keep their addresses and still
 // highlight Content when opened.
 const CONTENT_ITEMS = ['pages', 'authors', 'churches', 'topics'];

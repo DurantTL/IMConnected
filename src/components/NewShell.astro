@@ -8,6 +8,7 @@ import NewStart from './NewStart.astro';
 import NewIcon from './NewIcon.astro';
 import NewUser from './NewUser.astro';
 import NewBar from './NewBar.astro';
+import NewSettingsTabs from './NewSettingsTabs.astro';
 import ViewAsBanner from './ViewAsBanner.astro';
 import AdminSignOutForget from './AdminSignOutForget.astro';
 
@@ -40,6 +41,7 @@ const bar = { groups, active, current, waiting, initials };
     </header>
     <ViewAsBanner />
     <main id="main" class:list={['admin-main', { wide }]}>
+      <NewSettingsTabs items={groups.find((g) => g.key === 'settings')?.items ?? []} current={current} />
       <slot />
     </main>
   </div>
