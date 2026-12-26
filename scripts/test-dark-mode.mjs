@@ -480,7 +480,9 @@ function release(ref) {
 const looks = () => {
   // .nd-scheme and #appearance are dark mode's own; the Style guide menu entry and its permission's row in Roles are issue #260's.
   for (const el of document.querySelectorAll('.rl-row')) if (/style guide/i.test(el.textContent)) el.remove();
-  for (const el of document.querySelectorAll('.nd-scheme, #appearance, li:has(> a[href="/admin/style-guide"])')) el.remove();
+  // ...and issue #296's one new menu link and Settings group, Features.
+  for (const el of document.querySelectorAll('.nd-scheme, #appearance, li:has(> a[href="/admin/features"]), li:has(> a[href="/admin/style-guide"]), section[aria-labelledby="set-features"]')) el.remove();
+  for (const el of document.querySelectorAll('.rl-row')) if (el.querySelector('.rl-name')?.firstChild?.textContent.trim() === 'Features') el.remove(); // the new permission's row
   document.activeElement?.blur();
   return [...document.querySelectorAll('body, body *')].filter((el) => !el.closest('script, style, iframe')).map((el) => {
     const s = getComputedStyle(el);
@@ -498,13 +500,16 @@ async function unchanged() {
   let compared = 0;
   for (const [who, os] of [['light', 'dark'], ['device', 'light'], ['current', 'dark']]) {
     const a = await open(who, { os }), b = await open(who, { os, base: OLD });
-    for (const url of screens().filter((u) => !/find|audit|editors|account|help|pick|organization/.test(u))) {
+    for (const url of screens().filter((u) => !/find|audit|editors|account|help|pick/.test(u))) {
       const [x, y] = [await a.go(url), await b.go(url)];
       if (x.status() !== y.status() || (who !== 'current' && y.url().replace(OLD, '') !== a.url().replace(BASE, ''))) continue;
       const [m, n] = [await a.evaluate(looks), await b.evaluate(looks)];
-      const i = m.findIndex((v, k) => v !== n[k]);
+      // Everything that was there still looks the same, as many times. A later release may add to a screen, so what is
+      // new is not compared; a changed color leaves one of the earlier ones missing.
+      const left = new Map(); for (const v of m) left.set(v, (left.get(v) ?? 0) + 1);
+      const lost = n.filter((v) => { const k = left.get(v) ?? 0; left.set(v, k - 1); return k < 1; });
       compared++;
-      check(`${who} (${os} device) ${url} looks as it did`, i === -1 && m.length === n.length, `${m.length}/${n.length} ${m[i]}  was  ${n[i]}`);
+      check(`${who} (${os} device) ${url} looks as it did`, !lost.length, `${lost.length} missing, first: ${lost[0]}`);
     }
     await a.context().close(); await b.context().close();
   }

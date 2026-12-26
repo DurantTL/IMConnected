@@ -1,3 +1,5 @@
+import { FEATURE_KEYS, pathIsOff } from './lib/features-rules';
+import { adminPathOff, sitePathOff } from './lib/features';
 import { defineMiddleware } from 'astro:middleware';
 import { getDb } from './lib/db';
 import { mayReachPath, isAdminOnlyPath } from './lib/permissions';
@@ -147,6 +149,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
   const kind = guardedKind(path);
   if (!kind) {
+    // Issue #296: an address of a feature that is turned off is the ordinary 404. Only those few addresses are asked
+    // about, and never while a page is built.
+    if (!context.isPrerendered && pathIsOff(path, FEATURE_KEYS, 'site') && sitePathOff(path)) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
     if (context.request.method !== 'GET') return next();
     // A search on the churches list (issue #185) is never cached: the key is the path, and terms are unbounded.
     const key = path === '/churches' && url.search ? null : publicCacheKey(path);
@@ -224,6 +229,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
   }
   const viewing = context.locals.viewAs;
+  // Issue #296: a screen of a feature that is turned off is not there, for anyone.
+  if (found.session.mfaPassed && adminPathOff(path)) return kind === 'api' ? json(404, 'Not found.') : harden(new Response(null, { status: 404 }));
   // The first layer (issues #177, #244): permissions.ts says which permission each address needs; the routes check again.
   if (found.session.mfaPassed && !mayReachPath(user, path, request.method)) {
     const admins = found.user.role !== 'admin' && isAdminOnlyPath(path);

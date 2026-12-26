@@ -1,3 +1,4 @@
+import { kindOn } from '../../../../lib/features';
 import { storyItem } from '../../../../lib/draft-access';
 import type { APIRoute } from 'astro';
 import { createDraftFromStory, getDraftBySlug, isEditable, reloadDraftFromStory } from '../../../../lib/drafts';
@@ -26,7 +27,10 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   const slugValue = form && form !== 'too_big' ? form.get('slug') : null;
   const slug = typeof slugValue === 'string' ? slugValue : '';
   // Issue #177: refused before anything is looked up or loaded.
-  if (!can(user, 'story.edit', storyItem(validSlug(slug) ? slug : null, (validSlug(slug) && getStoryBySlug(slug)?.section) || ''))) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
+  const stored = validSlug(slug) ? getStoryBySlug(slug) : null;
+  // Issue #296: its type is turned off.
+  if (stored && !kindOn(stored.announcement?.kind) && can(user, 'story.view', storyItem(slug, stored.section))) return redirectTo(back, { e: 'feature_off' });
+  if (!can(user, 'story.edit', storyItem(validSlug(slug) ? slug : null, stored?.section || ''))) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
   if (!validSlug(slug)) return redirectTo(back, { e: 'slug_bad' });
 
   const existing = getDraftBySlug(slug);

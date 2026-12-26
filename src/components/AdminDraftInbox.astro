@@ -1,4 +1,5 @@
 ---
+import { featureOn, kindOn, kindOffNote } from '../lib/features';
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
 import { sections } from '../lib/sections';
@@ -61,7 +62,8 @@ if (seesLive) try { publishedLive = publishedKindCounts(liveScope)[livePublished
 // On the Announcements and Events pages the live section is on the page itself (issue #168), so the card scrolls to it.
 const hasLive = seesLive && (fixedKind === 'announcement' || fixedKind === 'event');
 const publishedLink = hasLive ? '#live' : livePublishedKind === 'all' ? '/admin/published' : `/admin/published?kind=${livePublishedKind}`;
-const issues = seesBulk ? listIssues() : [];
+const seesIssues = seesBulk && featureOn('newsletter');
+const issues = seesIssues ? listIssues() : [];
 const issueKnown = !f.issue || f.issue === 'none' || issues.some((i) => String(i.number) === f.issue);
 
 // The overview blocks belong to the plain, unfiltered /admin view.
@@ -104,7 +106,7 @@ const cols: SortCol[] = [
   { key: 'status', label: 'Status' },
   { key: 'section', label: 'Section' },
   { key: 'source', label: 'Source' },
-  { key: 'issue', label: 'Issue' },
+  ...(featureOn('newsletter') ? [{ key: 'issue', label: 'Issue' }] : []),
   { key: 'date', label: 'Story date', sort: 'date_desc' },
   { key: 'updated', label: 'Updated', sort: 'updated' },
 ];
@@ -205,8 +207,8 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
       <label>Type
         <select name="kind">
           <option value="story" selected={kind === 'story'}>Stories</option>
-          <option value="announcement" selected={kind === 'announcement'}>Announcements</option>
-          <option value="event" selected={kind === 'event'}>Events</option>
+          {kindOn('announcement') && <option value="announcement" selected={kind === 'announcement'}>Announcements</option>}
+          {kindOn('event') && <option value="event" selected={kind === 'event'}>Events</option>}
           <option value="all" selected={kind === 'all'}>All types</option>
         </select>
       </label>
@@ -253,7 +255,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
             {STATUS_FILTERS.map((o) => <option value={o.value} selected={o.value === f.status}>{o.label}</option>)}
           </select>
         </label>
-        {seesBulk && <label>Newsletter issue
+        {seesIssues && <label>Newsletter issue
           <select name="issue">
             <option value="">Any issue</option>
             <option value="none" selected={f.issue === 'none'}>No issue</option>
@@ -324,7 +326,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
             )}
             <td class="adm-cell-story">
               <a class="adm-title" href={`/admin/drafts/${d.id}`}>{title}</a>
-              <span class="adm-sub">{d.church ? `${d.church} · ` : ''}{KIND_LABEL[d.kind]} · {d.photoCount} {d.photoCount === 1 ? 'photo' : 'photos'}</span>
+              <span class="adm-sub">{d.church ? `${d.church} · ` : ''}{KIND_LABEL[d.kind]}{kindOffNote(d.kind)} · {d.photoCount} {d.photoCount === 1 ? 'photo' : 'photos'}</span>
               {(d.assigneeId !== null || d.dueDate) && (
                 <span class="adm-sub adm-work">
                   {d.assigneeId !== null && <span class={d.needsOwner && mayAssignHere(d.section) ? 'adm-work-needs' : undefined}>{assigneeText(d, user.id, mayAssignHere(d.section))}</span>}
@@ -356,7 +358,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
                 {d.source === 'form' && (d.emailVerified ? <span class="adm-badge live">Email verified</span> : <span class="adm-badge featured">Email not verified</span>)}
               </div>
             </td>
-            <td data-label="Issue">{d.newsletterIssue !== null ? `#${d.newsletterIssue}` : '—'}</td>
+            {featureOn('newsletter') && <td data-label="Issue">{d.newsletterIssue !== null ? `#${d.newsletterIssue}` : '—'}</td>}
             <td data-label="Story date">{d.date || '—'}</td>
             <td data-label="Updated"><time datetime={iso(d.updatedAt)} data-local>{fmtTime(d.updatedAt)}</time></td>
             <td class="adm-cell-open"><a class="adm-open" href={`/admin/drafts/${d.id}`}><span class="adm-open-text">Open </span><span aria-hidden="true">→</span><span class="visually-hidden"> {title}</span></a></td>

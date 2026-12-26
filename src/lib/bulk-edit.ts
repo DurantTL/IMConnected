@@ -2,6 +2,7 @@
 // else is carried over as stored. Drafts go through the editor's own version-checked save (which records a revision);
 // live stories go through the story writer (one transaction, rev bumped, edited_at set, search entry, cache invalidation).
 // Audit entries list field NAMES only, never values.
+import { kindOn } from './features';
 import { getDraft, getDraftBySlug, isEditable, saveDraft, type DraftFields } from './drafts';
 import { editLiveStory, validSlug } from './story-publish';
 import { sections, getSection, isValidArea, normalizeAdditionalSections, parseAdditionalSections, currentPlace, currentSectionKey, retirements } from './sections';
@@ -77,6 +78,7 @@ export function parseEditChanges(form: FormData): { changes: EditChanges; error?
   if (ticked('type')) {
     const t = text('e_type');
     if (t !== 'story' && t !== 'announcement' && t !== 'event') return fail('Choose Story, Announcement or Event.');
+    if (!kindOn(t)) return fail(ERRORS.feature_off);
     changes.contentType = t;
     const d = text('e_event_date').trim();
     if (t === 'event' && d) {
@@ -180,7 +182,7 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
   if (!draft) return { ok: false, reason: CANNOT_OPEN };
   if (!isEditable(draft)) return { ok: false, reason: 'Only a new or opened draft can be edited. This one is closed.' };
   if (version !== draft.updatedAt) return { ok: false, reason: CONFLICT_REASON, code: 'conflict' };
-  if (!can(actor, 'draft.edit', item)) return { ok: false, reason: ERRORS.not_allowed };
+  if (!can(actor, 'draft.edit', item)) return { ok: false, reason: item!.off ? ERRORS.feature_off : ERRORS.not_allowed };
   if (changes.featured !== undefined && !can(actor, 'draft.feature', item)) return { ok: false, reason: FEATURED_REASON };
   const applied = applyEdit(draft, changes, actor);
   if (!applied.ok) return applied;
@@ -221,6 +223,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
         refusal = 'An open draft exists for this story. Edit it there, so the draft and the live story do not drift apart.';
         return null;
       }
+      if (!kindOn(story.announcement?.kind)) { refusal = ERRORS.feature_off; return null; }
       const actor = loadActor(userId);
       if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, story.section))) { refusal = FEATURED_REASON; return null; }
       const applied = applyEdit(story, changes, actor);

@@ -1,3 +1,4 @@
+import { featureOn, kindOn } from './features';
 import { validIssueDate, validIssueNumber, validPosition } from './newsletter-issues';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 import { photoMarkerIndex } from './story-media';
@@ -34,6 +35,18 @@ export class AgentConflict extends AgentError {
   constructor(code: string, message: string, public status = 409, public details: Record<string, unknown> = {}) {
     super(code, message);
   }
+}
+
+/**
+ * Issue #296: nothing of a part that is turned off is taken: not an announcement or event of that type (sent, or already
+ * stored on what would change), not a newsletter issue. Asked after the requestId receipt, so an identical retry of a
+ * request that was already accepted is still acknowledged.
+ */
+export function refuseWhatIsOff(kinds: readonly unknown[], issue: boolean): void {
+  const kind = kinds.find((k) => !kindOn(k as string | null | undefined));
+  const message = kind ? `${kind === 'event' ? 'Events are' : 'Announcements are'} turned off on this site, so nothing was stored or changed.`
+    : issue && !featureOn('newsletter') ? 'Newsletter issues are turned off on this site, so nothing was stored or changed. Send the request without newsletterIssue.' : '';
+  if (message) throw new AgentConflict('feature_off', message, 403, { reason: 'feature_off', message });
 }
 
 export const REQUEST_ID_RE = /^[A-Za-z0-9_-]{8,128}$/;

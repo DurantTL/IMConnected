@@ -1,3 +1,4 @@
+import { kindOn } from '../../../../lib/features';
 import type { APIRoute } from 'astro';
 import { createDraft } from '../../../../lib/drafts';
 import { audit } from '../../../../lib/auth/audit';
@@ -16,6 +17,7 @@ export const POST: APIRoute = async ({ locals, request, clientAddress }) => {
   if (!form || form === 'too_big') return jsonResponse(400, { error: 'The new-draft form is unreadable or too large.' });
   const kind = form.get('kind') ?? 'story';
   if (!['story', 'announcement', 'event'].includes(String(kind))) return jsonResponse(400, { error: 'Choose a story, announcement or event.' });
+  if (!kindOn(String(kind))) return redirectTo('/admin', { e: 'feature_off' }); // issue #296
   // Issue #178: a section editor's new draft starts in their first section (they can change it, as a Contributor can).
   const mine = getSection(inSectionOrder(sectionsOf(user))[0] ?? '');
   const id = createDraft({ source: 'editor', userId: user.id, fields: { ...(mine ? { section: mine.key, area: defaultArea(mine.key) } : {}), ...(kind === 'announcement' || kind === 'event' ? { announcement: { kind, links: [] } } : {}) } });

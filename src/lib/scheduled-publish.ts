@@ -17,7 +17,7 @@ import { audit } from './auth/audit';
 import { ERRORS, type ErrorCode } from './messages';
 import { getDraft, isEditable, takeVersion, tx, fail, type OpResult } from './drafts';
 import { publishDraftItem } from './bulk-actions';
-import { MAX_FAILURES, userMayDraft } from './draft-access';
+import { draftKindOff, MAX_FAILURES, userMayDraft } from './draft-access';
 import { statusSql } from './actor-sql';
 import { inZone, zoneParts, zoneWords } from './organization';
 import { messageZone } from './messages';
@@ -87,6 +87,7 @@ export function scheduleDraft(id: number, expected: number, userId: number, publ
   return tx((): OpResult => {
     const cur = getDraft(id);
     if (!cur) return fail('invalid', 'draft_gone');
+    if (draftKindOff(id)) return fail('forbidden', 'feature_off');
     if (!userMayDraft(userId, 'draft.schedule', id)) return fail('forbidden', 'not_allowed');
     if (!isEditable(cur)) return fail('locked', 'closed');
     if (cur.modulesUnreadable) return fail('invalid', 'modules_newer');
@@ -120,7 +121,7 @@ export function unscheduleDraft(id: number, expected: number, userId: number, ip
 const DUE_SQL = `publish_at IS NOT NULL AND publish_at <= ? AND status IN ('new', 'in_review') AND publish_fail_count < ${MAX_FAILURES} AND (publish_claimed_at IS NULL OR publish_claimed_at < ?)`;
 
 /** Failures that are no use retrying: the scheduler stops at once (the failure count jumps to the limit) until an editor reschedules. */
-export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote', 'schedule_changed_not_allowed']);
+export const STOP_AT_ONCE: ReadonlySet<string> = new Set(['schedule_owner_inactive', 'schedule_owner_not_allowed', 'schedule_studio_overwrote', 'schedule_changed_not_allowed', 'feature_off']);
 
 /**
  * Three tries, then an editor must look: every failed attempt is counted, whatever the reason (except the stop-at-once codes,
@@ -174,6 +175,7 @@ export async function runDueScheduledPublishes(now = Date.now()): Promise<DueRes
         // A schedule runs only while the person who set it can still sign in.
         const owner = by === null ? undefined : (db.prepare(`SELECT ${statusSql('u')} AS status FROM users u WHERE u.id = ?`).get(by) as { status: string } | undefined);
         if (!owner || owner.status !== 'active') { code = 'schedule_owner_inactive'; break; }
+        if (draftKindOff(id)) { code = 'feature_off'; break; } // issue #296: it does not go out while its type is off
         // Issue #177: and still may publish this draft (publishDraftRow checks again inside the publish transaction).
         if (!userMayDraft(by!, 'draft.publish', id)) { code = 'schedule_owner_not_allowed'; break; }
         if (attempt === 0) await testDelay(); // tests only: widens the window between the checks above and the publish

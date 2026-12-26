@@ -3,6 +3,7 @@
 // and each entry expires after TTL_MS as a safety net. invalidateStories() clears everything; the story store's
 // write functions call it, so an edited, published or unpublished story shows on the next request.
 // No Astro or database imports here: story-store.ts imports this file.
+import { featuresOff, onFeaturesChanged } from './features';
 import { getSection, onSectionsChanged, sections } from './sections';
 import { parseIssueNumber } from './issue-pages';
 import { validProfileSlug } from './byline';
@@ -48,6 +49,7 @@ export function cacheSet(key: string, page: CachedPage, now = Date.now()): void 
 export const cacheSize = () => cache.size;
 onSectionsChanged(invalidateStories);
 onOrganizationChanged(invalidateStories);
+onFeaturesChanged(invalidateStories);
 
 const PAGE_NUMBER = /^[1-9]\d{0,5}$/;
 /** First path segment of the public profile, topic and series pages: /authors/<slug>/, /topics/<slug>/ and so on. */
@@ -63,7 +65,7 @@ export function publicCacheKey(pathname: string): string | null {
   const key = cacheKeyFor(pathname);
   // Issues #187 and #255: every server-rendered public page shows section names and the organization's, so notice here
   // when another process changed them.
-  if (key) { sections(); organization(); }
+  if (key) { sections(); organization(); featuresOff(); }
   return key;
 }
 

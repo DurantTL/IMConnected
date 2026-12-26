@@ -170,7 +170,7 @@ for (const [label, bytes, reason] of [
 
 // ---- how long a body may take ----
 {
-  const server = http.createServer({ requestTimeout: 400, headersTimeout: 400, connectionsCheckingInterval: 50 }, (req, res) => { req.on('error', () => {}); req.resume().on('end', () => res.end('ok')); });
+  const server = http.createServer({ requestTimeout: 400, headersTimeout: 400, connectionsCheckingInterval: 50 }, (req, res) => { req.on('error', () => {}); if (req.url.includes('/77/')) return void res.writeHead(401).end(); req.resume().on('end', () => res.end('ok')); });
   allowSlowUploads(server);
   await new Promise((s) => server.listen(PORT + 7, s));
   const slowly = (url) => new Promise((resolve) => {
@@ -180,6 +180,12 @@ for (const [label, bytes, reason] of [
   });
   const [audio, other] = await Promise.all([slowly('/api/admin/drafts/12/audio'), slowly('/api/admin/drafts/12/save')]);
   check('a recording may take longer than the server gives other requests, and only a recording', audio === 200 && other === 'cut off', `${audio} ${other}`);
+  const held = await new Promise((resolve) => {
+    const at = Date.now(), req = http.request({ port: PORT + 7, path: '/api/admin/drafts/77/audio', method: 'POST' }, (res) => res.resume());
+    const timer = setInterval(() => req.write('x'), 100), end = () => { clearInterval(timer); clearTimeout(late); resolve(Date.now() - at); }, late = setTimeout(() => { req.destroy(); end(); }, 3000);
+    req.on('error', end).on('close', end); req.write('x');
+  });
+  check('an upload that was refused is not held open any longer than other requests', held < 1500, `${held}`);
   server.closeAllConnections(); server.close();
   const silent = new ReadableStream({ start() {} }).getReader();
   check('an upload that falls silent is given up', await readWithin(silent, 50).then(() => false, () => true));

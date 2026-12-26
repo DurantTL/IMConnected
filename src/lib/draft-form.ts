@@ -10,6 +10,7 @@ import { isStoryDesign } from './story-design';
 import { validIssueNumber, validPosition } from './newsletter-issues';
 import { KEY_POINT_LIMITS, validateKeyPoints } from './key-points';
 import { partNumber, tagIds } from './topic-rules';
+import { featureOn, kindOn } from './features';
 
 function text(form: FormData, name: string, max: number, label: string): string {
   const v = form.get(name);
@@ -49,15 +50,15 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   if (profile !== null && profile !== form.get('authorProfileWas')) fields.authorId = linkValue(profile);
   // Church or school page (issue #185): the same rule, with its own menu.
   const church = form.get('churchPage');
-  if (church !== null && church !== form.get('churchPageWas')) fields.churchId = linkValue(church);
+  if (featureOn('churches') && church !== null && church !== form.get('churchPageWas')) fields.churchId = linkValue(church);
   // Topics and series (issue #190): like the menus above, the page sends what it showed (…Was), and only a change counts.
   // A form without these fields (an older page) keeps what the draft has.
-  const topicsWas = form.get('topicsWas');
+  const topicsWas = featureOn('topics') ? form.get('topicsWas') : null;
   if (topicsWas !== null) {
     const posted = tagIds(form.getAll('topic').map(String));
     if (JSON.stringify(posted) !== JSON.stringify(tagIds(String(topicsWas)))) fields.topics = posted;
   }
-  const seriesWas = form.get('seriesWas');
+  const seriesWas = featureOn('topics') ? form.get('seriesWas') : null;
   if (seriesWas !== null) {
     const series = form.get('series') ?? seriesWas, typed = String(form.get('seriesPart') ?? '');
     if (series !== seriesWas || typed !== String(form.get('seriesPartWas') ?? '')) {
@@ -78,7 +79,7 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   if (dropCap !== undefined) fields.dropCap = dropCap === '1';
   if (form.has('additionalSectionsPresent')) fields.additionalSections = normalizeAdditionalSections(form.getAll('additionalSections'), fields.section);
   // The Settings tab's Newsletter issue picker. A form without the marker (an older page) keeps what the draft has.
-  if (form.has('newsletterIssuePresent')) {
+  if (featureOn('newsletter') && form.has('newsletterIssuePresent')) {
     const rawIssue = String(form.get('newsletterIssue') ?? '').trim();
     if (!rawIssue) fields.newsletterIssue = null;
     else {
@@ -96,7 +97,8 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
     if (raw.some((v) => v.length > KEY_POINT_LIMITS.length * 2)) throw new Error(`A key point is longer than ${KEY_POINT_LIMITS.length} characters.`);
     try { fields.keyPoints = validateKeyPoints(raw); } catch (e) { throw new Error((e as Error).message); }
   }
-  if (form.has('announcementKind')) {
+  // A type that is turned off can't be chosen, and posting it (an older tab) leaves what is stored (issue #296).
+  if (form.has('announcementKind') && kindOn(String(form.get('announcementKind')))) {
     const kind = line(form, 'announcementKind', 20, 'Content type');
     if (kind === 'story') fields.announcement = null;
     else {

@@ -1,3 +1,4 @@
+import { sitePathOff } from '../../lib/features';
 import type { APIRoute } from 'astro';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,6 +37,7 @@ async function serve(request: Request, head: boolean): Promise<Response> {
   const parts = rel.split('/');
   const story = parts.length === 3 && parts[0] === 'stories';
   if (!story && !(parts.length === 3 && parts[0] === 'issues')) return notFound();
+  if (!story && sitePathOff(`/media/${rel}`)) return notFound(); // newsletter covers while newsletter issues are off
   // A story's recording (issue #257) has its own rule: the hash name, mp3 or m4a, and the story rule photos follow.
   const audio = story && AUDIO_KEY.test(parts[2]);
   if (story) {

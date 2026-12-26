@@ -2,6 +2,7 @@
 // it, and a story links only while the typed church is one of the entry's names (byline.ts). Nothing about an entry is public
 // unless it is visible AND has a live story linked that way. The submitter's church (the private contact detail) is a
 // different thing and is never read here.
+import { featureOn, hiddenKindSql } from './features';
 import { inPlaceWords } from './organization';
 import { getDb } from './db';
 import { audit } from './auth/audit';
@@ -56,7 +57,7 @@ export const choosableChurches = (actor: Actor | null | undefined): Church[] => 
 
 /** The visible entries by id, for marking public stories. */
 export function publicChurchLinks(): Map<number, { slug: string; names: string[] }> {
-  return new Map(listVisibleChurches().map((c) => [c.id, { slug: c.slug, names: churchNames(c) }]));
+  return new Map((featureOn('churches') ? listVisibleChurches() : []).map((c) => [c.id, { slug: c.slug, names: churchNames(c) }]));
 }
 
 /** A visible entry by address. Whether it has a live story is the caller's question (getPublicChurch()). */
@@ -70,7 +71,7 @@ export function visibleChurch(slug: string | undefined): Church | null {
 export function churchCounts(): Map<number, { shown: number; differs: number }> {
   const names = new Map(listChurches().map((c) => [c.id, churchNames(c)]));
   const out = new Map<number, { shown: number; differs: number }>();
-  for (const r of getDb().prepare("SELECT church_id, church FROM stories WHERE church_id > 0 AND status = 'live' AND draft = 0").all() as { church_id: number; church: string }[]) {
+  for (const r of getDb().prepare(`SELECT church_id, church FROM stories WHERE church_id > 0 AND status = 'live' AND draft = 0${hiddenKindSql()}`).all() as { church_id: number; church: string }[]) {
     const mine = names.get(Number(r.church_id));
     if (!mine) continue;
     const c = out.get(Number(r.church_id)) ?? { shown: 0, differs: 0 };
@@ -91,7 +92,7 @@ export function churchInUse(id: number): boolean {
  * stories, counts, hidden entries or who sent anything.
  */
 export function churchSuggestions(max = 1000): { name: string; detail?: string }[] {
-  const list = listVisibleChurches();
+  const list = featureOn('churches') ? listVisibleChurches() : [];
   const times = new Map<string, number>();
   for (const c of list) times.set(c.name, (times.get(c.name) ?? 0) + 1);
   const seen = new Set<string>();

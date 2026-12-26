@@ -1,4 +1,5 @@
 ---
+import { featureOn } from '../lib/features';
 import Base from '../layouts/Base.astro';
 import { asUnavailable, getPublicStories } from '../lib/public-stories';
 import { formatDate } from '../lib/site';
@@ -10,14 +11,18 @@ let all: Awaited<ReturnType<typeof getPublicStories>>;
 try { all = await getPublicStories(); } catch (err) { return asUnavailable(err); }
 const notices = all.filter((s) => s.data.announcement);
 const events = notices.filter((s) => s.data.announcement?.kind === 'event').length;
+// Issue #296: the board names only what is on (with both off it is not there), and invites only while the form is.
+const both = featureOn('announcements') && featureOn('events');
+const only = featureOn('events') ? 'Events' : 'Announcements';
+const takes = featureOn('form');
 ---
-<Base title="Announcements & events" description={fromAcross('Community announcements, event invitations and flyers', organization())} current="announcements">
+<Base title={both ? 'Announcements & events' : only} description={fromAcross(both ? 'Community announcements, event invitations and flyers' : only === 'Events' ? 'Community event invitations and flyers' : 'Community announcements and flyers', organization())} current="announcements">
   <div class="wrap board-page">
     <header class="board-heading">
-      <div><p class="kicker">The community board</p><h1>Announcements<br /><em>&amp; events.</em></h1><p class="board-intro">Dates to remember. Invitations to share. Find what’s happening across our community.</p></div>
-      <aside class="board-invitation"><span aria-hidden="true"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 19 19 5M5 5h14v14" /></svg></span><h2>Have something to share?</h2><p>Send an announcement or event flyer for our editors to review.</p><a href="/submit/">Share with the community →</a></aside>
+      <div><p class="kicker">The community board</p>{both ? <h1>Announcements<br /><em>&amp; events.</em></h1> : <h1>{only}</h1>}<p class="board-intro">Dates to remember. Invitations to share. Find what’s happening across our community.</p></div>
+      {takes && <aside class="board-invitation"><span aria-hidden="true"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 19 19 5M5 5h14v14" /></svg></span><h2>Have something to share?</h2><p>Send an announcement or event flyer for our editors to review.</p><a href="/submit/">Share with the community →</a></aside>}
     </header>
-    <div class="board-tools"><div class="board-filters" role="group" aria-label="Filter announcements and events" hidden><button type="button" data-board-filter="all" aria-pressed="true">All updates <span>{notices.length}</span></button><button type="button" data-board-filter="event" aria-pressed="false">Events <span>{events}</span></button><button type="button" data-board-filter="announcement" aria-pressed="false">Announcements <span>{notices.length - events}</span></button></div><p id="board-count" role="status">{notices.length} {notices.length === 1 ? 'update' : 'updates'}</p></div>
+    <div class="board-tools">{both && <div class="board-filters" role="group" aria-label="Filter announcements and events" hidden><button type="button" data-board-filter="all" aria-pressed="true">All updates <span>{notices.length}</span></button><button type="button" data-board-filter="event" aria-pressed="false">Events <span>{events}</span></button><button type="button" data-board-filter="announcement" aria-pressed="false">Announcements <span>{notices.length - events}</span></button></div>}<p id="board-count" role="status">{notices.length} {notices.length === 1 ? 'update' : 'updates'}</p></div>
     {notices.length ? <div class="board-grid">{notices.map((story) => {
       const d = story.data, a = d.announcement!, href = `/stories/${story.id}/`;
       return <article class="board-card" data-board-kind={a.kind}>
@@ -29,7 +34,7 @@ const events = notices.filter((s) => s.data.announcement?.kind === 'event').leng
           <a class="board-read" href={href} aria-label={`Read announcement: ${d.title}`}>Read announcement <span aria-hidden="true">→</span></a>
         </div>
       </article>;
-    })}</div> : <section class="board-empty"><h2>A place for what’s next.</h2><p>There are no published announcements yet. Check back for community updates, or send something for our editors to review.</p><a class="btn accent" href="/submit/">Submit a Story</a></section>}
+    })}</div> : <section class="board-empty"><h2>A place for what’s next.</h2><p>There are no published announcements yet. Check back for community updates{takes ? ', or send something for our editors to review' : ''}.</p>{takes && <a class="btn accent" href="/submit/">Submit a Story</a>}</section>}
     <p id="board-no-results" class="board-empty" hidden>No updates match this filter. Choose All updates to see the full board.</p>
   </div>
 </Base>

@@ -1,4 +1,5 @@
 ---
+import { featureOn, kindOn, kindOffNote } from '../../lib/features';
 import Admin from '../../layouts/Admin.astro';
 import '../../styles/admin-published.css';
 import { listStoriesPage, parsePublishedFilter, publishedCounts, publishedFacets, publishedKindCounts, publishedSectionCounts, PUBLISHED_PER_PAGE, type PublishedFilter, type PublishedRow } from '../../lib/story-store';
@@ -114,7 +115,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
   {!loadFailed && (
     <>
     <nav class="adm-kind-tabs" aria-label="Content type">
-      {KIND_TABS.map((t) => (
+      {KIND_TABS.filter((t) => kindOn(t.kind)).map((t) => (
         <a href={tabHref(t.kind)} aria-current={f.kind === t.kind ? 'page' : undefined}>{t.label} <span class="adm-kind-n">({kindCounts[t.kind]})</span></a>
       ))}
     </nav>
@@ -138,14 +139,14 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
           {sec?.areas?.map((a) => <option value={a.key} selected={f.area === a.key}>{a.label}</option>)}
         </select>
       </label>
-      <label>Issue
+      {featureOn('newsletter') && <label>Issue
         <select name="issue">
           <option value="">All issues</option>
           <option value="none" selected={f.issue === 'none'}>No issue</option>
           {typeof f.issue === 'number' && !facets.issues.includes(f.issue) && <option value={String(f.issue)} selected>Issue #{f.issue}</option>}
           {facets.issues.map((n) => <option value={String(n)} selected={f.issue === n}>Issue #{n}</option>)}
         </select>
-      </label>
+      </label>}
       <label>Year
         <select name="year">
           <option value="">All years</option>
@@ -188,7 +189,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
             <th scope="col">Story</th>
             <th scope="col">State</th>
             <th scope="col">Section</th>
-            <th scope="col">Issue</th>
+            {featureOn('newsletter') && <th scope="col">Issue</th>}
             <th scope="col">Story date</th>
             <th scope="col">Published</th>
             <th scope="col">Edited</th>
@@ -202,16 +203,16 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
                 <label class="bulk-pick"><input class="bulk-item" type="checkbox" name="slug" value={r.slug} form="bulk-form" aria-label={`${r.title || r.slug} (${r.date})`} /></label>
               </td>
               <td class="adm-story" data-label="">
-                <a class="adm-title" href={`${base}/stories/${r.slug}/`} rel="noopener">{r.title || r.slug}</a>
-                <span class="adm-sub">{f.kind === 'all' && <span class={`adm-badge kind-${r.kind}`}>{KIND_BADGE[r.kind]}</span>}{f.kind === 'all' ? ' ' : ''}{r.church ? `${r.church} · ` : ''}/stories/{r.slug}/</span>
+                {kindOn(r.kind) ? <a class="adm-title" href={`${base}/stories/${r.slug}/`} rel="noopener">{r.title || r.slug}</a> : <span class="adm-title">{r.title || r.slug}</span>}
+                <span class="adm-sub">{f.kind === 'all' && <span class={`adm-badge kind-${r.kind}`}>{KIND_BADGE[r.kind]}{kindOffNote(r.kind)}</span>}{f.kind === 'all' ? ' ' : ''}{r.church ? `${r.church} · ` : ''}/stories/{r.slug}/</span>
               </td>
               <td data-label="State">
-                <span class="adm-badge live">Live</span>
+                {kindOn(r.kind) ? <span class="adm-badge live">Live</span> : <span class="adm-badge rejected">Hidden: turned off</span>}
                 {r.featured && <span class="adm-badge featured">Featured</span>}
                 {r.openDraft && <span class="adm-badge opendraft">Open draft</span>}
               </td>
               <td data-label="Section">{sectionLabel(r.section, r.area)}</td>
-              <td data-label="Issue">{r.issue !== null ? `#${r.issue}` : '—'}</td>
+              {featureOn('newsletter') && <td data-label="Issue">{r.issue !== null ? `#${r.issue}` : '—'}</td>}
               <td data-label="Story date">{fmtStoryDate(r.date)}</td>
               <td data-label="Published">
                 {r.publishedAt ? <time datetime={new Date(r.publishedAt).toISOString()} title={fmtTime(r.publishedAt)}>{fmtDay(r.publishedAt)}</time> : '—'}

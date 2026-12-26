@@ -183,6 +183,8 @@ const withoutCanvas = (s) => tied(s).replace(/<div class="cv-page" data-canvas-r
 // Issue #250 added one form to the dashboard's menu, "Try the new dashboard"; only exactly that may differ.
 const normalize = (s) => withoutCanvas(s).replace(/<form method="post" action="\/api\/admin\/dashboard"><input type="hidden" name="page_user" value="\d+"><input type="hidden" name="to" value="new"><button type="submit" title="Try the new dashboard"><span class="adm-label">Try the new dashboard<\/span><\/button><\/form>/g, '').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '')
   .replace(/<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>/g, '').replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js')
+  // Issue #296 added one menu link, Features.
+  .replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   // Issue #247 added one menu link, Connections; nothing else may differ.
   .replace(/<li><a href="\/admin\/services" title="Connections"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   // Issue #249 added one more, Email notices.

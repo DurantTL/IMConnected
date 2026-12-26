@@ -1,4 +1,5 @@
 ---
+import { kindOffNote } from '../../lib/features';
 // Review one draft after another (issue #252): the queue beside the draft, words fixed in place, the publish checks, and
 // the next one once this one is done. This page only reads. Every button posts to the routes the editor uses
 // (/api/admin/drafts/<id>/...), with the same version check and rules; `back=review` brings the person here again.
@@ -162,7 +163,7 @@ const keptList: [string, string, number][] = held ? [
   ...(held.reviewNote && !again.reviewNote ? [['Your note asking for changes', held.reviewNote, 4] as [string, string, number]] : []),
   ...(held.note && !again.note ? [['Your note for editors', held.note, 3] as [string, string, number]] : []),
 ] : [];
-const from = (i: DraftListItem) => `${KIND_LABEL[i.kind]} · from ${SOURCE_LABEL[i.source]}`;
+const from = (i: DraftListItem) => `${KIND_LABEL[i.kind]}${kindOffNote(i.kind)} · from ${SOURCE_LABEL[i.source]}`;
 const home = user.newDashboard ? '/admin/home' : '/admin';
 ---
 <Admin title="Review" current="review" trail={draft?.title || undefined} wide>

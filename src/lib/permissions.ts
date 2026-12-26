@@ -14,6 +14,7 @@ import { BUILTIN_ROLES, BUILTIN_ROLE_IDS, FLOOR, PERMISSIONS, grantable, permiss
 import { writerMayEdit } from './review-state.ts';
 import { canonicalSectionKey } from './site.ts';
 import { sections } from './sections.ts';
+import { actionOff } from './features.ts';
 
 export type Level = 'admin' | 'editor' | 'section' | 'contributor';
 
@@ -52,18 +53,21 @@ export interface DraftItem {
   section: string;
   /** The effective review step (issue #179, review-state.ts). Anything but 'draft' or 'changes' is read only for a writer. */
   reviewState: string;
+  /** Its type (announcement or event) is turned off (issue #296). */
+  off?: boolean;
 }
 
 /** What a decision about a live story needs. `createdBy` is who started it in the dashboard; absent = nobody's own. */
 export interface StoryItem {
   section: string;
   createdBy?: number | null;
+  off?: boolean;
 }
 
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'guide.manage',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'guide.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -232,9 +236,14 @@ function canStory(h: Holder, action: (typeof STORY_ACTIONS)[number], item: Story
   return on('stories.edit') && on('stories.publish');
 }
 
+/** What may still be done with a draft or story of a type that is turned off: look, keep it off the site, or turn it down. */
+const WHEN_OFF = new Set(['draft.view', 'draft.private', 'draft.note', 'draft.reject', 'draft.restore', 'draft.unschedule', 'story.unpublish']);
+
 export function can(actor: Actor | null | undefined, action: string, item?: DraftItem | StoryItem | null): boolean {
   const h = holder(actor);
   if (!h) return false;
+  // Issue #296: a feature that is off is nobody's, an administrator's included.
+  if (actionOff(action) || (item?.off && !WHEN_OFF.has(action))) return false;
   if ((GLOBAL_ACTIONS as readonly string[]).includes(action)) {
     if (h.admin) return true;
     if (action === 'admin.manage') return false;
@@ -258,7 +267,7 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
  * src/lib/work-sql.ts says the same in SQL.
  */
 export function canBeAssigned(actor: Actor | null | undefined, item: DraftItem | null): boolean {
-  return !!item && isOpen(item) && can(actor, 'draft.edit', { ...item, reviewState: 'draft' });
+  return !!item && isOpen(item) && can(actor, 'draft.edit', { ...item, reviewState: 'draft', off: false });
 }
 
 /** For a route: 'hidden' answers 404 (the draft's existence is private), 'forbidden' answers 403. */
@@ -468,11 +477,12 @@ const ROUTES: Route[] = [
   route(/^\/admin\/style-guide$/, ['guide.manage']),
   // Reading it is for everyone signed in; while it is off the page and the copy answer 404.
   route(/^\/admin\/style-guide\/(read|copy)$/, 'signed-in'),
+  route(/^\/admin\/features$/, ['features.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
-export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/style-guide';
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/style-guide';
 
 export function mayReachPath(actor: Actor | null | undefined, path: string, method = 'GET'): boolean {
   const h = holder(actor);

@@ -119,7 +119,7 @@ const GROUPS = [
   ['Brand and style guide', ['/admin/appearance', '/admin/header-footer', '/admin/style-guide']],
   ['People and roles', ['/admin/editors', '/admin/roles', '/admin/notices', '/admin/security']],
   ['Publishing', ['/admin/homepage']],
-  ['Features', []],
+  ['Features', ['/admin/features']],
   ['Google and search', []],
   ['Connections', ['/admin/services']],
   ['Backups and upkeep', ['/admin/backups', '/admin/audit']],
@@ -195,7 +195,7 @@ async function everyone() {
     check(`${who}: Settings lists exactly the settings screens that open`, listed.slice().sort().join() === opens.slice().sort().join(), `${listed} / ${opens}`);
     const want = GROUPS.filter((g) => g[1].some((u) => opens.includes(u))).map((g) => g[0]);
     check(`${who}: only groups with something in them are shown`, headings(index.text).join('; ') === want.join('; '), headings(index.text).join('; '));
-    check(`${who}: nothing is "coming soon"`, !/coming soon|not yet|>Features<|>Google and search</i.test(mainOf(index.text)));
+    check(`${who}: nothing is "coming soon"`, !/coming soon|not yet|>Google and search</i.test(mainOf(index.text)));
     const hidden = SCREEN_URLS.filter((u) => !opens.includes(u));
     const names = (html) => hidden.filter((u) => new RegExp(`href="${u}([#?/"])`).test(html));
     check(`${who}: the page's source never names a hidden screen`, names(index.text).length === 0, names(index.text).join());
@@ -247,7 +247,7 @@ async function search_() {
   }
   check('the check of places would catch a missing place or screen', !!(await broken('admin', '/admin/security#no-such-place')) && !!(await broken('admin', '/admin/no-such-screen')) && !(await broken('admin', '/admin/security#sec-idleHours')));
   const none = await search('admin', 'zebra crossing');
-  check('nothing found says so and offers every group', resultsOf(none.text).includes('No setting matches') && headings(none.text).length === 7 && h1s(none.text) === 1, headings(none.text).join());
+  check('nothing found says so and offers every group', resultsOf(none.text).includes('No setting matches') && headings(none.text).length === 8 && h1s(none.text) === 1, headings(none.text).join());
   for (const text of ['"><script>alert(1)</script>', "' OR 1=1 --", '<img src=x onerror=alert(1)>', '%', '\u0000', '__proto__', 'constructor', 'x'.repeat(4000), '‮gnp.exe']) {
     const r = await search('admin', text);
     check(`hostile search ${JSON.stringify(text.slice(0, 24))}`, r.status === 200 && !visible(r.text).includes('<script>alert') && !visible(r.text).includes('<img src=x') && h1s(r.text) === 1 && links(r.text).length === 0, `${r.status} ${links(r.text).length}`);

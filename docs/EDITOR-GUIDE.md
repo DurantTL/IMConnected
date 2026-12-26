@@ -91,6 +91,15 @@ Optional, and off until an administrator turns it on at **Style guide** (Setting
 - **Preferred wording.** Lines of "Write this / Instead of", with an optional reason. While you edit a draft (either editor, or Review), **Wording suggestions** lists the words found: under the story in the classic editor, under Details in the new editor, beside the checks in Review. **Show** takes you to the word. **Replace** changes that one word, and undo works; in Review, press **Save words** afterwards. Where changing it by itself is not safe (a story built from parts in Review, for example) there is only Show. Nothing is ever changed or blocked on its own. Words inside links, quotations and the names of people and churches that have a page are left alone.
 - **Your AI agent** can read the voice, names, dates, photo and wording rules while the guide is on. It can't change them.
 
+## Features: turning parts on or off
+
+Administrators open **Features** (Settings, or the Site menu) and untick what the site does not need: announcements, events, the public submission form, Listen, churches and schools, topics and series, the editorial calendar and newsletter issues. Press **Save**; it applies at once.
+
+- **Off hides it everywhere:** its pages (they show "page not found"), links, menu items, dashboard screens, editor fields and help. **Nothing is deleted.** Tick it again and everything comes back as it was.
+- With announcements or events off, those items leave the site. They stay in **Content** and **Published**, marked "(turned off)". You can still unpublish or reject them, but not edit or publish them. A scheduled one stops and is listed under "Needs your attention"; schedule it again after turning the type back on.
+- With the public form off, nobody can send anything in through the website.
+- Links to a hidden part that you typed into the text of a story or page are not changed; they lead to "page not found" until you turn it on.
+
 ## Appearance: color themes
 
 Administrators only, under **Site → Appearance**.

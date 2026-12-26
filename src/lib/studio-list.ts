@@ -1,3 +1,4 @@
+import { featureOn, kindOn } from './features';
 import { belongsToSection } from './site';
 // The story list IMConnected Studio imports from (GET /api/stories).
 //
@@ -121,9 +122,11 @@ export async function listPublishedForStudio(site: URL, opts: { limit: number; s
 }
 
 export function listDraftsForStudio(site: URL, opts: { section?: string; limit?: number } = {}): StudioDraft[] {
-  return listOpenDraftsNewestFirst(opts.limit ?? STUDIO_DRAFT_LIMIT, opts.section).map(({ draft, photos }) => {
+  // Issue #296: drafts of a type that is off are not offered; an issue number is left out while issues are off.
+  const issues = featureOn('newsletter');
+  return listOpenDraftsNewestFirst(opts.limit ?? STUDIO_DRAFT_LIMIT, opts.section).filter(({ draft }) => kindOn(draft.announcement?.kind)).map(({ draft, photos }) => {
     // A draft is not live: no `url`, and its `id` is the draft's own.
-    const { id: _slug, url: _url, ...item } = feedItem(draftAsFeedSource(String(draft.id), draft, photos), site);
+    const { id: _slug, url: _url, ...item } = feedItem(draftAsFeedSource(String(draft.id), issues ? draft : { ...draft, newsletterIssue: null }, photos), site);
     const flyer = draft.announcement ? studioDraftFlyer(draft.id) : null;
     return { ...item, ...(flyer ? { draftFlyer: flyer } : {}), excerpt: storyExcerpt(draft.body), id: draft.id, status: draft.status as 'new' | 'in_review', source: draft.source, uploadedAt: iso(draft.createdAt) };
   });

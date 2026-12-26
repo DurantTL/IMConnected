@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { kindOn } from '../../../lib/features';
 import { getStoryBySlug } from '../../../lib/story-store';
 
 // GET /images/stories/<slug>/<file>: the old address of a story photo, kept for links already in sent newsletters.
@@ -17,7 +18,7 @@ export const GET: APIRoute = ({ request }) => {
   try {
     // Only a story on the site; an unpublished one answers exactly like one that never existed.
     const story = getStoryBySlug(parts[0]);
-    if (!story || story.draft) return notFound();
+    if (!story || story.draft || !kindOn(story.announcement?.kind)) return notFound();
     const wanted = `/images/stories/${parts[0]}/${parts[1]}`;
     const sources = [...(story.image ? [story.image] : []), ...story.photos];
     const row = story.photoRows.find((p) => sources[p.position] === wanted);
