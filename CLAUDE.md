@@ -46,7 +46,7 @@ for editor sign-in `scripts/test-editor-auth.mjs`, `scripts/test-editor-passkeys
 `scripts/test-editor-oauth.mjs`, which starts the committed local mock provider `scripts/mock-oidc.mjs`;
 they use a throwaway `DATA_DIR` and need no GitHub token or mock).
 
-**Auto-merge (epics #174, #175 and #176).** The owner's standing approval and its
+**Auto-merge (epics #174, #175, #176, #243, #256, #261, #266, #272 and #278).** The owner's standing approval and its
 conditions are in `AGENTS.md`, "Auto-merge for approved epics". Work through the
 issues in dependency order, one PR per issue, and keep going without asking
 between issues. Stop only for a `needs-decision` question, a human gate, or a
