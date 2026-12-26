@@ -4,6 +4,8 @@
 // does nothing and the file is served exactly as built. astro.config.mjs hooks it into the Node adapter.
 // The setting is read on its own read-only connection: a request for a built page must never create, migrate or adopt
 // anything (getDb() would), so on a brand new or not yet upgraded database these pages are simply Current.
+import { featuresOff, sitePathOff } from './features';
+import { stampFeatures } from './features-static';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -33,8 +35,9 @@ export function themedHtmlFile(file: string): string | null {
   try {
     const appearance = peekAppearance(), org = organization(); // the organization details (issue #255) too
     const themed = appearance.theme !== 'current' || appearance.sectionAccents;
-    if (!themed && isDefaultOrganization(org)) return null;
-    const html = stampOrganization(fs.readFileSync(file, 'utf8'), org);
+    const off = featuresOff(); // and what is turned off (issue #296)
+    if (!themed && isDefaultOrganization(org) && !off.length) return null;
+    const html = stampFeatures(stampOrganization(fs.readFileSync(file, 'utf8'), org), off);
     return themed ? stampHtml(html, appearance) : html;
   } catch {
     return null;
@@ -54,12 +57,18 @@ export function builtPage(client: string, url: string): string | null {
 
 /** True when the request was answered here (a built page under a theme); false leaves it to the adapter. */
 export function themedStatic(req: IncomingMessage, res: ServerResponse, client: string): boolean {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-  const file = builtPage(client, req.url ?? '/');
-  const body = file ? themedHtmlFile(file) : null;
+  const reads = req.method === 'GET' || req.method === 'HEAD';
+  let file = builtPage(client, req.url ?? '/');
+  // A built page of a feature that is off (the Submit page) is the ordinary 404, never cached.
+  let status = 200;
+  if (file && sitePathOff(`/${path.relative(path.resolve(client), path.dirname(file)).split(path.sep).join('/')}`)) {
+    status = 404;
+    file = builtPage(client, '/404.html');
+  } else if (!reads) return false;
+  const body = file ? themedHtmlFile(file) ?? (status === 404 ? fs.readFileSync(file, 'utf8') : null) : null;
   if (body === null) return false;
   // No validators: a browser asks again and gets the theme that is saved at that moment.
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache' });
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': status === 404 ? 'no-store' : 'no-cache' });
   res.end(req.method === 'HEAD' ? undefined : body);
   return true;
 }

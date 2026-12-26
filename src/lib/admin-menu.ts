@@ -2,6 +2,7 @@
 // Roles screen's "What their menu shows", so the two can never say different things. It asks permissions.ts; it decides
 // nothing of its own.
 import { inPlaceWords } from './organization';
+import { featureOn } from './features';
 import { can, mayReview, type Actor } from './permissions';
 import { SETTINGS_GROUPS } from './settings-map';
 
@@ -16,8 +17,8 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       { key: 'my-work', href: '/admin/my-work', label: 'My work' },
       ...when(may('calendar.view'), 'calendar', '/admin/calendar', 'Calendar'),
       { key: 'drafts', href: '/admin', label: 'Stories' },
-      { key: 'announcements', href: '/admin/announcements', label: 'Announcements' },
-      { key: 'events', href: '/admin/events', label: 'Events' },
+      ...when(featureOn('announcements'), 'announcements', '/admin/announcements', 'Announcements'),
+      ...when(featureOn('events'), 'events', '/admin/events', 'Events'),
       ...when(may('story.list'), 'published', '/admin/published', 'Published'),
       ...when(may('author.manage'), 'authors', '/admin/authors', 'Authors'),
       ...when(may('church.manage'), 'churches', '/admin/churches', inPlaceWords('Churches & schools')),
@@ -29,6 +30,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('page.manage'), 'pages', '/admin/pages', 'Pages'),
       ...when(may('navigation.manage'), 'navigation', '/admin/navigation', 'Website menu'),
       ...when(may('organization.manage'), 'organization', '/admin/organization', 'Organization'),
+      ...when(may('features.manage'), 'features', '/admin/features', 'Features'),
       ...when(may('sections.manage'), 'sections', '/admin/sections', 'Sections'),
       ...when(may('homepage.manage'), 'homepage', '/admin/homepage', 'Home page layout'),
       ...when(may('backups.manage'), 'backups', '/admin/backups', 'Backups'),

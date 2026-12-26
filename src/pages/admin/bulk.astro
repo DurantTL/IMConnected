@@ -1,4 +1,5 @@
 ---
+import { kindOn, offKinds } from '../../lib/features';
 import { storyItem } from '../../lib/draft-access';
 // Bulk publish and unpublish (issue #88): a confirmation step and a result page, both server-rendered, so everything
 // works without JavaScript. Each item goes through the SAME functions as the single actions, one at a time; a failure
@@ -305,15 +306,15 @@ const pairOptions = offered.flatMap((s) => [
             <label for="e_date">New date</label>
             <input id="e_date" type="date" name="e_date" value={carried(['e_date'])[0]?.v ?? ''} />
           </fieldset>
-          <fieldset class="bulk-field">
+          {offKinds().length < 2 && <fieldset class="bulk-field">
             <legend>Content type</legend>
             <label><input type="checkbox" name="tick_type" value="1" checked={carried(['tick_type']).length > 0} /> Change the content type</label>
             <fieldset class="bulk-field bulk-sub"><legend>New content type</legend>
-              {([['story', 'Story (clears any event date, location, links and video)'], ['announcement', 'Announcement'], ['event', 'Event']] as const).map(([v, l]) => <label><input type="radio" name="e_type" value={v} checked={carried(['e_type'])[0]?.v === v} /> {l}</label>)}
-              <label for="e_event_date">Event date <span class="hint">fills only items that have no event date; an existing event date is kept, and an item with none is skipped without it</span></label>
-              <input id="e_event_date" type="date" name="e_event_date" value={carried(['e_event_date'])[0]?.v ?? ''} />
+              {([['story', 'Story (clears any event date, location, links and video)'], ['announcement', 'Announcement'], ['event', 'Event']] as const).filter(([v]) => kindOn(v)).map(([v, l]) => <label><input type="radio" name="e_type" value={v} checked={carried(['e_type'])[0]?.v === v} /> {l}</label>)}
+              {kindOn('event') && <><label for="e_event_date">Event date <span class="hint">fills only items that have no event date; an existing event date is kept, and an item with none is skipped without it</span></label>
+              <input id="e_event_date" type="date" name="e_event_date" value={carried(['e_event_date'])[0]?.v ?? ''} /></>}
             </fieldset>
-          </fieldset>
+          </fieldset>}
         </div>
         <button class="cms-btn" type="submit">Review the changes</button>
         <a class="cms-btn secondary" href={back}>Cancel</a>

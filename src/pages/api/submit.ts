@@ -1,3 +1,4 @@
+import { featureOn, kindOn } from '../../lib/features';
 import type { APIRoute } from 'astro';
 import { organization } from '../../lib/organization';
 import { clientIp, originAllowed } from '../../lib/request';
@@ -45,7 +46,7 @@ function respond(request: Request, status: number, payload: { ok: boolean; error
   if (payload.ok) return new Response(null, { status: 303, headers: { Location: kind === 'announcement' || kind === 'event' ? `/submit/thanks/?type=${kind}` : '/submit/thanks/' } });
   const msg = (payload.error || 'Something went wrong.').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission problem</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>We couldn’t send your submission</h1><p>${msg}</p><p>Use your browser’s Back button to return to the form and try again. What you typed should still be there; choose any photos again if they are gone.</p></body>`,
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Submission problem</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>We couldn’t send your submission</h1><p>${msg}</p>${status === 404 ? '' : '<p>Use your browser’s Back button to return to the form and try again. What you typed should still be there; choose any photos again if they are gone.</p>'}</body>`,
     { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
   );
 }
@@ -74,6 +75,9 @@ async function notifyDiscord(text: string) {
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   if (!originAllowed(request)) return respond(request, 403, { ok: false, error: `Submissions must come from the ${organization().name} website.` });
 
+  // Issue #296: the form is turned off.
+  if (!featureOn('form')) return respond(request, 404, { ok: false, error: `${organization().name} is not taking submissions through the website right now.` });
+
   const ip = clientIp(request, clientAddress);
   if (rateLimited(ip)) return respond(request, 429, { ok: false, error: 'Too many submissions. Please try again later.' });
 
@@ -98,6 +102,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     console.warn('[submit] bot trap triggered', ip);
     return respond(request, 200, { ok: true }); // pretend success
   }
+
+  // Before anything is checked or stored: a type that is turned off is not accepted (issue #296).
+  const asked = String(fd.get('kind') || 'story');
+  if (!kindOn(asked)) return respond(request, 403, { ok: false, error: `${asked === 'event' ? 'Events' : 'Announcements'} can’t be sent in right now. ${asked === 'event' ? 'Your event' : 'Your announcement'} was not sent.` });
 
   try {
     const sub = parseSubmission(fd);

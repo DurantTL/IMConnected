@@ -1,3 +1,4 @@
+import { featureOn, kindOn } from './features';
 import { storyBlockPhotos, mapStoryPhotos, type StoryBlock } from './story-blocks';
 // Where the public pages get their stories (epic #25, step 4). Server-side only.
 //
@@ -41,7 +42,7 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       section: s.section,
       additionalSections: s.additionalSections,
       keyPoints: s.keyPoints ?? [],
-      newsletterIssue: s.newsletterIssue?.date === undefined ? undefined : { number: s.newsletterIssue.number, date: s.newsletterIssue.date, title: s.newsletterIssue.title ?? '', position: s.newsletterIssue.position },
+      newsletterIssue: s.newsletterIssue?.date === undefined || !featureOn('newsletter') ? undefined : { number: s.newsletterIssue.number, date: s.newsletterIssue.date, title: s.newsletterIssue.title ?? '', position: s.newsletterIssue.position },
       area: s.area,
       column: s.column,
       author: s.author,
@@ -84,7 +85,7 @@ export function listLiveFromDb(): PublicStory[] {
   const corrections = allCorrections();
   for (let offset = 0; ; offset += LIST_MAX) {
     const page = listStories({ limit: LIST_MAX, offset });
-    for (const s of page) if (!s.draft) out.push(toPublicStory(s, links, corrections.get(s.id) ?? []));
+    for (const s of page) if (!s.draft && kindOn(s.announcement?.kind)) out.push(toPublicStory(s, links, corrections.get(s.id) ?? []));
     if (page.length < LIST_MAX) return out;
   }
 }
@@ -149,7 +150,7 @@ export async function getPublicStory(slug: string): Promise<PublicStory | undefi
   try {
     await ready();
     const s = getStoryBySlug(slug);
-    return s && !s.draft ? toPublicStory(s) : undefined;
+    return s && !s.draft && kindOn(s.announcement?.kind) ? toPublicStory(s) : undefined;
   } catch (err) {
     throw new StoriesUnavailable(err);
   }

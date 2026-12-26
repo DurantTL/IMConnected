@@ -1,4 +1,5 @@
 ---
+import { featureOn, kindOn, kindOffNote } from '../../lib/features';
 // The new dashboard's Content list (issue #251): stories, announcements and events, drafts and published, one row for
 // each work. Read only: tabs, search and filters are links and a GET form, a row's Edit is the Published list's own post,
 // and ticked rows go to the existing /admin/bulk confirmation pages. What is in the list comes from lib/content-list.ts.
@@ -39,7 +40,7 @@ const filter: ContentFilter = {
   ...asked,
   status: asked.status === 'published' && !seesLive ? 'all' : asked.status,
   assigned: assigns || asked.assigned === 'me' || asked.assigned === 'nobody' ? asked.assigned : '',
-  issue: seesBulk ? asked.issue : '',
+  issue: seesBulk && featureOn('newsletter') ? asked.issue : '',
   featured: seesLive && asked.featured,
 };
 
@@ -69,7 +70,7 @@ const STATUS_TABS: { key: ContentStatus; label: string }[] = [
 ];
 
 const sec = f.section ? getSection(f.section) : undefined;
-const issues = seesBulk ? listIssues() : [];
+const issues = seesBulk && featureOn('newsletter') ? listIssues() : [];
 const assignees = assigns ? assignedPeople(user) : [];
 const inFilters = [f.section, f.area, f.issue, f.year, f.source, f.featured, f.assigned, f.overdue, f.work, f.sort, f.perPage !== 25].filter(Boolean).length;
 const narrowed = !!f.q || inFilters > 0;
@@ -108,7 +109,8 @@ const ICONS = {
 const ACTION_WORDS = { review: 'Review', continue: 'Continue', edit: 'Edit', view: 'View' } as const;
 const draftLink = (id: number) => `/admin/drafts/${id}?back=${encodeURIComponent(here)}`;
 const storyLink = (slug: string) => `${base}/stories/${slug}/`;
-const titleLink = (r: ContentRow) => (r.draftId !== null && (r.open || r.slug === null) ? draftLink(r.draftId) : storyLink(r.slug!));
+// A live item of a type that is turned off (issue #296) has no public page to link to.
+const titleLink = (r: ContentRow) => (r.draftId !== null && (r.open || r.slug === null) ? draftLink(r.draftId) : kindOn(r.kind) ? storyLink(r.slug!) : undefined);
 
 // Ticked rows go to the confirmation pages. A button is shown to those the lists show it to; each item is checked again there.
 const unpublishes = seesLive && storyScope(user) !== 'none';
@@ -143,7 +145,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
     ) : (
       <>
       <nav class="ct-tabs ct-types" aria-label="Type">
-        {TYPE_TABS.map((t) => <a href={href({ type: t.key })} data-type={t.key} aria-current={f.type === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.typeCounts[t.key]}</span></a>)}
+        {TYPE_TABS.filter((t) => kindOn(t.key)).map((t) => <a href={href({ type: t.key })} data-type={t.key} aria-current={f.type === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.typeCounts[t.key]}</span></a>)}
       </nav>
       <nav class="ct-tabs" aria-label="Status">
         {STATUS_TABS.map((t) => <a href={href({ status: t.key, sort: f.sort })} data-status={t.key} aria-current={f.status === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.statusCounts[t.key]}</span></a>)}
@@ -172,7 +174,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                 {sec?.areas?.map((a) => <option value={a.key} selected={f.area === a.key}>{a.label}</option>)}
               </select>
             </label>
-            {seesBulk && <label>Newsletter issue
+            {seesBulk && featureOn('newsletter') && <label>Newsletter issue
               <select name="issue">
                 <option value="">Any issue</option>
                 <option value="none" selected={f.issue === 'none'}>No issue</option>
@@ -262,13 +264,13 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                   )}
                 </div>
                 <div class:list={['ct-thumb', { 'ct-flyer': r.kind !== 'story' }]}>
-                  {r.photo
+                  {r.photo && (kindOn(r.kind) || r.photo.src.startsWith('/api/admin/')) // a hidden live story's public photo address answers 404
                     ? <img src={r.photo.src} alt="" width="72" height="54" loading="lazy" decoding="async" style={r.kind === 'story' ? `object-position:${r.photo.focalX}% ${r.photo.focalY}%` : undefined} />
                     : <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={ICONS[r.kind]} /></svg>}
                 </div>
                 <div class="ct-main">
-                  <a class="ct-title" href={titleLink(r)}>{title}</a>
-                  <span class="ct-meta">{KIND_LABEL[r.kind]} · {sectionLabel(r.section, r.area)}</span>
+                  {titleLink(r) ? <a class="ct-title" href={titleLink(r)}>{title}</a> : <span class="ct-title">{title}</span>}
+                  <span class="ct-meta">{KIND_LABEL[r.kind]}{kindOffNote(r.kind)} · {sectionLabel(r.section, r.area)}</span>
                   {r.waiting && <span class="ct-meta" data-waiting>Waiting draft: {r.waiting.title || 'Untitled story'}{r.waiting.kind !== r.kind && ` (${KIND_LABEL[r.waiting.kind]})`}</span>}
                 </div>
                 <div class="ct-state">
@@ -284,8 +286,8 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                       <input type="hidden" name="back" value={here} />
                       <button class="cms-btn secondary" type="submit">Edit<span class="visually-hidden"> {title}</span></button>
                     </form>
-                  ) : (
-                    <a class={`cms-btn${r.action === 'review' ? '' : ' secondary'}`} href={titleLink(r)}>{ACTION_WORDS[r.action]}<span class="visually-hidden"> {title}</span></a>
+                  ) : titleLink(r) && (
+                    <a class={`cms-btn${r.action === 'review' && kindOn(r.kind) ? '' : ' secondary'}`} href={titleLink(r)}>{ACTION_WORDS[kindOn(r.kind) ? r.action : 'view']}<span class="visually-hidden"> {title}</span></a>
                   )}
                 </div>
               </li>

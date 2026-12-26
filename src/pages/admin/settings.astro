@@ -1,4 +1,5 @@
 ---
+import { featuresOff } from '../../lib/features';
 // Settings of the new dashboard (issue #254): the screens this person may open in their groups, and a search over single
 // settings (a plain GET form; no script). It decides nothing: the list is newMenu()'s, and each screen checks again.
 import Admin from '../../layouts/Admin.astro';
@@ -13,7 +14,7 @@ const allowed = newMenu(user).find((g) => g.key === 'settings')?.items ?? [];
 const groups = settingsGroups(allowed);
 const q = (Astro.url.searchParams.get('q') ?? '').slice(0, SEARCH_MAX).trim();
 // In the read-only view of a role, some places of a screen don't open.
-const found = q ? findSettings(q, allowed, (action) => can(user, action)).filter((f) => !Astro.locals.viewAs || mayOpenInRoleView(f.href.split('#')[0])) : [];
+const found = q ? findSettings(q, allowed, (action) => can(user, action), featuresOff()).filter((f) => !Astro.locals.viewAs || mayOpenInRoleView(f.href.split('#')[0])) : [];
 ---
 <Admin title="Settings" current="settings" wide>
   <div class="admin-page-head"><div><h1>Settings</h1></div></div>

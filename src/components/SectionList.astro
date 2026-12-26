@@ -1,4 +1,5 @@
 ---
+import { featureOn } from '../lib/features';
 import Base from '../layouts/Base.astro';
 import StoryCard from './StoryCard.astro';
 import Pagination from './Pagination.astro';
@@ -60,7 +61,7 @@ const base = area ? `/${section.key}/${area.key}/` : `/${section.key}/`;
         )}
       </>
     ) : (
-      <p class="empty-state">No stories here yet.{(!section.added || section.submittable) && <> <a href="/submit/">Submit one?</a></>}</p>
+      <p class="empty-state">No stories here yet.{featureOn('form') && (!section.added || section.submittable) && <> <a href="/submit/">Submit one?</a></>}</p>
     )}
     <Pagination base={base} page={page} pages={pages} />
   </div>

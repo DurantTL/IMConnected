@@ -45,7 +45,7 @@ function unit() {
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
   check('administrators may do every action', P.ACTIONS.every((a) => P.can(admin, a, own)));
   // Issue #244 named each administrator area; an Editor holds none of them (only the calendar, which everyone has).
-  const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage'];
+  const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage'];
   check('editors may do everything but what only administrators may', P.ACTIONS.every((a) => P.can(editor, a, own) === !ADMINS_ONLY.includes(a)), P.ACTIONS.filter((a) => !P.can(editor, a, own)).join());
   // Issue #244: roles are data. A role's screens open only with that screen's permission; the built-in proof and the
   // store's rules are in test-roles.mjs.
@@ -435,6 +435,7 @@ async function routeMatrix() {
     'admin/backups.astro': ['/admin/backups', adminOnly],
     'admin/security.astro': ['/admin/security', adminOnly],
     'admin/organization.astro': ['/admin/organization', adminOnly],
+    'admin/features.astro': ['/admin/features', adminOnly],
     'admin/services.astro': ['/admin/services', adminOnly],
     'admin/services/email.astro': ['/admin/services/email', adminOnly],
     'admin/notices.astro': ['/admin/notices', adminOnly],

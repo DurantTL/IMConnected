@@ -1,4 +1,5 @@
 ---
+import { featureOn } from '../lib/features';
 // The public page layout (issue #189): a title, the description, the content and any photos the content does not place.
 // No byline and no visible date: an About or Contact page is not news. The default slot is the rendered content.
 import Base from '../layouts/Base.astro';
@@ -41,6 +42,7 @@ const url = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${A
       <header class="article-heading">
         <h1>{content.title}</h1>
         {content.description && <p class="dek">{content.description}</p>}
+        {featureOn('listen') && (
         <div class="listen" data-listen data-listen-noun="page" role="group" aria-label="Listen" hidden>
           <button type="button" data-listen-start>Listen to this page</button>
           <button type="button" data-listen-pause hidden>Pause</button>
@@ -57,6 +59,7 @@ const url = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${A
             </div>
           </details>
         </div>
+        )}
       </header>
 
       <div class="prose" id="article-body" tabindex="-1">

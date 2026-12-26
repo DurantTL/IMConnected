@@ -6,7 +6,7 @@ import { publishDraft, unpublishLive, validSlug } from './story-publish';
 import { EditorError, ERRORS, type ErrorCode } from './messages';
 import { getStoryBySlug } from './story-store';
 import { audit } from './auth/audit';
-import { userMayDraft } from './draft-access';
+import { draftKindOff, userMayDraft } from './draft-access';
 import { notifySubmitterOfPublication } from './submitter-notice';
 import type { PublicNote } from './story-notes';
 
@@ -29,7 +29,7 @@ export async function publishDraftItem(draftId: number, version: number, userId:
   if (!draft) return { ok: false, code: 'draft_gone' };
   // Issue #177: refuse before any file work (publishDraftRow checks again inside the transaction). The scheduler's own
   // checks name their reason there.
-  if (!opts.scheduled && !userMayDraft(userId, 'draft.publish', draftId)) return { ok: false, code: userMayDraft(userId, 'draft.view', draftId) ? 'not_allowed' : 'draft_gone' };
+  if (!opts.scheduled && !userMayDraft(userId, 'draft.publish', draftId)) return { ok: false, code: !userMayDraft(userId, 'draft.view', draftId) ? 'draft_gone' : draftKindOff(draftId) ? 'feature_off' : 'not_allowed' };
   if (!isEditable(draft)) return { ok: false, code: 'not_publishable' };
   if (version !== draft.updatedAt) return { ok: false, code: 'conflict' };
   if (publishing.has(draft.id)) return { ok: false, code: 'already_publishing' };

@@ -34,7 +34,7 @@ const nextPhoto = next && next.photoCount > 0 ? listPhotos(next.id)[0] : undefin
 
 // Problems that need them first: a scheduled publish of theirs to sort out that failed, and changes asked for.
 const failed = listDraftsPage({ status: 'scheduled', kind: 'all', sort: 'scheduled', perPage: 100 }, scope, user).items
-  .filter((d) => d.publishError && can(user, 'draft.schedule', loadDraftItem(d.id)));
+  .filter((d) => d.publishError && can(user, d.publishError === 'feature_off' ? 'draft.unschedule' : 'draft.schedule', loadDraftItem(d.id)));
 const groups = myWorkGroups(user).map((key) => ({ key, result: listWork(user, key) }));
 const changes = groups.find((g) => g.key === 'changes')!.result;
 const groupHref = (key: string) => `/admin/content?work=${key}`;
@@ -87,7 +87,7 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
         <h2 id="problems-h">Needs your attention</h2>
         <ul class="nd-rows">
           {failed.map((d) => (
-            <li data-problem="schedule"><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>{d.publishError === 'modules_newer' ? 'Scheduled publish is waiting for a site update' : 'Scheduled publish failed'}{d.publishAt !== null && ` · was set for ${fmtChicago(d.publishAt)}`}</small></span></a></li>
+            <li data-problem="schedule"><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>{d.publishError === 'modules_newer' ? 'Scheduled publish is waiting for a site update' : d.publishError === 'feature_off' ? 'Scheduled publish stopped: this type is turned off' : 'Scheduled publish failed'}{d.publishAt !== null && ` · was set for ${fmtChicago(d.publishAt)}`}</small></span></a></li>
           ))}
           {changes.items.slice(0, 3).map((d) => (
             <li data-problem="changes"><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>Changes were asked for</small></span></a></li>

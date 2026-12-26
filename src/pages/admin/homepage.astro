@@ -1,5 +1,6 @@
 ---
 import { can } from '../../lib/permissions';
+import { featureOn } from '../../lib/features';
 import Admin from '../../layouts/Admin.astro';
 import { readHomepageLayout, saveHomepageLayout } from '../../lib/homepage-layout-store';
 import { inPlaceWords } from '../../lib/organization';
@@ -10,6 +11,8 @@ import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
 const user = Astro.locals.user!;
+/** Blocks a feature that is off leaves out of the page (issue #296); their place and choice are kept. */
+const blockOff = (key: string) => (key === 'archive' && !featureOn('newsletter')) || (key === 'cta' && !featureOn('form')) || (key === 'spotlight' && !featureOn('events'));
 if (!can(user, 'homepage.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
 const nameOf = (b: HomepageBlock) => isRailKey(b.key) ? `${getSection(b.section ?? '')?.label ?? 'Section'} rail` : inPlaceWords(BLOCK_INFO[b.key as FixedBlockKey]?.label ?? b.key);
@@ -99,7 +102,7 @@ const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) &
       const rail = isRailKey(b.key), name = nameOf(b);
       return <li class="homepage-row" id={`block-${b.key}`}>
         <input type="hidden" name={`key.${i}`} value={b.key} />
-        <div class="homepage-name"><strong>{name}</strong>{!rail && <span class="admin-note">{b.key === 'community' ? `The ${getSection('news')!.label} areas side by side.` : BLOCK_INFO[b.key as FixedBlockKey]?.note}</span>}</div>
+        <div class="homepage-name"><strong>{name}{blockOff(b.key) && ' (turned off)'}</strong>{!rail && <span class="admin-note">{b.key === 'community' ? `The ${getSection('news')!.label} areas side by side.` : BLOCK_INFO[b.key as FixedBlockKey]?.note}</span>}</div>
         <div class="homepage-section">{rail && <label>Section for the {name}<select id={`section-${b.key}`} name={`section.${i}`}>{offeredSections.map((s) => <option value={s.key} selected={s.key === b.section} disabled={s.key !== b.section && blocks.some((o) => o !== b && isRailKey(o.key) && o.section === s.key)}>{s.label}</option>)}</select></label>}</div>
         <label class="homepage-visible"><input type="checkbox" name={`visible.${i}`} checked={b.visible} />Show {name.toLowerCase()}</label>
         <div class="homepage-order">

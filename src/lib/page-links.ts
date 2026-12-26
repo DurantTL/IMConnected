@@ -1,12 +1,13 @@
 // Menu, header and footer links that point at a page which is not on the site (issue #189). Visitors never see them; the
 // saved settings are not changed, so publishing the page brings the link back. Pure string work plus one small read.
+import { featureOn, sitePathOff } from './features';
 import { getDb } from './db';
 import { siteUrl } from './draft-http';
 import type { Navigation } from './site-navigation';
 import type { PublicChrome } from './site-chrome';
 
-/** The page address a link points at ('' for a /pages/ path that is not one page), or null for any other link. */
-export function pageOfLink(href: string): string | null {
+/** The address when a link is one of this site's (root-relative or on SITE_URL), else null. */
+function ownLink(href: string): URL | null {
   let url: URL;
   try { url = new URL(href, 'https://links.invalid'); } catch { return null; }
   if (url.host !== 'links.invalid') {
@@ -14,6 +15,19 @@ export function pageOfLink(href: string): string | null {
     try { own = new URL(siteUrl()).host; } catch { /* only root-relative links are ours then */ }
     if (url.host !== own) return null;
   }
+  return url;
+}
+
+/** Does this link point at a part of the site that is turned off (issue #296)? */
+const switchedOff = (href: string): boolean => {
+  const url = ownLink(href);
+  return !!url && sitePathOff(url.pathname);
+};
+
+/** The page address a link points at ('' for a /pages/ path that is not one page), or null for any other link. */
+export function pageOfLink(href: string): string | null {
+  const url = ownLink(href);
+  if (!url) return null;
   if (url.pathname !== '/pages' && !url.pathname.startsWith('/pages/')) return null;
   const m = /^\/pages\/([^/]+)\/?$/.exec(url.pathname);
   return m ? m[1] : '';
@@ -23,6 +37,7 @@ export function pageOfLink(href: string): string | null {
 export function deadPageLinks(): (href: string) => boolean {
   let live: Set<string> | null | undefined;
   return (href) => {
+    if (switchedOff(href)) return true;
     const slug = pageOfLink(href);
     if (slug === null) return false;
     if (live === undefined) {
@@ -49,7 +64,7 @@ export function chromeWithoutDeadLinks(chrome: PublicChrome): PublicChrome {
   return {
     version: chrome.version,
     ...(chrome.org ? { org: chrome.org } : {}),
-    header: { ...h, topLine: h.topLine && h.topLine.link && dead(h.topLine.link.url) ? { ...h.topLine, link: null } : h.topLine },
+    header: { ...h, submit: featureOn('form') ? h.submit : null, topLine: h.topLine && h.topLine.link && dead(h.topLine.link.url) ? { ...h.topLine, link: null } : h.topLine },
     footer: {
       ...f,
       statement: f.statement.button && dead(f.statement.button.url) ? { ...f.statement, button: null } : f.statement,

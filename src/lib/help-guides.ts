@@ -4,6 +4,7 @@
 // scripts/test-search-help.mjs checks every guide for every kind of person, and every address and #id: add a guide here
 // when a screen is added.
 import { newMenu } from './admin-menu';
+import { featureOn } from './features';
 import { matcher } from './settings-map';
 import { inPlaceWords, zoneWords } from './organization';
 import { can, mayOpenInRoleView, mayReview, sectionsOf, type Action, type Actor } from './permissions';
@@ -136,6 +137,10 @@ export const GUIDES: Guide[] = [
     'Tick what it may do and press “Save changes”.',
     'Press “See the dashboard as this role” to check it. Nothing can be changed in that view.',
   ]),
+  g('features', 'features', 'Turn parts of the site on or off', 'features events announcements newsletter calendar churches topics listen submit form hide disable enable', '/admin/features', [
+    'Tick what your readers need, and untick the rest.',
+    'Press “Save”. What is off is hidden everywhere. Nothing is deleted, and turning it on again brings it back.',
+  ]),
   g('organization', 'organization', 'Change the site’s name and time zone', 'organisation publisher tagline description contact email clock wording', '/admin/organization', [
     'Change the name, tagline, description, publisher, contact email or time zone.',
     'Say what one of your places is called, such as school, campus or region.',
@@ -182,6 +187,17 @@ export const helpScreen = (current: string | undefined): string =>
 
 export interface ShownGuide { id: string; title: string; href: string | null; steps: string[] }
 
+/** A guide as the features that are on leave it (issue #296): none when everything it is about is off. */
+function asOn(x: Guide): Guide[] {
+  const events = featureOn('events'), announcements = featureOn('announcements');
+  if (x.id === 'calendar' && !events) return [{ ...x, words: x.words.replace(' events', ''), steps: x.steps.map((s) => (typeof s === 'string' ? s.replace(' events and', ' and') : s)) }];
+  if (x.id !== 'add-event' || (events && announcements)) return [x];
+  if (!events && !announcements) return [];
+  return events
+    ? [{ ...x, title: 'Add an event', words: x.words.replace(' notice flyer bulletin', ' flyer'), steps: ['Press “New” and choose “Event”.', ...x.steps.slice(1)] }]
+    : [{ ...x, title: 'Add an announcement', words: 'notice flyer bulletin new create', steps: ['Press “New” and choose “Announcement”.', x.steps[1], x.steps[3]] }];
+}
+
 /** The guides this person may read, those of the screen they came from first; with a query, those that match it. */
 export function guidesFor(actor: Actor, query: string, on: string, viewing = false): ShownGuide[] {
   const open = openScreens(actor);
@@ -200,7 +216,7 @@ export function guidesFor(actor: Actor, query: string, on: string, viewing = fal
   };
   const say = (text: string) => inPlaceWords(text).replaceAll('Central Time', zoneWords());
   const match = query.trim() ? matcher(query) : null;
-  const listed = GUIDES.filter((x) => open.has(x.screen) && may(x.need)).flatMap((x) => {
+  const listed = GUIDES.flatMap((x) => asOn(x)).filter((x) => open.has(x.screen) && may(x.need)).flatMap((x) => {
     const rank = match ? match(say(x.title), `${x.title} ${x.words}`) : 0;
     return rank === null || (query.trim() && !match) ? [] : [{ guide: x, rank }];
   });
