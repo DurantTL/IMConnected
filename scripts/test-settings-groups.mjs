@@ -170,7 +170,7 @@ async function tables() {
     const unplaced = A.adminMenu(admin).flatMap((g) => g.items).filter((i) => !WORK.includes(i.key) && !grouped.includes(i.key));
     check('every settings screen in the menu is in a group', unplaced.length === 0, unplaced.map((i) => i.key).join());
     const settings = A.newMenu(admin).find((g) => g.key === 'settings').items;
-    check('an administrator’s Settings holds every grouped screen', settings.map((i) => i.key).sort().join() === uniq(grouped).sort().join(), settings.map((i) => i.key).join());
+    check('an administrator’s Settings holds every grouped screen', settings.map((i) => i.key).sort().join() === uniq(grouped).filter((k) => k !== 'podcast').sort().join(), settings.map((i) => i.key).join()); // the podcast feed's screen is there only when its feature is on
     check('every settings screen keeps Settings marked in the menu', grouped.every((k) => A.newGroupOf(k, false) === 'settings'));
     const may = (a) => P2.can(admin, a);
     const own = settings.filter((i) => i.key === 'account');
