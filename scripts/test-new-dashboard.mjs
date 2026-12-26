@@ -132,6 +132,8 @@ const get = (who, url, o) => req(who, 'GET', url, undefined, o);
 const snapshot = () => sha(JSON.stringify(q("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT IN ('sessions', 'app_state', 'sqlite_sequence') AND name NOT LIKE 'stories_fts%' ORDER BY name").map((t) => [t.name, q(`SELECT * FROM "${t.name}"`)])));
 const setNew = (key, on) => run('UPDATE users SET new_dashboard = ? WHERE id = ?', on ? 1 : 0, P[key].id);
 
+/** The whole menu of the new dashboard: "More". The sidebar has all of it but the settings screens (issue #254). */
+const moreOf = (html) => html.split('aria-label="All of the dashboard"')[1]?.split('</nav>')[0] ?? '';
 const navOf = (html) => html.split('aria-label="Editor navigation"')[1]?.split('</nav>')[0] ?? '';
 const hrefs = (html) => [...html.matchAll(/<a[^>]*?href="([^"]*)"/g)].map((m) => unescape(m[1]));
 const uniq = (a) => [...new Set(a)];
@@ -152,7 +154,7 @@ async function agreement() {
     const snap = snapshot();
     const home = await get(who, '/admin/home');
     check(`${who}: Home opens`, home.status === 200, `${home.status} ${home.loc}`);
-    const nav = hrefs(navOf(home.text));
+    const nav = hrefs(moreOf(home.text));
     const settingsPage = nav.includes('/admin/settings') ? await get(who, '/admin/settings') : null;
     // Issue #251: the current dashboard's four lists are one place in the new menu, Content; they keep their addresses.
     const LISTS = ['/admin', '/admin/announcements', '/admin/events', '/admin/published'];
@@ -167,7 +169,9 @@ async function agreement() {
     for (const url of uniq(nav)) check(`${who}: menu link ${url} opens`, (await get(who, url)).status === 200);
     if (settingsPage) {
       const listed = hrefs(mainOf(settingsPage.text)).sort();
-      const inMenu = uniq(hrefs(navOf(home.text).split('data-group="settings"')[1] ?? '')).filter((h) => h !== '/admin/settings').sort();
+      const inMenu = uniq(hrefs(moreOf(home.text).split('data-group="settings"')[1] ?? '')).filter((h) => h !== '/admin/settings').sort();
+      const side = hrefs(navOf(home.text));
+      check(`${who}: the sidebar is the same menu without the settings screens`, side.join() === nav.filter((h) => !inMenu.includes(h)).join(), `${side} / ${nav}`);
       check(`${who}: the Settings page lists what the menu's Settings lists`, settingsPage.status === 200 && listed.join() === inMenu.join(), `${listed} / ${inMenu}`);
       for (const url of listed) check(`${who}: Settings link ${url} opens`, (await get(who, url)).status === 200);
     }
@@ -282,7 +286,7 @@ async function theSwitch() {
   check('...on the new dashboard’s Home', viewed.loc === '/admin/home', viewed.loc);
   const snap = snapshot();
   const v = await get('admin', '/admin/home', { jar: jar2 });
-  check('see-as Home is read only and reduced', v.status === 200 && v.text.includes('Read only') && !hrefs(navOf(v.text)).includes('/admin/roles') && !hrefs(navOf(v.text)).some((h) => h.includes('check=yes')), `${v.status}`);
+  check('see-as Home is read only and reduced', v.status === 200 && v.text.includes('Read only') && !hrefs(moreOf(v.text)).includes('/admin/roles') && !hrefs(navOf(v.text)).some((h) => h.includes('check=yes')), `${v.status}`);
   const forms = [...v.text.matchAll(/<form[^>]*method="post"[^>]*>[\s\S]*?<\/form>/g)].map((m) => m[0]).filter((f) => !f.includes('view-as/stop') && !f.includes('/api/admin/logout'));
   check('...no other form in it goes anywhere', forms.length > 0 && forms.every((f) => f.includes('action="/admin/view-as/closed"') || [...f.matchAll(/<button[^>]*>/g)].every((b) => / disabled/.test(b[0]))), forms.filter((f) => !f.includes('view-as/closed')).join('\n').slice(0, 300));
   check('...and switching is refused there', (await req('admin', 'POST', '/api/admin/dashboard', { to: 'current', page_user: String(P.admin.id) }, { jar: jar2 })).status === 403);
@@ -378,7 +382,7 @@ async function browser() {
     // What the menu lists can be reached on screen at this size, not only in the HTML.
     await page.goto(BASE + '/admin/home');
     const seen = new Set();
-    const look = async () => { for (const h of await page.evaluate(() => [...document.querySelectorAll('.adm-side a, .nd-bar a')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && ((l) => l && l.getBoundingClientRect().width > 1)(e.querySelector('.adm-label') ?? e)).map((e) => e.getAttribute('href')))) seen.add(h); };
+    const look = async () => { for (const h of await page.evaluate(() => [...document.querySelectorAll('.adm-side a, .nd-bar a, .nd-settings a')].filter((e) => e.checkVisibility({ visibilityProperty: true }) && e.getBoundingClientRect().width > 0 && ((l) => l && l.getBoundingClientRect().width > 1)(e.querySelector('.adm-label') ?? e)).map((e) => e.getAttribute('href')))) seen.add(h); };
     await look();
     if (width < 1024) { await page.locator('.nd-bar-more summary').click(); await look(); }
     else for (const url of ['/admin', '/admin/settings']) { await page.goto(BASE + url); await look(); }

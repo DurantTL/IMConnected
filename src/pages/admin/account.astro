@@ -305,7 +305,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
   <AccountNotices user={user} />
 
   {passwordsOn && !hasPassword && (
-    <section class="admin-card" aria-labelledby="pws">
+    <section class="admin-card" id="password" aria-labelledby="pws">
       <h2 id="pws">Set a password</h2>
       <p class="admin-note">You sign in with a linked Google or Microsoft account and have no password. You can add one as another way in (you still need your second step). It needs a fresh authenticator or recovery code{hasPk ? ', or a passkey' : ''}.</p>
       <form method="post" action="/admin/account" data-fresh-form data-has-passkeys={hasPk ? '' : undefined}>
@@ -323,7 +323,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
   )}
 
   {passwordsOn && hasPassword && (
-  <section class="admin-card" aria-labelledby="pw">
+  <section class="admin-card" id="password" aria-labelledby="pw">
     <h2 id="pw">Change password</h2>
     <form method="post" action="/admin/account" data-fresh-form data-has-passkeys={hasPk ? '' : undefined}>
       <input type="hidden" name="action" value="password" />
