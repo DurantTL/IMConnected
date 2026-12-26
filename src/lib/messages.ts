@@ -88,6 +88,11 @@ export const ERRORS = {
   title_required: 'Add a title before publishing.',
   title_long: 'The title is longer than 140 characters.',
   author_required: 'Add an author before publishing.',
+  // Publishing rules (issue #304). The rules are decided in publishing.ts.
+  summary_required: 'Add a summary before publishing.',
+  photo_alt_required: 'Add a description to every photo before publishing.',
+  transcript_required: 'Add a transcript to every recording before publishing.',
+  second_person: 'A second person has to approve this: only the person publishing it has changed it. Ask another editor to approve it.',
   author_long: 'The author name is too long.',
   dek_long: 'The summary is longer than 240 characters.',
   body_required: 'Add the story text before publishing.',

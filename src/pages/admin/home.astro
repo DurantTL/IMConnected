@@ -14,7 +14,9 @@ import { can, draftScope, homePath, mayReview, storyScope } from '../../lib/perm
 import { REVIEW_HREF } from '../../lib/admin-menu';
 import { KIND_LABEL } from '../../lib/draft-list-ui';
 import { fmtDay, sectionLabel } from '../../lib/admin-ui';
-import { fmtChicago } from '../../lib/scheduled-publish';
+import { errorTextFor, fmtChicago } from '../../lib/scheduled-publish';
+import { publishingRules, publisherCount, secondPersonText } from '../../lib/publishing';
+import { RULE_CODES } from '../../lib/publishing-rules';
 import { adminPhotoSrc } from '../../lib/admin-photo';
 import { siteUrl } from '../../lib/draft-http';
 import { driveConfig } from '../../lib/db/gdrive.mjs';
@@ -70,6 +72,8 @@ const base = siteUrl();
 // As on the drafts list: no email is sent when nightly backups were never set up, so it is said where they start.
 const backupsOff = can(user, 'backups.manage') && !driveConfig().configured;
 
+// Issue #304: the second-person rule with nobody to be the second.
+const stuck = can(user, 'publishing.manage') && publishingRules().secondPerson && publisherCount() < 2;
 const total = check?.total ?? 0;
 const heading = !reviews ? 'Your drafts' : total === 0 ? 'You’re all caught up' : total === 1 ? '1 draft is ready for you to check' : `${total} drafts are ready for you to check`;
 const title = (d: { title: string }) => d.title || 'Untitled draft';
@@ -82,12 +86,16 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
       <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Stories, photos and editor accounts live only on this server, and the database is now the only copy of the published stories. <a href="/admin/backups">See how</a>.</p>
     )}
 
+    {stuck && (
+      <p class="admin-error" role="alert" id="second-person-stuck"><strong>A second person must approve, but only one person can publish now.</strong> Their own drafts are held back. Give another person the right to publish, or <a href="/admin/publishing-rules">turn the rule off</a>.</p>
+    )}
+
     {(failed.length > 0 || changes.total > 0) && (
       <section class="nd-problems" id="problems" aria-labelledby="problems-h">
         <h2 id="problems-h">Needs your attention</h2>
         <ul class="nd-rows">
           {failed.map((d) => (
-            <li data-problem="schedule"><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>{d.publishError === 'modules_newer' ? 'Scheduled publish is waiting for a site update' : d.publishError === 'feature_off' ? 'Scheduled publish stopped: this type is turned off' : 'Scheduled publish failed'}{d.publishAt !== null && ` · was set for ${fmtChicago(d.publishAt)}`}</small></span></a></li>
+            <li data-problem="schedule"><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>{d.publishError === 'modules_newer' ? 'Scheduled publish is waiting for a site update' : d.publishError === 'feature_off' ? 'Scheduled publish stopped: this type is turned off' : RULE_CODES.has(d.publishError!) ? `Scheduled publish stopped: ${d.publishError === 'second_person' ? secondPersonText(getDraft(d.id)?.publishAtBy ?? 0, user.id) : errorTextFor(d.publishError)}` : 'Scheduled publish failed'}{d.publishAt !== null && ` · was set for ${fmtChicago(d.publishAt)}`}</small></span></a></li>
           ))}
           {changes.items.slice(0, 3).map((d) => (
             <li data-problem="changes"><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>Changes were asked for</small></span></a></li>

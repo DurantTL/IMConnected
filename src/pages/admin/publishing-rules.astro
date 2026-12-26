@@ -1,0 +1,134 @@
+---
+// Publishing rules (issue #304): what has to happen before readers see a story. Administrators only, a plain form post,
+// version-checked, and saving needs a fresh second factor. publishing.ts decides; publishing-store.ts saves.
+import Admin from '../../layouts/Admin.astro';
+import FreshField from '../../components/FreshField.astro';
+import { can } from '../../lib/permissions';
+import { publishingView, checkPublishingSave, savePublishing, type RulesSave } from '../../lib/publishing-store';
+import { RULE_KEYS, type PublishingRules } from '../../lib/publishing-rules';
+import { isFresh, requireFresh } from '../../lib/auth/fresh';
+import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
+import { centralTime } from '../../lib/central-time';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'publishing.manage')) return new Response('Administrators only.', { status: 403 });
+let session = Astro.locals.session!;
+const ip = clientIp(Astro.request, Astro.clientAddress);
+
+let error = '', success = '';
+let typed: PublishingRules | null = null;
+let conflict = false;
+let sentVersion = 0;
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else {
+    sentVersion = Number(form.get('version') ?? -1);
+    const on = form.getAll('on').map(String);
+    typed = Object.fromEntries(RULE_KEYS.map((k) => [k, on.includes(k)])) as unknown as PublishingRules;
+    const refuse = (r: RulesSave) => {
+      if (r.status === 'conflict') {
+        conflict = true;
+        fail(409, 'Someone else saved the publishing rules while you were choosing, so nothing was saved. Your ticks are still here, and each one that differs says what is saved now. Check, then save again.');
+      } else if (r.status === 'invalid') fail(400, r.error);
+    };
+    if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+    else {
+      const first = checkPublishingSave(typed, sentVersion);
+      if (first.status === 'unchanged') return Astro.redirect('/admin/publishing-rules?n=unchanged', 303);
+      if (first.status !== 'ok') refuse(first);
+      else {
+        // The fresh second factor is asked for only after everything that can be refused without it.
+        const fresh = await requireFresh(user, session, form, ip, Astro.cookies);
+        if (!fresh.ok) {
+          if (fresh.expired) return Astro.redirect('/admin/login', 303);
+          fail(fresh.status, fresh.error);
+        } else {
+          session = fresh.session;
+          const saved = savePublishing(typed, sentVersion, user.id, ip);
+          if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/publishing-rules?n=${saved.status}`, 303);
+          refuse(saved);
+        }
+      }
+    }
+  }
+}
+
+const view = publishingView();
+const version = !conflict && typed ? sentVersion : view.version;
+const ticked = (key: keyof PublishingRules) => (typed ?? view.rules)[key];
+const needsFresh = !isFresh(session);
+const freshAttrs: Record<string, string> = needsFresh ? { 'data-fresh-form': '', ...(hasPasskey(user.id) && passkeysEnabled() ? { 'data-has-passkeys': '' } : {}) } : {};
+const tooFew = view.publishers < 2;
+
+const GROUPS: { title: string; items: { key: keyof PublishingRules; label: string; hint: string }[] }[] = [
+  { title: 'Who publishes', items: [
+    { key: 'secondPerson', label: 'A second person must approve', hint: 'Nobody can publish or schedule a draft that only they changed. Another person who may publish it approves it first. Administrators are no exception, and the AI agent never counts.' },
+    { key: 'ask', label: 'Ask before publishing', hint: 'Publish always shows what will happen and asks once more.' },
+  ] },
+  { title: 'Required before publishing', items: [
+    { key: 'summary', label: 'A summary', hint: 'The sentence or two under the headline.' },
+    { key: 'photoAlt', label: 'A description for every photo', hint: 'Needed by people who use screen readers.' },
+    { key: 'transcript', label: 'A transcript for every recording', hint: 'For audio with a file or a link.' },
+    { key: 'noticesExempt', label: 'Announcements and events don’t need a summary', hint: 'Only matters when a summary is required.' },
+  ] },
+];
+---
+<Admin title="Publishing rules" current="publishing-rules">
+  <p class="admin-eyebrow">Site</p>
+  <h1>Publishing rules</h1>
+  <p>What has to happen before readers see a story. Everything is off until you turn it on. Unpublishing and rejecting are never held back.</p>
+  {view.changedAt && <p class="admin-note">Last changed by {view.changedBy}, {centralTime(view.changedAt)}.</p>}
+  {view.unreadable && <p class="admin-error" role="alert">The saved rules could not be read, so every rule is off. Save them again.</p>}
+  {view.rules.secondPerson && tooFew && <p class="admin-error" role="alert" id="second-person-stuck">A second person must approve, but only one person can publish now, so their own drafts are held back. Give another person the right to publish, or turn this rule off here.</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  <form class="admin-card pr-form" method="post" action="/admin/publishing-rules" {...freshAttrs} autocomplete="off">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    {needsFresh && <input type="hidden" name="assertion" />}
+    {GROUPS.map((group) => (
+      <fieldset class="pr-group">
+        <legend>{group.title}</legend>
+        {group.items.map((i) => {
+          const locked = i.key === 'secondPerson' && tooFew && !ticked(i.key);
+          return (
+            <div class="pr-item" id={`rule-${i.key}`}>
+              <label>
+                <input type="checkbox" name="on" value={i.key} checked={ticked(i.key)} disabled={locked} aria-describedby={`pr-${i.key}`} />
+                <span><strong>{i.label}</strong></span>
+              </label>
+              <p class="admin-note" id={`pr-${i.key}`}>{i.hint}{locked && ' Only one person can publish at the moment, so this can’t be turned on.'}</p>
+              {conflict && ticked(i.key) !== view.rules[i.key] && <p class="pr-saved">Saved now: <strong>{view.rules[i.key] ? 'on' : 'off'}</strong></p>}
+            </div>
+          );
+        })}
+        {group.title === 'Required before publishing' && <p class="admin-note">An author is always required, so there is no switch for it.</p>}
+      </fieldset>
+    ))}
+    {needsFresh && <FreshField id="pr-code" hasPasskeys={freshAttrs['data-has-passkeys'] !== undefined} />}
+    <button type="submit">Save</button>
+  </form>
+</Admin>
+<script>
+  import '../../scripts/passkeys';
+</script>
+<style is:global>
+  .pr-form { max-width: 40rem; }
+  .pr-group { border: 0; border-top: 1px solid var(--adm-line); margin: 0 0 14px; padding: 0; min-width: 0; }
+  .pr-group legend { font-weight: 700; font-size: 1.1rem; padding: 10px 0 4px; }
+  .pr-item { padding: 6px 0; }
+  .pr-form .pr-item > label { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+  .pr-form .pr-item input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0; }
+  .pr-item .admin-note { margin: 0 0 0 34px; overflow-wrap: anywhere; }
+  .pr-saved { margin: 4px 0 0 34px; padding: 4px 10px; border-left: 4px solid var(--adm-line); }
+  .pr-form button { min-height: 44px; }
+</style>

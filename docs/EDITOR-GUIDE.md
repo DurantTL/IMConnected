@@ -91,6 +91,16 @@ Administrators open **Features** (Settings, or the Site menu) and untick what th
 - With the public form off, nobody can send anything in through the website.
 - Links to a hidden part that you typed into the text of a story or page are not changed; they lead to "page not found" until you turn it on.
 
+## Publishing rules
+
+Administrators can set rules under **Settings, Publishing, Publishing rules**. All are off until you turn them on. Unpublishing and rejecting are never held back.
+
+- **A second person must approve.** Nobody can publish or schedule a draft that only they changed since it was last on the site. Another person who may publish it presses **Approve** first, and the approval ends when the words or photos change. A form, agent or Studio story that you publish without changing it needs no one else: you are the second person. Administrators are not exempt. Studio can't publish directly while this is on, and live stories can't be bulk edited.
+- **Required before publishing:** a summary, a description for every photo, a transcript for every recording. Announcements and events can be left out of the summary rule. An author is always required.
+- **Ask before publishing:** Publish shows what will happen and asks once more.
+
+What is missing shows on the editor's Publish tab, in Review and in bulk lists. A scheduled story that no longer meets a rule is not published: it says why on Home and on the story. The second-person rule needs two people who can publish; if only one is left, an administrator can turn it off.
+
 ## Appearance: color themes
 
 Administrators only, under **Site → Appearance**.

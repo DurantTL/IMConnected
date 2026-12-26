@@ -52,6 +52,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'backups.manage', group: 'Site', label: 'Backups' },
   { key: 'organization.manage', group: 'Site', label: 'Organization details', hint: 'The site’s name, publisher, contact email and time zone. The contact email receives replies to the site’s messages', adminOnly: true },
   { key: 'features.manage', group: 'Site', label: 'Features', hint: 'Which parts of the site are on: announcements, events, the public form and so on', adminOnly: true },
+  { key: 'publishing.manage', group: 'Site', label: 'Publishing rules', hint: 'What has to happen before readers see a story, such as a second person approving it', adminOnly: true },
   { key: 'editors.view', group: 'People', label: 'See who edits' },
   { key: 'people.manage', group: 'People', label: 'Invite people and change roles' },
   { key: 'roles.manage', group: 'People', label: 'Roles' },

@@ -2,10 +2,14 @@
 // Publishing a change to a live story with a public note (issue #191). The editor's Publish tab posts here when the story
 // is live. "No public note" publishes at once, as before. "Updated" and "Correction" first show exactly what readers will
 // see; only what was shown is published. Works without JavaScript; the typed text is never put in an address or a log.
+// Issue #304: with "Ask before publishing" on, every plain Publish of the editor comes here first, a first publish included.
 import Admin from '../../../../layouts/Admin.astro';
 import PublishNoteChoice from '../../../../components/PublishNoteChoice.astro';
 import '../../../../styles/admin-notes.css';
-import { getDraft, isEditable } from '../../../../lib/drafts';
+import { getDraft, isEditable, listPhotos } from '../../../../lib/drafts';
+import { publishingRules, secondPersonNeeded, secondPersonText } from '../../../../lib/publishing';
+import { draftProblems } from '../../../../lib/story-publish';
+import { sectionLabel } from '../../../../lib/admin-ui';
 import { loadDraftItem } from '../../../../lib/draft-access';
 import { decideDraft } from '../../../../lib/permissions';
 import { getStoryBySlug } from '../../../../lib/story-store';
@@ -26,10 +30,14 @@ const allowed = draft ? decideDraft(user, 'draft.publish', loadDraftItem(draft.i
 if (!draft || allowed === 'hidden') return new Response('Not found.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 if (allowed === 'forbidden') return new Response(ERRORS.not_allowed, { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
 const editor = `/admin/drafts/${draft.id}`;
-// Opening this address by itself changes nothing: the choice starts on the editor's Publish tab.
-if (Astro.request.method !== 'POST') return redirectTo(editor);
+const ask = publishingRules().ask;
+const posting = Astro.request.method === 'POST';
+// Opening this address by itself changes nothing: the choice starts on the editor's Publish tab (or, when asking is on,
+// this is the question itself).
+if (!posting && !ask) return redirectTo(editor);
 
-const form = await readFormLimited(Astro.request, 64 * 1024);
+const form = posting ? await readFormLimited(Astro.request, 64 * 1024) : new FormData();
+if (!posting) (form as FormData).set('version', String(draft.updatedAt));
 if (!form || form === 'too_big') return redirectTo(editor, { e: form ? 'too_big' : 'form_unreadable' });
 // Issue #182: someone else signed in on this computer since the screen was opened. Refused on this same screen, and what
 // was typed is not shown to them (the page script keeps it for the person who typed it).
@@ -60,7 +68,7 @@ else if (kind !== 'none' && !live) error = 'note_not_live';
 else if (version !== draft.updatedAt) error = 'conflict';
 
 // A quiet publish straight from the editor that is refused goes back there, as it always did.
-const quiet = !step && latest === null && posted === 'none';
+const quiet = !ask && !step && latest === null && posted === 'none';
 if (quiet && error) return redirectTo(editor, { e: error });
 
 // A correction typed and then not chosen is never dropped silently.
@@ -90,11 +98,19 @@ const publishLabel = kind === 'correction' ? 'Publish changes and this correctio
 const textError = error === 'correction_empty' || error === 'correction_long';
 // Nothing can be published from here any more.
 const closed = mixedUp || error === 'note_not_live' || error === 'not_publishable';
+// A first publish (or one of a story that is off the site) has no note to choose: only the question.
+const first = ask && !live && kind === 'none';
+// Issue #304: when asking, say now what would stop it, in the publish checks' words, and offer no button that would fail.
+const stops = !ask || !isEditable(now) ? [] : [
+  ...(await draftProblems(now, listPhotos(now.id))).filter((c) => c !== 'second_person').map((c) => ERRORS[c]),
+  ...(secondPersonNeeded(now.id, user.id) ? [secondPersonText(user.id, user.id)] : []),
+];
+const heading = first ? 'Publish' : 'Publish changes';
 ---
-<Admin title="Publish changes" current="drafts" trail={now.title || 'Untitled story'}>
+<Admin title={heading} current="drafts" trail={now.title || 'Untitled story'}>
   <div class="note-page">
     <p><a class="note-back" href={editor}>← Back to the editor (nothing is published)</a></p>
-    <h1>Publish changes</h1>
+    <h1>{heading}</h1>
     <p><strong>{now.title || 'Untitled story'}</strong></p>
     {error && <p class="admin-error" role="alert" id="note-error" tabindex="-1" autofocus>{error === 'conflict' ? 'The story changed after you opened the Publish tab, so nothing was published. What you typed is still here.' : errorText(error)}</p>}
     {mixedUp && <p class="admin-note">Anything typed on this screen is not shown to you. The person who typed it should sign in again in this tab, open the story and press Publish changes.</p>}
@@ -108,7 +124,28 @@ const closed = mixedUp || error === 'note_not_live' || error === 'not_publishabl
       <p data-lost-text></p>
       <p><a class="note-back" href="/admin/account" target="_blank" rel="noopener">Sign in again in a new tab</a></p>
     </div>
-    {!mixedUp && (
+    {stops.length > 0 && !mixedUp && (
+      <div class="admin-error" role="alert" id="publish-stops">
+        <p>This can’t be published yet:</p>
+        <ul>{stops.map((t) => <li>{t}</li>)}</ul>
+        <p><a class="note-back" href={`${editor}#review`}>Go to the editor to fix it</a></p>
+      </div>
+    )}
+    {first && !mixedUp && !closed && stops.length === 0 && (
+      <form method="post" action={`${editor}/publish`} class="note-form" id="ask-form">
+        <input type="hidden" name="version" value={now.updatedAt} />
+        <input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="was" value="none" />
+        <input type="hidden" name="shownKind" value="none" />
+        <section class="admin-card" aria-labelledby="preview-h" id="note-preview">
+          <h2 id="preview-h">What will happen</h2>
+          <p>It goes on the live site at once, in {sectionLabel(now.section, now.area) || 'no section'}, dated {now.date ? day(now.date) : 'today'}, by {now.author || 'no one named'}.</p>
+          {now.source === 'form' && <p>If the sender confirmed their email address and has not been told before, they get one thank-you email.</p>}
+        </section>
+        <p class="note-actions"><button type="submit" class="cms-btn" name="step" value="publish">Yes, publish now</button> <a class="note-back" href={editor}>Not yet</a></p>
+      </form>
+    )}
+    {!mixedUp && !first && (
     <form method="post" action={`${editor}/publish`} autocomplete="off" id="note-form" class="note-form" data-user={user.id} data-draft={draft.id} data-presence={`/api/admin/drafts/${draft.id}/presence`}>
       <input type="hidden" name="version" value={version ?? draft.updatedAt} />
       <input type="hidden" name="page_user" value={user.id} />
@@ -153,7 +190,7 @@ const closed = mixedUp || error === 'note_not_live' || error === 'not_publishabl
         ) : !closed && (
           <>
             <button type="submit" class={ready ? 'cms-btn secondary' : 'cms-btn'} name="step" value="preview">Check how it looks</button>
-            {ready && <button type="submit" class="cms-btn" name="step" value="publish" data-shown-for={kind}>{publishLabel}</button>}
+            {ready && stops.length === 0 && <button type="submit" class="cms-btn" name="step" value="publish" data-shown-for={kind}>{publishLabel}</button>}
           </>
         )}
       </p>

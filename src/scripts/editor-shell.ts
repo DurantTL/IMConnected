@@ -374,6 +374,12 @@ if (root && form && body && sidebar) {
     if (panel?.hidden) showTab(panel.dataset.studioPanel!); // the sidebar tab that holds the field
     revealEditorTarget(field);
   }, true);
+  /** A recording with no transcript, in the builder's hidden field (issue #304: shown only where one is required). */
+  const untranscribed = (json: string): boolean => {
+    let found = false;
+    try { JSON.parse(json || '[]', (_key, v) => { if (v && v.type === 'audio' && (v.file || v.url) && !String(v.transcript ?? '').trim()) found = true; return v; }); } catch { /* half written: the save says */ }
+    return found;
+  };
   form.addEventListener('input', () => {
     refreshCardSummaries();
     const value = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '').trim();
@@ -387,7 +393,8 @@ if (root && form && body && sidebar) {
     const sectionText = sectionSelect?.value ? [sectionSelect.selectedOptions[0]?.textContent, area].filter(Boolean).join(' · ') : '';
     const line = [sectionText, value('author'), value('date'), value('church')].filter(Boolean).join(' · ');
     for (const el of document.querySelectorAll('[data-details-text]')) el.textContent = line || 'Section, author and date are set in Story settings.';
-    const missing: Record<string, boolean> = { title: !value('title'), author: !value('author'), section: !value('section'), date: !value('date'), body: !bodyField.value.trim(), eventDate: value('announcementKind') === 'event' && !value('eventDate') };
+    const missing: Record<string, boolean> = { title: !value('title'), author: !value('author'), section: !value('section'), date: !value('date'), body: !bodyField.value.trim(), eventDate: value('announcementKind') === 'event' && !value('eventDate'), summary: !value('dek') && !(document.querySelector('[data-notices-exempt]') && ['announcement', 'event'].includes(value('announcementKind'))), transcript: untranscribed(value('storyBlocks')) };
+    const second = document.querySelector<HTMLElement>('[data-second-person]'); if (second) second.hidden = false; // issue #304: a change of theirs ends an approval
     for (const li of document.querySelectorAll<HTMLElement>('[data-problem]')) li.hidden = !missing[li.dataset.problem!];
     const list = document.querySelector<HTMLElement>('.ed-problems'), ok = document.querySelector<HTMLElement>('.ed-ok');
     if (list && ok) { const any = Array.from(list.children).some((li) => !(li as HTMLElement).hidden); list.hidden = !any; ok.hidden = any; }

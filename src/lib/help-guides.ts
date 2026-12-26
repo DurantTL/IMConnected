@@ -141,6 +141,10 @@ export const GUIDES: Guide[] = [
     'Tick what your readers need, and untick the rest.',
     'Press “Save”. What is off is hidden everywhere. Nothing is deleted, and turning it on again brings it back.',
   ]),
+  g('publishing-rules', 'publishing-rules', 'Choose what has to happen before publishing', 'publishing rules second person approve summary alt description transcript confirm ask required', '/admin/publishing-rules', [
+    'Tick what you want: a second person to approve, things every story needs, or asking once more before publishing.',
+    'Press “Save” and enter your authenticator code if asked. Drafts that don’t meet a rule say what is missing.',
+  ]),
   g('organization', 'organization', 'Change the site’s name and time zone', 'organisation publisher tagline description contact email clock wording', '/admin/organization', [
     'Change the name, tagline, description, publisher, contact email or time zone.',
     'Say what one of your places is called, such as school, campus or region.',
