@@ -139,7 +139,7 @@ const draftIds = (html) => uniq([...html.matchAll(/href="\/admin\/drafts\/(\d+)"
 const mainOf = (html) => html.split('<main')[1]?.split('</main>')[0] ?? '';
 
 /** Every address the dashboard's menus can name. */
-const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
+const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
 
 async function agreement() {
   const people = Object.keys(P).filter((k) => k !== 'paused');

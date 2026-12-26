@@ -16,7 +16,7 @@ const LIMITED = 'the hourly email limit was reached';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface Mail { to: string; subject: string; text: string; html: string; purpose?: Purpose }
-export type SendResult = { sent: true; service?: string; backup?: boolean } | { sent: false; reason: string; detail?: string; service?: string; limited?: true };
+export type SendResult = { sent: true; service?: string; backup?: boolean } | { sent: false; reason: string; detail?: string; service?: string; limited?: true; /** The service certainly did not take it. */ refused?: true };
 
 interface Plan {
   settings: EmailSettings;
@@ -91,7 +91,7 @@ function finish(purpose: Purpose, p: Plan, done: { outcome: Outcome; used: Adapt
   record(purpose, used.id, outcome.result, { backup, status: outcome.status });
   return outcome.result === 'accepted'
     ? { sent: true, service: used.id, backup }
-    : { sent: false, reason: outcome.reason, detail: cleanDetail(outcome.detail, env), service: used.id };
+    : { sent: false, reason: outcome.reason, detail: cleanDetail(outcome.detail, env), service: used.id, ...(outcome.result === 'refused' ? { refused: true as const } : {}) };
 }
 
 /** One message. */
