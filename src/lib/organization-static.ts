@@ -2,6 +2,7 @@
 // with the defaults, so theme-static.ts rewrites the default words as it sends them, and only when something was
 // changed. Only the built pages' own words are in these files, never anything a person sent.
 import { DEFAULT_ORGANIZATION as D, fromAcross, isDefaultOrganization, placeWords, type Organization } from './organization-rules.ts';
+import { builtInBlurbs } from './section-settings.ts';
 import { defaultChrome } from './site-chrome.ts';
 
 const escape = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -34,7 +35,7 @@ function replacements(org: Organization): [string, string][] {
     [D.name, e(org.name)],
     // The submit form's example headline names a town in the default area, so another area gets one that names none.
     ['Des Moines church hosts', e(placeWords(org.areaServed === D.areaServed ? 'Des Moines church hosts' : 'Local church hosts', org))],
-    ...PLACE_PHRASES.map((p): [string, string] => [p, e(placeWords(p, org))]),
+    ...[...builtInBlurbs(), ...PLACE_PHRASES].map((p): [string, string] => [p, e(placeWords(p, org))]),
   ];
   return out.filter(([from, to]) => from !== to);
 }

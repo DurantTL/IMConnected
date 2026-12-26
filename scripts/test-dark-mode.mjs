@@ -496,7 +496,7 @@ async function unchanged() {
   let compared = 0;
   for (const [who, os] of [['light', 'dark'], ['device', 'light'], ['current', 'dark']]) {
     const a = await open(who, { os }), b = await open(who, { os, base: OLD });
-    for (const url of screens().filter((u) => !/find|audit|editors|account|help|pick/.test(u))) {
+    for (const url of screens().filter((u) => !/find|audit|editors|account|help|pick|organization/.test(u))) {
       const [x, y] = [await a.go(url), await b.go(url)];
       if (x.status() !== y.status() || (who !== 'current' && y.url().replace(OLD, '') !== a.url().replace(BASE, ''))) continue;
       const [m, n] = [await a.evaluate(looks), await b.evaluate(looks)];

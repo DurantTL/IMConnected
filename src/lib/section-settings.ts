@@ -1,5 +1,6 @@
 // The rules for the editable section definitions (issue #187): what a stored row means, and what may be saved.
 // Pure (no database), so tests can import it directly. `sections.ts` reads the row; `section-store.ts` saves it.
+import { placeWords, type Organization } from './organization-rules.ts';
 import { DEFAULT_SECTIONS, SECTION_KEYS, type Area, type Section, type SectionKey } from './site.ts';
 
 export const SECTION_LIMITS = { label: 40, short: 20, blurb: 200, areaLabel: 40, areaKey: 40, areas: 20 } as const;
@@ -239,3 +240,9 @@ export function readSectionsForm(form: FormData, known: readonly string[] = SECT
 }
 
 export const sectionInputs = (list: readonly Section[]): SectionInput[] => list.map((s) => ({ key: s.key, label: s.label, short: s.short, blurb: s.blurb, submittable: s.submittable, areas: (s.areas ?? []).map((a) => ({ key: a.key, label: a.label, hidden: !!a.hidden })) }));
+
+/** A description as readers see it: the built-in one says "conference" and "church" the organization's way, a written one is as typed. */
+export const saidBlurb = (s: { key: string; blurb: string }, org: Organization): string =>
+  (s.blurb === DEFAULT_SECTIONS.find((d) => d.key === s.key)?.blurb ? placeWords(s.blurb, org) : s.blurb);
+/** The built-in descriptions, for the pages built ahead of time. */
+export const builtInBlurbs = (): string[] => DEFAULT_SECTIONS.map((s) => s.blurb);

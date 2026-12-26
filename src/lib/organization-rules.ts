@@ -95,7 +95,10 @@ export function readOrganizationRow(config: string | null | undefined): Organiza
 export const isDefaultOrganization = (org: Organization): boolean => ORGANIZATION_FIELDS.every((f) => org[f.key] === SITE[f.key]);
 
 const capital = (w: string) => w.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
-const titleCase = (w: string) => w.replace(/(?<![\p{L}\p{M}'’])\p{Ll}/gu, (c) => c.toUpperCase());
+const titleCase = (w: string) => w.replace(/(?<![\p{L}\p{M}'’-])(?!(?:of|the|and|for|in|de|del|la|y)\b(?! *$))\p{Ll}/gu, (c) => c.toUpperCase());
+/** "a union", "an hour", "an SDA Union": by sound, as far as the first letters tell. */
+const article = (a: string, word: string) =>
+  a + (/^(?:hour|hono|honest|heir)/i.test(word) || (/^\p{Lu}{2,}\b/u.test(word) ? /^[AEFHILMNORSX]/ : /^(?!uni(?!n)|eu|one\b|once|us[ae]|ut[ei])[aeiou]/i).test(word) ? 'n' : '');
 
 /**
  * A sentence of the site's own (never anything a person typed) with "church", "churches" and "conference" said the
@@ -104,15 +107,16 @@ const titleCase = (w: string) => w.replace(/(?<![\p{L}\p{M}'’])\p{Ll}/gu, (c) 
 export function placeWords(text: string, org: Organization): string {
   const places = org.placeOne !== SITE.placeOne || org.placeMany !== SITE.placeMany, named = org.orgWord !== SITE.orgWord;
   if (!places && !named) return text;
-  // "Campus" or "School District" is lower-cased inside a sentence; "SDA Church" and the like keep their capitals.
-  const lower = (w: string) => (/^\p{Lu}\p{Ll}/u.test(w) ? w.replace(/(?<![\p{L}\p{M}'’])\p{Lu}(?=\p{Ll})/gu, (c) => c.toLowerCase()) : w);
+  // "Campus" is lower-cased inside a sentence; several words ("Adventist School") may hold a name and stay as typed.
+  const lower = (w: string) => (/^\p{Lu}\p{Ll}[^ ]*$/u.test(w) ? w[0].toLowerCase() + w.slice(1) : w);
   return text
-    .replace(/\b(?:([Aa]) )?(?:([Cc])hurch(es)?|([Cc])onference)\b/g, (found, article: string | undefined, c: string | undefined, many: string | undefined, o: string | undefined, at: number) => {
+    .replace(/\b(?:([Aa]) )?(?:([Cc])hurch(es)?|([Cc])onference)\b/g, (found, a: string | undefined, c: string | undefined, many: string | undefined, o: string | undefined, at: number) => {
       if (c ? !places : !named) return found;
-      // A capital "Conference" inside a sentence is part of a name ("Across the School District"); at the start it is not.
+      // The organization's word is as typed ("Seventh-day Adventist union") where the sentence is lower-case. A capital
+      // "Conference" inside a sentence is part of a name ("Across the School District"); at the start it is not.
       const said = c ? (c === 'C' ? (many ? org.placeMany : org.placeOne) : lower(many ? org.placeMany : org.placeOne))
-        : o === 'c' ? lower(org.orgWord) : at ? titleCase(org.orgWord) : capital(org.orgWord);
-      return `${article ? `${article}${/^[aeiou]/i.test(said) ? 'n' : ''} ` : ''}${said}`;
+        : o === 'c' ? org.orgWord : at ? titleCase(org.orgWord) : capital(org.orgWord);
+      return `${a ? `${article(a, said)} ` : ''}${said}`;
     })
     .replace(/(?<![\p{L}])(\p{L}+)(?:, | and | or | & )\1(?![\p{L}])/giu, '$1');
 }

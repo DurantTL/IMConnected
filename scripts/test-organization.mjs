@@ -110,13 +110,11 @@ const metaOf = (html, name) => new RegExp(`<meta (?:name|property)="${name}" con
 const bare = (html) => html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '').replace(/="[^"]*"/g, '=""');
 /**
  * What is left of "Iowa", "Missouri" or "conference" once addresses, class names, keys and the organization's own section
- * settings (the News category "Conference" and two section descriptions, edited at /admin/sections) are set aside.
+ * settings (the News category "Conference", edited at /admin/sections) are set aside.
  */
-const OWN_SECTION_WORDS = ['What’s happening in our conference, churches, schools and camp.', 'Longer stories, testimonies and regular voices from across the conference.'];
 function leftover(html) {
   let t = html.replace(/<style\b[\s\S]*?<\/style>/g, '').replace(/<script\b(?![^>]*ld\+json)[\s\S]*?<\/script>/g, '')
     .replace(/conference-strip|\/news\/conference\/|value="conference"|data-[a-z-]+="conference"|>\s*Conference\s*</g, '');
-  for (const w of OWN_SECTION_WORDS) t = t.replaceAll(w, '').replaceAll(w.replace('’', '&#8217;'), '');
   const found = /Iowa|Missouri|Des Moines|\bconference\b/i.exec(t);
   return found ? t.slice(Math.max(0, found.index - 120), found.index + 60) : '';
 }
@@ -294,7 +292,7 @@ try {
   }
   for (const url of [...PUBLIC.filter((u) => u !== '/api/churches'), '/admin/header-footer', '/admin/homepage']) {
     const page = (await get(url, url.startsWith('/admin') ? 'admin' : null)).text;
-    const left = leftover(url === '/api/navigation' ? JSON.stringify(JSON.parse(page).chrome) : page);
+    const left = leftover(url === '/api/navigation' ? JSON.stringify(JSON.parse(page).chrome) + (JSON.parse(page).sections ?? []).map((s) => s.blurb).join() : page);
     check(`a union with an area: no fixed Iowa, Missouri or conference on ${url}`, !left, left);
   }
   const words = async (url, who) => textOf((await get(url, who)).text);
@@ -302,13 +300,14 @@ try {
   check('the home page speaks of the union and the area', ['The union story magazine', 'From around our union', 'All union news', 'Across the Union'].every((w) => t.includes(w)) && /\d campus, school or club across Sample Coast and Isles/.test(t) && (await get('/')).text.includes('data-chrome="edition">Sample Coast and Isles<'), t.slice(0, 600));
   check('search, announcements and the campus list say the area and the word', (await words('/search/')).includes('stories of faith from across Sample Coast and Isles.') && metaOf((await get('/announcements/')).text, 'description') === 'Community announcements, event invitations and flyers from across Sample Coast and Isles.' && metaOf((await get('/churches/')).text, 'description').endsWith('clubs across the union.'), metaOf((await get('/churches/')).text, 'description'));
   t = await words('/admin/header-footer', 'admin');
+  check('section descriptions nobody wrote say it, on their pages and the built one', (await words('/news/')).includes('What’s happening in our union, campuses, schools and camp.') && metaOf((await get('/features/')).text, 'description').endsWith('from across the union.') && (await words('/search/')).includes('voices from across the union.'), metaOf((await get('/features/')).text, 'description'));
   check('the header and footer screen says it', t.includes('Show the union strip') && t.includes('Union strip text') && t.includes('the union name in it links to the union site'));
   check('the home page layout screen says it', (await words('/admin/homepage', 'admin')).includes('Across the Union'));
 
   await save({ orgWord: 'magazine', areaServed: '' });
   for (const url of PUBLIC.filter((u) => u !== '/api/churches')) {
     const page = (await get(url)).text;
-    const left = leftover(url === '/api/navigation' ? JSON.stringify(JSON.parse(page).chrome) : page);
+    const left = leftover(url === '/api/navigation' ? JSON.stringify(JSON.parse(page).chrome) + (JSON.parse(page).sections ?? []).map((s) => s.blurb).join() : page);
     const broken = /across\s*[.,<"]|from across\s*[.<"]|data-chrome="edition">\s*<|\s,\s|magazine story magazine/.exec(page.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ''));
     check(`a magazine with no area reads cleanly on ${url}`, !left && !broken, left || broken?.input.slice(broken.index - 100, broken.index + 40));
   }
@@ -338,18 +337,32 @@ try {
   check('emails say the new organization', m.status === 200 && m.sent.length >= 3 && m.sent.every((x) => !OLD_WORDS.test(`${x.subject}${x.text}${x.html}`)) && m.sent.some((x) => x.subject === `Please confirm your ${MADE_UP.name} story`) && m.sent.some((x) => x.text.includes('Campus: Synthetic Hill')), JSON.stringify(m.sent.map((x) => x.subject)));
 
   // Saved header and footer words stay; default ones follow.
+  const headerForm = async () => {
   const chrome = await get('/admin/header-footer', 'admin');
   const fields = {};
   for (const x of chrome.text.matchAll(/<input[^>]*>/g)) { const n = /name="([^"]+)"/.exec(x[0])?.[1]; if (!n) continue; if (/type="checkbox"/.test(x[0])) { if (/\schecked/.test(x[0])) fields[n] = 'on'; } else fields[n] = (/value="([^"]*)"/.exec(x[0])?.[1] ?? '').replace(/&amp;/g, '&'); }
   for (const x of chrome.text.matchAll(/<textarea[^>]*name="([^"]+)"[^>]*>([^<]*)</g)) fields[x[1]] = x[2];
   for (const x of chrome.text.matchAll(/<select[^>]*name="([^"]+)"[\s\S]*?<\/select>/g)) fields[x[1]] = /<option value="([^"]*)" selected/.exec(x[0])?.[1] ?? /<option value="([^"]*)"/.exec(x[0])?.[1] ?? '';
-  fields.f_copyright = 'My own synthetic copyright';
-  fields.action = 'save'; fields.version = '0';
+  return { ...fields, action: 'save' };
+  };
+  const fields = { ...(await headerForm()), f_copyright: 'My own synthetic copyright', version: '0' };
   r = await post('/admin/header-footer', fields);
   check('(setup) a header and footer save with one own wording', r.status === 200 || r.status === 303, String(r.status));
   await save({ publisher: 'Southern Harbor District' });
   let home = (await get('/')).text;
   check('after another change the saved own words stay and the default words follow', home.includes('My own synthetic copyright') && home.includes('A publication of the') && home.includes('Southern Harbor District') && !home.includes('>Northern Harbor District</'), home.slice(home.indexOf('<footer'), home.indexOf('<footer') + 900));
+
+  // A label hidden by hand stays hidden, even when a save happens while the built-in one is empty too.
+  const edition = async () => JSON.parse((await get('/api/navigation')).text).chrome.header.edition;
+  await post('/admin/header-footer', { ...(await headerForm()), h_edition: '' });
+  const hidden = await edition();
+  await save({ areaServed: '' });
+  r = await post('/admin/header-footer', { ...(await headerForm()), f_copyright: 'Another synthetic copyright' });
+  await save({ areaServed: 'Ohio' });
+  check('an edition label hidden by hand stays hidden when the area comes back', hidden === '' && r.status < 400 && (await edition()) === '' && (await get('/')).text.includes('Another synthetic copyright'), `${r.status} ${hidden} ${await edition()}`);
+  await post('/admin/header-footer', { ...(await headerForm()), h_edition: 'Ohio' });
+  await save({ areaServed: 'Sample Coast' });
+  check('...and one put back as the area goes on following it', (await edition()) === 'Sample Coast', await edition());
 
   const HOSTILE = { name: `<x>"&' $1</script>`, tagline: '<img src=x onerror=alert(1)> {name}', description: '"><script>alert(2)</script>', publisher: '</script><b>Pub</b> $&', placeOne: '<i>Spot</i>', placeMany: '<i>Spots</i>' };
   r = await save(HOSTILE);
@@ -445,10 +458,12 @@ try {
     ['union', 'From around our conference', 'From around our union'], ['union', 'Across the Conference', 'Across the Union'], ['union', 'All conference news', 'All union news'], ['union', 'Conference strip text', 'Union strip text'],
     ['school', 'Stories from churches, schools and clubs across the conference, delivered to you.', 'Stories from churches, schools and clubs across the school, delivered to you.'],
     ['magazine', 'Show the conference strip', 'Show the magazine strip'], ['archdiocese', 'a conference and A conference', 'an archdiocese and An archdiocese'],
-    ['School District', 'the conference; the Conference; Conference news', 'the school district; the School District; School District news'],
+    ['School District', 'the conference; the Conference; Conference news', 'the School District; the School District; School District news'],
+    ['Seventh-day Adventist union', 'From around our conference', 'From around our Seventh-day Adventist union'], ['community of churches', 'Across the Conference', 'Across the Community of Churches'],
+    ['union', 'a conference', 'a union'], ['hour', 'a conference', 'an hour'], ['SDA Union', 'a conference', 'an SDA Union'], ['US mission', 'a conference', 'a US mission'], ['alliance', 'A conference', 'An alliance'],
     ['SDA Union', 'the conference', 'the SDA Union'], ['school', 'the conference church', 'the school SDA Church', { placeOne: 'SDA Church' }], ['conference', 'Across the Conference', 'Across the Conference'],
   ]) check(`${word}: “${text}”`, said(word, text, over) === want, said(word, text, over));
-  check('places and the word together, one pass', said('union', 'churches across the conference', { placeOne: 'Conference Room', placeMany: 'Conference Rooms' }) === 'conference rooms across the union');
+  check('places and the word together, one pass', said('union', 'churches across the conference', { placeOne: 'Conference Room', placeMany: 'Conference Rooms' }) === 'Conference Rooms across the union');
   check('a magazine is not said twice', Rules.storyMagazine(O2({ orgWord: 'magazine' })) === 'The story magazine' && Rules.storyMagazine(O2({ orgWord: 'union' })) === 'The union story magazine' && Rules.storyMagazine(O2({})) === 'The conference story magazine');
   check('an area ending in a full stop gets one full stop', Rules.fromAcross('Stories', O2({ areaServed: 'Washington, D.C.' })) === 'Stories from across Washington, D.C.' && Rules.fromAcross('Stories', O2({ areaServed: '' })) === 'Stories.');
   check('a row from the release before reads with the new defaults', Rules.readOrganizationRow(JSON.stringify({ name: 'Old' })).areaServed === 'Iowa and Missouri' && Rules.readOrganizationRow(JSON.stringify({ name: 'Old' })).orgWord === 'conference' && Rules.readOrganizationRow(JSON.stringify({ areaServed: '' })).areaServed === '' && Rules.readOrganizationRow(JSON.stringify({ orgWord: '' })).orgWord === 'conference');
@@ -506,19 +521,22 @@ try {
     'src/lib/organization-rules.ts': [/\(\[Cc\]\)onference/, /'The conference story magazine'/, /\|onference/], // the word being replaced
     'src/lib/site-chrome.ts': [/'Iowa \+ Missouri'/, /STRIP_DEFAULT = 'Iowa-Missouri Conference'/, /the conference strip'/, /'Conference strip text'/], // the default publisher's short forms; the two messages are said through inPlaceWords() on the screen
     'src/lib/homepage-layout.ts': [/label: 'Across the Conference'/], // said through inPlaceWords() on the screen
+    'src/lib/organization-static.ts': [/\['Des Moines church hosts', /, /'Des Moines church hosts'/], 'src/pages/submit/index.astro': [/e\.g\. Des Moines church hosts/], // the example headline of the default area, and what replaces it
+    'src/lib/auth/password.ts': [/'iowamissouri'/], // a password that is refused
     'src/lib/church-fields.ts': [/IA: 'Iowa', MO: 'Missouri'/], // state names
     'src/lib/settings-map.ts': [/words: 'organisation [^']*'/, /'conference organisation organization footer'/, /'conference union school magazine wording'/], // words typed into settings search; never shown
     'src/lib/home-featured.ts': [/t\.includes\('conference'\)/], // which church values are not counted: a rule on data, not wording
     'src/pages/admin/header-footer.astro': [], 'src/styles/global.css': [/\.conference-strip/g], 'src/components/Header.astro': [/conference-strip/g],
   };
-  const bare2 = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|(^|\s)\/\/[^\n]*/g, '$1')
+  const bare2 = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/[^\n]*|([;,{})]\s*)\/\/ [^\n]*/gm, '$1')
     .replace(/(?:inPlaceWords|placeWords)\(\s*'(?:[^'\\\n]|\\.)*'/g, '');
   const bad = [];
   for (const f of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }).map((x) => `src/${x}`)) {
     if (!/\.(ts|mjs|js|astro|css)$/.test(f) || f.startsWith('src/content/')) continue;
     let t = bare2(f);
-    for (const re of NAMED[f] ?? []) t = t.replace(new RegExp(re.source, 'g'), '');
-    for (const line of t.split('\n')) if (/\b(iowa|missouri|conference)\b/i.test(line)) bad.push(`${f}: ${line.trim().slice(0, 140)}`);
+    // Each allowed piece once, unless it is marked for all.
+    for (const re of NAMED[f] ?? []) t = t.replace(re, '');
+    for (const line of t.split('\n')) if (/iowa|missouri|des moines|\bconferences?\b/i.test(line)) bad.push(`${f}: ${line.trim().slice(0, 140)}`);
   }
   check('no other sentence names them', !bad.length, '\n  ' + bad.join('\n  '));
 

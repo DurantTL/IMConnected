@@ -4,7 +4,7 @@ import FeaturedPanel from '../components/FeaturedPanel.astro';
 import EventSpotlight from '../components/EventSpotlight.astro';
 import { upcomingEvents, conferenceDay } from '../lib/event-spotlight';
 import { formatDate } from '../lib/site';
-import { sections, getSection, hasDefaultName, visibleAreas } from '../lib/sections';
+import { sections, getSection, hasDefaultName, sectionBlurb, visibleAreas } from '../lib/sections';
 import { homepageStories, HOMEPAGE_RECENT_DAYS, type getPublicStories } from '../lib/public-stories';
 import { archiveRail, ARCHIVE_LINK, ARCHIVE_LINK_LABEL } from '../lib/archive-rail';
 import { bySection } from '../lib/stories';
@@ -153,7 +153,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
   {isRailKey(key) && railByKey.get(key) && (
     <section class="block" data-sec={railByKey.get(key)!.section.key}>
       <div class="block-head">
-        <div><h2>{railByKey.get(key)!.section.label}</h2><p>{railByKey.get(key)!.section.blurb}</p></div>
+        <div><h2>{railByKey.get(key)!.section.label}</h2><p>{sectionBlurb(railByKey.get(key)!.section)}</p></div>
         <a class="more" href={`/${railByKey.get(key)!.section.key}/`}>{railMoreLabel(railByKey.get(key)!.section.key, railByKey.get(key)!.section.short, hasDefaultName(railByKey.get(key)!.section.key))} →</a>
       </div>
       <div class="grid cols-3 home-rail">{railByKey.get(key)!.items.map((s) => <StoryCard story={s} />)}</div>
@@ -163,7 +163,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
   {key === 'community' && (
   <section class="block community-section" data-sec="news">
     <div class="block-head">
-        <div><p class="eyebrow">Local stories. Shared purpose.</p><h2>{inPlaceWords('Across the Conference')}</h2><p>{news.blurb}</p></div>
+        <div><p class="eyebrow">Local stories. Shared purpose.</p><h2>{inPlaceWords('Across the Conference')}</h2><p>{sectionBlurb(news)}</p></div>
       <a class="more" href="/news/">{newsNamed ? 'All news' : `All ${news.label}`} →</a>
     </div>
     <div class="grid cols-4">

@@ -2,7 +2,7 @@ import { getDb } from './db';
 import { tx } from './drafts';
 import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
-import { changedChromeFields, defaultChrome, defaultPublicChrome, followOrganization, normalizeChrome, publicChrome, type PublicChrome, type SiteChromeState } from './site-chrome';
+import { changedChromeFields, defaultChrome, defaultPublicChrome, followOrganization, normalizeChrome, publicChrome, type PublicChrome, type SiteChrome, type SiteChromeState } from './site-chrome';
 import { organization } from './organization';
 import { DEFAULT_ORGANIZATION } from './organization-rules';
 
@@ -38,6 +38,17 @@ export function readPublicChrome(request?: Request): PublicChrome {
   if (request) perRequest.set(request, chrome);
   return chrome;
 }
+/**
+ * What to store. A value the form showed and nobody changed keeps what is stored (an empty label hidden by hand stays
+ * hidden when the area it once named is set again); a changed one that is the built-in wording goes on following.
+ */
+function keepStored(next: SiteChrome, shown: SiteChrome): SiteChrome {
+  const row = storedRow(), changed = followOrganization(next, organization(), DEFAULT_ORGANIZATION);
+  const stored = row ? normalizeChrome(withDefaults(JSON.parse(row.config))) : defaultChrome();
+  const part = <T extends object>(posted: T, was: T, old: T, now: T): T =>
+    Object.fromEntries((Object.keys(posted) as (keyof T)[]).map((f) => [f, JSON.stringify(posted[f]) === JSON.stringify(was[f]) ? old[f] : now[f]])) as T;
+  return { header: part(next.header, shown.header, stored.header, changed.header), footer: part(next.footer, shown.footer, stored.footer, changed.footer) };
+}
 /** 'conflict' on a version mismatch, 'unchanged' when nothing differs (no version bump, no audit entry; a broken stored row is always rewritten), else 'saved'. Throws for invalid input. */
 export function saveChrome(value: unknown, expected: number, userId: number, ip: string): 'saved' | 'unchanged' | 'conflict' {
   const next = normalizeChrome(value);
@@ -48,7 +59,7 @@ export function saveChrome(value: unknown, expected: number, userId: number, ip:
     const fields = changedChromeFields(normalizeChrome(state), next);
     if (!fields.length && !broken && storedRow()) return 'unchanged';
     if (!fields.length && !storedRow()) return 'unchanged';
-    getDb().prepare('INSERT INTO site_chrome(id,version,config,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,config=excluded.config,updated_at=excluded.updated_at').run(expected + 1, JSON.stringify(followOrganization(next, organization(), DEFAULT_ORGANIZATION)), Date.now());
+    getDb().prepare('INSERT INTO site_chrome(id,version,config,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,config=excluded.config,updated_at=excluded.updated_at').run(expected + 1, JSON.stringify(broken ? followOrganization(next, organization(), DEFAULT_ORGANIZATION) : keepStored(next, normalizeChrome(state))), Date.now());
     audit('site_chrome.update', { userId, target: 'site:chrome', detail: { version: expected + 1, fields, ...(broken ? { repaired: true } : {}) }, ip });
     return 'saved';
   });
