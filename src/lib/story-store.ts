@@ -1,4 +1,4 @@
-import { CONTENT_TYPES, isContentType, readLiveDetails, type ContentTypeValue, type LiveDetails } from './content-types';
+import { CONTENT_TYPES, NOTICE_SQL, isContentType, readLiveDetails, type ContentTypeValue, type LiveDetails } from './content-types';
 import { featureOn, kindOn } from './features';
 import { EditorError } from './messages';
 import { dayStartMs, zoneDay } from './organization';
@@ -162,8 +162,9 @@ function fromRow(r: Row, photoRows: StoryPhoto[]): Story {
     ...(blocks === null ? { modulesUnreadable: true } : {}),
     announcement: parseAnnouncement(r.announcement),
     // A type a later release added reads as "not said" (undefined), so a rewrite through this release keeps it.
-    ...(r.content_type === '' || r.content_type === undefined ? { contentType: '' as const } : isContentType(r.content_type) ? { contentType: r.content_type } : {}),
-    ...(r.content_type === 'live' ? { liveDetails: readLiveDetails(r.content_details) } : {}),
+    // An announcement beside a type is an earlier release's later choice, so it wins (TYPE_SQL says the same).
+    ...(r.content_type === '' || r.content_type === undefined || parseAnnouncement(r.announcement) ? { contentType: '' as const } : isContentType(r.content_type) ? { contentType: r.content_type } : {}),
+    ...(r.content_type === 'live' && !parseAnnouncement(r.announcement) ? { liveDetails: readLiveDetails(r.content_details) } : {}),
     status: r.status as StoryStatus,
     source: r.source as StorySource,
     draftId: optNum(r.draft_id),
@@ -481,7 +482,7 @@ const FIRST_LIVE = 'COALESCE(NULLIF(d.submitter_notified_at, 0), s.published_at)
 export const EDITED_GRACE_MS = 60_000;
 const EDITED_COND = `s.edited_at IS NOT NULL AND s.edited_at > ${FIRST_LIVE} + ${EDITED_GRACE_MS}`;
 /** The content type of a live story: no (or unreadable) announcement is a story. Bound values only ever compare against it. */
-export const PUB_KIND_SQL = `CASE WHEN s.content_type IN (${CONTENT_TYPES.map((t) => `'${t}'`).join(', ')}) THEN s.content_type WHEN json_valid(s.announcement) AND json_extract(s.announcement,'$.kind') IN ('announcement','event') THEN json_extract(s.announcement,'$.kind') ELSE 'story' END`;
+export const PUB_KIND_SQL = `CASE WHEN ${NOTICE_SQL('s.')} THEN json_extract(s.announcement,'$.kind') WHEN s.content_type IN (${CONTENT_TYPES.map((t) => `'${t}'`).join(', ')}) THEN s.content_type ELSE 'story' END`;
 /** The announcement's event date as text, or NULL (no announcement, unreadable JSON, a missing, empty or non-text value). A constant expression. */
 const EVENT_DATE_SQL = "NULLIF(CASE WHEN json_valid(s.announcement) THEN CASE WHEN json_type(s.announcement,'$.eventDate') = 'text' THEN json_extract(s.announcement,'$.eventDate') END END, '')";
 const OPEN_DRAFT = "d.status IN ('new', 'in_review')";

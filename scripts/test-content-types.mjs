@@ -241,6 +241,69 @@ async function main_() {
   const past = (await get(`/stories/${lSlug}/`)).text;
   check('afterwards it is the recording, played only on a press', /was held/.test(past) && count(main(past), 'data-load-video') === 1 && !/<iframe/i.test(main(past)));
 
+  await post('/api/admin/stories/edit', { slug: lSlug }, people.admin);
+  const wall = (minutes) => { const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(Date.now() + minutes * 60_000).map((x) => [x.type, x.value])); return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`; };
+  await save(liveId, { announcementKind: 'live', livePresent: '1', liveStart: wall(-3), liveEnd: '', liveUrl: VIDEO.url });
+  check('published with no end time', published(await publish(liveId)));
+  const begun = await get(`/stories/${lSlug}/`);
+  check('just begun with no end time: it does not say it is over, and has the player', /This live stream began/.test(begun.text) && !/was held|Watch the recording/.test(begun.text) && count(main(begun.text), 'data-load-video') === 1);
+  await post('/api/admin/stories/edit', { slug: lSlug }, people.admin);
+  await save(liveId, { announcementKind: 'live', livePresent: '1', liveStart: wall(-3), liveEnd: wall(60), liveUrl: VIDEO.url });
+  await publish(liveId);
+  const now = await get(`/stories/${lSlug}/`);
+  check('until the end time it is live now and not cached', /Live now/.test(now.text) && now.headers.get('cache-control') === 'no-store');
+  check('the feed says which zone the times are in', (await feedStory(lSlug)).liveStream?.timeZone === 'America/Chicago');
+
+  // ---- waiting, scheduling and bulk publishing ----
+  const lone = await newDraft('video', 'A made-up waiting video', { storyBlocks: JSON.stringify([text()]) });
+  const inbox = (await get("/admin", people.admin)).text;
+  check('the stories page names other types that are waiting', /id="other-types"[\s\S]*?\/admin\?kind=video[\s\S]*?Videos \(\d+\)/.test(inbox));
+  const sched = await post(`/api/admin/drafts/${lone}/schedule`, { version: draftRow(lone).updated_at, publish_at: '2027-03-05T09:00' }, people.admin);
+  check('a video without its video cannot be scheduled', sched.location.includes('e=video_type_missing') && draftRow(lone).publish_at === null, sched.location);
+  const bulk = await post('/admin/bulk', { action: 'publish', id: String(lone), [`v_${lone}`]: String(draftRow(lone).updated_at) }, people.admin);
+  check('the bulk confirmation says what is missing', /data-held[^>]*>Won’t be published: A video item needs its video/.test(bulk.text), bulk.text.match(/<main[\s\S]{0,700}/)?.[0]);
+
+  // ---- a video beside text in a section ----
+  const beside = await newDraft('video', 'A made-up video beside text', { storyBlocks: JSON.stringify([{ id: 's1', type: 'section', content: [[text('t9')], [{ ...VIDEO, id: 'v9' }]] }]) });
+  check('it publishes', published(await publish(beside)));
+  const bArticle = main((await get(`/stories/${draftRow(beside).slug}/`)).text);
+  check('the video leaves no empty column behind', count(bArticle, 'data-load-video') === 1 && bArticle.includes('data-columns="1"') && !bArticle.includes('data-columns="2"'));
+
+  // ---- what other releases store ----
+  const event = JSON.stringify({ kind: 'event', eventDate: '2031-04-04', links: [] });
+  run('UPDATE drafts SET announcement = ? WHERE id = ?', event, lone);
+  const both = (await get(`/admin/drafts/${lone}`, people.admin)).text;
+  check('an event an earlier release put on a video wins in the editor', /<input[^>]*value="event"[^>]*checked|<input[^>]*checked[^>]*value="event"/.test(both.match(/data-type-control[\s\S]*?<\/fieldset>/)?.[0] ?? ''));
+  check('and in the lists', (await get('/admin/events', people.admin)).text.includes('A made-up waiting video') && !(await get('/admin?kind=video', people.admin)).text.includes('A made-up waiting video'));
+  await save(lone, { announcementKind: 'event', eventDate: '2031-04-04' });
+  check('an ordinary save keeps the event and drops the type', draftRow(lone).announcement?.includes('2031-04-04') && draftRow(lone).content_type === '');
+  run("UPDATE drafts SET announcement = NULL, content_type = 'document', content_details = '{\"later\":1}' WHERE id = ?", lone);
+  await save(lone, { announcementKind: 'story', dek: 'Changed while an unknown type is stored.' });
+  check('a type from a later release survives an ordinary save', draftRow(lone).content_type === 'document' && draftRow(lone).content_details === '{"later":1}' && draftRow(lone).dek.startsWith('Changed'));
+  const bSlug = draftRow(beside).slug;
+  run("UPDATE stories SET content_type = 'document', content_details = '{\"later\":2}', rev = rev + 1 WHERE slug = ?", bSlug);
+  await post('/api/admin/stories/edit', { slug: bSlug }, people.admin);
+  check('and opening its live story to edit', draftRow(beside).content_type === 'document' && draftRow(beside).content_details === '{"later":2}', JSON.stringify([draftRow(beside).content_type, draftRow(beside).content_details]));
+  await save(beside, { announcementKind: 'story' });
+  await publish(beside);
+  check('and publishing it', storyRow(bSlug).content_type === 'document' && storyRow(bSlug).content_details === '{"later":2}');
+
+  // ---- Studio ----
+  const send = () => fetch(BASE + '/api/publish', { method: 'POST', headers: { Authorization: `Bearer ${PUBLISH}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ newsletter: { name: 'Synthetic Issue', issueDate: '2027-02-22' }, stories: [{ ref: 'a', title: 'A made-up Studio item', section: 'news', area: 'conference', summary: 'A made-up summary.', body: WORDS, author: 'Synthetic Author', photos: [] }] }) }).then(async (x) => ({ status: x.status, text: await x.text() }));
+  const sent = await send();
+  const sSlug = one("SELECT slug FROM stories WHERE title = 'A made-up Studio item'")?.slug;
+  check('Studio publishes an ordinary story', sent.status === 200 && !!sSlug, sent.text);
+  const sId = Number(/drafts\/(\d+)/.exec((await post('/api/admin/stories/edit', { slug: sSlug }, people.admin)).location)[1]);
+  await save(sId, { announcementKind: 'video', storyBlocks: JSON.stringify([text(), { ...VIDEO, id: 'v8' }]) });
+  check('it becomes a video in the dashboard', published(await publish(sId)) && storyRow(sSlug).content_type === 'video');
+  const row = JSON.stringify(storyRow(sSlug));
+  const again = await send();
+  check('Studio cannot take the video out of it', again.status >= 400 && again.text.includes('needs its video') && JSON.stringify(storyRow(sSlug)) === row, again.text);
+  await setFeatures({ videos: false });
+  const offSend = await send();
+  check('nor rewrite it while videos are off', offSend.status >= 400 && JSON.stringify(storyRow(sSlug)) === row && !offSend.text.includes('needs its video'), offSend.text);
+  await setFeatures({ videos: true });
+
   // ---- one type ----
   const swap = await newDraft('event', 'A made-up change of type', { storyBlocks: JSON.stringify([text()]), announcementKind: 'event', eventDate: '2030-02-02' });
   await save(swap, { announcementKind: 'video' });
@@ -352,6 +415,18 @@ async function screenshots({ vSlug, gSlug, aSlug, lSlug, video, live, swap }) {
     await second.locator('#f-event-date').fill('2030-02-02');
     await second.locator('[data-type-control] label', { hasText: 'Video' }).click();
     check(`leaving an event for a type asks first at ${width}px`, asked.includes('will be cleared'), asked);
+    // By keyboard: every choice can be passed through, and nothing is asked while nothing was typed.
+    let questions = 0;
+    second.on('dialog', (d) => { questions++; d.accept(); });
+    const plain = await newDraft('story', `A made-up keyboard check ${width}`, { storyBlocks: JSON.stringify([text()]) });
+    await second.goto(`${BASE}/admin/drafts/${plain}`, { waitUntil: 'load' }).catch(() => {});
+    questions = 0; // leaving the last page may have asked
+    await second.locator('input[name="announcementKind"][value="story"]').focus();
+    const passed_ = [];
+    for (let i = 0; i < 7; i++) { await second.keyboard.press('ArrowRight'); passed_.push(await second.evaluate(() => document.activeElement?.name === 'announcementKind' ? document.activeElement.value : 'elsewhere')); }
+    check(`the arrow keys go through every type at ${width}px`, passed_.join() === 'announcement,event,video,audio,gallery,live,story' && questions === 0, `${passed_} ${questions}`);
+    await second.locator('[data-type-control] label', { hasText: 'Event' }).click();
+    check(`a click on Event still goes to its date at ${width}px`, await second.evaluate(() => document.activeElement?.id === 'f-event-date'));
     check(`no page errors at ${width}px`, errors.length === 0, errors.join(' | '));
     await context.close();
   }

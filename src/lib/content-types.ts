@@ -27,6 +27,14 @@ export const isContentTypeValue = (v: unknown): v is ContentTypeValue => v === '
 /** Lenient: a stored value. Anything unknown is an ordinary story. */
 export const readContentType = (v: unknown): ContentTypeValue => (isContentType(v) ? v : '');
 
+/** SQL: is a readable announcement or event stored? `alias` is the table's, with its dot. Constant words only. */
+export const NOTICE_SQL = (alias = ''): string => `CASE WHEN json_valid(${alias}announcement) THEN COALESCE(json_extract(${alias}announcement, '$.kind') IN ('announcement', 'event'), 0) ELSE 0 END`;
+/**
+ * SQL: the content type an item really has. Every save stores one type, so both are only there after an earlier release
+ * wrote an announcement or event onto a typed item: that was the later choice, so it wins (the row readers do the same).
+ */
+export const TYPE_SQL = (alias = ''): string => `CASE WHEN ${NOTICE_SQL(alias)} THEN '' ELSE ${alias}content_type END`;
+
 /** A live stream. Times are what the clock says in the organization's time zone, "2027-03-05T18:30". */
 export interface LiveDetails { start?: string; end?: string; url?: string }
 

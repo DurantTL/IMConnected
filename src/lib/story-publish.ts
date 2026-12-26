@@ -588,7 +588,10 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
         const stored = getStoryBySlug(p.slug, { includeUnpublished: true });
         if (stored?.modulesUnreadable || (linked && !isEditable(linked) && linked.modulesUnreadable)) throw new PublishError(ERRORS.modules_newer, p.ref);
         // Issue #296: Studio never changes, or puts back on the site, an announcement or event whose type is off.
-        if (!kindOn(stored?.announcement?.kind) || !kindOn(linked?.announcement?.kind)) throw new PublishError(ERRORS.feature_off, p.ref);
+        if (!kindOn(stored?.announcement?.kind) || !kindOn(linked?.announcement?.kind) || !kindOn(stored?.contentType) || !kindOn(linked?.contentType)) throw new PublishError(ERRORS.feature_off, p.ref);
+        // Issue #259: Studio's text takes the place of the modules, so it would leave a video or recording without its media.
+        const missing = typeProblem(stored?.contentType ?? '', { blocks: [], photos: p.photos.length, live: stored?.liveDetails ?? null });
+        if (missing) throw new PublishError(`${ERRORS[missing]} IMConnected Studio can’t send it, so change this item in the dashboard.`, p.ref);
         // Issue #304: the publishing rules, and nothing is written for any story when one is refused. Studio is one
         // token, not a person, so it can never show that a second one looked.
         if (publishingRules().secondPerson) throw new PublishError('A second person has to approve stories on this site, so IMConnected Studio can’t publish them directly. Publish from the dashboard, or ask an administrator to turn the rule off under Settings, Publishing.', p.ref);

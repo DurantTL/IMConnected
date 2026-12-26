@@ -318,13 +318,19 @@ if (root && form && body && sidebar) {
     if (back) { back.href = href; back.textContent = `\u2190 ${label}`; }
   };
   let lastKind = currentKind();
+  const NOTICE_FIELDS = ['eventDate', 'eventLocation', 'announcementVideo', ...[0, 1, 2].flatMap((i) => [`announcementLink${i}Label`, `announcementLink${i}Url`])];
+  const LIVE_FIELDS = ['liveStart', 'liveEnd', 'liveUrl'];
+  const filled = (names: string[]) => names.some((name) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value.trim());
+  // Going through the choices with the arrow keys must not carry the focus off to a date field at each one.
+  let byKey = false;
+  root.addEventListener('keydown', (event) => { if ((event.target as HTMLInputElement | null)?.name === 'announcementKind') byKey = true; }, true);
+  root.addEventListener('pointerdown', () => { byKey = false; }, true);
   // Choosing Story clears the event details, so ask first. Runs in the capture phase so a "Cancel" stops autosave from ever seeing the change.
   root.addEventListener('input', (event) => {
     const radio = event.target as HTMLInputElement | null;
     if (!radio || radio.name !== 'announcementKind' || radio.type !== 'radio') return;
-    const leavesNotice = isNotice(lastKind) && !isNotice(radio.value);
-    const liveFields = ['liveStart', 'liveEnd', 'liveUrl'];
-    const leavesLive = lastKind === 'live' && radio.value !== 'live' && liveFields.some((name) => (form.elements.namedItem(name) as HTMLInputElement | null)?.value);
+    const leavesNotice = isNotice(lastKind) && !isNotice(radio.value) && filled(NOTICE_FIELDS);
+    const leavesLive = lastKind === 'live' && radio.value !== 'live' && filled(LIVE_FIELDS);
     if (leavesNotice || leavesLive) {
       const what = leavesNotice ? 'The event date, location, links and video will be cleared.' : 'The live stream times and watch link will be cleared.';
       const to = radio.value === 'story' ? 'a story' : isContentType(radio.value) ? TYPE_LABEL[radio.value].toLowerCase() : radio.value;
@@ -334,7 +340,7 @@ if (root && form && body && sidebar) {
         event.stopImmediatePropagation();
         return;
       }
-      for (const name of leavesNotice ? ['eventDate', 'eventLocation', 'announcementVideo', ...[0, 1, 2].flatMap((i) => [`announcementLink${i}Label`, `announcementLink${i}Url`])] : liveFields) {
+      for (const name of leavesNotice ? NOTICE_FIELDS : LIVE_FIELDS) {
         const field = form.elements.namedItem(name) as HTMLInputElement | null; if (field) field.value = '';
       }
     }
@@ -343,12 +349,12 @@ if (root && form && body && sidebar) {
     if (radio.value === 'event') {
       showTab('settings');
       const date = form.elements.namedItem('eventDate') as HTMLInputElement | null;
-      if (date) { revealEditorTarget(date); date.focus(); }
+      if (date && !byKey) { revealEditorTarget(date); date.focus(); }
     }
     if (radio.value === 'live') {
       showTab('settings');
       const start = form.elements.namedItem('liveStart') as HTMLInputElement | null;
-      if (start) { revealEditorTarget(start); start.focus(); }
+      if (start && !byKey) { revealEditorTarget(start); start.focus(); }
     }
   }, true);
   syncAnnouncementGroup();

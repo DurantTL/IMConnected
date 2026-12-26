@@ -14,6 +14,8 @@
 // editorial state: restoring an older revision must never silently schedule, unschedule or reschedule a publish.
 import { draftRuleCodes } from './publishing';
 import { RULE_CODES } from './publishing-rules';
+import { typeProblem } from './content-types';
+import { walkStoryBlocks } from './story-blocks';
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { ERRORS, type ErrorCode } from './messages';
@@ -96,6 +98,9 @@ export function scheduleDraft(id: number, expected: number, userId: number, publ
     if (cur.studioOverwroteAt !== null) return fail('invalid', 'schedule_studio_overwrote');
     const [held] = draftRuleCodes(cur, listPhotos(id), userId); // issue #304
     if (held) return fail('invalid', held);
+    // Issue #259: without its video, recording, photos or watch link it could only fail at its time.
+    const missing = typeProblem(cur.contentType ?? '', { blocks: walkStoryBlocks(cur.storyBlocks ?? []), photos: listPhotos(id).length, live: cur.liveDetails ?? null });
+    if (missing) return fail('invalid', missing);
     const v = takeVersion(id, expected, userId);
     if (v === null) return fail('conflict', 'conflict');
     getDb().prepare('UPDATE drafts SET publish_at = ?, publish_at_by = ?, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL WHERE id = ?').run(publishAt, userId, id);

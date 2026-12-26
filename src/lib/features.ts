@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './db/db-core.mjs';
-import { CONTENT_TYPES, isContentType, TYPE_FEATURE, type ContentType } from './content-types.ts';
+import { CONTENT_TYPES, isContentType, TYPE_FEATURE, TYPE_SQL, type ContentType } from './content-types.ts';
 import { FEATURE_KEYS, FEATURES, pathIsOff, readFeaturesRow, type FeatureEntry, type FeatureKey } from './features-rules.ts';
 
 export type { FeatureKey };
@@ -81,7 +81,7 @@ export const offKinds = (): NoticeKind[] => (['announcement', 'event'] as const)
 export function hiddenKindSql(alias = ''): string {
   const types = offTypes();
   return offKinds().map((k) => ` AND (CASE WHEN json_valid(${alias}announcement) THEN json_extract(${alias}announcement, '$.kind') END) IS NOT '${k}'`).join('')
-    + (types.length ? ` AND ${alias}content_type NOT IN (${types.map((t) => `'${t}'`).join(', ')})` : '');
+    + (types.length ? ` AND (${TYPE_SQL(alias)}) NOT IN (${types.map((t) => `'${t}'`).join(', ')})` : '');
 }
 
 /** After a type's name in the dashboard's lists, so a hidden item is found and understood. */

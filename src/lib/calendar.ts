@@ -1,3 +1,4 @@
+import { TYPE_SQL } from './content-types';
 // What the editorial calendar shows (issue #186). Read only. Every draft query carries the person's draft scope
 // (permissions.draftScope) in SQL, so entries, per-day totals and "n more" can't include anything they may not open.
 // Published stories, live events and the issues linked for non-administrators are public. Never select submitter
@@ -126,11 +127,11 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
       // Issue #259: asked only while live streams are on, so the calendar otherwise reads what it did.
       const streams = (): Source[] => !kindOn('live') ? [] : [windowed(
         perDayRows(`s.id AS id, s.title AS title, s.slug AS slug, ${LIVE_TIME('s')}`, LIVE_DATE('s'), 's.title COLLATE NOCASE, s.id',
-          `FROM stories s WHERE s.status = 'live' AND s.draft = 0 AND s.content_type = 'live' AND ${LIVE_DATE('s')} >= ? AND ${LIVE_DATE('s')} < ?${hiddenKindSql('s.')}`, [eventsFrom, q.to], q.perDay),
+          `FROM stories s WHERE s.status = 'live' AND s.draft = 0 AND (${TYPE_SQL('s.')}) = 'live' AND ${LIVE_DATE('s')} >= ? AND ${LIVE_DATE('s')} < ?${hiddenKindSql('s.')}`, [eventsFrom, q.to], q.perDay),
         (r) => ({ type: 'event', title: titleOf(r.title), href: storyHref(r.slug), detail: liveNote(r.start) }),
       ), windowed(
         perDayRows(`d.id AS id, d.title AS title, ${LIVE_TIME('d')}`, LIVE_DATE('d'), 'd.title COLLATE NOCASE, d.id',
-          `FROM drafts d WHERE ${OPEN_SQL} AND d.content_type = 'live' AND ${LIVE_DATE('d')} >= ? AND ${LIVE_DATE('d')} < ?${andOwn}${hiddenKindSql('d.')}
+          `FROM drafts d WHERE ${OPEN_SQL} AND (${TYPE_SQL('d.')}) = 'live' AND ${LIVE_DATE('d')} >= ? AND ${LIVE_DATE('d')} < ?${andOwn}${hiddenKindSql('d.')}
              AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.slug = d.slug AND s.status = 'live' AND s.draft = 0 AND ${LIVE_DATE('s')} = ${LIVE_DATE('d')})`, [eventsFrom, q.to, ...own.args], q.perDay),
         (r) => ({ type: 'draft-event', title: titleOf(r.title), href: draftHref(r.id), detail: liveNote(r.start) }),
       )];

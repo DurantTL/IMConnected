@@ -16,13 +16,13 @@ export function liveWhen(local: string): string {
   return `${words} ${zoneShortWords()}`;
 }
 
-export type LiveState = 'before' | 'during' | 'after';
-/** Without an end time, everything after the start is the recording. */
+export type LiveState = 'before' | 'during' | 'started' | 'after';
+/** Without an end time nobody can say whether it is still going on, so after the start the words are true either way. */
 export const liveState = (live: LiveDetails, now = wallNow()): LiveState =>
-  live.start && now < live.start ? 'before' : live.end && now < live.end ? 'during' : 'after';
+  live.start && now < live.start ? 'before' : !live.end ? 'started' : now < live.end ? 'during' : 'after';
 
 /** Does the page still change with the clock? Then it is not kept in any cache. */
-export const liveChanges = (live: LiveDetails | null | undefined): boolean => !!live?.start && liveState(live) !== 'after';
+export const liveChanges = (live: LiveDetails | null | undefined): boolean => !!live?.start && ['before', 'during'].includes(liveState(live));
 
 /** The box under the headline: when it begins, or the player that loads nothing until Play. '' with nothing to show. */
 export function renderLive(live: LiveDetails | null | undefined, title: string, preview = false): string {
@@ -32,11 +32,11 @@ export function renderLive(live: LiveDetails | null | undefined, title: string, 
   const when = `<time datetime="${escapeHtml(live.start)}">${escapeHtml(liveWhen(live.start))}</time>`;
   const link = (words: string) => (video ? `<p><a class="live-link" href="${escapeHtml(video.url)}">${words} on ${video.provider}</a></p>` : '');
   if (state === 'before') return `<div class="story-live"><p class="live-when">This live stream begins ${when}.</p>${link('Open the watch page')}</div>`;
-  const words = state === 'during' ? 'Watch live' : 'Watch the recording';
+  const words = state === 'during' ? 'Watch live' : state === 'started' ? 'Watch' : 'Watch the recording';
   const player = video && !preview
     ? `<div class="story-video-player" data-video-embed="${escapeHtml(video.embed)}" data-video-title="${escapeHtml(title)}"><button type="button" class="btn" data-load-video aria-haspopup="dialog">${words}</button><p>Opens a video popup. The player loads from ${video.provider} when you press it.</p></div>`
     : '';
-  const note = state === 'during' ? `Live now. It began ${when}.` : `This live stream was held ${when}.`;
+  const note = state === 'during' ? `Live now. It began ${when}.` : state === 'started' ? `This live stream began ${when}.` : `This live stream was held ${when}.`;
   return `<div class="story-live"><p class="live-when">${note}</p>${player}${link(words)}</div>`;
 }
 

@@ -1,4 +1,4 @@
-import { CONTENT_TYPES, isContentType, readContentType, readLiveDetails, settleType, type ContentType, type ContentTypeValue, type LiveDetails } from './content-types';
+import { CONTENT_TYPES, NOTICE_SQL, isContentType, readContentType, readLiveDetails, settleType, type ContentType, type ContentTypeValue, type LiveDetails } from './content-types';
 import { featureOn, hiddenKindSql, kindOn } from './features';
 import { draftExtraSql, sectionMembershipSql } from './site';
 import { usesAllowedAudio } from './audio-files';
@@ -237,8 +237,9 @@ function toDraft(r: Row): Draft {
     ...(blocks === null ? { modulesUnreadable: true } : {}),
     announcement: parseAnnouncement(r.announcement),
     // Unknown (a later release's type) is "not said", so a save or publish through this release keeps it.
-    contentType: r.content_type === '' || r.content_type === undefined || isContentType(r.content_type) ? readContentType(r.content_type) : undefined,
-    liveDetails: r.content_type === 'live' ? readLiveDetails(r.content_details) : null,
+    // An announcement beside a type was put there by an earlier release, so it is the later choice (TYPE_SQL says the same).
+    contentType: parseAnnouncement(r.announcement) ? '' : r.content_type === '' || r.content_type === undefined || isContentType(r.content_type) ? readContentType(r.content_type) : undefined,
+    liveDetails: r.content_type === 'live' && !parseAnnouncement(r.announcement) ? readLiveDetails(r.content_details) : null,
     slug: sn(r.slug),
     publishedCommit: sn(r.published_commit),
     submitterName: sn(r.submitter_name),
@@ -352,6 +353,11 @@ export function writeDraftType(id: number, type: ContentTypeValue | undefined, l
   // Details belong to a live stream only: any other type has none, and '' leaves an unknown later type's alone.
   if (type !== undefined && type !== 'live' && type !== '') getDb().prepare('UPDATE drafts SET content_details = NULL WHERE id = ?').run(id);
   if (live !== undefined) getDb().prepare("UPDATE drafts SET content_details = ? WHERE id = ? AND (content_type = 'live' OR ? IS NULL)").run(live ? JSON.stringify(live) : null, id, live ? 1 : null);
+}
+
+/** A type a later release added can't be said here, so the draft of such a story gets the stored values as they are. */
+function copyStoryType(id: number): void {
+  getDb().prepare('UPDATE drafts SET (content_type, content_details) = (SELECT s.content_type, s.content_details FROM stories s WHERE s.slug = drafts.slug) WHERE id = ? AND EXISTS (SELECT 1 FROM stories s WHERE s.slug = drafts.slug)').run(id);
 }
 
 /** Sets a draft's page design; an undefined value keeps the stored one. */
@@ -502,7 +508,7 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   return { q, status, kind, section, source, review, assigned, overdue, work, check, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
 }
 
-export const KIND_SQL = `CASE WHEN d.content_type IN (${CONTENT_TYPES.map((t) => `'${t}'`).join(', ')}) THEN d.content_type WHEN json_valid(d.announcement) THEN COALESCE(json_extract(d.announcement,'$.kind'),'story') ELSE 'story' END`;
+export const KIND_SQL = `CASE WHEN ${NOTICE_SQL('d.')} THEN json_extract(d.announcement,'$.kind') WHEN d.content_type IN (${CONTENT_TYPES.map((t) => `'${t}'`).join(', ')}) THEN d.content_type ELSE 'story' END`;
 /** The same rule as readReviewState(), in SQL. */
 export const REVIEW_SQL = "CASE WHEN d.review_state IN ('draft', 'changes') THEN d.review_state WHEN d.review_state = 'approved' AND d.review_version = d.updated_at THEN 'approved' ELSE 'submitted' END";
 const SORT_SQL: Record<DraftSort, string> = {
@@ -856,6 +862,8 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     if (item?.off || (f.announcement && !kindOn(f.announcement.kind)) || (f.contentType && !kindOn(f.contentType))) return fail('forbidden', 'feature_off');
     if (!can(actor, 'draft.edit', item)) return lockedByReview(actor, item) ? LOCKED_BY_REVIEW : FORBIDDEN;
     if (cur.modulesUnreadable) return fail('invalid', 'modules_newer') as SaveResult;
+    // The form can only say "Story" for a type a later release added, so that is "not said": the type and its details stay.
+    if (cur.contentType === undefined && !f.contentType && !f.announcement) f = { ...f, contentType: undefined, liveDetails: undefined };
     // Issue #178: a change of primary section needs rights over the stored one (read above, inside this transaction) and the new one.
     if (!mayMoveDraft(actor, item!, f.section)) return fail('forbidden', 'section_not_yours') as SaveResult;
     // Fields this person may not set keep their stored value, whatever was posted or restored.
@@ -1543,7 +1551,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
       )
       .run(f.title, f.dek, f.section, f.area, '', f.author, f.authorTitle, f.church, f.date, f.photoCredit, f.photoLayout, f.featured ? 1 : 0, f.body, now, userId, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
-    writeDraftType(id, f.contentType, f.liveDetails ?? null);
+    if (f.contentType === undefined) copyStoryType(id); else writeDraftType(id, f.contentType, f.liveDetails ?? null);
     writeDraftAuthor(id, f.authorId ?? null); // a reopened draft mirrors the story
     writeDraftChurch(id, f.churchId ?? null);
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
@@ -1579,6 +1587,7 @@ export function createDraftFromStory(userId: number, slug: string, f: DraftField
     requireStoryRights(userId, [f.section, live?.section], slug);
     // A new draft copies the story's Featured value as it is now.
     const id = createDraft({ source: 'editor', userId, fields: { ...f, featured: live ? live.featured === 1 : f.featured }, slug });
+    if (f.contentType === undefined) copyStoryType(id);
     replacePhotos(id, photos);
     remapStoryBlocks(id, f.storyBlocks);
     return id;

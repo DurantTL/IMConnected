@@ -1,3 +1,4 @@
+import { organization } from './organization';
 import type { ContentType, LiveDetails } from './content-types';
 import type { Announcement } from './announcement';
 // Story feed data shared by /stories.json and /rss.xml.
@@ -51,7 +52,8 @@ export interface FeedItem {
   storyBlocks?: StoryBlock[];
   announcement?: Announcement | null;
   contentType?: ContentType;
-  liveStream?: LiveDetails;
+  /** Times are what the clock says in `timeZone`. */
+  liveStream?: LiveDetails & { timeZone: string };
   photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy' }[];
   /** Additive (issue #191): YYYY-MM-DD of the latest public update; omitted when there is none. `date` never changes. */
   updated?: string;
@@ -135,7 +137,7 @@ export function feedItem(story: FeedSource, site: URL): FeedItem {
     ...(d.photoFocus?.some((p) => p.focalX !== 50 || p.focalY !== 50 || (p.zoom ?? 1) !== 1 || (p.fit ?? 'cover') !== 'cover') ? { photoFocus: d.photoFocus.map(({ caption: _caption, ...crop }) => crop) } : {}),
     ...(d.announcement ? { announcement: d.announcement } : {}),
     // Issue #259: additive, present only when set.
-    ...(d.contentType ? { contentType: d.contentType, ...(d.liveStream ? { liveStream: d.liveStream } : {}) } : {}),
+    ...(d.contentType ? { contentType: d.contentType, ...(d.liveStream ? { liveStream: { ...d.liveStream, timeZone: organization().timeZone } } : {}) } : {}),
     ...(d.updated ? { updated: d.updated } : {}),
     ...(d.corrections?.length ? { corrections: d.corrections } : {}),
     ...(d.topics?.length ? { topics: d.topics.map((t) => ({ name: t.name, url: abs(`/topics/${t.slug}/`) })) } : {}),

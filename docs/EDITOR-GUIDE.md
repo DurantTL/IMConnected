@@ -107,7 +107,7 @@ An administrator turns each of these on under **Features**. They start off, so n
 - **Video:** add the video with the **Video** module (a YouTube or Vimeo link, or a short uploaded clip). It is shown under the headline.
 - **Podcast or audio:** add the recording with the **Audio** module (upload it or link to it). It is shown under the headline.
 - **Photo gallery:** upload at least two photos and write a caption under each. They are shown large, in their order, and each can be opened full size.
-- **Live stream:** fill in the **Start time** (the organization's time) and the **Watch link** from YouTube or Vimeo; an **End time** is optional. Before it starts the page says when it begins. Afterwards the same page plays the recording (once the end time has passed, or from the start time if you gave no end). Nothing loads from the video site until a reader presses play. It is also on the Calendar.
+- **Live stream:** fill in the **Start time** (the organization's time) and the **Watch link** from YouTube or Vimeo; an **End time** is optional. Before it starts the page says when it begins. After that the same page has the player: “Live now” until the end time, then the recording. With no end time it only says when the stream began, because the site can’t know whether it is still going on. Nothing loads from the video site until a reader presses play. It is also on the Calendar.
 
 An item without its media can't be published, and the message says where to add it. Lists, **Content** and **Published** can be filtered by type. Turning a type off hides its items everywhere and deletes nothing.
 

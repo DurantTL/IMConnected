@@ -1,11 +1,11 @@
 ---
-import { CONTENT_TYPES, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../lib/content-types';
+import { CONTENT_TYPES, TYPE_LABEL, TYPE_PLURAL, isContentType, typeListPath } from '../lib/content-types';
 import { publishingRules, publisherCount } from '../lib/publishing';
 import { featureOn, kindOn, kindOffNote } from '../lib/features';
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
 import { sections } from '../lib/sections';
-import { WORK_LABEL, assignSections, DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
+import { countOpenDrafts, WORK_LABEL, assignSections, DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
 import { publishedKindCounts } from '../lib/story-store';
 import { listIssues } from '../lib/newsletter-issues';
 import { KIND_LABEL, listHref, pageWindow, sortLabel, type ListView } from '../lib/draft-list-ui';
@@ -69,6 +69,8 @@ const issues = seesIssues ? listIssues() : [];
 const issueKnown = !f.issue || f.issue === 'none' || issues.some((i) => String(i.number) === f.issue);
 
 // The overview blocks belong to the plain, unfiltered /admin view.
+// Issue #259: /admin opens on stories, so drafts of another type that are waiting are named there with a way to them.
+const otherTypes = fixedKind || kind === 'all' ? [] : CONTENT_TYPES.filter((t) => t !== kind && kindOn(t)).map((t) => ({ t, n: countOpenDrafts(t, scope) })).filter((o) => o.n);
 const showHome = !fixedKind && ![...q.keys()].some((k) => k !== 'kind');
 const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_desc' }, scope, user).items.slice(0, 5) : [];
 const recentPublished = showHome && seesLive ? listRecentPublished(5, liveScope) : [];
@@ -135,6 +137,10 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
 
   {showHome && backupsOff && (
     <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Stories, photos and editor accounts live only on this server, and the database is now the only copy of the published stories. <a href="/admin/backups">See how</a>.</p>
+  )}
+
+  {otherTypes.length > 0 && (
+    <p class="admin-note" id="other-types">Also waiting: {otherTypes.map(({ t, n }, i) => <>{i > 0 && ', '}<a href={typeListPath(t)} style="display:inline-flex;align-items:center;min-height:44px">{TYPE_PLURAL[t]} ({n})</a></>)}</p>
   )}
 
   <nav aria-label="Show by status">

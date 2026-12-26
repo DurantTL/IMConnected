@@ -1,3 +1,4 @@
+import { TYPE_SQL } from './content-types';
 // Loads what src/lib/permissions.ts needs to decide (issue #177). Separate from the rules, so they stay pure.
 import { getDb } from './db';
 import { MAX_FAILURES } from './work-sql';
@@ -43,8 +44,8 @@ export function storyCreator(slug: string | null | undefined): number | null {
 /** What a decision about the live story at this address needs. */
 export const storyItem = (slug: string | null | undefined, section: string): StoryItem => ({ section, createdBy: storyCreator(slug), ...(storyKindOff(slug) ? { off: true } : {}) });
 
-// The content type of issue #259 first, else the announcement's kind.
-const KIND = "COALESCE(NULLIF(content_type, ''), CASE WHEN json_valid(announcement) THEN json_extract(announcement, '$.kind') END) AS kind";
+// The announcement's kind, else the content type of issue #259 (the order of KIND_SQL).
+const KIND = `COALESCE(NULLIF(${TYPE_SQL()}, ''), CASE WHEN json_valid(announcement) THEN json_extract(announcement, '$.kind') END) AS kind`;
 const anyOff = () => offKinds().length > 0 || offTypes().length > 0;
 /** Is the live (or unpublished) story, or the draft, of a type that is turned off? */
 export function storyKindOff(slug: string | null | undefined): boolean {

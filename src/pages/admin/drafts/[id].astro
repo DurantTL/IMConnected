@@ -405,7 +405,7 @@ const BAR_NAMES: Record<string, string> = {
                 </div>
                 <div class="ed-group-body" id="ed-details-body" data-card-body>
                 {kindChoices.length > 1 && <fieldset class="ed-type" data-type-control>
-                  <legend>Type {kindOn('event') && <span class="hint">Choosing Event moves you to the event date.</span>}</legend>
+                  <legend>Type {(kindOn('event') || offersLive) && <span class="hint">{offersLive ? kindOn('event') ? 'Clicking Event or Live stream moves you to its date.' : 'Clicking Live stream moves you to its start time.' : 'Choosing Event moves you to the event date.'}</span>}</legend>
                   <div class={kindChoices.length > 3 ? 'ed-seg ed-seg-many' : 'ed-seg'}>
                     {kindChoices.map(([value, label]) => (
                       <label class="ed-seg-opt"><input form="draft-form" type="radio" name="announcementKind" value={value} checked={chosenKind === value} /><span>{label}</span></label>

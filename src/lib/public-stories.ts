@@ -1,5 +1,5 @@
 import { featureOn, kindOn } from './features';
-import { storyBlockPhotos, mapStoryPhotos, mapStoryBlocks, walkStoryBlocks, type StoryBlock } from './story-blocks';
+import { storyBlockPhotos, mapStoryPhotos, walkStoryBlocks, withoutBlock, type StoryBlock } from './story-blocks';
 import { isMainMedia } from './content-types';
 // Where the public pages get their stories (epic #25, step 4). Server-side only.
 //
@@ -219,7 +219,7 @@ export async function renderStoryContent(story: PublicStory): Promise<{ html: st
     // Issue #259: a video or audio item's own media stands under the headline, and only there.
     const type = story.data.contentType ?? '';
     const main = type ? walkStoryBlocks(story.data.storyBlocks).find((b) => isMainMedia(type, b)) : undefined;
-    const all = main ? mapStoryBlocks(story.data.storyBlocks, (b) => (b.id === main.id ? null : b)) : story.data.storyBlocks;
+    const all = main ? withoutBlock(story.data.storyBlocks, main.id) : story.data.storyBlocks;
     const audioSrc = (file: string) => `/media/stories/${story.id}/${file}`;
     const videoSrc = audioSrc;
     const atTop = (b: StoryBlock) => b.type === 'audio' && !!b.top;
