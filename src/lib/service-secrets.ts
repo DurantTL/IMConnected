@@ -16,6 +16,8 @@ import { dataDir } from './db/db-core.mjs';
 import { subkey } from './auth/secret';
 import { audit } from './auth/audit';
 import { markScrub, scrubWithRetry } from './db-scrub';
+import { googleKeySecrets, readGoogleKey } from './mail/google-key';
+import { HOST_NAME } from './mail/net-guard';
 
 export interface ServiceField {
   id: string;
@@ -31,6 +33,14 @@ export interface ServiceField {
   /** Environment variable that wins over anything saved. */
   env: string;
   help?: string;
+  /** The only values allowed; the screen shows a list to choose from. */
+  choices?: readonly { value: string; label: string }[];
+  /** A check the pattern can't make. */
+  check?: (value: string) => boolean;
+  /** Secrets inside the value, for redactSecrets(). */
+  secretParts?: (value: string) => string[];
+  /** A plain field this secret is sent to: changing that one needs the secret typed again. */
+  boundTo?: string;
 }
 export interface ServiceDef {
   id: string;
@@ -45,6 +55,11 @@ export const SENDER_ADDRESS = '[^\\s@<>()\\[\\]\\\\,;:"]+@[^\\s@<>()\\[\\]\\\\,;
 
 /** An AWS region name and nothing else: it becomes part of the host the request is sent to. */
 export const SES_REGION = /^[a-z]{2}(?:-gov)?-(?:central|north|south|east|west|northeast|northwest|southeast|southwest)-[1-9]$/;
+
+/** The ports an SMTP server may be reached on. */
+export const SMTP_PORTS = ['25', '465', '587', '2465', '2525', '2587'] as const;
+const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+const ADDRESS = new RegExp(`^${SENDER_ADDRESS}$`);
 
 export const SERVICES: readonly ServiceDef[] = [
   {
@@ -66,6 +81,38 @@ export const SERVICES: readonly ServiceDef[] = [
       { id: 'secret_access_key', label: 'Secret access key', secret: true, required: true, max: 200, pattern: /^[\x21-\x7e]+$/, rule: 'The secret access key is one line with no spaces.', env: 'SES_SECRET_ACCESS_KEY' },
       { id: 'region', label: 'Region', secret: false, required: true, max: 30, pattern: SES_REGION, rule: 'Enter the region as Amazon writes it, for example us-east-1.', env: 'SES_REGION', help: 'The region your Amazon SES is set up in, for example us-east-1.' },
       { id: 'configuration_set', label: 'Configuration set', secret: false, required: false, max: 64, pattern: /^[A-Za-z0-9_-]+$/, rule: 'A configuration set name has letters, numbers, - and _ only.', env: 'SES_CONFIGURATION_SET', help: 'Leave empty unless you made one in Amazon SES.' },
+    ],
+  },
+  {
+    id: 'microsoft',
+    label: 'Microsoft 365 (email)',
+    about: 'Sends through one mailbox in your Microsoft 365, with an app registration. Set-up steps are on Email settings.',
+    fields: [
+      { id: 'tenant_id', label: 'Directory (tenant) ID', secret: false, required: true, max: 36, pattern: GUID, rule: 'The directory (tenant) ID is 36 characters, like 00000000-0000-0000-0000-000000000000.', env: 'MSMAIL_TENANT_ID' },
+      { id: 'client_id', label: 'Application (client) ID', secret: false, required: true, max: 36, pattern: GUID, rule: 'The application (client) ID is 36 characters, like 00000000-0000-0000-0000-000000000000.', env: 'MSMAIL_CLIENT_ID' },
+      { id: 'client_secret', label: 'Client secret', secret: true, required: true, max: 200, pattern: /^[\x21-\x7e]+$/, rule: 'The client secret is one line with no spaces.', env: 'MSMAIL_CLIENT_SECRET', help: 'The secret’s Value, not its ID. It expires; note the date.' },
+      { id: 'mailbox', label: 'Mailbox', secret: false, required: true, max: 200, pattern: ADDRESS, rule: 'Enter the mailbox as one address, name@example.org.', env: 'MSMAIL_MAILBOX', help: 'The mailbox that sends. A sender address must be this mailbox or one it may send as.' },
+    ],
+  },
+  {
+    id: 'google',
+    label: 'Google Workspace (email)',
+    about: 'Sends through one mailbox in your Google Workspace, with a service account. Set-up steps are on Email settings.',
+    fields: [
+      { id: 'service_account_json', label: 'Service account key (JSON file)', secret: true, required: true, max: 8000, pattern: /^(\{.*\}|[A-Za-z0-9+/=]+)$/, check: (v) => !!readGoogleKey(v), secretParts: googleKeySecrets, rule: 'Paste the whole service account key file: it must hold a client_email and a private_key.', env: 'GMAIL_SERVICE_ACCOUNT_JSON', help: 'Open the downloaded .json file, copy everything and paste it here.' },
+      { id: 'mailbox', label: 'Mailbox', secret: false, required: true, max: 200, pattern: ADDRESS, rule: 'Enter the mailbox as one address, name@example.org.', env: 'GMAIL_MAILBOX', help: 'The mailbox that sends. A sender address must be this mailbox or one of its “Send mail as” addresses, or Gmail replaces it.' },
+    ],
+  },
+  {
+    id: 'smtp',
+    label: 'SMTP server (email)',
+    about: 'Any mail server that takes a user name and password over TLS. Set-up steps are on Email settings.',
+    fields: [
+      { id: 'host', label: 'Server name', secret: false, required: true, max: 253, pattern: HOST_NAME, rule: 'Enter the server’s name, for example smtp.example.org. An IP address is not accepted.', env: 'SMTP_HOST' },
+      { id: 'port', label: 'Port', secret: false, required: true, max: 5, pattern: new RegExp(`^(?:${SMTP_PORTS.join('|')})$`), choices: SMTP_PORTS.map((v) => ({ value: v, label: v })), rule: `Choose a port from the list: ${SMTP_PORTS.join(', ')}.`, env: 'SMTP_PORT', help: 'Usually 587 with STARTTLS, or 465 with TLS from the start.' },
+      { id: 'tls', label: 'Security', secret: false, required: true, max: 10, pattern: /^(?:starttls|tls)$/, choices: [{ value: 'starttls', label: 'STARTTLS (usually port 587)' }, { value: 'tls', label: 'TLS from the start (usually port 465)' }], rule: 'Choose the security from the list.', env: 'SMTP_TLS', help: 'Nothing is ever sent without TLS, and the server’s certificate is checked.' },
+      { id: 'user', label: 'User name', secret: false, required: true, max: 200, pattern: /^[^\p{Cs}]+$/u, rule: 'Enter the user name on one line.', env: 'SMTP_USER', help: 'Often the whole email address.' },
+      { id: 'password', label: 'Password', secret: true, required: true, max: 200, pattern: /^[^\p{Cs}]+$/u, rule: 'The password is one line.', env: 'SMTP_PASSWORD', boundTo: 'host', help: 'An app password where the service offers one. Enter it again if the server name changes. If the server’s environment sets SMTP_PASSWORD, set SMTP_HOST there too.' },
     ],
   },
 ];
@@ -134,7 +181,7 @@ function storedRow(service: string): Row | undefined {
 }
 
 const has = (o: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(o, key);
-const valid = (f: ServiceField, v: string) => v.length <= f.max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v) && f.pattern.test(v);
+const valid = (f: ServiceField, v: string) => v.length <= f.max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(v) && f.pattern.test(v) && (f.check?.(v) ?? true);
 
 /** What is saved for one field: nothing, a value that reads, or one that does not. */
 function stored(row: Row | undefined, service: string, f: ServiceField): { state: 'none' } | { state: 'bad' } | { state: 'ok'; value: string } {
@@ -262,6 +309,12 @@ export function planService(def: ServiceDef, input: Record<string, string>, env:
       delete config[f.id];
       changed.push(f.id);
     }
+    // A saved secret is never handed on to somewhere new without being typed again.
+    const to = f.boundTo ? def.fields.find((x) => x.id === f.boundTo) : undefined;
+    if (to && !typed && before.state === 'ok' && !env[to.env] && has(input, to.id)) {
+      const was = stored(row, def.id, to);
+      if (input[to.id].trim().toLowerCase() !== (was.state === 'ok' ? was.value.toLowerCase() : '')) return { ok: false, error: `Enter the ${f.label.toLowerCase()} again: the ${to.label.toLowerCase()} changed.` };
+    }
     if (f.required && !present) missing.push(f);
   }
   if (missing.length) {
@@ -341,6 +394,13 @@ export function removeService(def: ServiceDef, expected: number, userId: number,
 
 // ---------- error text ----------
 
+/** Secrets that only live in memory (access tokens, signed sign-in requests), the latest few. */
+const passing = new Set<string>();
+export function rememberSecret(value: string): void {
+  passing.add(value);
+  if (passing.size > 64) passing.delete(passing.values().next().value!);
+}
+
 /**
  * Make error text from a service safe to keep or show: every secret this server knows (and any in `extra`), also as URL or
  * base64 text, then anything that looks like a credential, is replaced. One line, 500 characters at most. Never throws.
@@ -352,19 +412,21 @@ export function redactSecrets(text: unknown, extra: readonly string[] = [], env:
   } catch {
     return '';
   }
-  const known = new Set<string>(extra);
+  const known = new Set<string>([...extra, ...passing]);
   for (const s of SERVICES) {
     for (const f of s.fields) {
       if (!f.secret) continue;
-      if (env[f.env]) known.add(env[f.env]!);
       // The saved one too, even while the server's value wins.
-      const kept = serviceValue(s.id, f.id, {});
-      if (kept) known.add(kept);
+      for (const value of [env[f.env], serviceValue(s.id, f.id, {})]) {
+        if (!value) continue;
+        known.add(value);
+        for (const part of f.secretParts?.(value) ?? []) known.add(part);
+      }
     }
   }
   const forms = [...known]
     .filter((v) => v.length >= 4)
-    .flatMap((v) => [v, encodeURIComponent(v), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url')])
+    .flatMap((v) => [v, encodeURIComponent(v), new URLSearchParams({ a: v }).toString().slice(2), Buffer.from(v).toString('base64').replace(/=+$/, ''), Buffer.from(v).toString('base64url')])
     .sort((a, b) => b.length - a.length);
   for (const form of forms) out = out.split(form).join('[redacted]');
   return out

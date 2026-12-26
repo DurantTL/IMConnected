@@ -80,7 +80,7 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Rolling back
 
-**Email service** (issue #248). The release before ignores these tables and sends with Resend from `RESEND_API_KEY`/`EMAIL_FROM` or the Connections screen. If Amazon SES is the service in use, set Resend up first, or email stops. The settings are still there after updating again.
+**Email service** (issue #248). The release before ignores these tables and sends with Resend from `RESEND_API_KEY`/`EMAIL_FROM` or the Connections screen. If Amazon SES, Microsoft 365, Google Workspace or your own mail server is the service in use (a release that doesn't know one of them treats it as Resend), set Resend up first, or email stops. The settings are still there after updating again.
 
 **Service keys** (issue #247). The release before them ignores the table and opens the database normally, so keys saved in the dashboard are not used there: set `RESEND_API_KEY` and `EMAIL_FROM` on the server before rolling back, or email stops. They are still saved after updating again.
 

@@ -88,9 +88,10 @@ function split(from: string | undefined): { name: string; address: string } {
 
 /**
  * Who a message is from. The server's EMAIL_FROM and EMAIL_REPLY_TO win. Otherwise each field is the purpose's, else the
- * general sender's, else the sender saved for Resend in Connections. null when there is no address.
+ * general sender's, else the sender saved for Resend in Connections, else (address only) the mailbox of the service that
+ * sends. null when there is no address.
  */
-export function senderFor(purpose: Purpose, env: Env, settings: EmailSettings): { from: string; replyTo: string } | null {
+export function senderFor(purpose: Purpose, env: Env, settings: EmailSettings, mailbox?: string): { from: string; replyTo: string } | null {
   const own = purpose === 'test' ? settings.senders.general : settings.senders[purpose];
   const general = settings.senders.general;
   const saved = serviceValue('resend', 'from', env);
@@ -99,9 +100,10 @@ export function senderFor(purpose: Purpose, env: Env, settings: EmailSettings): 
   if (!env.EMAIL_FROM && (own.name || own.address || general.name || general.address)) {
     const base = split(saved);
     const name = own.name || general.name || base.name;
-    const address = own.address || general.address || base.address;
+    const address = own.address || general.address || base.address || mailbox;
     from = address ? (name ? `${name} <${address}>` : address) : undefined;
   }
+  from ||= mailbox;
   if (!from) return null;
   const replyTo = env.EMAIL_REPLY_TO || own.replyTo || general.replyTo || serviceValue('resend', 'reply_to', env) || SITE.contactEmail;
   return { from, replyTo };

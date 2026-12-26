@@ -40,6 +40,8 @@ export interface Adapter {
   label: string;
   /** Are its keys there? Never throws. */
   ready(env: Env): boolean;
+  /** The address of the mailbox it sends through, when it has one: the sender when none is set anywhere. */
+  mailbox?(env: Env): string | undefined;
   /** One request, at most `ms` long, no redirect followed. Never throws. */
   send(msg: Outgoing, env: Env, ms: number): Promise<Outcome>;
   /** Several messages in one request, when the service can. */

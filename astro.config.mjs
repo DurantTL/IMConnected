@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 const backupStart = fileURLToPath(new URL('./src/lib/backup-start.ts', import.meta.url));
 const scheduleStart = fileURLToPath(new URL('./src/lib/schedule-start.ts', import.meta.url));
 const oauthStart = fileURLToPath(new URL('./src/lib/auth/oauth-start.ts', import.meta.url)); // warns when test-only OAuth overrides are set in production
+const mailStart = fileURLToPath(new URL('./src/lib/mail/mail-start.ts', import.meta.url)); // warns when test-only email settings are set in production
 const photoTwinsStart = fileURLToPath(new URL('./src/lib/photo-twins-start.ts', import.meta.url));
 // Color themes (issue #196): the adapter sends the prerendered pages straight from disk (and reads the 404 page from
 // there), so the saved theme is added at those two places. The build fails if the adapter no longer looks as expected.
@@ -56,7 +57,7 @@ const backupStartPlugin = {
   name: 'backup-start',
   enforce: /** @type {const} */ ('post'),
   transform(/** @type {string} */ code, /** @type {string} */ id) {
-    if (/@astrojs[\\/]node[\\/]dist[\\/]server\.js$/.test(id.split('?')[0])) return { code: `${code}\nimport ${JSON.stringify(backupStart)};\nimport ${JSON.stringify(scheduleStart)};\nimport ${JSON.stringify(oauthStart)};\nimport ${JSON.stringify(photoTwinsStart)};\n`, map: null };
+    if (/@astrojs[\\/]node[\\/]dist[\\/]server\.js$/.test(id.split('?')[0])) return { code: `${code}\nimport ${JSON.stringify(backupStart)};\nimport ${JSON.stringify(scheduleStart)};\nimport ${JSON.stringify(oauthStart)};\nimport ${JSON.stringify(mailStart)};\nimport ${JSON.stringify(photoTwinsStart)};\n`, map: null };
   },
 };
 
