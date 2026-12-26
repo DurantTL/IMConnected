@@ -25,6 +25,7 @@ const AGENT = 'made-up-agent-token-' + 'l'.repeat(24);
 const PUBLISH = 'made-up-publish-token-' + 'l'.repeat(24);
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-languages-'));
 let passes = 0, fails = 0, server, browser;
+const HOLD = path.join(dataDir, 'hold-publish');
 const logs = [];
 const check = (name, ok, extra = '') => { if (ok) { passes++; if (process.env.VERBOSE) console.log('PASS  ' + name); } else { fails++; console.log(`FAIL  ${name}  ${extra}`); } };
 const section = (name) => console.log(`-- ${name} (${passes} passed, ${fails} failed so far)`);
@@ -38,7 +39,7 @@ const run = (sql, ...a) => withDb((d) => d.prepare(sql).run(...a));
 async function start(dir = ROOT) {
   server = spawn(process.execPath, [path.join(dir, 'dist/server/entry.mjs')], {
     cwd: dir,
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(PORT), DATA_DIR: dataDir, SITE_URL: BASE, AUTH_SECRET: 'synthetic-languages-' + 's'.repeat(40), AGENT_API_TOKEN: AGENT, PUBLISH_TOKEN: PUBLISH, PUBLISH_ORIGINS: BASE, RESEND_API_KEY: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '', NO_PROXY: 'localhost,127.0.0.1', SCHEDULE_CHECK_MS: '300', SCHEDULE_START_DELAY_MS: '0' },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(PORT), DATA_DIR: dataDir, SITE_URL: BASE, STORY_SYNC_TEST: '1', PUBLISH_TEST_HOLD_FILE: HOLD, AUTH_SECRET: 'synthetic-languages-' + 's'.repeat(40), AGENT_API_TOKEN: AGENT, PUBLISH_TOKEN: PUBLISH, PUBLISH_ORIGINS: BASE, RESEND_API_KEY: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '', NO_PROXY: 'localhost,127.0.0.1', SCHEDULE_CHECK_MS: '300', SCHEDULE_START_DELAY_MS: '0' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', (d) => logs.push(String(d)));
@@ -108,8 +109,10 @@ function seed() {
     person(d, 'admin', { admin: true, access: 'full' });
     person(d, 'editor', { access: 'full' });
     person(d, 'writer');
+    person(d, 'news', { access: 'section' });
+    d.prepare("INSERT INTO user_sections (user_id, section) VALUES (?, 'news')").run(PEOPLE.news.id);
     for (let i = 1; i <= 3; i++) addStory(d, `plain-${i}`, `Synthetic plain story ${i}`, `2026-09-0${i}`);
-    addStory(d, 'harvest', 'Synthetic harvest supper', '2026-09-10');
+    addStory(d, 'harvest', 'Synthetic harvest supper', day(10));
     addStory(d, 'notice', 'Synthetic notice', '2026-09-11');
     d.prepare("UPDATE stories SET announcement = ?, rev = rev + 1 WHERE slug = 'notice'").run(JSON.stringify({ kind: 'event', eventDate: '2031-03-10', location: 'Hall', links: [] }));
   });
@@ -409,6 +412,232 @@ async function readers() {
   await sleep(1300);
 }
 
+// ---- the rule and the lists from the ways round them that a review found ----
+const day = (ago) => new Date(Date.now() - ago * 86400000).toISOString().slice(0, 10);
+const studio = async (over) => { const r = await req(null, 'POST', '/api/publish', JSON.stringify({ newsletter: { name: 'Synthetic', issueDate: '2026-12-26' }, stories: [{ ref: 'one', section: 'news', area: 'churches', author: 'Synthetic', body: BODY, photos: [], ...over }] }), { Authorization: `Bearer ${PUBLISH}`, 'Content-Type': 'application/json' }); return { ...r, data: JSON.parse(r.text || '{}') }; };
+const checkedNow = (id) => draft(id).machine_translated === 1 && draft(id).translation_checked_version === draft(id).updated_at;
+const waits = (id) => draft(id).machine_translated === 1 && !checkedNow(id);
+const madeId = (r) => Number(r.loc.match(/drafts\/(\d+)/)?.[1] ?? 0);
+
+async function exactVersion() {
+  section('checked means this exact version');
+  // A copy of unchecked words is unchecked, whatever its language is set to.
+  const src = addDraft('Synthetic copia sin leer', { language: 'es', set: 't:fx-copy', machine: true, by: 'news' });
+  const copy = madeId(await op('news', src, 'make', { new_language: 'fr' }));
+  check('a copy of an unchecked machine draft waits too', copy > 0 && waits(copy), String(copy));
+  await save('news', copy, { language: 'es' });
+  await publish('news', copy);
+  check('...so its language cannot be set back and published', !draft(copy).slug);
+  await op('editor', src, 'check');
+  run('DELETE FROM drafts WHERE id = ?', copy);
+  const second = madeId(await op('news', src, 'make', { new_language: 'fr' }));
+  check('a copy of a checked one is not marked', second > 0 && draft(second).machine_translated === 0);
+  // Steps that change no words carry the check; words by someone who may not check end it.
+  const planned = await req('news', 'POST', `/api/admin/drafts/${src}/schedule`, { version: String(draft(src).updated_at), publish_at: `${day(-20)}T10:00` });
+  check('scheduling keeps the check', !!draft(src).publish_at && checkedNow(src), planned.loc);
+  await req('news', 'POST', `/api/admin/drafts/${src}/unschedule`, { version: String(draft(src).updated_at) });
+  check('...and so does taking the schedule off', !draft(src).publish_at && checkedNow(src));
+  await save('editor', src, { title: 'Synthetic copia leida' });
+  check('a save by someone who may check keeps it', checkedNow(src));
+  await save('news', src, { body: BODY + ' Rewritten by someone who may not check.' });
+  check('a save by someone who may not check ends it', waits(src));
+  await publish('news', src);
+  check('...and it cannot be published', !draft(src).slug);
+  // Restoring an earlier version.
+  await op('editor', src, 'check');
+  const rev = one('SELECT id FROM draft_revisions WHERE draft_id = ? ORDER BY id DESC', src).id;
+  const back = await req('news', 'POST', `/api/admin/drafts/${src}/revisions`, { version: String(draft(src).updated_at), revisionId: String(rev) });
+  check('an earlier version is restored', back.status === 200, back.text.slice(0, 150));
+  check('restoring an earlier version ends it for them', waits(src));
+  // Reopening the live story.
+  await op('editor', src, 'check');
+  await publish('editor', src);
+  const live = draft(src).slug;
+  check('checked, it publishes', !!live);
+  await req('news', 'POST', '/api/admin/stories/edit', { slug: live });
+  check('a live one opened again by someone who may not check waits', draft(src).status === 'in_review' && waits(src), draft(src).status);
+  await op('editor', src, 'check');
+  await publish('editor', src);
+  await req('editor', 'POST', '/api/admin/stories/edit', { slug: live });
+  check('...and by someone who may, it does not', draft(src).status === 'in_review' && checkedNow(src), draft(src).status);
+  // With the feature off a waiting draft can still be checked and published.
+  const off = addDraft('Synthetic espera apagada', { language: 'es', machine: true });
+  const plain = addDraft('Synthetic nothing to check');
+  feature(); await sleep(1300);
+  let r = await get(`/admin/drafts/${off}`, 'editor');
+  check('off: a waiting draft offers its check', r.text.includes('value="check"') && !r.text.includes('name="language"') && !r.text.includes('value="make"'));
+  check('off: other steps and other drafts have none', (await op('editor', off, 'make', { new_language: 'fr' })).status === 404 && (await op('editor', plain, 'check')).status === 404);
+  await op('news', off, 'check');
+  check('off: still only by someone who may', waits(off));
+  await op('editor', off, 'check');
+  check('off: it can be checked', checkedNow(off));
+  await publish('editor', off);
+  check('...and published', !!draft(off).slug);
+  feature('languages'); await sleep(1300);
+}
+
+async function agentMarks() {
+  section('what the agent sends is marked by what it does');
+  const send = (n, over) => agent('/api/agent/stories', { title: `Synthetic agent ${n}`, body: BODY, section: 'news', area: 'churches', author: 'Synthetic', sourceUrl: `https://example.invalid/fx-${n}`, ...over });
+  const reopen = async (slug, changes) => { const r = await agent('/api/agent/stories/reopen', { slug, requestId: `synthetic-fx-${slug}-1`, changes }); return { ...r, row: one('SELECT * FROM drafts WHERE slug = ?', slug) }; };
+  seedStories([['fx-a', {}], ['fx-b', {}], ['fx-c', {}], ['fx-d', {}], ['fx-orig', { language: 'es' }], ['fx-main', { set: 'fx-orig' }], ['fx-orig2', { language: 'es' }], ['fx-main2', { set: 'fx-orig2' }], ['fx-orig3', { language: 'es' }], ['fx-main3', { set: 'fx-orig3' }]]);
+  let r = await reopen('fx-a', { language: 'es' });
+  check('changing a live story’s language', r.row?.machine_translated === 1, r.text.slice(0, 150));
+  r = await reopen('fx-main', { body: BODY + ' Rewritten.' });
+  check('words for the main-language version of a story written in another', r.row?.machine_translated === 1, r.text.slice(0, 150));
+  r = await reopen('fx-main2', { translationOf: null, title: 'Synthetic unlinked and rewritten' });
+  check('...also when the same request takes it out of its set', r.row?.machine_translated === 1, r.text.slice(0, 150));
+  r = await reopen('fx-main3', { featured: true });
+  check('no words, no mark', r.row?.machine_translated === 0, r.text.slice(0, 150));
+  r = await reopen('fx-b', { title: 'Synthetic ordinary change' });
+  check('an ordinary story in the main language is not marked', r.row?.machine_translated === 0, r.text.slice(0, 150));
+  r = await send('alone', { language: 'es' });
+  check('a new draft in another language, linked to nothing', draft(r.data.id)?.machine_translated === 1, r.text.slice(0, 150));
+  r = await send('main', {});
+  check('a new draft in the main language is not marked', draft(r.data.id)?.machine_translated === 0, r.text.slice(0, 150));
+  // Studio is not offered words nobody has checked.
+  const list = async () => JSON.parse((await req(null, 'GET', '/api/stories?status=all&limit=100', undefined, { Authorization: `Bearer ${PUBLISH}` })).text).drafts?.map((d) => d.title) ?? [];
+  const before = await list();
+  check('GET /api/stories leaves an unchecked machine draft out', before.includes('Synthetic agent main') && !before.includes('Synthetic agent alone'), before.join());
+  await op('editor', one("SELECT id FROM drafts WHERE title = 'Synthetic agent alone'").id, 'check');
+  check('...and lists it once it is checked', (await list()).includes('Synthetic agent alone'));
+}
+
+async function studioOver() {
+  section('IMConnected Studio over a machine draft');
+  seedStories([['fx-s', {}], ['2026-12-26-synthetic-otra-vez', { language: 'es', set: 'fx-s', offline: true }], ['fx-s-es2', { language: 'es', set: 'fx-s' }], ['2026-12-26-synthetic-from-studio', { offline: true }]]);
+  const rejected = addDraft('Synthetic rejected machine draft', { machine: true });
+  run("UPDATE drafts SET status = 'rejected', rejected_at = 1, slug = '2026-12-26-synthetic-from-studio' WHERE id = ?", rejected);
+  let r = await studio({ title: 'Synthetic from Studio' });
+  check('a rejected machine draft does not stop a Studio publish', r.status === 200 && story('2026-12-26-synthetic-from-studio').status === 'live' && draft(rejected).status === 'published' && draft(rejected).machine_translated === 0, `${r.status} ${r.text.slice(0, 200)}`);
+  r = await studio({ title: 'Synthetic otra vez' });
+  check('a second live version in a language is a 400 that names the story', r.status === 400 && r.data.ref === 'one' && r.data.error.includes('Synthetic otra vez') && /same language/.test(r.data.error) && story('2026-12-26-synthetic-otra-vez').status !== 'live', `${r.status} ${r.text.slice(0, 200)}`);
+}
+
+async function notTold() {
+  section('what an open draft says is not public');
+  seedStories([['fx-p', {}], ['fx-p-es', { language: 'es', set: 'fx-p', title: 'Synthetic titulo publico' }]]);
+  await req('editor', 'POST', '/api/admin/stories/edit', { slug: 'fx-p-es' });
+  const hidden = one("SELECT id FROM drafts WHERE slug = 'fx-p-es'").id;
+  await save('editor', hidden, { title: 'Synthetic EMBARGOED title', language: 'fr' });
+  const theirs = addDraft('Synthetic by a writer', { by: 'writer', set: `s:${story('fx-p').id}`, language: 'fr' });
+  let html = (await get(`/admin/drafts/${theirs}`, 'writer')).text.match(/<ul class="tr-versions"[\s\S]*?<\/ul>/)?.[0] ?? '';
+  check('someone who can’t open it sees the live title, language and page', html.includes('Synthetic titulo publico') && !html.includes('EMBARGOED') && html.includes('Español') && html.includes('href="/stories/fx-p-es/"') && !html.includes(`/admin/drafts/${hidden}`), html);
+  html = (await get(`/admin/drafts/${theirs}`, 'editor')).text.match(/<ul class="tr-versions"[\s\S]*?<\/ul>/)?.[0] ?? '';
+  check('someone who can sees the draft', html.includes('EMBARGOED') && html.includes(`/admin/drafts/${hidden}`), html);
+  const r = await agent('/api/agent/stories', { title: 'Synthetic agent guess', body: BODY, section: 'news', area: 'churches', author: 'Synthetic', sourceUrl: 'https://example.invalid/fx-guess', language: 'fr', translationOf: 'fx-p' });
+  check('the agent is not told of a language that is not live', r.status < 300, `${r.status} ${r.text.slice(0, 200)}`);
+  const e = await agent('/api/agent/stories', { title: 'Synthetic agent guess two', body: BODY, section: 'news', area: 'churches', author: 'Synthetic', sourceUrl: 'https://example.invalid/fx-guess2', language: 'es', translationOf: 'fx-p' });
+  check('...and is told of the one that is', e.status === 400 && e.text.includes('translation_exists'), `${e.status} ${e.text.slice(0, 200)}`);
+}
+
+/** Live synthetic stories: [slug, { language, set: the slug whose set it joins, date, title, section, area, offline, ...columns }]. */
+function seedStories(list) {
+  withDb((d) => {
+    for (const [slug, { language = '', set, date = day(5), title = `Synthetic ${slug}`, section: where = 'news', area = where === 'news' ? 'churches' : '', offline = false, ...rest }] of list) {
+      d.prepare(INSERT).run(slug, title, date, now + tick, now + tick++);
+      const more = { language, section: where, area, ...(set ? { translation_set: `s:${d.prepare('SELECT id FROM stories WHERE slug = ?').get(set).id}` } : {}), ...(offline ? { status: 'unpublished' } : {}), ...rest };
+      d.prepare(`UPDATE stories SET ${Object.keys(more).map((k) => `${k} = ?`).join(', ')}, rev = rev + 1 WHERE slug = ?`).run(...Object.values(more), slug);
+    }
+  });
+}
+
+async function lists() {
+  section('lists filter first, then show each story once');
+  const event = JSON.stringify({ kind: 'event', eventDate: '2031-04-02', location: 'Hall', links: [] });
+  run("INSERT INTO newsletter_issues (number, date, title, created_at, updated_at) VALUES (5, '2026-09-20', 'Synthetic five', 1, 1)");
+  run("INSERT INTO topics (id, slug, name, name_key, created_at, updated_at) VALUES (1, 'fx-topic', 'Synthetic topic', 'synthetic topic', 1, 1)");
+  run("INSERT INTO series (id, slug, name, name_key, created_at, updated_at) VALUES (1, 'fx-series', 'Synthetic series', 'synthetic series', 1, 1)");
+  run("INSERT INTO site_groups (key, name, short_name, position) VALUES ('north', 'Synthetic North', '', 1)");
+  run('UPDATE newsletter_issues SET cover_story = ? WHERE number = 5', 'fx-i-es');
+  seedStories([
+    ['fx-i', { date: day(400) }], ['fx-i-es', { language: 'es', set: 'fx-i', newsletter_issue: 5, date: day(400) }],
+    ['fx-j', { date: day(401), newsletter_issue: 5 }], ['fx-j-es', { language: 'es', set: 'fx-j', newsletter_issue: 5, date: day(401) }],
+    ['fx-e', { date: day(400) }], ['fx-e-es', { language: 'es', set: 'fx-e', announcement: event, date: day(400) }],
+    ['fx-f', { date: day(0) }], ['fx-f-es', { language: 'es', set: 'fx-f', featured: 1, date: day(0) }],
+    ['fx-o', { date: day(400), section: 'youth' }], ['fx-o-es', { language: 'es', set: 'fx-o', date: day(1), section: 'features' }],
+    ['fx-t', { date: day(300), topics: '[1]', section: 'kids' }], ['fx-u', { date: day(300) }], ['fx-u-es', { language: 'es', set: 'fx-u', topics: '[1]', date: day(300) }],
+    ['fx-g', { date: day(300), group_key: '' }], ['fx-g-es', { language: 'es', set: 'fx-g', group_key: 'north', date: day(300) }],
+    ['fx-1', { series_id: 1, series_part: 1, date: day(303) }], ['fx-1-es', { language: 'es', set: 'fx-1', series_id: 1, series_part: 1, date: day(303) }],
+    ['fx-2', { series_id: 1, series_part: 2, date: day(302) }], ['fx-2-es', { language: 'es', set: 'fx-2', series_id: 1, series_part: 9, date: day(302) }],
+    ['fx-3', { series_id: 1, series_part: 3, date: day(301) }],
+  ]);
+  feature('languages', 'groups');
+  run('INSERT INTO group_settings (id, version, word, plural, updated_at, section_filter) VALUES (1, 1, ?, ?, 1, 1) ON CONFLICT (id) DO UPDATE SET section_filter = 1', 'Conference', 'Conferences');
+  await restart();
+  let r = await get('/issues/5/');
+  let cards = cardsOf(r.text);
+  check('an issue keeps a story that is in it in one language only', r.status === 200 && cards.includes('fx-i-es') && !cards.includes('fx-i'), `${r.status} ${cards}`);
+  check('...and shows one in it twice once', cards.includes('fx-j') && !cards.includes('fx-j-es'), cards.join());
+  check('...the list of issues too', cardsOf((await get('/issues/')).text).includes('fx-i-es'));
+  run('UPDATE newsletter_issues SET cover_story = ? WHERE number = 5', 'fx-j-es');
+  const home = (await get('/')).text;
+  const panel = home.match(/<section class="featured-panel"[\s\S]*?<\/section>/)?.[0] ?? '';
+  check('the board keeps an event that is one in one language only', (await get('/announcements/')).text.includes('href="/stories/fx-e-es/"'));
+  check('...and so does the home page', home.match(/fx-e-es/) !== null);
+  check('featured in one language, the story is', panel.includes('/stories/fx-f/') || panel.includes('/stories/fx-f-es/'), panel.slice(0, 200));
+  check('...as the version lists show', panel.includes('/stories/fx-f/'));
+  check('a story new in one language only is on the home page', cardsOf(home).includes('fx-o-es'), cardsOf(home).join());
+  check('the latest issue on the home page counts each story once', />Sent[\s\S]{0,120}· 2 stories</.test(home), home.match(/>Sent[\s\S]{0,140}/)?.[0]);
+  const related = (await get('/stories/fx-t/')).text.split('id="article-body"')[1] ?? '';
+  check('related: a topic shared by one version', related.includes('/stories/fx-u-es/'));
+  cards = cardsOf((await get('/news/?group=north')).text);
+  check('a section narrowed to a group keeps a version that is in it', cards.includes('fx-g-es') && !cards.includes('fx-g'), cards.join());
+  check('...and the group’s page', cardsOf((await get('/groups/north/')).text).includes('fx-g-es'));
+  // Series.
+  const place = async (slug) => (await get(`/stories/${slug}/`)).text.match(/article-series">([^<]*)/)?.[1].trim();
+  const two = (await get('/stories/fx-2-es/')).text;
+  check('a series counts a story once', await place('fx-1') === 'Part 1 of 3 in' && await place('fx-3') === 'Part 3 of 3 in', `${await place('fx-1')} ${await place('fx-3')}`);
+  check('...a version takes its story’s place', await place('fx-2-es') === 'Part 2 of 3 in' && await place('fx-1-es') === 'Part 1 of 3 in', await place('fx-2-es'));
+  const steps = [...(two.match(/<nav class="series-nav"[\s\S]*?<\/nav>/)?.[0] ?? '').matchAll(/<a[^>]*href="\/stories\/(fx-[123][^"/]*)\/"/g)].map((m) => m[1]);
+  check('...and the parts before and after are other stories', steps.includes('fx-1') && steps.includes('fx-3') && !steps.includes('fx-2'), steps.join());
+  const typed = (await get('/admin/topics/series/1', 'admin')).text + (await get('/admin/topics?series=1', 'admin')).text;
+  if (typed.includes('Shown as part')) check('the dashboard says the same', typed.includes('of 3 ·') && !typed.includes('of 5 ·'));
+  // Sitemaps.
+  const xml = (await get('/sitemap.xml')).text, entry = xml.match(/<url><loc>[^<]*\/stories\/fx-f-es\/<\/loc>.*?<\/url>/)?.[0] ?? '';
+  check('the sitemap names the version for everyone else', /hreflang="x-default" href="[^"]*\/stories\/fx-f\/"/.test(entry), entry);
+  check('...one place for each language', (entry.match(/hreflang=/g) ?? []).length === 3, entry);
+  run("UPDATE stories SET language = 'zh-Hant', first_live_at = ?, rev = rev + 1 WHERE slug = 'fx-f-es'", Date.now() - 1000);
+  seedStories([['fx-zh', { language: 'zh-Hans', date: day(0), first_live_at: Date.now() - 1000 }]]);
+  await restart();
+  const news = (await get('/news-sitemap.xml')).text;
+  check('the news sitemap says Chinese by place', news.includes('<news:language>zh-cn<') && news.includes('<news:language>zh-tw<') && !/zh-han/i.test(news), news.slice(0, 400));
+  check('...the ordinary one by script', (await get('/sitemap.xml')).text.includes('hreflang="zh-Hant"'));
+  // The site check: 11 stories in two languages fill one page, not two.
+  const many = [];
+  for (let i = 0; i < 11; i++) many.push([`fx-k${i}`, { section: 'kids', date: day(200) }], [`fx-k${i}-es`, { section: 'kids', language: 'es', set: `fx-k${i}`, date: day(200) }]);
+  seedStories(many);
+  run("UPDATE stories SET body = body || ' [older](/kids/page/2/)', rev = rev + 1 WHERE slug = 'fx-3'");
+  await restart();
+  check('a second page the section does not have', (await get('/kids/page/2/')).status === 404);
+  check('...is a dead link in the site check', (await get('/admin/site-check', 'admin')).text.includes('/kids/page/2'));
+  feature('languages');
+  run("DELETE FROM stories WHERE slug LIKE 'fx-%' OR slug LIKE '2026-12-26-synthetic-%'");
+  await restart();
+}
+
+async function linkSteps() {
+  section('making and undoing links');
+  // A version made while its source is being published: the publish has read the draft, but not written yet.
+  const src = addDraft('Synthetic published while copied', { by: 'admin' });
+  fs.writeFileSync(HOLD, '1');
+  const going = publish('admin', src);
+  await sleep(700);
+  const id = madeId(await op('editor', src, 'make', { new_language: 'es' }));
+  fs.rmSync(HOLD);
+  await going;
+  const slug = draft(src).slug;
+  check('a version made during a publish stays linked', !!slug && id > 0 && !!story(slug).translation_set && story(slug).translation_set === draft(id).translation_set, JSON.stringify([slug, id, slug && story(slug).translation_set, id && draft(id).translation_set]));
+  // Unlinking moves a story's rev; an Undo of "link existing stories" must still work afterwards.
+  await publish('admin', id);
+  await req('admin', 'POST', '/api/admin/stories/edit', { slug });
+  const batch = Number(run("INSERT INTO profile_link_batches (kind, profile_id, created_at) VALUES ('author', 1, 1)").lastInsertRowid);
+  run('INSERT INTO profile_link_items (batch_id, slug, rev) VALUES (?, ?, ?)', batch, slug, story(slug).rev);
+  const r = await op('admin', src, 'unlink');
+  check('unlinking keeps an earlier step undoable', r.loc.includes('n=translation_unlinked') && one('SELECT rev FROM profile_link_items WHERE batch_id = ?', batch).rev === story(slug).rev, r.loc);
+  run('DELETE FROM profile_link_batches WHERE id = ?', batch);
+}
+
 async function rollback() {
   if (!OLD_ROOT) { console.log('SKIP  the release before on the upgraded database (set OLD_ROOT)'); return; }
   section('rolled back to the release before');
@@ -524,6 +753,9 @@ try {
   await machine();
   await agentApi();
   await readers();
+  // TRY_ALL=1 goes on to the next part when one throws (to see what an older build does).
+  if (process.env.TRY_ALL) for (const part of [exactVersion, agentMarks, studioOver, notTold, lists, linkSteps]) { try { await part(); } catch (e) { check(part.name, false, e.message); if (server.exitCode !== null) await start(); } }
+  else { await exactVersion(); await agentMarks(); await studioOver(); await notTold(); await lists(); await linkSteps(); }
   await rollback();
   await screens();
   await big();
