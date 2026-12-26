@@ -205,8 +205,6 @@ async function oldRelease() {
   made.push(dir);
   const d = openDatabase(dir);
   runMigrations(d, MIGRATIONS.filter((m) => m.name < '083'));
-  // The one-time adoption is done, or the archive stories would arrive while the public pages are being compared.
-  d.prepare("INSERT INTO app_state (key, value, updated_at) VALUES ('git_adopted_at', 'synthetic', 1) ON CONFLICT DO NOTHING").run();
   const at = Date.now();
   const custom = (id, copy) => {
     d.prepare('INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES (?, ?, 0, 1, ?, ?)').run(id, id, at, at);
@@ -282,6 +280,9 @@ async function serverChecks() {
   // Off: nothing is there.
   for (const url of ['/admin/designs', `/admin/designs?draft=${ids.story}`, '/admin/designs/templates', '/admin/designs/1']) check(`off: ${url} is not there`, (await get(url, 'admin')).status === 404);
   check('off: no menu item and no editor link', !/href="\/admin\/designs/.test((await get(`/admin/drafts/${ids.story}`, 'admin')).text));
+  // The server is still taking in the archive's stories when it starts: compare only once they are all there.
+  for (let i = 0; i < 300 && !one("SELECT 1 FROM app_state WHERE key = 'git_adopted_at'"); i++) await sleep(100);
+  check('the archive is in', !!one("SELECT 1 FROM app_state WHERE key = 'git_adopted_at'"));
   const publicBefore = await publicPages();
   feature('designs');
   await sleep(1200);
