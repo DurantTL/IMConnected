@@ -311,6 +311,8 @@ async function browser() {
   const open = async (who, width, opts = {}) => {
     const context = await b.newContext({ viewport: { width, height: 900 }, ...opts });
     await context.addCookies([{ name: '__Host-imc_session', value: P[who].token, domain: 'localhost', path: '/', secure: true }]);
+    // The made-up photo is drawn here, so no request leaves the machine.
+    await context.route('https://synthetic.invalid/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="1600" height="900" fill="#9bb"/></svg>' }));
     return context;
   };
   const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
