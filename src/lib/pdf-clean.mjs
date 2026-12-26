@@ -1,14 +1,15 @@
 // Checking and cleaning an uploaded PDF (issue #310), without a dependency and without moving anything: every change
 // overwrites bytes in place, so the file's own index of where things are stays right.
 //
-// Removed: the document information (title, author, program, dates), XMP metadata, and the EXIF, IPTC and comments of JPEG
-// pictures stored directly. Refused: encrypted files, scripts, launch and send actions, XFA forms, rich media, attached
-// files, details kept in a compressed part, and anything that can't be read with certainty.
-// Not removed: what is on the pages, comments and their authors' names, form values, bookmarks, earlier saved versions of a
+// Removed: the document information (title, author, program, dates), also from a compressed part, XMP metadata, comments in
+// the file's own code, and the EXIF, IPTC and comments of JPEG pictures stored directly. Refused: encrypted files, scripts,
+// launch and send actions, links that open other files, XFA forms, rich media, attached files, and anything that can't be
+// read with certainty: whatever two programs could read differently is refused, or one of them would see what this did not.
+// Not removed: what is on the pages, notes and their authors' names, form values, bookmarks, earlier saved versions of a
 // file edited and saved again, private program data (PieceInfo), and details inside a picture compressed a second time.
 //
-// It runs on the server's one thread, so every step is linear and capped.
-import { inflateSync } from 'node:zlib';
+// It runs in a worker (pdf-worker.ts) with a time limit, and every step is linear and capped all the same.
+import { constants, deflateRawSync, inflateSync } from 'node:zlib';
 
 export class PdfRefusal extends Error {
   /** @param {'pdf'|'encrypted'|'script'|'attachment'|'details'|'damaged'|'complex'} reason */
@@ -19,10 +20,10 @@ export class PdfRefusal extends Error {
 }
 const refuse = (reason) => { throw new PdfRefusal(reason); };
 
-const LIMIT = { tokens: 400_000, objects: 30_000, depth: 100, inflated: 8 * 1024 * 1024, streams: 5_000 };
+const LIMIT = { tokens: 3_000_000, objects: 150_000, depth: 100, inflated: 32 * 1024 * 1024, streams: 5_000, name: 600 };
 const BAD = new Map([
-  ...['JS', 'JavaScript', 'Launch', 'RichMedia', 'XFA', 'SubmitForm', 'ImportData'].map((n) => [n, 'script']),
-  ...['EmbeddedFile', 'EmbeddedFiles', 'EF', 'FileAttachment'].map((n) => [n, 'attachment']),
+  ...['JS', 'JavaScript', 'Launch', 'RichMedia', 'XFA', 'SubmitForm', 'ImportData', 'GoToR'].map((n) => [n, 'script']),
+  ...['EmbeddedFile', 'EmbeddedFiles', 'EF', 'FileAttachment', 'GoToE'].map((n) => [n, 'attachment']),
   ['Encrypt', 'encrypted'],
 ]);
 const TOKEN = /[\0\t\n\f\r ]+|<<|>>|[[\]{}]|\/[^\0\t\n\f\r ()<>[\]{}/%]*|[^\0\t\n\f\r ()<>[\]{}/%]+|[%()<>]/y;
@@ -31,25 +32,56 @@ const EOL = /[\r\n]/g;
 const space = (c) => c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0;
 const digit = (c) => c >= 48 && c <= 57;
 
-/** Is there an "N G obj" header in here? A reader could be sent to it, so none may hide in a string, comment or stream. */
+const OBJ = /(?<=[0-9\0\t\n\f\r ])obj(?![^\0\t\n\f\r ()<>[\]{}/%])/g;
+
+/**
+ * Is there an "N G obj" header in here? A reader could be sent to it, so none may hide in a string, comment or stream. The
+ * word alone is ordinary text and turns up in pictures by chance, so what stands before it counts too.
+ */
 function holdsObject(text) {
-  let seen = 0;
-  for (let i = text.indexOf('obj'); i >= 0; i = text.indexOf('obj', i + 3)) {
-    if (++seen > 2_000) refuse('complex');
-    let j = i - 1;
-    const run = (is) => { const from = j; while (j >= 0 && is(text.charCodeAt(j))) j--; return j < from; };
-    if (run(space) && run(digit) && run(space) && j >= 0 && digit(text.charCodeAt(j))) return true;
+  const comments = text.includes('%');
+  OBJ.lastIndex = 0;
+  for (let m = OBJ.exec(text); m; m = OBJ.exec(text)) {
+    let j = m.index - 1;
+    const back = (is) => { const from = j; while (j >= 0 && from - j < 1000 && is(text.charCodeAt(j))) j--; if (from - j >= 1000) refuse('complex'); return j < from; };
+    // What stands before may be a number, or a comment that ends the line above it.
+    const leads = () => {
+      if (j >= 0 && digit(text.charCodeAt(j))) return true;
+      if (!comments) return false;
+      const line = text.slice(Math.max(0, j - 1000), j + 1);
+      return line.includes('%', Math.max(line.lastIndexOf('\n'), line.lastIndexOf('\r')) + 1);
+    };
+    back(space);
+    if (!leads()) continue;
+    if (!back(digit)) return true; // a comment stands between
+    if (back(space) && leads()) return true;
   }
   return false;
 }
 
+const ESCAPES = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
+/** What a string starts with, its escapes read. Enough to know a link that is really a script. */
+function startOf(raw, hex) {
+  // All of it is read: any amount of padding may stand before the word.
+  if (hex) return Buffer.from(raw.replace(/[^0-9A-Fa-f]/g, ''), 'hex').toString('latin1');
+  return raw.replace(/\\(?:([0-7]{1,3})|(\r\n|[\s\S]))/g, (_, o, c) => (o ? String.fromCharCode(parseInt(o, 8) & 255) : /[\r\n]/.test(c) ? '' : ESCAPES[c] ?? c));
+}
+const isScriptLink = (raw, hex) => /^javascript:/i.test(startOf(raw, hex).replace(/[\0-\x20\xfe\xff]/g, ''));
+
+/** Values that decide how a stream is read. Given twice, two programs could each take another one. */
+const ONCE = ['Type', 'N', 'First', 'Filter', 'DecodeParms', 'Length', 'F', 'FFilter'];
+/** All that may stand between the objects. */
+const BETWEEN = new Set(['xref', 'trailer', 'startxref', 'f', 'n', 'obj', 'endobj']);
+
 /**
- * Read PDF syntax from `from` to `to`, collecting the objects and what points where. `number` names the one object of a
- * slice of an object stream, which has no "obj" words of its own.
+ * Read PDF syntax, collecting the objects, what points where and the comments to blank. `pack` is the object stream this
+ * text is one object of (`number`), which has no "obj" words of its own; `base` is where the text starts in it.
  */
-function scan(s, from, to, found, number) {
+function scan(s, found, number, pack, base = 0) {
+  const from = 0, to = s.length;
   let at = from;
-  const fresh = (num, start) => ({ num, start, end: to, names: new Set(), values: new Map(), filters: null, refs: [], stream: null, packed: number !== undefined, bare: null });
+  const where = pack ?? found;
+  const fresh = (num, start) => ({ num, start, end: to, text: s, base, pack, names: new Set(), values: new Map(), counts: new Map(), ints: new Map(), filters: null, refs: [], stream: null });
   let object = number === undefined ? null : fresh(number, from);
   const stack = [];
   /** The last three tokens: names with their slash, everything else as written. */
@@ -69,8 +101,12 @@ function scan(s, from, to, found, number) {
     if (t === '%') {
       EOL.lastIndex = at;
       const end = EOL.exec(s)?.index ?? to;
-      if (holdsObject(s.slice(at, end))) refuse('damaged');
-      at = Math.min(end, to);
+      const words = s.slice(at, end);
+      if (holdsObject(words)) refuse('damaged');
+      // The first line names the version, and the next marks the file as binary.
+      const kept = !pack && start === 0 ? 8 : words.startsWith('%EOF') ? start + 5 : start;
+      if (kept < end && /[A-Za-z]{2}/.test(s.slice(kept, end))) where.edits.push([base + kept, base + end, '']);
+      at = end;
       continue;
     }
     if (t === '(') {
@@ -84,20 +120,27 @@ function scan(s, from, to, found, number) {
         if (++found.tokens > LIMIT.tokens) refuse('complex');
       }
       const end = STRING_STOP.lastIndex;
-      if (holdsObject(s.slice(at, end))) refuse('damaged');
+      const words = s.slice(at, end);
+      if (holdsObject(words) || (!object && !stack.length)) refuse('damaged');
+      if ((c === '/URI' || !stack.length) && isScriptLink(words, false)) refuse('script');
       at = end;
       push('()');
       continue;
     }
     if (t === '<') {
       const end = s.indexOf('>', at);
-      if (end < 0 || end >= to) refuse('damaged');
+      if (end < 0) refuse('damaged');
+      const digits = s.slice(at, end);
+      if ((!object && !stack.length) || /[^0-9A-Fa-f\0\t\n\f\r ]/.test(digits)) refuse('damaged');
+      if ((c === '/URI' || !stack.length) && isScriptLink(digits, true)) refuse('script');
       at = end + 1;
       push('()');
       continue;
     }
     if (t === ')' || t === '>') refuse('damaged');
     if (first === 47) {
+      if (t.length > LIMIT.name) refuse('complex');
+      if (!object && !stack.length) refuse('damaged');
       if (t.includes('#')) t = t.replace(/#([0-9A-Fa-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
       const name = t.slice(1);
       const bad = BAD.get(name);
@@ -105,6 +148,7 @@ function scan(s, from, to, found, number) {
       if (name === 'Root') found.root = true;
       if (object && stack.length === 1 && stack[0] === '<<') {
         object.names.add(name);
+        if (ONCE.includes(name)) object.counts.set(name, (object.counts.get(name) ?? 0) + 1);
         if (c.startsWith('/')) object.values.set(c.slice(1), name);
         if (c === '/Filter') object.filters = [name];
       }
@@ -126,11 +170,13 @@ function scan(s, from, to, found, number) {
       push(t);
       continue;
     }
+    if (t === 'R' && !(/^\d+$/.test(b) && /^\d+$/.test(c))) refuse('damaged');
     if (t === 'R' && /^\d+$/.test(b) && /^\d+$/.test(c)) {
       const target = Number(b);
       if (a === '/Info') found.info.add(target);
       if (a === '/Metadata') found.meta.add(target);
       if (object && a === '/Filter') object.filters = ['?'];
+      if (object && stack.length === 1) object.ints.delete(a.slice(1)); // a number kept elsewhere
       object?.refs.push(target);
       push(t);
       continue;
@@ -149,19 +195,24 @@ function scan(s, from, to, found, number) {
       push(t);
       continue;
     }
+    if (number === undefined && t.includes('obj')) refuse('damaged'); // "0obj", or a header without its numbers
     if (t === 'stream' && number === undefined) {
       if (!object || object.stream || stack.length) refuse('damaged');
       let data = at;
       if (s[data] === '\r') data++;
       if (s[data] === '\n') data++;
+      // Programs disagree about where the data starts after anything else on this line. See unpack().
+      object.plainStart = data > at && s[data - 1] === '\n';
       let end = s.indexOf('endstream', data);
       if (end < 0) refuse('damaged');
-      if (holdsObject(s.slice(data, end))) refuse('damaged');
+      if (holdsObject(s.slice(at, end))) refuse('damaged');
       object.stream = [data, end];
       at = end + 9;
       push(t);
       continue;
     }
+    if (number === undefined && !object && !stack.length && !/^\d+$/.test(t) && !BETWEEN.has(t)) refuse('damaged');
+    if (object && stack.length === 1 && c.startsWith('/') && /^\d+$/.test(t)) object.ints.set(c.slice(1), Number(t));
     push(t);
   }
   if (stack.length || (number === undefined && object)) refuse('damaged');
@@ -170,6 +221,7 @@ function scan(s, from, to, found, number) {
 
 function keep(found, object) {
   if (found.objects.length >= LIMIT.objects) refuse('complex');
+  if (object.stream && [...object.counts.values()].some((n) => n > 1)) refuse('damaged');
   found.objects.push(object);
 }
 
@@ -177,37 +229,75 @@ function keep(found, object) {
 function unpack(s, input, object, found) {
   if (object.names.has('DecodeParms') || object.names.has('F')) refuse('complex');
   if (object.filters && !(object.filters.length === 1 && object.filters[0] === 'FlateDecode')) refuse('complex');
+  if (!object.plainStart) refuse('damaged');
   if (++found.streams > LIMIT.streams) refuse('complex');
-  let [from, to] = object.stream;
-  while (to > from && (s[to - 1] === '\n' || s[to - 1] === '\r')) to--;
-  let text;
+  const [from, to] = object.stream;
+  let text, size = to - from;
   if (!object.filters) text = s.slice(from, to);
   else {
     try {
-      text = inflateSync(input.subarray(from, to), { maxOutputLength: LIMIT.inflated - found.inflated + 1 }).toString('latin1');
+      // What follows the compressed data (a line end) is left alone; its last byte may look like one.
+      const { buffer, engine } = inflateSync(input.subarray(from, to), { maxOutputLength: LIMIT.inflated - found.inflated + 1, info: true });
+      text = buffer.toString('latin1');
+      size = engine.bytesWritten;
     } catch (err) {
       refuse(err?.code === 'ERR_BUFFER_TOO_LARGE' ? 'complex' : 'damaged');
     }
   }
   found.inflated += text.length;
   if (found.inflated > LIMIT.inflated) refuse('complex');
-  // "number offset" pairs, then the objects. N and First are read from the stream's own dictionary.
-  const head = s.slice(object.start, object.stream[0]);
-  const count = Number(/\/N[\0\t\n\f\r ]+(\d{1,7})(?!\d)/.exec(head)?.[1] ?? NaN);
-  const first = Number(/\/First[\0\t\n\f\r ]+(\d{1,9})(?!\d)/.exec(head)?.[1] ?? NaN);
-  if (!(count >= 0 && count <= LIMIT.objects && first >= 0 && first <= text.length)) refuse('damaged');
-  const pairs = text.slice(0, first).trim().split(/[\0\t\n\f\r ]+/).filter(Boolean);
+  // "number offset" pairs, then the objects.
+  const count = object.ints.get('N'), first = object.ints.get('First');
+  if (object.counts.get('N') !== 1 || object.counts.get('First') !== 1 || !(count >= 0 && count <= LIMIT.objects && first >= 0 && first <= text.length)) refuse('damaged');
+  const pairs = text.slice(0, first).split(/[\0\t\n\f\r ]+/).filter(Boolean);
   if (pairs.length !== count * 2 || pairs.some((p) => !/^\d{1,9}$/.test(p))) refuse('damaged');
+  const pack = { from, size, text, packed: !!object.filters, edits: [] };
+  found.packs.push(pack);
+  const starts = Array.from({ length: count }, (_, i) => first + Number(pairs[i * 2 + 1]));
+  // Nothing may stand before the first object, where no program is told to look.
+  if (/[^\0\t\n\f\r ]/.test(text.slice(first, starts[0] ?? text.length))) refuse('damaged');
   for (let i = 0; i < count; i++) {
-    const start = first + Number(pairs[i * 2 + 1]);
-    const end = i + 1 < count ? first + Number(pairs[i * 2 + 3]) : text.length;
-    if (!(start <= end && end <= text.length)) refuse('damaged');
-    scan(text, start, end, found, Number(pairs[i * 2]));
+    const end = starts[i + 1] ?? text.length;
+    if (!(starts[i] < end && end <= text.length)) refuse('damaged'); // each has its own place
+    scan(text.slice(starts[i], end), found, Number(pairs[i * 2]), pack, starts[i]);
   }
 }
 
-const DETAIL_KEYS = ['Producer', 'CreationDate', 'ModDate'];
-const looksLikeDetails = (o) => !o.stream && !o.names.has('Type') && !o.names.has('Subtype') && !o.names.has('Filter') && DETAIL_KEYS.some((k) => o.names.has(k));
+function adler32(bytes) {
+  let a = 1, b = 0;
+  for (let i = 0; i < bytes.length;) {
+    for (const end = Math.min(i + 3800, bytes.length); i < end; i++) { a += bytes[i]; b += a; }
+    a %= 65521;
+    b %= 65521;
+  }
+  return ((b << 16) | a) >>> 0;
+}
+
+/**
+ * The changed text of an object stream, compressed to exactly the size it had, so nothing in the file moves: what is left
+ * over is filled with empty blocks, which the format allows anywhere. Null when it can't be made to fit.
+ */
+function repack(text, size) {
+  for (const level of [9, 8, 7, 6]) {
+    const body = deflateRawSync(text, { level, memLevel: 9, finishFlush: constants.Z_SYNC_FLUSH });
+    const spare = size - 2 - body.length - 4;
+    const six = ((spare % 5) + 5) % 5; // blocks of six bytes; the others take five
+    const five = (spare - six * 6) / 5 - 1; // and the last block
+    if (five < 0) continue;
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(adler32(text));
+    return Buffer.concat([
+      Buffer.from([0x78, 0xda]), body,
+      ...Array(six).fill(Buffer.from([2, 0, 0, 0, 0xff, 0xff])), ...Array(five).fill(Buffer.from([0, 0, 0, 0xff, 0xff])),
+      Buffer.from([1, 0, 0, 0xff, 0xff]), sum,
+    ]);
+  }
+  return null;
+}
+
+const DETAIL_KEYS = ['Producer', 'CreationDate', 'ModDate', 'Author', 'Creator', 'Keywords'];
+const looksLikeDetails = (o) => !o.stream && !o.names.has('Subtype') && !o.names.has('Filter') && DETAIL_KEYS.some((k) => o.names.has(k))
+  && (!o.names.has('Type') || o.values.get('Type') === 'Info');
 
 /** Blank the EXIF, XMP, IPTC and comments of a JPEG kept as it is inside the file (the lengths stay). */
 function cleanJpeg(out, from, to) {
@@ -226,11 +316,18 @@ function cleanJpeg(out, from, to) {
 
 /** The cleaned copy of a PDF, the same length, or a PdfRefusal. */
 export function cleanPdf(input) {
+  const out = cleanOnce(input);
+  // Read again as readers will get it: accepted, and nothing left to remove.
+  if (!out.equals(input) && !cleanOnce(out).equals(out)) refuse('details');
+  return out;
+}
+
+function cleanOnce(input) {
   if (!Buffer.isBuffer(input) || input.subarray(0, 5).toString('latin1') !== '%PDF-') refuse('pdf');
   const s = input.toString('latin1');
-  if (!s.slice(-1024).includes('%%EOF')) refuse('damaged');
-  const found = { tokens: 0, inflated: 0, streams: 0, objects: [], info: new Set(), meta: new Set(), root: false };
-  scan(s, 0, s.length, found);
+  if (!s.includes('%%EOF')) refuse('damaged');
+  const found = { tokens: 0, inflated: 0, streams: 0, objects: [], packs: [], edits: [], info: new Set(), meta: new Set(), root: false };
+  scan(s, found);
   const top = found.objects.length;
   for (let i = 0; i < top; i++) {
     const o = found.objects[i];
@@ -239,32 +336,61 @@ export function cleanPdf(input) {
   }
   if (!found.objects.length || !found.root) refuse('damaged');
 
-  const out = Buffer.from(input);
-  const details = found.objects.filter((o) => found.info.has(o.num) || looksLikeDetails(o));
-  // Text kept in an object of its own that the details point at.
-  const pointed = new Set(details.flatMap((o) => o.refs));
-  const blank = (o, empty) => {
-    const body = s.slice(o.start, o.end).replace(/[\0\t\n\f\r ]+/g, '');
-    if (body === '<<>>' || body === '()' || body === '<>' || !body) return;
-    if (o.packed || o.stream) refuse('details');
-    const length = o.end - o.start;
-    if (length < empty.length + 2) refuse('details');
-    out.fill(0x20, o.start, o.end);
-    out.write(empty, o.start + 1, 'latin1');
-  };
-  for (const o of details) blank(o, '<<>>');
+  // The details, and everything they point at (a name can be kept in an object of its own).
+  const byNumber = new Map();
   for (const o of found.objects) {
-    if (pointed.has(o.num) && !o.stream && !o.names.size && /^[\0\t\n\f\r ]*[(<](?!<)/.test(s.slice(o.start, o.start + 200))) blank(o, '()');
+    const same = byNumber.get(o.num);
+    if (same) same.push(o); else byNumber.set(o.num, [o]);
+  }
+  const details = new Set(found.objects.filter((o) => found.info.has(o.num) || looksLikeDetails(o)));
+  const starts = new Set(details);
+  for (const o of details) for (const n of o.refs) {
+    for (const next of byNumber.get(n) ?? []) details.add(next);
+    byNumber.delete(n); // each number once
+  }
+  for (const o of details) {
+    const text = o.text.slice(o.start, o.end), body = text.replace(/[\0\t\n\f\r ]+/g, '');
+    if (body === '<<>>' || body === '()' || body === '<>' || body === 'null' || !body) continue;
+    // Part of the document itself is never blanked, even when the details point at it.
+    if (o.stream || (!starts.has(o) && o.names.has('Type'))) refuse('details');
+    const empty = starts.has(o) && text.length > 4 ? '<<>>' : '()';
+    if (text.length <= empty.length) refuse('details');
+    (o.pack ?? found).edits.push([o.base + o.start, o.base + o.end, empty]);
+  }
+
+  const out = Buffer.from(input);
+  const write = (bytes, edits, shift = 0) => {
+    for (const [from, to, put] of edits) {
+      bytes.fill(0x20, shift + from, shift + to);
+      if (put) bytes.write(put, shift + from + 1, 'latin1');
+    }
+  };
+  write(out, found.edits);
+  for (const pack of found.packs) {
+    if (!pack.edits.length) continue;
+    if (!pack.packed) { write(out, pack.edits, pack.from); continue; }
+    const text = Buffer.from(pack.text, 'latin1');
+    write(text, pack.edits);
+    (repack(text, pack.size) ?? refuse('details')).copy(out, pack.from);
   }
   for (const o of found.objects) {
     if (!o.stream) continue;
     const [from, to] = o.stream;
-    const xml = o.values.get('Type') === 'Metadata' || o.values.get('Subtype') === 'XML' || found.meta.has(o.num);
-    const data = s.slice(from, to);
-    if (xml || (!o.filters && (data.includes('<?xpacket') || data.includes('<x:xmpmeta')))) {
+    if (o.values.get('Type') === 'Metadata' || o.values.get('Subtype') === 'XML' || found.meta.has(o.num)) {
       if (o.names.has('N') && o.names.has('First')) refuse('details');
       out.fill(0x20, from, to);
-    } else if (o.filters?.length === 1 && (o.filters[0] === 'DCTDecode' || o.filters[0] === 'DCT')) cleanJpeg(out, from, to);
+    } else if (!o.filters) {
+      // A packet inside something else: only the packet, so a page that shows such words keeps the rest.
+      const data = s.slice(from, to);
+      for (const [open, close] of [['<?xpacket begin', '<?xpacket end'], ['<x:xmpmeta', '</x:xmpmeta>']]) {
+        for (let i = data.indexOf(open); i >= 0; i = data.indexOf(open, i)) {
+          const end = data.indexOf(close, i);
+          if (end < 0) break;
+          out.fill(0x20, from + i, from + end + close.length);
+          i = end;
+        }
+      }
+    } else if (o.filters.length === 1 && (o.filters[0] === 'DCTDecode' || o.filters[0] === 'DCT')) cleanJpeg(out, from, to);
   }
   return out;
 }

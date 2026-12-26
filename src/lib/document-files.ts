@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { uploadStore } from './upload-store';
-import { cleanPdf, PdfRefusal } from './pdf-clean.mjs';
+import { cleanPdfApart } from './pdf-worker';
 import { DOCUMENT_KEY, type DocumentFile } from './content-types';
 import { DOCUMENT_LIMITS } from './document-limits';
 import type { ErrorCode } from './messages';
@@ -18,13 +18,9 @@ export const adminDocumentSrc = (draftId: number, file: string) => `/api/admin/d
 
 /** Check and clean the upload at `from`, and keep it for the draft. `from` is rewritten in place. */
 export async function keepDocument(draftId: number, userId: number, from: string): Promise<{ error: ErrorCode } | DocumentFile> {
-  let out: Buffer;
-  try {
-    out = cleanPdf(await fs.promises.readFile(from));
-  } catch (err) {
-    if (err instanceof PdfRefusal) return { error: `document_${err.reason}` };
-    throw err;
-  }
+  const cleaned = await cleanPdfApart(await fs.promises.readFile(from));
+  if ('reason' in cleaned) return { error: `document_${cleaned.reason}` };
+  const out = Buffer.from(cleaned.bytes);
   await fs.promises.writeFile(from, out, { flush: true });
   const file = `${createHash('sha256').update(out).digest('hex')}.pdf`;
   return documentStore.add(draftId, userId, from, file, out.length) ?? { file, bytes: out.length };

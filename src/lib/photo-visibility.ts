@@ -3,6 +3,7 @@
 // A file in media/stories/<slug>/ opens while the story <slug> is live and not a draft. That includes a photo since
 // replaced on that story, which a sent newsletter may still show. It also opens while another live story or page shows it (by its
 // own address in a photo, the text or an announcement). Everything else is the same 404 as a file that never existed.
+import { TYPE_SQL } from './content-types';
 import { hiddenKindSql } from './features';
 import { getDb } from './db';
 import { cacheGeneration } from './public-cache';
@@ -63,5 +64,5 @@ export function archivePhotoVisible(folder: string, file: string): boolean {
 
 /** May /media/stories/<slug>/<file>.pdf be sent? Only the PDF the story shows now, while it is on the site (issue #310). */
 export function documentVisible(slug: string, file: string): boolean {
-  return !!getDb().prepare(`SELECT 1 FROM stories WHERE slug = ? AND ${live()} AND content_type = 'document' AND json_extract(document, '$.file') = ?`).get(slug, file);
+  return !!getDb().prepare(`SELECT 1 FROM stories WHERE slug = ? AND ${live()} AND (${TYPE_SQL()}) = 'document' AND json_extract(document, '$.file') = ?`).get(slug, file);
 }

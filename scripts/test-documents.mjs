@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { crc32, deflateSync } from 'node:zlib';
+import { inflateSync, crc32, deflateSync } from 'node:zlib';
 import { openDatabase } from '../src/lib/db/db-core.mjs';
 import { distSnapshot } from './dist-snapshot.mjs';
 import { cleanPdf } from '../src/lib/pdf-clean.mjs';
@@ -133,6 +133,7 @@ function png(width, height) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
 }
 
+
 async function upload(id, bytes, as = people.admin, more = {}, headers = {}) {
   const form = new FormData();
   for (const [k, v] of Object.entries({ version: draftRow(id)?.updated_at ?? 0, ...more })) form.set(k, String(v));
@@ -155,6 +156,8 @@ function units() {
   check('cleaning a clean file changes nothing', cleanPdf(cleaned).equals(cleaned));
   const reason = (bytes) => { const t = performance.now(); try { cleanPdf(bytes); return { why: 'accepted', ms: performance.now() - t }; } catch (e) { return { why: e.reason ?? String(e), ms: performance.now() - t }; } };
   const stream = (dict, data) => Buffer.concat([Buffer.from(`<< ${dict} /Length ${data.length} >>\nstream\n`), data, Buffer.from('\nendstream')]).toString('latin1');
+  const script = '<</S/JavaScript/JS(app.alert(1))>>';
+  const oddStream = (after) => `<</Type/ObjStm/N 1/First 4/Length 60>>stream${after}5 0 (<</JavaScript<</S/JavaScript/JS(app.alert(1))>>>>)\nendstream`;
   const cases = [
     ['not a PDF', Buffer.from('PK\u0003\u0004 a made-up zip'), 'pdf'],
     ['a PDF header only', Buffer.from('%PDF-1.7\nhello\n%%EOF\n'), 'damaged'],
@@ -164,23 +167,70 @@ function units() {
     ['a launch action', pdf({ extra: ['<< /S /Launch /F (cmd.exe) >>'] }), 'script'],
     ['an embedded file', pdf({ extra: ['<< /Type /Filespec /EF << /F 9 0 R >> >>'] }), 'attachment'],
     ['JavaScript inside a compressed object stream', pdf({ extra: [stream('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode', deflateSync('9 0 << /S /JavaScript >>'))] }), 'script'],
-    ['author details inside a compressed object stream', pdf({ info: false, extra: [stream('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode', deflateSync('9 0 << /Author (SECRET) /Producer (x) >>'))] }), 'details'],
+    ['author details in a compressed part with no room to spare', pdf({ info: false, extra: [stream('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode', deflateSync('9 0 << /Author (SECRET) /Producer (x) >>'))] }), 'details'],
     ['a decompression bomb', pdf({ extra: [stream('/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode', deflateSync(Buffer.alloc(200 * 1024 * 1024)))] }), 'complex'],
     ['100,000 nested arrays', pdf({ extra: ['['.repeat(100_000) + ']'.repeat(100_000)] }), 'complex'],
     ['100,000 nested dictionaries', pdf({ extra: ['<</A '.repeat(100_000) + '>>'.repeat(100_000)] }), 'complex'],
-    ['two million names', pdf({ extra: ['[' + '/a '.repeat(2_000_000) + ']'] }), 'complex'],
-    ['100,000 objects', pdf({ extra: Array(100_000).fill('<< >>') }), 'complex'],
-    ['a million unterminated words "obj"', pdf({ extra: ['(' + ' obj'.repeat(1_000_000) + ')'] }), 'complex'],
+    ['four million names', pdf({ extra: ['[' + '/a '.repeat(4_000_000) + ']'] }), 'complex'],
+    ['200,000 objects', pdf({ extra: Array(200_000).fill('<< >>') }), 'complex'],
+    ['a million words "obj"', pdf({ extra: ['(' + ' obj'.repeat(1_000_000) + ')'] }), 'accepted'],
+    ['text after the word stream', pdf({ extra: [oddStream(' 7 0 \n')] }), 'damaged'],
+    ['a space after the word stream of a packed part', pdf({ extra: [oddStream(' \n')] }), 'damaged'],
+    ['a lone return after the word stream of a packed part', pdf({ extra: [oddStream('\r')] }), 'damaged'],
+    ['an object header beside the word stream', pdf({ extra: [`<</Length 3>>stream 9 0 obj\nabc\nendstream`] }), 'damaged'],
+    ['two packed objects in one place', pdf({ extra: [stream('/Type/ObjStm/N 2/First 8/Filter/FlateDecode', deflateSync(`5 0 6 0 <</Title(SECRET)>>${' '.repeat(80)}`))] }), 'damaged'],
+    ['a script link behind a lot of padding', pdf({ extra: [`<</S/URI/URI(${'\\\n'.repeat(900)}javascript:alert)>>`] }), 'script'],
+    ['a script behind a count in a comment', pdf({ extra: [stream('/Type/ObjStm%/N 0 /First 0\n/N 1/First 4/Filter/FlateDecode', deflateSync(`9 0 ${script}`))] }), 'script'],
+    ['a script behind a count in an array', pdf({ extra: [stream('/Type/ObjStm/Zz[/N 0 /First 0]/N 1/First 4/Filter/FlateDecode', deflateSync(`9 0 ${script}`))] }), 'script'],
+    ['two counts', pdf({ extra: [stream('/Type/ObjStm/N 0/N 1/First 4/Filter/FlateDecode', deflateSync(`9 0 ${script}`))] }), 'damaged'],
+    ['a count of none beside an object', pdf({ extra: [stream('/Type/ObjStm/N 0/First 0/Filter/FlateDecode', deflateSync(`9 0 ${script}`))] }), 'damaged'],
+    ['an object hidden in a hex string', pdf({ extra: [`<</A <9 0 obj ${script}>>>`] }), 'damaged'],
+    ['an object hidden in a string', pdf({ extra: [`(9 0obj ${script}endobj)`] }), 'damaged'],
+    ['an object header split by comments in a string', pdf({ extra: ['(9%\n0%\nobj<<>>endobj)'] }), 'damaged'],
+    ['an object header split by comments in a stream', pdf({ extra: [stream('', Buffer.from('9%a\n0%b\nobj<<>>endobj'))] }), 'damaged'],
+    ['a link that is a script', pdf({ extra: ['<</S/URI/URI(java\\163cript:alert)>>'] }), 'script'],
+    ['a link that is a script, kept apart', pdf({ extra: ['<</S/URI/URI 9 0 R>>', '<6a6176617363726970743a61>'] }), 'script'],
+    ['a link to a file elsewhere', pdf({ extra: ['<</S/GoToR/F(other.pdf)>>'] }), 'script'],
+    ['words after the end', Buffer.concat([pdf(), Buffer.from('SECRET')]), 'damaged'],
+    ['a name of 14 MB', pdf({ extra: ['/' + '#41'.repeat(4_700_000)] }), 'complex'],
+    ['100 packed objects that are each a comment to the end', pdf({ extra: [stream('/Type/ObjStm/N 100/First 800/Filter/FlateDecode', deflateSync(Array.from({ length: 100 }, (_, i) => `${i + 10} ${i}`).join(' ').padEnd(800) + '%'.repeat(100) + 'x'.repeat(7_500_000)))] }), 'accepted'],
   ];
   for (const [label, bytes, want] of cases) {
     const got = reason(bytes);
-    check(`refused: ${label}`, got.why === want, `${got.why} (wanted ${want})`);
-    // The bound is about 100 ms; three times that is allowed here for a busy machine, and the time is printed.
-    check(`quickly: ${label} (${got.ms.toFixed(0)} ms)`, got.ms < 300, got.ms);
+    check(`${want === 'accepted' ? 'read' : 'refused'}: ${label}`, got.why === want, `${got.why} (wanted ${want})`);
+    // It runs in a worker with 15 seconds, so this only catches a step that grows faster than the file.
+    check(`quickly: ${label} (${got.ms.toFixed(0)} ms)`, got.ms < 1500, got.ms);
   }
+  // Details in a compressed part, as Word and InDesign write them: gone, and nothing has moved.
+  const packed = Array.from({ length: 40 }, (_, i) => `<</Type/Font/Subtype/Type1/BaseFont/Made-Up-${i * 7919}/Width ${i * 104729}>>`);
+  packed.push('<</Author 60 0 R/Creator(SECRET program)/CreationDate(D:2026)>>', '(SECRET Person of a made-up place)');
+  let head = '', at = 0;
+  packed.forEach((o, i) => { head += `${i + 19} ${at} `; at += o.length + 1; });
+  let fitted = 0;
+  for (let i = 0; i < 60; i++) {
+    const text = `${head}${packed.join(' ')}`.replace('made-up place', `made-up place ${'abcdefghij'.repeat(6).slice(0, i)}`);
+    const file = pdf({ info: false, extra: [stream(`/Type/ObjStm/N ${packed.length}/First ${head.length}/Filter/FlateDecode`, deflateSync(text, { level: 6 }))] });
+    let out;
+    try { out = cleanPdf(file); } catch { continue; }
+    const from = out.indexOf('stream\n', out.indexOf('/ObjStm')) + 7;
+    const inside = inflateSync(out.subarray(from)).toString('latin1');
+    if (out.length === file.length && !inside.includes('SECRET') && inside.length === text.length && inside.startsWith(head) && inside.includes('Made-Up-7919') && cleanPdf(out).equals(out)) fitted++;
+  }
+  check(`details in a compressed part are removed in place (${fitted} of 60 sizes)`, fitted === 60);
+  const gone = (label, file) => { let out; try { out = cleanPdf(file); } catch (e) { out = Buffer.from(`SECRET ${e.reason}`); } check(`gone: ${label}`, file.includes('SECRET') && !out.includes('SECRET') && out.length === file.length, out.toString('latin1').slice(0, 60)); };
+  gone('an author kept apart behind a comment', pdf({ info: false, xmp: false, trailer: ' /Info 8 0 R', extra: ['<</Author 9 0 R>>', '%c\n(SECRET)'] }));
+  gone('an author in an array', pdf({ info: false, xmp: false, trailer: ' /Info 8 0 R', extra: ['<</Author 9 0 R>>', '[(SECRET)]'] }));
+  gone('details behind another step', pdf({ info: false, xmp: false, trailer: ' /Info 8 0 R', extra: ['9 0 R', '<</Author(SECRET)>>'] }));
+  gone('details nothing points at', pdf({ info: false, xmp: false, extra: ['<</Author(SECRET)/Title(SECRET)>>'] }));
+  gone('a comment in the code', pdf({ info: false, xmp: false, extra: ['<<>> %Author: SECRET'] }));
+  for (const [label, extra] of [['page words that look like XMP', stream('', Buffer.from('BT (<?xpacket) Tj (kept) Tj ET'))], ['words about objects and JavaScript', '<</Alt(The annual obj list, an object. JavaScript: an introduction)>>'], ['a page whose data starts after a space', '<</Length 3>>stream \nabc\nendstream']]) {
+    const file = pdf({ info: false, xmp: false, extra: [extra] });
+    check(`left as it is: ${label}`, reason(file).why === 'accepted' && cleanPdf(file).equals(file));
+  }
+  for (const tail of [' ', '\0\0\0', '\x1a', ' \r\n']) { const file = Buffer.concat([Buffer.from(pdf().toString('latin1').trimEnd(), 'latin1'), Buffer.from(tail)]); check(`harmless padding after the end is fine (${JSON.stringify(tail)})`, reason(file).why === 'accepted', reason(file).why); }
   const big = pdf({ extra: [stream('', randomBytes(14 * 1024 * 1024))] });
   const ok = reason(big);
-  check(`an ordinary 14 MB file is cleaned quickly (${ok.ms.toFixed(0)} ms)`, ok.why === 'accepted' && ok.ms < 300, ok.why);
+  check(`an ordinary 14 MB file is cleaned quickly (${ok.ms.toFixed(0)} ms)`, ok.why === 'accepted' && ok.ms < 1500, ok.why);
   check('stored values are read strictly', readDocument('{"file":"../x.pdf","bytes":1}') === null && readDocument(`{"file":"${'a'.repeat(64)}.pdf","bytes":5}`).bytes === 5 && readEpisode('nonsense') === null);
   check('episode numbers: blank is none, a length is minutes:seconds', parseEpisode('', '', '') === null && parseEpisode('2', '7', '42:10').seconds === 2530 && (() => { try { parseEpisode('two', '', ''); return false; } catch { return true; } })());
   check('a document item needs its PDF', typeProblem('document', { blocks: [], photos: 0, live: null }) === 'document_type_missing');
@@ -227,6 +277,14 @@ async function documents() {
   const folder = path.join(scratch, 'uploads', 'documents');
   check('nothing refused is kept', !fs.existsSync(folder) || fs.readdirSync(folder).length === 0);
 
+  // A file made to take long: the site goes on answering meanwhile.
+  const slow = pdf({ extra: [`[${`/${'#41'.repeat(8)}`.repeat(300_000)}]`] });
+  let answered = 0, longest = 0, waiting = true;
+  const asking = (async () => { while (waiting) { const t = performance.now(); await get('/robots-made-up'); longest = Math.max(longest, performance.now() - t); answered++; } })();
+  await upload(id, slow);
+  waiting = false;
+  await asking;
+  check(`others are answered while a slow PDF is checked (${answered} answers, longest ${longest.toFixed(0)} ms)`, answered > 5 && longest < 300);
   const first = pdf({ words: 'The first made-up bulletin' });
   const sent = await upload(id, first);
   const stored = readDocument(draftRow(id).document);
@@ -304,8 +362,8 @@ async function podcast() {
   check('a category off the list is refused', bad.status === 400 && !one('SELECT * FROM podcast_settings'));
   const saved = await send({}, png(1400, 1400));
   check('complete settings are saved', saved.status === 303, saved.status + saved.text.slice(0, 200));
-  const old = await send({ version: 0 });
-  check('an old version is refused', old.status === 409);
+  const old = await send({ version: 0, contactEmail: 'older@example.invalid' }, png(1400, 1400));
+  check('an old version is refused, and shows what is saved beside what was typed', old.status === 409 && old.text.includes('value="older@example.invalid"') && /Saved now: <strong>show@example\.invalid/.test(old.text) && (old.text.match(/Saved now:/g) ?? []).length === 1 && old.text.includes('Choose the picture again'), old.text.match(/Saved now:[^/]*/g));
   const audit = one("SELECT detail FROM audit_log WHERE action = 'podcast.update' ORDER BY id DESC");
   check('the audit entry names fields, never values', audit.detail.includes('contactEmail') && !audit.detail.includes('example.invalid') && !audit.detail.includes('Made-up'), audit.detail);
 
@@ -345,10 +403,12 @@ print(json.dumps({'version': r.get('version'), 'title': o(c.find('title')), 'des
   check('numbers, measured length and date', item.season === '2' && item.episode === '7' && item.duration === '31' && item.ok && item.date.endsWith('+0000'), JSON.stringify(item));
   const art = await get(f.image.replace(BASE, ''));
   check('the picture is served', art.status === 200 && art.headers.get('content-type') === 'image/png');
+  await delay(1100);
   await post('/api/admin/stories/edit', { slug }, people.admin);
   await save(ep, { title: 'A retitled made-up episode', storyBlocks: draftRow(ep).story_blocks });
   await publish(ep);
   const again = (await get('/podcast.xml')).text;
+  check('an edit is not a new episode: the date stays', again.includes(`<pubDate>${item.date}</pubDate>`), again.match(/<pubDate>.*/)?.[0]);
   check('an edit keeps the guid and the file address', again.includes('A retitled made-up episode') && again.includes(`>${item.guid}</guid>`) && again.includes(item.enclosure.url));
   await post('/api/admin/stories/unpublish', { slug }, people.admin);
   check('an unpublished episode leaves the feed and its file', !(await get('/podcast.xml')).text.includes('<item>') && (await get(url)).status === 404);

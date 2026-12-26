@@ -32,10 +32,10 @@ if (Astro.request.method === 'GET') {
       const picture = file instanceof File && file.size ? new Uint8Array(await file.arrayBuffer()) : null;
       const saved = savePodcast(typed, typed.explicit, picture, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
       if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/podcast?n=${saved.status}`, 303);
-      if (saved.status === 'invalid') { fail(400, `${saved.error} Nothing was saved.`); invalid = saved.field; }
+      if (saved.status === 'invalid') { fail(400, `${saved.error} Nothing was saved.${picture && saved.field !== 'picture' ? ' Choose the picture again too.' : ''}`); invalid = saved.field; }
       else {
         conflict = true;
-        fail(409, 'Someone else saved these settings while you were editing, so nothing was saved. Your text is still here: check what is saved now, then save again.');
+        fail(409, 'Someone else saved these settings while you were editing, so nothing was saved. Your text is still here. Where it differs, what is saved now is shown below it: keep yours or type that, then save.' + (picture ? ' Choose the picture again too.' : ''));
       }
     }
   }
@@ -47,7 +47,9 @@ const value = typed ?? view.value;
 const missing = podcastMissing(view.value);
 const on = featureOn('podcastfeed');
 const feed = siteUrl() + FEED_PATH;
-const field = (k: TextField) => ({ id: `pod-${k}`, name: k, 'aria-invalid': invalid === k ? 'true' as const : undefined });
+const differs = (k: TextField) => conflict && value[k].replace(/[\s\p{Cc}]+/gu, ' ').trim() !== view.value[k].replace(/\s+/g, ' ');
+const savedNow = (k: TextField) => k === 'language' ? LANGUAGES.find(([v]) => v === view.value.language)?.[1] : k === 'category' ? view.value.category.replace('|', ': ') : view.value[k];
+const field = (k: TextField) => ({ id: `pod-${k}`, name: k, 'aria-invalid': invalid === k ? 'true' as const : undefined, 'aria-describedby': [k === 'contactEmail' && 'pod-email-note', differs(k) && `pod-${k}-saved`].filter(Boolean).join(' ') || undefined });
 ---
 <Admin title="Podcast feed" current="podcast">
   <p class="admin-eyebrow">Site</p>
@@ -64,8 +66,8 @@ const field = (k: TextField) => ({ id: `pod-${k}`, name: k, 'aria-invalid': inva
   <form class="admin-card pod-form" method="post" action="/admin/podcast" enctype="multipart/form-data">
     <input type="hidden" name="version" value={version} />
     <input type="hidden" name="page_user" value={user.id} />
-    <div><label for="pod-title">{FIELD_LABEL.title}</label><input {...field('title')} type="text" maxlength={TEXT_FIELDS.title} value={value.title} /></div>
-    <div><label for="pod-description">{FIELD_LABEL.description}</label><textarea {...field('description')} rows="4" maxlength={TEXT_FIELDS.description}>{value.description}</textarea></div>
+    <div><label for="pod-title">{FIELD_LABEL.title}</label><input {...field('title')} type="text" maxlength={TEXT_FIELDS.title} value={value.title} />{differs('title') && <p class="admin-note pod-saved" id="pod-title-saved">Saved now: <strong>{savedNow('title') || '(empty)'}</strong></p>}</div>
+    <div><label for="pod-description">{FIELD_LABEL.description}</label><textarea {...field('description')} rows="4" maxlength={TEXT_FIELDS.description}>{value.description}</textarea>{differs('description') && <p class="admin-note pod-saved" id="pod-description-saved">Saved now: <strong>{savedNow('description') || '(empty)'}</strong></p>}</div>
     <div>
       <label for="pod-picture">{view.value.picture ? 'Replace the picture' : FIELD_LABEL.picture}</label>
       {view.value.picture && on && <img class="pod-picture" src={`/media/podcast/${view.value.picture}`} alt="The show’s picture" width="160" height="160" />}
@@ -73,7 +75,7 @@ const field = (k: TextField) => ({ id: `pod-${k}`, name: k, 'aria-invalid': inva
       <input id="pod-picture" name="picture" type="file" accept="image/jpeg,image/png" aria-invalid={invalid === 'picture' ? 'true' : undefined} aria-describedby="pod-picture-note" />
       <p class="admin-note" id="pod-picture-note">Square JPEG or PNG, 1400 to 3000 pixels on each side, up to {PICTURE_MB} MB. 3000 pixels is best. Use ordinary screen colors (RGB) without transparent parts.</p>
     </div>
-    <div><label for="pod-language">{FIELD_LABEL.language}</label><select {...field('language')}>{LANGUAGES.map(([v, l]) => <option value={v} selected={value.language === v}>{l}</option>)}</select></div>
+    <div><label for="pod-language">{FIELD_LABEL.language}</label><select {...field('language')}>{LANGUAGES.map(([v, l]) => <option value={v} selected={value.language === v}>{l}</option>)}</select>{differs('language') && <p class="admin-note pod-saved" id="pod-language-saved">Saved now: <strong>{savedNow('language') || '(empty)'}</strong></p>}</div>
     <div>
       <label for="pod-category">{FIELD_LABEL.category}</label>
       <select {...field('category')}>
@@ -85,14 +87,16 @@ const field = (k: TextField) => ({ id: `pod-${k}`, name: k, 'aria-invalid': inva
           </optgroup>
         ))}
       </select>
+      {differs('category') && <p class="admin-note pod-saved" id="pod-category-saved">Saved now: <strong>{savedNow('category') || '(empty)'}</strong></p>}
     </div>
-    <div><label for="pod-contactName">{FIELD_LABEL.contactName}</label><input {...field('contactName')} type="text" maxlength={TEXT_FIELDS.contactName} value={value.contactName} /></div>
+    <div><label for="pod-contactName">{FIELD_LABEL.contactName}</label><input {...field('contactName')} type="text" maxlength={TEXT_FIELDS.contactName} value={value.contactName} />{differs('contactName') && <p class="admin-note pod-saved" id="pod-contactName-saved">Saved now: <strong>{savedNow('contactName') || '(empty)'}</strong></p>}</div>
     <div>
       <label for="pod-contactEmail">{FIELD_LABEL.contactEmail}</label>
-      <input {...field('contactEmail')} type="email" maxlength={TEXT_FIELDS.contactEmail} value={value.contactEmail} aria-describedby="pod-email-note" />
+      <input {...field('contactEmail')} type="email" maxlength={TEXT_FIELDS.contactEmail} value={value.contactEmail} />
+      {differs('contactEmail') && <p class="admin-note pod-saved" id="pod-contactEmail-saved">Saved now: <strong>{savedNow('contactEmail') || '(empty)'}</strong></p>}
       <p class="admin-note" id="pod-email-note">This name and address become public: they are written in the feed, and podcast services use the address to check who owns the show. Use an office address, not a personal one.</p>
     </div>
-    <div><label class="pod-check"><input type="checkbox" name="explicit" value="1" checked={value.explicit} /> The show has explicit content</label></div>
+    <div><label class="pod-check"><input type="checkbox" name="explicit" value="1" checked={value.explicit} /> The show has explicit content</label>{conflict && value.explicit !== view.value.explicit && <p class="admin-note pod-saved">Saved now: <strong>{view.value.explicit ? 'yes' : 'no'}</strong></p>}</div>
     <button type="submit">Save</button>
   </form>
 </Admin>

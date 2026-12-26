@@ -16,7 +16,7 @@ import { EMAIL } from './organization-rules';
 import { organization } from './organization';
 import { intakeImage } from './photo-identity';
 import { AUDIO_KEY, readStoredStoryBlocks, walkStoryBlocks } from './story-blocks';
-import { readEpisode } from './content-types';
+import { readEpisode, TYPE_SQL } from './content-types';
 
 export const FEED_PATH = '/podcast.xml';
 export const PICTURE_FILE = /^[0-9a-f]{64}\.(?:jpg|png)$/;
@@ -122,7 +122,8 @@ export function savePodcast(input: Record<string, string>, explicit: boolean, pi
     if ('error' in taken) return { status: 'invalid', field: 'picture', error: taken.error };
     chosen = taken;
   }
-  return tx((): PodcastSave => {
+  let replaced = '';
+  const saved = tx((): PodcastSave => {
     const row = stored();
     if ((row?.version ?? 0) !== expected) return { status: 'conflict' };
     const before = read(row?.data);
@@ -137,10 +138,12 @@ export function savePodcast(input: Record<string, string>, explicit: boolean, pi
     getDb().prepare('INSERT INTO podcast_settings (id, data, version, updated_by, updated_at) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at')
       .run(JSON.stringify({ ...parsed(row?.data), ...after }), expected + 1, userId, Date.now());
     audit('podcast.update', { userId, target: 'site:podcast', detail: { version: expected + 1, fields }, ip });
-    // The picture it replaces is no longer used anywhere.
-    if (before.picture && before.picture !== after.picture) fs.rmSync(pictureFile(before.picture), { force: true });
+    if (before.picture !== after.picture) replaced = before.picture;
     return { status: 'saved' };
   });
+  // The picture it replaces is no longer used anywhere. Only now, when the change is certain.
+  if (replaced) fs.rmSync(pictureFile(replaced), { force: true });
+  return saved;
 }
 
 /** RFC 2822, as RSS asks: "Fri, 25 Dec 2026 15:00:00 +0000". */
@@ -154,8 +157,8 @@ export function podcastFeed(): string | null {
   const s = podcastView().value;
   if (podcastMissing(s).length) return null;
   const site = siteUrl();
-  const rows = getDb().prepare(`SELECT id, slug, title, dek, story_blocks, published_at, episode FROM stories
-      WHERE status = 'live' AND draft = 0 AND content_type = 'audio'${hiddenKindSql()} ORDER BY published_at DESC, id DESC`).all() as unknown as Item[];
+  const rows = getDb().prepare(`SELECT id, slug, title, dek, story_blocks, COALESCE(first_live_at, published_at) AS published_at, episode FROM stories
+      WHERE status = 'live' AND draft = 0 AND (${TYPE_SQL()}) = 'audio'${hiddenKindSql()} ORDER BY COALESCE(first_live_at, published_at) DESC, id DESC`).all() as unknown as Item[];
   const items = rows.flatMap((row) => {
     const block = walkStoryBlocks(readStoredStoryBlocks(row.story_blocks) ?? []).find((b) => b.type === 'audio' && b.file && AUDIO_KEY.test(b.file));
     if (!block?.file) return [];
