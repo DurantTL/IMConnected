@@ -365,7 +365,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       if (!draft.slug && (storyExists(slug) || getDraftBySlug(slug))) throw new EditorError('slug_taken');
       if (scheduled) requireLastChangeAllowed(draft.id);
       // Issue #304: the publishing rules as they are at this moment, before publishing starts the count of authors again.
-      const [held] = draftRuleCodes(draft, photos, userId);
+      const [held] = draftRuleCodes(draft, photos, userId, !!scheduled);
       if (held) throw new EditorError(held);
       const r = publishDraftRow(draft.id, version, { slug, userId }, scheduled);
       if (!r.ok) throw new EditorError(r.code);
@@ -584,7 +584,7 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
         // Issue #304: the publishing rules, and nothing is written for any story when one is refused. Studio is one
         // token, not a person, so it can never show that a second one looked.
         if (publishingRules().secondPerson) throw new PublishError('A second person has to approve stories on this site, so IMConnected Studio can’t publish them directly. Publish from the dashboard, or ask an administrator to turn the rule off under Settings, Publishing.', p.ref);
-        const [held] = contentProblems({ kind: (stored ?? linked)?.announcement?.kind, dek: p.dek, photoAlts: p.photos.map((ph) => ph.alt), blocks: [] });
+        const [held] = contentProblems({ kind: (stored ?? linked)?.announcement?.kind, dek: p.dek, photoAlts: p.photos.map((ph) => ph.alt), blocks: [], body: p.body });
         if (held) throw new PublishError(ERRORS[held], p.ref);
       }
       for (const { p, stored } of planned) {

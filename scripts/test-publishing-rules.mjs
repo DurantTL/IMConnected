@@ -316,6 +316,22 @@ async function secondPerson() {
   check('scheduling your own draft is refused', code(r) === 'second_person' && row(id).publish_at === null, code(r));
   r = await act('e2', id, 'schedule', { publish_at: at });
   check('the other editor may schedule it', row(id).publish_at !== null, code(r));
+  // Rewritten by its writer after the other editor scheduled it: nobody else has seen these words.
+  const seen = draft({ by: 'e1', title: 'Synthetic scheduled untouched' }), rewritten = draft({ by: 'e1', title: 'Synthetic scheduled then rewritten' }), approved = draft({ by: 'e1', title: 'Synthetic scheduled, rewritten, approved', state: 'submitted' });
+  for (const d of [seen, rewritten, approved]) await act('e2', d, 'schedule', { publish_at: at });
+  for (const d of [rewritten, approved]) await edit('e1', d, { dek: 'Rewritten alone after it was scheduled.' });
+  check('the edits were saved and the schedules kept', [rewritten, approved].every((d) => row(d).dek.startsWith('Rewritten alone') && row(d).publish_at !== null));
+  r = await act('e2', approved, 'approve');
+  check('(the other editor approved one of them as it is now)', row(approved).review_state === 'approved' && row(approved).publish_at !== null, code(r));
+  run('UPDATE drafts SET publish_at = ? WHERE id IN (?, ?, ?)', Date.now() - 1000, seen, rewritten, approved);
+  await start(ROOT, PORT, dataDir, { SCHEDULE_CHECK_MS: '300', SCHEDULE_START_DELAY_MS: '100', STORY_SYNC_TEST: '1', PUBLISH_TEST_HOLD_FILE: hold });
+  await get('/');
+  for (let i = 0; i < 50 && !(row(rewritten).publish_error && published(seen) && published(approved)); i++) await sleep(200);
+  check('a schedule nobody touched publishes', published(seen), row(seen).publish_error);
+  check('one rewritten since by its writer alone stops, and says why', !published(rewritten) && row(rewritten).publish_error === 'second_person', JSON.stringify([row(rewritten).status, row(rewritten).publish_error]));
+  check('approved again after the rewrite, it publishes', published(approved), row(approved).publish_error);
+  r = await get(`/admin/drafts/${rewritten}`, 'e2');
+  check('the notice names who changed it, not who scheduled it', new RegExp(`id="scheduled-failed"[\\s\\S]{0,120}only ${one('SELECT name FROM users WHERE id = ?', P.e1.id).name} has changed it`).test(r.text), /id="scheduled-failed"[\s\S]{0,260}/.exec(r.text)?.[0]);
   r = await req('e1', 'POST', '/admin/bulk', { action: 'publish', id: String(draft({ by: 'e1', title: 'Synthetic bulk own' })) });
   const mine = draft({ by: 'e1', title: 'Synthetic bulk mine' }), theirs = draft({ by: 'e2', title: 'Synthetic bulk theirs' });
   const pick = [['action', 'publish'], ['id', String(mine)], [`v_${mine}`, String(row(mine).updated_at)], ['id', String(theirs)], [`v_${theirs}`, String(row(theirs).updated_at)]];
@@ -348,6 +364,16 @@ async function secondPerson() {
   check('and offers to send it for review', r.text.includes(`/api/admin/drafts/${id}/submit`));
   r = await get(`/admin/drafts/${id}`, 'e2');
   check('the other editor is not warned', !r.text.includes('data-second-person'));
+  check('and is told they can publish it, not to find someone else', r.text.includes('Nobody has sent this for review. You can publish it when it is ready.'));
+  // Someone who can publish elsewhere, but not open this draft, is no help.
+  run("UPDATE users SET status = 'disabled' WHERE id IN (?, ?, ?, ?)", P.admin2.id, P.e1.id, P.e2.id, P.modern.id);
+  person('kids', 'editor', 'section_editor');
+  run("INSERT INTO user_sections (user_id, section) VALUES (?, 'kids')", P.kids.id);
+  const news = draft({ by: 'admin', title: 'Synthetic news nobody can approve' });
+  r = await get(`/admin/drafts/${news}`, 'admin');
+  check('when the only other publisher can’t open it, the way out is said', r.text.includes('Nobody else can open and approve this draft right now') && !r.text.includes('Ask another editor to approve it.'), /<li data-second-person[^<]*/.exec(r.text)?.[0]);
+  run("UPDATE users SET status = 'active' WHERE id IN (?, ?, ?, ?)", P.admin2.id, P.e1.id, P.e2.id, P.modern.id);
+  run("UPDATE users SET status = 'disabled' WHERE id = ?", P.kids.id);
   const taken = draft();
   await edit('e1', taken);
   r = await get(`/admin/review?draft=${taken}`, 'e1');
@@ -359,7 +385,7 @@ async function secondPerson() {
   id = draft({ by: 'admin' });
   await refused('nothing is let through', 'admin', id);
   r = await get(`/admin/drafts/${id}`, 'admin');
-  check('publishing says who can turn the rule off', r.text.includes('an administrator can turn this rule off under Settings, Publishing'));
+  check('publishing says who can turn the rule off', r.text.includes('Nobody else can open and approve this draft right now') && r.text.includes('turn this rule off under Settings, Publishing'));
   r = await get('/admin', 'admin');
   check('the old Home shows a notice to administrators', r.text.includes('id="second-person-stuck"'));
   run('UPDATE users SET new_dashboard = 1 WHERE id = ?', P.admin.id);
@@ -395,7 +421,7 @@ async function required() {
     check('single publish is refused with its own code', code(r) === want && !published(id), code(r));
     r = await act('e2', id, 'schedule', { publish_at: at });
     check('so is scheduling', code(r) === want && row(id).publish_at === null, code(r));
-    const words = { summary_required: 'Add a summary before publishing.', transcript_required: 'Add a transcript to every recording before publishing.', photo_alt_required: 'Add a description to every photo before publishing.' }[want];
+    const words = { summary_required: 'Add a summary before publishing.', transcript_required: 'Add a transcript to every recording before publishing.', photo_alt_required: 'Add a description to every photo, in the Photos card, before publishing.' }[want];
     r = await get(`/admin/drafts/${id}`, 'e2');
     const inEditor = { summary: 'Summary is missing', transcript: 'A recording has no transcript', photoAlt: 'photo has no description' }[rule];
     check('the Publish tab names it, with a link', new RegExp(`<li[^>]*>\\s*<a href="#[a-z-]+"[^>]*>[^<]*${inEditor}`).test(r.text));
@@ -458,6 +484,22 @@ async function required() {
   was = one('SELECT COUNT(*) n FROM stories').n;
   r = await studio('Synthetic studio photo', { photos: [{ url: 'data:image/webp;base64,' + IMG.toString('base64') }] });
   check('Studio: a photo without a description is refused (a title is not one)', r.status === 400 && /description/.test(r.data.error) && one('SELECT COUNT(*) n FROM stories').n === was, r.text.slice(0, 200));
+  // Pictures written in the text itself.
+  const bare = 'A picture in the story text has no description';
+  const withBody = (body, blocks = null) => { const d = draft({ blocks }); run('UPDATE drafts SET body = ? WHERE id = ?', body, d); return d; };
+  id = withBody(`${BODY}\n\n![](https://example.org/x.jpg)`);
+  r = await publish('e2', id);
+  check('a picture in the text without a description is refused', code(r) === 'image_alt_required' && !published(id), code(r));
+  check('the editor and Review say so', (await get(`/admin/drafts/${id}`, 'e2')).text.includes('A picture in the text has no description') && (await get(`/admin/review?draft=${id}`, 'e2')).text.includes(bare));
+  id = withBody(BODY, JSON.stringify([{ type: 'text', id: 'p1', text: `${BODY}\n\n![ ](https://example.org/x.jpg)` }]));
+  check('so is one in a text module', code(await publish('e2', id)) === 'image_alt_required');
+  id = withBody(`${BODY}\n\n![A made-up lantern](https://example.org/x.jpg)\n\n\`![](x)\` and \\![](https://example.org/y)`);
+  r = await publish('e2', id);
+  check('described, in code or escaped, it publishes', published(id), code(r));
+  r = await studio('Synthetic studio bare picture', { body: `${BODY}\n\n![](https://example.org/x.jpg)` });
+  // Studio's text is escaped on the way in, so it can never hold a picture: it publishes, and shows the characters.
+  const studioPage = await get(new URL(r.data.stories[0].url).pathname);
+  check('Studio: what looks like a picture is only text there', r.status === 200 && !studioPage.text.includes('src="https://example.org/x.jpg"') && studioPage.text.includes('example.org/x.jpg'), String(studioPage.status));
   await rules('transcript');
   id = draft({ blocks: AUDIO.replace('"transcript":""', '"transcript":"The words that were said."') });
   await publish('e2', id);

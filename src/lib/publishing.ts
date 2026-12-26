@@ -2,10 +2,12 @@
 // a draft, a Studio story or a live story may be published under them. Publish, schedule, the scheduler, bulk actions,
 // Studio and every screen that lists problems ask here; the publish transaction asks again. It reads through the server's
 // own connection with no cache, so inside a transaction it sees the rules as they are at that moment.
+import { markdownToMdast } from 'satteri';
 import { getDb } from './db';
 import type { Draft } from './drafts';
-import { loadActors } from './draft-access';
-import { maySomehowPublish } from './permissions';
+import { loadActors, loadDraftItem } from './draft-access';
+import { can, maySomehowPublish } from './permissions';
+import { storyBlocksToMarkdown } from './story-blocks';
 import { readReviewState } from './review-state';
 import { NO_RULES, contentRuleCodes, needsAnotherPerson, readRulesRow, type PublishingRules, type RuleCode, type RuleContent } from './publishing-rules';
 
@@ -27,12 +29,29 @@ export function publishingRules(): PublishingRules {
   return NO_RULES;
 }
 
-export const contentProblems = (c: RuleContent): RuleCode[] => contentRuleCodes(publishingRules(), c);
+/** A picture written in the text itself, `![](address)`, with no words between the brackets. Code and escaped examples are not. */
+export function hasBareImage(markdown: string): boolean {
+  if (!markdown.includes('![')) return false;
+  interface Node { type: string; alt?: string | null; children?: Node[] }
+  const look = (n: Node): boolean => ((n.type === 'image' || n.type === 'imageReference') && !n.alt?.trim()) || !!n.children?.some(look);
+  return look(markdownToMdast(markdown, {}) as Node);
+}
 
-/** What the rules say about a draft as stored; with `publisher`, whether they may publish it alone too. */
-export function draftRuleCodes(draft: Pick<Draft, 'id' | 'dek' | 'storyBlocks' | 'announcement'>, photos: readonly { alt: string }[], publisher?: number): RuleCode[] {
-  const out = contentProblems({ kind: draft.announcement?.kind, dek: draft.dek, photoAlts: photos.map((p) => p.alt), blocks: draft.storyBlocks });
-  if (publisher !== undefined && secondPersonNeeded(draft.id, publisher)) out.push('second_person');
+/** `body` is the text as stored; a story built from modules is looked at through them. */
+export function contentProblems(c: Omit<RuleContent, 'bareImage'> & { body: string }): RuleCode[] {
+  const rules = publishingRules();
+  return contentRuleCodes(rules, { ...c, bareImage: rules.photoAlt && hasBareImage(c.blocks?.length ? storyBlocksToMarkdown(c.blocks) : c.body) });
+}
+
+/**
+ * What the rules say about a draft as stored; with `publisher`, whether they may publish it alone too. `scheduled`: the
+ * server is carrying out what `publisher` set up earlier, so whoever changed the draft last has to be free to publish it
+ * as well. Otherwise someone could rewrite their own draft after a colleague scheduled it, and nobody would have seen it.
+ */
+export function draftRuleCodes(draft: Pick<Draft, 'id' | 'dek' | 'body' | 'storyBlocks' | 'announcement'>, photos: readonly { alt: string }[], publisher?: number, scheduled = false): RuleCode[] {
+  const out = contentProblems({ kind: draft.announcement?.kind, dek: draft.dek, photoAlts: photos.map((p) => p.alt), blocks: draft.storyBlocks, body: draft.body });
+  const last = scheduled ? (getDb().prepare('SELECT updated_by AS id FROM drafts WHERE id = ?').get(draft.id) as { id: number | null } | undefined)?.id : null;
+  if (publisher !== undefined && (secondPersonNeeded(draft.id, publisher) || (last != null && secondPersonNeeded(draft.id, Number(last))))) out.push('second_person');
   return out;
 }
 
@@ -72,10 +91,14 @@ export function soleAuthorName(userId: number, viewer: number | null): string {
   if (userId === viewer) return 'you';
   return (getDb().prepare('SELECT name FROM users WHERE id = ?').get(userId) as { name: string } | undefined)?.name ?? 'one person';
 }
-export function secondPersonText(publisher: number, viewer: number | null): string {
-  const who = soleAuthorName(publisher, viewer);
-  const stuck = publisherCount() < 2 ? ' Nobody else can publish right now: an administrator can turn this rule off under Settings, Publishing.' : '';
-  return `A second person has to approve this: only ${who} ${who === 'you' ? 'have' : 'has'} changed it. Ask another editor to approve it.${stuck}`;
+/** `author` is whoever is held: the viewer, or (for a schedule that stopped) the one person who changed the draft. */
+export function secondPersonText(draftId: number, viewer: number, author: number | null = ids('draft_authors', draftId)[0] ?? null): string {
+  const who = author === null ? 'one person' : soleAuthorName(author, viewer);
+  const item = loadDraftItem(draftId);
+  const help = loadActors().some((a) => a.id !== author && can(a, 'draft.publish', item))
+    ? 'Ask another editor to approve it.'
+    : 'Nobody else can open and approve this draft right now: an administrator can give someone that right, or turn this rule off under Settings, Publishing.';
+  return `A second person has to approve this: only ${who} ${who === 'you' ? 'have' : 'has'} changed it. ${help}`;
 }
 
 /** Active, unpaused people who may publish something. */

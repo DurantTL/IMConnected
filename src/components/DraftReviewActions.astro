@@ -3,8 +3,8 @@
 import type { Draft } from '../lib/drafts';
 import { REVIEW_LABEL, REVIEW_NOTE_MAX } from '../lib/review-state';
 
-interface Props { draft: Draft; hasWriter: boolean; own: boolean; /** Issue #304: it waits for a second person. */ second?: boolean }
-const { draft, hasWriter, own, second } = Astro.props;
+interface Props { draft: Draft; hasWriter: boolean; own: boolean; /** Issue #304: it waits for a second person. */ second?: boolean; /** The viewer is the one it is held for. */ held?: boolean }
+const { draft, hasWriter, own, second, held } = Astro.props;
 const state = draft.reviewState;
 const api = `/api/admin/drafts/${draft.id}`;
 ---
@@ -24,8 +24,8 @@ const api = `/api/admin/drafts/${draft.id}`;
     <p class="admin-note">{hasWriter ? 'Waiting for the writer to make changes and submit it again.' : 'No writer can resubmit this. Edit it yourself, then publish it or put it back in review.'}</p>
   ) : (
     <>
-      <p class="admin-note">{second ? 'Nobody has sent this for review. A second person has to approve it: send it for review.' : 'Nobody has sent this for review. You can publish it when it is ready.'}</p>
-      {(own || second) && (
+      <p class="admin-note">{held ? 'Nobody has sent this for review. A second person has to approve it: send it for review.' : 'Nobody has sent this for review. You can publish it when it is ready.'}</p>
+      {(own || held) && (
         <>
           <p class="admin-note">Want a colleague to look first? Send it for review and it appears under “Waiting for review”.</p>
           <p><button type="submit" class="cms-btn secondary" form="draft-form" formaction={`${api}/submit`} data-review-action="submit">Send for review</button></p>

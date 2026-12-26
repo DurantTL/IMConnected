@@ -103,7 +103,7 @@ const first = ask && !live && kind === 'none';
 // Issue #304: when asking, say now what would stop it, in the publish checks' words, and offer no button that would fail.
 const stops = !ask || !isEditable(now) ? [] : [
   ...(await draftProblems(now, listPhotos(now.id))).filter((c) => c !== 'second_person').map((c) => ERRORS[c]),
-  ...(secondPersonNeeded(now.id, user.id) ? [secondPersonText(user.id, user.id)] : []),
+  ...(secondPersonNeeded(now.id, user.id) ? [secondPersonText(now.id, user.id, user.id)] : []),
 ];
 const heading = first ? 'Publish' : 'Publish changes';
 ---
@@ -112,7 +112,7 @@ const heading = first ? 'Publish' : 'Publish changes';
     <p><a class="note-back" href={editor}>← Back to the editor (nothing is published)</a></p>
     <h1>{heading}</h1>
     <p><strong>{now.title || 'Untitled story'}</strong></p>
-    {error && <p class="admin-error" role="alert" id="note-error" tabindex="-1" autofocus>{error === 'conflict' ? 'The story changed after you opened the Publish tab, so nothing was published. What you typed is still here.' : errorText(error)}</p>}
+    {error && <p class="admin-error" role="alert" id="note-error" tabindex="-1" autofocus>{error === 'conflict' ? 'The story changed after you opened the Publish tab, so nothing was published.' + (first ? ' Read it again before you publish it.' : ' What you typed is still here.') : errorText(error)}</p>}
     {mixedUp && <p class="admin-note">Anything typed on this screen is not shown to you. The person who typed it should sign in again in this tab, open the story and press Publish changes.</p>}
     {error === 'not_publishable' && live && <p><a class="note-back" href={`${siteUrl()}/stories/${story!.slug}/`}>See the story on the site</a></p>}
     {changedSincePreview && <p class="admin-error" role="alert">You changed the note after it was shown, so nothing was published yet. Check it below, then publish.</p>}
@@ -131,7 +131,7 @@ const heading = first ? 'Publish' : 'Publish changes';
         <p><a class="note-back" href={`${editor}#review`}>Go to the editor to fix it</a></p>
       </div>
     )}
-    {first && !mixedUp && !closed && stops.length === 0 && (
+    {first && !mixedUp && !closed && error !== 'conflict' && stops.length === 0 && (
       <form method="post" action={`${editor}/publish`} class="note-form" id="ask-form">
         <input type="hidden" name="version" value={now.updatedAt} />
         <input type="hidden" name="page_user" value={user.id} />

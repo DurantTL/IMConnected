@@ -138,11 +138,11 @@ if (draft) {
   const editor = (hash: string) => `/admin/drafts/${draft.id}${hash}`;
   const words = (hash: string) => (editable && !(modular && hash === '#rv-words') ? hash : editor(''));
   const where: Partial<Record<ErrorCode, string>> = {
-    title_required: words('#rv-title'), title_long: words('#rv-title'), summary_required: words('#rv-dek'), transcript_required: editor(''), dek_long: words('#rv-dek'), body_required: words('#rv-words'), body_long: words('#rv-words'), link_unsafe: words('#rv-words'),
+    title_required: words('#rv-title'), title_long: words('#rv-title'), summary_required: words('#rv-dek'), transcript_required: editor(''), image_alt_required: words('#rv-words'), dek_long: words('#rv-dek'), body_required: words('#rv-words'), body_long: words('#rv-words'), link_unsafe: words('#rv-words'),
   };
   // (A description missing is listed below, photo by photo.)
   for (const code of await draftProblems(draft, photos)) if (code !== 'photo_alt_required') problems.push({ text: ERRORS[code], href: where[code] ?? editor('#settings') });
-  if (may('draft.publish') && secondPersonNeeded(draft.id, user.id)) problems.push({ text: secondPersonText(user.id, user.id), href: '#rv-main' });
+  if (may('draft.publish') && secondPersonNeeded(draft.id, user.id)) problems.push({ text: secondPersonText(draft.id, user.id, user.id), href: '#rv-main' });
   if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'The event has no date.', href: editor('#settings') });
   for (const p of photos) if (!p.alt.trim()) problems.push({ text: 'A photo has no description for people who can’t see it.', href: editable ? `#rv-alt-${p.id}` : editor('#photos') });
   const bad = modular ? 0 : [...paragraphLines(draft.body).values()].filter((l) => isMediaMarkerLine(l) && !parsePhotoMarker(l.trim(), photos.length) && !galleryMarker(l.trim(), photos.length)).length;

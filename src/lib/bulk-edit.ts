@@ -233,7 +233,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
       // would then read. Nothing is refused when nothing would change.
       if (applied.changed.length) {
         if (publishingRules().secondPerson) { refusal = 'A second person has to approve changes to live stories, so they can’t be bulk edited. Open the story, make the change and ask another editor to publish it.'; return null; }
-        const [held] = contentProblems({ kind: (applied.patch.announcement === undefined ? story.announcement : applied.patch.announcement)?.kind, dek: story.dek ?? '', photoAlts: story.photoRows.map((p) => p.alt), blocks: story.storyBlocks });
+        const [held] = contentProblems({ kind: (applied.patch.announcement === undefined ? story.announcement : applied.patch.announcement)?.kind, dek: story.dek ?? '', photoAlts: story.photoRows.map((p) => p.alt), body: story.body, blocks: story.storyBlocks });
         if (held) { refusal = ERRORS[held]; return null; }
       }
       if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, applied.patch.section))) { refusal = FEATURED_REASON; return null; }

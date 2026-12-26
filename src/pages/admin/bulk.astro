@@ -126,7 +126,7 @@ const rules = publishingRules();
 const heldBy = (item: Item): string[] => {
   if (action !== 'publish' || item.missing || !mayOpen(item.key)) return [];
   const d = getDraft(Number(item.key));
-  return d && isEditable(d) ? draftRuleCodes(d, listPhotos(d.id), user.id).map((c) => (c === 'second_person' ? secondPersonText(user.id, user.id) : ERRORS[c])) : [];
+  return d && isEditable(d) ? draftRuleCodes(d, listPhotos(d.id), user.id).map((c) => (c === 'second_person' ? secondPersonText(d.id, user.id, user.id) : ERRORS[c])) : [];
 };
 const rulesOnLive = action === 'editstory' && (rules.secondPerson || rules.summary || rules.photoAlt || rules.transcript);
 

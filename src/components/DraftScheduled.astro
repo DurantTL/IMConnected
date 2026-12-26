@@ -13,7 +13,7 @@ const next = !draft.publishError ? '' : draft.publishError === 'feature_off' ? '
   : `Attempt ${draft.publishFailCount} of ${MAX_FAILURES}; it will try again shortly.`;
 ---
 <p class="admin-ok" role="status" id="scheduled-for"><strong>Scheduled for <time datetime={new Date(at).toISOString()}>{fmtChicago(at)}</time>.</strong>{draft.publishAtByName ? ` Scheduled by ${draft.publishAtByName}.` : ''} The server publishes it then, at the version saved at that moment.</p>
-{draft.publishError && <p class="admin-error" role="alert" id="scheduled-failed"><strong>Scheduled publish failed.</strong> {draft.publishError === 'second_person' && draft.publishAtBy !== null ? secondPersonText(draft.publishAtBy, Astro.locals.user!.id) : errorTextFor(draft.publishError)} {next}</p>}
+{draft.publishError && <p class="admin-error" role="alert" id="scheduled-failed"><strong>Scheduled publish failed.</strong> {draft.publishError === 'second_person' ? secondPersonText(draft.id, Astro.locals.user!.id) : errorTextFor(draft.publishError)} {next}</p>}
 {mayUnschedule && <form id="unschedule-form" method="post" action={`/api/admin/drafts/${draft.id}/unschedule`}>
   <input type="hidden" name="version" value={draft.updatedAt} />
   <button type="submit" class="cms-btn secondary">Unschedule</button>
