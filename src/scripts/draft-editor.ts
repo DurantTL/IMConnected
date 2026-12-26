@@ -1,5 +1,6 @@
 // Behaviour for /admin/drafts/<id>: toolbar, server-side preview, autosave, conflict handling.
 // Everything the server renders works without it except the toolbar, the preview and autosave.
+import { DEFAULT_ORGANIZATION } from '../lib/organization-rules';
 import './story-builder';
 import './editor-shell';
 import { revealEditorTarget } from './editor-groups';
@@ -9,6 +10,10 @@ import { editorBus, type BuilderPhoto } from './editor-bus';
 import { bindPhotoHandle } from './photo-reorder';
 import { moduleWords } from '../lib/module-words';
 import { createUploads, type Answer } from '../lib/upload-state';
+
+// The organization's time zone (issue #255); layouts/Admin.astro says it only when it is not the built-in one.
+const zone = () => document.body.dataset.zone ?? DEFAULT_ORGANIZATION.timeZone;
+const zoneShort = () => document.body.dataset.zoneShort ?? 'CT';
 
 const form = document.getElementById('draft-form') as HTMLFormElement | null;
 
@@ -62,7 +67,7 @@ if (form) {
     statusEl.textContent = msg;
     statusEl.title = msg;
     statusEl.dataset.bad = bad ? 'true' : 'false'; // a problem is shown in full, a normal "Saved ..." may be cut short
-    statusEl.style.color = bad ? '#8a1f11' : '';
+    statusEl.style.color = bad ? 'var(--adm-bad-ink, #8a1f11)' : '';
     if (bad && /key point/i.test(msg)) revealEditorTarget(document.querySelector('.ed-key-points'));
   };
 
@@ -70,7 +75,7 @@ if (form) {
   // #182); the floating message beside it says what happened and what to do.
   const notSaved = () => {
     say('Not saved');
-    statusEl.style.color = '#8a1f11';
+    statusEl.style.color = 'var(--adm-bad-ink, #8a1f11)';
   };
 
   const revisionChoice = document.getElementById('draft-revision-choice') as HTMLSelectElement | null;
@@ -84,7 +89,7 @@ if (form) {
       const response = await fetch(form!.dataset.revisions, { credentials: 'same-origin' }), data = await response.json();
       if (!response.ok || !data.ok) throw new Error(data.error || 'Could not load revision history.');
       revisionChoice.replaceChildren(new Option(data.revisions.length ? 'Choose a previous save' : 'No previous saves yet', ''));
-      for (const revision of data.revisions) revisionChoice.append(new Option(`Before save ${new Date(revision.createdAt).toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' })} CT — ${revision.editor}`, String(revision.id)));
+      for (const revision of data.revisions) revisionChoice.append(new Option(`Before save ${new Date(revision.createdAt).toLocaleString('en-US', { timeZone: zone(), dateStyle: 'medium', timeStyle: 'short' })} ${zoneShort()} — ${revision.editor}`, String(revision.id)));
       const historyMeta = document.querySelector('[data-meta="history"]'); if (historyMeta) historyMeta.textContent = `${data.revisions.length} saved ${data.revisions.length === 1 ? 'version' : 'versions'}`;
       revisionChoice.value = selected; revisionRestore.disabled = restoringRevision || !editable || !revisionChoice.value;
     } catch (error) { if (revisionStatus) revisionStatus.textContent = error instanceof Error ? error.message : 'Could not load revision history.'; }
@@ -139,7 +144,7 @@ if (form) {
   const couldNotSave = () => {
     say('Could not save');
     statusEl.title = 'Could not save. Check your connection.';
-    statusEl.style.color = '#8a1f11';
+    statusEl.style.color = 'var(--adm-bad-ink, #8a1f11)';
   };
 
   /** What a refused save (or upload) means, said and done the same way for both. */
@@ -229,8 +234,8 @@ if (form) {
       if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
       if (data.topics) form!.dispatchEvent(new CustomEvent('editor:topics', { detail: { ...data.topics, posted: sent.getAll('topic') } }));
       if (data.series) form!.dispatchEvent(new CustomEvent('editor:series', { detail: { ...data.series, posted: sent.get('series'), postedPart: sent.get('seriesPart') } }));
-      // The page editor shows Central Time, like its other times.
-      const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(noun === 'page' ? { timeZone: 'America/Chicago' } : {}) }) + (noun === 'page' ? ' CT' : '');
+      // The page editor shows the organization's time zone, like its other times.
+      const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(noun === 'page' ? { timeZone: zone() } : {}) }) + (noun === 'page' ? ` ${zoneShort()}` : '');
       // Issues #184 and #185: a choice that was kept out is announced by its field's own note. When that note is out of
       // sight (another tab, a closed group) the save status says it instead.
       const refused = ['author', 'church', 'topics', 'series'].filter((kind) => data[kind]?.refused);

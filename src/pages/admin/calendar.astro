@@ -10,6 +10,7 @@ import {
   CALENDAR_KINDS, FIRST_MONTH, KIND_NAME, addDays, addMonths, calendarHref, fullDay, lastMonth, monthName, monthWeeks,
   readCalendarView, weekDay, type CalendarKind,
 } from '../../lib/calendar-dates';
+import { zoneWords } from '../../lib/organization';
 
 export const prerender = false;
 /** Entries shown per day in the month, and the most the day view lists. */
@@ -53,7 +54,7 @@ const moreHref = (d: string) => to({ day: d });
     <header class="admin-page-head">
       <div>
         <h1>Calendar</h1>
-        <p class="admin-note">Read only: open an entry to work on it. Days and times are Central Time.</p>
+        <p class="admin-note">Read only: open an entry to work on it. Days and times are {zoneWords()}.</p>
       </div>
     </header>
 

@@ -2,13 +2,13 @@
 // The public page layout (issue #189): a title, the description, the content and any photos the content does not place.
 // No byline and no visible date: an About or Contact page is not news. The default slot is the rendered content.
 import Base from '../layouts/Base.astro';
-import { SITE } from '../lib/site';
 import { INLINE_MEDIA_CSS } from '../lib/story-media-render';
 import { usesPhotoSize, PHOTO_SIZE_CSS } from '../lib/photo-float';
 import { photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 import { plainText } from '../lib/search';
 import { pageDescription, photoLine } from '../lib/page-render';
 import type { PageContent, PagePhoto } from '../lib/pages';
+import { organization } from '../lib/organization';
 
 interface Props {
   content: PageContent;
@@ -32,7 +32,7 @@ const url = new URL(Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${A
     description: description || undefined,
     url,
     dateModified: new Date(publishedAt).toISOString(),
-    publisher: { '@type': 'Organization', name: SITE.publisher, url: SITE.publisherUrl },
+    publisher: { '@type': 'Organization', name: organization().publisher, url: organization().publisherUrl },
     primaryImageOfPage: image ? new URL(image, Astro.site).href : undefined,
   }).replace(/</g, '\\u003c')} />
   <div class="wrap">

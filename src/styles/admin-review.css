@@ -43,7 +43,7 @@
 .rv-dock .admin-error { margin: 0; }
 .rv-dock > * { pointer-events: auto; }
 .rv-dock [hidden] { display: none; }
-.rv-presence { margin: 0; padding: 8px 14px; font-weight: 700; color: #fff; background: var(--adm-navy, #003b5c); border-radius: 10px; }
+.rv-presence { margin: 0; padding: 8px 14px; font-weight: 700; color: var(--adm-on-fill, #fff); background: var(--adm-fill-hover, var(--adm-navy, #003b5c)); border-radius: 10px; }
 
 /* Under 1024px the queue is one press away (a link to it shows it). */
 @media (width < 1024px) {

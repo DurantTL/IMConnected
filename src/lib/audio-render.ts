@@ -1,11 +1,10 @@
 // The audio module as readers see it (issue #257): the browser's own player, loading nothing until Play, a download link and
 // the transcript. A figure, so "Listen to this story" skips all of it. Server only.
+import { audioLength, audioSize } from './audio-limits';
 import { escapeHtml } from './markdown';
 import type { StoryBlock } from './story-blocks';
 
 const plain = (value: string) => escapeHtml(value.replace(/&lt;/g, '<'));
-export const audioLength = (seconds: number) => (seconds < 60 ? `${seconds} sec` : seconds < 3600 ? `${Math.round(seconds / 60)} min` : `${Math.floor(seconds / 3600)} hr ${Math.round((seconds % 3600) / 60)} min`);
-export const audioSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 /** '' when there is nothing to play (an empty module, or an upload this caller has no address for). */
 export function renderAudio(b: StoryBlock, attr: string, fileSrc?: (file: string) => string): string {

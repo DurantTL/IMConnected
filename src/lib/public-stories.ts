@@ -15,6 +15,7 @@ import { adoptionDone, adoptionInFlight } from './story-adopt';
 import { getDb } from './db';
 import { cacheGeneration, TTL_MS } from './public-cache';
 import { conferenceDay } from './event-spotlight';
+import { organization } from './organization';
 import { renderStoryBlocksSafe } from './story-block-render';
 import { renderMediaMarkdown } from './story-media-render';
 
@@ -102,7 +103,7 @@ export class StoriesUnavailable extends Error {
 /** A 503 that says to try again; never cached (only 200 responses are) and marked no-store. */
 export function unavailableResponse(): Response {
   return new Response(
-    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Back in a moment</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>We’ll be right back</h1><p>IMConnected can’t load its stories right now. Please try again in a minute.</p></body>',
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Back in a moment</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>We’ll be right back</h1><p>${organization().name.replace(/&/g, '&amp;').replace(/</g, '&lt;')} can’t load its stories right now. Please try again in a minute.</p></body>`,
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '30' } },
   );
 }

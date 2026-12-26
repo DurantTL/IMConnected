@@ -3,6 +3,7 @@
 // it only narrows: permissions still decide). On and off stay in the users.notify_* columns, which an older image reads too ("once a day"
 // counts as on there); the rest is one notice_prefs row. No row means everything as before. Also the queue of notices
 // waiting for the summary or the end of quiet hours: ids only, never a title, name, address or text.
+import { zoneDay, zoneParts } from './organization';
 import { getDb } from './db';
 import { loadActor } from './draft-access';
 import { audit } from './auth/audit';
@@ -13,7 +14,7 @@ import { noticeSettings, orgAllows, type NoticeSettings } from './notice-setting
 
 export interface Prefs {
   daily: NoticeKind[];
-  /** Minutes after midnight, America/Chicago; both null = no quiet hours. The start may be later than the end. */
+  /** Minutes after midnight in the organization's time zone; both null = no quiet hours. The start may be later than the end. */
   quietStart: number | null;
   quietEnd: number | null;
   /** Sections ticked under "only my sections"; none = every one. */
@@ -49,11 +50,10 @@ export function loadPrefs(userId: number): Prefs {
   };
 }
 
-const zoned = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-/** The wall clock in Chicago: the day, and minutes after midnight. Daylight saving is the clock's own. */
+/** The wall clock in the organization's time zone: the day, and minutes after midnight. Daylight saving is the clock's own. */
 export function chicagoClock(ms: number): { day: string; minutes: number } {
-  const p = Object.fromEntries(zoned.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-  return { day: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
+  const { h, mi } = zoneParts(ms);
+  return { day: zoneDay(ms), minutes: h * 60 + mi };
 }
 
 export function inQuietHours(prefs: Pick<Prefs, 'quietStart' | 'quietEnd'>, now: number): boolean {

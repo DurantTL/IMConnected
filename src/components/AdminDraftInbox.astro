@@ -17,6 +17,7 @@ import { can, draftScope, sectionsOf, storyScope } from '../lib/permissions';
 import SectionNote from './SectionNote.astro';
 import AdminLiveList from './AdminLiveList.astro';
 import { driveConfig } from '../lib/db/gdrive.mjs';
+import { inPlaceWords } from '../lib/organization';
 
 cleanupRejectedPhotos();
 // Issue #177: the list, its counts and its search cover only the drafts this person may open; a Contributor gets no
@@ -193,7 +194,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
     {f.check && <input type="hidden" name="check" value={f.check} />}
     <div class="adm-search-grid">
       <label class="adm-search-q">Search
-        <input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder="Title, church, author or text" autocomplete="off" />
+        <input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder={inPlaceWords('Title, church, author or text')} autocomplete="off" />
       </label>
       <label>Section
         <select name="section">

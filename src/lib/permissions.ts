@@ -32,6 +32,8 @@ export interface Actor {
   roleName?: string | null;
   /** Issue #250: they chose the new dashboard. It changes where they start and how it looks, never what they may do. */
   newDashboard?: boolean;
+  /** Issue #298: the new dashboard's color choice; how it looks, nothing else. */
+  colorScheme?: 'device' | 'light' | 'dark';
   /** The role's (permission, scope) rows; null = the role is not known, which grants nothing; absent = built in. */
   rolePermissions?: readonly (readonly [string, string])[] | null;
   /** This person's own (permission, 'grant' | 'remove', scope, end time or null) rows. */
@@ -61,7 +63,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -392,7 +394,7 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
   const roleBySection = [...theirs.values()].some((s) => s.has('sections'));
   const held = sectionKeys(viewer.sections);
   const within = roleBySection ? sectionKeys([...picked]).filter((k) => !bound || held.includes(k)) : bound ? held : [];
-  return { id: viewer.id, status: viewer.status, newDashboard: viewer.newDashboard, role: 'editor', access: 'contributor', sections: within, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
+  return { id: viewer.id, status: viewer.status, newDashboard: viewer.newDashboard, colorScheme: viewer.colorScheme, role: 'editor', access: 'contributor', sections: within, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
 }
 
 /**
@@ -462,11 +464,12 @@ const ROUTES: Route[] = [
   route(/^\/admin\/services(\/email)?$/, ['services.manage']),
   route(/^\/admin\/notices$/, ['notices.manage']),
   route(/^\/admin\/security$/, ['security.manage']),
+  route(/^\/admin\/organization$/, ['organization.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
-export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || path === '/admin/security' || path === '/admin/notices';
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization';
 
 export function mayReachPath(actor: Actor | null | undefined, path: string, method = 'GET'): boolean {
   const h = holder(actor);

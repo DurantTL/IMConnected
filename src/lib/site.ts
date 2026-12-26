@@ -1,5 +1,10 @@
 // Central site settings. Edit names, sections and links here.
 
+/**
+ * The DEFAULT organization details (issue #255). An administrator can change them at /admin/organization, so nothing may
+ * read these directly: ask `src/lib/organization.ts` for the current ones (scripts/test-organization.mjs fails on a new
+ * file that reads them, or that names the time zone itself).
+ */
 export const SITE = {
   name: 'IMConnected',
   tagline: 'Stories of faith in action across Iowa and Missouri',
@@ -8,6 +13,11 @@ export const SITE = {
   contactEmail: 'communication@imsda.org',
   description:
     'News, features and stories from the churches, schools and ministries of the Iowa-Missouri Conference of Seventh-day Adventists.',
+  /** Days, "today", schedules and shown times follow this zone. Stored moments never change. */
+  timeZone: 'America/Chicago',
+  /** What one place, and several, are called in labels. */
+  placeOne: 'Church',
+  placeMany: 'Churches',
 };
 
 /** The four sections the site is built with. Their keys never change and they cannot be retired. */

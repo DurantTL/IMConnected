@@ -10,6 +10,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './db/db-core.mjs';
 import { defaultAppearance, readableTheme, stampHtml, type Appearance } from './themes';
+import { organization } from './organization';
+import { isDefaultOrganization } from './organization-rules';
+import { stampOrganization } from './organization-static';
 
 function peekAppearance(): Appearance {
   let db: DatabaseSync | undefined;
@@ -28,9 +31,11 @@ function peekAppearance(): Appearance {
 /** The stamped page for a built HTML file, or null to serve the file as it is. */
 export function themedHtmlFile(file: string): string | null {
   try {
-    const appearance = peekAppearance();
-    if (appearance.theme === 'current' && !appearance.sectionAccents) return null;
-    return stampHtml(fs.readFileSync(file, 'utf8'), appearance);
+    const appearance = peekAppearance(), org = organization(); // the organization details (issue #255) too
+    const themed = appearance.theme !== 'current' || appearance.sectionAccents;
+    if (!themed && isDefaultOrganization(org)) return null;
+    const html = stampOrganization(fs.readFileSync(file, 'utf8'), org);
+    return themed ? stampHtml(html, appearance) : html;
   } catch {
     return null;
   }

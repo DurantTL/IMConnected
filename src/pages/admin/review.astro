@@ -24,6 +24,7 @@ import { adminPhotoSrc } from '../../lib/admin-photo';
 import { keptWords } from '../../lib/review-kept';
 import { lastChangeSentence } from '../../lib/last-change';
 import { presenceTiming } from '../../lib/presence';
+import { organization, zoneWords } from '../../lib/organization';
 import { fmtChicago, errorTextFor, msToChicagoInput } from '../../lib/scheduled-publish';
 import { noticeText, sectionLabel, looksLikeEmail } from '../../lib/admin-ui';
 import { ERRORS, errorText, type ErrorCode } from '../../lib/messages';
@@ -258,7 +259,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
               ) : draft.dek && <p class="rv-dek">{draft.dek}</p>}
               <p class="rv-by">{[draft.author, draft.authorTitle, draft.church, draft.date].filter(Boolean).join(' · ') || 'No author or date yet.'}</p>
               {draft.keyPoints?.length ? <div class="rv-points"><h3>Key points</h3><ul>{draft.keyPoints.map((k) => <li>{k}</li>)}</ul></div> : null}
-              {announcementHtml && <div set:html={announcementHtml} />}
+              {announcementHtml && <div class="rv-announced" set:html={announcementHtml} />}
               <div class="rv-text" set:html={bodyHtml || '<p><em>No text yet.</em></p>'} />
               {draft.photoCredit && <p class="admin-note">Photo credit: {draft.photoCredit}</p>}
               {editable && !modular && (
@@ -290,7 +291,8 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
                     <summary class="cms-btn secondary">Schedule</summary>
                     {studioBlocked ? <p>{errorTextFor('schedule_studio_overwrote')}</p> : (
                       <>
-                        <label class="rv-field">Publish at (Central Time)<input type="datetime-local" name="publish_at" min={msToChicagoInput(Date.now())} value={again.publishAt || undefined} data-keep /></label>
+                        <input type="hidden" name="zone" value={organization().timeZone} />
+                        <label class="rv-field">Publish at ({zoneWords()})<input type="datetime-local" name="publish_at" min={msToChicagoInput(Date.now())} value={again.publishAt || undefined} data-keep /></label>
                         <button type="submit" class="cms-btn" formaction={`${api}/schedule`} formnovalidate>Schedule it</button>
                         {suggestion !== null && <><p>The AI agent suggests {fmtChicago(suggestion)}. It is only a suggestion.</p><button type="submit" class="cms-btn secondary" formaction={`${api}/schedule`} formnovalidate name="use_suggestion" value="1">Schedule for that time</button></>}
                       </>

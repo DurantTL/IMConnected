@@ -69,6 +69,16 @@ Administrators change these at **Site, Sections** (`/admin/sections`). Nothing c
 - If someone else saved while you were typing, you are told and nothing is saved; what you typed stays on the page.
 - The submit page is built ahead of time. With JavaScript it picks up your changes as it loads and keeps what the person has typed. Without JavaScript it shows the original names, and the server explains if a choice is no longer offered.
 
+## Organization details
+
+Administrators set who the site belongs to at **Organization** (Settings, then Your organization): the site name, tagline, description, publisher and its web address, contact email, time zone, and what you call a place (for example "Church" and "Churches", or "School" and "Schools"). Saving changes the public site and the dashboard straight away.
+
+- Words you have written yourself on **Header and footer** or in the **Website menu** stay as they are. Wording that was never changed follows the new name.
+- **Time zone** decides what day it is (events, the home page, due dates, the calendar) and the clock times shown. A scheduled publish still happens at the same moment, so its clock time looks different. Dates of events, stories and due dates do not move. Quiet hours and the daily summary follow the new zone.
+- **What a place is called** changes labels only. Web addresses such as `/churches/` stay the same.
+- A sender or reply address set on the server still wins over the contact email.
+- The logo picture and the site icon are not changed here.
+
 ## Appearance: color themes
 
 Administrators only, under **Site → Appearance**.
@@ -122,6 +132,8 @@ The Drafts, Announcements, Events and Published lists are still at their old add
 **Search** (at the top, also in **More** on a phone, or Ctrl+K, Command+K on a Mac) finds stories, announcements and events, screens, settings and things to start. Type a few words; the arrow keys move through the results, Enter opens the first and Escape closes. It shows only what you can open, and only titles. In the story and page editors, Ctrl+K inside the words still adds a link.
 
 **Help** (beside Search) has short guides in plain words. Search them, or read the one for the screen you are on, which comes first. **Take me there** goes to the right screen. **Show me around** is a short tour of the menu, New, Review, Content and Help. It starts only when you press it, and Escape or **Skip the tour** ends it.
+
+**Dark mode.** On the new dashboard you can choose Device (follows your phone or computer; this is what you have until you choose), Light or Dark, under your name at the bottom of the menu or in **My account**. The choice is yours alone and follows your account. The story you are writing, previews and photos keep the website's own light colors.
 
 ## How review works
 

@@ -3,7 +3,7 @@
 // so an answer lost on the way adds nothing twice: choosing Upload again gives the same name.
 import { editorBus } from './editor-bus';
 import { AUDIO_TEXT, type StoryBlock } from '../lib/story-blocks';
-import { AUDIO_EXTENSIONS, AUDIO_LIMITS } from '../lib/audio-limits';
+import { AUDIO_EXTENSIONS, AUDIO_LIMITS, audioLength, audioSize } from '../lib/audio-limits';
 
 export interface AudioTools {
   editable: boolean;
@@ -32,7 +32,7 @@ export function audioFields(parent: HTMLElement, block: StoryBlock, tools: Audio
     player.preload = 'none';
     player.src = `/api/admin/drafts/${draft}/audio?file=${block.file}`;
     player.setAttribute('aria-label', block.label || 'Uploaded recording');
-    const facts = [block.seconds ? `${Math.max(1, Math.round(block.seconds / 60))} min` : '', block.bytes ? `${(block.bytes / 1024 / 1024).toFixed(1)} MB` : ''].filter(Boolean).join(' · ');
+    const facts = [block.seconds ? audioLength(block.seconds) : '', block.bytes ? audioSize(block.bytes) : ''].filter(Boolean).join(' · ');
     const remove = button('Remove recording', () => { tools.detach(block); tools.announce('Recording removed. Use Undo module change to restore it.'); });
     remove.dataset.moduleField = 'audio-remove';
     remove.disabled = !tools.editable;

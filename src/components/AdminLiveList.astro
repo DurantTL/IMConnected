@@ -9,6 +9,7 @@ import { fmtTime, sectionLabel } from '../lib/admin-ui';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
 import { storyScope } from '../lib/permissions';
+import { inZone } from '../lib/organization';
 
 interface Props { kind: 'announcement' | 'event'; view: ListView; back: string }
 const { kind, view, back } = Astro.props;
@@ -28,7 +29,7 @@ const live = (p: number) => `${listHref(view, { livePage: p })}#live`;
 const first = total === 0 ? 0 : (page - 1) * f.perPage + 1;
 const last = Math.min(total, page * f.perPage);
 const iso = (ms: number) => new Date(ms).toISOString();
-const fmtDay = (ms: number) => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: 'short', day: 'numeric' });
+const fmtDay = (ms: number) => inZone(ms, { year: 'numeric', month: 'short', day: 'numeric' });
 const fmtYmd = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d); return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleDateString('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }) : d; };
 const barId = `bulk-live-${kind}`;
 ---

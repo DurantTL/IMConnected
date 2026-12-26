@@ -1,1 +1,6 @@
-<span class="brand-wordmark"><img src="/images/brand/imconnected-wordmark.svg" alt="IMConnected" width="1882" height="332" decoding="async" /></span>
+---
+import { organizationFor } from '../lib/organization';
+// The logo is still the drawn one (uploading another is a later issue); its name follows the organization (issue #255).
+const { name } = organizationFor(Astro.isPrerendered);
+---
+<span class="brand-wordmark"><img src="/images/brand/imconnected-wordmark.svg" alt={name} width="1882" height="332" decoding="async" /></span>

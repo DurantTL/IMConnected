@@ -12,6 +12,7 @@ import { errorText } from '../../../../lib/messages';
 import { fmtChicago } from '../../../../lib/scheduled-publish';
 import { readFormLimited } from '../../../../lib/draft-http';
 import { clientIp } from '../../../../lib/request';
+import { zoneWords } from '../../../../lib/organization';
 export const prerender = false;
 
 const user = Astro.locals.user!;
@@ -127,7 +128,7 @@ const unsaved = typed.trim() && (!draft || !mayNote) ? typed : '';
                 {people.map((p) => <option value={String(p.id)} selected={selected === String(p.id)}>{p.name} ({p.role})</option>)}
               </select>
             </label>
-            <label class="wk-field">Due date <span class="wk-hint">optional; Central Time</span>
+            <label class="wk-field">Due date <span class="wk-hint">optional; {zoneWords()}</span>
               <input type="date" name="due" value={dueValue} min="2000-01-01" max="2099-12-31" />
             </label>
             <p class="wk-hint">Assigning someone doesn’t give them any new access. Only people who can already work on this draft are listed.</p>
@@ -186,12 +187,12 @@ const unsaved = typed.trim() && (!draft || !mayNote) ? typed : '';
 </Admin>
 <style is:global>
   .wk { max-width: 760px; }
-  .wk .cms-btn.secondary { border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: #fff; color: var(--adm-navy); }
+  .wk .cms-btn.secondary { border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-navy); }
   .wk-card { margin-bottom: 16px; max-width: none; }
   .wk-card h2 { margin-top: 0; font-size: 1.15rem; }
   .wk-back, .wk-delete summary { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; cursor: pointer; }
   body.admin .wk-field { display: grid; gap: 4px; font-weight: 600; margin: 0 0 12px; }
-  body.admin .wk-field select, body.admin .wk-field input, body.admin .wk-field textarea { width: 100%; max-width: 100%; min-height: 44px; padding: 8px 12px; font: 400 1rem var(--adm-sans); border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: #fff; color: var(--adm-ink); box-sizing: border-box; }
+  body.admin .wk-field select, body.admin .wk-field input, body.admin .wk-field textarea { width: 100%; max-width: 100%; min-height: 44px; padding: 8px 12px; font: 400 1rem var(--adm-sans); border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); box-sizing: border-box; }
   .wk-hint { font-weight: 400; font-size: .85rem; color: var(--adm-muted); }
   .wk-shared { padding: 10px 12px; border-left: 4px solid var(--adm-gold); background: var(--adm-gold-soft); }
   .wk-thread { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 10px; }
@@ -200,5 +201,5 @@ const unsaved = typed.trim() && (!draft || !mayNote) ? typed : '';
   .wk-by { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0; font-size: .9rem; }
   .wk-by time { color: var(--adm-muted); }
   .wk-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
-  .wk-overdue { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--adm-coral-soft); color: #8f3f34; font-weight: 800; font-size: .85rem; }
+  .wk-overdue { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--adm-coral-soft); color: var(--adm-bad-ink, #8f3f34); font-weight: 800; font-size: .85rem; }
 </style>

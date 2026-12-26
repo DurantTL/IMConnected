@@ -1,6 +1,8 @@
 // What the story editor says when a chosen author profile or church page was not stored (issues #184 and #185), or a chosen
 // topic or series (issue #190). The save still counts; only the choice was kept out. No database here: the save route, the
 // page and the redirect share it.
+import { inPlaceWords } from './organization.ts';
+
 export const LINK_KINDS = ['author', 'church', 'topics', 'series'] as const;
 export type LinkKindName = (typeof LINK_KINDS)[number];
 
@@ -20,7 +22,7 @@ export const choiceDropped = (posted: FormDataEntryValue | null, offered: string
 export function choiceDroppedText(kind: LinkKindName, seesAll: boolean): string {
   if (kind === 'topics') return seesAll ? 'Your choice of topics was not saved: one of them no longer exists.' : 'Your choice of topics was not saved. Ask an Editor to set them.';
   if (kind === 'series') return seesAll ? 'Your series and part number were not saved. A part number needs a series that is still in the list.' : 'Your choice of series was not saved. A part number needs a series. Ask an Editor if the one you want is not listed.';
-  const what = kind === 'author' ? 'author profile' : 'church page';
+  const what = kind === 'author' ? 'author profile' : inPlaceWords('church page');
   if (!seesAll) return `Your choice of ${what} was not saved. Ask an Editor to set it.`;
   return `Your choice of ${what} was not saved: that ${kind === 'author' ? 'profile' : 'entry'} no longer exists.`;
 }

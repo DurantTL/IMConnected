@@ -2,6 +2,7 @@
 // it, and a story links only while the typed church is one of the entry's names (byline.ts). Nothing about an entry is public
 // unless it is visible AND has a live story linked that way. The submitter's church (the private contact detail) is a
 // different thing and is never read here.
+import { inPlaceWords } from './organization';
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
@@ -135,14 +136,14 @@ const GONE: ChurchResult = { ok: false, reason: 'gone', message: 'That entry no 
 function clean(input: ChurchInput) {
   const name = oneLine(input.name), city = oneLine(input.city), state = input.state.trim();
   const other = [...new Set(input.otherNames.split('\n').map(oneLine).filter((n) => n && bylineKey(n) !== bylineKey(name)))];
-  if (!name) return 'Enter the name of the church or school.';
+  if (!name) return inPlaceWords('Enter the name of the church or school.');
   if (name.length > CHURCH_LIMITS.name) return `The name can be up to ${CHURCH_LIMITS.name} characters.`;
-  if (!isChurchType(input.type)) return 'Choose the type: church, school or club.';
+  if (!isChurchType(input.type)) return inPlaceWords('Choose the type: church, school or club.');
   if (city.length > CHURCH_LIMITS.city) return `The city can be up to ${CHURCH_LIMITS.city} characters.`;
   if (state && !Object.hasOwn(STATES, state)) return 'Choose a state from the list.';
   if (other.length > CHURCH_LIMITS.otherNames || other.some((n) => n.length > CHURCH_LIMITS.name)) return `List up to ${CHURCH_LIMITS.otherNames} other names of up to ${CHURCH_LIMITS.name} characters, one per line.`;
   let website: string;
-  try { website = websiteHref(input.website); } catch (e) { return (e as Error).message; }
+  try { website = websiteHref(input.website); } catch (e) { return inPlaceWords((e as Error).message); }
   return { name, type: input.type, city, state: stateName(state) ? state : '', website, other };
 }
 

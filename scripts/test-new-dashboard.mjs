@@ -55,7 +55,7 @@ function customRole(id, grants) {
   run('INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES (?, ?, 0, 1, 1, 1)', id, `Synthetic ${id}`);
   for (const [p, s] of [['stories.write', 'all'], ...grants]) run('INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES (?, ?, ?)', id, p, s);
 }
-const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all']];
+const SINGLES = [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.publish', 'sections'], ['stories.reject', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['media.manage', 'all'], ['author.manage', 'all'], ['church.manage', 'all'], ['topic.manage', 'all'], ['issue.manage', 'all'], ['page.manage', 'all'], ['navigation.manage', 'all'], ['sections.manage', 'all'], ['homepage.manage', 'all'], ['chrome.manage', 'all'], ['appearance.manage', 'all'], ['backups.manage', 'all'], ['editors.view', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['activity.view', 'all'], ['security.manage', 'all'], ['organization.manage', 'all']];
 const BODY = 'A made-up sample body long enough to be read.';
 let stamp = 1000;
 function draft(title, { by = null, s = 'news', source = 'editor', status = 'new', review = 'submitted', assignee = null, publishAt = null, error = null, kind = null, when = null, email = null } = {}) {
@@ -141,7 +141,7 @@ const draftIds = (html) => uniq([...html.matchAll(/href="\/admin\/drafts\/(\d+)"
 const mainOf = (html) => html.split('<main')[1]?.split('</main>')[0] ?? '';
 
 /** Every address the dashboard's menus can name. */
-const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
+const PLACES = ['/admin/my-work', '/admin/calendar', '/admin', '/admin/announcements', '/admin/events', '/admin/published', '/admin/authors', '/admin/churches', '/admin/topics', '/admin/media', '/admin/issues', '/admin/pages', '/admin/navigation', '/admin/organization', '/admin/sections', '/admin/homepage', '/admin/backups', '/admin/header-footer', '/admin/appearance', '/admin/security', '/admin/services', '/admin/notices', '/admin/editors', '/admin/roles', '/admin/audit', '/admin/account', '/admin/profile'];
 
 async function agreement() {
   const people = Object.keys(P).filter((k) => k !== 'paused');
@@ -318,11 +318,21 @@ async function unchanged() {
     for (const m of html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) all += await (await fetch(base + m[1])).text();
     return all.replace(/\s+/g, '').replace(/data-astro-cid-\w+/g, '');
   };
-  // Allowed differences: the one new form, the menu link #246 added, what #257 added to a draft page (the plain upload form
-  // and Audio in the module library), asset names and the space between tags.
+  // Since dark mode (#298) a color is written as a token with the old value behind it. With no dark set sent, both
+  // spellings are the same color, so each var() of the dashboard's is read as what it stands for before comparing.
+  const colors = (sheet) => {
+    const set = Object.fromEntries([...(/body\.admin\{(--adm-navy:[^}]*)\}/.exec(sheet)?.[1] ?? '').matchAll(/(--adm-[\w-]+):([^;]+)/g)].map((m) => [m[1], m[2]]));
+    let out = sheet, was;
+    do { was = out; out = out.replace(/var\((--adm-[\w-]+)(?:,((?:[^()]|\([^()]*\))*))?\)/, (all, name, fallback) => set[name] ?? fallback ?? all.replace('var(', 'VAR(')); } while (out !== was);
+    // The build may then write a rule's declarations in another order.
+    return out.replace(/\{([^{}]*)\}/g, (all, body) => `{${body.split(';').filter(Boolean).sort().join(';')}}`);
+  };
+  // Allowed: what #257 added to a draft page (the plain upload form, and Audio in the module library).
   const audio = (s) => s.replace(/<noscript>\s*<form class="ed-card ed-audio-plain"(?:(?!<\/noscript>)[\s\S])*<\/noscript>/, '')
     .replace(/<button\b[^>]*data-add-module="audio"(?:(?!<\/button>)[\s\S])*<\/button>/g, '').replace(/<label\b[^>]*><input\b[^>]*data-pin-module="audio"[^>]*>\s*Audio\s*<\/label>/g, '').replace('>16 modules<', '>15 modules<');
-  const normal = (s) => audio(s).replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
+  // Allowed differences: the one new form, the menu links #246 and #255 added, asset names and the space between tags.
+  // The schedule form's one new hidden field (issue #255) says which zone the page showed.
+  const normal = (s) => audio(s).replace('<input type="hidden" name="zone" value="America/Chicago">', '').replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/organization" title="Organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '<script></script>').replace(/<script type="module">[\s\S]*?<\/script>/g, '<script></script>')
     .replace(/(^|[\s;{}])\/\/ [^\n]*\n/g, '$1\n').replace(/\s+/g, ' ').replace(/> </g, '><').replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/data-astro-cid-\w+(="true")?/g, '');
   for (const who of ['admin', 'writer']) {
@@ -332,7 +342,7 @@ async function unchanged() {
       let i = 0; while (i < x.length && x[i] === y[i]) i++;
       check(`switched off, ${who} ${url} is the page it was`, a.status === b.status && x === y, `${a.status}/${b.status} ${JSON.stringify(x.slice(i - 80, i + 80))} | ${JSON.stringify(y.slice(i - 80, i + 80))}`);
       if (url === '/admin' || url === '/admin/my-work') {
-        const [c, d] = [await css(a.text, BASE), await css(b.text, OLD)];
+        const [c, d] = [colors(await css(a.text, BASE)), colors(await css(b.text, OLD))];
         let j = 0; while (j < c.length && c[j] === d[j]) j++;
         check(`switched off, ${who} ${url} is styled as it was`, c === d && !c.includes('body.nd'), `${c.length} ${d.length} ${c.slice(j - 80, j + 200)} | ${d.slice(j - 80, j + 100)}`);
       }

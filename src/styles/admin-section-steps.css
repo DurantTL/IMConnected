@@ -1,11 +1,11 @@
 /* Adding and retiring a section (issue #188). Long names wrap; every control is at least 44px. */
 .step-card{padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);max-width:46rem;min-width:0;overflow-wrap:anywhere}
 .step-card h2{margin:0 0 8px;font-size:1.15rem}.step-card h3{margin:18px 0 6px;font-size:1rem}
-.step-card h2:focus,.step-status:focus{outline:2px solid var(--navy,#143f48);outline-offset:4px}
+.step-card h2:focus,.step-status:focus{outline:2px solid var(--adm-step, var(--navy,#143f48));outline-offset:4px}
 .step-card label{display:grid;gap:6px;font-size:.85rem;font-weight:600;min-width:0;margin-top:12px}
 .step-card input[type=text],.step-card textarea,.step-card select{width:100%;box-sizing:border-box;min-height:44px;padding:9px;border:1px solid var(--line);border-radius:7px;font:inherit;font-weight:400;background:var(--surface)}
 .step-card label.step-check{display:flex;align-items:center;gap:8px;min-height:44px}.step-check input{width:22px;height:22px;flex:none}
 .step-card ul{padding-left:20px;display:grid;gap:6px;margin:6px 0}
 .step-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}.step-actions .cms-btn{min-height:44px;margin:0;display:inline-flex;align-items:center}
 .step-card h2.step-result{margin:28px 0 8px}
-.step-warning{margin:14px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:4px solid var(--navy,#143f48);border-radius:7px}
+.step-warning{margin:14px 0 0;padding:10px 14px;border:1px solid var(--line);border-left:4px solid var(--adm-step, var(--navy,#143f48));border-radius:7px}

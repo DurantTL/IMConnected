@@ -44,6 +44,7 @@ import { safeContentBack } from '../../../lib/admin-back';
 import { CONTENT_PATH } from '../../../lib/content-list';
 import '../../../styles/story-builder.css';
 import '../../../styles/admin-editor.css';
+import { organization, zoneWords } from '../../../lib/organization';
 export const prerender = false;
 
 // The way back to the Content list (issue #251): the view the person came from, or the plain list on the new dashboard.
@@ -123,7 +124,7 @@ const backupsOff = can(Astro.locals.user, 'backups.manage') && !driveConfig().co
 // Only an http(s) address becomes a link (the API checks it too; this is the last line of defence).
 const originalPost = maySeePrivate && draft?.sourceUrl && /^https?:\/\//i.test(draft.sourceUrl) ? draft.sourceUrl : '';
 const hasSubmitter = !!draft && !isAgent && (draft.source !== 'editor' || !!(draft.submitterName || draft.submitterEmail || draft.submitterPhone || draft.submitterChurch));
-// Scheduled publishing (issue #124): every time is shown and entered in America/Chicago, never the viewer's own zone.
+// Scheduled publishing (issue #124): every time is shown and entered in the organization's time zone, never the viewer's own zone.
 const scheduledAt = draft && open ? draft.publishAt : null;
 const suggestionAt = draft && mayPublish && editable ? draft.suggestedPublishAt : null;
 const suggestionUsable = suggestionAt !== null && suggestionAt > Date.now();
@@ -712,9 +713,9 @@ const BAR_NAMES: Record<string, string> = {
                 </div></div>
               </details>
               <details class="ed-group" data-group="church" data-group-default="closed" data-group-auto-open={dropped.church || churchPickerState(Astro.locals.user!, draft).note ? 'true' : undefined} open>
-                <summary class="ed-group-summary"><span>Church</span></summary>
+                <summary class="ed-group-summary"><span>{organization().placeOne}</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
-              <label>Church
+              <label>{organization().placeOne}
                 <input form="draft-form" type="text" id="f-church" name="church" value={draft.church} maxlength="160" autocomplete="off" aria-describedby="church-profile-note" />
               </label>
               <DraftChurchProfile draft={draft} actor={Astro.locals.user!} refused={dropped.church} />
@@ -784,7 +785,7 @@ const BAR_NAMES: Record<string, string> = {
               {draft.submitterEmail && (draft.emailVerified ? <span class="cms-badge ok"> Verified</span> : <span class="cms-badge warn"> Not verified</span>)}
             </dd>
             <dt>Phone</dt><dd>{draft.submitterPhone || '—'}</dd>
-            <dt>Church</dt><dd>{draft.submitterChurch || '—'}</dd>
+            <dt>{organization().placeOne}</dt><dd>{draft.submitterChurch || '—'}</dd>
           </dl>
           <p class="admin-note">Contact details are for editors only and are never published.</p>
         </section>
@@ -822,7 +823,7 @@ const BAR_NAMES: Record<string, string> = {
             {liveNow && <p class="admin-note" id="schedule-no-note">A scheduled publish never adds an “Updated” or “Correction” note, because the story can still change before then. To tell readers, publish the changes yourself.</p>}
             {scheduledAt !== null ? (
               <DraftScheduled draft={draft} at={scheduledAt} mayUnschedule />
-            ) : <p class="admin-note">Choose a day and time and the server publishes this draft then. Times are Central Time (America/Chicago). You can unschedule it, or publish it now, until then.</p>}
+            ) : <p class="admin-note">Choose a day and time and the server publishes this draft then. Times are {zoneWords()} ({organization().timeZone}). You can unschedule it, or publish it now, until then.</p>}
             {suggestionAt !== null && (
               <div class="studio-suggestion" id="agent-suggestion">
                 <p class="admin-note"><strong>AI agent suggests publishing at <time datetime={new Date(suggestionAt).toISOString()}>{fmtChicago(suggestionAt)}</time>.</strong> {suggestionUsable ? 'This is only a suggestion; nothing happens until you schedule it.' : 'That time has passed.'}</p>
@@ -838,7 +839,8 @@ const BAR_NAMES: Record<string, string> = {
             {studioBlocked && <p class="admin-error" role="status" id="schedule-studio-blocked">{errorTextFor('schedule_studio_overwrote')}</p>}
             {!studioBlocked && <form id="schedule-form" method="post" action={`/api/admin/drafts/${draft.id}/schedule`}>
               <input type="hidden" name="version" value={draft.updatedAt} />
-              <label class="ed-field">Publish at (Central Time)
+              <input type="hidden" name="zone" value={organization().timeZone} />
+              <label class="ed-field">Publish at ({zoneWords()})
                 <input type="datetime-local" name="publish_at" required value={scheduledAt !== null ? msToChicagoInput(scheduledAt) : ''} min={msToChicagoInput(Date.now())} data-editor-local />
               </label>
               <p><button type="submit" class="cms-btn secondary">{scheduledAt !== null ? 'Change time' : 'Schedule'}</button></p>

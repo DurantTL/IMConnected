@@ -1,19 +1,19 @@
-// The pieces of issue #180 that the drafts lists and the assignment code both need: the America/Chicago day and the SQL
+// The pieces of issue #180 that the drafts lists and the assignment code both need: the organization's day and the SQL
 // for "Needs a new owner". No database here, so drafts.ts can use it without a cycle. Every string is constant SQL over
 // the drafts table aliased `d`; nothing from a request is ever put into it.
 import { activeSql, roleIdSql } from './actor-sql.ts';
 import { SECTION_KEYS } from './site.ts';
+import { zoneDay } from './organization.ts';
 
 /** As permissions.ts: an assignment to a section this version does not know gives no right to publish there. */
 const KNOWN_SECTION_SQL = `(d.section IN (${SECTION_KEYS.map((k) => `'${k}'`).join(', ')}) OR d.section IN (SELECT added.key FROM added_sections added WHERE added.retired_at IS NULL))`;
 
-/** Today's date in America/Chicago as YYYY-MM-DD. `now` is injectable for tests. */
+/** Today's date in the organization's time zone (issue #255) as YYYY-MM-DD. `now` is injectable for tests. */
 export function chicagoDay(now: number = Date.now()): string {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(now));
-  return ['year', 'month', 'day'].map((type) => parts.find((p) => p.type === type)!.value).join('-');
+  return zoneDay(now);
 }
 
-/** Only open work can be overdue: the due day is over once the Chicago day after it starts. */
+/** Only open work can be overdue: the due day is over once the day after it starts. */
 export const isOverdue = (dueDate: string | null, status: string, now: number = Date.now()): boolean =>
   !!dueDate && (status === 'new' || status === 'in_review') && dueDate < chicagoDay(now);
 

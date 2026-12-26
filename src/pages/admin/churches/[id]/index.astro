@@ -8,6 +8,7 @@ import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
 import { noticeText } from '../../../../lib/admin-ui';
 import { clientIp } from '../../../../lib/request';
 import '../../../../styles/admin-authors.css';
+import { inPlaceWords } from '../../../../lib/organization';
 export const prerender = false;
 const user = Astro.locals.user!;
 if (!can(user, 'church.manage')) return new Response('Not allowed.', { status: 403 });
@@ -60,8 +61,8 @@ const ticked = (name: string, stored: boolean) => (typed ? typed[name] === '1' :
 const notice = success || (Astro.request.method === 'GET' ? noticeText(Astro.url.searchParams.get('n')) : '');
 ---
 <Admin title={c ? c.name : 'Entry not found'} current="churches">
-  <p><a class="au-link" href="/admin/churches">← All churches and schools</a></p>
-  {c && <div class="admin-page-head"><div><p class="admin-eyebrow">Church or school</p><h1>{c.name}</h1></div></div>}
+  <p><a class="au-link" href="/admin/churches">{inPlaceWords('← All churches and schools')}</a></p>
+  {c && <div class="admin-page-head"><div><p class="admin-eyebrow">{inPlaceWords('Church or school')}</p><h1>{c.name}</h1></div></div>}
   {error && <p class="admin-error" role="alert">{error}</p>}
   {conflict && c && <p><a class="au-link" href={`/admin/churches/${c.id}`} target="_blank" rel="noopener">Open the latest version in a new tab</a></p>}
   {notice && <p class="admin-ok" role="status">{notice}</p>}
@@ -76,10 +77,10 @@ const notice = success || (Astro.request.method === 'GET' ? noticeText(Astro.url
       </div>
       <form method="post" action={`/admin/churches/${c.id}`} class="au-form">
         <input type="hidden" name="version" value={version} />
-        <label>Name <span class="hint">A story links only when its church is exactly this name (or one below).</span><input type="text" name="name" value={field('name', c.name)} maxlength={CHURCH_LIMITS.name} required autocomplete="off" /></label>
+        <label>Name <span class="hint">{inPlaceWords('A story links only when its church is exactly this name (or one below).')}</span><input type="text" name="name" value={field('name', c.name)} maxlength={CHURCH_LIMITS.name} required autocomplete="off" /></label>
         <label class="au-check"><input type="checkbox" name="keepOldName" value="1" checked={ticked('keepOldName', false)} />If I change the name, keep linking stories typed “{c.name}”</label>
         <label>Other names used for it <span class="hint">optional, one per line, for example a short name people type</span><textarea name="otherNames" rows="2">{field('otherNames', c.otherNames.join('\n'))}</textarea></label>
-        <label>Type<select name="type">{Object.entries(CHURCH_TYPES).map(([key, label]) => <option value={key} selected={field('type', c.type) === key}>{label}</option>)}</select></label>
+        <label>Type<select name="type">{Object.entries(CHURCH_TYPES).map(([key, label]) => <option value={key} selected={field('type', c.type) === key}>{inPlaceWords(label)}</option>)}</select></label>
         <label>City <span class="hint">optional</span><input type="text" name="city" value={field('city', c.city)} maxlength={CHURCH_LIMITS.city} autocomplete="off" /></label>
         <label>State <span class="hint">optional</span><select name="state"><option value="">Not given</option>{Object.entries(STATES).map(([code, name]) => <option value={code} selected={field('state', c.state) === code}>{name}</option>)}</select></label>
         <label>Website <span class="hint">optional, the full address starting with https://</span><input type="text" name="website" inputmode="url" value={field('website', c.website)} maxlength={CHURCH_LIMITS.website} autocomplete="off" spellcheck="false" /></label>

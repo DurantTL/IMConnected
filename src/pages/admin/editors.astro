@@ -19,6 +19,7 @@ import { OTHER_USER, otherUser } from '../../lib/page-user';
 import SectionChecks from '../../components/SectionChecks.astro';
 import { getSection, inSectionOrder, sections as allSections } from '../../lib/sections';
 import { clientIp } from '../../lib/request';
+import { organization, zoneWords, inPlaceWords } from '../../lib/organization';
 export const prerender = false;
 
 const user = Astro.locals.user!;
@@ -165,7 +166,7 @@ if (Astro.request.method === 'POST') {
         const r = setExtra(user.id, targetId, extraKey, action === 'extra_remove' ? null : {
           effect,
           scope: scoped ? typed('scope') : 'all',
-          // Until the end of that day in Central Time.
+          // Until the end of that day in the organization's time zone.
           endsAt: endsDay ? dayStartMs(addDays(endsDay, 1)) : null,
         }, ip, seenOf(targetId, 'seen'));
         if (r.ok) message = action === 'extra' ? 'Saved for this person.' : 'Removed.';
@@ -211,7 +212,7 @@ const extraText = (e: EditorRow['extras'][number]) => {
   const p = permission(e.permission);
   const reach = e.effect === 'grant' && p?.scoped ? `, ${SCOPE_LABEL[e.scope as Scope]?.toLowerCase() ?? e.scope}` : '';
   const until = e.endsAt === null ? '' : e.endsAt <= Date.now() ? ' (ended)' : `, until ${fullDay(chicagoDay(e.endsAt - 1))}`;
-  return `${e.effect === 'grant' ? 'Given' : 'Taken away'}: ${p?.label ?? e.permission}${reach}${until}`;
+  return `${e.effect === 'grant' ? 'Given' : 'Taken away'}: ${p ? inPlaceWords(p.label) : e.permission}${reach}${until}`;
 };
 const methods = (p: EditorRow) => [p.password ? 'Password' : '', p.passkeys ? 'Passkey' : '', ...p.links.map((l) => (l.provider === 'google' ? 'Google' : 'Microsoft 365'))].filter(Boolean).join(', ') || 'None yet';
 const roleOptionLabel: Record<string, string> = { editor: 'Editor (drafts and publishing)', section: 'Section editor (drafts and publishing in chosen sections)', contributor: 'Contributor (writes their own drafts; can’t publish)', admin: 'Administrator (also manages editors)' };
@@ -399,7 +400,7 @@ const twoFa = (p: (typeof people)[number]) => {
                       <input type="hidden" name="assertion" value="" />
                       <p class="admin-note">Give {p.name} one permission more than their role, or take one away. Choosing a permission they already have an extra for changes it. Connections is for administrators only.</p>
                       <label for={`x-perm-${p.id}`}>Permission</label>
-                      <select id={`x-perm-${p.id}`} name="permission">{extraOptions.map((o) => <option value={o.key} selected={posted?.id === p.id && kept === null && posted.action === 'extra' && extraTyped.permission === o.key}>{o.label}</option>)}</select>
+                      <select id={`x-perm-${p.id}`} name="permission">{extraOptions.map((o) => <option value={o.key} selected={posted?.id === p.id && kept === null && posted.action === 'extra' && extraTyped.permission === o.key}>{inPlaceWords(o.label)}</option>)}</select>
                       <label for={`x-effect-${p.id}`}>Give or take away</label>
                       <select id={`x-effect-${p.id}`} name="effect"><option value="grant">Give</option><option value="remove" selected={posted?.id === p.id && extraTyped.effect === 'remove'}>Take away</option></select>
                       <label for={`x-scope-${p.id}`}>How far it reaches (for story and draft rights)</label>
@@ -464,7 +465,7 @@ const twoFa = (p: (typeof people)[number]) => {
                       <input type="hidden" name="seen" value={mark(p.id)} />
                       <input type="hidden" name="id" value={p.id} />
                       <input type="hidden" name="assertion" value="" />
-                      <p class="admin-note">A pause signs {p.name} out now. They can’t sign in until the day after the last day (Central Time), and then it works again by itself. A story they scheduled that comes due during the pause is not published, then or later: someone else has to publish or schedule it.</p>
+                      <p class="admin-note">A pause signs {p.name} out now. They can’t sign in until the day after the last day ({zoneWords()}), and then it works again by itself. A story they scheduled that comes due during the pause is not published, then or later: someone else has to publish or schedule it.</p>
                       <label for={`pause-${p.id}`}>Last day of the pause</label>
                       <input id={`pause-${p.id}`} type="date" name="until" min={today} max={addDays(today, PAUSE_MAX_DAYS)} required />
                       {needFresh && <FreshField id={`pa-code-${p.id}`} hasPasskeys={hasPk} />}
@@ -524,7 +525,7 @@ const twoFa = (p: (typeof people)[number]) => {
     </>
   ) : (
     <>
-      <p class="admin-note">The people who edit stories for IMConnected. Administrators manage accounts.</p>
+      <p class="admin-note">The people who edit stories for {organization().name}. Administrators manage accounts.</p>
       <ul class="cms-list ec-list">
         {people.filter((p) => p.status === 'active').map((p) => (
           <li class="cms-item"><strong class="title">{p.name}</strong></li>
