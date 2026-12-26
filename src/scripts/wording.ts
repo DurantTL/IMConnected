@@ -30,10 +30,11 @@ const typed = (field: Field) => field.dispatchEvent(new Event('input', { bubbles
 /** The words of an element as one text, and where each piece of it stands. Lines and items never run together. */
 function readElement(scope: Element, skip?: string) {
   const pieces: { node: Node; from: number }[] = [];
-  const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+  const walker = scope.ownerDocument.createTreeWalker(scope, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   const lineOf = (node: Node) => node.parentElement!.closest('p, li, h1, h2, h3, h4, h5, h6, dt, dd, figcaption, td, th, div');
   let text = '', line: Element | null = null;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType !== Node.TEXT_NODE) { if (node.nodeName === 'BR') text += '\n'; continue; }
     const now = lineOf(node);
     if (line && now !== line) text += '\n\n';
     line = now;
@@ -58,11 +59,12 @@ function selectRange(scope: Element, pieces: { node: Node; from: number }[], fro
 function showOnCanvas(where: string, before: string, text: string, m: Match) {
   const scope = document.querySelector<HTMLIFrameElement>('iframe.cv-frame')?.contentDocument?.querySelector(where);
   if (!scope) return;
-  // What a reader does not see of a link: its address.
-  const seen = `${before}\n\n${text.slice(0, m.start)}`.replace(/\]\([^()\n]*\)/g, ']');
+  // Left out of the count, as the page doesn't show them: the addresses of links, and "_" around words in italics.
+  const seen = `${before}\n\n${text.slice(0, m.start)}`.replace(/\]\((?:[^()\n]|\([^()\n]*\))*\)/g, ']').replace(/^ {0,3}\[[^\]\n]*\]:.*$/gm, '').replace(/(^|[^\p{L}\p{N}_])_+|_+(?![\p{L}\p{N}_])/gu, '$1 ');
   const { text: drawn, pieces } = readElement(scope);
   const nth = occurrences(`${seen}${m.found}`, m.found).length - 1;
-  const hits = occurrences(drawn, m.found), hit = hits[Math.min(Math.max(nth, 0), hits.length - 1)];
+  const hit = occurrences(drawn, m.found)[nth];
+  // Never another word instead: typing would replace it.
   if (hit) selectRange(scope, pieces, hit[0], hit[1]);
   else scope.scrollIntoView({ block: 'center' });
 }
@@ -123,7 +125,9 @@ function modulePlaces(blocks: StoryBlock[]): Place[] {
         builder.select(block.id, true);
         const fields = [...document.querySelectorAll<Field>('#studio-panel-module textarea, #studio-panel-module input[type="text"]')];
         const field = fields.find((f) => f.value === text) ?? fields.find((f) => f.value.includes(text));
-        if (field) { const from = field.value.indexOf(text); showField(field, { ...m, start: from + m.start, end: from + m.end }); }
+        if (field) {
+          // A list's items are lines of one box: the line that is the item, before one that only holds its words.
+          const line = `\n${field.value}\n`.indexOf(`\n${text}\n`), from = line < 0 ? field.value.indexOf(text) : line; showField(field, { ...m, start: from + m.start, end: from + m.end }); }
       },
       // The new editor types only into what it can write back exactly; a word must not change that.
       blocked: (m) => (canvasShown() && block.type === 'text' && !(isRich(text) && isRich(put(text, m))) ? 'This part is changed with “Edit as text”.' : ''),
