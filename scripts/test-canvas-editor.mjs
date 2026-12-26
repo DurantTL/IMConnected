@@ -173,6 +173,47 @@ try {
   }
 
   const parts = {
+    // The caret is taken in once a frame. A command given before that frame must still act on the part the caret is in.
+    async stale() {
+      const THREE = [{ id: 'a', type: 'text', text: 'First words.' }, { id: 'b', type: 'text', text: 'Second words.' }, { id: 'c', type: 'text', text: 'Third words.' }];
+      const order = async (page) => (await blocks(page)).map((b) => (b.type === 'text' ? b.text.split(' ')[0] : b.type)).join(' ');
+      /** The caret was in the first paragraph; it is now put in the second while the page's next frame is held back. */
+      async function held(label, act, want, seen = order) {
+        const id = await draft({ storyBlocks: THREE });
+        const photos = await addPhotos(id, 1);
+        const page = await open();
+        page.on('dialog', (d) => d.accept());
+        try {
+          await canvas(page, id);
+          await F(page).locator('#article-body').evaluate((host) => {
+            const win = host.ownerDocument.defaultView;
+            win.requestAnimationFrame = (run) => win.setTimeout(run, 1500);
+            win.cancelAnimationFrame = (timer) => win.clearTimeout(timer);
+          });
+          await caretIn(page, 0);
+          await until(async () => (await F(page).locator('[data-current]').innerText()).startsWith('First'));
+          await caretIn(page, 1);
+          await act(page, photos);
+          let got;
+          await until(async () => (got = await seen(page)) === want, 3000);
+          await sleep(1700); // the held frame has run by now and must not undo it
+          got = await seen(page);
+          check(`before the next frame, ${label} acts where the caret is now`, got === want, got);
+        } catch (error) { check(`before the next frame, ${label} acts where the caret is now`, false, String(error).slice(0, 300)); }
+        await page.context().close();
+      }
+      const press = (command) => (page) => page.locator(`.cv-bar [data-command=${command}]`).click();
+      await held('“Move down”', press('down'), 'First Third Second');
+      await held('“Move up”', press('up'), 'Second First Third');
+      await held('the down arrow on “Drag”', async (page) => { await page.locator('.cv-bar [data-command=drag]').focus(); await page.keyboard.press('ArrowDown'); }, 'First Third Second');
+      await held('Alt+Shift+Down', (page) => page.keyboard.press('Alt+Shift+ArrowDown'), 'First Third Second');
+      await held('“Remove”', press('remove'), 'First Third');
+      await held('“+ Add”', async (page) => { await press('add')(page); await page.getByRole('menuitem', { name: 'Divider' }).click(); }, 'First Second divider Third');
+      await held('a photo pressed in the panel', (page) => page.locator('[data-tray-photos] button').first().click(), 'First Second image Third');
+      await held('“Layouts and parts”', async (page) => { await page.locator('[data-more="modules"]').click(); await page.locator('button[data-library-item][data-add-module="heading"]').click(); }, 'First Second heading Third');
+      await held('“Settings”', press('settings'), 'Second words.', (page) => page.locator('#module-fields textarea').first().inputValue().catch(() => ''));
+    },
+
     // The review of the first version: each check here fails without its fix.
     async review() {
       const page = await open();
@@ -646,7 +687,8 @@ try {
       await page.locator('[data-canvas-toggle]').click();
       await ready(page);
       check('switching keeps unsaved text', await F(page).locator('#article-body').innerText().then((t) => t.includes('Typed in the classic editor, not saved.')));
-      check('the canvas replaces the story card and the title fields; photos and details stay below', await page.locator('#story-builder').isHidden() && await page.locator('[data-classic-words]').isHidden() && await page.locator('#photos [data-card-toggle]').isVisible());
+      // Issue #223: the photos and details are no longer cards under the story but in the one side panel.
+      check('the canvas replaces the story card and the title fields; photos and details are in the side panel', await page.locator('#story-builder').isHidden() && await page.locator('[data-classic-words]').isHidden() && await page.locator('#studio-panel-pictures #photos').isVisible() && await page.locator('#ed-details').isHidden());
       await caretIn(page, 0);
       await page.keyboard.type(' And on the page.');
       await page.locator('[data-canvas-toggle]').click();
@@ -1250,7 +1292,7 @@ try {
       await p.locator('[data-studio-preview]').first().click();
       check('Preview shows what was typed on the canvas', await until(async () => (await p.frameLocator('#preview').locator('body').innerText()).includes('Version one. Version two.')));
       await p.locator('[data-preview-close]').click();
-      await p.locator('[data-studio-tab=history]').click();
+      await p.locator('[data-more=history]').click();
       await until(async () => await p.locator('#draft-revision-choice option').count() > 1);
       await p.locator('#draft-revision-choice').selectOption({ index: 1 });
       await p.locator('#restore-draft-revision').click();

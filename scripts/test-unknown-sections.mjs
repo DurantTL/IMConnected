@@ -372,7 +372,10 @@ try {
     server = start(SERVE, 0, A, 'new'); const old = start(base.root, 1, B, 'base');
     check('both builds start on the same data', await server.ready && await old.ready);
     /** The new editor (issue #221) is later than the older build: leave out its own markup, and nothing else, before comparing. */
-    const withoutCanvas = (s) => s.replace(/<div class="cv-page" data-canvas-readonly=[^>]*><\/div>/g, '').replace(/<div class="cv-switch"[^>]*><button[^>]*>Try the new editor<\/button>\s*<\/div>/g, '')
+    /** Issue #223 tied these fields, which the new editor moves out of the form, to it by name. Others that have the attribute keep it. */
+    const tied = (s) => s.replace(/<input\b[^>]*>/g, (tag) => (/ name="(title|dek|keyPointsPresent|keyPoint[0-2]|photo_\d+_(alt|caption|fit|fitFill|focalX|focalY|zoom)|photoLayout)"/.test(tag) ? tag.replace(' form="draft-form"', '') : tag))
+      .replace(/ data-problem-kind(="[^"]*")?/g, '').replace(/ data-review-back(="[^"]*")?/g, '').replace(/ id="raw-html-warning"/g, '');
+    const withoutCanvas = (s) => tied(s).replace(/<div class="cv-page" data-canvas-readonly=[^>]*><\/div>/g, '').replace(/<div class="cv-switch"[^>]*><button[^>]*>Try the new editor<\/button>\s*<\/div>/g, '')
       .replace(/<div class="cv" id="canvas-editor"[\s\S]*?<div class="cv-menu"[^>]*><\/div>\s*<\/div>/g, '').replace(/ data-classic-words(="[^"]*")?/g, '');
     // The build names the story page's stylesheet after what shares it, so #221 renamed the file; its rules are the same.
     const normal = (s) => withoutCanvas(s).replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.(js|css)/g, '/_astro/$1.$2').replaceAll('/_astro/StoryPage.css', '/_astro/story-view.css').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replaceAll(OLD, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/name="page_user" value="\d+"/g, '').replace(/custom-[0-9a-f-]{36}/g, 'custom-id');

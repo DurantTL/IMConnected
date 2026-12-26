@@ -69,6 +69,8 @@ export function createModel({ root, host, form, bridge, frame }: Setup) {
     /** The builder's list changed (here or in the sidebar), or an undo ran. */
     changed() { drawing.reconcile(); model.words?.sync(); drawing.schedule(); caret.mark(); model.controlsUpdate?.(); },
     scheduleRender: drawing.schedule,
+    /** Editable, but not on the page: its Markdown holds something the page can't take apart. */
+    readOnly: () => bridge.editable && !state.canEdit(),
     restore(value: unknown) {
       const c = value as (import('../../lib/canvas-ops').Caret & { field?: 'title' | 'dek' }) | null | undefined;
       drawing.reconcile();

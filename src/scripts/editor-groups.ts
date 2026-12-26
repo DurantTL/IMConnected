@@ -6,6 +6,7 @@
 // link or the browser's find-in-page). A closed group still submits its fields (they stay in the form).
 // `revealEditorTarget` opens whatever holds a target first, and `keepInView` keeps a toggled header on screen.
 import { initialGroupOpen, readGroupState, writeGroupState } from '../lib/editor-groups';
+import { editorBus } from './editor-bus';
 
 type Group = HTMLElement;
 const root = document.querySelector<HTMLElement>('.editor-studio');
@@ -41,15 +42,22 @@ export function setGroup(g: Group, open: boolean) {
 /** Opens every collapsed group or card that holds `target` (or is it), so it can be seen and focused. True when one was opened. */
 export function revealEditorTarget(target: Element | null): boolean {
   let opened = false;
+  // In the new editor the thing may be in another view of the one panel (issue #223).
+  if (editorBus.panel?.active()) {
+    const view = target?.closest<HTMLElement>('[data-studio-panel]');
+    if (view && (view.hidden || editorBus.panel.sheet())) editorBus.showTab(view.dataset.studioPanel!);
+  }
   for (let el = target?.closest<Group>('details[data-group], [data-card-group]') ?? null; el; el = el.parentElement?.closest<Group>('details[data-group], [data-card-group]') ?? null) {
     if (!isGroupOpen(el)) { setGroup(el, true); opened = true; }
   }
   return opened;
 }
-/** After a toggle or a tab change, a header that ended up outside the window (under the sticky tab row) is scrolled to. */
-export function keepInView(el: Element | null | undefined) {
+/** After a toggle or a tab change, a header that ended up outside the window (under the sticky tab row) is scrolled to.
+    `unless` is asked a frame later: true when the person has been taken somewhere else in the meantime. */
+export function keepInView(el: Element | null | undefined, unless?: () => boolean) {
   if (!el) return;
   requestAnimationFrame(() => {
+    if (unless?.()) return;
     const r = el.getBoundingClientRect();
     const tabs = parseFloat(getComputedStyle(root!).getPropertyValue('--ed-tabs-h')) || 44;
     if (r.top < tabs + 12 || r.bottom > window.innerHeight) (el as HTMLElement).scrollIntoView({ block: 'nearest', behavior: 'instant' as ScrollBehavior });

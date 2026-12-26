@@ -417,3 +417,75 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
 .cv-menu button:disabled { color: var(--e-muted); cursor: not-allowed; }
 .cv-menu.cv-menu-sheet { position: fixed; left: 8px; right: 8px; bottom: 8px; top: auto; max-height: 60vh; }
 /* Narrow screens: one row of tools that scrolls sideways, so it takes little of the screen. */
+
+/* ---- the new editor: the header, the story and one panel (issue #223) ----
+   panel.ts moves the classic editor's own parts into the header and the panel while the new editor is shown. */
+.editor-studio[data-editor="canvas"] :is(#ed-details, .cv-switch, .ed-nav, .ed-undo, .studio-mobile-actions .studio-review-action[data-open-panel], [data-studio-tab="modules"], [data-studio-tab="module"], [data-studio-tab="history"]) { display: none; }
+.ed-bar-more, .ed-sheet-close, .ed-view-back, .ed-sheet-open { display: none; }
+[data-editor="canvas"] .ed-view-back { display: inline-flex; margin: 0 0 10px; }
+[data-editor="canvas"] .ed-bar { flex-wrap: wrap; }
+[data-editor="canvas"] .ed-bar-more { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--e-line); }
+[data-editor="canvas"] .ed-bar-more .ed-work { flex: 1 1 240px; padding: 0 6px; border: 0; background: transparent; }
+[data-editor="canvas"] .ed-phone-toggle[aria-pressed="true"] { background: var(--e-navy); color: #fff; }
+[data-editor="canvas"] .ed-tablist { flex: none; position: static; }
+[data-editor="canvas"] .ed-tabpanel .ed-step { padding: 0 !important; border: 0; background: transparent; }
+[data-editor="canvas"] .ed-tabpanel .ed-card-head .ed-badge, [data-editor="canvas"] .ed-tabpanel .ed-card-summary { display: none; }
+[data-editor="canvas"] .ed-tabpanel .ed-card-head h2 { font-size: 1.1rem; }
+[data-editor="canvas"] .ed-tabpanel .ed-card-head + .ed-group-body { padding-top: 8px; }
+[data-editor="canvas"] .ed-tabpanel ol.ed-photos { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+/* A card here can be narrower than Drag, Up and Down side by side: Drag has its own row. */
+.editor-studio[data-editor="canvas"] .ed-tabpanel .ed-photo .ed-photo-move { flex-wrap: wrap; }
+.editor-studio[data-editor="canvas"] .ed-tabpanel .ed-photo .ed-photo-move .ph-handle { flex-basis: 100%; }
+[data-editor="canvas"] .ed-tabpanel .ed-photo:has(> details.ed-photo-more[open]) { grid-template-columns: minmax(0, 1fr); }
+[data-editor="canvas"] .ed-tabpanel .ed-photo:has(> details.ed-photo-more[open]) > .ed-photo-more { grid-column: 1; grid-row: auto; }
+[data-editor="canvas"] .ed-tabpanel .sb-upload-zone { padding: 12px; margin: 12px 0; }
+[data-editor="canvas"] .ed-tabpanel .ed-type { margin: 0 0 12px; }
+[data-editor="canvas"] .ed-tabpanel .ed-type .ed-seg { display: flex; width: 100%; }
+[data-editor="canvas"] .ed-tabpanel .ed-seg-opt { flex: 1 1 auto; }
+[data-editor="canvas"] .ed-tabpanel .ed-seg-opt span { padding: 0 8px; }
+[data-editor="canvas"] .ed-tabpanel .ed-keypoints-group { margin: 0 0 10px; }
+[data-editor="canvas"] .ed-tabpanel .ed-keypoints-group .ed-key-points label { display: grid; }
+[data-editor="canvas"] .ed-tabpanel .ed-review { margin: 0 0 12px; padding: 12px; }
+[data-editor="canvas"] .ed-sidebar .cv-tray { position: static; max-height: none; overflow: visible; margin: 0 0 16px; }
+[data-editor="canvas"] .ed-sidebar .cv-thumbs { flex-wrap: wrap; overflow: visible; }
+.cv-tray [data-tray-choose] { width: 100%; }
+#raw-html-warning { margin: 0 0 8px; }
+
+/* Phone view: the page inside is 390px of real layout, so the story's own narrow rules apply. */
+.cv-page[data-phone] { width: -moz-fit-content; width: fit-content; max-width: 100%; margin: 8px auto 0; border: 10px solid var(--e-navy); border-radius: 30px; }
+.cv-page[data-phone] .cv-frame { width: 390px; max-width: 100%; }
+
+/* Beside the story: the panel stays in view and scrolls by itself. */
+@media (min-width: 1024px) {
+  [data-js][data-editor="canvas"] .ed-sidebar { display: flex; flex-direction: column; max-height: calc(100vh - 2 * var(--ed-gap)); max-height: calc(100dvh - 2 * var(--ed-gap)); }
+  [data-js][data-editor="canvas"] .ed-sidebar[hidden] { display: none; }
+  [data-editor="canvas"] .ed-tabpanel:not([hidden]) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+}
+/* On a small screen the panel is a sheet, opened from the bar at the bottom (panel.ts places it above the bar or the
+   on-screen keyboard). It is put away as soon as the story is touched or written in. */
+@media (max-width: 1023px) {
+  [data-editor="canvas"] .ed-phone-toggle { margin-left: auto; }
+  [data-editor="canvas"] .ed-sidebar { display: none; position: fixed; z-index: 35; left: 0; right: 0; bottom: 0; width: auto; max-width: 640px; margin: 0 auto; flex-direction: column; max-height: 72vh; border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgb(0 37 58 / .28); }
+  [data-editor="canvas"] .ed-sidebar[data-sheet="open"] { display: flex; }
+  [data-editor="canvas"] .ed-sheet-close { display: inline-flex; flex: none; align-self: flex-end; margin: 6px 8px 0; }
+  [data-editor="canvas"] .ed-tabpanel:not([hidden]) { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  /* In the hand, a photo from the sheet needs to see the page. */
+  html.cv-dragging [data-editor="canvas"] .ed-sidebar { opacity: 0; pointer-events: none; }
+  [data-editor="canvas"] .studio-mobile-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; position: fixed; z-index: 36; bottom: 0; left: 0; right: 0; padding: 8px max(10px, env(safe-area-inset-right, 0px)) calc(6px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)); background: var(--e-card); border-top: 1px solid var(--e-line); box-shadow: 0 -4px 20px #173e4410; }
+  [data-editor="canvas"] .studio-mobile-actions .cms-btn { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; margin: 0; padding: 0 4px; font-size: .8rem; text-align: center; }
+  [data-editor="canvas"] .studio-mobile-actions .ed-sheet-open[aria-expanded="true"] { background: var(--e-navy); border-color: var(--e-navy); color: #fff; }
+  [data-editor="canvas"] .studio-mobile-actions [data-mobile-save-status] { flex: 1 1 100%; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--e-muted); font-size: .68rem; line-height: 1.4; }
+  .editor-studio[data-editor="canvas"] { padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+  .editor-studio[data-editor="canvas"] .ed-canvas { padding-bottom: var(--ed-keyboard, 0px); }
+  html:has(.editor-studio[data-editor="canvas"]) { scroll-padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 520px) {
+  /* One row for the header's quiet buttons, so the story starts higher. */
+  [data-editor="canvas"] .ed-bar-more .ed-work { flex-basis: 100%; }
+  [data-editor="canvas"] .ed-bar-actions { width: auto; margin-left: auto; }
+  [data-editor="canvas"] .ed-bar-more :is(.ed-btn, .cms-btn) { flex: 1 1 0; justify-content: center; min-width: 0; min-height: 44px; margin: 0; padding: 4px 6px; font-size: .78rem; line-height: 1.25; text-align: center; white-space: normal; }
+  /* Already a phone's width: there is nothing narrower to show. */
+  [data-editor="canvas"] .ed-phone-toggle { display: none; }
+  .cv-page[data-phone] { width: auto; margin: 8px 0 0; border-width: 1px; border-color: var(--e-line); border-radius: var(--e-radius); }
+  .cv-page[data-phone] .cv-frame { width: 100%; }
+}

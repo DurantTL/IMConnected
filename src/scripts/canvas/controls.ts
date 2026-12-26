@@ -183,7 +183,7 @@ export function initControls(model: Model, drag: Drag, photos: Photos) {
   const carried = (caret: ops.Caret) => ({ id: caret.id, unit: blockOf(caret.id)?.type === 'text' ? caret.index : -1 });
 
   function run(command: Command, from?: HTMLElement) {
-    if (command === 'photos') { photos.toggle(); return; }
+    if (command === 'photos') { photos.show(); return; }
     if (command === 'drag' || command === 'columns') { model.announce('Drag this onto the page, or press the up and down arrow keys.'); return; }
     if (command === 'left' || command === 'middle' || command === 'right') { drag.setSide(command); from?.focus(); return; }
     if (command === 'smaller' || command === 'larger') { drag.resize(command === 'smaller' ? -1 : 1); from?.focus(); return; }
@@ -346,6 +346,7 @@ export function initControls(model: Model, drag: Drag, photos: Photos) {
     if (s) kept = s;
     const editableNow = model.canEdit();
     bar.hidden = !editableNow;
+    photos.offer();
     const caret = current();
     arrange();
     for (const button of bar.querySelectorAll<HTMLButtonElement>('button[data-command]')) {
