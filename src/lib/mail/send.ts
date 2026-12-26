@@ -29,7 +29,7 @@ function plan(purpose: Purpose, env: Env): Plan | { problem: string } {
   const settings = loadSettings();
   const route = [settings.service, settings.backup].map((id) => adapter(id)).filter((a): a is Adapter => !!a && a.ready(env));
   if (!route.length) return { problem: 'email sending is not configured' };
-  const sender = senderFor(purpose, env, settings);
+  const sender = senderFor(purpose, env, settings, route[0].mailbox?.(env));
   return sender ? { settings, route, sender } : { problem: 'sender address is not configured' };
 }
 
