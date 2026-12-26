@@ -1,0 +1,68 @@
+---
+// Which notices families can send, and the rules for them (issue #270). Administrators only, version-checked.
+import '../../../styles/admin-family.css';
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { saveSettings, settingsView } from '../../../lib/family-notices';
+import { KEEP, KINDS, KIND_INFO, LIMITS, type Settings } from '../../../lib/family-rules';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'family.settings')) return new Response(null, { status: 404 });
+let error = '', success = '';
+let typed: Settings | null = null;
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const number = (name: string) => { const v = String(form.get(name) ?? '').trim(); return v === '' ? 0 : /^\d{1,3}$/.test(v) && Number(v) <= LIMITS.years ? Number(v) : null; };
+    const minAnniversary = number('minAnniversary'), minBirthday = number('minBirthday');
+    const on = form.getAll('on').map(String);
+    typed = { off: KINDS.filter((k) => !on.includes(k)), minAnniversary: minAnniversary ?? 0, minBirthday: minBirthday ?? 0, index: form.get('index') === 'yes' };
+    if (minAnniversary === null || minBirthday === null) fail(400, `Give each number as 0 to ${LIMITS.years}.`);
+    else {
+      const out = saveSettings(typed, Number(form.get('version') ?? -1), user.id, clientIp(Astro.request, Astro.clientAddress));
+      if (out !== 'conflict') return Astro.redirect(`/admin/family-notices/settings?n=${out}`, 303);
+      typed = null;
+      fail(409, 'Someone else saved these settings while you were choosing, so nothing was saved. What is saved now is shown.');
+    }
+  }
+}
+const view = settingsView();
+const shown = typed ?? view.settings;
+---
+<Admin title="Family notice settings" current="family-settings">
+  <div class="fam">
+    <p><a class="fam-link" href="/admin/family-notices">Back to Family notices</a></p>
+    <h1>Family notice settings</h1>
+    <p class="admin-note">Which notices families can send, and the rules for them.</p>
+    {success && <p class="admin-ok" role="status">{success}</p>}
+    {error && <p class="admin-error" role="alert">{error}</p>}
+    <form method="post" action="/admin/family-notices/settings">
+      <input type="hidden" name="version" value={view.version} />
+      <input type="hidden" name="page_user" value={user.id} />
+      <fieldset>
+        <legend>Families can send</legend>
+        {KINDS.map((k) => <label class="fam-check"><input type="checkbox" name="on" value={k} checked={!shown.off.includes(k)} />{KIND_INFO[k].many}</label>)}
+      </fieldset>
+      <div class="fam-row">
+        <label class="fam-field">Anniversaries start at (years married)<input name="minAnniversary" inputmode="numeric" maxlength="3" value={shown.minAnniversary} /></label>
+        <label class="fam-field">Birthdays start at (age)<input name="minBirthday" inputmode="numeric" maxlength="3" value={shown.minBirthday} /></label>
+      </div>
+      <p class="admin-note">0 means any number.</p>
+      <label class="fam-check"><input type="checkbox" name="index" value="yes" checked={shown.index} />Let search engines list family notices</label>
+      <p class="admin-note">Off by default: families did not ask to be found by name in a search.</p>
+      <p class="fam-actions"><button type="submit" class="cms-btn">Save</button></p>
+    </form>
+    <h2>How long things are kept</h2>
+    <p>The sender’s name, email and phone are deleted {KEEP.contacts} days after a notice is approved, set aside or taken down. A notice that was set aside or taken down is deleted, photo and all, after {KEEP.declined} days.</p>
+  </div>
+</Admin>

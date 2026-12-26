@@ -51,7 +51,7 @@ function familyOfLink(href: string): string | null {
   const url = ownLink(href);
   if (!url || !(url.pathname === `/${FAMILY_SLUG}` || url.pathname.startsWith(`/${FAMILY_SLUG}/`)) || !addressFree(FAMILY_SLUG)) return null;
   const parts = url.pathname.split('/').filter(Boolean).slice(1);
-  return parts.length === 0 ? '' : parts[0] === 'send' ? null : kindBySlug(parts[0]) ? parts[0] : '/';
+  return parts.length === 0 || parts[0] === 'page' ? '' : parts[0] === 'send' ? null : kindBySlug(parts[0]) ? parts[0] : '/';
 }
 
 /** A test for "this link would be a dead end". When pages can't be read, nothing counts as dead. */

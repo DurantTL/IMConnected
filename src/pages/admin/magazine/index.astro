@@ -9,6 +9,7 @@ import {
   placementToken, saveMonths, sectionOptions, unplaced, usedMonths, validIssueMonth, version,
 } from '../../../lib/magazine';
 import { wordsOfItem } from '../../../lib/magazine-text';
+import { monthNotices } from '../../../lib/family-notices';
 import { groupSettings, groupsOn, listGroups } from '../../../lib/groups';
 import { shortDay } from '../../../lib/calendar-dates';
 import { chicagoDay } from '../../../lib/work-sql';
@@ -99,6 +100,7 @@ const datesVersion = form ? sentVersion : version('months');
     <nav class="mag-tabs" aria-label="Magazine">
       <a href={magazineHref({ month })} aria-current={tab === 'items' ? 'page' : undefined}>Stories</a>
       <a href={magazineHref({ month, tab: 'dates' })} aria-current={tab === 'dates' ? 'page' : undefined}>Themes and deadlines</a>
+      {can(user, 'family.manage') && <a href={`/admin/magazine/notices?month=${month}`}>Family notices</a>}
       {manages && <a href="/admin/magazine/sections">Magazine sections</a>}
     </nav>
     {success && <p class="admin-ok" role="status">{success}</p>}
@@ -162,7 +164,7 @@ const datesVersion = form ? sentVersion : version('months');
           </section>
         )}
 
-        {items.length > 0 && (
+        {(items.length > 0 || monthNotices(month).length > 0) && (
           <div class="mag-copy">
             <button type="button" class="cms-btn" data-magcopy data-src={textHref} hidden>Copy all text for layout</button>
             <a class="cms-btn secondary" href={textHref} download>Download all text for layout</a>

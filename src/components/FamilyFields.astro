@@ -1,0 +1,28 @@
+---
+// The fields of one kind of family notice in the dashboard (issue #270): adding one in the office and editing one.
+import { KIND_INFO, LIMITS, type Fields } from '../lib/family-rules';
+import { LIMITS as SITE_LIMITS } from '../lib/limits';
+import { groupOptions, groupWord, groupsOn } from '../lib/groups';
+
+interface Props { values: Fields; hasPhoto?: boolean }
+const { values: v, hasPhoto = false } = Astro.props;
+const info = KIND_INFO[v.kind];
+const groups = groupsOn() ? groupOptions(v.group) : [];
+---
+<label class="fam-field">{info.names.label}<input name="names" value={v.names} maxlength={LIMITS.names} required /></label>
+{info.years && <label class="fam-field">{info.years.label}<input name="years" value={v.years} inputmode="numeric" maxlength="3" required /></label>}
+<div class="fam-row">
+  {info.born && <label class="fam-field">{info.born}<input type="date" name="born" value={v.born} /></label>}
+  {info.date && <label class="fam-field">{info.date.label}<input type="date" name="date" value={v.date} required={info.date.required} /></label>}
+</div>
+{info.place && <label class="fam-field">{info.place}<input name="place" value={v.place} maxlength={LIMITS.place} /></label>}
+<label class="fam-field">{info.text.label}<textarea name="text" rows="8" maxlength={LIMITS.text} required={info.text.required}>{v.text}</textarea></label>
+<div class="fam-row">
+  <label class="fam-field">Church<input name="church" value={v.church} maxlength={LIMITS.church} /></label>
+  {groups.length > 0 && (
+    <label class="fam-field">{groupWord()}<select name="group"><option value="">None</option>{groups.map((g) => <option value={g.key} selected={g.key === v.group}>{g.name}</option>)}</select></label>
+  )}
+</div>
+<label class="fam-field">{hasPhoto ? 'Replace the photo' : 'Photo (optional)'}<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/avif" /></label>
+<p class="admin-note">One photo, at most {SITE_LIMITS.maxPhotoMB} MB.</p>
+<label class="fam-field">Describe the photo for people who can’t see it<input name="photoAlt" value={v.photoAlt} maxlength={LIMITS.photoAlt} /></label>

@@ -10,6 +10,8 @@ import { stripMediaMarkers } from './story-media';
 import { cleanField } from './search';
 import { groupNames, groupsOn } from './groups';
 import { fullDay } from './calendar-dates';
+import { monthNotices } from './family-notices';
+import { KIND_INFO } from './family-rules';
 import { getMonth, listSections, monthName, type Item } from './magazine';
 
 /** A story's Markdown as the words a layout program wants: paragraphs, lists and line breaks kept, markup gone. */
@@ -97,6 +99,14 @@ export function layoutText(month: string, items: Item[]): string {
       out.push([w.credit && `Photo credit: ${w.credit}`, ...w.photos.map((p) => `Photo: ${p.file}${p.caption ? ` | Caption: ${p.caption}` : ''}`)].filter(Boolean).join('\n'));
     }
     out.push('* * *');
+  }
+  // Family notices placed in this issue (issue #270): after the stories, grouped by kind, names and text only.
+  let kind = '';
+  for (const n of monthNotices(month)) {
+    if (!kind) out.push('==== FAMILY NOTICES ====');
+    if (n.kind !== kind) out.push(KIND_INFO[n.kind].many.toUpperCase());
+    kind = n.kind;
+    out.push([n.names, n.text].filter(Boolean).join('\n'));
   }
   return `${out.join('\n\n')}\n`;
 }

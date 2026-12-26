@@ -81,6 +81,8 @@ function answers(k: Known, path: string, from: LinkFrom, moves: number): Answer 
     if (second === 'photo') return 'unknown';
     if (parts.length === 1) return yes(k.family.size);
     if (second === 'send') return yes(parts.length === 2);
+    const all = [...k.family.values()].reduce((a, b) => a + b, 0);
+    if (second === 'page') return yes(parts.length === 3 && NUMBER.test(parts[2]) && Number(parts[2]) <= pageCount(all));
     const count = k.family.get(second) ?? 0;
     if (parts.length === 2) return yes(count);
     return yes(count && parts.length === 4 && parts[2] === 'page' && NUMBER.test(parts[3]) && Number(parts[3]) <= pageCount(count));

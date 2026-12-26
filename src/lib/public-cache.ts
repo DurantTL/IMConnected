@@ -85,7 +85,8 @@ function cacheKeyFor(pathname: string): string | null {
   }
   // /family-notices/, /family-notices/<kind>/ and their page/<n>/ (issue #270). The form and the photos are never kept.
   if (parts[1] === 'family-notices' && addressFree('family-notices')) {
-    const shape = parts.length === 2 || ((parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && kindBySlug(parts[2]) !== undefined);
+    const shape = parts.length === 2 || ((parts.length === 3 || (parts.length === 5 && parts[3] === 'page' && PAGE_NUMBER.test(parts[4]))) && kindBySlug(parts[2]) !== undefined)
+      || (parts.length === 4 && parts[2] === 'page' && PAGE_NUMBER.test(parts[3]));
     return shape && featureOn('familynotices') ? path : null;
   }
   // /pages/<slug> (issue #189). Only 200 pages are kept, so unknown, unpublished and moved addresses never are.
