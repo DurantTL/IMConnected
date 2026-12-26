@@ -60,6 +60,8 @@ export interface CalendarView {
   /** Set for the day view; its month is `month`. */
   day: string;
   hide: CalendarKind[];
+  /** Issue #267: a conference or group's key, or 'none'. Only its form is checked here; the page asks groupFilter(). */
+  group?: string;
   today: string;
 }
 
@@ -75,11 +77,12 @@ export function readCalendarView(params: URLSearchParams, now = Date.now()): Cal
   const day = validDay(rawDay) && inRange(rawDay.slice(0, 7)) ? rawDay : '';
   const month = day ? day.slice(0, 7) : inRange(rawMonth) ? rawMonth : today.slice(0, 7);
   const asked = new Set((params.get('hide') ?? '').slice(0, 200).split(','));
-  return { month, day, hide: CALENDAR_KINDS.filter((k) => asked.has(k)), today };
+  const group = params.get('group') ?? '';
+  return { month, day, hide: CALENDAR_KINDS.filter((k) => asked.has(k)), ...(/^[a-z0-9-]{1,60}$/.test(group) ? { group } : {}), today };
 }
 
 /** The canonical address: `?month=` or `?day=`, plus `hide=` when something is off. */
-export function calendarHref(view: Pick<CalendarView, 'month' | 'day' | 'hide'>): string {
+export function calendarHref(view: Pick<CalendarView, 'month' | 'day' | 'hide' | 'group'>): string {
   const where = view.day ? `day=${view.day}` : `month=${view.month}`;
-  return `${CALENDAR_PATH}?${where}${view.hide.length ? `&hide=${view.hide.join(',')}` : ''}`;
+  return `${CALENDAR_PATH}?${where}${view.hide.length ? `&hide=${view.hide.join(',')}` : ''}${view.group ? `&group=${view.group}` : ''}`;
 }

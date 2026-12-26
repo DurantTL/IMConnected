@@ -1,4 +1,6 @@
 ---
+import GroupBar from '../../components/GroupBar.astro';
+import { groupFilter } from '../../lib/groups';
 import { TYPE_BADGE } from '../../lib/content-types';
 import { renderLive } from '../../lib/type-render';
 import { publishingRules, secondPersonNeeded, secondPersonText } from '../../lib/publishing';
@@ -49,10 +51,11 @@ const q = Astro.url.searchParams;
 const idOf = (name: string) => { const v = q.get(name) ?? ''; return /^\d{1,12}$/.test(v) ? Number(v) : null; };
 
 // The queue: what "Needs your check" lists for this person, oldest first, through the same scoped query.
+const group = groupFilter(q.get('group'));
 const queue: DraftListItem[] = [];
 let total = 0;
 for (let page = 1; page <= 10; page++) {
-  const got = listDraftsPage({ check: 'yes', kind: 'all', sort: 'created_asc', perPage: '100', page: String(page) }, scope, user);
+  const got = listDraftsPage({ group, check: 'yes', kind: 'all', sort: 'created_asc', perPage: '100', page: String(page) }, scope, user);
   total = got.total;
   queue.push(...got.items);
   if (queue.length >= total || !got.items.length) break;
@@ -83,7 +86,7 @@ const modular = !!draft?.storyBlocks?.length;
 const photos = draft ? listPhotos(draft.id) : [];
 const next = queue.length > 1 ? queue[(at + 1) % queue.length] : undefined;
 const prev = queue.length > 1 ? queue[(at - 1 + queue.length) % queue.length] : undefined;
-const hrefOf = (id: number) => `/admin/review?draft=${id}`;
+const hrefOf = (id: number) => `/admin/review?draft=${id}${group ? `&group=${group}` : ''}`;
 
 // What the last action did, checked against the draft as it stands now, so a made-up address says nothing.
 const n = q.get('n');
@@ -197,6 +200,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
       {next && <p class="rv-steps"><a href={hrefOf(prev!.id)}>Previous</a> <a href={hrefOf(next.id)}>Skip to the next</a></p>}
       {queue.length > 0 && <a class="rv-open-queue" href="#rv-queue">Queue ({total})</a>}
     </div>
+    <GroupBar action="/admin/review" value={group} />
 
     {said && (
       <div class="rv-said" role="status" data-done={done!.id}>

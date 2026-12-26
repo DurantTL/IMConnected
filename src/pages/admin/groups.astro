@@ -1,0 +1,110 @@
+---
+// Conferences or groups (issue #267): the list, and the word for one of them. One plain form post, no JavaScript needed;
+// every button saves what is typed and then does its one thing. The rules and saving are in groups.ts. This address
+// answers 404 while the feature is off (features-rules.ts).
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../lib/permissions';
+import { GROUP_LIMITS, groupSettings, groupUse, listGroups, saveGroups, type GroupsChange } from '../../lib/groups';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'groups.manage')) return new Response('Administrators only.', { status: 403 });
+
+let error = '', success = '', form: FormData | null = null, sentVersion = 0;
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const got = await readFormLimited(Astro.request, 64 * 1024);
+  if (!got || got === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else {
+    const read = (name: string) => String(got.get(name) ?? '').slice(0, 300);
+    sentVersion = Number(got.get('version'));
+    const [verb, key = ''] = read('do').split(':');
+    const action: GroupsChange['action'] = verb === 'add' ? { do: 'add', name: read('new_name'), shortName: read('new_short') }
+      : verb === 'up' || verb === 'down' || verb === 'retire' || verb === 'restore' || verb === 'remove' ? { do: verb, key }
+      : { do: 'save' };
+    const names = new Map(listGroups().filter((g) => got.has(`name_${g.key}`)).map((g) => [g.key, { name: read(`name_${g.key}`), shortName: read(`short_${g.key}`) }]));
+    if (otherUser(got.get('page_user'), user.id)) fail(409, OTHER_USER);
+    else {
+      const saved = saveGroups({ word: read('word'), plural: read('plural'), names, action }, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
+      if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/groups?n=${saved.status}`, 303);
+      if (saved.status === 'invalid') { fail(400, saved.error); form = got; }
+      else fail(409, 'Someone else saved this list while you were editing, so nothing was saved. What is saved now is shown below: make your change again.');
+    }
+  }
+}
+
+const settings = groupSettings();
+const list = listGroups();
+const use = groupUse();
+// A refused save keeps what was typed and the version the form was opened with; after a conflict what is saved is shown.
+const typed = (name: string, saved: string) => (form ? String(form.get(name) ?? saved) : saved);
+const version = form ? sentVersion : settings.version;
+const word = settings.word.toLowerCase();
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+---
+<Admin title={settings.plural} current="groups">
+  <p class="admin-eyebrow">Site</p>
+  <h1>{settings.plural}</h1>
+  <p>The groups that share this system. Each story, event and announcement can belong to one.</p>
+  <p class="admin-note">If you are one organization, you can turn this off under <a href="/admin/features">Features</a>. What was tagged stays.</p>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  <form class="admin-card grp-form" method="post" action="/admin/groups">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <button class="visually-hidden" type="submit" name="do" value="save" tabindex="-1" aria-hidden="true">Save</button>
+    <div class="grp-row">
+      <label>What you call one<input name="word" value={typed('word', settings.word)} maxlength={GROUP_LIMITS.word} required aria-describedby="grp-word-note" /></label>
+      <label>More than one<input name="plural" value={typed('plural', settings.plural)} maxlength={GROUP_LIMITS.word} required /></label>
+    </div>
+    <p class="admin-note" id="grp-word-note">Conference, Region, Campus, Edition.</p>
+    <ul class="grp-list">
+      {list.map((g, i) => {
+        const used = use.get(g.key);
+        return (
+          <li data-group-key={g.key}>
+            <div class="grp-row">
+              <label>Name<span class="visually-hidden"> of {g.name}</span><input name={`name_${g.key}`} value={typed(`name_${g.key}`, g.name)} maxlength={GROUP_LIMITS.name} required /></label>
+              <label>Short name<span class="visually-hidden"> of {g.name}</span><input name={`short_${g.key}`} value={typed(`short_${g.key}`, g.shortName)} maxlength={GROUP_LIMITS.shortName} /></label>
+            </div>
+            <p class="admin-note">{count(used?.items ?? 0, 'item', 'items')}{used?.people ? `, ${count(used.people, 'person', 'people')}` : ''}{g.retired ? ' · Retired: not offered for new choices' : ''}</p>
+            <div class="grp-actions">
+              {i > 0 && <button type="submit" class="cms-btn secondary" name="do" value={`up:${g.key}`}>Move up<span class="visually-hidden">: {g.name}</span></button>}
+              {i < list.length - 1 && <button type="submit" class="cms-btn secondary" name="do" value={`down:${g.key}`}>Move down<span class="visually-hidden">: {g.name}</span></button>}
+              <button type="submit" class="cms-btn secondary" name="do" value={`${g.retired ? 'restore' : 'retire'}:${g.key}`}>{g.retired ? 'Use again' : 'Retire'}<span class="visually-hidden">: {g.name}</span></button>
+              {!used && <button type="submit" class="cms-btn danger" name="do" value={`remove:${g.key}`}>Remove<span class="visually-hidden">: {g.name}</span></button>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+    {!list.length && <p>Nothing in the list yet. Add your first one below.</p>}
+    <button type="submit" name="do" value="save" class="cms-btn">Save</button>
+    <fieldset class="grp-add">
+      <legend>Add one</legend>
+      <div class="grp-row">
+        <label>New {word}<input name="new_name" value={typed('new_name', '')} maxlength={GROUP_LIMITS.name} /></label>
+        <label>Short name<span class="visually-hidden"> of the new {word}</span><input name="new_short" value={typed('new_short', '')} maxlength={GROUP_LIMITS.shortName} /></label>
+      </div>
+      <button type="submit" name="do" value="add" class="cms-btn secondary">Add</button>
+    </fieldset>
+    <p class="admin-note">Each one can have its own people. Choose them on the People screen.</p>
+  </form>
+</Admin>
+<style is:global>
+  .grp-form { max-width: 40rem; }
+  .grp-row { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+  .grp-row label { flex: 1 1 14rem; min-width: 0; font-weight: 700; }
+  .grp-form input:not([type="hidden"]) { display: block; width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+  .grp-list { list-style: none; margin: 16px 0; padding: 0; }
+  .grp-list li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  .grp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .grp-form button { min-height: 44px; }
+  .grp-add { margin-top: 24px; border: 1px solid var(--line); border-radius: 8px; }
+</style>

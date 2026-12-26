@@ -1,4 +1,6 @@
 ---
+import GroupBar from '../../components/GroupBar.astro';
+import { groupFilter } from '../../lib/groups';
 import { featureOn } from '../../lib/features';
 import { can } from '../../lib/permissions';
 // The editorial calendar (issue #186): a month, or one day behind "n more". Read only: no form and no action; every
@@ -21,11 +23,12 @@ const DAY_PER_DAY = 500;
 const now = Date.now();
 const view = readCalendarView(Astro.url.searchParams, now);
 const { month, day, today, hide } = view;
+view.group = groupFilter(view.group) || undefined;
 const last = lastMonth(today);
 if (!can(Astro.locals.user, 'calendar.view')) return new Response('You don’t have permission to do that.', { status: 403 });
 const data = loadCalendar(Astro.locals.user!, day
-  ? { from: day, to: addDays(day, 1), perDay: DAY_PER_DAY, hide, now }
-  : { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, perDay: MONTH_PER_DAY, hide, now });
+  ? { from: day, to: addDays(day, 1), perDay: DAY_PER_DAY, hide, group: view.group, now }
+  : { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, perDay: MONTH_PER_DAY, hide, group: view.group, now });
 const total = [...data.days.values()].reduce((n, d) => n + d.total, 0);
 // Issue #296: kinds of entry for a feature that is turned off are not offered.
 const offered = CALENDAR_KINDS.filter((k) => (k === 'events' ? featureOn('events') || featureOn('livestreams') : k === 'issues' ? featureOn('newsletter') : true));
@@ -70,6 +73,8 @@ const moreHref = (d: string) => to({ day: d });
         {day && <a href={to({ day: '' })}>Back to {monthName(month)}</a>}
       </nav>
     </div>
+
+    <GroupBar action="/admin/calendar" value={view.group ?? ''} keep={{ [day ? 'day' : 'month']: day || month, hide: hide.join(',') }} />
 
     <nav aria-label="Show or hide kinds of entry" class="cal-filters">
       <p aria-hidden="true">Show:</p>

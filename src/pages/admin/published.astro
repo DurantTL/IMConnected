@@ -1,4 +1,6 @@
 ---
+import GroupFilter from '../../components/GroupFilter.astro';
+import { groupChip, groupPrefixes } from '../../lib/groups';
 import { CONTENT_TYPES, TYPE_BADGE, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../../lib/content-types';
 import { featureOn, kindOn, kindOffNote } from '../../lib/features';
 import Admin from '../../layouts/Admin.astro';
@@ -55,7 +57,7 @@ const SORT_LABELS: Record<string, string> = {
 
 /** The list address for a filter, leaving out every default. */
 function href(over: Partial<PublishedFilter> & { edited?: boolean } = {}, keep = true): string {
-  const g: PublishedFilter = keep ? { ...f, ...over } : { ...f, q: '', section: '', area: '', issue: null, year: '', featured: false, openDraft: false, editedThisMonth: false, page: 1, ...over };
+  const g: PublishedFilter = keep ? { ...f, ...over } : { ...f, q: '', section: '', area: '', group: '', issue: null, year: '', featured: false, openDraft: false, editedThisMonth: false, page: 1, ...over };
   return publishedHref(g);
 }
 // Row and bulk actions return to this same view; the server rebuilds the address from it (never the raw text).
@@ -69,9 +71,10 @@ const KIND_TITLE = { all: 'Published', story: 'Published stories', announcement:
 const noun = isContentType(f.kind) ? [TYPE_LABEL[f.kind].toLowerCase(), TYPE_PLURAL[f.kind].toLowerCase()] : f.kind === 'announcement' ? ['announcement', 'announcements'] : f.kind === 'event' ? ['event', 'events'] : f.kind === 'story' ? ['story', 'stories'] : ['item', 'items'];
 const backValue = Astro.url.pathname + Astro.url.search;
 
-const anyFilter = !!(f.q || f.section || f.issue !== null || f.year || f.featured || f.openDraft || f.editedThisMonth);
+const inGroup = groupPrefixes();
+const anyFilter = !!(f.q || f.section || f.group || f.issue !== null || f.year || f.featured || f.openDraft || f.editedThisMonth);
 const flags = { featured: f.featured, openDraft: f.openDraft, edited: f.editedThisMonth, year: !!counts.year && f.year === counts.year };
-const other = !!(f.q || f.section || f.issue !== null || (f.year && f.year !== counts.year));
+const other = !!(f.q || f.section || f.group || f.issue !== null || (f.year && f.year !== counts.year));
 // A card is current when its filter is the only one in use.
 const only = (k: keyof typeof flags) => !other && (Object.keys(flags) as (keyof typeof flags)[]).every((x) => flags[x] === (x === k));
 const cards = [
@@ -87,6 +90,7 @@ const chips: { label: string; remove: string }[] = [];
 if (f.q) chips.push({ label: `Search: ${f.q}`, remove: href({ q: '', page: 1 }) });
 if (f.section) chips.push({ label: `Section: ${sec?.label ?? f.section}`, remove: href({ section: '', area: '', page: 1 }) });
 if (f.area) chips.push({ label: `Area: ${sec?.areas?.find((a) => a.key === f.area)?.label ?? f.area}`, remove: href({ area: '', page: 1 }) });
+if (f.group) chips.push({ label: groupChip(f.group), remove: href({ group: '', page: 1 }) });
 if (f.issue !== null) chips.push({ label: f.issue === 'none' ? 'No issue' : `Issue #${f.issue}`, remove: href({ issue: null, page: 1 }) });
 if (f.year) chips.push({ label: `Year: ${f.year}`, remove: href({ year: '', page: 1 }) });
 if (f.featured) chips.push({ label: 'Featured', remove: href({ featured: false, page: 1 }) });
@@ -140,6 +144,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
           {sec?.areas?.map((a) => <option value={a.key} selected={f.area === a.key}>{a.label}</option>)}
         </select>
       </label>
+      <GroupFilter value={f.group} />
       {featureOn('newsletter') && <label>Issue
         <select name="issue">
           <option value="">All issues</option>
@@ -205,7 +210,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
               </td>
               <td class="adm-story" data-label="">
                 {kindOn(r.kind) ? <a class="adm-title" href={`${base}/stories/${r.slug}/`} rel="noopener">{r.title || r.slug}</a> : <span class="adm-title">{r.title || r.slug}</span>}
-                <span class="adm-sub">{f.kind === 'all' && <span class={`adm-badge kind-${r.kind}`}>{KIND_BADGE[r.kind]}{kindOffNote(r.kind)}</span>}{f.kind === 'all' ? ' ' : ''}{r.church ? `${r.church} · ` : ''}/stories/{r.slug}/</span>
+                <span class="adm-sub">{f.kind === 'all' && <span class={`adm-badge kind-${r.kind}`}>{KIND_BADGE[r.kind]}{kindOffNote(r.kind)}</span>}{f.kind === 'all' ? ' ' : ''}{inGroup(r.groupKey)}{r.church ? `${r.church} · ` : ''}/stories/{r.slug}/</span>
               </td>
               <td data-label="State">
                 {kindOn(r.kind) ? <span class="adm-badge live">Live</span> : <span class="adm-badge rejected">Hidden: turned off</span>}

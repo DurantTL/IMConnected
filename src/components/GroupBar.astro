@@ -1,0 +1,15 @@
+---
+// The group menu as its own small form, for pages with no other filter form (calendar, review). Nothing while off.
+import GroupFilter from './GroupFilter.astro';
+import { groupsOn } from '../lib/groups';
+
+interface Props { action: string; value: string; keep?: Record<string, string> }
+const { action, value, keep = {} } = Astro.props;
+---
+{groupsOn() && (
+  <form method="get" action={action} style="display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin:0 0 16px">
+    {Object.entries(keep).filter(([, v]) => v).map(([name, v]) => <input type="hidden" name={name} value={v} />)}
+    <GroupFilter value={value} />
+    <button class="cms-btn secondary" type="submit">Show</button>
+  </form>
+)}

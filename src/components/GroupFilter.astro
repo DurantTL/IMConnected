@@ -1,0 +1,16 @@
+---
+// A list's conference or group menu (issue #267), shown only while the feature is on. Retired ones stay, to find old items.
+import { groupsOn, groupWord, listGroups } from '../lib/groups';
+
+interface Props { value: string }
+const { value } = Astro.props;
+---
+{groupsOn() && (
+  <label>{groupWord()}
+    <select name="group">
+      <option value="">Any</option>
+      <option value="none" selected={value === 'none'}>None</option>
+      {listGroups().map((g) => <option value={g.key} selected={g.key === value}>{g.name}{g.retired ? ' (retired)' : ''}</option>)}
+    </select>
+  </label>
+)}

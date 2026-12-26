@@ -212,6 +212,11 @@ export const GUIDES: Guide[] = [
     'Press “Review changes”, read the list, then press “Save these changes”.',
     'To add a whole section, press “Add a section”, fill it in, press “Review the new section”, then “Add this section”.',
   ]),
+  g('groups', 'groups', 'Set up conferences or groups', 'conference region campus edition union team tag communicator', '/admin/groups', [
+    'Under “What you call one”, say what your groups are, such as conference, region or campus.',
+    'Type a name under “Add one” and press “Add”.',
+    'Press “Save” after you change a name. One that is in use can be retired with “Retire”, so it is not offered again.',
+  ]),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
     'Press “Preview” to look, then “Save layout”.',

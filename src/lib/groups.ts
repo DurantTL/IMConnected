@@ -27,6 +27,19 @@ export const listGroups = (): Group[] =>
 /** The groups that can be chosen now. */
 export const currentGroups = (): Group[] => listGroups().filter((g) => !g.retired);
 export const groupNames = (): Map<string, string> => new Map(listGroups().map((g) => [g.key, g.name]));
+/** A story's group as readers and feeds see it: only while the feature is on and the group is still listed. */
+export function publicGroup(key: string | undefined): { key: string; name: string } | undefined {
+  if (!key || !groupsOn()) return undefined;
+  const name = groupNames().get(key);
+  return name ? { key, name } : undefined;
+}
+/** What a list row shows before its other words: "Name · ", or nothing (none set, or the feature off). */
+export function groupPrefixes(): (key: string) => string {
+  const names = groupsOn() ? groupNames() : new Map<string, string>();
+  return (key) => (names.has(key) ? `${names.get(key)} · ` : '');
+}
+/** The words on a filter chip ("Conference: Name"). */
+export const groupChip = (key: string): string => `${groupWord()}: ${key === 'none' ? 'None' : groupNames().get(key) ?? key}`;
 
 /** May `key` be stored where `stored` is now? None and no change always; otherwise only a group in use, while the feature is on. */
 export const groupAllowed = (key: string, stored = ''): boolean => key === stored || (groupsOn() && (key === '' || currentGroups().some((g) => g.key === key)));

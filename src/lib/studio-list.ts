@@ -1,3 +1,5 @@
+import { publicGroup } from './groups';
+import { loadDraftItem } from './draft-access';
 import { featureOn, kindOn } from './features';
 import { belongsToSection } from './site';
 // The story list IMConnected Studio imports from (GET /api/stories).
@@ -52,9 +54,11 @@ function draftAsFeedSource(slugOrId: string, d: Draft, photos: DraftPhoto[]): Fe
   const rest = lead ? photos.slice(1).filter(publicPhoto) : [];
   // A stored date that isn't a real calendar day (older drafts were saved with a loose check) must not break the whole list.
   const date = validDate(d.date) ? new Date(`${d.date}T00:00:00Z`) : new Date(d.createdAt);
+  const group = publicGroup(loadDraftItem(d.id)?.group); // issue #267
   return {
     id: slugOrId,
     data: {
+      ...(group ? { group } : {}),
       announcement: d.announcement,
       ...(d.contentType ? { contentType: d.contentType, ...(d.liveDetails ? { liveStream: d.liveDetails } : {}) } : {}),
       title: d.title || 'Untitled story',

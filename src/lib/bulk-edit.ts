@@ -3,14 +3,15 @@
 // live stories go through the story writer (one transaction, rev bumped, edited_at set, search entry, cache invalidation).
 // Audit entries list field NAMES only, never values.
 import { contentProblems, publishingRules } from './publishing';
-import { kindOn } from './features';
+import { featureOn, kindOn } from './features';
+import { groupAllowed, groupNames, groupWord } from './groups';
 import { getDraft, getDraftBySlug, isEditable, saveDraft, type DraftFields } from './drafts';
 import { editLiveStory, validSlug } from './story-publish';
 import { sections, getSection, isValidArea, normalizeAdditionalSections, parseAdditionalSections, currentPlace, currentSectionKey, retirements } from './sections';
 import { validDate } from './storyfile';
 import { EditorError, ERRORS } from './messages';
 import { audit } from './auth/audit';
-import { loadActor, loadDraftItem, userMay, storyItem } from './draft-access';
+import { loadActor, loadDraftItem, userMay, storyItem, storyGroup } from './draft-access';
 import { can, mayMoveDraft, mergeAdditional, type Actor } from './permissions';
 import { normalizeAnnouncement, type Announcement } from './announcement';
 
@@ -27,12 +28,14 @@ export interface EditChanges {
   /** Content type (issue #154). `eventDate` applies to every item set to Event. */
   contentType?: 'story' | 'announcement' | 'event';
   eventDate?: string;
+  /** Conference or group (issue #267); '' = none. */
+  group?: string;
 }
 
 export type EditResult = { ok: true; title: string; slug?: string; changed: string[] } | { ok: false; reason: string; code?: 'conflict' };
 
 /** Every form field the edit step uses; the confirmation and retry forms carry them forward. */
-export const EDIT_FORM_KEYS = ['tick_section', 'e_section', 'tick_area', 'e_area', 'tick_add', 'e_add', 'tick_remove', 'e_remove', 'tick_featured', 'e_featured', 'tick_date', 'e_date', 'tick_type', 'e_type', 'e_event_date'];
+export const EDIT_FORM_KEYS = ['tick_section', 'e_section', 'tick_area', 'e_area', 'tick_add', 'e_add', 'tick_remove', 'e_remove', 'tick_featured', 'e_featured', 'tick_date', 'e_date', 'tick_type', 'e_type', 'e_event_date', 'tick_group', 'e_group'];
 
 const allAreas = () => sections().flatMap((s) => (s.areas ?? []).map((a) => ({ section: s, key: a.key, label: a.label })));
 const sectionLabelOf = (key: string) => getSection(key)?.label ?? key;
@@ -87,6 +90,12 @@ export function parseEditChanges(form: FormData): { changes: EditChanges; error?
       changes.eventDate = d;
     }
   }
+  if (ticked('group')) {
+    const v = text('e_group');
+    const key = v === 'none' ? '' : v;
+    if (!featureOn('groups') || !v || !groupAllowed(key)) return fail(ERRORS.bad_group);
+    changes.group = key;
+  }
   if (Object.keys(changes).length === 0) return fail('Tick at least one field to change.');
   return { changes };
 }
@@ -107,11 +116,12 @@ export function describeChanges(c: EditChanges): string[] {
     const label = { story: 'Story (any event date, location, links and video are cleared)', announcement: 'Announcement', event: c.eventDate ? `Event (items without an event date get ${c.eventDate}; an existing event date is kept)` : 'Event (an item with no event date is skipped, with a reason)' }[c.contentType];
     out.push(`Content type: ${label}`);
   }
+  if (c.group !== undefined) out.push(`${groupWord()}: ${c.group ? groupNames().get(c.group) ?? c.group : 'None'}`);
   return out;
 }
 
-interface EditTarget { contentType?: string; section: string; area?: string; column?: string; additionalSections?: string[]; featured: boolean; date: string; announcement?: Announcement | null }
-interface Patch { contentType?: ''; section: string; area: string; column: string; additionalSections: string[]; featured: boolean; date: string; announcement?: Announcement | null }
+interface EditTarget { contentType?: string; section: string; area?: string; column?: string; additionalSections?: string[]; featured: boolean; date: string; announcement?: Announcement | null; groupKey?: string }
+interface Patch { groupKey?: string; contentType?: ''; section: string; area: string; column: string; additionalSections: string[]; featured: boolean; date: string; announcement?: Announcement | null }
 
 /**
  * The announcement an item gets from the ticked content type. Story clears it; Announcement keeps what is stored (an event's
@@ -154,6 +164,7 @@ export function applyEdit(cur: EditTarget, c: EditChanges, actor: Actor | null):
     patch.contentType = ''; // issue #259: an item has one type
     patch.announcement = next.value;
   }
+  if (c.group !== undefined) patch.groupKey = c.group;
   const before = parseAdditionalSections(cur.additionalSections ?? [], cur.section);
   const changed: string[] = [];
   if (patch.section !== cur.section) changed.push('section');
@@ -161,6 +172,7 @@ export function applyEdit(cur: EditTarget, c: EditChanges, actor: Actor | null):
   if (JSON.stringify(before) !== JSON.stringify(additionalSections)) changed.push('additionalSections');
   if (patch.featured !== cur.featured) changed.push('featured');
   if (patch.date !== cur.date) changed.push('date');
+  if (patch.groupKey !== undefined && patch.groupKey !== (cur.groupKey ?? '')) changed.push('group');
   if (c.contentType && (JSON.stringify(patch.announcement ?? null) !== JSON.stringify(cur.announcement ?? null) || !!cur.contentType)) changed.push('announcement');
   return { ok: true, patch, changed };
 }
@@ -186,10 +198,11 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
   if (version !== draft.updatedAt) return { ok: false, reason: CONFLICT_REASON, code: 'conflict' };
   if (!can(actor, 'draft.edit', item)) return { ok: false, reason: item!.off ? ERRORS.feature_off : ERRORS.not_allowed };
   if (changes.featured !== undefined && !can(actor, 'draft.feature', item)) return { ok: false, reason: FEATURED_REASON };
-  const applied = applyEdit(draft, changes, actor);
+  const applied = applyEdit({ ...draft, groupKey: item!.group }, changes, actor);
   if (!applied.ok) return applied;
-  if (changes.featured !== undefined && !can(actor, 'draft.feature', { ...item!, section: applied.patch.section })) return { ok: false, reason: FEATURED_REASON };
-  if (!mayMoveDraft(actor, item!, applied.patch.section)) return { ok: false, reason: ERRORS.section_not_yours };
+  const toGroup = applied.patch.groupKey ?? item!.group;
+  if (changes.featured !== undefined && !can(actor, 'draft.feature', { ...item!, section: applied.patch.section, group: toGroup })) return { ok: false, reason: FEATURED_REASON };
+  if (!mayMoveDraft(actor, item!, applied.patch.section, toGroup)) return { ok: false, reason: toGroup === item!.group ? ERRORS.section_not_yours : ERRORS.group_not_yours };
   const title = draft.title || 'Untitled story';
   if (applied.changed.length === 0) return { ok: true, title, changed: [] };
   // An explicit whitelist of editorial fields (never contact details). storyBlocks stays undefined (and announcement unless the content type is ticked) so the save keeps them.
@@ -199,6 +212,7 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
     photoCredit: draft.photoCredit, photoLayout: draft.photoLayout, featured: applied.patch.featured, body: draft.body,
     ...(applied.patch.announcement !== undefined ? { announcement: applied.patch.announcement } : {}),
     ...(applied.patch.contentType === '' ? { contentType: '' } : {}),
+    ...(applied.changed.includes('group') ? { groupKey: applied.patch.groupKey } : {}),
   };
   try {
     const r = saveDraft(draft.id, version, fields, new Map(), userId);
@@ -229,7 +243,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
       if (!kindOn(story.announcement?.kind) || !kindOn(story.contentType)) { refusal = ERRORS.feature_off; return null; }
       const actor = loadActor(userId);
       if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, story.section))) { refusal = FEATURED_REASON; return null; }
-      const applied = applyEdit(story, changes, actor);
+      const applied = applyEdit({ ...story, groupKey: story.groupKey ?? storyGroup(slug) }, changes, actor);
       if (!applied.ok) { refusal = applied.reason; return null; }
       // Issue #304: this puts one person's change straight on the site, so the publishing rules hold for the story as it
       // would then read. Nothing is refused when nothing would change.
@@ -238,7 +252,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
         const [held] = contentProblems({ kind: (applied.patch.announcement === undefined ? story.announcement : applied.patch.announcement)?.kind, dek: story.dek ?? '', photoAlts: story.photoRows.map((p) => p.alt), body: story.body, blocks: story.storyBlocks });
         if (held) { refusal = ERRORS[held]; return null; }
       }
-      if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, applied.patch.section))) { refusal = FEATURED_REASON; return null; }
+      if (changes.featured !== undefined && !can(actor, 'story.feature', { ...storyItem(slug, applied.patch.section), ...(applied.patch.groupKey === undefined ? {} : { group: applied.patch.groupKey }) })) { refusal = FEATURED_REASON; return null; }
       changed = applied.changed;
       if (changed.length === 0) return null;
       return {
@@ -246,6 +260,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
         additionalSections: applied.patch.additionalSections, featured: applied.patch.featured, date: applied.patch.date,
         ...(applied.patch.announcement !== undefined ? { announcement: applied.patch.announcement } : {}),
         ...(applied.patch.contentType === '' ? { contentType: '' as const, liveDetails: null } : {}),
+        ...(applied.changed.includes('group') ? { groupKey: applied.patch.groupKey } : {}),
       };
     });
     if (!out) return { ok: false, reason: ERRORS.story_missing };
