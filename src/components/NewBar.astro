@@ -1,0 +1,38 @@
+---
+// The phone's bar (issue #250): Home, Review, New, Content and More. Under 768px only. Where someone has no Review, the
+// photo library or the calendar takes its place.
+import type { NewGroup } from '../lib/admin-menu';
+import NewMenu from './NewMenu.astro';
+import NewStart from './NewStart.astro';
+import NewIcon from './NewIcon.astro';
+import NewCount from './NewCount.astro';
+import NewUser from './NewUser.astro';
+
+const { groups, active, current, waiting, initials } = Astro.props as { groups: NewGroup[]; active?: string; current?: string; waiting: Record<string, number>; initials: string };
+const find = (key: string) => groups.find((g) => g.key === key);
+const second = find('review') ?? find('photos') ?? find('calendar');
+const inBar = [find('home'), second, find('content')].filter(Boolean).map((g) => g!.key) as string[];
+const link = (g: NewGroup) => ({ href: g.href, 'aria-current': g.key === active ? ('page' as const) : undefined });
+---
+<nav class="nd-bar" aria-label="Quick menu">
+  <ul>
+    {find('home') && <li class="nd-bar-home"><a {...link(find('home')!)}><NewIcon name="home" /><span>Home</span></a></li>}
+    {second && <li class="nd-bar-second"><a {...link(second)}><NewIcon name={second.key} /><span>{second.label}</span><NewCount name={second.key} count={waiting[second.key]} /></a></li>}
+    <li class="nd-bar-new">
+      <details class="nd-pop">
+        <summary><NewIcon name="new" /><span>New</span></summary>
+        <div class="nd-sheet nd-sheet-new"><NewStart /></div>
+      </details>
+    </li>
+    {find('content') && <li class="nd-bar-content"><a {...link(find('content')!)}><NewIcon name="content" /><span>Content</span></a></li>}
+    <li class="nd-bar-more">
+      <details class="nd-pop">
+        <summary class:list={{ 'is-current': !!active && !inBar.includes(active) }}><NewIcon name="more" /><span>More</span></summary>
+        <div class="nd-sheet nd-sheet-more">
+          <nav aria-label="All of the dashboard"><NewMenu groups={groups} active={active} current={current} waiting={waiting} /></nav>
+          <NewUser initials={initials} />
+        </div>
+      </details>
+    </li>
+  </ul>
+</nav>

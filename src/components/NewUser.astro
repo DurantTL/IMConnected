@@ -1,0 +1,11 @@
+---
+// The bottom of the new dashboard's menu (issue #250): the website, who is signed in, the way back and signing out.
+const { initials } = Astro.props as { initials: string };
+const user = Astro.locals.user!;
+---
+<div class="adm-user">
+  <a class="adm-site-link" href="/">View website <span aria-hidden="true">→</span></a>
+  <p class="adm-who"><span class="adm-avatar" aria-hidden="true">{initials}</span><span class="adm-who-text">{user.name || user.email}</span></p>
+  {!Astro.locals.viewAs && <form method="post" action="/api/admin/dashboard"><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="to" value="current" /><button type="submit" title="Back to the current dashboard"><span class="adm-label">Back to the current dashboard</span></button></form>}
+  <form method="post" action="/api/admin/logout"><button type="submit" title="Sign out"><span class="adm-label">Sign out</span></button></form>
+</div>

@@ -1,7 +1,7 @@
 // The dashboard's menu (issues #138, #244, #245): one function, used by the menu itself (layouts/Admin.astro) and by the
 // Roles screen's "What their menu shows", so the two can never say different things. It asks permissions.ts; it decides
 // nothing of its own.
-import { can, type Actor } from './permissions';
+import { can, mayReview, type Actor } from './permissions';
 
 export interface MenuItem { key: string; href: string; label: string }
 export interface MenuGroup { label: string; items: MenuItem[] }
@@ -39,4 +39,53 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       { key: 'account', href: '/admin/account', label: 'My account' },
     ] },
   ].filter((g) => g.items.length);
+}
+
+// ---------- the new dashboard's menu (issue #250) ----------
+// The same destinations, grouped. Every permission question is answered by adminMenu() above, so the two menus and what
+// "See the dashboard as this role" shows can't disagree; only Review is added, for people who can review.
+
+export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'newsletter' | 'settings';
+export interface NewGroup { key: NewKey; label: string; href: string; items: MenuItem[] }
+
+/** The drafts list filtered to what is waiting for this person, oldest first. Written as listHref() writes it. */
+export const REVIEW_HREF = '/admin?kind=all&check=yes&sort=created_asc';
+
+/** The Settings page's plain groups, by the keys of adminMenu() (and My profile, which everyone has). */
+export const SETTINGS_GROUPS: { label: string; keys: string[] }[] = [
+  { label: 'Website', keys: ['navigation', 'sections', 'homepage', 'header-footer', 'appearance'] },
+  { label: 'People', keys: ['editors', 'roles', 'audit'] },
+  { label: 'Connections and safety', keys: ['services', 'security', 'backups'] },
+  { label: 'You', keys: ['account', 'profile'] },
+];
+const CONTENT_KEYS = ['drafts', 'announcements', 'events', 'published', 'pages', 'authors', 'churches', 'topics'];
+
+export function newMenu(actor: Actor | null | undefined): NewGroup[] {
+  const all = new Map(adminMenu(actor).flatMap((g) => g.items).map((i) => [i.key, i]));
+  if (can(actor, 'profile.edit')) all.set('profile', { key: 'profile', href: '/admin/profile', label: 'My profile' });
+  const pick = (keys: string[]) => keys.flatMap((k) => (all.has(k) ? [all.get(k)!] : []));
+  /** A group that is one screen: there when that screen is. */
+  const single = (key: NewKey, label: string, item: string): NewGroup[] => pick([item]).map((i) => ({ key, label, href: i.href, items: [] }));
+  const settings = pick(SETTINGS_GROUPS.flatMap((g) => g.keys));
+  return [
+    { key: 'home' as const, label: 'Home', href: '/admin/home', items: pick(['my-work']) },
+    ...(mayReview(actor) ? [{ key: 'review' as const, label: 'Review', href: REVIEW_HREF, items: [] }] : []),
+    { key: 'content' as const, label: 'Content', href: '/admin', items: pick(CONTENT_KEYS) },
+    ...single('calendar', 'Calendar', 'calendar'),
+    ...single('photos', 'Photos', 'media'),
+    ...single('newsletter', 'Newsletter', 'issues'),
+    ...(settings.length ? [{ key: 'settings' as const, label: 'Settings', href: '/admin/settings', items: settings }] : []),
+  ];
+}
+
+/** Which group a page's `current` key (layouts/Admin.astro) belongs to. */
+export function newGroupOf(current: string | undefined, reviewing: boolean): NewKey | undefined {
+  if (!current) return undefined;
+  if (reviewing && current === 'drafts') return 'review';
+  if (current === 'home' || current === 'my-work') return 'home';
+  if (CONTENT_KEYS.includes(current)) return 'content';
+  if (current === 'media') return 'photos';
+  if (current === 'issues') return 'newsletter';
+  if (current === 'calendar') return 'calendar';
+  return 'settings';
 }

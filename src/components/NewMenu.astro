@@ -1,0 +1,25 @@
+---
+// The new dashboard's menu (issue #250), from newMenu() in lib/admin-menu.ts: used in the sidebar and in the phone's
+// "More". No styles here: they are in styles/admin-new.css, which only the new shell sends.
+import type { NewGroup } from '../lib/admin-menu';
+import NewIcon from './NewIcon.astro';
+import NewCount from './NewCount.astro';
+
+const { groups, active, current, waiting } = Astro.props as { groups: NewGroup[]; active?: string; current?: string; waiting: Record<string, number> };
+---
+<ul class="nd-nav">
+  {groups.map((g) => (
+    <li class:list={['adm-group', 'nd-group', { 'is-current': g.key === active }]} data-group={g.key}>
+      <a class="nd-top" href={g.href} title={g.label} aria-current={g.key === active ? (g.items.some((i) => i.key === current) ? 'true' : 'page') : undefined}>
+        <NewIcon name={g.key} /><span class="adm-label">{g.label}</span><NewCount name={g.key} count={waiting[g.key]} />
+      </a>
+      {g.items.length > 0 && (
+        <ul class="nd-sub">
+          {g.items.map((n) => (
+            <li><a href={n.href} title={n.label} aria-current={current === n.key ? 'page' : undefined}><span class="adm-label">{n.label}</span><NewCount name={n.key} count={waiting[n.key]} /></a></li>
+          ))}
+        </ul>
+      )}
+    </li>
+  ))}
+</ul>

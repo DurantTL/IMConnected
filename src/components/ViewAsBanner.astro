@@ -1,0 +1,14 @@
+---
+// "See the dashboard as this role" (issue #245): the notice and the way out, on every dashboard page in that view.
+import { VIEW_STOP_PATH } from '../lib/view-as';
+import { getSection, inSectionOrder } from '../lib/sections';
+
+const viewAs = Astro.locals.viewAs;
+const user = Astro.locals.user;
+---
+{viewAs && (
+  <div class="adm-viewas" role="region" aria-label="Read-only view">
+    <p>You’re seeing the dashboard as <strong>{viewAs.roleName}</strong>{viewAs.sections.length > 0 && <> for {inSectionOrder(viewAs.sections).map((k) => getSection(k)!.label).join(', ')}</>}. Read only: nothing can be changed, and you see nothing you couldn’t open yourself.</p>
+    <form method="post" action={VIEW_STOP_PATH}><input type="hidden" name="page_user" value={user!.id} /><button type="submit">Stop seeing as {viewAs.roleName}</button></form>
+  </div>
+)}

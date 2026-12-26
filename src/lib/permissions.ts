@@ -30,6 +30,8 @@ export interface Actor {
   /** The role as loaded from the database (actor-sql.ts). */
   roleId?: string | null;
   roleName?: string | null;
+  /** Issue #250: they chose the new dashboard. It changes where they start and how it looks, never what they may do. */
+  newDashboard?: boolean;
   /** The role's (permission, scope) rows; null = the role is not known, which grants nothing; absent = built in. */
   rolePermissions?: readonly (readonly [string, string])[] | null;
   /** This person's own (permission, 'grant' | 'remove', scope, end time or null) rows. */
@@ -145,9 +147,13 @@ export const levelLabel = (actor: Actor | null | undefined): string => {
   return !level ? LEVEL_LABEL.contributor : level === 'admin' ? LEVEL_LABEL.admin : actor!.roleName || LEVEL_LABEL[level];
 };
 
-/** Where a person starts after signing in (issue #180): My work for writers only, the lists for everyone else. */
-export function homePath(actor: Actor | null | undefined): '/admin' | '/admin/my-work' {
+/**
+ * Where a person starts after signing in (issue #180): My work for writers only, the lists for everyone else; Home for
+ * everyone who has switched to the new dashboard (issue #250).
+ */
+export function homePath(actor: Actor | null | undefined): '/admin' | '/admin/my-work' | '/admin/home' {
   const h = holder(actor);
+  if (h && h.actor.newDashboard) return '/admin/home';
   return h && !EDITORIAL.some((k) => has(h, k)) ? '/admin/my-work' : '/admin';
 }
 
@@ -386,7 +392,7 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
   const roleBySection = [...theirs.values()].some((s) => s.has('sections'));
   const held = sectionKeys(viewer.sections);
   const within = roleBySection ? sectionKeys([...picked]).filter((k) => !bound || held.includes(k)) : bound ? held : [];
-  return { id: viewer.id, status: viewer.status, role: 'editor', access: 'contributor', sections: within, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
+  return { id: viewer.id, status: viewer.status, newDashboard: viewer.newDashboard, role: 'editor', access: 'contributor', sections: within, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
 }
 
 /**
@@ -394,7 +400,7 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
  * not listed here (the page editor, which saves by itself, among them) is refused then, so a new page is closed in that view until someone has checked it.
  */
 const VIEW_AS_OPEN: RegExp[] = [
-  /^\/admin(\/(announcements|events|my-work|drafts|calendar|published|account|profile|profile\/photo))?$/,
+  /^\/admin(\/(home|settings|announcements|events|my-work|drafts|calendar|published|account|profile|profile\/photo))?$/,
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
   /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
@@ -411,12 +417,14 @@ type Need = 'signed-in' | 'stories' | 'editorial' | string[];
 interface Route { re: RegExp; need: Need; write?: string[] }
 const route = (re: RegExp, need: Need, write?: string[]): Route => ({ re, need, write });
 const ROUTES: Route[] = [
-  route(/^\/admin(\/announcements|\/events|\/my-work|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/, 'signed-in'),
+  route(/^\/admin(\/home|\/settings|\/announcements|\/events|\/my-work|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/, 'signed-in'),
   route(/^\/admin\/invite\/[^/]+$/, 'signed-in'),
   route(/^\/admin\/profile(\/photo)?$/, 'signed-in'),
   route(/^\/api\/admin\/profile\/check$/, 'signed-in'),
   route(/^\/admin\/oauth\/(google|microsoft)(\/callback)?$/, 'signed-in'),
   route(/^\/api\/admin\/(logout|layouts|drafts\/new)$/, 'signed-in'),
+  // Switching between the current and the new dashboard (issue #250): only the person's own choice.
+  route(/^\/api\/admin\/dashboard$/, 'signed-in'),
   route(/^\/api\/admin\/passkeys\/(options|login\/options|register\/options)$/, 'signed-in'),
   route(/^\/api\/admin\/drafts\/\d{1,12}\/[a-z]+$/, 'signed-in'),
   route(/^\/admin\/drafts\/\d{1,12}\/canvas$/, 'signed-in'),

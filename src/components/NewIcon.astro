@@ -1,0 +1,15 @@
+---
+const { name } = Astro.props as { name: string };
+const PATHS: Record<string, string> = {
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  review: 'M4 12l5 5L20 6',
+  content: 'M5 4h14v16H5zM9 9h6M9 13h6M9 17h3',
+  calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
+  photos: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
+  newsletter: 'M4 6h16v12H4zM4 7l8 6 8-6',
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+  new: 'M12 5v14M5 12h14',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+};
+---
+<svg class="adm-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width={name === 'more' ? 3 : 1.8} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={PATHS[name]} /></svg>

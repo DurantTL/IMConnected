@@ -31,7 +31,7 @@ const isSection = sectionsOf(user).length > 0;
 // /admin/announcements and /admin/events are presets of this same page: their content type is fixed by the path.
 const { fixedKind } = Astro.props as { fixedKind?: ContentKind; basePath?: string };
 const q = Astro.url.searchParams;
-const raw = Object.fromEntries(['q', 'status', 'section', 'source', 'review', 'assigned', 'overdue', 'work', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'].map((k) => [k, q.get(k)]));
+const raw = Object.fromEntries(['q', 'status', 'section', 'source', 'review', 'assigned', 'overdue', 'work', 'check', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'].map((k) => [k, q.get(k)]));
 const filter = normalizeDraftFilter({ ...raw, kind: fixedKind ?? q.get('kind') }, 'story');
 // Issue #180: "needs a new owner" and another person's name are for people who may assign; theirs is dropped from the
 // address for everyone else (the query would ignore it anyway).
@@ -81,12 +81,13 @@ if (f.section) chips.push({ label: `Section: ${sections().find((s) => s.key === 
 if (f.source) chips.push({ label: `Source: ${SOURCE_LABEL[f.source]}`, remove: href({ source: '' }) });
 if (f.review) chips.push({ label: `Review: ${REVIEW_LABEL[f.review]}`, remove: href({ review: '' }) });
 if (f.work) chips.push({ label: `My work: ${WORK_LABEL[f.work]}`, remove: href({ work: '' }) });
+if (f.check) chips.push({ label: 'Waiting for my review', remove: href({ check: '' }) });
 if (f.assigned) chips.push({ label: f.assigned === 'me' ? 'Assigned to me' : f.assigned === 'nobody' ? 'Nobody assigned' : f.assigned === 'needs_owner' ? 'Needs a new owner' : `Assigned to ${assigneeName(f.assigned)}`, remove: href({ assigned: '' }) });
 if (f.overdue) chips.push({ label: 'Overdue', remove: href({ overdue: '' }) });
 if (f.issue) chips.push({ label: f.issue === 'none' ? 'No newsletter issue' : `Issue #${f.issue}`, remove: href({ issue: '' }) });
 if (f.from) chips.push({ label: `From ${f.from}`, remove: href({ from: '' }) });
 if (f.to) chips.push({ label: `To ${f.to}`, remove: href({ to: '' }) });
-const clearHref = href({ q: '', section: '', source: '', review: '', assigned: '', overdue: '', work: '', issue: '', from: '', to: '' });
+const clearHref = href({ q: '', section: '', source: '', review: '', assigned: '', overdue: '', work: '', check: '', issue: '', from: '', to: '' });
 const moreOpen = !!(f.issue || f.from || f.to || f.status === 'published' || f.status === 'all');
 const cards: { key: keyof typeof counts; status: string; label: string; note: string }[] = [
   { key: 'open', status: 'open', label: 'Needs a person', note: 'New and opened' },
@@ -189,6 +190,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
   <form class="adm-search" method="get" action="/admin" role="search" aria-label="Search and filter drafts" id="draft-filters">
     {f.perPage !== 25 && <input type="hidden" name="perPage" value={f.perPage} />}
     {f.work && <input type="hidden" name="work" value={f.work} />}
+    {f.check && <input type="hidden" name="check" value={f.check} />}
     <div class="adm-search-grid">
       <label class="adm-search-q">Search
         <input type="search" name="q" value={f.q} maxlength={DRAFT_QUERY_MAX} placeholder="Title, church, author or text" autocomplete="off" />

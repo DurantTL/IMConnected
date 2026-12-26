@@ -1,0 +1,171 @@
+---
+// Home of the new dashboard (issue #250). Read only: nothing here writes. Every draft, count and link comes from the same
+// scoped queries as the list it opens, so nothing is shown or counted that the person can't open.
+import Admin from '../../layouts/Admin.astro';
+import '../../styles/admin-lists.css';
+import { getDb } from '../../lib/db';
+import { SOURCE_LABEL, WORK_LABEL, listDraftsPage, listPhotos, listRecentPublished, getDraft, type DraftListItem } from '../../lib/drafts';
+import { listWork, myWorkGroups } from '../../lib/my-work';
+import { loadCalendar, ENTRY_LABEL } from '../../lib/calendar';
+import { addDays } from '../../lib/calendar-dates';
+import { chicagoDay } from '../../lib/work-sql';
+import { loadDraftItem } from '../../lib/draft-access';
+import { can, draftScope, homePath, mayReview, storyScope } from '../../lib/permissions';
+import { REVIEW_HREF } from '../../lib/admin-menu';
+import { KIND_LABEL } from '../../lib/draft-list-ui';
+import { fmtDay, sectionLabel } from '../../lib/admin-ui';
+import { fmtChicago } from '../../lib/scheduled-publish';
+import { adminPhotoSrc } from '../../lib/admin-photo';
+import { siteUrl } from '../../lib/draft-http';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!user.newDashboard) return Astro.redirect(homePath(user));
+getDb();
+const scope = draftScope(user);
+const reviews = mayReview(user);
+
+// The next draft to check: what Review opens, oldest first.
+const check = reviews ? listDraftsPage({ check: 'yes', kind: 'all', sort: 'created_asc' }, scope, user) : null;
+const next: DraftListItem | undefined = check?.items[0];
+const nextDraft = next ? getDraft(next.id) : null;
+const nextPhoto = next && next.photoCount > 0 ? listPhotos(next.id)[0] : undefined;
+
+// Problems that need them first: a scheduled publish of theirs to sort out that failed, and changes asked for.
+const failed = listDraftsPage({ status: 'scheduled', kind: 'all', sort: 'scheduled', perPage: 100 }, scope, user).items
+  .filter((d) => d.publishError && can(user, 'draft.schedule', loadDraftItem(d.id)));
+const groups = myWorkGroups(user).map((key) => ({ key, result: listWork(user, key) }));
+const changes = groups.find((g) => g.key === 'changes')!.result;
+const groupHref = (key: string) => `/admin?kind=all&work=${key}`;
+
+// Their own unfinished drafts, newest change first (the "My drafts" group).
+const unfinished = listDraftsPage({ work: 'mine', kind: 'all', sort: 'updated' }, scope, user);
+
+// Coming up: the calendar's own entries, for those who have the calendar.
+const calendar = can(user, 'calendar.view');
+const today = chicagoDay(Date.now());
+const coming: { day: string; title: string; href: string; note: string }[] = [];
+let calendarFailed = false;
+if (calendar) {
+  const take = (to: string, only: 'scheduled' | 'events', limit: number) => {
+    const all = ['scheduled', 'due', 'events', 'issues', 'published'] as const;
+    const data = loadCalendar(user, { from: today, to, perDay: limit, hide: all.filter((k) => k !== only) });
+    calendarFailed ||= data.failed.length > 0;
+    let count = 0;
+    for (const [day, slot] of data.days) for (const e of slot.entries) {
+      if (count++ >= limit) return;
+      coming.push({ day, title: e.title, href: e.href, note: [ENTRY_LABEL[e.type], e.detail].filter(Boolean).join(' · ') });
+    }
+  };
+  take(addDays(today, 8), 'scheduled', 10);
+  take(addDays(today, 366), 'events', 5);
+  coming.sort((a, b) => a.day.localeCompare(b.day));
+}
+const monthOf = (day: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short' }).format(new Date(`${day}T12:00:00Z`));
+
+let latest: ReturnType<typeof listRecentPublished> = [];
+if (can(user, 'story.list')) try { latest = listRecentPublished(3, storyScope(user)); } catch { latest = []; }
+const base = siteUrl();
+
+const total = check?.total ?? 0;
+const heading = !reviews ? 'Your drafts' : total === 0 ? 'You’re all caught up' : total === 1 ? '1 draft is ready for you to check' : `${total} drafts are ready for you to check`;
+const title = (d: { title: string }) => d.title || 'Untitled draft';
+---
+<Admin title="Home" current="home" wide>
+  <div class="nd-home">
+    <h1>{heading}</h1>
+
+    {(failed.length > 0 || changes.total > 0) && (
+      <section class="nd-problems" id="problems" aria-labelledby="problems-h">
+        <h2 id="problems-h">Needs your attention</h2>
+        <ul class="nd-rows">
+          {failed.map((d) => (
+            <li data-problem="schedule"><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>{d.publishError === 'modules_newer' ? 'Scheduled publish is waiting for a site update' : 'Scheduled publish failed'}{d.publishAt !== null && ` · was set for ${fmtChicago(d.publishAt)}`}</small></span></a></li>
+          ))}
+          {changes.items.slice(0, 3).map((d) => (
+            <li data-problem="changes"><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>Changes were asked for</small></span></a></li>
+          ))}
+        </ul>
+        {changes.total > 3 && <a class="nd-more" href={groupHref('changes')}>See all {changes.total} with changes asked for</a>}
+      </section>
+    )}
+
+    <div class="nd-lead">
+      {next ? (
+        <section class="nd-next" id="next" aria-labelledby="next-h">
+          {nextPhoto && <img src={adminPhotoSrc(nextPhoto.id)} alt={nextPhoto.alt} />}
+          <div class="nd-next-body">
+            <p class="nd-meta">Next up · {KIND_LABEL[next.kind]} · {sectionLabel(next.section)} · {next.source === 'agent' ? 'From AI agent' : `From ${SOURCE_LABEL[next.source]}`}{next.church && ` · ${next.church}`}</p>
+            <h2 id="next-h">{title(next)}</h2>
+            {nextDraft?.dek && <p>{nextDraft.dek}</p>}
+            <div class="nd-acts">
+              <a class="cms-btn" href={`/admin/drafts/${next.id}`}>Start reviewing</a>
+              <a class="cms-btn secondary" href={REVIEW_HREF}><span>See all <b data-count="check">{total}</b> to check</span></a>
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section class="nd-next" id="next" aria-labelledby="next-h">
+          <div class="nd-next-body">
+            <h2 id="next-h">{reviews ? 'Nothing is waiting' : 'Ready to write?'}</h2>
+            <p>{reviews ? 'New drafts from the AI agent, the public form or your writers show up here.' : 'Start a draft, then send it for review when it’s ready. An editor publishes it.'}</p>
+            {can(user, 'draft.create') && <div class="nd-acts"><form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value="story" /><button class="cms-btn" type="submit">Write a story</button></form></div>}
+          </div>
+        </section>
+      )}
+
+      {calendar && (
+        <section id="coming" aria-labelledby="coming-h">
+          <h2 id="coming-h">Coming up</h2>
+          {calendarFailed && <p class="admin-note">Some dates couldn’t be read just now.</p>}
+          {coming.length === 0 ? <p class="admin-note">Nothing scheduled in the next 7 days and no events ahead.</p> : (
+            <ul class="nd-rows">
+              {coming.map((e) => (
+                <li><a href={e.href}><span class="nd-date">{monthOf(e.day)}<b>{Number(e.day.slice(8))}</b></span><span class="nd-row-text"><strong>{e.title}</strong><small>{e.note}</small></span></a></li>
+              ))}
+            </ul>
+          )}
+          <a class="nd-more" href="/admin/calendar">Open the calendar</a>
+        </section>
+      )}
+    </div>
+
+    <div class="nd-cols">
+      <section id="unfinished" aria-labelledby="unfinished-h">
+        <h2 id="unfinished-h">Pick up where you left off</h2>
+        {unfinished.total === 0 ? <p class="admin-note">No unfinished drafts of your own.</p> : (
+          <>
+            <ul class="nd-rows">
+              {unfinished.items.slice(0, 3).map((d) => (
+                <li><a href={`/admin/drafts/${d.id}`}><span class="nd-row-text"><strong>{title(d)}</strong><small>{KIND_LABEL[d.kind]} · {sectionLabel(d.section)}{d.dueDate && ` · due ${fmtDay(d.dueDate)}`}</small></span></a></li>
+              ))}
+            </ul>
+            <a class="nd-more" href={groupHref('mine')}><span>See all <b data-count="mine">{unfinished.total}</b> of your drafts</span></a>
+          </>
+        )}
+      </section>
+
+      <section id="work" aria-labelledby="work-h">
+        <h2 id="work-h">My work</h2>
+        <ul class="nd-rows">
+          {groups.map(({ key, result }) => (
+            <li><a href={groupHref(key)} data-work={key}><span class="nd-row-text"><strong>{WORK_LABEL[key]}</strong></span><span class="nd-num">{result.total}</span></a></li>
+          ))}
+        </ul>
+        <a class="nd-more" href="/admin/my-work">Open My work</a>
+      </section>
+
+      {latest.length > 0 && (
+        <section id="latest" aria-labelledby="latest-h">
+          <h2 id="latest-h">Latest on the site</h2>
+          <ul class="nd-rows">
+            {latest.map((d) => (
+              <li><a href={`${base}/stories/${d.slug}/`} rel="noopener"><span class="nd-row-text"><strong>{d.title || d.slug}</strong>{d.publishedByName && <small>by {d.publishedByName}</small>}</span></a></li>
+            ))}
+          </ul>
+          <a class="nd-more" href="/admin/published">All published</a>
+        </section>
+      )}
+    </div>
+  </div>
+</Admin>

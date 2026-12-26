@@ -1,0 +1,16 @@
+---
+// Shared by both dashboard shells (layouts/Admin.astro, components/NewShell.astro).
+const { userId } = Astro.props as { userId: number | string };
+---
+<script is:inline data-user={userId}>
+  // Signing out forgets anything kept in this tab (issue #179: a reviewer's unsent note; issue #191: the unsent
+  // corrections of the person signing out, so someone else's stay for them).
+  (function () {
+    var user = document.currentScript.getAttribute('data-user');
+    var mine = 'imc.correction.' + user + '.', profile = 'imc.profile.' + user + '.';
+    document.addEventListener('submit', function (e) {
+      if (!e.target || !/\/api\/admin\/logout$/.test(e.target.getAttribute('action') || '')) return;
+      try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf('imc.reviewNote.') === 0 || k.indexOf(mine) === 0 || k.indexOf(profile) === 0) sessionStorage.removeItem(k); }); } catch (err) { /* storage off */ }
+    });
+  })();
+</script>

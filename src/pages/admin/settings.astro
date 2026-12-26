@@ -1,0 +1,41 @@
+---
+// Settings of the new dashboard (issue #250): the settings screens this person may open, in plain groups. It decides
+// nothing: the list is newMenu()'s, and each screen checks again. (#254 redesigns it.)
+import Admin from '../../layouts/Admin.astro';
+import { SETTINGS_GROUPS, newMenu } from '../../lib/admin-menu';
+import { homePath } from '../../lib/permissions';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!user.newDashboard) return Astro.redirect(homePath(user));
+const allowed = new Map((newMenu(user).find((g) => g.key === 'settings')?.items ?? []).map((i) => [i.key, i]));
+const HINTS: Record<string, string> = {
+  navigation: 'The links at the top of the website',
+  sections: 'Names, order and categories',
+  homepage: 'What the front page shows',
+  'header-footer': 'The wording at the top and bottom of every page',
+  appearance: 'Colors of the public site',
+  editors: 'Who can sign in, and what they can do',
+  roles: 'What each role may do',
+  audit: 'What was done, and by whom',
+  services: 'Keys for email and other services',
+  security: 'How people sign in',
+  backups: 'Copies kept in case something is lost',
+  account: 'Sign-in, password and emails',
+  profile: 'How your name shows on the site',
+};
+const groups = SETTINGS_GROUPS.map((g) => ({ label: g.label, items: g.keys.flatMap((k) => (allowed.has(k) ? [allowed.get(k)!] : [])) })).filter((g) => g.items.length);
+---
+<Admin title="Settings" current="settings" wide>
+  <div class="admin-page-head"><div><h1>Settings</h1></div></div>
+  <div class="nd-settings">
+    {groups.map((g) => (
+      <section aria-labelledby={`set-${g.label.split(' ')[0]}`}>
+        <h2 id={`set-${g.label.split(' ')[0]}`}>{g.label}</h2>
+        <ul class="nd-rows">
+          {g.items.map((i) => <li><a href={i.href}><span class="nd-row-text"><strong>{i.label}</strong><small>{HINTS[i.key]}</small></span></a></li>)}
+        </ul>
+      </section>
+    ))}
+  </div>
+</Admin>
