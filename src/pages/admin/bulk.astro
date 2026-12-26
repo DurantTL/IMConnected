@@ -6,7 +6,7 @@ import { storyItem } from '../../lib/draft-access';
 // never rolls back the others. The middleware has already checked the session, 2FA state and Origin. Any signed-in
 // editor or administrator may use it, exactly like the single Publish and Unpublish buttons.
 import Admin from '../../layouts/Admin.astro';
-import { getDraft } from '../../lib/drafts';
+import { getDraft, isEditable, listPhotos } from '../../lib/drafts';
 import { can, draftScope, extraChoices } from '../../lib/permissions';
 import { loadDraftItem } from '../../lib/draft-access';
 import { getStoryBySlug } from '../../lib/story-store';
@@ -19,6 +19,8 @@ import { sections, requiresArea, visibleAreas } from '../../lib/sections';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 import { driveConfig } from '../../lib/db/gdrive.mjs';
+import { draftRuleCodes, publishingRules, secondPersonText } from '../../lib/publishing';
+import { ERRORS } from '../../lib/messages';
 export const prerender = false;
 
 const draftBased = (a: string) => a === 'publish' || a === 'reject' || a === 'edit';
@@ -118,6 +120,15 @@ const titleOf = (item: Item) => {
   if (draftBased(action)) return getDraft(Number(item.key))?.title || 'Untitled story';
   return getStoryBySlug(item.key, { includeUnpublished: true })?.title || item.key;
 };
+
+// Issue #304: before publishing, say which of them a publishing rule will hold back, in the publish checks' words.
+const rules = publishingRules();
+const heldBy = (item: Item): string[] => {
+  if (action !== 'publish' || item.missing || !mayOpen(item.key)) return [];
+  const d = getDraft(Number(item.key));
+  return d && isEditable(d) ? draftRuleCodes(d, listPhotos(d.id), user.id).map((c) => (c === 'second_person' ? secondPersonText(d.id, user.id, user.id) : ERRORS[c])) : [];
+};
+const rulesOnLive = action === 'editstory' && (rules.secondPerson || rules.summary || rules.photoAlt || rules.transcript);
 
 const leftTitles = leftOut.map((token) => {
   const key = token.slice(1);
@@ -330,10 +341,11 @@ const pairOptions = offered.flatMap((s) => [
           <p class="admin-note">{action === 'edit' ? 'Drafts are saved the same way as in the editor: a New draft moves to Opened, so the AI agent can no longer update it, and each draft keeps a revision of what it was before.' : 'These changes show on the public site at once. A story that has an open draft is skipped, so edit it in that draft.'} Nothing happens until you confirm.</p>
         </>
       )}
+      {rulesOnLive && <p class="admin-note" id="bulk-rules">{rules.secondPerson ? 'A second person has to approve changes to live stories, so these will not be changed. Open each story to make the change and have another editor publish it.' : 'The publishing rules apply to live stories too: a story that would not meet them after this change is skipped, with the reason.'}</p>}
       {action === 'publish' && backupsOff && <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Published stories now live only in this server's database, so there is no other copy. You can still publish. <a href="/admin/backups">See how to set up backups</a>.</p>}
       {!isEdit(action) && <p class="admin-note">{action === 'publish' ? 'These stories go live on the public site at once, one after another, without an “Updated” or “Correction” note.' : action === 'reject' ? 'These drafts are rejected one after another. Their photos are kept for 30 days and a rejected draft can be restored.' : 'These stories are hidden from the public site at once, and their photo addresses close within 5 minutes. Copies that people or email services already saved can last longer. Their drafts are kept and marked Opened.'} Nothing happens until you confirm.</p>}
       <ol class="bulk-titles">
-        {items.map((i) => <li>{i.title}{i.missing && <> <span class="cms-badge bad">No longer exists</span></>}</li>)}
+        {items.map((i) => <li>{i.title}{i.missing && <> <span class="cms-badge bad">No longer exists</span></>}{heldBy(i).map((why) => <p class="bulk-reason" data-held>Won’t be published: {why}</p>)}</li>)}
       </ol>
       <form method="post" action="/admin/bulk">
         <input type="hidden" name="action" value={action} />

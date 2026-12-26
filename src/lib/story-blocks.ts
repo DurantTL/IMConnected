@@ -31,6 +31,10 @@ export const audioFirst = <T extends { type: string; top?: boolean }>(blocks: T[
 export const AUDIO_TEXT = { title: 200, caption: 300, transcript: 60_000, transcriptTotal: 80_000, link: 2048 } as const;
 /** An uploaded recording is named by the hash of its cleaned content (audio-files.ts); this is the only form of the key. */
 export const AUDIO_KEY = /^[0-9a-f]{64}\.(?:mp3|m4a)$/;
+/** A recording, or a clip that is heard (a silent loop is not), without its words: what the publishing rule asks for (issue #304). */
+export const lacksTranscript = (b: { type?: string; file?: string; url?: string; loop?: boolean; transcript?: string }): boolean =>
+  ((b.type === 'audio' && !!(b.file || b.url)) || (b.type === 'clip' && !!b.file && !b.loop)) && !String(b.transcript ?? '').trim();
+
 /** Uploaded clips (issue #258). The transcript shares a story's transcript total with recordings (AUDIO_TEXT). */
 export const VIDEO_TEXT = { title: 200, caption: 300, credit: 120 } as const;
 export const VIDEO_KEY = /^[0-9a-f]{64}\.mp4$/;

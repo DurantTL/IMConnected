@@ -176,6 +176,7 @@ li:has(> .sb-handle.is-lifted) { opacity: .55; }
 .ed-problems { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0 0 12px; padding: 0; }
 .ed-problems a { display: inline-flex; align-items: center; min-height: 44px; padding: 2px 14px; border-radius: 99px; background: var(--e-gold-soft); color: var(--e-ink); font-weight: 600; text-decoration: none; border: 1px solid color-mix(in srgb, var(--e-gold) 55%, var(--adm-card, #fff)); }
 .ed-problems a:hover { text-decoration: underline; }
+.ed-problems li[data-second-person] { flex-basis: 100%; padding: 10px 14px; border-radius: 14px; background: var(--e-gold-soft); color: var(--e-ink); font-weight: 600; border: 1px solid color-mix(in srgb, var(--e-gold) 55%, var(--adm-card, #fff)); }
 .ed-ok { margin: 0 0 12px; color: var(--e-green); font-weight: 600; }
 .ed-resize { position: absolute; top: 0; bottom: 0; z-index: 4; width: 44px; cursor: col-resize; touch-action: none; display: flex; justify-content: center; align-items: flex-start; }
 .ed-resize::after { content: ''; position: sticky; top: 42vh; flex: none; width: 4px; height: 44px; margin-top: 120px; border-radius: 2px; background: var(--e-field); }

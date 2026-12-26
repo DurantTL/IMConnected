@@ -118,7 +118,7 @@ const GROUPS = [
   ['Your organization', ['/admin/organization', '/admin/sections', '/admin/navigation']],
   ['Brand and style guide', ['/admin/appearance', '/admin/header-footer', '/admin/style-guide']],
   ['People and roles', ['/admin/editors', '/admin/roles', '/admin/notices', '/admin/security']],
-  ['Publishing', ['/admin/homepage']],
+  ['Publishing', ['/admin/publishing-rules', '/admin/homepage']],
   ['Features', ['/admin/features']],
   ['Google and search', []],
   ['Connections', ['/admin/services']],

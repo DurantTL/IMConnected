@@ -1,4 +1,5 @@
 ---
+import { publishingRules, secondPersonNeeded, secondPersonText } from '../../lib/publishing';
 import { kindOffNote } from '../../lib/features';
 // Review one draft after another (issue #252): the queue beside the draft, words fixed in place, the publish checks, and
 // the next one once this one is done. This page only reads. Every button posts to the routes the editor uses
@@ -19,7 +20,7 @@ import { getStoryBySlug } from '../../lib/story-store';
 import { paragraphLines, renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../lib/story-media-render';
 import { galleryMarker, isMediaMarkerLine, parsePhotoMarker } from '../../lib/story-media';
 import { renderStoryBlocksSafe } from '../../lib/story-block-render';
-import { audioFirst, storyBlockPhotos, walkStoryBlocks } from '../../lib/story-blocks';
+import { audioFirst, lacksTranscript, storyBlockPhotos, walkStoryBlocks } from '../../lib/story-blocks';
 import { usesPhotoSize, PHOTO_SIZE_CSS, PHOTO_SIZE_PREVIEW_CSS } from '../../lib/photo-float';
 import { renderAnnouncementDetails } from '../../lib/announcement-render';
 import { restrictPreviewImages } from '../../lib/markdown';
@@ -141,9 +142,11 @@ if (draft) {
   const editor = (hash: string) => `/admin/drafts/${draft.id}${hash}`;
   const words = (hash: string) => (editable && !(modular && hash === '#rv-words') ? hash : editor(''));
   const where: Partial<Record<ErrorCode, string>> = {
-    title_required: words('#rv-title'), title_long: words('#rv-title'), dek_long: words('#rv-dek'), body_required: words('#rv-words'), body_long: words('#rv-words'), link_unsafe: words('#rv-words'),
+    title_required: words('#rv-title'), title_long: words('#rv-title'), summary_required: words('#rv-dek'), transcript_required: editor(''), image_alt_required: words('#rv-words'), dek_long: words('#rv-dek'), body_required: words('#rv-words'), body_long: words('#rv-words'), link_unsafe: words('#rv-words'),
   };
-  for (const code of await draftProblems(draft, photos.length)) problems.push({ text: ERRORS[code], href: where[code] ?? editor('#settings') });
+  // (A description missing is listed below, photo by photo.)
+  for (const code of await draftProblems(draft, photos)) if (code !== 'photo_alt_required') problems.push({ text: ERRORS[code], href: where[code] ?? editor('#settings') });
+  if (may('draft.publish') && secondPersonNeeded(draft.id, user.id)) problems.push({ text: secondPersonText(draft.id, user.id, user.id), href: '#rv-main' });
   if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'The event has no date.', href: editor('#settings') });
   for (const p of photos) if (!p.alt.trim()) problems.push({ text: 'A photo has no description for people who can’t see it.', href: editable ? `#rv-alt-${p.id}` : editor('#photos') });
   const bad = modular ? 0 : [...paragraphLines(draft.body).values()].filter((l) => isMediaMarkerLine(l) && !parsePhotoMarker(l.trim(), photos.length) && !galleryMarker(l.trim(), photos.length)).length;
@@ -293,7 +296,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
                     <summary class="cms-btn">{live ? 'Publish changes' : 'Publish'}</summary>
                     <p>{live ? 'This story is already live. Publishing overwrites it at once, with no public note.' : 'This puts it on the live site at once.'}</p>
                     {live && <p><a class="rv-link" href={`/admin/drafts/${draft.id}#review`}>Add an “Updated” or “Correction” note from the full editor</a></p>}
-                    <button type="submit" class="cms-btn" formaction={`${api}/publish`} formnovalidate>Yes, publish now</button>
+                    <button type="submit" class="cms-btn" formaction={`${api}/publish`} formnovalidate name={publishingRules().ask ? 'confirmed' : undefined} value={publishingRules().ask ? '1' : undefined}>Yes, publish now</button>
                   </details>
                 )}
                 {canSchedule && (
@@ -332,8 +335,8 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
               <section class="rv-checks" aria-labelledby="rv-checks-h">
                 <h3 id="rv-checks-h">Before publishing</h3>
                 {problems.length ? <ul>{problems.map((p) => <li class="rv-bad"><a href={p.href}>{p.text}</a></li>)}</ul> : <p>No problems found.</p>}
-                {walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url) && !b.transcript?.trim()) && <p class="admin-note">A recording has no transcript. Please add one in the full editor. You can still publish.</p>}
-                {walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'clip' && b.file && !b.captions) && <p class="admin-note">A video has no captions. If anyone speaks in it, please add them in the full editor. You can still publish.</p>}
+                {!publishingRules().transcript && walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url) && !b.transcript?.trim()) && <p class="admin-note">A recording has no transcript. Please add one in the full editor. You can still publish.</p>}
+                {!(publishingRules().transcript && walkStoryBlocks(draft.storyBlocks ?? []).some(lacksTranscript)) && walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'clip' && b.file && !b.captions) && <p class="admin-note">A video has no captions. If anyone speaks in it, please add them in the full editor. You can still publish.</p>}
                 <ul class="rv-tips"><li>Check the headline, names and facts.</li><li>Confirm permission to use the story and photos.</li></ul>
                 {draft.reviewState !== 'draft' && <p>Review: <strong>{REVIEW_LABEL[draft.reviewState]}</strong></p>}
                 {!story && draft.featured && <p class="admin-note">This is marked “Featured”, so publishing also features it on the home page.</p>}
