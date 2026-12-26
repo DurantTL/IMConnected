@@ -399,7 +399,7 @@ async function editors() {
     await page.context().close();
 
     // The new editor: Show takes the person to that very word, and a word that can't be put in is never "Replaced".
-    const parts = [{ id: 'module-a1', type: 'text', text: 'Youths met. The youth\\\nyouth sang at [us](https://example.org/a_(youth)_b) and _some_ youth ate.' }, { id: 'module-l1', type: 'text', text: 'First:\n\n- the youth' }];
+    const parts = [{ id: 'module-a1', type: 'text', text: 'Youths met. The youth\\\nyouth sang at [us](https://example.org/a_(youth)_b) and _some_ youth ate.' }, { id: 'module-l1', type: 'text', text: 'First:\n\n- the youth' }, { id: 'module-p1', type: 'text', text: 'The youth slept.' }];
     const third = draft(`${'Youth '}${'x'.repeat(134)}`, { blocks: parts, body: 'The youth.' });
     page = await open(`/admin/drafts/${third}`, width);
     await page.getByRole('button', { name: 'Try the new editor' }).click();
@@ -416,12 +416,12 @@ async function editors() {
     let c = await show('Summary: “youth”');
     check(`new editor ${width}: Show finds the summary’s word`, c.text === 'youth' && c.in === 'dek', JSON.stringify(c));
     c = await show('Story: “youth”', 2);
-    check(`new editor ${width}: Show finds the third of three past a line break, a link and italics, not a longer word`, c.text === 'youth' && c.in === 'module-a1' && c.before.replace(/\s+/g, ' ').trim() === 'Youths met. The youthyouth sang at us and some', JSON.stringify(c));
+    check(`new editor ${width}: Show finds the third of three past a line break, a link and italics, not a longer word`, c.text === 'youth' && c.in === 'module-a1' && c.before.replace(/\s+/g, ' ').trim() === 'Youths met. The youth youth sang at us and some', JSON.stringify(c));
     if (width < 1024) check('new editor 390: and the sheet is out of the way', await page.locator('#ed-sidebar').getAttribute('data-sheet') === 'closed');
     await panel();
     await sleep(900); // The list is read again after a change of editor.
     const buttons = (hasText, nth = 0) => page.locator('#wording li', { hasText }).nth(nth).locator('button').allTextContents().then((t) => t.join());
-    check(`new editor ${width}: no Replace where the word would not fit, or in a part changed as text`, await buttons('Headline:') === 'Show' && await buttons('Story: “youth”', 3) === 'Show' && await buttons('Story: “youth”') === 'Replace,Show', `${await buttons('Headline:')} ${await buttons('Story: “youth”', 3)}`);
+    check(`new editor ${width}: no Replace where the word would not fit, or in a part changed as text`, await buttons('Headline:') === 'Show' && await buttons('Story: “youth”', 3) === 'Show' && await buttons('Story: “youth”', 4) === 'Replace,Show', `${await buttons('Headline:')} ${await buttons('Story: “youth”', 3)}`);
     await page.context().close();
     const plain = draft(`Youth plain ${width}`, { body: 'The [group](https://example.org/youth) of youth.\n\nThen the youth ate.' });
     page = await open(`/admin/drafts/${plain}`, width);
