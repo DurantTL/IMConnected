@@ -1,6 +1,7 @@
 // "A draft needs you" emails (issue #181): sent for review, changes requested, approved, assigned. Each is one person's
 // action on one draft. It is called only after that action's transaction has committed, never awaited by the request, and
-// never throws. Nothing is stored or queued across restarts, so nothing is ever sent for an earlier action. Repeating an
+// never throws. A message sent right away is not stored or queued across restarts. One held for a person's daily summary
+// or quiet hours (issue #249) is queued as ids only (notice-prefs.ts) and judged again when it goes. Repeating an
 // action (submit again, assign back and forth) doesn't repeat its email for 15 minutes. Each person gets their own message (no address is visible to another), one failure never stops the rest,
 // and logs name the draft id and user id only.
 import { getDb } from './db';
@@ -8,6 +9,8 @@ import { loadActor, loadDraftItem } from './draft-access';
 import { can } from './permissions';
 import { readReviewState } from './review-state';
 import { buildWorkflowEmail, emailConfigured, postEmail, type WorkflowKind } from './email';
+import { dressed, orgAllows } from './notice-settings';
+import { enqueue, sectionWanted, waits } from './notice-prefs';
 
 export type { WorkflowKind };
 
@@ -65,9 +68,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /**
  * This person, if they should still get this email now: active, fully set up (has a second factor), opted in, not the one
  * who acted, allowed by the permission layer to open the draft as it is now (and for "review" to publish it), and the
- * draft still in the state the email talks about. Returns their address and the draft's title, or null.
+ * draft still in the state the email talks about, the organization sending this kind to their role and their own "only
+ * my sections" allowing it. Returns their address and the draft's title, or null.
  */
-function recipient(kind: WorkflowKind, draftId: number, userId: number, actorId: number): { to: string; title: string } | null {
+export function workflowRecipient(kind: WorkflowKind, draftId: number, userId: number, actorId: number): { to: string; title: string } | null {
   if (userId === actorId) return null;
   const db = getDb();
   const user = db
@@ -81,6 +85,7 @@ function recipient(kind: WorkflowKind, draftId: number, userId: number, actorId:
   const actor = loadActor(userId), item = loadDraftItem(draftId);
   if (!actor || !item || !can(actor, 'draft.view', item)) return null;
   if (kind === 'review' && !can(actor, 'draft.publish', item)) return null;
+  if (!orgAllows(kind, actor.role === 'admin' ? 'admin' : actor.roleId) || !sectionWanted(userId, kind, item.section)) return null;
   const d = db.prepare('SELECT title, status, review_state, review_version, updated_at, assignee_id FROM drafts WHERE id = ?').get(draftId) as
     | { title: string; status: string; review_state: string; review_version: number | null; updated_at: number; assignee_id: number | null }
     | undefined;
@@ -106,19 +111,30 @@ function candidates(kind: WorkflowKind, draftId: number, assigneeId: number | nu
 
 async function sendOne({ kind, draftId, userId, actorId, env }: Message): Promise<void> {
   // Decided again right before the message: rights, settings and the draft may have changed while others were sent.
-  const who = recipient(kind, draftId, userId, actorId);
+  const who = workflowRecipient(kind, draftId, userId, actorId);
   if (!who) return;
-  if (limited(kind)) {
-    const key = keyOf(kind, draftId, userId);
-    if (cooldown.has(key)) return;
-    cooldown.add(key);
-  }
+  if (waits(userId, kind)) return hold(kind, draftId, userId); // their choice changed while others were sent
+  if (!firstTime(kind, draftId, userId)) return;
   lastSend = Date.now();
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
-  const res = await postEmail({ to: who.to, purpose: 'editorial', ...buildWorkflowEmail(kind, who.title, `${site}/admin/drafts/${draftId}`) }, env);
+  const res = await postEmail({ to: who.to, purpose: 'editorial', ...dressed(kind, buildWorkflowEmail(kind, who.title, `${site}/admin/drafts/${draftId}`)) }, env);
   // The hourly limit stopped it before anything was tried, so it may be sent as soon as there is room again.
   if (!res.sent && res.limited) cooldown.drop(keyOf(kind, draftId, userId));
   if (!res.sent) console.error(`[workflow-mail] ${kind} email for draft ${draftId} to user ${userId} was not sent: ${res.reason}`);
+}
+
+/** Takes the cooldown for this message: false when the same one was told them lately. */
+function firstTime(kind: WorkflowKind, draftId: number, userId: number): boolean {
+  if (!limited(kind)) return true;
+  const key = keyOf(kind, draftId, userId);
+  if (cooldown.has(key)) return false;
+  cooldown.add(key);
+  return true;
+}
+
+/** Keep it for their daily summary or the end of their quiet hours, under the same cooldown. */
+function hold(kind: WorkflowKind, draftId: number, userId: number): void {
+  if (firstTime(kind, draftId, userId)) enqueue(userId, kind, draftId);
 }
 
 async function drain(): Promise<void> {
@@ -149,7 +165,9 @@ export function sendWorkflowMail(kind: WorkflowKind, draftId: number, actorId: n
   if (!emailConfigured(env)) return;
   try {
     // Chosen now, at the time of the action; each is checked again as their message goes out.
-    const ids = candidates(kind, draftId, assigneeId).filter((id) => recipient(kind, draftId, id, actorId) !== null);
+    const all = candidates(kind, draftId, assigneeId).filter((id) => workflowRecipient(kind, draftId, id, actorId) !== null);
+    const ids = all.filter((id) => !waits(id, kind));
+    for (const id of all) if (!ids.includes(id)) hold(kind, draftId, id);
     if (!ids.length) return;
     const queue = kind === 'review' ? reviews : personal;
     if (queue.length + ids.length > MAX_WAITING) {

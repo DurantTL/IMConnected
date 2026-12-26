@@ -139,6 +139,8 @@ As before, disable Contributor, Section editor **and custom-role** accounts befo
 
 **Topics and series** (issue #190). Rolling back to the release before them is safe: it ignores the tables and columns, so stories show no topics, part links or topic and series pages, and its own editing, publishing and bulk edits leave the stored values alone. A choice saved in a draft that the older release publishes reaches the story at its next publish with this release. A saved menu link to `/topics/` or `/series/` shows "page not found" there.
 
+**Email notices** (issue #249, migration `063_email_notices.sql`, additive): `notice_settings` (the organization's one row), `notice_prefs` (one row a person) and `notice_queue` (ids waiting for a summary or the end of quiet hours). On and off for each person stay in the `users.notify_*` columns. Rolling back to the release before them is safe: it ignores the three tables and sends as it did. There, **once a day** and quiet hours mean right away, "only my sections" does not apply, a kind or role turned off by the organization is sent again, and opening and closing words are left out; a person who turned a kind off still gets none. Anything waiting stays in the queue; after updating, what is less than a week old is judged again and may be sent (so a person could read about a draft twice), and older rows are deleted.
+
 ## Writing stories directly
 
 Write stories in the dashboard (**New story** in `/admin`). The Markdown format below is the archive format in `src/content/stories/` (frozen: the site does not read it, except once when adopting) and the format `scripts/import-git-stories.mjs` reads for a story committed by hand:

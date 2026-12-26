@@ -55,6 +55,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'roles.manage', group: 'People', label: 'Roles' },
   { key: 'contact.view', group: 'Private and sensitive', label: 'See submitters’ contact details', hint: 'Email, phone and notes from the public form and the AI agent', scoped: true },
   { key: 'services.manage', group: 'Private and sensitive', label: 'Connections', hint: 'Keys for email and other services. Whoever sets the email service can read every message the site sends, sign-in invitations included', adminOnly: true },
+  { key: 'notices.manage', group: 'Site', label: 'Email notices', hint: 'Which emails are sent, to which roles, and their wording, invitations included', adminOnly: true },
   { key: 'activity.view', group: 'Private and sensitive', label: 'Activity log' },
 ];
 

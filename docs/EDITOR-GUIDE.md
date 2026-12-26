@@ -274,6 +274,10 @@ Without JavaScript there is no note; a refused save returns to the editor and sa
 
 ## Email when a draft needs you
 
+Each person chooses on **My account**, under Notifications, for every kind of email they can get: **right away**, **once a day** (one summary after 7:00 a.m. Central Time) or off (untick it). **Quiet hours** hold messages until they end (they may run past midnight). **Only my sections** limits new-submission and sent-for-review emails to the sections you tick; it never gives you a draft you could not open. Invitations and sign-in or account messages are always sent right away. An administrator chooses at **Email notices** which emails are sent at all, which roles may get them and what opening and closing words they carry; what the organization has turned off for you is named on My account.
+
+A summary or a held message is checked again when it goes: it leaves out a draft you can no longer open, or one that has moved on (taken back, no longer approved, assigned to someone else).
+
 | What happened | Who is emailed | Setting on My account (on by default) |
 | --- | --- | --- |
 | A draft was sent for review | Everyone who can publish it in its current section (section editors: their sections only) | Email me when a draft is sent for review (not shown to Contributors) |

@@ -1,0 +1,202 @@
+---
+// Email notices (issue #249): which emails the site sends, which roles may get each, and the opening and closing words.
+// Plain form posts, no JavaScript. Rules and saving are in lib/notice-settings.ts; this page reads the form.
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../lib/permissions';
+import { NOTICES, NOTICE_KEYS, SUMMARY_HOUR, isNoticeKind, type NoticeKind } from '../../lib/notice-kinds';
+import { PLACEHOLDERS, WORDS_MAX, checkWords, noticeView, saveNotices, withWords, type Change } from '../../lib/notice-settings';
+import { buildBackupAlert, buildConfirmEmail, buildInviteEmail, buildPublishedEmail, buildSubmissionNotice, buildSummaryEmail, buildWorkflowEmail } from '../../lib/email';
+import { listRoles } from '../../lib/roles';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { centralTime } from '../../lib/central-time';
+import { clientIp } from '../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'notices.manage')) return new Response('Administrators only.', { status: 403 });
+const ip = clientIp(Astro.request, Astro.clientAddress);
+
+const asked = Astro.url.searchParams.get('kind');
+const kind: NoticeKind | null = isNoticeKind(asked) ? asked : null;
+if (asked !== null && !kind) return new Response('Not found', { status: 404 });
+
+const DONE: Record<string, string> = { saved: 'Saved.', unchanged: 'No changes to save.', restored: 'The standard words are back.' };
+const n = Astro.url.searchParams.get('n') ?? '';
+let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
+let typed: { open: string; close: string } | null = null;
+let preview = false;
+const roles = listRoles();
+const CONFLICT = 'Someone else changed the email notices, so nothing was saved. What is saved now is shown; make your change again.';
+const back = (code: string) => Astro.redirect(`/admin/notices?${kind ? `kind=${kind}&` : ''}n=${code}`, 303);
+
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 64 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    const list = (name: string) => form.getAll(name).filter((v): v is string => typeof v === 'string');
+    const action = text('action');
+    const version = text('version');
+    if (kind && (action === 'preview' || action === 'words')) typed = { open: text('open').slice(0, 4000), close: text('close').slice(0, 4000) };
+    if (kind && action === 'preview') {
+      // Writes nothing and sends nothing.
+      const open = checkWords(text('open')), close = checkWords(text('close'));
+      if (!open.ok) fail(400, `Opening words: ${open.error}`);
+      else if (!close.ok) fail(400, `Closing words: ${close.error}`);
+      else preview = true;
+    } else if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
+    else {
+      let changes: Change[] | null = null;
+      if (kind && action === 'restore') changes = [{ kind, set: { open: '', close: '' } }];
+      else if (kind && action === 'words') {
+        const open = checkWords(text('open')), close = checkWords(text('close'));
+        if (!open.ok) fail(400, `Opening words: ${open.error}`);
+        else if (!close.ok) fail(400, `Closing words: ${close.error}`);
+        else changes = [{ kind, set: { open: open.value, close: close.value } }];
+      } else if (!kind && action === 'switches') {
+        const settings = noticeView().settings;
+        const known = new Set(roles.map((r) => r.id));
+        changes = [];
+        for (const k of NOTICE_KEYS) {
+          const set: Change['set'] = {};
+          // `has_<kind>` and `roles_<kind>` name what the page showed, so a role made since is not shut out by it.
+          if (NOTICES[k].orgCanStop && form.has(`has_${k}`)) set.off = text(`send_${k}`) !== '1';
+          if (NOTICES[k].byRole && form.has(`roles_${k}`)) {
+            const shown = list(`roles_${k}`), ticked = list(`role_${k}`);
+            if (ticked.some((id) => !shown.includes(id))) { fail(400, 'Choose roles from the list.'); changes = null; break; }
+            set.excluded = [...settings[k].excluded.filter((id) => !shown.includes(id)), ...shown.filter((id) => known.has(id) && !ticked.includes(id))];
+          }
+          if (Object.keys(set).length) changes.push({ kind: k, set });
+        }
+      } else fail(400, 'That action is not recognized.');
+      if (changes) {
+        const out = saveNotices(changes, Number(version), user.id, ip);
+        if (out === 'conflict') fail(409, CONFLICT);
+        else return back(action === 'restore' && out === 'saved' ? 'restored' : out);
+      }
+    }
+  }
+}
+
+const { settings, version, changedBy, changedAt } = noticeView();
+const info = kind ? NOTICES[kind] : null;
+const words = kind ? typed ?? { open: settings[kind].open, close: settings[kind].close } : { open: '', close: '' };
+
+/** A made-up message of this kind, for the preview. */
+function sample(k: NoticeKind) {
+  const link = 'https://example.org/admin/drafts/1';
+  const title = 'A made-up story about a community garden';
+  if (k === 'invite') return buildInviteEmail('A made-up administrator', 'https://example.org/admin/invite/example');
+  if (k === 'backup') return buildBackupAlert(48, null, 'https://example.org/admin/backups');
+  if (k === 'submission') return buildSubmissionNotice(title, 'Example Church', link);
+  if (k === 'summary') return buildSummaryEmail([{ name: NOTICES.submission.name, lines: [{ title, link }] }, { name: NOTICES.review.name, lines: [{ title: 'A made-up school fair', link }] }], true, 'https://example.org/admin/my-work');
+  if (k === 'confirm') return buildConfirmEmail(title, 'https://example.org/confirm/?t=example');
+  if (k === 'published') return buildPublishedEmail(title, 'https://example.org/stories/example/');
+  return buildWorkflowEmail(k, title, link);
+}
+let shown: ReturnType<typeof sample> | null = null;
+if (preview && kind) {
+  const open = checkWords(words.open), close = checkWords(words.close);
+  if (open.ok && close.ok) shown = withWords(sample(kind), { open: open.value, close: close.value });
+}
+const PURPOSE = { security: 'Invitations and security', editorial: 'Editorial notices', people: 'People who sent stories' } as const;
+---
+<Admin title="Email notices" current="notices">
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>{info ? `Words: ${info.name}` : 'Email notices'}</h1><p class="admin-note">{info ? <a class="ntc-back" href="/admin/notices">Back to Email notices</a> : <>Which emails the site sends, who may get them and how they are worded. The email service is chosen under <a href="/admin/services/email">Connections, Email settings</a>.</>}</p></div></div>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert" id="ntc-error" tabindex="-1" autofocus>{error}</p>}
+  {changedAt && <p class="admin-note">Last changed by {changedBy} on {centralTime(changedAt)}.</p>}
+
+  {kind && info ? (
+    <>
+      <section class="admin-card ntc" aria-labelledby="ntc-words">
+        <h2 id="ntc-words">Opening and closing words</h2>
+        <p class="admin-note">{info.about} {info.purpose === 'security' ? 'The message’s own instructions and link are always sent, whatever you write here. It can’t be turned off, delayed or put in a summary.' : 'The message itself stays as it is; your words go before and after it.'}{info.personal ? ' In a daily summary, the summary’s own words are used instead.' : ''}</p>
+        <p class="admin-note" id="ntc-rules">Plain text, up to {WORDS_MAX} characters each. No links, web addresses or email addresses. You can use {Object.entries(PLACEHOLDERS).map(([token, p], i) => <>{i > 0 ? ' and ' : ''}<code>{token}</code> ({p.about})</>)}. Leave both empty for the standard message.</p>
+        <form method="post" action={`/admin/notices?kind=${kind}`}>
+          <input type="hidden" name="version" value={version} />
+          <input type="hidden" name="page_user" value={user.id} />
+          <label for="ntc-open">Opening words</label>
+          <textarea id="ntc-open" name="open" rows="4" aria-describedby="ntc-rules">{words.open}</textarea>
+          <label for="ntc-close">Closing words</label>
+          <textarea id="ntc-close" name="close" rows="4" aria-describedby="ntc-rules">{words.close}</textarea>
+          <div class="ntc-buttons">
+            <button type="submit" name="action" value="words">Save</button>
+            <button type="submit" name="action" value="preview" formaction={`/admin/notices?kind=${kind}#preview`}>Preview</button>
+            <button type="submit" name="action" value="restore">Restore standard words</button>
+          </div>
+        </form>
+      </section>
+      {shown && (
+        <section class="admin-card ntc" id="preview" aria-labelledby="ntc-preview">
+          <h2 id="ntc-preview">Preview: not saved, nothing sent</h2>
+          <p class="admin-note">With a made-up story and made-up links.</p>
+          <p class="ntc-wrap"><strong>Subject:</strong> {shown.subject}</p>
+          <pre tabindex="0" role="group" aria-label="Plain text of the message">{shown.text}</pre>
+          <iframe title="How the message looks" sandbox="" srcdoc={shown.html}></iframe>
+        </section>
+      )}
+    </>
+  ) : (
+    <form method="post" action="/admin/notices" class="ntc">
+      <input type="hidden" name="action" value="switches" />
+      <input type="hidden" name="version" value={version} />
+      <input type="hidden" name="page_user" value={user.id} />
+      <p class="admin-note">Turning a role on never gives anyone more than their permissions allow: a message still goes only to someone who may open what it is about. Each person chooses right away, once a day or off on My account; the daily summary goes after {SUMMARY_HOUR}:00 a.m. Central Time.</p>
+      {(['security', 'editorial', 'people'] as const).map((purpose) => (
+        <section class="admin-card" aria-labelledby={`ntc-${purpose}`}>
+          <h2 id={`ntc-${purpose}`}>{PURPOSE[purpose]}</h2>
+          {purpose === 'security' && <p class="admin-note">Invitations, sign-in and account messages and backup warnings can’t be turned off, delayed or put in a summary by anyone.</p>}
+          {NOTICE_KEYS.filter((k) => NOTICES[k].purpose === purpose).map((k) => {
+            const n = NOTICES[k];
+            return (
+              <div class="ntc-kind" data-kind={k}>
+                <h3>{n.name}</h3>
+                <p class="admin-note">{n.about} {n.who}</p>
+                {purpose === 'security' && <p class="ntc-always">Always sent right away.</p>}
+                {n.orgCanStop && (
+                  <>
+                    <input type="hidden" name={`has_${k}`} value="1" />
+                    <label class="notify-check"><input type="checkbox" name={`send_${k}`} value="1" checked={!settings[k].off} /> Send this email<span class="visually-hidden">: {n.name}</span></label>
+                  </>
+                )}
+                {n.byRole && (
+                  <fieldset>
+                    <legend>Roles that may get it<span class="visually-hidden">: {n.name}</span></legend>
+                    {roles.map((r) => (
+                      <>
+                        <input type="hidden" name={`roles_${k}`} value={r.id} />
+                        <label class="notify-check"><input type="checkbox" name={`role_${k}`} value={r.id} checked={!settings[k].excluded.includes(r.id)} /> {r.name}</label>
+                      </>
+                    ))}
+                  </fieldset>
+                )}
+                <p><a class="ntc-words-link" href={`/admin/notices?kind=${k}`}>Edit words<span class="visually-hidden"> for {n.name}</span></a>{(settings[k].open || settings[k].close) && <span class="admin-note"> Own words added.</span>}</p>
+              </div>
+            );
+          })}
+        </section>
+      ))}
+      <div class="admin-card ntc-buttons"><button type="submit">Save</button></div>
+    </form>
+  )}
+</Admin>
+<style>
+  .ntc{min-width:0}
+  .ntc-kind{border-top:1px solid var(--line);padding:8px 0}
+  .ntc-kind h3{margin:8px 0 0;font-size:1.05rem}
+  .ntc fieldset{border:1px solid var(--line);border-radius:8px;margin:8px 0;padding:4px 12px;min-width:0;display:flex;flex-wrap:wrap;gap:0 20px}
+  .ntc legend{font-weight:700}
+  .ntc .notify-check{min-height:44px}
+  .ntc-always{font-weight:700;margin:4px 0}
+  .ntc-words-link,.ntc-back{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+  .ntc textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+  .ntc-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .ntc-buttons button{min-height:44px}
+  .ntc-wrap,.ntc code{overflow-wrap:anywhere}
+  .ntc pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+  .ntc iframe{width:100%;height:420px;border:1px solid var(--line);border-radius:8px;background:#fff}
+</style>
