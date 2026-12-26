@@ -219,7 +219,7 @@ const BAR_NAMES: Record<string, string> = {
       {open && <p id="draft-review">Review: <strong>{REVIEW_LABEL[draft.reviewState]}</strong></p>}
       <DraftWork draftId={draft.id} viewerId={Astro.locals.user!.id} mayAssign={may('draft.assign')} open={open} />
       {draft.status === 'rejected' && <DraftRejected draft={draft} showNote={maySeePrivate} mayRestore={may('draft.restore')} />}
-      {scheduledAt !== null && (mayPublish
+      {scheduledAt !== null && (mayPublish || may('draft.unschedule')
         ? <section class="ed-card"><h2>Schedule</h2><DraftScheduled draft={draft} at={scheduledAt} mayUnschedule={may('draft.unschedule')} /></section>
         : <p class="admin-note" id="draft-read-only">This draft is scheduled to be published on {fmtChicago(scheduledAt)}.</p>)}
       {open && may('draft.reject') && <section class="ed-card"><h2>Reject this draft</h2><DraftRejectForm draft={draft} /></section>}
