@@ -4,7 +4,7 @@ import { navigationHref } from './site-navigation.ts';
 
 export const PATH_MAX = 500;
 /** An address as it arrives (percent-encoded) may be longer than the address it stands for. */
-const RAW_MAX = 1600;
+export const RAW_MAX = 1600;
 export const FORWARD_LIMIT = 10_000;
 export const IMPORT_MAX_BYTES = 1024 * 1024;
 export const IMPORT_MAX_ROWS = 5000;
@@ -35,6 +35,9 @@ export function readPath(raw: string): ReadPath | null {
   if (path.length > 1 && path.endsWith('/')) path = path.slice(0, -1);
   return { path, key: lowerAscii(path) };
 }
+
+/** A stored address where it will be read again (the edit form, a link, the download): its % would be decoded once more. */
+export const sourceText = (path: string): string => path.replace(/%/g, '%25');
 
 export const neverForwarded = (key: string): boolean => NEVER.has(key.split('/')[1] ?? '');
 
@@ -79,7 +82,7 @@ export function readTarget(text: string, siteHost = ''): Target | { error: strin
       // A port, or "https://name@host" written so that the check above saw none of it.
       if (url.port || /^https:\/\/[^/?#]*[@:]/i.test(v)) return { error: 'Use a full https:// address without a port or a name before the host.' };
       // This site's own full address is the same as the address on the site.
-      if (siteHost && url.host === siteHost) href = navigationHref(url.pathname + url.search + url.hash);
+      if (siteHost && url.host.replace(/\.$/, '') === siteHost) href = navigationHref(url.pathname + url.search + url.hash);
     }
   } catch {
     return { error: BAD_TARGET };
@@ -219,6 +222,18 @@ const SCANNER_EXT = /\.(php\d?|phtml|env|aspx?|ashx|jsp|cgi|pl|sql|bak|old|swp|z
 const SCANNER_PART = /^(\..*|wp-login.*|wp-admin|wp-includes|wp-json|xmlrpc.*|phpmyadmin|pma|cgi-bin|vendor|node_modules|_ignition|actuator|boaform|owa|autodiscover)$/;
 const BROWSER_FILES = /^\/(favicon\.[a-z]+|apple-touch-icon[^/]*|robots\.txt|sitemap[^/]*\.xml|ads\.txt|browserconfig\.xml|manifest\.json|site\.webmanifest)$/;
 
+/** Does this part of an address look like a random code (a link meant for one person)? Dropping an ordinary one costs little. */
+function looksRandom(part: string): boolean {
+  if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(part)) return true;
+  return part.split(/[-_.=~]/).some((run) => {
+    const upper = /[A-Z]/.test(run), lower = /[a-z]/.test(run), digit = /\d/.test(run);
+    if (run.length >= 10 && (run.match(/[a-z][A-Z]/g)?.length ?? 0) >= 3) return true;
+    if (run.length >= 10 && upper && lower && digit) return true;
+    if (run.length >= 16 && (upper || lower) && digit) return true;
+    return run.length >= 28 && /^[A-Za-z]+$/.test(run);
+  });
+}
+
 /** Is this a missed address worth keeping? Scanners, browsers' own questions and anything that looks personal are not. */
 export function worthKeeping(read: ReadPath): boolean {
   const { key, path } = read;
@@ -227,9 +242,10 @@ export function worthKeeping(read: ReadPath): boolean {
   const parts = key.split('/').slice(1);
   if (parts.some((p) => SCANNER_PART.test(p))) return false;
   // An email address, a phone or other long number, or a long random code (a link meant for one person).
-  if (path.includes('@')) return false;
+  // A % that is still there after decoding was encoded twice, as links in emails often are: it could hide anything.
+  if (path.includes('@') || path.includes('%')) return false;
   if (/\d(?:[ .()+_-]{0,2}\d){6,}/.test(path.replace(/(?<!\d)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/g, 'date'))) return false;
-  if (parts.some((p) => /^[a-z0-9_=]{24,}$/.test(p) && /\d/.test(p))) return false;
+  if (parts.some((p) => /^[a-z0-9_=]{24,}$/.test(p) && /\d/.test(p)) || path.split('/').some(looksRandom)) return false;
   return true;
 }
 
@@ -277,7 +293,7 @@ export function parseImport(text: string): ImportLine[] | { error: string } {
     const line = i + 1;
     while (found && found.length > 2 && !found[found.length - 1]) found.pop();
     const [from = '', to = '', type = ''] = found ?? [];
-    const row: ImportLine = { line, from: from.slice(0, PATH_MAX + 2), to };
+    const row: ImportLine = { line, from: from.slice(0, RAW_MAX), to };
     if (raw.includes('\ufffd')) row.error = 'This line is not readable text. Save the file as UTF-8.';
     else if (!found) row.error = 'A quotation mark is never closed.';
     else if (found.length < 2 || found.length > 3 || !from || !to) row.error = 'Each line needs an old address and a new one.';
@@ -296,4 +312,4 @@ const csvCell = (v: string): string => {
 };
 
 export const exportCsv = (rows: readonly { source: string; target: string; permanent: number }[]): string =>
-  ['old,new,type', ...rows.map((r) => [r.source, r.target, r.permanent ? 'permanent' : 'temporary'].map(csvCell).join(','))].join('\r\n') + '\r\n';
+  ['old,new,type', ...rows.map((r) => [sourceText(r.source), r.target, r.permanent ? 'permanent' : 'temporary'].map(csvCell).join(','))].join('\r\n') + '\r\n';

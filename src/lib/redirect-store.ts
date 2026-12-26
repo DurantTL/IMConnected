@@ -14,6 +14,7 @@ import { FORWARD_LIMIT, IMPORT_MAX_BYTES, RuleIndex, destination, exportCsv, fol
 export const PAGE_SIZE = 50;
 export const MISSED_LIMIT = 500;
 export const MISSED_DAYS = 90;
+const MISSED_NEW = 100;
 
 export interface Forward {
   id: number; source: string; source_key: string; folder: number; target: string; permanent: number; version: number;
@@ -22,7 +23,7 @@ export interface Forward {
 export interface Missed { path: string; path_key: string; hits: number; first_day: string; last_day: string }
 
 const siteHost = (): string => {
-  try { return process.env.SITE_URL ? new URL(process.env.SITE_URL).host : ''; } catch { return ''; }
+  try { return new URL(process.env.SITE_URL || 'https://stories.imadventist.org').host; } catch { return ''; }
 };
 /** A target that the site itself moves on (a retired section) is judged by where it really ends up. */
 const resolve = (p: string): string => movedSectionPath(p.endsWith('/') ? p : `${p}/`) ?? p;
@@ -215,11 +216,16 @@ export function applyImport(text: string, revision: number, userId: number, ip: 
 
 const oldestDay = (now: number) => zoneDay(now - MISSED_DAYS * 86_400_000);
 
+/** Entries past their 90 days go: with the daily cleanup, so also from a list nobody opens or adds to. */
+export function pruneMissed(now = Date.now()): void {
+  getDb().prepare('DELETE FROM redirect_missed WHERE last_day < ?').run(oldestDay(now));
+}
+
 export function listMissed(): Missed[] {
   flushSeen();
   const db = getDb();
   // Old entries go when the screen is opened too, so a quiet or switched-off list does not keep them.
-  db.prepare('DELETE FROM redirect_missed WHERE last_day < ?').run(oldestDay(Date.now()));
+  pruneMissed();
   return db.prepare('SELECT * FROM redirect_missed ORDER BY hits DESC, last_day DESC, path_key LIMIT ?').all(MISSED_LIMIT) as unknown as Missed[];
 }
 
@@ -359,7 +365,12 @@ export function flushSeen(): void {
         const add = db.prepare('INSERT INTO redirect_missed (path_key, path, hits, first_day, last_day) VALUES (?, ?, ?, ?, ?) ON CONFLICT(path_key) DO UPDATE SET hits = hits + excluded.hits, last_day = excluded.last_day');
         for (const [key, m] of missed) add.run(key, m.path, m.n, today, today);
         db.prepare('DELETE FROM redirect_missed WHERE last_day < ?').run(oldestDay(now));
-        db.prepare('DELETE FROM redirect_missed WHERE path_key IN (SELECT path_key FROM redirect_missed ORDER BY hits DESC, last_day DESC, path_key LIMIT -1 OFFSET ?)').run(MISSED_LIMIT);
+        // Most asked for first, with a share kept for the newest, or junk asked for twice would shut every new address out.
+        if ((db.prepare('SELECT COUNT(*) AS n FROM redirect_missed').get() as { n: number }).n > MISSED_LIMIT) {
+          db.prepare(`DELETE FROM redirect_missed WHERE path_key NOT IN (SELECT path_key FROM redirect_missed ORDER BY hits DESC, last_day DESC, path_key LIMIT ?)
+            AND path_key NOT IN (SELECT path_key FROM redirect_missed WHERE path_key NOT IN (SELECT path_key FROM redirect_missed ORDER BY hits DESC, last_day DESC, path_key LIMIT ?) ORDER BY first_day DESC, last_day DESC, path_key LIMIT ?)`)
+            .run(MISSED_LIMIT - MISSED_NEW, MISSED_LIMIT - MISSED_NEW, MISSED_NEW);
+        }
       }
       db.exec('COMMIT');
     } catch (err) {

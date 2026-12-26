@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { askedUrl } from './asked-address';
 import { withDeadline } from './db/deadline.mjs';
 import { findForward, noteHit, noteMiss } from './redirect-store';
 import { neverForwarded, readPath } from './redirect-rules';
@@ -19,7 +20,7 @@ const listening = (): Listening => (shared.__imcForwards ??= { address: '', port
 function answerFor(req: IncomingMessage): { status: 301 | 302; location: string } | null {
   if (req.method !== 'GET' && req.method !== 'HEAD') return null;
   try {
-    const url = req.url ?? '';
+    const url = askedUrl(req);
     const q = url.indexOf('?');
     const read = readPath(q < 0 ? url : url.slice(0, q));
     if (!read || neverForwarded(read.key)) return null;

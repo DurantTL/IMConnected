@@ -11,7 +11,7 @@ import {
   MISSED_DAYS, MISSED_LIMIT, applyImport, findForward, forwardById, forwardsCsv, listForwards, listMissed, previewImport, removeForward,
   removeMissed, saveForward, setMissed, settings, type Plan, type PlanRow,
 } from '../../lib/redirect-store';
-import { IMPORT_MAX_BYTES, neverForwarded, readPath, readSource } from '../../lib/redirect-rules';
+import { IMPORT_MAX_BYTES, RAW_MAX, neverForwarded, readPath, readSource, sourceText } from '../../lib/redirect-rules';
 import { askAsReader } from '../../lib/redirect-serve';
 export const prerender = false;
 
@@ -31,12 +31,12 @@ let error = '', success = '';
 let form: FormData | null = null;
 let plan: Plan | null = null;
 let planText = '';
-const typed = { id: 0, version: 0, from: (params.get('from') ?? '').slice(0, 510), to: '', permanent: true };
+const typed = { id: 0, version: 0, from: (params.get('from') ?? '').slice(0, RAW_MAX), to: '', permanent: true };
 
 const editing = Number(params.get('edit') ?? 0);
 if (editing) {
   const row = forwardById(editing);
-  if (row) Object.assign(typed, { id: row.id, version: row.version, from: row.source, to: row.target, permanent: row.permanent === 1 });
+  if (row) Object.assign(typed, { id: row.id, version: row.version, from: sourceText(row.source), to: row.target, permanent: row.permanent === 1 });
   else error = 'That forward is no longer there.';
 }
 
@@ -66,7 +66,7 @@ if (Astro.request.method === 'POST') {
     const action = text('action');
     const id = Number(text('id') || 0), version = Number(text('version') || 0);
     if (action === 'save') {
-      Object.assign(typed, { id, version, from: text('from').slice(0, 510), to: text('to').slice(0, 2100), permanent: text('type') !== '302' });
+      Object.assign(typed, { id, version, from: text('from').slice(0, RAW_MAX), to: text('to').slice(0, 2100), permanent: text('type') !== '302' });
       // What a reader gets at the two addresses now: the new one must not itself lead on, and a page at the old one wins.
       const source = readSource(typed.from);
       const target = typed.to.trim();
@@ -129,7 +129,7 @@ if (Astro.request.method === 'POST') {
 }
 
 // "Try an address": what someone who is not signed in gets, and which forward that is.
-const tried = (params.get('try') ?? '').trim().slice(0, 510);
+const tried = (params.get('try') ?? '').trim().slice(0, RAW_MAX);
 let answer = '';
 if (tried) {
   const read = readPath(tried.split(/[?#]/)[0]);
@@ -152,6 +152,8 @@ if (tried) {
   }
 }
 
+/** "Dec 26, 2026" for a stored day. */
+const day = (d: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric' }).format(new Date(`${d}T00:00:00Z`));
 const list = listForwards(q, Number(params.get('page') ?? 1));
 const prefs = settings();
 const missed = listMissed();
@@ -177,6 +179,7 @@ const data = plan ? Buffer.from(planText, 'utf8').toString('base64') : '';
     <section class="admin-card rd-card" id="preview" aria-labelledby="preview-h">
       <h2 id="preview-h">Preview of the import</h2>
       <p>{`${plan.add.length} to add, ${plan.change.length} to change, ${plan.skip.length} skipped, ${plan.refuse.length} refused. Nothing has been saved yet.`}</p>
+      <p class="admin-note">An import can’t tell when a new address is a page or topic that has itself moved. Those still work, with one more step for the reader.</p>
       <div class="rd-actions">
         {willDo > 0 && (
           <form method="post" action={PATH}>
@@ -208,7 +211,7 @@ const data = plan ? Buffer.from(planText, 'utf8').toString('base64') : '';
       <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="save" />
       <input type="hidden" name="id" value={typed.id} /><input type="hidden" name="version" value={typed.version} />
       <label for="rd-from">Old address</label>
-      <input id="rd-from" name="from" required maxlength="510" placeholder="/old-page" value={typed.from} aria-describedby="rd-from-help" autocapitalize="off" spellcheck="false" />
+      <input id="rd-from" name="from" required maxlength={RAW_MAX} placeholder="/old-page" value={typed.from} aria-describedby="rd-from-help" autocapitalize="off" spellcheck="false" />
       <p class="admin-note" id="rd-from-help">The part after your site’s name. For everything inside an old folder, end with /* such as /old-news/*.</p>
       <label for="rd-to">New address</label>
       <input id="rd-to" name="to" required maxlength="2050" placeholder="/new-page" value={typed.to} aria-describedby="rd-to-help" autocapitalize="off" spellcheck="false" />
@@ -229,7 +232,7 @@ const data = plan ? Buffer.from(planText, 'utf8').toString('base64') : '';
     <h2 id="try-h">Try an address</h2>
     <form method="get" action={`${PATH}#try`} class="rd-form">
       <label for="rd-try">Address</label>
-      <input id="rd-try" name="try" required maxlength="510" placeholder="/old-page" value={tried} autocapitalize="off" spellcheck="false" />
+      <input id="rd-try" name="try" required maxlength={RAW_MAX} placeholder="/old-page" value={tried} autocapitalize="off" spellcheck="false" />
       <div class="rd-actions"><button type="submit">Try it</button></div>
     </form>
     {answer && <p class="rd-answer" role="status">{answer}</p>}
@@ -250,7 +253,7 @@ const data = plan ? Buffer.from(planText, 'utf8').toString('base64') : '';
           <li>
             <span class="rd-what">
               <strong>{r.source}</strong> goes to {r.target}
-              <small>{r.permanent ? 'Permanent' : 'Temporary'}. {r.hits ? `Used ${r.hits.toLocaleString('en-US')} ${r.hits === 1 ? 'time' : 'times'}, last on ${r.last_day}.` : 'Not used yet.'}</small>
+              <small>{r.permanent ? 'Permanent' : 'Temporary'}. {r.hits ? `Used ${r.hits.toLocaleString('en-US')} ${r.hits === 1 ? 'time' : 'times'}, last on ${day(r.last_day!)}.` : 'Not used yet.'}</small>
             </span>
             <a class="rd-link" href={`${PATH}?edit=${r.id}#add`} aria-label={`Edit ${r.source}`}>Edit</a>
             <form method="post" action={`${PATH}${q ? `?q=${encodeURIComponent(q)}` : ''}`}>
@@ -297,8 +300,8 @@ const data = plan ? Buffer.from(planText, 'utf8').toString('base64') : '';
         <ul class="rd-list">
           {missed.map((m) => (
             <li>
-              <span class="rd-what"><strong>{m.path}</strong><small>{`Asked for ${m.hits.toLocaleString('en-US')} ${m.hits === 1 ? 'time' : 'times'}, first on ${m.first_day}, last on ${m.last_day}.`}</small></span>
-              <a class="rd-link" href={`${PATH}?from=${encodeURIComponent(m.path)}#add`} aria-label={`Forward it: ${m.path}`}>Forward it</a>
+              <span class="rd-what"><strong>{m.path}</strong><small>{`Asked for ${m.hits.toLocaleString('en-US')} ${m.hits === 1 ? 'time' : 'times'}, ${m.first_day === m.last_day ? `on ${day(m.first_day)}` : `first on ${day(m.first_day)}, last on ${day(m.last_day)}`}.`}</small></span>
+              <a class="rd-link" href={`${PATH}?from=${encodeURIComponent(sourceText(m.path))}#add`} aria-label={`Forward it: ${m.path}`}>Forward it</a>
               <form method="post" action={`${PATH}#missed`}>
                 <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="miss_remove" />
                 <input type="hidden" name="path" value={m.path_key} />
@@ -323,7 +326,8 @@ const data = plan ? Buffer.from(planText, 'utf8').toString('base64') : '';
   .rd-form input, .rd-form select, .rd-search input { min-height: 44px; min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; }
   .rd-form .admin-note { margin: 0 0 8px; }
   .rd-card button { min-height: 44px; }
-  .rd-list button, .rd-actions button, .rd-search button { margin: 0; }
+  .rd-card .rd-list button, .rd-card .rd-actions button, .rd-card .rd-search button { margin: 0; }
+  .rd-form select { padding: 10px 12px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
   .rd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; }
   .rd-actions form { margin: 0; }
   .rd-search { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }

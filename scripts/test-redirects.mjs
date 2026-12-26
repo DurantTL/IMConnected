@@ -151,10 +151,16 @@ async function rules() {
     check('the rest of a folder is carried, encoded', dest('/o/*', '/n/*', '/O/Some%20Page/two') === '/n/Some%20Page/two', dest('/o/*', '/n/*', '/O/Some%20Page/two'));
     check('a folder to the top never makes //', dest('/o/*', '/*', '/o/evil.example') === '/evil.example');
     check('never to the address it came from', dest('/o/*', '/*', '/o/o/x') === '/o/x' && dest('/a', '/a', '/a') === null);
-    for (const junk of ['/wp-login', '/wp-login.php', '/index.PHP', '/.env', '/a/.git/config', '/wp-admin/x', '/favicon.ico', '/robots.txt', '/me@example.org', '/call/515-555-0100', '/n/1234567890', '/reset/abcdef0123456789abcdef0123456789', '/images/stories/a/b.jpg', '/' + 'a'.repeat(201)])
+    for (const junk of ['/wp-login', '/wp-login.php', '/index.PHP', '/.env', '/a/.git/config', '/wp-admin/x', '/favicon.ico', '/robots.txt', '/me@example.org', '/call/515-555-0100', '/n/1234567890', '/reset/abcdef0123456789abcdef0123456789', '/images/stories/a/b.jpg', '/' + 'a'.repeat(201),
+      '/reset/AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEf-gh', '/unsub/jane%2540example.org', '/x/123e4567-e89b-42d3-a456-426614174000', '/go/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXN5bnRoZXRpYw', '/v/kT9xQ2mZ7p'])
       check(`missed: ${junk.slice(0, 40)} is not kept`, !R.worthKeeping(R.readPath(junk)));
-    for (const real of ['/camp-2024', '/2024/05/12/spring-supper', '/news/2024-05-12-supper', '/About-Us', '/old-site/page.html'])
+    for (const real of ['/camp-2024', '/2024/05/12/spring-supper', '/news/2024-05-12-supper', '/About-Us', '/old-site/page.html', '/Sabbath-School/quarterly-lessons-for-the-whole-family-2024', '/youth/camp-meeting-2024-schedule-for-families', '/PathfinderCamporee', '/news/iowa-missouri-camp-meeting-draws-record-crowd'])
       check(`missed: ${real} is kept`, R.worthKeeping(R.readPath(real)));
+    for (const [typed, stored] of [['/a%2520b', '/a%20b'], ['/100%25', '/100%'], ['/caf%C3%A9/*', '/café/*'], ['/a b', '/a b']]) {
+      const once = R.readSource(typed);
+      check(`${typed} is the same after every round trip`, once.source === stored && JSON.stringify(R.readSource(R.sourceText(once.source))) === JSON.stringify(once), JSON.stringify(once));
+    }
+    check('this site with a dot after its name is this site', R.readTarget('https://stories.example.org./dot', 'stories.example.org').target === '/dot');
     const lines = R.parseImport('\ufeffold,new,type\r\n/a,/b\r\n\r\n/c /d\n"/e, f",/g,temporary\n/h,/i,sometimes\n/j\n"/k,/l\n\t/m\t/n\t302\n');
     check('lines are read with their numbers', lines.map((l) => `${l.line}:${l.error ? 'x' : `${l.from}>${l.to}>${l.permanent}`}`).join('|') === '2:/a>/b>undefined|4:/c>/d>undefined|5:/e, f>/g>false|6:x|7:x|8:x|9:/m>/n>false', JSON.stringify(lines));
     check('more than 5,000 rows is refused', 'error' in R.parseImport('/a /b\n'.repeat(5001)) && Array.isArray(R.parseImport('/a /b\n'.repeat(5000))));
@@ -310,7 +316,30 @@ async function main() {
   const audit = q("SELECT action, target, detail FROM audit_log WHERE action LIKE 'redirect.%'");
   check('the audit names ids only, never an address', audit.length >= 3 && audit.every((a) => /^redirect:\d+$/.test(a.target) && !a.detail) && ['redirect.add', 'redirect.update', 'redirect.remove'].every((n) => audit.some((a) => a.action === n)), JSON.stringify(audit.slice(-3)));
 
+  section('an address with a % in it');
+  await add('/a%2520b', '/news/');
+  const pct = bySource('/a%20b');
+  const opened = /name="from"[^>]*value="([^"]*)"/.exec((await screen('admin', `?edit=${pct.id}`)).text)?.[1];
+  await act({ action: 'save', id: String(pct.id), version: String(pct.version), from: opened, to: '/news/', type: '302' });
+  check('changing only its kind keeps the address', bySource('/a%20b')?.permanent === 0 && (await raw('/a%2520b')).status === 302, `${opened} ${JSON.stringify(forwards())}`);
+  await add('/100%25', '/news/');
+  const csv = (await screen('admin', '?download=1')).text;
+  const back = new FormData(); for (const [k, v] of Object.entries({ page_user: String(P.admin.id), action: 'preview' })) back.set(k, v);
+  back.set('file', new Blob([csv]), 'old-links.csv');
+  const reread = await fetch(`http://localhost:${PORT}${PAGE}`, { method: 'POST', headers: { Origin: `http://localhost:${PORT}`, Cookie: `__Host-imc_session=${P.admin.token}` }, body: back });
+  check('the download can be imported again: everything is there already', (await reread.text()).includes('0 to add, 0 to change, 2 skipped, 0 refused'), String(reread.status));
+  clear();
+
   section('hidden items');
+  const archive = fs.readdirSync(path.join(ROOT, 'dist/client/images/stories'))[0];
+  const lost = `/images/stories/${archive}/${fs.readdirSync(path.join(ROOT, 'dist/client/images/stories', archive))[0]}`;
+  await add('/images/stories/*', '/news/*');
+  const [a1, a2] = [await raw(lost), await raw('/images/stories/not-there/photo.jpg')];
+  check('a folder forward treats a hidden photo like one that never was', a1.status === a2.status && a1.loc === lost.replace('/images/stories/', '/news/') && a2.loc === '/news/not-there/photo.jpg', `${a1.status} ${a1.loc} | ${a2.status} ${a2.loc}`);
+  clear();
+  await add(lost, '/news/');
+  check('and a forward for just that photo works', (await raw(lost)).loc === '/news/');
+  clear();
   check('a hidden story is not found', (await raw('/stories/synthetic-hidden/')).status === 404);
   r = await add('/stories/synthetic-hidden/', '/news/', '301', 'links');
   check('saving a forward for a hidden story says nothing about it', r.loc === `${PAGE}?n=added`, `${r.loc} ${errorOf(r.text)}`);
@@ -402,6 +431,12 @@ async function main() {
   run("INSERT INTO redirect_missed VALUES ('/ancient', '/ancient', 9, '2020-01-01', '2020-01-02'), ('/one', '/one', 1, '2099-01-01', '2099-01-01'), ('/two', '/two', 1, '2099-01-01', '2099-01-01')");
   r = await screen();
   check('after 90 days an entry goes', !r.text.includes('/ancient') && one("SELECT COUNT(*) AS n FROM redirect_missed").n === 2);
+  run("INSERT INTO redirect_missed VALUES ('/ancient', '/ancient', 9, '2020-01-01', '2020-01-02')");
+  await stop(PORT);
+  await start(ROOT, PORT, dataDir);
+  await req('admin', '/admin').catch(() => {});
+  for (let i = 0; i < 60 && one("SELECT COUNT(*) AS n FROM redirect_missed WHERE path = '/ancient'").n; i++) await sleep(100);
+  check('and with the daily cleanup, when nobody opens the screen', one("SELECT COUNT(*) AS n FROM redirect_missed WHERE path = '/ancient'").n === 0);
   await act({ action: 'miss_remove', path: '/one' });
   check('one is removed', q('SELECT path FROM redirect_missed').map((m) => m.path).join() === '/two');
   check('all needs the tick', (await act({ action: 'miss_clear' })).status === 400 && one('SELECT COUNT(*) AS n FROM redirect_missed').n === 1);
@@ -427,6 +462,10 @@ async function main() {
   check(`a flood keeps at most 500 addresses (${rows})`, rows > 0 && rows <= 500);
   check(`memory stays level (${warm.toFixed(0)} to ${rss().toFixed(0)} MB)`, rss() - warm < 150);
   check(`the server keeps answering (8,000 in ${took} ms)`, took < 90_000 && (await raw('/')).status === 200);
+  run('DELETE FROM redirect_missed');
+  for (let i = 0; i < 500; i++) run('INSERT INTO redirect_missed VALUES (?, ?, 2, ?, ?)', `/junk-${i}`, `/junk-${i}`, '2026-01-01', '2099-01-01');
+  await raw('/a-real-old-page'); await sleep(700); await raw('/a-real-old-page'); await sleep(700);
+  check('junk cannot shut a new address out of the list', one("SELECT hits FROM redirect_missed WHERE path = '/a-real-old-page'")?.hits === 2 && one('SELECT COUNT(*) AS n FROM redirect_missed').n <= 500);
   check('an import row cap holds in the table', one('SELECT COUNT(*) AS n FROM redirect_missed').n <= 500);
 
   section('speed with 10,000 forwards');
