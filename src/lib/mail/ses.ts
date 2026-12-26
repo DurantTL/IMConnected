@@ -35,7 +35,8 @@ export function sesEndpoint(region: string, env: Env): URL | null {
 export function sesAddress(from: string): string {
   const m = /^(.*?)\s*<([^<>]+)>$/.exec(from);
   if (!m || !m[1]) return m ? m[2] : from;
-  const [, name, address] = m;
+  const address = m[2], name = m[1].replace(/^"(.*)"$/, '$1');
+  if (!name) return address;
   if (/[^\x20-\x7e]/.test(name)) {
     const words: string[] = [];
     let part = '';
@@ -66,7 +67,7 @@ export const ses: Adapter = {
     const body = JSON.stringify({
       FromEmailAddress: sesAddress(msg.from),
       Destination: { ToAddresses: [msg.to] },
-      ReplyToAddresses: [msg.replyTo],
+      ReplyToAddresses: [sesAddress(msg.replyTo)],
       Content: { Simple: { Subject: utf8(msg.subject), Body: { Text: utf8(msg.text), Html: utf8(msg.html) } } },
       ...(set ? { ConfigurationSetName: set } : {}),
     });

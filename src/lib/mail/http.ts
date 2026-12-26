@@ -18,7 +18,8 @@ function neverSent(err: unknown): boolean {
 
 const message = (text: string): string | undefined => {
   try {
-    const m = (JSON.parse(text) as { message?: unknown })?.message;
+    const o = JSON.parse(text) as { message?: unknown; Message?: unknown } | null; // AWS also answers with a capital M
+    const m = o?.message ?? o?.Message;
     return typeof m === 'string' ? m.slice(0, 1000) : undefined;
   } catch {
     return undefined;
@@ -47,7 +48,9 @@ export async function postOnce(url: string, headers: Record<string, string>, bod
   if (res!.ok) return { result: 'accepted', status };
   const reason = `the email service answered ${status}`;
   const detail = message(text);
-  if (status === 429) {
+  // AWS's shared throttling answer is a 400 that names itself in a header.
+  const throttled = status === 400 && /^(Throttling|TooManyRequests)(Exception)?\b/.test(res!.headers.get('x-amzn-errortype') ?? '');
+  if (status === 429 || throttled) {
     const after = Number(res!.headers.get('retry-after'));
     return { result: 'refused', reason, status, detail, retryAfterMs: Number.isFinite(after) && after > 0 ? after * 1000 : 1000 };
   }

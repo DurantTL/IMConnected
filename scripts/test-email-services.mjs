@@ -82,6 +82,8 @@ function startMock() {
       const answer = (status, data, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(data)); };
       if (how === 'ok') return answer(200, service === 'ses' ? { MessageId: 'mock' } : { id: 'mock' });
       if (how === 'refuse') return answer(403, { message: `Email address is not verified: victim-person@example.org (key ${service === 'ses' ? SES_ID : RESEND_KEY})` });
+      if (how === 'throttle') return answer(400, { Message: 'Rate exceeded' }, { 'x-amzn-ErrorType': 'ThrottlingException:http://internal.amazon.com/' });
+      if (how === 'capital') return answer(403, { Message: 'User is not authorized to perform ses:SendEmail' });
       if (how === 'limit') return answer(429, { message: 'Too many requests' }, { 'retry-after': '1' });
       if (how === 'fail') return answer(500, { message: 'mock failure' });
       if (how === 'conflict') return answer(409, { message: 'mock conflict' });
@@ -201,6 +203,17 @@ async function sending() {
   reset();
   const batch = await E.postEmailBatch(['a@example.org', 'b@example.org', 'c@example.org'].map((to) => ({ to, subject: 's', text: 't', html: 'h' })), { ...ENV, EMAIL_FROM: FROM }, 'editorial');
   check('a batch through SES is one request per message', batch.sent === 3 && counts() === '0,3' && sent('ses').every((x) => x.signed));
+
+  reset();
+  r = await send({}, { ...ENV, EMAIL_FROM: '"Caf\u00e9" <a@example.org>', EMAIL_REPLY_TO: '\u00c9quipe <x@example.org>' });
+  const word = (t) => `=?UTF-8?B?${Buffer.from(t).toString('base64')}?=`;
+  check('...the reply-to is encoded like the sender, and quotes around a name are not part of it', r.sent && sent('ses')[0].json.FromEmailAddress === `${word('Caf\u00e9')} <a@example.org>` && sent('ses')[0].json.ReplyToAddresses[0] === `${word('\u00c9quipe')} <x@example.org>`, JSON.stringify(sent('ses')[0]?.json));
+  reset(); mode.ses = 'once:throttle';
+  r = await send();
+  check('SES: a 400 that says throttling is retried once like a 429', r.sent && counts() === '0,2', counts());
+  reset(); mode.ses = 'capital';
+  r = await send();
+  check('...and the reason is read from "Message" too', !r.sent && /not authorized/.test(r.detail ?? '') && counts() === '0,1', JSON.stringify(r));
 
   // result classes: what may be tried again
   for (const [main, service] of [['resend', 'ses'], ['ses', 'resend']]) {
@@ -448,6 +461,9 @@ async function screen(encrypt) {
   r = await req('admin', 'GET', r.loc);
   check('...and shown', r.text.includes('Saved.') && /<option value="ses" selected[^>]*>/.test(r.text) && r.text.includes('value="reply@example.org"'));
 
+  db.prepare("INSERT INTO email_log (at, purpose, service, backup, result) VALUES (?, 'people', 'resend', 0, 'limited')").run(Date.now());
+  check('a message the limit stopped is said above the list', /id="mail-missed"[^>]*>\s*1 message was/.test((await req('admin', 'GET', PAGE)).text));
+  run('DELETE FROM email_log');
   r = await testSend('admin', { to: 'someone-else@example.org', email: 'someone-else@example.org' });
   check('the test goes to the administrator’s own address only', r.status === 303 && r.loc === `${PAGE}?n=tested` && got.length === 1 && got[0].json.to.join() === 'admin@example.org' && got[0].json.reply_to === 'reply@example.org', `${r.status} ${got[0]?.json?.to}`);
   r = await req('admin', 'GET', r.loc);
@@ -481,6 +497,15 @@ async function screen(encrypt) {
   await req('admin', 'POST', '/admin/editors', { action: 'invite', name: 'Synthetic Invitee', email: 'invitee@example.org', role: 'contributor' });
   check('an invitation is sent by the service in use', await until(() => sent('ses').some((x) => x.json.Destination.ToAddresses.join() === 'invitee@example.org'), 5000), counts2());
   await stop();
+
+  // Only one kind of message has a sender: the others are named, not dropped in silence.
+  run("UPDATE email_settings SET config = ?", JSON.stringify({ service: 'ses', backup: '', senders: { editorial: { address: 'news@example.org' } } }));
+  check('the server starts with no sender of its own', await start({ ...SES }));
+  r = await req('admin', 'GET', PAGE);
+  const warned = /id="mail-no-sender"[^>]*>([^<]*)</.exec(r.text)?.[1] ?? '';
+  check('kinds of message with no sender address are named', r.status === 200 && warned.includes('Invitations and security') && warned.includes('People who sent stories') && !warned.includes('Editorial'), warned);
+  await stop();
+  run("UPDATE email_settings SET config = ?", JSON.stringify({ service: 'resend', backup: '' }));
 
   if (process.env.OLD_ROOT) {
     got.length = 0;

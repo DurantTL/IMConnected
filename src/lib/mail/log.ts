@@ -41,7 +41,13 @@ export function record(purpose: Purpose, service: string, result: LogResult, opt
     const db = mailDb();
     if (!db) return;
     const add = db.prepare('INSERT INTO email_log (at, purpose, service, backup, result, status) VALUES (?, ?, ?, ?, ?, ?)');
-    for (let i = 0; i < Math.min(opts.count ?? 1, KEEP_ROWS); i++) add.run(now, purpose, service, opts.backup ? 1 : 0, result, opts.status ?? null);
+    const count = Math.min(opts.count ?? 1, KEEP_ROWS);
+    const write = () => { for (let i = 0; i < count; i++) add.run(now, purpose, service, opts.backup ? 1 : 0, result, opts.status ?? null); };
+    if (count === 1) write();
+    else {
+      db.exec('BEGIN IMMEDIATE'); // a batch is one commit
+      try { write(); db.exec('COMMIT'); } catch (err) { db.exec('ROLLBACK'); throw err; }
+    }
     pruneLog(now);
   } catch {
     console.error('[mail] the list of recent messages could not be written');
@@ -53,6 +59,12 @@ export function pruneLog(now = Date.now()): void {
   const db = mailDb();
   if (!db) return;
   db.prepare('DELETE FROM email_log WHERE at < ? OR id <= (SELECT MAX(id) FROM email_log) - ?').run(now - KEEP_MS, KEEP_ROWS);
+}
+
+/** How many messages the hourly limit stopped since then. */
+export function limitedSince(since: number): number {
+  const db = mailDb();
+  return db ? (db.prepare("SELECT COUNT(*) AS n FROM email_log WHERE result = 'limited' AND at >= ?").get(since) as { n: number }).n : 0;
 }
 
 export function recentMail(limit = 50, now = Date.now()): LogRow[] {

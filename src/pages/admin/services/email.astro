@@ -8,7 +8,7 @@ import { can } from '../../../lib/permissions';
 import { adapters } from '../../../lib/mail/adapters';
 import { PURPOSE_LABEL, type Purpose } from '../../../lib/mail/types';
 import { LIMIT_MAX, planSettings, saveSettings, senderFor, SENDER_GROUPS, settingsView, type SenderGroup } from '../../../lib/mail/settings';
-import { recentMail, type LogRow } from '../../../lib/mail/log';
+import { limitedSince, recentMail, type LogRow } from '../../../lib/mail/log';
 import { deliver } from '../../../lib/mail/send';
 import { audit } from '../../../lib/auth/audit';
 import { isFresh, requireFresh } from '../../../lib/auth/fresh';
@@ -119,7 +119,8 @@ const GROUP: Record<SenderGroup, { title: string; about: string }> = {
   people: { title: PURPOSE_LABEL.people, about: 'Address confirmations and thank-you notes.' },
 };
 const FIELD_LABEL = { name: 'Sender name', address: 'Sender address', replyTo: 'Reply-to address' } as const;
-const inUse = senderFor('editorial', process.env, settings);
+/** Kinds of message with no sender address at all: none of them can be sent. */
+const noSender = (['security', 'editorial', 'people'] as const).filter((p) => !senderFor(p, process.env, settings)).map((p) => PURPOSE_LABEL[p]);
 
 function said(r: LogRow): string {
   if (r.result === 'accepted') return r.backup ? 'Accepted by the backup service' : 'Accepted by the service';
@@ -128,6 +129,7 @@ function said(r: LogRow): string {
   return r.status ? `Refused, not sent (answer ${r.status})` : 'Could not be reached, not sent';
 }
 const recent = recentMail(50);
+const missed = limitedSince(Date.now() - 24 * 60 * 60 * 1000);
 ---
 <Admin title="Email" current="services">
   <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Email</h1><p class="admin-note">How the site sends its own messages. Keys are entered on <a href="/admin/services">Connections</a>. Newsletters are not sent from here.</p></div></div>
@@ -136,7 +138,7 @@ const recent = recentMail(50);
 
   <section class="admin-card mail" aria-labelledby="mail-test">
     <h2 id="mail-test">Send a test to me</h2>
-    <p class="admin-note">Sends one short message to your own address, <span class="mail-wrap">{user.email}</span>, with the settings saved below. {TESTS_PER_HOUR} an hour.</p>
+    <p class="admin-note">Sends one short message to your own address, <span class="mail-wrap">{user.email}</span>, from the general sender, with the settings saved below. It does not check the other senders. {TESTS_PER_HOUR} an hour.</p>
     <form method="post" action="/admin/services/email">
       <input type="hidden" name="action" value="test" />
       <input type="hidden" name="page_user" value={user.id} />
@@ -153,7 +155,7 @@ const recent = recentMail(50);
       ))}
     </ul>
     {!ready[settings.service] && <p class="admin-error">{label(settings.service)} is the service in use but has no keys, so {settings.backup && ready[settings.backup] ? 'messages go through the backup service' : 'no email is sent'}.</p>}
-    {!inUse && <p class="admin-error">There is no sender address, so editorial email is not sent.</p>}
+    {noSender.length > 0 && <p class="admin-error" id="mail-no-sender">There is no sender address for: {noSender.join('; ')}. Those messages are not sent. Fill in an address under General sender.</p>}
     {serverFrom && <p class="mail-wrap"><strong>Sender:</strong> set by the server (<code>EMAIL_FROM</code>): {serverFrom}. It is used for every message; sender names and addresses saved here are not used.</p>}
     {serverReply && <p class="mail-wrap"><strong>Reply-to:</strong> set by the server (<code>EMAIL_REPLY_TO</code>): {serverReply}. It is used for every message.</p>}
     <form method="post" action="/admin/services/email" autocomplete="off" {...freshAttrs}>
@@ -173,8 +175,8 @@ const recent = recentMail(50);
       <p class="admin-note" id="mail-backup-help">Used only when the first service clearly did not take a message. If it may have been sent, it is never sent again.</p>
       <label for="mail-limit">Messages an hour, at most (optional)</label>
       <input id="mail-limit" name="hourlyLimit" type="text" inputmode="numeric" maxlength="5" value={value('hourlyLimit', settings.hourlyLimit === null ? '' : String(settings.hourlyLimit))} aria-describedby="mail-limit-help" />
-      <p class="admin-note" id="mail-limit-help">Empty means no limit; {LIMIT_MAX} at most. Over the limit, messages are not sent and not kept for later. Invitations and security messages always go out, and are counted.</p>
-      {SENDER_GROUPS.map((g) => (
+      <p class="admin-note" id="mail-limit-help">Empty means no limit; {LIMIT_MAX} at most. Over the limit, messages are not sent and not kept for later: someone who sends a story then gets no link to confirm their address, and editors miss that notice. Invitations and security messages always go out, and are counted.</p>
+      {!(serverFrom && serverReply) && SENDER_GROUPS.map((g) => (
         <fieldset>
           <legend>{GROUP[g].title}</legend>
           <p class="admin-note">{GROUP[g].about}{g !== 'general' && ' A field left empty uses the general sender.'}</p>
@@ -199,7 +201,7 @@ const recent = recentMail(50);
       <ol>
         <li>Make a Resend account and add your domain under Domains. A subdomain such as mail.example.org keeps its records apart from your other email.</li>
         <li>Add the DNS records Resend shows, at the place your domain's DNS is managed: a <strong>DKIM</strong> TXT record (resend._domainkey), and an <strong>SPF</strong> TXT record and an MX record on the send subdomain.</li>
-        <li>Add a <strong>DMARC</strong> TXT record at _dmarc.yourdomain, for example <code>v=DMARC1; p=none; rua=mailto:you@yourdomain</code>. Tighten p=none once mail passes.</li>
+        <li>Add a <strong>DMARC</strong> TXT record at _dmarc.yourdomain, for example <code>v=DMARC1; p=none; rua=mailto:you@yourdomain</code>. If there is already a record there, keep it and do not add a second. Tighten p=none once mail passes.</li>
         <li>When the domain shows as verified, make an API key that may only send, and enter it with the sender address on <a href="/admin/services#svc-resend">Connections</a>.</li>
       </ol>
     </details>
@@ -209,7 +211,7 @@ const recent = recentMail(50);
         <li>In the Amazon SES console, choose a region and create an identity for your domain with Easy DKIM.</li>
         <li>Add the three <strong>DKIM</strong> CNAME records it shows to your domain's DNS.</li>
         <li>Set a custom MAIL FROM domain (for example bounce.example.org) and add its MX record and its <strong>SPF</strong> TXT record, <code>v=spf1 include:amazonses.com ~all</code>.</li>
-        <li>Add a <strong>DMARC</strong> TXT record at _dmarc.yourdomain, for example <code>v=DMARC1; p=none; rua=mailto:you@yourdomain</code>.</li>
+        <li>Add a <strong>DMARC</strong> TXT record at _dmarc.yourdomain, for example <code>v=DMARC1; p=none; rua=mailto:you@yourdomain</code>. If there is already a record there, keep it and do not add a second.</li>
         <li><strong>Leave the sandbox:</strong> a new account can only send to addresses you have verified, about 200 a day. On the console's Account dashboard, request production access.</li>
         <li>In IAM, create a user that may only <code>ses:SendEmail</code>, give it an access key, and enter the key ID, secret and region on <a href="/admin/services#svc-ses">Connections</a>.</li>
       </ol>
@@ -219,6 +221,7 @@ const recent = recentMail(50);
   <section class="admin-card mail" aria-labelledby="mail-recent">
     <h2 id="mail-recent">Last 50 messages</h2>
     <p class="admin-note">No addresses or words are kept, only when, why, which service and what happened. Kept 30 days at most.</p>
+    {missed > 0 && <p class="admin-error" id="mail-missed">{missed === 1 ? '1 message was' : `${missed} messages were`} not sent in the last day because the hourly limit was reached. Raise the limit under Settings if that is too few.</p>}
     {recent.length === 0 ? <p>Nothing sent yet.</p> : (
       <ul class="mail-recent">
         {recent.map((r) => (

@@ -116,6 +116,8 @@ async function sendOne({ kind, draftId, userId, actorId, env }: Message): Promis
   lastSend = Date.now();
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
   const res = await postEmail({ to: who.to, purpose: 'editorial', ...buildWorkflowEmail(kind, who.title, `${site}/admin/drafts/${draftId}`) }, env);
+  // The hourly limit stopped it before anything was tried, so it may be sent as soon as there is room again.
+  if (!res.sent && res.limited) cooldown.delete(keyOf(kind, draftId, userId));
   if (!res.sent) console.error(`[workflow-mail] ${kind} email for draft ${draftId} to user ${userId} was not sent: ${res.reason}`);
 }
 

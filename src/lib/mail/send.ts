@@ -16,7 +16,7 @@ const LIMITED = 'the hourly email limit was reached';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface Mail { to: string; subject: string; text: string; html: string; purpose?: Purpose }
-export type SendResult = { sent: true; service?: string; backup?: boolean } | { sent: false; reason: string; detail?: string; service?: string };
+export type SendResult = { sent: true; service?: string; backup?: boolean } | { sent: false; reason: string; detail?: string; service?: string; limited?: true };
 
 interface Plan {
   settings: EmailSettings;
@@ -102,7 +102,7 @@ export async function deliver(mail: Mail, env: Env = process.env): Promise<SendR
     if ('problem' in p) return { sent: false, reason: p.problem };
     if (!reserve(1, purpose, p.settings.hourlyLimit)) {
       record(purpose, p.route[0].id, 'limited');
-      return { sent: false, reason: LIMITED };
+      return { sent: false, reason: LIMITED, limited: true };
     }
     return finish(purpose, p, await attempt(p.route, outgoing(p, mail), env, Date.now() + SEND_BUDGET_MS), env);
   } catch {
@@ -155,7 +155,7 @@ export async function deliverBatch(mails: Mail[], purpose: Purpose, env: Env = p
           continue;
         }
       }
-      record(purpose, first.id, outcome.result, { status: outcome.status, count: chunk.length });
+      record(purpose, first.id, outcome.result, { backup: first.id !== p.settings.service, status: outcome.status, count: chunk.length });
       if (outcome.result === 'accepted') sent += chunk.length;
       else failed += chunk.length;
     }
