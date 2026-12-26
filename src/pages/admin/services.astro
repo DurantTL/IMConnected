@@ -82,7 +82,7 @@ const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', 
 const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_set: 'warn', reenter: 'bad' };
 ---
 <Admin title="Connections" current="services">
-  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Connections</h1><p class="admin-note">Keys for the services this site uses. A saved key is stored encrypted and is never shown again. Saving or removing needs your second step. A value set on the server wins over anything saved here.</p></div></div>
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Connections</h1><p class="admin-note">Keys for the services this site uses. A saved key is stored encrypted and is never shown again. Saving or removing needs your second step. A value set on the server wins over anything saved here.</p><p><a class="svc-email" href="/admin/services/email">Email settings, test and recent messages</a></p></div></div>
   {success && <p class="admin-ok" role="status">{success}</p>}
   {error && <p class="admin-error" role="alert" id="svc-error" tabindex="-1" autofocus>{error}</p>}
 
@@ -154,6 +154,7 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
   .svc-list{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:8px}
   .svc-list li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
   .svc-list a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+  .svc-email{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
   .svc{min-width:0}
   .svc input[type="text"],.svc input[type="password"]{min-height:44px;width:100%;max-width:520px}
   .svc button{min-height:44px}

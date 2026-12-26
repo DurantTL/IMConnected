@@ -23,6 +23,13 @@
 - If `AUTH_SECRET` changes, or a stored value is damaged, the screen says "Enter the key again"; nothing else breaks. Someone with both the database and `AUTH_SECRET` can read the keys, so keep the two apart and replace the keys at their services if either may have leaked together.
 - Replacing or removing a key rewrites the small table and empties the write-ahead log (`secure_delete` is on), so the old ciphertext does not stay in the database file. If a reader such as the nightly backup is in the way, the server keeps trying until it is done (`src/lib/db-scrub.ts`). Backups made earlier still hold it, encrypted; revoke the old key at the service when that matters.
 
+## Sending email
+
+- `/admin/services/email` is for administrators only (`services.manage`). Saving needs a fresh second factor, the current version and the Origin check; the test needs the Origin check and only ever goes to the signed-in administrator's own address (5 an hour).
+- A message a service may have accepted is never sent again (no duplicates through the backup). Redirects are not followed; every request has an 8 second limit covering the retry and the backup.
+- Amazon SES requests are signed with SigV4 (`node:crypto`). The region must be an AWS region name, so it cannot change which host is called. `SES_API_URL` is for tests only.
+- The list of recent messages holds time, purpose, service and result, never an address, name, subject or text. A service's error words are not stored or logged; they are shown only for a test, after secrets and addresses are removed.
+
 ## Roles and permissions
 
 - Four roles: Administrator, Editor, Section editor and Contributor (see [the editor guide](EDITOR-GUIDE.md#roles)). `users.access` (migration 042) defaults to `contributor`, so an account created without saying gets the least access; the role is read from the database on every request.

@@ -19,7 +19,7 @@ export async function notifySubmitterOfPublication(
   opts: { userId?: number | null; ip?: string | null } = {},
   env = process.env,
 ): Promise<'sent' | 'failed' | 'skipped'> {
-  if (!emailConfigured(env)) return 'skipped';
+  if (!emailConfigured(env, 'people')) return 'skipped';
   let to: string | null = null;
   try {
     const row = getDb()
@@ -40,7 +40,7 @@ export async function notifySubmitterOfPublication(
   };
   note('draft.submitter_notify_claimed', { slug });
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
-  const res = await postEmail({ to, ...buildPublishedEmail(title, `${site}/stories/${slug}/`) }, env);
+  const res = await postEmail({ to, purpose: 'people', ...buildPublishedEmail(title, `${site}/stories/${slug}/`) }, env);
   if (res.sent) note('draft.submitter_notified', { slug });
   else {
     note('draft.submitter_notify_failed', { slug, reason: res.reason });
