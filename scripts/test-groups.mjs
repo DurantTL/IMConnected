@@ -468,7 +468,7 @@ async function browse(ids) {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    for (const [name, url, wait] of [['settings', '/admin/groups', '.grp-form'], ['list', `/admin?kind=all&group=${N}`, 'select[name=group]'], ['editor', `/admin/drafts/${ids.theirs}`, '#f-group'], ['people', '/admin/editors', 'h1']]) {
+    for (const [name, url, wait] of [['settings', '/admin/groups', '.grp-form'], ['list', `/admin?kind=all&group=${N}`, 'select[name=group]'], ['editor', `/admin/drafts/${ids.theirs}`, '#f-group'], ['people', '/admin/editors', 'h1'], ['story', `/stories/${one("SELECT slug FROM stories WHERE group_key = ? AND status = 'live' AND draft = 0 ORDER BY id DESC", N).slug}/`, 'h1']]) {
       await page.goto(BASE + url);
       // The top bar's "Story settings" is what a phone shows; both open the same tab.
       if (name === 'editor' && width !== 360) await page.getByText('Story settings', { exact: true }).first().click();
