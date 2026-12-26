@@ -67,7 +67,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -234,6 +234,12 @@ function canStory(h: Holder, action: (typeof STORY_ACTIONS)[number], item: Story
   if (action === 'story.unpublish') return on('stories.publish');
   // Editing a live story puts words on the site, so it takes both rights.
   return on('stories.edit') && on('stories.publish');
+}
+
+/** The live-story decisions for a long list (Site check, issue #265): the person's rights are worked out once. */
+export function storyCan(actor: Actor | null | undefined): (action: (typeof STORY_ACTIONS)[number], item: StoryItem) => boolean {
+  const h = holder(actor);
+  return (action, item) => !!h && canStory(h, action, item);
 }
 
 /** What may still be done with a draft or story of a type that is turned off: look, keep it off the site, or turn it down. */
@@ -425,7 +431,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
   /^\/admin\/authors\/\d{1,12}\/photo$/,
   /^\/admin\/topics\/series\/\d{1,12}$/,
-  /^\/admin\/(issues|navigation|sections|appearance|homepage|header-footer|audit|backups|storage|services|podcast|notices|editors|roles|pages)$/,
+  /^\/admin\/(issues|navigation|sections|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
 
@@ -491,6 +497,7 @@ const ROUTES: Route[] = [
   route(/^\/admin\/storage$/, ['storage.view']),
   route(/^\/admin\/redirects$/, ['redirects.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
+  route(/^\/admin\/site-check$/, ['sitecheck.view']),
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */

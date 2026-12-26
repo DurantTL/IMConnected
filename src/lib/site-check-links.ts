@@ -1,0 +1,113 @@
+// Is a link inside our own site a dead end (issue #265)? Pure: no database, no request, nothing fetched. Everything the
+// site answers is handed in as `Known`. An address that can't be judged from that is never reported.
+import { readPath, neverForwarded, type ReadPath } from './redirect-rules.ts';
+import { pageCount } from './pagination.ts';
+
+/** Story and page text shows a photo of an unpublished story (photo-visibility.ts); the menu, header and footer don't count. */
+export type LinkFrom = 'text' | 'menu';
+
+export interface Known {
+  /** This site's own host names, lower case. A link to any other host is not checked. */
+  hosts: ReadonlySet<string>;
+  /** A part of the site that is turned off (issue #296). */
+  off(path: string): boolean;
+  /** Where the site itself moved an address (a retired or merged section), or null. Takes a path with a closing slash. */
+  moved(path: string): string | null;
+  /** Where a forward sends an address that is not there (issue #263), or null. */
+  forward(read: ReadPath, query: string): string | null;
+  /** Live stories by slug, with the file name of a document item's PDF. */
+  stories: ReadonlyMap<string, string>;
+  sections: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Live stories in a section ("news") and in a category of it ("news/umc"). */
+  sectionCounts: ReadonlyMap<string, number>;
+  /** Addresses of live simple pages, the old ones that redirect to them included. */
+  pages: ReadonlySet<string>;
+  /** Live stories shown under each visible profile, topic or series, by address. */
+  authors: ReadonlyMap<string, number>;
+  churches: ReadonlyMap<string, number>;
+  topics: ReadonlyMap<string, number>;
+  series: ReadonlyMap<string, number>;
+  /** Old topic addresses that redirect to a topic with a page. */
+  mergedTopics: ReadonlySet<string>;
+  issues: ReadonlySet<number>;
+  /** "<page id>/<file>" of the photos live pages show. */
+  pageMedia: ReadonlySet<string>;
+  podcast: boolean;
+  styleGuide: boolean;
+}
+
+type Answer = 'yes' | 'no' | 'unknown';
+const yes = (v: unknown): Answer => (v ? 'yes' : 'no');
+
+const FIXED = new Set(['/', '/rss.xml', '/stories.json', '/sitemap.xml', '/news-sitemap.xml', '/robots.txt', '/search', '/confirm', '/submit', '/submit/thanks', '/announcements', '/issues', '/churches', '/favicon.svg']);
+/** Never judged: signed-in pages, the APIs, the build's own files. */
+const SKIP = new Set(['admin', 'api', '_astro', '.well-known', 'sitemaps', '404']);
+const NUMBER = /^[1-9]\d{0,5}$/;
+
+/** Does the site answer this path (decoded, no closing slash)? */
+function answers(k: Known, path: string, from: LinkFrom, moves: number): Answer {
+  const parts = path.split('/').slice(1);
+  const [first, second] = parts;
+  if (k.off(path)) return 'no';
+  if (SKIP.has(first)) return 'unknown';
+  if (FIXED.has(path)) return 'yes';
+  if (path === '/podcast.xml') return yes(k.podcast);
+  if (path === '/style-guide') return yes(k.styleGuide);
+  if (first === 'stories') return yes(parts.length === 2 && k.stories.has(second));
+  if (first === 'pages') return yes(parts.length === 2 && k.pages.has(second));
+  if (first === 'page-media') return yes(parts.length === 3 && k.pageMedia.has(`${second}/${parts[2]}`));
+  if (first === 'images') {
+    if (second !== 'stories') return 'unknown';
+    return yes(parts.length === 4 && (from === 'text' || k.stories.has(parts[2])));
+  }
+  if (first === 'media') {
+    if (second === 'issues') return 'unknown';
+    if (second === 'podcast') return k.podcast ? 'unknown' : 'no';
+    if (second !== 'stories' || parts.length !== 4) return 'no';
+    const [, , slug, file] = parts;
+    if (file.endsWith('.pdf')) return yes(k.stories.get(slug) === file);
+    return yes(k.stories.has(slug) || from === 'text');
+  }
+  if (first === 'issues') return yes(parts.length === 2 && NUMBER.test(second) && k.issues.has(Number(second)));
+  const listed = first === 'authors' ? k.authors : first === 'churches' ? k.churches : first === 'topics' ? k.topics : first === 'series' ? k.series : null;
+  if (listed) {
+    const count = listed.get(second) ?? 0;
+    if (first === 'authors' && parts.length === 3 && parts[2] === 'photo') return count ? 'unknown' : 'no';
+    if (first === 'topics' && !count && k.mergedTopics.has(second)) return 'yes';
+    if (parts.length === 2) return yes(count);
+    return yes(count && parts.length === 4 && parts[2] === 'page' && NUMBER.test(parts[3]) && Number(parts[3]) <= pageCount(count));
+  }
+  // A retired or merged section answers 301 to where it went.
+  const to = moves < 1 ? k.moved(`${path}/`) : null;
+  if (to) return answers(k, to.replace(/\/$/, ''), from, moves + 1);
+  const areas = k.sections.get(first);
+  if (!areas) return 'no';
+  const paged = (at: number, key: string) => parts.length === at + 2 && parts[at] === 'page' && NUMBER.test(parts[at + 1]) && Number(parts[at + 1]) <= pageCount(k.sectionCounts.get(key) ?? 0);
+  if (parts.length === 1 || paged(1, first)) return 'yes';
+  if (!areas.has(second)) return 'no';
+  return yes(parts.length === 2 || paged(2, `${first}/${second}`));
+}
+
+/** An address on this site, or null for one that is not ours or can't be judged. */
+function ownPath(k: Known, href: string, base: string): { read: ReadPath; query: string } | null {
+  const text = href.trim();
+  if (!text || text.startsWith('#') || text.startsWith('?')) return null;
+  let url: URL;
+  try { url = new URL(text, `https://this-site.invalid${base}`); } catch { return null; }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  const host = url.hostname.replace(/\.$/, '');
+  if (host !== 'this-site.invalid' && !k.hosts.has(host)) return null;
+  const read = readPath(url.pathname);
+  return read ? { read, query: url.search.slice(1) } : null;
+}
+
+/** The path a reader is stopped at when `href`, on the page at `base`, leads nowhere; '' when it is fine or can't be told. */
+export function deadEnd(k: Known, href: string, base = '/', from: LinkFrom = 'text'): string {
+  const own = ownPath(k, href, base);
+  if (!own || answers(k, own.read.path, from, 0) !== 'no') return '';
+  // A forward is only looked at for what would be "not found", and answers one hop.
+  const forward = neverForwarded(own.read.key) ? null : k.forward(own.read, own.query);
+  if (forward === null) return own.read.path;
+  const target = ownPath(k, forward, '/');
+  return target && answers(k, target.read.path, from, 0) === 'no' ? own.read.path : '';
+}

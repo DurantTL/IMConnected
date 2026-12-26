@@ -122,7 +122,7 @@ const GROUPS = [
   ['Features', ['/admin/features']],
   ['Google and search', ['/admin/google', '/admin/search', '/admin/redirects']],
   ['Connections', ['/admin/services']],
-  ['Backups and upkeep', ['/admin/backups', '/admin/storage', '/admin/audit']],
+  ['Backups and upkeep', ['/admin/backups', '/admin/storage', '/admin/site-check', '/admin/audit']],
   ['Just for you', ['/admin/account', '/admin/profile']],
 ];
 const SCREEN_URLS = GROUPS.flatMap((g) => g[1]);
