@@ -11,7 +11,7 @@ export const SIZE_WARNING = 100 * 1024;
 
 export const TYPES = ['story', 'text', 'heading', 'button', 'quote', 'video', 'sponsor', 'social', 'divider', 'picture', 'design'] as const;
 export type BlockType = (typeof TYPES)[number];
-export const TYPE_NAMES: Record<BlockType, string> = { story: 'Story', text: 'Text', heading: 'Heading', button: 'Button', quote: 'Quote', video: 'Video', sponsor: 'Sponsor', social: 'Social links', divider: 'Line', picture: 'Picture', design: 'Studio picture' };
+export const TYPE_NAMES: Record<BlockType, string> = { story: 'Story', text: 'Text', heading: 'Heading', button: 'Button', quote: 'Quote', video: 'Video link', sponsor: 'Sponsor', social: 'Social links', divider: 'Line', picture: 'Picture', design: 'Studio picture' };
 /** The blocks the Add menu offers. A Studio picture is kept in the data but arrives later. */
 export const OFFERED: readonly BlockType[] = ['text', 'heading', 'button', 'divider', 'picture', 'sponsor', 'quote', 'video', 'social'];
 export const DESIGN_LATER = 'Pictures from Studio arrive with the next update.';

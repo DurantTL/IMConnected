@@ -83,7 +83,12 @@ if (Astro.request.method === 'POST') {
           const slug = action === 'add-url' ? slugFrom(String(form.get('url') ?? '')) : action.slice('add-story:'.length);
           if (!storyCards([slug])[slug]) warnings.push('That story was not found. Only a story that is on the site can be added.');
           else if (data.blocks.length >= LIMITS.blocks) warnings.push(`An edition can have ${LIMITS.blocks} blocks.`);
-          else { added = nextId(data.blocks); data = { ...data, blocks: [...data.blocks, storyBlock(user.id, user, slug, added)] }; }
+          else {
+            added = nextId(data.blocks);
+            const made = storyBlock(user.id, user, slug, added);
+            data = { ...data, blocks: [...data.blocks, made.block] };
+            if (made.problem) warnings.push(`The story was added without its photo. ${made.problem}`);
+          }
         } else {
           data = applyOp(data, action);
           if (action.startsWith('add:')) added = data.blocks.at(-1)?.id ?? 0;
@@ -168,9 +173,10 @@ const s = model.data.settings;
       {/* The first button of the form is what Enter presses: a plain save. */}
       <button type="submit" name="do" value="save" class="nl-sr" tabindex="-1" disabled={readOnly}>Save</button>
       <div class="nl-bar">
-        <button type="submit" name="do" value="save" disabled={readOnly} data-save>Save</button>
+        <button type="submit" name="do" value="save" class="cms-btn" disabled={readOnly} data-save>Save</button>
         <button type="button" class="cms-btn secondary" data-undo hidden disabled>Undo</button>
         <button type="button" class="cms-btn secondary" data-redo hidden disabled>Redo</button>
+        <a class="nl-link nl-jump" href="#nl-pv">Preview</a>
         <span class="nl-status" data-status>{typed ? 'Not saved.' : `Saved ${centralTime(edition.updatedAt)} by ${edition.updatedByName}`}</span>
       </div>
       <p class="nl-sr" role="status" aria-live="polite" id="nl-live"></p>

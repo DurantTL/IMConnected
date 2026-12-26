@@ -297,12 +297,12 @@ export function duplicateEdition(userId: number, id: number, ip?: string): Resul
 }
 
 /** A new story block with its lead photo copied where the file is a JPEG or PNG (the builder makes the others). */
-export function storyBlock(userId: number, actor: Actor | null, slug: string, id: number): Block {
+export function storyBlock(userId: number, actor: Actor | null, slug: string, id: number): { block: Block; problem: string } {
   const from = `story:${slug}:0`;
   const block: Block = { ...newBlock('story', id), slug };
   const copy = copyPicture(userId, actor, from, false);
   block.pic = copy.ok ? picOf(copy, from) : { ...block.pic, from: liveStory(slug)?.photoRows[0]?.path ? from : '' };
-  return block;
+  return { block, problem: !copy.ok && block.pic.from ? copy.message : '' };
 }
 
 /** "Copy to newsletter": the live stories among `slugs` are added at the end of an edition. */
@@ -315,7 +315,7 @@ export function addStories(userId: number, id: number, slugs: readonly string[],
   if (!wanted.length) return fail('invalid', 'There is nothing to add: each of these is already in the edition or is not on the site.');
   if (held.data.blocks.length + wanted.length > LIMITS.blocks) return fail('limit', `An edition can have ${LIMITS.blocks} blocks.`);
   const blocks = [...held.data.blocks];
-  for (const slug of wanted) blocks.push(storyBlock(userId, actor, slug, nextId(blocks)));
+  for (const slug of wanted) blocks.push(storyBlock(userId, actor, slug, nextId(blocks)).block);
   const saved = saveEdition(userId, id, held.version, { ...held, data: { settings: held.data.settings, blocks } }, ip);
   return saved.ok ? { ok: true, value: wanted.length } : saved;
 }

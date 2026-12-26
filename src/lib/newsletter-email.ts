@@ -125,7 +125,7 @@ function storyHtml(b: Block, doc: EmailDoc, ctx: EmailContext, first: boolean): 
   if (!photo) inner = copy;
   else if (place === 'top') inner = `${TABLE}<tr><td style="padding:0 0 12px;">${image(ctx, photo, alt, 560, url)}</td></tr><tr><td>${copy}</td></tr></table>`;
   else {
-    const pictureCell = `<td class="stack" valign="top" width="170" style="width:170px;padding:0 0 10px;">${image(ctx, photo, alt, 170, url)}</td>`;
+    const pictureCell = `<td class="stack side" valign="top" width="170" style="width:170px;padding:0 0 10px;">${image(ctx, photo, alt, 170, url)}</td>`;
     const gap = '<td class="gap" width="16" style="width:16px;font-size:0;line-height:0;">&nbsp;</td>';
     const textCell = `<td class="stack" valign="top">${copy}</td>`;
     inner = `${TABLE}<tr>${place === 'right' ? textCell + gap + pictureCell : pictureCell + gap + textCell}</tr></table>`;
@@ -229,7 +229,7 @@ export function emailHtml(doc: EmailDoc, ctx: EmailContext): string {
 <meta name="supported-color-schemes" content="light">
 <title>${esc(doc.subject || ctx.orgName)}</title>
 <!--[if mso]><style>table{border-collapse:collapse}h2,p,a,td{mso-line-height-rule:exactly}</style><![endif]-->
-<style>@media only screen and (max-width:620px){.wrap{width:100%!important}.stack{display:block!important;width:100%!important}.gap{display:none!important}.px{padding-left:14px!important;padding-right:14px!important}}</style>
+<style>@media only screen and (max-width:620px){.wrap{width:100%!important}.stack{display:block!important;width:100%!important}.gap{display:none!important}.side img{width:100%!important;height:auto!important}.px{padding-left:14px!important;padding-right:14px!important}}</style>
 </head>
 <body style="margin:0;padding:0;background-color:#f2f2ee;">
 ${pre}${TABLE}<tr><td align="center" bgcolor="#f2f2ee" style="background-color:#f2f2ee;padding:12px 0;">

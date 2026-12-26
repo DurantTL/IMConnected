@@ -327,6 +327,8 @@ async function serverChecks() {
 
   for (const url of ['/admin/newsletters', '/admin/newsletters/add?story=synthetic-one', '/admin/newsletters/1']) check(`off: ${url} is not there`, (await get(url, 'admin')).status === 404);
   check('off: no menu item and no copy button', !/newsletters/.test((await get('/admin/published', 'admin')).text.replace(/newsletter[ -]issue/gi, '')));
+  feature('groups');
+  await sleep(1200);
   const publicBefore = await publicPages();
   feature('newsletters', 'groups');
   await sleep(1200);
@@ -369,7 +371,7 @@ async function serverChecks() {
   validEmail('exported', exported.text);
   check('the export is not shown as a page on this site', /text\/plain|attachment/.test(`${exported.headers.get('content-type')} ${exported.headers.get('content-disposition')}`) && exported.headers.get('cache-control')?.includes('no-store'), `${exported.headers.get('content-type')}`);
   const text = await get(`/api/admin/newsletters/${e.id}/export?as=txt&download=1`, 'editor');
-  check('plain text downloads', /attachment/.test(text.headers.get('content-disposition') ?? '') && text.text.includes('Synthetic') && !text.text.includes('<table'));
+  check('plain text downloads', /attachment/.test(text.headers.get('content-disposition') ?? '') && text.text.includes('This week') && !text.text.includes('<table'));
 
   // Pictures.
   section('pictures');
@@ -553,7 +555,9 @@ async function browserChecks() {
   await page.mouse.down();
   const first = await page.locator('#nl-blocks li:first-child').boundingBox();
   await page.mouse.move(from.x + 10, Math.max(90, first.y + 5), { steps: 8 });
-  for (let i = 0; i < 20; i++) { const b = await page.locator('#nl-blocks li:first-child').boundingBox(); await page.mouse.move(from.x + 10 + (i % 2), Math.max(90, b.y + 5)); }
+  await page.mouse.move(from.x + 10, 40);
+  await until(page, async () => (await page.locator('#nl-blocks li:first-child').boundingBox()).y > 60);
+  await page.mouse.move(from.x + 11, Math.max(5, (await page.locator('#nl-blocks li:first-child').boundingBox()).y + 4));
   await page.mouse.up();
   check('dragging moves a block', (await names())[0] === 'Heading', (await names()).join());
   await page.click('[data-undo]');

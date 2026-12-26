@@ -333,18 +333,33 @@ function start(form: HTMLFormElement, page: PageData): void {
     dragging = { id: Number(handle.closest<HTMLElement>('[data-block]')!.dataset.block), to: -1 };
     mark();
   });
-  list.addEventListener('pointermove', (e) => {
+  let pointerY = 0, frameId = 0;
+  const aim = () => {
     if (!dragging) return;
     const items = rows();
-    const found = items.findIndex((li) => { const box = li.getBoundingClientRect(); return e.clientY < box.top + box.height / 2; });
+    const found = items.findIndex((li) => { const box = li.getBoundingClientRect(); return pointerY < box.top + box.height / 2; });
     dragging.to = found < 0 ? items.length : found;
     mark();
-    if (e.clientY < 80) scrollBy(0, -16); else if (e.clientY > innerHeight - 80) scrollBy(0, 16);
+  };
+  // The page keeps scrolling while the pointer is held near the top or bottom, so a block can travel any distance.
+  const scroll = () => {
+    if (!dragging) return;
+    if (pointerY < 90) scrollBy({ top: -14, behavior: 'instant' }); else if (pointerY > innerHeight - 80) scrollBy({ top: 14, behavior: 'instant' });
+    aim();
+    frameId = requestAnimationFrame(scroll);
+  };
+  list.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    pointerY = e.clientY;
+    aim();
+    if (!frameId) frameId = requestAnimationFrame(scroll);
   });
   const drop = (move: boolean) => {
     if (!dragging) return;
     const { id, to } = dragging;
     dragging = null;
+    cancelAnimationFrame(frameId);
+    frameId = 0;
     mark();
     const from = model.blocks.findIndex((b) => b.id === id);
     const place = to > from ? to - 1 : to;

@@ -95,7 +95,7 @@ export function blocksHtml(data: EditionData, ctx: FieldContext): string {
     const about = `block ${i + 1}, ${name}`;
     return `<li class="nl-block" id="b${b.id}" data-block="${b.id}"><input type="hidden" name="b" value="${b.id}"><input type="hidden" name="b${b.id}_type" value="${b.type}">`
       + `<fieldset${ctx.readOnly ? ' disabled' : ''}><legend>Block ${i + 1} of ${n}: ${name}</legend>`
-      + `<div class="nl-tools"><button type="button" class="nl-drag" data-drag hidden aria-label="Drag ${esc(about)}. Arrow keys move it.">&#8942;&#8942;</button>`
+      + `<div class="nl-tools"><button type="button" class="cms-btn secondary nl-drag" data-drag hidden aria-label="Drag ${esc(about)}. Arrow keys move it.">&#8942;&#8942;</button>`
       + op(`up:${b.id}`, 'Up', about, i === 0 ? 'disabled' : '') + op(`down:${b.id}`, 'Down', about, i === n - 1 ? 'disabled' : '')
       + op(`copy:${b.id}`, 'Copy', about) + op(`remove:${b.id}`, 'Remove', about) + '</div>'
       + fields(b, data, ctx, about) + styleFields(b, data) + '</fieldset></li>';
