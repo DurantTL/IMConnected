@@ -32,7 +32,9 @@ const EOL = /[\r\n]/g;
 const space = (c) => c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0;
 const digit = (c) => c >= 48 && c <= 57;
 
-const OBJ = /(?<=[0-9\0\t\n\f\r ])obj(?![^\0\t\n\f\r ()<>[\]{}/%])/g;
+const OBJ = /(?<=[0-9\0\t\n\f\r \x80\xff])obj(?![^\0\t\n\f\r \x80\xff()<>[\]{}/%])/g;
+/** Bytes that Chrome's PDF engine takes for white space and others for letters. */
+const odd = (c) => c === 0x80 || c === 0xff;
 
 /**
  * Could a reader sent into this text find an "N G obj" header? None may hide in a string, comment or stream. The word alone
@@ -50,7 +52,7 @@ function holdsObject(text) {
   OBJ.lastIndex = 0;
   for (let m = OBJ.exec(text); m; m = OBJ.exec(text)) {
     let j = m.index - 1;
-    while (j >= 0 && space(text.charCodeAt(j))) j--;
+    while (j >= 0 && (space(text.charCodeAt(j)) || odd(text.charCodeAt(j)))) j--;
     if (j < 0) continue;
     if (/[0-9+.-]/.test(text[j])) return true;
     if (before('%', j) > Math.max(before('\n', j), before('\r', j))) return true;
@@ -137,6 +139,7 @@ function scan(s, found, number, pack, base = 0) {
       continue;
     }
     if (t === ')' || t === '>') refuse('damaged');
+    if (/[\x80\xff]/.test(t)) refuse('damaged'); // "/JavaScript\x80" would be a script to one program and nothing to another
     if (first === 47) {
       if (t.length > LIMIT.name) refuse('complex');
       if (!object && !stack.length) refuse('damaged');

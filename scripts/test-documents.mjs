@@ -229,8 +229,9 @@ function units() {
   }
   for (const tail of [' ', '\0\0\0', '\x1a', ' \r\n']) { const file = Buffer.concat([Buffer.from(pdf().toString('latin1').trimEnd(), 'latin1'), Buffer.from(tail)]); check(`harmless padding after the end is fine (${JSON.stringify(tail)})`, reason(file).why === 'accepted', reason(file).why); }
   // Every way of writing an object's header that some program reads, in a string, a hex-free stream and a comment.
+  for (const odd of ['\x80', '\xff']) for (const extra of [`<</JavaScript${odd}<<>>>>`, `<</S${odd}/JavaScript>>`, `<</Type${odd}/Launch>>`]) check(`a name ending in an odd byte is refused (${odd.charCodeAt(0)}, ${extra.slice(2, 12).replace(/[^\w/]/g, '')})`, reason(pdf({ extra: [extra] })).why === 'damaged');
   const long = 'x'.repeat(1100);
-  for (const head of ['5 0 obj', '5 0obj', '5 0 %1\nobj', '5 0 %x1\nobj', '5 0%12\nobj', `5 0 %${long}\nobj`, `5 %${long}\n0 obj`, '5 0. obj', '5. 0 obj', '5 +0 obj', '5 -0 obj', '5\x000\f\tobj', '5 0 %a\r\r%b\r\n obj']) {
+  for (const head of ['5 0 obj', '5 0obj', '5 0 %1\nobj', '5 0 %x1\nobj', '5 0%12\nobj', `5 0 %${long}\nobj`, `5 %${long}\n0 obj`, '5 0. obj', '5. 0 obj', '5 +0 obj', '5 -0 obj', '5\x000\f\tobj', '5 0 %a\r\r%b\r\n obj', '5\x800\x80obj\x80', '5 0 obj\xff', '5\xff0\xffobj\xff']) {
     for (const [where, extra] of [['a string', `(${head}<<>>)`], ['a stream', stream('', Buffer.from(`${head}<<>>`, 'latin1'))]]) {
       const got = reason(pdf({ extra: [extra] }));
       check(`no header hides in ${where}: ${JSON.stringify(head).slice(0, 30)}`, got.why === 'damaged', got.why);
