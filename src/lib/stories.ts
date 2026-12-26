@@ -30,6 +30,9 @@ export interface PublicStory {
     newsletterIssue?: { number: number; date: string; title: string; position: number | null } | null;
     /** Up to three plain-text key points (issue #117); escaped on output. */
     keyPoints?: string[];
+    /** Search and sharing (issue #264): present only when a person wrote one. Focus words are never here. */
+    searchTitle?: string;
+    searchDescription?: string;
     area?: string;
     column?: string;
     author: string;

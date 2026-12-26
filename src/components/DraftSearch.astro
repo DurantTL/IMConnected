@@ -1,0 +1,61 @@
+---
+// "Search and sharing" in the story editor (issue #264): three optional fields, what a results page and a shared link may
+// show, and advice. Server-rendered from the saved draft; scripts/search-check.ts keeps it in step while typing. The
+// advice never blocks publishing.
+import { checksDone, clipText, searchChecks, searchDescriptionOf, searchTitleOf } from '../lib/search-details';
+import { draftSearch, type Draft, type DraftPhoto } from '../lib/drafts';
+import { adminPhotoSrc } from '../lib/admin-photo';
+import { siteUrl } from '../lib/draft-http';
+import { organization } from '../lib/organization';
+
+interface Props { draft: Draft; photos: DraftPhoto[] }
+const { draft, photos } = Astro.props;
+const details = draftSearch(draft.id);
+const org = organization();
+const first = photos[0];
+const input = { ...details, title: draft.title, dek: draft.dek, fallback: org.description, body: draft.body, blocks: draft.storyBlocks ?? null, photoAlt: first ? first.alt : null };
+const checks = searchChecks(input);
+const host = new URL(siteUrl()).host;
+const title = `${searchTitleOf(input) || 'Untitled'} | ${org.name}`;
+const description = searchDescriptionOf(input);
+const src = first ? adminPhotoSrc(first) : '';
+---
+<details class="ed-group" data-group="search" data-group-default="closed" open>
+  <summary class="ed-group-summary"><span>Search and sharing</span></summary>
+  <div class="ed-group-body" data-search-check data-site={org.name} data-fallback={org.description}>
+    <p class="admin-note">All optional. Left empty, search results and shared links use the headline and the summary.</p>
+    <input form="draft-form" type="hidden" name="searchPresent" value="1" />
+    <div class="ed-grid ed-stack">
+      <label>Words people would search for <span class="hint">private to the team; never shown to readers</span>
+        <input form="draft-form" type="text" name="focusWords" value={details.focusWords} placeholder="Such as school garden" autocomplete="off" data-search="focusWords" />
+      </label>
+      <label>Title in search results
+        <input form="draft-form" type="text" name="searchTitle" value={details.searchTitle} placeholder={draft.title} autocomplete="off" data-search="searchTitle" />
+      </label>
+      <label>Summary in search results
+        <textarea form="draft-form" name="searchDescription" rows="3" placeholder={draft.dek} data-search="searchDescription">{details.searchDescription}</textarea>
+      </label>
+    </div>
+    <h3 class="adm-search-head">In search results</h3>
+    <div class="adm-search-result">
+      <small>{host} › stories</small>
+      <strong data-search-title>{clipText(title, 65)}</strong>
+      <p data-search-description>{clipText(description, 165)}</p>
+    </div>
+    <h3 class="adm-search-head">When shared</h3>
+    <div class="adm-search-card">
+      {src && <img data-search-image src={src} alt="" referrerpolicy="no-referrer" />}
+      <div>
+        <small>{host}</small>
+        <strong data-search-share-title>{searchTitleOf(input) || 'Untitled'}</strong>
+        <p data-search-share-description>{clipText(description, 165)}</p>
+      </div>
+    </div>
+    <p class="admin-note">An idea of how it may look. Google and other sites decide what they show, and nobody can promise a place in search results.</p>
+    <h3 class="adm-search-head">Search check <span class="adm-search-done" data-search-done>{checksDone(checks)}</span></h3>
+    <ul class="adm-search-checks">
+      {checks.map((c) => <li data-check={c.key} class={c.ok ? '' : 'is-todo'}><span aria-hidden="true">{c.ok ? '✓' : '•'}</span><span><span data-check-text>{c.text}</span><span class="sr-only" data-check-state>{c.ok ? ' (done)' : ' (to do)'}</span></span></li>)}
+    </ul>
+    <p class="admin-note">Advice only. You can publish whatever it says.</p>
+  </div>
+</details>

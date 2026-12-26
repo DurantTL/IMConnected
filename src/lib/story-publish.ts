@@ -351,7 +351,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
   stored.rows.forEach((row, i) => { row.focalX = photos[i].focalX ?? 50; row.focalY = photos[i].focalY ?? 50; row.zoom = photos[i].zoom ?? 1; row.fit = photos[i].fit ?? 'cover'; row.fitFill = photos[i].fitFill ?? 'blur'; row.caption = captionText(photos[i].caption); });
   const now = Date.now();
   const story: StoryInput = {
-    slug, title, dek: dek || undefined, section, additionalSections: draft.additionalSections, newsletterIssue: draft.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(draft.keyPoints), area, column: column || undefined, author, authorTitle: authorTitle || undefined, church: church || undefined,
+    slug, title, dek: dek || undefined, section, additionalSections: draft.additionalSections, newsletterIssue: draft.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(draft.keyPoints), searchTitle: draft.searchTitle, searchDescription: draft.searchDescription, focusWords: draft.focusWords, area, column: column || undefined, author, authorTitle: authorTitle || undefined, church: church || undefined,
     date: draft.date, photoCredit: stored.sources.length && photoCredit ? photoCredit : undefined,
     authorId: draft.authorId, // issue #184: no choice on the draft keeps the story's link
     churchId: draft.churchId, // issue #185: the same
@@ -406,6 +406,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       writeDraftChurch(draft.id, null);
       writeDraftTopics(draft.id, null);
       writeDraftSeries(draft.id, null, null);
+      db.prepare('UPDATE drafts SET search_title = NULL, search_description = NULL, focus_words = NULL WHERE id = ?').run(draft.id);
       assertFilesExist(stored.files);
       db.exec('COMMIT');
     } catch (err) {

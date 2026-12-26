@@ -1,0 +1,105 @@
+---
+// "Google and sharing" (issue #264): the site-wide choice about AI crawlers, the sitemaps and what a person does in
+// Google Search Console. One plain form post, no JavaScript needed. The fields for one story are in the story editor.
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../lib/permissions';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+import { googleSettingsView, saveGoogleSettings } from '../../lib/google-settings';
+import { AI_SEARCH_CRAWLERS, TRAINING_CRAWLERS } from '../../lib/robots';
+import { siteBase } from '../../lib/sitemap';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'google.manage')) return new Response('You can’t change these settings.', { status: 403 });
+
+let error = '', success = '';
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 4 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const saved = saveGoogleSettings({ training: form.get('training') === 'on', aiSearch: form.get('aiSearch') === 'on' }, Number(form.get('version')), user.id, clientIp(Astro.request, Astro.clientAddress));
+    if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`/admin/google?n=${saved.status}#google-ai`, 303);
+    fail(saved.status === 'conflict' ? 409 : 400, saved.status === 'conflict' ? 'Someone else changed these settings, so nothing was saved. The page now shows what is saved. Check, then try again.' : 'Reload the page before saving.');
+  }
+}
+
+const view = googleSettingsView();
+const base = siteBase(Astro.site);
+const sitemap = new URL('/sitemap.xml', base).href;
+const news = new URL('/news-sitemap.xml', base).href;
+---
+<Admin title="Google and sharing" current="google">
+  <p class="admin-eyebrow">Site</p>
+  <h1>Google and sharing</h1>
+  <p>How your site looks to search engines, and which AI crawlers are asked to stay away. A story’s own search title and summary are in the story editor, under “Search and sharing”.</p>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+
+  <form class="admin-card gs-card" method="post" action="/admin/google" id="google-ai">
+    <input type="hidden" name="version" value={view.version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <h2>AI crawlers</h2>
+    <p class="admin-note">These choices are written into your site’s <a href="/robots.txt">robots.txt</a>. It is a request, not a lock: well-behaved crawlers follow it, others may not, and nothing already collected is taken back.</p>
+    <label class="gs-check">
+      <input type="checkbox" name="training" checked={view.choice.training} />
+      <span><strong>Let AI companies use public pages to train their models</strong> <span class="gs-hint">Turn off to ask them not to. This does not take the site out of Google or other search results.</span></span>
+    </label>
+    <details>
+      <summary>Which crawlers this covers</summary>
+      <ul>{TRAINING_CRAWLERS.map((c) => <li><strong>{c.name}</strong> ({c.maker}): {c.note}</li>)}</ul>
+    </details>
+    <label class="gs-check">
+      <input type="checkbox" name="aiSearch" checked={view.choice.aiSearch} />
+      <span><strong>Let AI search tools find the site</strong> <span class="gs-hint">These help people who ask an AI find your stories, with a link. Turn off and your stories may no longer appear in those answers.</span></span>
+    </label>
+    <details>
+      <summary>Which crawlers this covers</summary>
+      <ul>{AI_SEARCH_CRAWLERS.map((c) => <li><strong>{c.name}</strong> ({c.maker}): {c.note}</li>)}</ul>
+    </details>
+    <p class="admin-note">A tool that opens one page because a person asked it to is not covered by either choice.</p>
+    <button type="submit">Save</button>
+  </form>
+
+  <section class="admin-card gs-card" id="google-sitemaps" aria-labelledby="gs-maps">
+    <h2 id="gs-maps">Sitemaps</h2>
+    <p>A sitemap is a list of your pages for search engines. These update themselves and list only what readers can see.</p>
+    <ul>
+      <li><a href="/sitemap.xml">{sitemap}</a>: every public page</li>
+      <li><a href="/news-sitemap.xml">{news}</a>: stories first published in the last two days</li>
+    </ul>
+  </section>
+
+  <section class="admin-card gs-card" id="google-console" aria-labelledby="gs-console">
+    <h2 id="gs-console">Tell Google about the sitemap</h2>
+    <p>A person with access to your site’s Google account does this once. This site does not send anything to Google.</p>
+    <ol>
+      <li>Open Google Search Console (search.google.com/search-console) and add your site. Google asks you to show that it is yours.</li>
+      <li>Choose “Sitemaps” in the menu.</li>
+      <li>Enter <code>{sitemap}</code> and press “Submit”. Do the same for <code>{news}</code> if your site is shown in Google News.</li>
+    </ol>
+    <p class="admin-note">Google decides what it lists and when. Nobody can promise a place in search results.</p>
+  </section>
+
+  <section class="admin-card gs-card" id="google-sharing" aria-labelledby="gs-share">
+    <h2 id="gs-share">Shared links</h2>
+    <p>A shared story shows its main photo, title and summary. A page without a photo is shared without a picture; a default picture for the whole site can’t be set yet.</p>
+  </section>
+</Admin>
+
+<style>
+  .gs-card { max-width: 46rem; overflow-wrap: anywhere; }
+  .gs-card h2 { margin-top: 0; }
+  .gs-check { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; margin: 12px 0 4px; }
+  .gs-check input { width: 22px; height: 22px; flex: none; }
+  .gs-check span span { display: block; font-weight: 400; }
+  .gs-hint { color: var(--adm-muted); font-size: .9rem; }
+  .gs-card summary { min-height: 44px; line-height: 44px; cursor: pointer; }
+  .gs-card a { display: inline-block; padding: 4px 0; }
+</style>

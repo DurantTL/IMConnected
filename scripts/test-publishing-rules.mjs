@@ -9,6 +9,7 @@
 //   node scripts/test-publishing-rules.mjs        # from the repo root; PORT (default 32310, also PORT+1)
 // BASE_REF (default bd3c30f, the last commit before the rules) is the release compared with; BASE_ROOT uses an already built checkout.
 // Browser parts need playwright (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1); SHOTS=<folder> saves screenshots.
+import { withoutSearchDetails } from './without-search-details.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -153,8 +154,8 @@ function table() {
 
 // ---------- 2. nothing saved: what the release before sends ----------
 // (Reader search, issue #262, added a menu link after the rules.)
-const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
-  .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search)"[\s\S]*?<\/a>/g, '')
+const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
+  .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search|google)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search|google)"[\s\S]*?<\/a>/g, '')
   .replace(/data-beat="\d+"/g, '').replace(/( min="\d{4}-\d\d-\d\dT)\d\d:\d\d"/g, '$1"').replace(/\d{13,}/g, 'T').replace(/>\s+</g, '><');
 async function unchanged(old) {
   section('nothing saved: the same pages and answers as the release before');
@@ -752,7 +753,8 @@ async function upgrade(old) {
   const own = Number(/drafts\/(\d+)/.exec(made.loc)?.[1]);
   const form = draft({ title: 'Synthetic form story from before' }), untouched = draft({ title: 'Synthetic form story left alone' });
   await post(`/api/admin/drafts/${form}/save`, editFields(form, { version: String(row(form).updated_at), dek: 'Changed before the update.', page_user: String(P.e2.id) }), 'e2', at);
-  const columns = () => JSON.stringify(q('SELECT * FROM drafts ORDER BY id'));
+  // (Migration 075, issue #264, added three empty columns.)
+  const columns = () => JSON.stringify(q('SELECT * FROM drafts ORDER BY id').map(({ search_title, search_description, focus_words, ...row }) => row));
   const was = columns();
   db.close();
   await stop(OLD_PORT);

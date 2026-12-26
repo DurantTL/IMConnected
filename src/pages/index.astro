@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import HomePage from '../components/HomePage.astro';
 import { asUnavailable, getPublicStories } from '../lib/public-stories';
 import { readHomepageLayout } from '../lib/homepage-layout-store';
+import { jsonLd, organizationData } from '../lib/structured-data';
 
 // Rendered on the server from the stories table; the middleware caches the result. The page body is HomePage.astro,
 // which the administrator preview (/admin/homepage/preview) renders too.
@@ -16,7 +17,10 @@ try {
 }
 // Issue #155: the saved block order and visibility, and issue #192: the front page design (the defaults when nothing is saved or it can't be read).
 const layout = readHomepageLayout();
+// Issue #264: the publisher, said once, here.
+const orgData = jsonLd(organizationData(Astro.site));
 ---
 <Base current="home">
+  <script type="application/ld+json" slot="head" set:html={orgData} />
   <HomePage stories={stories} blocks={layout.blocks} design={layout.design} />
 </Base>

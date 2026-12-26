@@ -72,6 +72,8 @@ export function publicCacheKey(pathname: string): string | null {
 function cacheKeyFor(pathname: string): string | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (path === '/' || path === '/rss.xml' || path === '/stories.json' || path === '/announcements' || path === '/issues' || path === '/churches' || path === '/api/churches' || path === '/style-guide') return path;
+  // Issue #264. The news sitemap's two-day window moves with the clock: an entry lasts one TTL at most.
+  if (path === '/sitemap.xml' || path === '/news-sitemap.xml' || path === '/robots.txt' || /^\/sitemaps\/[1-9]\d{0,3}\.xml$/.test(path)) return path;
   // /issues/<n> (issue #99): canonical numbers only, so random URLs never fill the cache.
   if (path.startsWith('/issues/')) return path.split('/').length === 3 && parseIssueNumber(path.slice(8)) !== null ? path : null;
   const parts = path.split('/');

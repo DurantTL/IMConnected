@@ -12,6 +12,7 @@ import { validIssueNumber, validPosition } from './newsletter-issues';
 import { KEY_POINT_LIMITS, validateKeyPoints } from './key-points';
 import { partNumber, tagIds } from './topic-rules';
 import { featureOn, kindOn } from './features';
+import { SEARCH_DETAIL_LIMITS } from './search-details';
 
 function text(form: FormData, name: string, max: number, label: string): string {
   const v = form.get(name);
@@ -97,6 +98,12 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
     const raw = [0, 1, 2].map((i) => form.get(`keyPoint${i}`)).map((v) => (typeof v === 'string' ? v : ''));
     if (raw.some((v) => v.length > KEY_POINT_LIMITS.length * 2)) throw new Error(`A key point is longer than ${KEY_POINT_LIMITS.length} characters.`);
     try { fields.keyPoints = validateKeyPoints(raw); } catch (e) { throw new Error((e as Error).message); }
+  }
+  // Search and sharing (issue #264). A form without the marker keeps what the draft has. Too long is refused, never cut.
+  if (form.has('searchPresent')) {
+    fields.searchTitle = line(form, 'searchTitle', SEARCH_DETAIL_LIMITS.title, 'The search title');
+    fields.searchDescription = line(form, 'searchDescription', SEARCH_DETAIL_LIMITS.description, 'The search summary');
+    fields.focusWords = line(form, 'focusWords', SEARCH_DETAIL_LIMITS.focus, 'The focus words');
   }
   // A type that is turned off can't be chosen, and posting it (an older tab) leaves what is stored (issue #296).
   if (form.has('announcementKind') && kindOn(String(form.get('announcementKind')))) {

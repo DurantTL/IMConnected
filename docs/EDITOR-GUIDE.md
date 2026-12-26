@@ -123,6 +123,21 @@ Administrators (and anyone whose role has **Reader search**) open it at **Settin
 
 On the public search page, readers can also choose one section.
 
+## Google and sharing
+
+**For one story.** Open it and find **Search and sharing** under the Settings tab (in the new editor, under Details). Everything there is optional.
+
+- **Words people would search for** is a private note for your team. Readers never see it. The advice below uses it.
+- **Title in search results** and **Summary in search results** replace the headline and summary in search results and shared links. Left empty, the headline and summary are used.
+- The two previews show roughly how it may look. Google and other sites decide what they show.
+- **Search check** is advice only. It never stops you publishing and cannot promise a place in search results.
+
+**For the whole site (administrators), Settings, Google and sharing.**
+
+- Choose whether AI companies may use public pages to train their models, and whether AI search tools may find the site. Both are written into `robots.txt`, which is a request that well-behaved crawlers follow, not a lock.
+- The site keeps two lists of its pages for search engines: `/sitemap.xml` (everything public) and `/news-sitemap.xml` (stories first published in the last two days). Only what readers can see is listed.
+- A person with access to your Google account can give the sitemap to Google Search Console. The steps are on the screen. The site never sends anything to Google itself.
+
 ## Publishing rules
 
 Administrators can set rules under **Settings, Publishing, Publishing rules**. All are off until you turn them on. Unpublishing and rejecting are never held back.

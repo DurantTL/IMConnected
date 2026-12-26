@@ -8,6 +8,7 @@
 //   node scripts/test-features.mjs        # from the repo root; PORT (default 27310, also PORT+1)
 // BASE_REF (default origin/main) is the release compared with; BASE_ROOT uses an already built checkout.
 // Browser parts need playwright (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1); SHOTS=<folder> saves screenshots.
+import { withoutSearchDetails } from './without-search-details.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -212,7 +213,7 @@ async function probe() {
 
 /** Everything a visitor or a program can read, for "identical again". */
 const PAGES = ['/', '/news/', '/news/churches/', `/stories/${STORY}/`, `/stories/${EVENT}/`, `/stories/${NOTICE}/`, '/announcements/', '/issues/', '/issues/1/', '/churches/', '/churches/synthetic-hill/', '/topics/synthetic-topic/', '/series/synthetic-series/', '/stories.json', '/rss.xml', '/api/navigation', '/api/churches', '/submit/', '/submit/thanks/', '/search/', '/confirm/', '/no-such-page/', '/api/search?q=synthetic'];
-const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
 async function snapshot(base = BASE) {
   const out = {};
   for (const url of PAGES) { const r = await get(url, null, { base }); out[url] = `${r.status} ${same(r.text)}`; }
@@ -222,7 +223,7 @@ async function snapshot(base = BASE) {
 }
 const identical = (name, a, b) => { for (const key of Object.keys(a)) check(`${name}: ${key}`, a[key] === b[key], diff(a[key], b[key])); };
 /** The dashboard without its new menu links (Features, Reader search from issue #262, Publishing rules from issue #304, Media storage from issue #258, Style guide from issue #260) and card, its no-JavaScript video form, stylesheets and script names. */
-const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage|style-guide|publishing-rules|search)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage|style-guide|publishing-rules|search|google)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
   .replace(/<form class="ed-card ed-audio-plain" method="post" action="\/api\/admin\/drafts\/\d+\/video"(?:(?!<\/form>)[\s\S])*<\/form>/g, '')
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
 const DASHBOARD = ['/admin', '/admin/content', '/admin/events', '/admin/announcements', '/admin/published', '/admin/review', '/admin/calendar', '/admin/my-work', '/admin/churches', '/admin/topics', '/admin/issues'];

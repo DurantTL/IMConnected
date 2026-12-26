@@ -30,6 +30,7 @@ import '../styles/authors.css';
 import '../styles/churches.css';
 import '../styles/topics.css';
 import { organization, inPlaceWords } from '../lib/organization';
+import { breadcrumbData, eventData, jsonLd, videoData } from '../lib/structured-data';
 
 interface Props {
   story: PublicStory;
@@ -110,26 +111,31 @@ const liveBox = type === 'live' ? renderLive(d.liveStream, d.title) : '';
 // Issue #191: "Updated" shows the latest public change; corrections are all listed, oldest first. Plain text.
 const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
 const corrections = d.corrections ?? [];
+// Issue #264: an event or a video is described as one only when the facts for it are stored.
+const event = eventData(story, Astro.site);
+const video = videoData(story, Astro.site);
+const crumbs = breadcrumbData(section ? { key: d.section, label: section.label } : undefined, Astro.site);
 const hasAudio = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url));
 const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'clip' && b.file);
 ---
-<Base title={d.title} description={d.dek} image={d.image} type="article" current={d.section}>
+<Base title={d.searchTitle || d.title} description={d.searchDescription || d.dek} image={d.image} imageAlt={d.imageAlt} type="article" current={d.section}>
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
   {usesPhotoSize(d.storyBlocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   {hasAudio && <style is:inline slot="head" set:html={AUDIO_CSS}></style>}
   {hasClip && <style is:inline slot="head" set:html={CLIP_CSS}></style>}{type === 'gallery' && <style is:inline slot="head" set:html={GALLERY_CSS}></style>}{type === 'live' && <style is:inline slot="head" set:html={LIVE_CSS}></style>}{type === 'video' && <style is:inline slot="head" set:html={VIDEO_TYPE_CSS}></style>}
-  <script type="application/ld+json" slot="head" set:html={JSON.stringify({
+  {!event && <script type="application/ld+json" slot="head" set:html={jsonLd({
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
     headline: d.title,
-    description: d.dek,
+    description: d.searchDescription || d.dek,
     datePublished: d.date.toISOString(),
     dateModified: d.updated,
     author: { '@type': 'Person', name: d.author, url: d.authorPage ? new URL(`/authors/${d.authorPage}/`, Astro.site).href : undefined },
     publisher: { '@type': 'Organization', name: organization().publisher, url: organization().publisherUrl },
     sourceOrganization: d.churchPage ? { '@type': 'Organization', name: d.church, url: new URL(`/churches/${d.churchPage}/`, Astro.site).href } : undefined,
     image: d.image ? new URL(d.image, Astro.site).href : undefined,
-  }).replace(/</g, '\\u003c')} />
+  })} />}
+  {[event, video, crumbs].map((data) => data && <script type="application/ld+json" slot="head" set:html={jsonLd(data)} />)}
   <div class="wrap">
     <article class={designed ? `article design-${design === 'photoEssay' ? 'essay' : 'feature'}${dropCap ? ' has-drop-cap' : ''}` : 'article'} data-sec={d.section}>
       <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a>{section && <><span aria-hidden="true">/</span><a href={`/${d.section}/`}>{section.label}</a></>}</nav>
