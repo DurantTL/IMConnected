@@ -184,6 +184,7 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
   if (changes.featured !== undefined && !can(actor, 'draft.feature', item)) return { ok: false, reason: FEATURED_REASON };
   const applied = applyEdit(draft, changes, actor);
   if (!applied.ok) return applied;
+  if (changes.featured !== undefined && !can(actor, 'draft.feature', { ...item!, section: applied.patch.section })) return { ok: false, reason: FEATURED_REASON };
   if (!mayMoveDraft(actor, item!, applied.patch.section)) return { ok: false, reason: ERRORS.section_not_yours };
   const title = draft.title || 'Untitled story';
   if (applied.changed.length === 0) return { ok: true, title, changed: [] };
@@ -224,6 +225,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
       if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, story.section))) { refusal = FEATURED_REASON; return null; }
       const applied = applyEdit(story, changes, actor);
       if (!applied.ok) { refusal = applied.reason; return null; }
+      if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, applied.patch.section))) { refusal = FEATURED_REASON; return null; }
       changed = applied.changed;
       if (changed.length === 0) return null;
       return {

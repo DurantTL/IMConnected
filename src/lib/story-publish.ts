@@ -339,7 +339,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       if (row) {
         const actor = loadActor(userId);
         if (!can(actor, 'story.edit', storyItem(slug, row.section))) throw new EditorError(scheduled ? 'schedule_owner_not_allowed' : 'not_allowed');
-        if (!can(actor, 'story.feature', storyItem(slug, row.section))) {
+        if (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', storyItem(slug, story.section))) {
           featuredKept = story.featured !== (row.featured === 1);
           story.featured = row.featured === 1;
         }
@@ -439,7 +439,7 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
     // Issue #178: a new primary section needs both; Featured only for those who may set it; other people's additional sections stay.
     const actor = loadActor(userId);
     if (patch.section !== undefined && patch.section !== row.section && !mayMoveStory(actor, row.section, patch.section, storyCreator(slug))) throw new EditorError('section_not_yours');
-    if (patch.featured !== undefined && patch.featured !== row.featured && !can(actor, 'story.feature', storyItem(slug, row.section))) throw new EditorError('not_allowed');
+    if (patch.featured !== undefined && patch.featured !== row.featured && (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', storyItem(slug, patch.section ?? row.section)))) throw new EditorError('not_allowed');
     if (patch.additionalSections) patch.additionalSections = mergeAdditional(actor, row.additionalSections ?? [], patch.additionalSections);
     const now = Date.now();
     // contentHash is cleared like every dashboard write; editedAt makes the one-time import leave the story alone.

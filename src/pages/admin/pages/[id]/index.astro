@@ -294,7 +294,7 @@ const q_n = q.get('n');
                       <label for="f-upload">Add photos to this page</label><p>Upload once, then use a photo in any Image module or gallery.</p>
                       <input id="f-upload" type="file" name="photos" form="photo-form" accept="image/jpeg,image/png,image/webp,image/avif" multiple />
                       <div class="sb-upload-buttons"><button type="submit" form="photo-form" name="op" value="upload" class="cms-btn secondary">Upload</button>
-                        <button type="submit" form="draft-form" formaction={`${here}?then=library`} formnovalidate class="cms-btn secondary" id="choose-library" data-library-open={`${here}/library`}>Choose from library</button></div>
+                        {can(user, 'media.use') && <button type="submit" form="draft-form" formaction={`${here}?then=library`} formnovalidate class="cms-btn secondary" id="choose-library" data-library-open={`${here}/library`}>Choose from library</button>}</div>
                     </div>
                   )}
                 </div>

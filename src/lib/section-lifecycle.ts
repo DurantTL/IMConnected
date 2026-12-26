@@ -6,7 +6,7 @@ import { tx } from './drafts';
 import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
 import { loadActor, loadDraftItem, storyItem } from './draft-access';
-import { can, withoutSection } from './permissions';
+import { can, mayRetireSections, withoutSection } from './permissions';
 import { lastChangeBlocks } from './story-publish';
 import { MAX_FAILURES } from './work-sql';
 import { carryLinkRevs } from './section-tidy';
@@ -191,6 +191,7 @@ export function retireSection(key: string, target: string, choices: Record<strin
   holdForTest();
   forgetSections();
   const result = tx((): 'retired' | 'changed' | 'conflict' => {
+    if (!mayRetireSections(loadActor(userId))) throw new Error('You don’t have permission to do that.');
     if (currentVersion() !== expected) return 'conflict';
     const plan = planRetirement(key, target, choices);
     if (plan.fingerprint !== fingerprint) return 'changed';

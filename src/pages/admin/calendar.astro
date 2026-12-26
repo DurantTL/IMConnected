@@ -1,4 +1,5 @@
 ---
+import { can } from '../../lib/permissions';
 // The editorial calendar (issue #186): a month, or one day behind "n more". Read only: no form and no action; every
 // control is an ordinary link built from the checked address. It works without JavaScript and needs none.
 import Admin from '../../layouts/Admin.astro';
@@ -19,6 +20,7 @@ const now = Date.now();
 const view = readCalendarView(Astro.url.searchParams, now);
 const { month, day, today, hide } = view;
 const last = lastMonth(today);
+if (!can(Astro.locals.user, 'calendar.view')) return new Response('You don’t have permission to do that.', { status: 403 });
 const data = loadCalendar(Astro.locals.user!, day
   ? { from: day, to: addDays(day, 1), perDay: DAY_PER_DAY, hide, now }
   : { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, perDay: MONTH_PER_DAY, hide, now });

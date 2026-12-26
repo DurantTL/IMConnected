@@ -21,6 +21,8 @@ export interface Permission {
    * The calendar and the photo library can be taken away; an older image shows them again (docs/STORAGE.md).
    */
   floor?: boolean;
+  /** Administrators only: no other role or person can be given it, and a stored grant is ignored. */
+  adminOnly?: boolean;
 }
 
 export const PERMISSIONS: readonly Permission[] = [
@@ -52,7 +54,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'people.manage', group: 'People', label: 'Invite people and change roles' },
   { key: 'roles.manage', group: 'People', label: 'Roles' },
   { key: 'contact.view', group: 'Private and sensitive', label: 'See submitters’ contact details', hint: 'Email, phone and notes from the public form and the AI agent', scoped: true },
-  { key: 'services.manage', group: 'Private and sensitive', label: 'Connections', hint: 'Keys for email and other services' },
+  { key: 'services.manage', group: 'Private and sensitive', label: 'Connections', hint: 'Keys for email and other services. Whoever sets the email service can read every message the site sends, sign-in invitations included', adminOnly: true },
   { key: 'activity.view', group: 'Private and sensitive', label: 'Activity log' },
 ];
 
@@ -64,6 +66,9 @@ export const validScope = (key: string, scope: unknown): scope is Scope => {
   const p = permission(key);
   return !!p && (p.scoped ? (SCOPES as readonly unknown[]).includes(scope) : scope === 'all');
 };
+
+/** May anyone but an administrator hold it? */
+export const grantable = (key: string): boolean => !!permission(key) && !permission(key)!.adminOnly;
 
 export type Grant = readonly [permission: string, scope: string];
 

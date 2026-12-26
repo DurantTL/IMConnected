@@ -23,7 +23,7 @@ import { ACTORS, ITEMS, SECTION_LIST, itemFor, decide } from './fixtures/role-ma
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 7001);
 const BASE = `http://localhost:${PORT}`;
-const BASE_REF = process.env.BASE_REF || 'cee6f0e2c466b6b1ebbe6e6926a21114f91b8221';
+const BASE_REF = process.env.BASE_REF || 'a5f1eaf';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-roles-'));
 const dataDir = path.join(scratch, 'data');
 let passes = 0, fails = 0, server, db, vite;
@@ -68,7 +68,7 @@ const LEVELS = [['admin', 'admin', 'full', []], ['editor', 'editor', 'full', []]
 function migration() {
   const d = openDatabase(dataDir);
   const before = previousMigrations();
-  check('the previous release stops before 059', before.length > 40 && before.every((m) => m.name < '059'), before.at(-1)?.name);
+  check('the previous release has 060 but not 059, so 059 is applied after it', before.some((m) => m.name.startsWith('060')) && !before.some((m) => m.name.startsWith('059')), before.at(-1)?.name);
   runMigrations(d, before);
   for (const [name, role, access, sections] of LEVELS) {
     const id = Number(d.prepare("INSERT INTO users (email, name, role, access, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', 1, 1)").run(`${name}@synthetic.invalid`, `Synthetic ${name}`, role, access).lastInsertRowid);
@@ -279,6 +279,106 @@ async function store() {
   return { admin, editor, writer, sec, manager };
 }
 
+// ================= (4b) nobody passes on more than they hold =================
+function delegation({ admin }) {
+  const NONE = '', MANAGE = [['people.manage', 'all'], ['roles.manage', 'all'], ['editors.view', 'all'], ['calendar.view', 'all'], ['media.use', 'all']];
+  const role = (name, grants) => R.createRole(admin, { name, grants }, NONE).id;
+  const give = (id, roleId, sections = []) => { const x = E.changeRole({ id: admin }, id, roleId, NONE, sections); if (!x.ok) throw new Error(x.error); };
+  const actor = (id) => A.loadActor(id);
+  const contact = (id, section) => P.can(actor(id), 'draft.private', { createdBy: 1, source: 'form', status: 'new', everLive: false, scheduled: false, section, reviewState: 'submitted' });
+  const EDITING = ['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'];
+
+  const newsBoss = person('d-news-boss', 'editor', 'contributor');
+  give(newsBoss, role('News people manager', [...MANAGE, ...EDITING.map((k) => [k, 'sections'])]), ['news']);
+  const newsEd = person('d-news-ed', 'editor', 'section', ['news']);
+  check('sections: a manager cannot give a section they do not hold, the role unchanged', E.changeRole({ id: newsBoss }, newsEd, 'section', NONE, ['news', 'kids']).status === 403 && actor(newsEd).sections === 'news');
+  check('...nor invite with one', !P.can(actor(newsBoss), 'draft.publish', { createdBy: 1, source: 'form', status: 'new', everLive: false, scheduled: false, section: 'kids', reviewState: 'submitted' }));
+  const kidsEd = person('d-kids-ed', 'editor', 'contributor');
+  const shared = role('Shared role', [['stories.edit', 'sections'], ['calendar.view', 'all'], ['media.use', 'all']]);
+  give(kidsEd, shared, ['kids']);
+  check('roles: a permission cannot be added to a role held in other sections', R.setRolePermissions(newsBoss, shared, R.getRole(shared).version, [['stories.edit', 'sections'], ['contact.view', 'sections']], NONE).status === 403 && !contact(kidsEd, 'kids'));
+  check('...nor that role be deleted', R.deleteRole(newsBoss, shared, R.getRole(shared).version, NONE).status === 403 && actor(kidsEd).roleId === shared);
+
+  const target = person('d-target', 'editor', 'full');
+  R.setExtra(admin, target, 'contact.view', { effect: 'remove' }, NONE);
+  const mixed = person('d-mixed', 'editor', 'contributor');
+  give(mixed, role('Everything but contacts elsewhere', [...MANAGE, ...C.BUILTIN_ROLES.editor.grants.filter(([k]) => !['contact.view', 'calendar.view', 'media.use', 'editors.view'].includes(k)), ['contact.view', 'sections']]), ['news']);
+  check('(this manager may act on them while the removal has no end)', E.disableUser({ id: mixed }, target, NONE).ok && E.enableUser({ id: mixed }, target, NONE).ok);
+  check('removals: one with no end cannot be replaced by one that ends', R.setExtra(mixed, target, 'contact.view', { effect: 'remove', endsAt: Date.now() + 1000 }, NONE).status === 403 && R.setExtra(mixed, target, 'contact.view', null, NONE).status === 403);
+  R.setExtra(admin, target, 'contact.view', { effect: 'remove', endsAt: Date.now() + 86400000 }, NONE);
+  check('...and someone whose right is only taken away for a while still holds it for this', E.disableUser({ id: mixed }, target, NONE).status === 403 && E.resetUserTwoFactor({ id: mixed }, target, NONE).status === 403);
+
+  const lender = person('d-lender', 'editor', 'contributor');
+  give(lender, role('Plain manager', MANAGE));
+  R.setExtra(admin, lender, 'contact.view', { effect: 'grant', scope: 'all', endsAt: Date.now() + 86400000 }, NONE);
+  const friend = person('d-friend', 'editor', 'contributor');
+  check('temporary: what someone holds until a date they cannot pass on', contact(lender, 'news') && R.setExtra(lender, friend, 'contact.view', { effect: 'grant', scope: 'all' }, NONE).status === 403 && R.setExtra(lender, friend, 'contact.view', { effect: 'grant', scope: 'all', endsAt: Date.now() + 1000 }, NONE).status === 403 && R.createRole(lender, { name: 'Lent', grants: [['contact.view', 'all']] }, NONE).status === 403);
+
+  const stories = person('d-stories', 'editor', 'contributor');
+  give(stories, role('Stories everywhere, contacts in News', [...MANAGE, ...EDITING.filter((k) => k !== 'contact.view').map((k) => [k, 'all']), ['contact.view', 'sections']]), ['news']);
+  const extraed = person('d-extraed', 'editor', 'section', ['news']);
+  R.setExtra(admin, extraed, 'contact.view', { effect: 'grant', scope: 'sections' }, NONE);
+  const bySection = role('Writes in sections', [['stories.edit', 'sections'], ['calendar.view', 'all'], ['media.use', 'all']]);
+  check('extras: a new role with new sections counts the extras the person already has', E.changeRole({ id: stories }, extraed, bySection, NONE, ['news', 'kids']).status === 403 && !contact(extraed, 'kids'));
+
+  check('service keys can be put in no role and given to no person', R.createRole(admin, { name: 'Keys', grants: [['services.manage', 'all']] }, NONE).ok === false && R.setExtra(admin, friend, 'services.manage', { effect: 'grant' }, NONE).status === 403 && !P.can({ id: 9, role: 'editor', access: 'full', extras: [['services.manage', 'grant', 'all', null]] }, 'services.manage'));
+
+  // Featured needs the right in both sections of a move.
+  const feat = person('d-feat', 'editor', 'contributor');
+  give(feat, role('Features News', [['stories.edit', 'all'], ['stories.publish', 'all'], ['stories.feature', 'sections']]), ['news']);
+  const draft = (section, more = {}) => Number(run(`INSERT INTO drafts (status, source, title, section, area, body, submitter_church, created_at, updated_at) VALUES ('new', 'form', ?, ?, 'conference', 'x', ?, 7, 7)`, more.title ?? 'Synthetic form draft', section, more.church ?? '').lastInsertRowid);
+  const moving = draft('news');
+  const cur = D.getDraft(moving);
+  const saved = D.saveDraft(moving, 7, { ...cur, section: 'kids', area: '', featured: true }, new Map(), feat);
+  check('featuring needs the right in the section a draft moves to', saved.ok && D.getDraft(moving).section === 'kids' && D.getDraft(moving).featured === false, JSON.stringify(saved));
+  const staying = draft('news');
+  const kept = D.saveDraft(staying, 7, { ...D.getDraft(staying), featured: true }, new Map(), feat);
+  check('...and works where they have it', kept.ok && D.getDraft(staying).featured === true, JSON.stringify(kept));
+
+  // The submitter's church is one of their details.
+  draft('news', { title: 'Synthetic church draft', church: 'Synthetic Hidden Church' });
+  draft('kids', { title: 'Synthetic church draft', church: 'Synthetic Hidden Church' });
+  const list = (id, query) => D.listDraftsPage({ q: query, kind: 'all', status: 'open' }, P.draftScope(actor(id)), actor(id)).items;
+  check('a submitter’s church is neither shown nor searched without contact.view', list(feat, 'Synthetic Hidden').length === 0 && list(feat, 'Synthetic church draft').length === 2 && list(feat, 'Synthetic church draft').every((d) => d.church === ''));
+  check('...and only in the sections of someone who has it there', list(stories, 'Synthetic Hidden').length === 1 && list(stories, 'Synthetic church draft').map((d) => d.church).sort().join() === ',Synthetic Hidden Church');
+  check('...and everywhere for an administrator', list(admin, 'Synthetic Hidden').length === 2);
+
+  // Random managers and people, every operation there is. Judged by asking can(), not holdsAll(): after anything a manager
+  // was allowed to do to someone, that person can do nothing (removals that end left out) the manager can't do for good.
+  let seed = 11;
+  const rnd = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const pick = (l) => l[rnd(l.length)];
+  const SETS = [[], ['news'], ['kids'], ['news', 'kids'], ['youth'], ['news', 'youth', 'features', 'kids']];
+  const HELD = C.PERMISSIONS.filter((p) => !p.adminOnly);
+  const some = (chance) => HELD.filter(() => rnd(10) < chance).map((p) => [p.key, p.scoped ? pick(C.SCOPES) : 'all']);
+  const items = SECTION_LIST.flatMap((section) => ['form', 'editor'].map((source) => ({ createdBy: 99999, source, status: 'new', everLive: false, scheduled: false, section, reviewState: 'draft' })));
+  const roles = Array.from({ length: 14 }, (_, i) => role(`Random pass-on ${i}`, some(i % 3 ? 2 : 6)));
+  const people = Array.from({ length: 12 }, (_, i) => person(`d-r${i}`, 'editor', 'contributor'));
+  const managers = Array.from({ length: 6 }, (_, i) => { const id = person(`d-m${i}`, 'editor', 'contributor'); give(id, role(`Random manager ${i}`, [...new Map([...(i % 2 ? some(9) : HELD.map((p) => [p.key, p.scoped ? pick(['sections', 'all']) : 'all'])), ...MANAGE])]), pick(SETS.slice(1))); return id; });
+  for (const id of managers) if (rnd(2)) R.setExtra(admin, id, pick(HELD).key, { effect: 'grant', scope: 'all', endsAt: Date.now() + 86400000 }, NONE);
+  const strip = (a, effect) => ({ ...a, extras: a.extras.filter(([, e, , ends]) => !(e === effect && ends !== null)) });
+  const over = (m, t) => {
+    const boss = strip(actor(m), 'grant'), who = strip(actor(t), 'remove');
+    return [...P.GLOBAL_ACTIONS.filter((a) => P.can(who, a) && !P.can(boss, a)), ...items.flatMap((i) => P.DRAFT_ACTIONS.filter((a) => P.can(who, a, i) && !P.can(boss, a, i))), ...SECTION_LIST.flatMap((section) => P.STORY_ACTIONS.filter((a) => P.can(who, a, { section, createdBy: 99999 }) && !P.can(boss, a, { section, createdBy: 99999 })))];
+  };
+  let done = 0, refused = 0;
+  const bad = [];
+  for (let i = 0; i < 1500; i++) {
+    const by = rnd(4) ? pick(managers) : admin, t = pick(people), p = pick(HELD);
+    const ends = rnd(2) ? Date.now() + 86400000 : null;
+    const [what, out, touched] = pick([
+      () => ['role', E.changeRole({ id: by }, t, pick([...roles, 'editor', 'section', 'contributor']), NONE, pick(SETS)), [t]],
+      () => ['extra', R.setExtra(by, t, p.key, pick([{ effect: 'grant', scope: p.scoped ? pick(C.SCOPES) : 'all', endsAt: ends }, { effect: 'remove', endsAt: ends }, null]), NONE), [t]],
+      () => { const id = pick(roles), had = people.filter((x) => actor(x).roleId === id); return ['edit role', R.setRolePermissions(by, id, R.getRole(id).version, some(4), NONE), had]; },
+    ])();
+    if (by === admin) continue;
+    if (!out.ok) { refused++; continue; }
+    done++;
+    for (const x of touched) { const more = over(by, x); if (more.length) bad.push(`${what}: ${more.slice(0, 3)}`); }
+  }
+  check(`1,500 random changes by administrators and managers: nobody passes on more than they hold (${done} allowed, ${refused} refused)`, bad.length === 0 && done > 60 && refused > 200, `${bad.length} ${bad.slice(0, 4).join(' | ')} done ${done} refused ${refused}`);
+}
+
 // ================= (5) "Needs a new owner" in SQL =================
 function parity() {
   const spare = person('spare', 'editor', 'contributor');
@@ -365,7 +465,7 @@ async function rollback({ admin }) {
   const pick = (list) => list[rnd(list.length)];
   const roles = ['editor', 'section', 'contributor'];
   for (let i = 0; i < 40; i++) {
-    const grants = C.PERMISSIONS.filter(() => rnd(10) < (i % 3 === 0 ? 9 : 4)).map((p) => [p.key, C.FLOOR.includes(p.key) ? 'all' : p.scoped ? pick(C.SCOPES) : 'all']);
+    const grants = C.PERMISSIONS.filter((p) => !p.adminOnly).filter(() => rnd(10) < (i % 3 === 0 ? 9 : 4)).map((p) => [p.key, C.FLOOR.includes(p.key) ? 'all' : p.scoped ? pick(C.SCOPES) : 'all']);
     // Some roles hold exactly what an Editor or a Section editor does, plus or minus one.
     const near = i % 4 === 0 ? [...C.BUILTIN_ROLES[pick(['editor', 'section'])].grants] : null;
     if (near && rnd(2)) near.splice(rnd(near.length), 1);
@@ -384,7 +484,7 @@ async function rollback({ admin }) {
       E.changeRole({ id: admin }, id, role, '', ['youth']);
     }
     for (let j = rnd(4); j > 0; j--) {
-      const p = pick(C.PERMISSIONS);
+      const p = pick(C.PERMISSIONS.filter((p) => !p.adminOnly));
       R.setExtra(admin, id, p.key, rnd(2) ? { effect: 'grant', scope: p.scoped ? pick(C.SCOPES) : 'all', endsAt: rnd(2) ? Date.now() + 3600000 : null } : { effect: 'remove', endsAt: rnd(2) ? Date.now() + 3600000 : null }, '');
     }
     cases.push(id);
@@ -434,7 +534,7 @@ async function req(who, method, url, fields) {
   const res = await fetch(BASE + url, { method, headers: h, body, redirect: 'manual' });
   return { status: res.status, text: await res.text(), loc: res.headers.get('location') ?? '' };
 }
-const SCREENS = { '/admin/navigation': 'navigation.manage', '/admin/issues': 'issue.manage', '/admin/sections': 'sections.manage', '/admin/homepage': 'homepage.manage', '/admin/header-footer': 'chrome.manage', '/admin/appearance': 'appearance.manage', '/admin/backups': 'backups.manage', '/admin/audit': 'activity.view', '/admin/services': 'services.manage', '/admin/authors': 'author.manage', '/admin/churches': 'church.manage', '/admin/topics': 'topic.manage', '/admin/pages': 'page.manage', '/admin/calendar': 'calendar.view', '/admin/media': 'media.use', '/admin/editors': 'editors.view' };
+const SCREENS = { '/admin/navigation': 'navigation.manage', '/admin/issues': 'issue.manage', '/admin/sections': 'sections.manage', '/admin/homepage': 'homepage.manage', '/admin/header-footer': 'chrome.manage', '/admin/appearance': 'appearance.manage', '/admin/backups': 'backups.manage', '/admin/audit': 'activity.view', '/admin/authors': 'author.manage', '/admin/churches': 'church.manage', '/admin/topics': 'topic.manage', '/admin/pages': 'page.manage', '/admin/calendar': 'calendar.view', '/admin/media': 'media.use', '/admin/editors': 'editors.view' };
 const link = (html, href) => new RegExp(`<a[^>]*href="${href}"`).test(html);
 
 async function served() {
@@ -459,6 +559,23 @@ async function served() {
     E.changeRole({ id: admin }, id, 'contributor', '');
     R.deleteRole(admin, role.id, R.getRole(role.id).version, '');
   }
+  // Service keys stay with administrators, whatever a role or an extra says.
+  run("INSERT INTO user_permissions (user_id, permission, effect, scope, created_at) VALUES (?, 'services.manage', 'grant', 'all', 1)", id);
+  check('a stored grant of service keys opens nothing', (await req('web-person', 'GET', '/admin/services')).status === 403);
+  run('DELETE FROM user_permissions WHERE user_id = ?', id);
+  // Without the calendar and the library: neither opens, the menu hides both, and the editor offers no library button.
+  const plain = R.createRole(admin, { name: 'Web writer', grants: [] }, '');
+  E.changeRole({ id: admin }, id, plain.id, '');
+  const mineDraft = Number(run("INSERT INTO drafts (status, source, title, section, area, body, review_state, created_at, created_by, updated_at) VALUES ('new', 'editor', 'Synthetic own draft', 'news', 'conference', 'x', 'draft', 5, ?, 5)", id).lastInsertRowid);
+  const editorPage = await req('web-person', 'GET', `/admin/drafts/${mineDraft}`);
+  check('a writer without the photo library gets the editor without its button', editorPage.status === 200 && editorPage.text.includes('Synthetic own draft') && !editorPage.text.includes('choose-library'), `${editorPage.status} ${editorPage.loc} ${editorPage.text.slice(0,200)}`);
+  check('...and pressing it anyway is refused', /[?&]e=not_allowed/.test((await req('web-person', 'POST', `/api/admin/drafts/${mineDraft}/library`, { version: '5' })).loc));
+  check('...the calendar and the library answer 403', (await req('web-person', 'GET', '/admin/calendar')).status === 403 && (await req('web-person', 'GET', `/admin/media/pick?draft=${mineDraft}`)).status === 403);
+  // Retiring a section moves everything in it, so sections.manage alone is not enough.
+  const keeper = R.createRole(admin, { name: 'Web sections', grants: [['sections.manage', 'all']] }, '');
+  E.changeRole({ id: admin }, id, keeper.id, '');
+  check('sections.manage opens Sections but not retiring one', (await req('web-person', 'GET', '/admin/sections')).status === 200 && (await req('web-person', 'GET', '/admin/sections/retire?key=news')).status === 403 && (await req('web-admin', 'GET', '/admin/sections/retire?key=news')).status === 200);
+  E.changeRole({ id: admin }, id, 'contributor', '');
   // Saving needs the permission too, not just opening.
   const viewer = R.createRole(admin, { name: 'Web viewer', grants: [['editors.view', 'all']] }, '');
   E.changeRole({ id: admin }, id, viewer.id, '');
@@ -487,6 +604,7 @@ try {
   section('actors from the database'); storeActors();
   section('store'); const made = await store();
   section('needs a new owner'); parity();
+  section('passing rights on'); delegation(made);
   section('rollback'); await rollback(made);
   section('server'); await served();
 } catch (err) {

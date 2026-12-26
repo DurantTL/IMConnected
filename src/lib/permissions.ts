@@ -10,7 +10,7 @@
 // sections never grant anything), or their own. Fixed rules no role changes: administrators hold everything; writing
 // your own drafts, the calendar and the photo library belong to every role; someone who may not publish a draft edits it
 // only where the review state machine lets a writer; a role, permission or scope that is not recognised grants nothing.
-import { BUILTIN_ROLES, BUILTIN_ROLE_IDS, FLOOR, PERMISSIONS, permission, validScope, type Scope } from './permission-catalogue.ts';
+import { BUILTIN_ROLES, BUILTIN_ROLE_IDS, FLOOR, PERMISSIONS, grantable, permission, validScope, type Scope } from './permission-catalogue.ts';
 import { writerMayEdit } from './review-state.ts';
 import { canonicalSectionKey } from './site.ts';
 import { sections } from './sections.ts';
@@ -84,17 +84,22 @@ export type Rights = ReadonlyMap<string, ReadonlySet<Scope>>;
 const EVERYTHING: Rights = new Map(PERMISSIONS.map((p) => [p.key, new Set<Scope>(['all'])]));
 const NOTHING: Rights = new Map();
 
-export function rightsOf(actor: Actor, now: number = Date.now()): Rights {
+/**
+ * 'now' is what a person may do at this moment. Two more views are for judging who may give what (holdsAll): 'lasting'
+ * leaves out what they were given only until a date, 'most' leaves out what was taken from them only until a date.
+ */
+export type RightsView = 'now' | 'lasting' | 'most';
+export function rightsOf(actor: Actor, now: number = Date.now(), view: RightsView = 'now'): Rights {
   if (actor.role === 'admin') return EVERYTHING;
   // Only users.role makes an administrator; a role that claims to be one without it is not trusted.
   if (actor.role !== 'editor' || actor.roleId === 'admin' || actor.rolePermissions === null) return NOTHING;
   const base = actor.rolePermissions ?? BUILTIN_ROLES[actor.access === 'full' ? 'editor' : actor.access === 'section' ? 'section' : 'contributor'].grants;
   const out = new Map<string, Set<Scope>>();
-  const add = (key: string, scope: string) => { if (validScope(key, scope)) out.set(key, (out.get(key) ?? new Set<Scope>()).add(scope)); };
+  const add = (key: string, scope: string) => { if (validScope(key, scope) && grantable(key)) out.set(key, (out.get(key) ?? new Set<Scope>()).add(scope)); };
   for (const [key, scope] of base) add(key, scope);
   const running = (actor.extras ?? []).filter(([, , , ends]) => ends === null || ends > now);
-  for (const [key, effect, scope] of running) if (effect === 'grant') add(key, scope);
-  for (const [key, effect] of running) if (effect === 'remove') out.delete(key);
+  for (const [key, effect, scope, ends] of running) if (effect === 'grant' && !(view === 'lasting' && ends !== null)) add(key, scope);
+  for (const [key, effect, , ends] of running) if (effect === 'remove' && !(view === 'most' && ends !== null)) out.delete(key);
   for (const key of FLOOR) out.set(key, new Set<Scope>(['all']));
   return out;
 }
@@ -112,9 +117,9 @@ export const withoutSection = (actor: Actor, retired: string): Actor => ({ ...ac
 
 /** What a decision works with: the person's rights and the sections they can use them in. */
 interface Holder { actor: Actor; rights: Rights; mine: string[]; admin: boolean }
-function holder(actor: Actor | null | undefined): Holder | null {
+function holder(actor: Actor | null | undefined, view: RightsView = 'now'): Holder | null {
   if (!effectiveLevel(actor) || !actor) return null;
-  const rights = rightsOf(actor);
+  const rights = rightsOf(actor, Date.now(), view);
   const bySection = [...rights.values()].some((s) => s.has('sections'));
   return { actor, rights, mine: bySection ? sectionKeys(actor.sections) : [], admin: actor.role === 'admin' };
 }
@@ -158,6 +163,27 @@ export function publishSections(actor: Actor | null | undefined): string[] | nul
   if (!h) return [];
   if (scoped(h, 'stories.publish', 'all')) return null;
   return scoped(h, 'stories.publish', 'sections') ? h.mine : [];
+}
+
+/** Whose submitter details (contact.view) this person may see: every draft's, none, or those of `sections` and (own) their own. */
+export type ContactScope = 'all' | 'none' | { sections: string[]; own: number | null };
+export function contactScope(actor: Actor | null | undefined): ContactScope {
+  const h = holder(actor);
+  if (!h) return 'none';
+  if (scoped(h, 'contact.view', 'all')) return 'all';
+  const sections = scoped(h, 'contact.view', 'sections') ? h.mine : [];
+  const own = scoped(h, 'contact.view', 'own') ? h.actor.id : null;
+  return sections.length || own !== null ? { sections, own } : 'none';
+}
+
+/**
+ * Retiring a section moves everything in it, so it takes sections.manage and full editing and publishing rights, with no
+ * right held only for certain sections (the move could bring drafts and contact details into them).
+ */
+export function mayRetireSections(actor: Actor | null | undefined): boolean {
+  const h = holder(actor);
+  if (!h || !can(actor, 'sections.manage')) return false;
+  return h.admin || (scoped(h, 'stories.edit', 'all') && scoped(h, 'stories.publish', 'all') && ![...h.rights.values()].some((s) => s.has('sections') && !s.has('all')));
 }
 
 /** A writer's own draft: they made it in the dashboard and it has never been live. */
@@ -306,13 +332,17 @@ export function storyScope(actor: Actor | null | undefined): StoryScope {
   return { sections: bySection ? h.mine : [], ...(own ? { own: h.actor.id } : {}) };
 }
 
-/** Does `actor` hold everything `target` holds, in every section the target holds it (nobody gives what they lack)? */
+/**
+ * Does `actor` hold everything `target` holds, in every section the target holds it (nobody gives what they lack)? The
+ * actor is judged by what they hold for good and the target by the most they can come to hold, so a permission with an end
+ * date can't be passed on, and one taken away for a while still counts as the target's.
+ */
 export function holdsAll(actor: Actor | null | undefined, target: Actor): boolean {
-  const h = holder(actor);
+  const h = holder(actor, 'lasting');
   if (!h) return false;
   if (h.admin) return true;
   if (target.role === 'admin') return false;
-  const theirs = rightsOf(target);
+  const theirs = rightsOf(target, Date.now(), 'most');
   const targetSections = sectionKeys(target.sections);
   for (const [key, scopes] of theirs) {
     for (const scope of scopes) {

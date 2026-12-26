@@ -6,7 +6,7 @@ import { audit } from './auth/audit';
 import { loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
 import { MAX_FAILURES, NEEDS_OWNER_SQL, NOT_SCHEDULED_SQL, OPEN_SQL, chicagoDay } from './work-sql';
 import { REVIEW_STATES, nextReviewState, readReviewState, writerMayEdit, type ReviewState } from './review-state';
-import { can, publishSections, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
+import { can, contactScope, publishSections, mayMoveDraft, mergeAdditional, type Actor, type DraftItem, type DraftScope, type StoryScope } from './permissions';
 import { parseAnnouncement, announcementJson, mergeAnnouncement, type Announcement } from './announcement';
 import { storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 import { setStoryFeatured } from './story-store';
@@ -521,6 +521,17 @@ export function assignSections(actor: Actor | null | undefined): string[] | null
   return publishSections(actor);
 }
 
+/** SQL: may the viewer see the submitter's details of draft `d` (the submitter's church is one of them)? */
+function contactSql(viewer: Actor | null): { sql: string; args: (string | number)[] } {
+  const scope = contactScope(viewer);
+  if (scope === 'all') return { sql: '1', args: [] };
+  if (scope === 'none') return { sql: '0', args: [] };
+  const parts: string[] = [];
+  if (scope.sections.length) parts.push(`d.section IN (${scope.sections.map(() => '?').join(', ')})`);
+  if (scope.own !== null) parts.push("(d.created_by = ? AND d.source = 'editor')");
+  return { sql: `(${parts.join(' OR ')})`, args: [...scope.sections, ...(scope.own !== null ? [scope.own] : [])] };
+}
+
 function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): { sql: string; args: (string | number)[] } {
   const where: string[] = [];
   const args: (string | number)[] = [];
@@ -594,10 +605,11 @@ function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null 
     args.push(f.to);
   }
   if (f.q) {
-    // Title, church, author and body only. Never the submitter's name, email or phone.
+    // Title, church, author and body only. Never the submitter's name, email or phone; their church only for those who may see it.
+    const contact = contactSql(viewer);
     const like = '%' + f.q.replace(/[\\%_]/g, '\\$&') + '%';
-    where.push("(d.title LIKE ? ESCAPE '\\' OR d.church LIKE ? ESCAPE '\\' OR d.submitter_church LIKE ? ESCAPE '\\' OR d.author LIKE ? ESCAPE '\\' OR d.body LIKE ? ESCAPE '\\')");
-    args.push(like, like, like, like, like);
+    where.push(`(d.title LIKE ? ESCAPE '\\' OR d.church LIKE ? ESCAPE '\\' OR (${contact.sql} AND d.submitter_church LIKE ? ESCAPE '\\') OR d.author LIKE ? ESCAPE '\\' OR d.body LIKE ? ESCAPE '\\')`);
+    args.push(like, like, ...contact.args, like, like, like);
   }
   return { sql: where.length ? 'WHERE ' + where.join(' AND ') : '', args };
 }
@@ -615,19 +627,20 @@ export interface DraftListPage {
 export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }, scope: DraftScope, viewer: Actor | null = null, now = Date.now()): DraftListPage {
   const filter = normalizeDraftFilter(input);
   const { sql, args } = draftWhere(filter, scope, viewer, now);
+  const contact = contactSql(viewer);
   const total = Number((getDb().prepare(`SELECT COUNT(*) AS c FROM drafts d ${sql}`).get(...args) as { c: number }).c);
   const pages = Math.max(1, Math.ceil(total / filter.perPage));
   const page = Math.min(filter.page, pages);
   const rows = getDb()
     .prepare(
-      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, ${draftExtraSql('d')} AS extra_sections, d.slug, d.church, d.author, d.submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
+      `SELECT d.id, d.status, d.source, d.title, d.section, d.additional_sections, ${draftExtraSql('d')} AS extra_sections, d.slug, d.church, d.author, CASE WHEN ${contact.sql} THEN d.submitter_church END AS submitter_church, d.email_verified, d.date, d.newsletter_issue, d.created_at, d.updated_at, d.publish_at, d.publish_error, d.publish_fail_count, d.review_state, d.review_version, d.assignee_id, d.due_date,
          (SELECT name FROM users au WHERE au.id = d.assignee_id) AS assignee_name,
          ${NEEDS_OWNER_SQL} AS needs_owner,
          ${KIND_SQL} AS kind,
          (SELECT COUNT(*) FROM draft_photos ph WHERE ph.draft_id = d.id) AS photo_count
        FROM drafts d ${sql} ORDER BY ${SORT_SQL[filter.sort]} LIMIT ? OFFSET ?`,
     )
-    .all(...args, filter.perPage, (page - 1) * filter.perPage) as Row[];
+    .all(...contact.args, ...args, filter.perPage, (page - 1) * filter.perPage) as Row[];
   const items: DraftListItem[] = rows.map((r) => ({
     id: n(r.id),
     status: r.status as DraftStatus,
@@ -799,7 +812,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     // Issue #178: a change of primary section needs rights over the stored one (read above, inside this transaction) and the new one.
     if (!mayMoveDraft(actor, item!, f.section)) return fail('forbidden', 'section_not_yours') as SaveResult;
     // Fields this person may not set keep their stored value, whatever was posted or restored.
-    if (!can(actor, 'draft.feature', item)) f = { ...f, featured: cur.featured };
+    if (!can(actor, 'draft.feature', item) || !can(actor, 'draft.feature', { ...item!, section: f.section })) f = { ...f, featured: cur.featured };
     if (!can(actor, 'draft.set_issue', item) || !can(actor, 'draft.set_issue', { ...item!, section: f.section })) f = { ...f, newsletterIssue: undefined };
     // A section editor changes only their own additional sections; the others stored stay.
     if (f.additionalSections !== undefined) {

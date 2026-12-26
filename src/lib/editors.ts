@@ -119,6 +119,15 @@ function refusal(actorId: number, targetId: number | null): string | null {
 }
 
 /**
+ * Asked after a change, inside its transaction: does the actor still hold everything that person now holds, with the role,
+ * extras and sections they really have? (Administrators do, and only they change their own account here.)
+ */
+function holdsAfter(actorId: number, targetId: number): boolean {
+  const target = loadActor(targetId);
+  return actorId === targetId || !target || holdsAll(loadActor(actorId), target);
+}
+
+/**
  * Replace a user's sections. Call inside the transaction that sets the role. While the person stays a section editor, rows
  * for sections this version does not know are left alone (nobody can see or untick them here, and they grant nothing). A
  * change of role removes every row: taking someone's section rights away takes all of them.
@@ -184,6 +193,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     }
     storeUserRole(userId, role);
     writeSections(userId, sections, false);
+    if (!holdsAfter(actor.id, userId)) return stop(NOT_HELD, 'role');
     token = replaceInvite(userId);
     db.exec('COMMIT');
   } catch (err) {
@@ -233,10 +243,6 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
       db.exec('ROLLBACK');
       return { ok: false, error: next.error, status: next.status ?? 400 };
     }
-    if (next.roleId && !mayGiveRole(loadActor(actor.id), next.roleId, next.sections) && targetId !== actor.id) {
-      db.exec('ROLLBACK');
-      return { ok: false, error: NOT_HELD, status: 403 };
-    }
     const role = next.roleId ? (next.roleId === 'admin' ? 'admin' : 'editor') : t.role;
     const status = next.status ?? t.status;
     const losesAdmin = t.role === 'admin' && t.status === 'active' && !(role === 'admin' && status === 'active');
@@ -254,6 +260,10 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     const stays = needsSections(t.roleId) && needsSections(next.roleId ?? t.roleId);
     if (next.roleId) storeUserRole(targetId, next.roleId);
     if (next.sections) writeSections(targetId, next.sections, stays);
+    if (!holdsAfter(actor.id, targetId)) {
+      db.exec('ROLLBACK');
+      return { ok: false, error: NOT_HELD, status: 403 };
+    }
     if (status === 'disabled') db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId); // signed out at once
     audit(next.action, { userId: actor.id, target: `user:${targetId}`, ip, detail: next.detail });
     db.exec('COMMIT');

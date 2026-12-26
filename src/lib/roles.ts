@@ -2,7 +2,8 @@
 // of users.role / access / role_id. Decisions stay in permissions.ts. Every change is made by a signed-in person who is
 // loaded again inside the transaction, and these rules hold whatever a screen offers:
 //   - the Administrator role can't be changed or removed, and only custom roles are renamed or deleted;
-//   - nobody gives, takes away or touches what they don't hold themselves, or changes their own rights;
+//   - nobody gives, takes away or touches what they don't hold themselves (checked with each person's real sections, before
+//     and after the change; what they hold only until a date they can't pass on), or changes their own rights;
 //   - writing your own drafts belongs to every role;
 //   - users.role and users.access only ever say what an OLDER image may safely read (docs/STORAGE.md "Rolling back").
 // Audit entries hold ids, permission keys and field names only.
@@ -11,7 +12,7 @@ import { getDb } from './db';
 import { audit } from './auth/audit';
 import { loadActor } from './draft-access';
 import { roleIdSql } from './actor-sql';
-import { BUILTIN_ROLES, FLOOR, olderAccessFor, permission, validScope, type Grant } from './permission-catalogue';
+import { BUILTIN_ROLES, FLOOR, grantable, olderAccessFor, permission, validScope, type Grant } from './permission-catalogue';
 import { can, holdsAll, isBuiltinRole, sectionKeys, type Actor } from './permissions';
 
 export interface Role { id: string; name: string; builtin: boolean; version: number; grants: Grant[]; people: number }
@@ -51,11 +52,14 @@ export const mayGiveRole = (actor: Actor | null, roleId: string, sections: reado
 function cleanGrants(input: readonly Grant[]): Grant[] | null {
   const out = new Map<string, string>(FLOOR.map((k) => [k, 'all']));
   for (const [key, scope] of input) {
-    if (!validScope(key, scope) || (FLOOR.includes(key) && scope !== 'all')) return null;
+    if (!grantable(key) || !validScope(key, scope) || (FLOOR.includes(key) && scope !== 'all')) return null;
     out.set(key, scope);
   }
   return [...out].sort((a, b) => a[0].localeCompare(b[0]));
 }
+
+/** Does the actor hold everything each of these people holds? Asked before and after a change that reaches them. */
+const holdsAllOf = (actor: Actor, people: readonly number[]): boolean => people.every((id) => { const p = loadActor(id); return !p || holdsAll(actor, p); });
 
 const cleanName = (name: string): string => name.replace(/\s+/g, ' ').trim().slice(0, 60);
 const nameTaken = (name: string, but = '') => !!getDb().prepare('SELECT 1 FROM roles WHERE lower(name) = lower(?) AND id <> ?').get(name, but);
@@ -80,12 +84,13 @@ export function storeUserRole(userId: number, roleId: string): void {
 const roleIdOf = (userId: number): string | null => (getDb().prepare(`SELECT ${roleIdSql('u')} AS id FROM users u WHERE u.id = ?`).get(userId) as { id: string } | undefined)?.id ?? null;
 const peopleWith = (roleId: string): number[] => (getDb().prepare(`SELECT u.id FROM users u WHERE ${roleIdSql('u')} = ?`).all(roleId) as { id: number }[]).map((r) => r.id);
 
-function transaction<T>(work: () => T): T {
+/** A refusal undoes whatever was written. */
+function transaction<T extends { ok: boolean }>(work: () => T): T {
   const db = getDb();
   db.exec('BEGIN IMMEDIATE');
   try {
     const out = work();
-    db.exec('COMMIT');
+    db.exec(out.ok ? 'COMMIT' : 'ROLLBACK');
     return out;
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch { /* already closed */ }
@@ -125,7 +130,7 @@ function changeable(actorId: number, roleId: string, version: number): { actor: 
   if (role.id === 'admin') return fail('The Administrator role can’t be changed.', 403);
   if (actor.role !== 'admin' && roleIdOf(actorId) === role.id) return fail('You can’t change your own rights.', 403);
   if (role.version !== version) return fail(CHANGED, 409);
-  if (!holdsAll(actor, asActor(role.id, role.grants))) return fail(NOT_HELD, 403);
+  if (!holdsAll(actor, asActor(role.id, role.grants)) || !holdsAllOf(actor, peopleWith(role.id))) return fail(NOT_HELD, 403);
   return { actor, role };
 }
 
@@ -161,6 +166,7 @@ export function setRolePermissions(actorId: number, roleId: string, version: num
     const ins = db.prepare('INSERT INTO role_permissions (role_id, permission, scope) VALUES (?, ?, ?)');
     for (const [key, scope] of grants) ins.run(roleId, key, scope);
     for (const id of people) storeUserRole(id, roleId);
+    if (!holdsAllOf(found.actor, people)) return fail(NOT_HELD, 403);
     bump(roleId);
     const before = new Set(found.role.grants.map(([k, s]) => `${k} ${s}`));
     const after = new Set(grants.map(([k, s]) => `${k} ${s}`));
@@ -178,6 +184,7 @@ export function deleteRole(actorId: number, roleId: string, version: number, ip:
     if (found.role.builtin || isBuiltinRole(roleId)) return fail('Only roles you made can be deleted.', 403);
     const people = peopleWith(roleId);
     for (const id of people) storeUserRole(id, 'contributor');
+    if (!holdsAllOf(found.actor, people)) return fail(NOT_HELD, 403);
     getDb().prepare('DELETE FROM roles WHERE id = ?').run(roleId);
     audit('role.delete', { userId: actorId, target: `role:${roleId}`, ip, detail: { movedToContributor: people } });
     return { ok: true as const, id: roleId };
@@ -200,6 +207,7 @@ export function setExtra(actorId: number, targetId: number, key: string, change:
     if (target.role === 'admin') return fail('Administrators can do everything; there is nothing to add or remove.', 403);
     const known = permission(key);
     if (!known) return fail('Choose a permission from the list.');
+    if (!grantable(key)) return fail('Only administrators can have that.', 403);
     if (!holdsAll(actor, target)) return fail(NOT_HELD, 403);
     const db = getDb();
     const endsAt = change?.endsAt ?? null;

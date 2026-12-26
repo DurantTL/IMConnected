@@ -477,7 +477,7 @@ const BAR_NAMES: Record<string, string> = {
                 <label for="f-upload">Add photos to this story</label><p>Upload once, then use a photo in any Image module or gallery layout.</p>
                 <input id="f-upload" type="file" name="photos" form="photo-form" accept="image/jpeg,image/png,image/webp,image/avif" multiple />
                 <div class="sb-upload-buttons"><button type="submit" form="photo-form" name="op" value="upload" class="cms-btn secondary">Upload</button>
-                  <button type="submit" form="draft-form" formaction={`/api/admin/drafts/${draft.id}/library`} formnovalidate class="cms-btn secondary" id="choose-library" data-library-open={`/admin/media/pick?draft=${draft.id}`}>Choose from library</button></div>
+                  {can(Astro.locals.user, 'media.use') && <button type="submit" form="draft-form" formaction={`/api/admin/drafts/${draft.id}/library`} formnovalidate class="cms-btn secondary" id="choose-library" data-library-open={`/admin/media/pick?draft=${draft.id}`}>Choose from library</button>}</div>
               </div>
             )}
             <details class="ed-group" data-group="photo-layout" data-group-default="closed" open>

@@ -89,7 +89,7 @@ const mayOpen = (key: string) => {
   if (!limited) return true;
   if (draftBased(action)) return can(user, 'draft.view', loadDraftItem(Number(key)));
   const story = getStoryBySlug(key, { includeUnpublished: true });
-  return !!story && can(user, 'story.edit', storyItem(story.slug, story.section));
+  return !!story && can(user, action === 'unpublish' ? 'story.unpublish' : 'story.edit', storyItem(story.slug, story.section));
 };
 const HIDDEN_TITLE = 'An item you can’t open';
 // Titles come from the stored draft or story, never contact details.

@@ -65,7 +65,7 @@ const issueKnown = !f.issue || f.issue === 'none' || issues.some((i) => String(i
 
 // The overview blocks belong to the plain, unfiltered /admin view.
 const showHome = !fixedKind && ![...q.keys()].some((k) => k !== 'kind');
-const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_desc' }, scope).items.slice(0, 5) : [];
+const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_desc' }, scope, user).items.slice(0, 5) : [];
 const recentPublished = showHome && seesLive ? listRecentPublished(5, liveScope) : [];
 const base = siteUrl();
 // Administrators are told when nightly backups are not set up (no email is sent for that).
