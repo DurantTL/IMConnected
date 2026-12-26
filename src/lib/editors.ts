@@ -321,7 +321,8 @@ export function changeRole(actor: { id: number }, targetId: number, level: strin
   if (!getRole(level)) return { ok: false, error: 'Choose a role.', status: 400 };
   const picked = checkSections(level, posted, targetId);
   if (!picked.ok) return { ok: false, error: picked.error, status: 400 };
-  const sections = picked.sections;
+  // Sections only an extra of a later release needs stay as they are.
+  const sections = !needsSections(level) && !hasSectionExtra(targetId) && keepsSections(targetId) ? storedSections(targetId) : picked.sections;
   return change(actor, targetId, ip, (t) => {
     if (seen !== undefined && seen !== rightsMark(targetId)) return { error: MOVED, status: 409 };
     const from = t.roleId;

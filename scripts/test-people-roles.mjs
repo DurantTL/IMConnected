@@ -314,6 +314,26 @@ async function seeAs() {
     }
   }
   check(`no form in the view can change anything (${dead} forms)`, !live.length && dead > 25, live.slice(0, 5).join(' | '));
+  const { createServer } = await import('vite');
+  const vite = await createServer({ configFile: false, root: ROOT, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null, ws: false }, optimizeDeps: { noDiscovery: true } });
+  const { deadForms } = await vite.ssrLoadModule('/src/lib/view-as.ts');
+  await vite.close();
+  const X = '/admin/view-as/closed';
+  for (const [from, to] of [
+    ['<form method="post" action="/a">', `<form method="post" action="${X}">`],
+    ['<FORM action=/a METHOD=POST>', `<FORM action="${X}" METHOD=POST>`],
+    ['<form method="post">', `<form action="${X}" method="post">`],
+    ['<form method="post" action>', `<form method="post" action="${X}">`],
+    ['<form action="/a"><button formaction="/b" name="x">', `<form action="/a"><button formaction="${X}" name="x">`],
+    ['<form method="post" action="/api/admin/logout">', '<form method="post" action="/api/admin/logout">'],
+    ['<form data-c="x action=/api/admin/logout " method="post" action="/a">', `<form data-c="x action=/api/admin/logout " method="post" action="${X}">`],
+    ['<input value="Picnic formaction=y onfocus=z">', '<input value="Picnic formaction=y onfocus=z">'],
+    [`<img alt="An <input ' x"><form method="post" action="/a">'`, `<img alt="An <input ' x"><form method="post" action="${X}">'`],
+    ['<script>"<form method=post action=/a>"</script><!-- <form method="post"> -->', '<script>"<form method=post action=/a>"</script><!-- <form method="post"> -->'],
+  ]) check(`forms switched off: ${from.slice(0, 60)}`, deadForms(from) === to, deadForms(from));
+  const started = performance.now();
+  deadForms('<p>' + '<input '.repeat(40000)); deadForms('<!--'.repeat(70000)); deadForms(`<img alt="${'<input '.repeat(40000)}">`);
+  check('...and hostile text takes no time', performance.now() - started < 1000);
   // What people typed never becomes markup or hides a form: it is read as a browser reads it.
   const nasty = ['Picnic formaction=y onfocus=window.hit=1 autofocus z', 'A <input \' x', 'x action=/api/admin/logout y', 'data-save=1 <form method=post action=z>', '<!-- open'];
   const nastyIds = nasty.map((t) => draft(t));
@@ -511,7 +531,9 @@ async function peopleScreen() {
   run("INSERT INTO user_permissions (user_id, permission, effect, scope, created_at) VALUES (?, 'later.permission', 'grant', 'sections', 1)", P.helper.id);
   run("INSERT INTO user_sections (user_id, section) VALUES (?, 'youth')", P.helper.id);
   await extra([['permission', 'backups.manage'], ['effect', 'grant']]);
-  check('sections of an extra this version doesn’t know stay', sectionsOf(P.helper.id) === 'youth');
+  await people('admin', [['action', 'role'], ['id', h], ['role', 'editor']]);
+  check('sections of an extra this version doesn’t know stay, also through a change of role', sectionsOf(P.helper.id) === 'youth' && roleIdNow(P.helper.id) === 'editor', sectionsOf(P.helper.id));
+  await people('admin', [['action', 'role'], ['id', h], ['role', 'contributor']]);
   run('DELETE FROM user_permissions WHERE user_id = ?', P.helper.id); run('DELETE FROM user_sections WHERE user_id = ?', P.helper.id);
 
   // Someone else changed the person meanwhile.

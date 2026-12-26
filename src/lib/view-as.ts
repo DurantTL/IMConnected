@@ -79,9 +79,9 @@ function deadTag(tag: string, rest: string): string {
   for (const [, key, , value = ''] of rest.matchAll(ATTRIBUTE)) if (!found.has(key.toLowerCase())) found.set(key.toLowerCase(), value.replace(/^(["'])([\s\S]*)\1$/, '$2'));
   const to = found.get('action');
   const dead = tag === 'form' && found.get('method')?.trim().toLowerCase() === 'post' && to !== VIEW_STOP_PATH && to !== '/api/admin/logout';
-  const out = rest.replace(ATTRIBUTE, (attribute, key: string, equals: string | undefined) => {
+  const out = rest.replace(ATTRIBUTE, (attribute, key: string) => {
     const k = key.toLowerCase();
-    return equals && (WRITES_TO.has(k) || (dead && k === 'action')) ? `${key}="${VIEW_DEAD_PATH}"` : attribute;
+    return WRITES_TO.has(k) || (dead && k === 'action') ? `${key}="${VIEW_DEAD_PATH}"` : attribute;
   });
   return (dead && to === undefined ? ` action="${VIEW_DEAD_PATH}"` : '') + out;
 }

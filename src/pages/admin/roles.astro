@@ -114,7 +114,7 @@ const confirming = !isAdminRole && !role.builtin && (q.get('delete') === '1' || 
 const namesPeople = can(user, 'people.manage') || can(user, 'editors.view');
 const holders = confirming ? listEditors().filter((p) => p.role === role.id) : [];
 // Sent again as it was when only the second step was missing, so a list that changed meanwhile is still noticed.
-const listed = posted?.has('listed') && Astro.response.status === 401 ? String(posted.get('listed')) : holders.map((p) => p.id).join(',');
+const listed = posted?.has('listed') && [401, 429].includes(Astro.response.status) ? String(posted.get('listed')) : holders.map((p) => p.id).join(',');
 const needsSections = !isAdminRole && roleUsesSections(role.id);
 const pickedSections = posted ? posted.getAll('sections').map(String) : [];
 
