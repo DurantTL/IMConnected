@@ -553,8 +553,9 @@ export function loadStory(slug: string): LoadedStory | null {
     },
     photos: sources.map((url, i) => {
       const inline = storyBlockPhotos(storyBlocks ?? []).find((b) => b.url === url);
-      // Issue #304: where descriptions are required, the title standing in for a missing one is not a description.
-      const none = publishingRules().photoAlt && s.photoRows.find((p) => p.position === i)?.alt === '';
+      // The title standing in for a missing description is not a description (issue #265); nor is anything else that
+      // stands in where descriptions are required (issue #304).
+      const none = s.photoRows.find((p) => p.position === i)?.alt === '' && (publishingRules().photoAlt || (i === 0 && alts[0].trim() === s.title.trim()));
       return { url, alt: none ? '' : alts[i] ?? inline?.alt ?? '', caption: s.photoRows.find((p) => p.position === i)?.caption ?? '', focalX: s.photoRows.find((p) => p.position === i)?.focalX ?? inline?.focalX ?? 50, focalY: s.photoRows.find((p) => p.position === i)?.focalY ?? inline?.focalY ?? 50, zoom: s.photoRows.find((p) => p.position === i)?.zoom ?? inline?.zoom ?? 1, fit: s.photoRows.find((p) => p.position === i)?.fit ?? inline?.fit ?? 'cover', fitFill: s.photoRows.find((p) => p.position === i)?.fitFill ?? inline?.fitFill ?? 'blur' };
     }),
   };

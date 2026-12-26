@@ -44,6 +44,8 @@ function tx<T>(work: () => T): T {
 interface Settings { missed_on: number; version: number; revision: number }
 export const settings = (): Settings =>
   (getDb().prepare('SELECT missed_on, version, revision FROM redirect_settings WHERE id = 1').get() as Settings | undefined) ?? { missed_on: 0, version: 0, revision: 0 };
+/** Moves with every change of the forwards, so a list made from them knows when to be made again. */
+export const forwardsRevision = (): number => { try { return settings().revision; } catch { return -1; } };
 const bumpRevision = () => getDb().prepare('INSERT INTO redirect_settings (id, revision) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET revision = revision + 1').run();
 
 const allForwards = (): Forward[] => getDb().prepare('SELECT * FROM redirects ORDER BY source_key, folder').all() as unknown as Forward[];
