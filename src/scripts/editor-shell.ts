@@ -302,6 +302,7 @@ if (root && form && body && sidebar) {
   const kindRadios = Array.from(form.querySelectorAll<HTMLInputElement>('input[type="radio"][name="announcementKind"]'));
   const currentKind = () => kindRadios.find((r) => r.checked)?.value ?? 'story';
   const liveGroup = root.querySelector<HTMLElement>('[data-live-group]');
+  const typedGroups = (['document', 'audio'] as const).map((type) => [type, root.querySelector<HTMLElement>(type === 'audio' ? '[data-episode-group]' : '[data-document-group]')] as const);
   const typeNote = root.querySelector<HTMLElement>('[data-type-note]');
   const isNotice = (kind: string) => kind === 'announcement' || kind === 'event';
   const syncAnnouncementGroup = () => {
@@ -309,6 +310,7 @@ if (root && form && body && sidebar) {
     const kind = currentKind();
     if (announcementGroup) announcementGroup.hidden = !isNotice(kind);
     if (liveGroup) liveGroup.hidden = kind !== 'live';
+    for (const [type, group] of typedGroups) if (group) group.hidden = kind !== type;
     if (typeNote) { typeNote.textContent = isContentType(kind) ? TYPE_NOTE[kind] : ''; typeNote.hidden = !isContentType(kind); }
   };
   const KIND_BACK: Record<string, [string, string]> = { story: ['/admin', 'Stories'], announcement: ['/admin/announcements', 'Announcements'], event: ['/admin/events', 'Events'], ...Object.fromEntries(CONTENT_TYPES.map((t) => [t, [typeListPath(t), TYPE_PLURAL[t]] as [string, string]])) };
@@ -351,6 +353,7 @@ if (root && form && body && sidebar) {
       const date = form.elements.namedItem('eventDate') as HTMLInputElement | null;
       if (date && !byKey) { revealEditorTarget(date); date.focus(); }
     }
+    if (radio.value === 'document') showTab('settings');
     if (radio.value === 'live') {
       showTab('settings');
       const start = form.elements.namedItem('liveStart') as HTMLInputElement | null;
@@ -407,7 +410,7 @@ if (root && form && body && sidebar) {
     let blocks: { type: string; file?: unknown; url?: unknown; content?: unknown[][] }[] = [];
     try { blocks = JSON.parse(value('storyBlocks') || '[]'); } catch { /* keeps what was shown */ }
     const all = (list: typeof blocks): typeof blocks => list.flatMap((b) => [b, ...((b.content ?? []) as (typeof blocks)[]).flatMap(all)]);
-    const missing = type ? typeProblem(type, { blocks: all(blocks), photos: document.querySelectorAll('[data-photo-item]').length, live: { start: value('liveStart'), url: value('liveUrl') } }) : null;
+    const missing = type ? typeProblem(type, { blocks: all(blocks), photos: document.querySelectorAll('[data-photo-item]').length, live: { start: value('liveStart'), url: value('liveUrl') }, document: document.querySelector('[data-document-file]') ? { file: '', bytes: 1 } : null }) : null;
     return Object.fromEntries(CONTENT_TYPES.map((t) => [`${t}_type_missing`, missing === `${t}_type_missing`]));
   };
   /** A recording with no transcript, in the builder's hidden field (issue #304: shown only where one is required). */

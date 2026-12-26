@@ -7,6 +7,9 @@ import { audioStore } from '../../lib/audio-files';
 import { videoStore } from '../../lib/video-files';
 import { AUDIO_LIMITS } from '../../lib/audio-limits';
 import { VIDEO_LIMITS } from '../../lib/video-limits';
+import { featureOn } from '../../lib/features';
+import { documentStore } from '../../lib/document-files';
+import { DOCUMENT_LIMITS } from '../../lib/document-limits';
 import { centralTime } from '../../lib/central-time';
 export const prerender = false;
 
@@ -15,12 +18,13 @@ if (!can(user, 'storage.view')) return new Response('Administrators only.', { st
 const MB = 1024 * 1024;
 const size = (n: number) => n >= 1024 * MB ? `${(n / 1024 / MB).toFixed(1)} GB` : n >= MB ? `${(n / MB).toFixed(1)} MB` : n > 0 ? `${Math.max(1, Math.round(n / 1024))} KB` : '0';
 const totals = await storageTotals();
-const names = { photos: 'Photos', audio: 'Audio', video: 'Video and captions', other: 'Other files' };
+const names = { photos: 'Photos', audio: 'Audio', video: 'Video and captions', documents: 'Documents', other: 'Other files' };
 const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
 const limits = [
   { name: 'Recordings', store: audioStore, limits: AUDIO_LIMITS },
   { name: 'Videos', store: videoStore, limits: VIDEO_LIMITS },
-].map(({ name, store, limits: l }) => ({ name, l, used: store.used(), today: store.usedToday(user.id) }));
+  { name: 'Documents', store: documentStore, limits: DOCUMENT_LIMITS },
+].filter((x) => x.store !== documentStore || featureOn('documents') || x.store.used() > 0).map(({ name, store, limits: l }) => ({ name, l, used: store.used(), today: store.usedToday(user.id) }));
 const free = videoStore.freeBytes();
 ---
 <Admin title="Media storage" current="storage">
@@ -33,7 +37,7 @@ const free = videoStore.freeBytes();
       <table class="adm-storage">
         <thead><tr><th scope="col">Kind</th><th scope="col">On the site</th><th scope="col">Uploads</th><th scope="col">Both</th></tr></thead>
         <tbody>
-          {KINDS.map((k) => <tr><th scope="row">{names[k]}</th><td>{size(totals.published[k])}</td><td>{size(totals.uploads[k])}</td><td>{size(totals.published[k] + totals.uploads[k])}</td></tr>)}
+          {KINDS.filter((k) => k !== 'documents' || featureOn('documents') || totals.published[k] + totals.uploads[k] > 0).map((k) => <tr><th scope="row">{names[k]}</th><td>{size(totals.published[k])}</td><td>{size(totals.uploads[k])}</td><td>{size(totals.published[k] + totals.uploads[k])}</td></tr>)}
           <tr><th scope="row">All files</th><td>{size(sum(totals.published))}</td><td>{size(sum(totals.uploads))}</td><td>{size(sum(totals.published) + sum(totals.uploads))}</td></tr>
         </tbody>
       </table>

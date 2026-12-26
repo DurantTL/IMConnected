@@ -60,3 +60,8 @@ export function archivePhotoVisible(folder: string, file: string): boolean {
   const state = storyState(folder);
   return state === 'live' || elsewhere().has(`/images/stories/${folder}/${file}`) || (state === 'none' && !isAdopted());
 }
+
+/** May /media/stories/<slug>/<file>.pdf be sent? Only the PDF the story shows now, while it is on the site (issue #310). */
+export function documentVisible(slug: string, file: string): boolean {
+  return !!getDb().prepare(`SELECT 1 FROM stories WHERE slug = ? AND ${live()} AND content_type = 'document' AND json_extract(document, '$.file') = ?`).get(slug, file);
+}

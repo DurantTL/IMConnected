@@ -4,7 +4,7 @@ import type { ContentKind, DraftListFilter, DraftSort } from './drafts';
 import { DRAFT_SORTS } from './drafts';
 
 // A content type (issue #259) has no page of its own: its list is /admin with ?kind=.
-export const KIND_PATH: Record<ContentKind, string> = { story: '/admin', announcement: '/admin/announcements', event: '/admin/events', video: '/admin', audio: '/admin', gallery: '/admin', live: '/admin' };
+export const KIND_PATH: Record<ContentKind, string> = { story: '/admin', announcement: '/admin/announcements', event: '/admin/events', video: '/admin', audio: '/admin', gallery: '/admin', live: '/admin', document: '/admin' };
 export const KIND_LABEL: Record<ContentKind, string> = { story: 'Story', announcement: 'Announcement', event: 'Event', ...TYPE_BADGE };
 export const sortLabel = (sort: DraftSort) => DRAFT_SORTS.find((s) => s.value === sort)?.label ?? 'Recently updated';
 

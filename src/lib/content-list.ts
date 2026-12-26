@@ -17,7 +17,7 @@ import { adminPhotoSrc, ownPhotoPath } from './admin-photo';
 
 export const CONTENT_PATH = '/admin/content';
 
-export const CONTENT_TYPES = ['all', 'story', 'announcement', 'event', 'video', 'audio', 'gallery', 'live'] as const;
+export const CONTENT_TYPES = ['all', 'story', 'announcement', 'event', 'video', 'audio', 'gallery', 'live', 'document'] as const;
 export type ContentType = (typeof CONTENT_TYPES)[number];
 export const CONTENT_STATUSES = ['all', 'review', 'drafts', 'scheduled', 'published', 'rejected'] as const;
 export type ContentStatus = (typeof CONTENT_STATUSES)[number];

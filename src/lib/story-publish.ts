@@ -12,6 +12,8 @@ import { walkStoryBlocks, mapStoryBlocks, AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY, st
 // interleave with another publish in this process; a second process is stopped by the UNIQUE indexes on
 // stories.slug and drafts.slug.
 import { audioFile, usesAllowedAudio } from './audio-files';
+import { documentStore } from './document-files';
+import { DOCUMENT_KEY } from './content-types';
 import { videoStore, usesAllowedVideo } from './video-files';
 import fs from 'node:fs';
 import { checkStoryBlockLength, normalizeStoryBlocks, unescapeStoryBlockPlainText, storyBlocksToMarkdown, type PhotoFit, type PhotoFitFill, type StoryBlock } from './story-blocks';
@@ -174,6 +176,7 @@ export function removeFiles(files: string[]): void {
       // A recording or clip (issues #257, #258) is named by its story's modules, not by a row of its own.
       const [, slug, name] = rel?.split('/') ?? [];
       if (name && [AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY].some((k) => k.test(name)) && getDb().prepare('SELECT 1 FROM stories WHERE slug = ? AND instr(story_blocks, ?)').get(slug, name)) continue;
+      if (name && DOCUMENT_KEY.test(name) && getDb().prepare('SELECT 1 FROM stories WHERE slug = ? AND instr(document, ?)').get(slug, name)) continue;
       fs.rmSync(f, { force: true });
     } catch { /* best effort */ }
   }
@@ -188,12 +191,15 @@ async function storeMedia(draft: Draft, slug: string, blocks: StoryBlock[], stor
   if (!usesAllowedAudio(blocks, draft.id, draft.slug)) throw new EditorError('audio_gone');
   if (!usesAllowedVideo(blocks, draft.id, draft.slug)) throw new EditorError('video_gone');
   const all = walkStoryBlocks(blocks);
-  const wanted = new Map<string, 'audio' | 'video'>(all.flatMap((b): [string, 'audio' | 'video'][] => b.type === 'audio' && b.file ? [[b.file, 'audio']]
+  const pdf = draft.contentType === 'document' ? draft.document?.file : undefined; // issue #310
+  if (pdf && !documentStore.allowed(draft.id, draft.slug).has(pdf)) throw new EditorError('document_gone');
+  const wanted = new Map<string, 'audio' | 'video' | 'document'>(all.flatMap((b): [string, 'audio' | 'video'][] => b.type === 'audio' && b.file ? [[b.file, 'audio']]
     : b.type === 'clip' ? [b.file, b.captions].flatMap((f): [string, 'video'][] => (f ? [[f, 'video']] : [])) : []));
+  if (pdf) wanted.set(pdf, 'document');
   for (const [file, kind] of wanted) {
     const dest = path.join(mediaDir(), 'stories', slug, file);
     if (!fs.existsSync(dest)) {
-      const from = kind === 'audio' ? audioFile(file) : videoStore.file(file);
+      const from = kind === 'audio' ? audioFile(file) : kind === 'video' ? videoStore.file(file) : documentStore.file(file);
       if (!from) throw new EditorError(`${kind}_missing`);
       await fs.promises.mkdir(path.dirname(dest), { recursive: true });
       const tmp = path.join(path.dirname(dest), `.${randomBytes(6).toString('hex')}.tmp`);
@@ -273,14 +279,14 @@ export async function draftProblems(draft: Draft, photos: readonly DraftPhoto[])
   if (walkStoryBlocks(blocks).some((b) => b.type === 'audio' && !b.file && !b.url)) out.push('audio_empty');
   if (walkStoryBlocks(blocks).some((b) => b.type === 'clip' && !b.file)) out.push('video_empty');
   // Issue #259: a type is not published without its own media.
-  const missing = typeProblem(draft.contentType ?? '', { blocks: walkStoryBlocks(blocks), photos: photos.length, live: draft.liveDetails ?? null });
+  const missing = typeProblem(draft.contentType ?? '', { blocks: walkStoryBlocks(blocks), photos: photos.length, live: draft.liveDetails ?? null, document: draft.document });
   if (missing) out.push(missing);
   if (!title) out.push('title_required');
   if (title.length > LIMITS.title) out.push('title_long');
   if (!author) out.push('author_required');
   if (author.length > PUBLISH_LIMITS.author) out.push('author_long');
   if (dek.length > LIMITS.dek) out.push('dek_long');
-  if (!body) out.push('body_required');
+  if (!body && draft.contentType !== 'document') out.push('body_required'); // a document may be its title, summary and PDF
   let long = body.replace(/&lt;/g, '<').length > LIMITS.bodyMax || body.length > 4 * LIMITS.bodyMax;
   try { checkStoryBlockLength(blocks); } catch { long = true; } // same rule as saving
   if (long) out.push('body_long');
@@ -357,7 +363,10 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     churchId: draft.churchId, // issue #185: the same
     topics: draft.topics, seriesId: draft.seriesId, seriesPart: draft.seriesPart, // issue #190: the same
     ...photoFields(stored, alts, title),
-    announcement: draft.announcement, ...(draft.contentType === undefined ? {} : { contentType: draft.contentType, liveDetails: draft.liveDetails ?? null }), photoLayout: draft.photoLayout, storyDesign: draft.storyDesign, dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
+    announcement: draft.announcement, ...(draft.contentType === undefined ? {} : { contentType: draft.contentType, liveDetails: draft.liveDetails ?? null }), photoLayout: draft.photoLayout, storyDesign: draft.storyDesign,
+    // The PDF goes with the type: another type takes it off the story. Numbers no one has set stay as the story has them.
+    ...(draft.contentType === 'document' ? (draft.document ? { document: draft.document } : {}) : draft.contentType === undefined ? {} : { document: null }),
+    ...(draft.episode === undefined ? {} : { episode: draft.episode }), dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
     status: 'live', source: draft.source, draftId: draft.id, publishedAt: now, publishedBy: userId, editedAt: now, photoRows: stored.rows,
   };
 
@@ -531,7 +540,7 @@ export function loadStory(slug: string): LoadedStory | null {
   return {
     fields: {
       title: s.title, dek: s.dek ?? '', section: s.section, authorId: s.authorId, churchId: s.churchId, additionalSections: s.additionalSections, newsletterIssue: s.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(s.keyPoints), area: s.area ?? '', column: s.column ?? '', author: s.author, authorTitle: s.authorTitle ?? '',
-      church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, contentType: s.contentType, liveDetails: s.liveDetails ?? null, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
+      church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, contentType: s.contentType, liveDetails: s.liveDetails ?? null, document: s.document ?? null, episode: s.episode ?? null, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
     },
     photos: sources.map((url, i) => {
       const inline = storyBlockPhotos(storyBlocks ?? []).find((b) => b.url === url);
@@ -592,7 +601,7 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
         // Issue #296: Studio never changes, or puts back on the site, an announcement or event whose type is off.
         if (!kindOn(stored?.announcement?.kind) || !kindOn(linked?.announcement?.kind) || !kindOn(stored?.contentType) || !kindOn(linked?.contentType)) throw new PublishError(ERRORS.feature_off, p.ref);
         // Issue #259: Studio's text takes the place of the modules, so it would leave a video or recording without its media.
-        const missing = typeProblem(stored?.contentType ?? '', { blocks: [], photos: p.photos.length, live: stored?.liveDetails ?? null });
+        const missing = typeProblem(stored?.contentType ?? '', { blocks: [], photos: p.photos.length, live: stored?.liveDetails ?? null, document: stored?.document });
         if (missing) throw new PublishError(`${ERRORS[missing]} IMConnected Studio can’t send it, so change this item in the dashboard.`, p.ref);
         // Issue #304: the publishing rules, and nothing is written for any story when one is refused. Studio is one
         // token, not a person, so it can never show that a second one looked.

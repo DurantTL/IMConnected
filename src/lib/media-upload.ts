@@ -23,13 +23,15 @@ const MB = 1024 * 1024;
 const missing = () => jsonResponse(404, { ok: false, error: 'Not found.' });
 
 export interface MediaKind {
-  name: 'audio' | 'video';
+  name: 'audio' | 'video' | 'document';
   store: ReturnType<typeof uploadStore>;
   limits: { fileMB: number; freeReserveMB: number; atOncePerson: number; atOnce: number };
   type(file: string): string;
   textFile?: { field: string; bytes: number; read(bytes: Uint8Array): string };
-  /** Check and keep what arrived: the editor's answer, and the module a plain form adds. */
-  keep(read: Streamed, draftId: number, userId: number, temp: string): Promise<{ error: ErrorCode } | { answer: Record<string, unknown>; block: StoryBlock; bytes: number }>;
+  /** More headers for a file sent back (a document's name). */
+  headers?(file: string): Record<string, string>;
+  /** Check and keep what arrived: the editor's answer, and what a plain form adds: a module, or its own change. */
+  keep(read: Streamed, draftId: number, userId: number, temp: string): Promise<{ error: ErrorCode } | { answer: Record<string, unknown>; bytes: number } & ({ block: StoryBlock } | { attach(draftId: number, version: number, userId: number): ErrorCode | null })>;
 }
 
 export function mediaRoutes(kind: MediaKind): { GET: APIRoute; POST: APIRoute } {
@@ -44,6 +46,7 @@ export function mediaRoutes(kind: MediaKind): { GET: APIRoute; POST: APIRoute } 
     return (await sendAudio(full, request, {
       'Content-Type': kind.type(file), ETag: `"${file}"`, 'Cache-Control': 'private, no-store',
       'Content-Security-Policy': "default-src 'none'; sandbox",
+      ...kind.headers?.(file),
     })) ?? missing();
   };
 
@@ -92,9 +95,9 @@ export function mediaRoutes(kind: MediaKind): { GET: APIRoute; POST: APIRoute } 
       const kept = await kind.keep(read, draft.id, user.id, temp);
       if ('error' in kept) return refuse(kept.error, kept.error.endsWith('_limit') ? 413 : 400);
       audit(`draft.${kind.name}_upload`, { userId: user.id, target: `draft:${draft.id}`, ip: clientIp(request, clientAddress), detail: { bytes: kept.bytes } });
-      if (json) return jsonResponse(200, { ok: true, ...kept.answer });
-      if (!kept.block.file) return refuse(code('none'));
-      const added = addModule(draft.id, version!, user.id, kept.block);
+      if (json && 'block' in kept) return jsonResponse(200, { ok: true, ...kept.answer });
+      if ('block' in kept && !kept.block.file) return refuse(code('none'));
+      const added = 'block' in kept ? addModule(draft.id, version!, user.id, kept.block) : kept.attach(draft.id, version!, user.id);
       return added ? redirectTo(page, { e: added }) : redirectTo(page, { n: `${kind.name}_added` });
     } catch (err) {
       if (['ENOSPC', 'EDQUOT'].includes((err as NodeJS.ErrnoException)?.code ?? '')) return refuse(code('disk'), 507);
@@ -112,11 +115,11 @@ export function mediaRoutes(kind: MediaKind): { GET: APIRoute; POST: APIRoute } 
     let blocks = draft.storyBlocks ?? [];
     if (!blocks.length && draft.body.trim()) {
       // A Markdown story becomes text modules first, as the editor does. Marker lines would be lost, so they stay as they are.
-      if (/^\s*\{\{\s*(?:photo|gallery)\b/m.test(draft.body)) return `${kind.name}_markers`;
+      if (/^\s*\{\{\s*(?:photo|gallery)\b/m.test(draft.body)) return `${kind.name}_markers` as ErrorCode;
       blocks = splitMarkdownIntoModules(draft.body).map((text, i) => ({ id: `text-${i + 1}-${Date.now().toString(36)}`, type: 'text', text }));
     }
     let next: StoryBlock[];
-    try { next = normalizeStoryBlocks([...blocks, block]); } catch { return `${kind.name}_text`; }
+    try { next = normalizeStoryBlocks([...blocks, block]); } catch { return `${kind.name}_text` as ErrorCode; }
     const result = saveDraft(id, version, { ...draft, storyBlocks: next }, new Map(), userId);
     return result.ok ? null : result.code ?? 'save_invalid';
   }

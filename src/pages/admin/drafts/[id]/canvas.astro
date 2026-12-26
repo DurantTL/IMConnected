@@ -1,4 +1,5 @@
 ---
+import { adminDocumentSrc } from '../../../../lib/document-files';
 import { featureOn } from '../../../../lib/features';
 // The new editor's page (issue #221): the draft, with whatever is typed and not yet saved, drawn by the same component and
 // the same renderers as the public story page, so the canvas can't drift from it. It only reads: nothing is saved here.
@@ -117,6 +118,7 @@ const story: PublicStory = {
     announcement,
     // Issue #259: the label and a live stream's box; a gallery keeps the ordinary photos here, so they can be moved.
     ...(contentType && contentType !== 'gallery' ? { contentType, ...(contentType === 'live' && liveStream ? { liveStream } : {}) } : {}),
+    ...(contentType === 'document' && draft.document ? { documentLink: { href: adminDocumentSrc(draft.id, draft.document.file), bytes: draft.document.bytes } } : {}),
     featured: false,
   },
 };
