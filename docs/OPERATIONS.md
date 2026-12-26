@@ -62,6 +62,19 @@ Email settings can be set on the server (`RESEND_API_KEY`, `EMAIL_FROM`, `EMAIL_
 - After restoring a backup, use the same `AUTH_SECRET`, or enter the keys again.
 - Rolling back to a release without Connections ignores saved keys. Set the server's variables first, or email stops.
 
+### Email service (Resend or Amazon SES)
+
+**Connections, then Email settings** (`/admin/services/email`, administrators only) chooses the service in use (Resend unless changed), an optional backup service, the sender and reply-to for each kind of message, and an optional hourly limit. With nothing changed, the site sends as before. The keys are entered on Connections, or set on the server (`SES_ACCESS_KEY_ID`, `SES_SECRET_ACCESS_KEY`, `SES_REGION`, `SES_CONFIGURATION_SET`).
+
+- **Senders.** Kinds: invitations and security (includes the backup warning), editorial notices, and people who sent stories (confirmation and thank-you). Each field left empty falls back to the general sender, then to the sender saved for Resend on Connections. `EMAIL_FROM` and `EMAIL_REPLY_TO` on the server always win, for every kind.
+- **Backup.** Used only when the first service clearly did not take a message (refused it, could not be reached at all, or has no keys). After a timeout, a server error or a broken answer the message may have been sent, so it is not sent again anywhere.
+- **Hourly limit.** Over it, messages are not sent and not queued (a submitter gets no confirmation link; editors miss that notice). Invitations and security messages always go out and are counted.
+- **Test and history.** "Send a test to me" sends to your own address, 5 an hour. The last 50 messages show time, kind, service and result; never an address or words (kept 30 days, 500 at most). "Accepted" means the service took it, not that it reached an inbox.
+
+**Resend.** Add your domain under Domains; add the DNS records it shows (DKIM TXT at `resend._domainkey`; SPF TXT and MX on the `send` subdomain) and a DMARC TXT record at `_dmarc` (`v=DMARC1; p=none; rua=mailto:you@yourdomain`). Make a send-only API key.
+
+**Amazon SES.** In the region you choose, create a domain identity with Easy DKIM and add its three CNAME records. Set a custom MAIL FROM subdomain and add its MX (`10 feedback-smtp.<region>.amazonses.com`) and SPF TXT (`v=spf1 include:amazonses.com ~all`) records, plus the DMARC record above. A new account is in the **sandbox** (only verified recipients, about 200 a day, 1 a second): request production access on the console's Account dashboard before using it. Create an IAM user allowed only `ses:SendEmail` and use its access key. SES takes one request per message, so a burst of notices can meet its per-second limit; a refused message is retried once.
+
 ### Nightly backups to Google Drive
 
 Epic #25 moves published stories into the database, so the data folder (`/data`, the Docker volume) becomes the only live copy of the stories, photos, drafts and editor accounts. The site backs itself up every night and uploads the copies to a Google Drive folder. (xCloud's own Google Drive backup only covers WordPress sites, so the site does the upload itself.) **Only the owner sets this up; nobody else should handle the Google key.**

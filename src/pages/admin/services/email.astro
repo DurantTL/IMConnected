@@ -1,0 +1,249 @@
+---
+// Email settings (issue #248): which service sends, the backup, who messages are from, the hourly limit, a test to
+// yourself and the last 50 messages. Plain form posts, no JavaScript needed. Saving needs a fresh second factor. The keys
+// themselves are entered on Connections. All sending and storing is in src/lib/mail/.
+import Admin from '../../../layouts/Admin.astro';
+import FreshField from '../../../components/FreshField.astro';
+import { can } from '../../../lib/permissions';
+import { adapters } from '../../../lib/mail/adapters';
+import { PURPOSE_LABEL, type Purpose } from '../../../lib/mail/types';
+import { LIMIT_MAX, planSettings, saveSettings, senderFor, SENDER_GROUPS, settingsView, type SenderGroup } from '../../../lib/mail/settings';
+import { recentMail, type LogRow } from '../../../lib/mail/log';
+import { deliver } from '../../../lib/mail/send';
+import { audit } from '../../../lib/auth/audit';
+import { isFresh, requireFresh } from '../../../lib/auth/fresh';
+import { hasPasskey, passkeysEnabled } from '../../../lib/auth/passkeys';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { takeSlot } from '../../../lib/rate-window';
+import { centralTime } from '../../../lib/central-time';
+import { clientIp } from '../../../lib/request';
+import { SITE } from '../../../lib/site';
+export const prerender = false;
+
+const TESTS_PER_HOUR = 5;
+const user = Astro.locals.user!;
+if (!can(user, 'services.manage')) return new Response('Administrators only.', { status: 403 });
+let session = Astro.locals.session!;
+const ip = clientIp(Astro.request, Astro.clientAddress);
+
+// Success answers with a redirect, so refreshing never saves or sends again.
+const DONE: Record<string, string> = {
+  saved: 'Saved.',
+  unchanged: 'No changes to save.',
+  tested: 'The test message was accepted by the service. Check your inbox.',
+  'tested-backup': 'The main service did not take the test message; the backup service accepted it. Check your inbox.',
+};
+const n = Astro.url.searchParams.get('n') ?? '';
+let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
+/** What was typed into a refused form, shown again. */
+let typed: Record<string, string> = {};
+
+const FIELDS = ['service', 'backup', 'hourlyLimit', ...SENDER_GROUPS.flatMap((g) => [`${g}.name`, `${g}.address`, `${g}.replyTo`])];
+
+// The hits are kept on globalThis so they survive the page module being loaded again.
+const tests: Map<number, number[]> = ((globalThis as { __imcMailTests?: Map<number, number[]> }).__imcMailTests ??= new Map());
+
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 32 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    const action = text('action');
+    if (action === 'test') {
+      const hits = tests.get(user.id) ?? [];
+      tests.set(user.id, hits);
+      if (!takeSlot(hits, Date.now(), TESTS_PER_HOUR, 60 * 60 * 1000)) fail(429, `You can send ${TESTS_PER_HOUR} test messages an hour. Try again later.`);
+      else {
+        // Only ever to the signed-in administrator's own address.
+        const out = await deliver({
+          to: user.email,
+          purpose: 'test',
+          subject: `${SITE.name}: test message`,
+          text: `This is a test message from ${SITE.name}. If you can read it, email is working.`,
+          html: `<!doctype html><html><body><p>This is a test message from ${SITE.name}. If you can read it, email is working.</p></body></html>`,
+        });
+        audit('email.test', { userId: user.id, target: 'email', detail: { sent: out.sent, service: out.service ?? null }, ip });
+        if (out.sent) return Astro.redirect(`/admin/services/email?n=${out.backup ? 'tested-backup' : 'tested'}`, 303);
+        fail(502, `The test message was not confirmed: ${out.reason}.${out.detail ? ` The service said: ${out.detail}` : ''}`);
+      }
+    } else if (action === 'save') {
+      const version = text('version');
+      const input: Record<string, string> = {};
+      for (const f of FIELDS) if (form.has(f)) input[f] = text(f);
+      const keep = () => { for (const [k, v] of Object.entries(input)) typed[k] = v.slice(0, 400); };
+      const conflict = 'Someone else changed the email settings, so nothing was saved. What is saved now is shown; make your change again.';
+      if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
+      else {
+        // Everything that can be checked without a factor is checked first, so a refused form never uses up a code.
+        const current = settingsView();
+        const planned = planSettings(current.settings, input);
+        if (current.version !== Number(version)) fail(409, conflict);
+        else if (!planned.ok) { keep(); fail(400, planned.error); }
+        else if (!planned.changed.length) return Astro.redirect('/admin/services/email?n=unchanged', 303);
+        else {
+          const fresh = await requireFresh(user, session, form, ip, Astro.cookies);
+          if (!fresh.ok) {
+            if (fresh.expired) return Astro.redirect('/admin/login', 303);
+            keep();
+            fail(fresh.status, fresh.error);
+          } else {
+            session = fresh.session;
+            const out = saveSettings(input, Number(version), user.id, ip);
+            if (out.result === 'conflict') fail(409, conflict);
+            else if (out.result === 'invalid') { keep(); fail(400, out.error); }
+            else return Astro.redirect(`/admin/services/email?n=${out.result}`, 303);
+          }
+        }
+      }
+    } else fail(400, 'That action is not recognized.');
+  }
+}
+
+const { settings, version, changedBy, changedAt } = settingsView();
+const services = adapters();
+const label = (id: string) => services.find((a) => a.id === id)?.label ?? id;
+const ready = Object.fromEntries(services.map((a) => [a.id, a.ready(process.env)]));
+const serverFrom = process.env.EMAIL_FROM, serverReply = process.env.EMAIL_REPLY_TO;
+const value = (key: string, saved: string) => (key in typed ? typed[key] : saved);
+const needFresh = !isFresh(session);
+const hasPk = hasPasskey(user.id) && passkeysEnabled();
+const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
+
+const GROUP: Record<SenderGroup, { title: string; about: string }> = {
+  general: { title: 'General sender', about: 'Used for every message unless a kind below says otherwise. Left empty, the sender saved for Resend on Connections is used.' },
+  security: { title: PURPOSE_LABEL.security, about: 'Invitations, backup warnings and other messages that must arrive.' },
+  editorial: { title: PURPOSE_LABEL.editorial, about: 'New submissions, review notices and assignments.' },
+  people: { title: PURPOSE_LABEL.people, about: 'Address confirmations and thank-you notes.' },
+};
+const FIELD_LABEL = { name: 'Sender name', address: 'Sender address', replyTo: 'Reply-to address' } as const;
+const inUse = senderFor('editorial', process.env, settings);
+
+function said(r: LogRow): string {
+  if (r.result === 'accepted') return r.backup ? 'Accepted by the backup service' : 'Accepted by the service';
+  if (r.result === 'limited') return 'Not sent: the hourly limit was reached';
+  if (r.result === 'unknown') return 'No clear answer. It may have been sent, so it was not sent again.';
+  return r.status ? `Refused, not sent (answer ${r.status})` : 'Could not be reached, not sent';
+}
+const recent = recentMail(50);
+---
+<Admin title="Email" current="services">
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Email</h1><p class="admin-note">How the site sends its own messages. Keys are entered on <a href="/admin/services">Connections</a>. Newsletters are not sent from here.</p></div></div>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert" id="mail-error" tabindex="-1" autofocus>{error}</p>}
+
+  <section class="admin-card mail" aria-labelledby="mail-test">
+    <h2 id="mail-test">Send a test to me</h2>
+    <p class="admin-note">Sends one short message to your own address, <span class="mail-wrap">{user.email}</span>, with the settings saved below. {TESTS_PER_HOUR} an hour.</p>
+    <form method="post" action="/admin/services/email">
+      <input type="hidden" name="action" value="test" />
+      <input type="hidden" name="page_user" value={user.id} />
+      <button type="submit">Send a test to me</button>
+    </form>
+  </section>
+
+  <section class="admin-card mail" aria-labelledby="mail-settings">
+    <h2 id="mail-settings">Settings</h2>
+    {changedAt && <p class="admin-note">Last changed by {changedBy} on {centralTime(changedAt)}.</p>}
+    <ul class="mail-status">
+      {services.map((a) => (
+        <li><strong>{a.label}:</strong> {ready[a.id] ? 'keys are set' : <>not set up. <a href={`/admin/services#svc-${a.id}`}>Enter its keys</a></>}</li>
+      ))}
+    </ul>
+    {!ready[settings.service] && <p class="admin-error">{label(settings.service)} is the service in use but has no keys, so {settings.backup && ready[settings.backup] ? 'messages go through the backup service' : 'no email is sent'}.</p>}
+    {!inUse && <p class="admin-error">There is no sender address, so editorial email is not sent.</p>}
+    {serverFrom && <p class="mail-wrap"><strong>Sender:</strong> set by the server (<code>EMAIL_FROM</code>): {serverFrom}. It is used for every message; sender names and addresses saved here are not used.</p>}
+    {serverReply && <p class="mail-wrap"><strong>Reply-to:</strong> set by the server (<code>EMAIL_REPLY_TO</code>): {serverReply}. It is used for every message.</p>}
+    <form method="post" action="/admin/services/email" autocomplete="off" {...freshAttrs}>
+      <input type="hidden" name="action" value="save" />
+      <input type="hidden" name="version" value={version} />
+      <input type="hidden" name="page_user" value={user.id} />
+      <input type="hidden" name="assertion" value="" />
+      <label for="mail-service">Service in use</label>
+      <select id="mail-service" name="service">
+        {services.map((a) => <option value={a.id} selected={value('service', settings.service) === a.id}>{a.label}</option>)}
+      </select>
+      <label for="mail-backup">Backup service (optional)</label>
+      <select id="mail-backup" name="backup" aria-describedby="mail-backup-help">
+        <option value="" selected={!value('backup', settings.backup)}>None</option>
+        {services.map((a) => <option value={a.id} selected={value('backup', settings.backup) === a.id}>{a.label}</option>)}
+      </select>
+      <p class="admin-note" id="mail-backup-help">Used only when the first service clearly did not take a message. If it may have been sent, it is never sent again.</p>
+      <label for="mail-limit">Messages an hour, at most (optional)</label>
+      <input id="mail-limit" name="hourlyLimit" type="text" inputmode="numeric" maxlength="5" value={value('hourlyLimit', settings.hourlyLimit === null ? '' : String(settings.hourlyLimit))} aria-describedby="mail-limit-help" />
+      <p class="admin-note" id="mail-limit-help">Empty means no limit; {LIMIT_MAX} at most. Over the limit, messages are not sent and not kept for later. Invitations and security messages always go out, and are counted.</p>
+      {SENDER_GROUPS.map((g) => (
+        <fieldset>
+          <legend>{GROUP[g].title}</legend>
+          <p class="admin-note">{GROUP[g].about}{g !== 'general' && ' A field left empty uses the general sender.'}</p>
+          {(['name', 'address', 'replyTo'] as const).filter((f) => !(f === 'replyTo' ? serverReply : serverFrom)).map((f) => (
+            <>
+              <label for={`mail-${g}-${f}`}>{FIELD_LABEL[f]} (optional)</label>
+              <input id={`mail-${g}-${f}`} name={`${g}.${f}`} type="text" maxlength={f === 'name' ? 100 : 200} spellcheck="false" autocapitalize="none" autocomplete="off" value={value(`${g}.${f}`, settings.senders[g][f])} />
+            </>
+          ))}
+        </fieldset>
+      ))}
+      {needFresh && <FreshField id="mail-code" hasPasskeys={hasPk} />}
+      <button type="submit">Save</button>
+    </form>
+    {!needFresh && <p class="admin-note">Your recent two-step sign-in covers changes here for 10 minutes.</p>}
+  </section>
+
+  <section class="admin-card mail" aria-labelledby="mail-setup">
+    <h2 id="mail-setup">Set up a service</h2>
+    <details>
+      <summary>Resend</summary>
+      <ol>
+        <li>Make a Resend account and add your domain under Domains. A subdomain such as mail.example.org keeps its records apart from your other email.</li>
+        <li>Add the DNS records Resend shows, at the place your domain's DNS is managed: a <strong>DKIM</strong> TXT record (resend._domainkey), and an <strong>SPF</strong> TXT record and an MX record on the send subdomain.</li>
+        <li>Add a <strong>DMARC</strong> TXT record at _dmarc.yourdomain, for example <code>v=DMARC1; p=none; rua=mailto:you@yourdomain</code>. Tighten p=none once mail passes.</li>
+        <li>When the domain shows as verified, make an API key that may only send, and enter it with the sender address on <a href="/admin/services#svc-resend">Connections</a>.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Amazon SES</summary>
+      <ol>
+        <li>In the Amazon SES console, choose a region and create an identity for your domain with Easy DKIM.</li>
+        <li>Add the three <strong>DKIM</strong> CNAME records it shows to your domain's DNS.</li>
+        <li>Set a custom MAIL FROM domain (for example bounce.example.org) and add its MX record and its <strong>SPF</strong> TXT record, <code>v=spf1 include:amazonses.com ~all</code>.</li>
+        <li>Add a <strong>DMARC</strong> TXT record at _dmarc.yourdomain, for example <code>v=DMARC1; p=none; rua=mailto:you@yourdomain</code>.</li>
+        <li><strong>Leave the sandbox:</strong> a new account can only send to addresses you have verified, about 200 a day. On the console's Account dashboard, request production access.</li>
+        <li>In IAM, create a user that may only <code>ses:SendEmail</code>, give it an access key, and enter the key ID, secret and region on <a href="/admin/services#svc-ses">Connections</a>.</li>
+      </ol>
+    </details>
+  </section>
+
+  <section class="admin-card mail" aria-labelledby="mail-recent">
+    <h2 id="mail-recent">Last 50 messages</h2>
+    <p class="admin-note">No addresses or words are kept, only when, why, which service and what happened. Kept 30 days at most.</p>
+    {recent.length === 0 ? <p>Nothing sent yet.</p> : (
+      <ul class="mail-recent">
+        {recent.map((r) => (
+          <li data-result={r.result}>
+            <span>{centralTime(r.at)}</span>
+            <span>{PURPOSE_LABEL[r.purpose as Purpose] ?? r.purpose}</span>
+            <span>{label(r.service)}</span>
+            <strong>{said(r)}</strong>
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+</Admin>
+<script>import '../../../scripts/passkeys';</script>
+<style>
+  .mail{min-width:0}
+  .mail input[type="text"],.mail select{min-height:44px;width:100%;max-width:520px}
+  .mail button,.mail summary{min-height:44px}
+  .mail summary{display:flex;align-items:center;font-weight:700;cursor:pointer}
+  .mail fieldset{border:1px solid var(--line);border-radius:8px;margin:16px 0;padding:8px 12px;min-width:0}
+  .mail legend{font-weight:700}
+  .mail li{margin-bottom:8px}
+  .mail code,.mail-wrap{overflow-wrap:anywhere}
+  .mail-status{padding:0;list-style:none}
+  .mail-recent{list-style:none;margin:0;padding:0}
+  .mail-recent li{display:flex;flex-wrap:wrap;gap:2px 14px;padding:8px 0;border-top:1px solid var(--line)}
+</style>

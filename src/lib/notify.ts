@@ -30,7 +30,7 @@ export async function notifyEditorsOfSubmission(draft: { id: number; title: stri
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
   const mail = buildSubmissionNotice(draft.title, draft.church, `${site}/admin/drafts/${draft.id}`, draft.fromAgent === true, draft.kind ?? 'story');
   // One batch request, one message per recipient (no BCC), so Resend's request rate limit isn't hit.
-  return postEmailBatch(to.map((addr) => ({ to: addr, ...mail })), env);
+  return postEmailBatch(to.map((addr) => ({ to: addr, ...mail })), env, 'editorial');
 }
 
 /** One summary email per opted-in editor for a whole agent batch (titles and links only). Same opt-in and send path as above. */
@@ -44,5 +44,5 @@ export async function notifyEditorsOfBatch(items: { id: number; title: string }[
   }
   if (!to.length) return { sent: 0, failed: 0 };
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
-  return postEmailBatch(to.map((r) => ({ to: r.email, ...buildBatchNotice(items.filter((i) => r.draftIds.includes(i.id)), site) })), env);
+  return postEmailBatch(to.map((r) => ({ to: r.email, ...buildBatchNotice(items.filter((i) => r.draftIds.includes(i.id)), site) })), env, 'editorial');
 }

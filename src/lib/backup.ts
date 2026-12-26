@@ -137,7 +137,7 @@ export async function maybeAlert(now = Date.now(), env = process.env): Promise<b
   const lastErr = (db.prepare('SELECT error FROM backup_runs WHERE ok = 0 AND error IS NOT NULL ORDER BY id DESC LIMIT 1').get() as { error: string } | undefined)?.error ?? null;
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
   const mail = buildBackupAlert(lastOk === null ? null : Math.floor((now - lastOk) / HOUR), lastErr, `${site}/admin/backups`);
-  const res = await postEmailBatch(to.map((addr) => ({ to: addr, ...mail })), env);
+  const res = await postEmailBatch(to.map((addr) => ({ to: addr, ...mail })), env, 'security');
   console.log(`[backup] no successful backup for 48 hours; alert emailed to ${res.sent} admin(s), ${res.failed} failed`);
   return true;
 }

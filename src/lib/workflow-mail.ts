@@ -115,7 +115,7 @@ async function sendOne({ kind, draftId, userId, actorId, env }: Message): Promis
   }
   lastSend = Date.now();
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
-  const res = await postEmail({ to: who.to, ...buildWorkflowEmail(kind, who.title, `${site}/admin/drafts/${draftId}`) }, env);
+  const res = await postEmail({ to: who.to, purpose: 'editorial', ...buildWorkflowEmail(kind, who.title, `${site}/admin/drafts/${draftId}`) }, env);
   if (!res.sent) console.error(`[workflow-mail] ${kind} email for draft ${draftId} to user ${userId} was not sent: ${res.reason}`);
 }
 

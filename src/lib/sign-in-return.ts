@@ -14,7 +14,7 @@ const MAX = 1000;
 
 const LISTS = ['/admin', '/admin/announcements', '/admin/events'];
 const PLAIN = ['/admin/my-work', '/admin/account', '/admin/editors', '/admin/pages', '/admin/profile'];
-const ADMIN_ONLY = ['/admin/audit', '/admin/backups', '/admin/services', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/header-footer', '/admin/issues'];
+const ADMIN_ONLY = ['/admin/audit', '/admin/backups', '/admin/services', '/admin/services/email', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/header-footer', '/admin/issues'];
 
 /** The canonical dashboard address for a path and query, or null for anything that is not one of the listed pages. */
 export function safeDestination(raw: unknown): string | null {

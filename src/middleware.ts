@@ -111,6 +111,7 @@ const adminOnly = (path: string, method: string) =>
   path === '/api/admin/audit' ||
   path === '/admin/backups' ||
   path === '/admin/services' ||
+  path === '/admin/services/email' ||
   path === '/api/admin/backups' || path.startsWith('/api/admin/backups/') ||
   path === '/api/admin/editors' || path.startsWith('/api/admin/editors/') ||
   (!SAFE_METHODS.has(method) && path === '/admin/editors');

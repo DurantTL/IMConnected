@@ -74,7 +74,13 @@ Migration `054_pages.sql` (additive) adds `pages` (working copy in `content`, pu
 
 `service_secrets` (migration `060_service_secrets.sql`, additive): one row per service with `config` (JSON, non-secret settings), `secrets` (JSON, field to `v1.<nonce>.<tag>.<ciphertext>`), `version`, `updated_by` and `updated_at`. Only `src/lib/service-secrets.ts` reads or writes it; see [SECURITY.md](SECURITY.md). Removing a service's settings keeps the row, empty, so its version never goes back.
 
+## Email settings
+
+Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writes it): `email_settings` (one version-checked row of JSON: `service`, `backup`, `hourlyLimit`, `senders`; no row means Resend as before; unknown fields are kept), `email_log` (the last 500 messages, 30 days at most: time, purpose, service, backup flag, result, the service's status number; no address or words) and `email_hour` (send times of the past hour, for the limit).
+
 ## Rolling back
+
+**Email service** (issue #248). The release before ignores these tables and sends with Resend from `RESEND_API_KEY`/`EMAIL_FROM` or the Connections screen. If Amazon SES is the service in use, set Resend up first, or email stops. The settings are still there after updating again.
 
 **Service keys** (issue #247). The release before them ignores the table and opens the database normally, so keys saved in the dashboard are not used there: set `RESEND_API_KEY` and `EMAIL_FROM` on the server before rolling back, or email stops. They are still saved after updating again.
 

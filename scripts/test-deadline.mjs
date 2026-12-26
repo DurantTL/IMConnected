@@ -52,9 +52,13 @@ const own = await withDeadline(1000, async () => { throw new Error('mine'); }).c
 check('another error keeps its own message', own === 'mine', own);
 check('no rejection is left unhandled', stray.length === 0, stray.join(' | '));
 // No request to another service may go back to relying on the signal alone.
-for (const file of ['src/lib/email.ts', 'src/lib/turnstile.ts', 'src/lib/auth/oauth.ts', 'src/lib/db/gdrive.mjs', 'src/pages/api/submit.ts']) {
+for (const file of ['src/lib/mail/http.ts', 'src/lib/turnstile.ts', 'src/lib/auth/oauth.ts', 'src/lib/db/gdrive.mjs', 'src/pages/api/submit.ts']) {
   const source = fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
   check(`${file} uses withDeadline() and no signal of its own`, /withDeadline\(/.test(source) && !/AbortSignal\.timeout\(|new AbortController\(/.test(source));
+}
+
+for (const file of ['src/lib/email.ts', 'src/lib/mail/send.ts', 'src/lib/mail/resend.ts', 'src/lib/mail/ses.ts']) {
+  check(`${file} makes no request of its own`, !/\bfetch\(/.test(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')));
 }
 
 // ---- answers that send their headers and then stall or drip ----

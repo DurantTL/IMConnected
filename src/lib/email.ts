@@ -1,10 +1,13 @@
-// Confirmation email (Resend HTTP API, no SDK) and the signed confirm token.
+// The words of the site's emails and the signed confirm token. Sending is in src/lib/mail/ (issue #248): which service,
+// as whom, and what is safe to try again.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { answerText, withDeadline } from './db/deadline.mjs';
 import { SITE } from './site';
-import { serviceValue } from './service-secrets';
+import { configProblem, deliver, deliverBatch, type Mail, type SendResult } from './mail/send';
+import type { Purpose } from './mail/types';
 
-const RESEND_URL = 'https://api.resend.com/emails';
+export { emailEnv } from './mail/resend';
+export type { Purpose, SendResult };
+
 const TOKEN_TTL_SECONDS = 14 * 24 * 60 * 60;
 const b64u = (b: Buffer | string) => Buffer.from(b).toString('base64url');
 
@@ -69,128 +72,28 @@ export function buildConfirmEmail(title: string, confirmUrl: string) {
 
 type Env = Record<string, string | undefined>;
 
-/**
- * The environment with Resend's key and sender filled in from Connections (issue #247) where the server does not set them.
- * The server's own values always win, so an installation that sets them behaves as before.
- */
-export function emailEnv(env: Env = process.env): Env {
-  return {
-    ...env,
-    RESEND_API_KEY: serviceValue('resend', 'api_key', env),
-    EMAIL_FROM: serviceValue('resend', 'from', env),
-    EMAIL_REPLY_TO: serviceValue('resend', 'reply_to', env),
-  };
+/** Is there a service and a sender to send this kind of message with? */
+export function emailConfigured(env: Env = process.env, purpose: Purpose = 'editorial'): boolean {
+  return configProblem(purpose, env) === null;
 }
 
-/** Is there a key and a sender to send with? */
-export function emailConfigured(env: Env = process.env): boolean {
-  return !!serviceValue('resend', 'api_key', env) && !!serviceValue('resend', 'from', env);
-}
+/** One message, for the given purpose. Never throws; never logs the address. */
+export const postEmail = (msg: Mail & { purpose: Purpose }, settings: Env = process.env): Promise<SendResult> => deliver(msg, settings);
 
-export type SendResult = { sent: true } | { sent: false; reason: string };
-
-const SEND_BUDGET_MS = 8000; // for one message, a retry included
-const RETRY_WAIT_MAX_MS = 2000;
-const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** One POST, at most `ms` in all. The status decides; an answer whose body never ends is dropped, not waited for. */
-async function post(url: string, key: string, body: string, ms: number): Promise<Response> {
-  let res: Response | undefined;
-  try {
-    await withDeadline(ms, async (signal) => {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-        body,
-        signal,
-      });
-      await answerText(res, signal);
-    });
-  } catch (err) {
-    if (!res) throw err;
-  }
-  return res!;
-}
-
-/**
- * Posts one message through the Resend HTTP API. Never throws; never logs the address. "Too many requests" (429: not
- * accepted) is tried once more, after its Retry-After (1 s without one, 2 s at most) and only within the same 8 seconds, so
- * no caller can wait longer than before. A timeout, a 5xx or anything else is never sent again: it may have been accepted.
- */
-export async function postEmail(msg: { to: string; subject: string; text: string; html: string }, settings: Env = process.env): Promise<SendResult> {
-  const env = emailEnv(settings);
-  if (!env.RESEND_API_KEY) return { sent: false, reason: 'email sending is not configured' };
-  if (!env.EMAIL_FROM) return { sent: false, reason: 'sender address is not configured' };
-  const end = Date.now() + SEND_BUDGET_MS;
-  const body = JSON.stringify({
-    from: env.EMAIL_FROM,
-    to: [msg.to],
-    reply_to: env.EMAIL_REPLY_TO || SITE.contactEmail,
-    subject: msg.subject,
-    text: msg.text,
-    html: msg.html,
-  });
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const res = await post(env.EMAIL_API_URL || RESEND_URL, env.RESEND_API_KEY, body, Math.max(1, end - Date.now()));
-      if (res.ok) return { sent: true };
-      const after = Number(res.headers.get('retry-after'));
-      const wait = Math.min(RETRY_WAIT_MAX_MS, after > 0 ? after * 1000 : 1000);
-      if (res.status !== 429 || attempt > 0 || Date.now() + wait + 500 > end) return { sent: false, reason: `the email service answered ${res.status}` };
-      await sleepMs(wait);
-    } catch (err) {
-      return { sent: false, reason: err instanceof Error && err.name === 'TimeoutError' ? 'the email service timed out' : 'the email service could not be reached' };
-    }
-  }
-}
-
-const BATCH_MAX = 100; // Resend's limit per batch request
-/**
- * Sends one message per recipient through Resend's batch endpoint (POST <emails URL>/batch, a JSON array), 100 at a
- * time. A 429 is retried once after its retry-after (capped at 5 s). Never throws; never logs addresses.
- */
-export async function postEmailBatch(msgs: { to: string; subject: string; text: string; html: string }[], settings: Env = process.env): Promise<{ sent: number; failed: number }> {
-  if (!msgs.length) return { sent: 0, failed: 0 };
-  const env = emailEnv(settings);
-  if (!env.RESEND_API_KEY || !env.EMAIL_FROM) return { sent: 0, failed: msgs.length };
-  const url = (env.EMAIL_API_URL || RESEND_URL).replace(/\/+$/, '') + '/batch';
-  let sent = 0;
-  let failed = 0;
-  for (let i = 0; i < msgs.length; i += BATCH_MAX) {
-    const chunk = msgs.slice(i, i + BATCH_MAX);
-    const body = JSON.stringify(
-      chunk.map((m) => ({ from: env.EMAIL_FROM, to: [m.to], reply_to: env.EMAIL_REPLY_TO || SITE.contactEmail, subject: m.subject, text: m.text, html: m.html })),
-    );
-    let ok = false;
-    for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-      try {
-        const res = await post(url, env.RESEND_API_KEY, body, 8000);
-        if (res.ok) ok = true;
-        else if (res.status === 429 && attempt === 0) {
-          const wait = Number(res.headers.get('retry-after'));
-          await sleepMs(Math.min(5000, Number.isFinite(wait) && wait > 0 ? wait * 1000 : 1000));
-        } else break;
-      } catch {
-        break;
-      }
-    }
-    if (ok) sent += chunk.length;
-    else failed += chunk.length;
-  }
-  return { sent, failed };
-}
+/** One message per recipient. Never throws; never logs addresses. */
+export const postEmailBatch = (msgs: Mail[], settings: Env, purpose: Purpose): Promise<{ sent: number; failed: number }> => deliverBatch(msgs, purpose, settings);
 
 /** Sends the confirmation email for a draft (kind 'pr': for the old pull-request path). Never throws; never logs the address. */
 export async function sendConfirmationEmail(opts: { to: string; title: string; id: number; kind?: 'draft' | 'pr' }, settings: Env = process.env): Promise<SendResult> {
-  const env = emailEnv(settings);
-  if (!env.RESEND_API_KEY) return { sent: false, reason: 'email sending is not configured' };
-  if (!env.EMAIL_FROM) return { sent: false, reason: 'sender address is not configured' };
+  const env = settings;
+  const problem = configProblem('people', env);
+  if (problem) return { sent: false, reason: problem };
   const secret = confirmSecret(env);
   if (!secret) return { sent: false, reason: 'confirmation secret is not configured' };
 
   const site = (env.SITE_URL || 'https://stories.imadventist.org').replace(/\/+$/, '');
   const url = `${site}/confirm/?t=${makeConfirmToken(opts.id, secret, Date.now(), opts.kind ?? 'draft')}`;
-  return postEmail({ to: opts.to, ...buildConfirmEmail(opts.title, url) }, env);
+  return postEmail({ to: opts.to, purpose: 'people', ...buildConfirmEmail(opts.title, url) }, env);
 }
 
 /** The "new story" email to an editor: only the title and church (escaped in the HTML), plus a link. `fromAgent` says the AI agent sent it. */

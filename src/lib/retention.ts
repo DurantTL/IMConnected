@@ -6,6 +6,7 @@ import { sweepAuthorPhotos } from './authors';
 import { sweepPagePhotos } from './pages';
 import { scrubPending, scrubWithRetry } from './db-scrub';
 import { expireReturnedPhotos } from './my-profile';
+import { pruneLog } from './mail/log';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const AUDIT_RETENTION_MS = 2 * 365 * DAY_MS;
@@ -28,6 +29,7 @@ function safeRun(): void {
     const n = runRetention();
     lastRun = Date.now();
     if (scrubPending()) scrubWithRetry(); // a removed correction or key not yet cleared before a restart (issues #191, #247)
+    pruneLog(); // the list of recent emails: 30 days at most (issue #248)
     const covers = sweepCovers(); // replaced newsletter covers past their grace period (issue #194)
     if (covers) console.log(`[retention] removed ${covers} old issue covers`);
     const expired = expireReturnedPhotos(); // photos of profile changes sent back over 30 days ago (issue #219)
