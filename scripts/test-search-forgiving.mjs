@@ -7,7 +7,7 @@
 // database. Throwaway DATA_DIR, synthetic data only, no network, no email.
 //   npm run build
 //   node scripts/test-search-forgiving.mjs    # from the repo root; PORT (default 35010, also PORT+1)
-// ONLY=timing runs part 7 alone. BASE_REF (default origin/main) is the release before; BASE_ROOT uses an already built checkout of it.
+// ONLY=timing runs part 7 alone. BASE_REF (default 86b6f52, the last commit before this) is the release before; BASE_ROOT uses an already built checkout of it.
 // Browser parts need playwright (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1); SHOTS=<folder> saves screenshots.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -151,7 +151,7 @@ try {
 
   // ---------- upgrade ----------
   section('upgrade from the release before: the same results, the same order');
-  const old = release(process.env.BASE_REF || 'origin/main');
+  const old = release(process.env.BASE_REF || '86b6f52');
   const oldMigrations = old ? path.join(old, 'src/lib/db/migrations') : null;
   db = openDatabase(dataDir);
   runMigrations(db, readMigrationsFromDir(oldMigrations ?? path.join(ROOT, 'src/lib/db/migrations')));

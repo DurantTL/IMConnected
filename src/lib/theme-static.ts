@@ -15,6 +15,7 @@ import { defaultAppearance, readableTheme, stampHtml, type Appearance } from './
 import { organization } from './organization';
 import { isDefaultOrganization } from './organization-rules';
 import { stampOrganization } from './organization-static';
+import { sendForward } from './redirect-serve';
 
 function peekAppearance(): Appearance {
   let db: DatabaseSync | undefined;
@@ -65,6 +66,8 @@ export function themedStatic(req: IncomingMessage, res: ServerResponse, client: 
     status = 404;
     file = builtPage(client, '/404.html');
   } else if (!reads) return false;
+  // A page that is turned off is "not found", so a forward for its address applies (issue #263).
+  if (status === 404 && sendForward(req, res)) return true;
   const body = file ? themedHtmlFile(file) ?? (status === 404 ? fs.readFileSync(file, 'utf8') : null) : null;
   if (body === null) return false;
   // No validators: a browser asks again and gets the theme that is saved at that moment.

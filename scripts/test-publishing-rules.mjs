@@ -153,9 +153,10 @@ function table() {
 }
 
 // ---------- 2. nothing saved: what the release before sends ----------
+// (Reader search, issue #262, and Old links, issue #263, added menu links after the rules.)
 // (Reader search, issue #262, added a menu link after the rules.)
 const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
-  .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search|google)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search|google)"[\s\S]*?<\/a>/g, '')
+  .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search|google|redirects)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search|google|redirects)"[\s\S]*?<\/a>/g, '')
   .replace(/data-beat="\d+"/g, '').replace(/( min="\d{4}-\d\d-\d\dT)\d\d:\d\d"/g, '$1"').replace(/\d{13,}/g, 'T').replace(/>\s+</g, '><');
 async function unchanged(old) {
   section('nothing saved: the same pages and answers as the release before');
@@ -753,8 +754,9 @@ async function upgrade(old) {
   const own = Number(/drafts\/(\d+)/.exec(made.loc)?.[1]);
   const form = draft({ title: 'Synthetic form story from before' }), untouched = draft({ title: 'Synthetic form story left alone' });
   await post(`/api/admin/drafts/${form}/save`, editFields(form, { version: String(row(form).updated_at), dek: 'Changed before the update.', page_user: String(P.e2.id) }), 'e2', at);
-  // (Migration 075, issue #264, added three empty columns.)
-  const columns = () => JSON.stringify(q('SELECT * FROM drafts ORDER BY id').map(({ search_title, search_description, focus_words, ...row }) => row));
+  // The columns that release has; later migrations may add others.
+  const names = q('PRAGMA table_info(drafts)').map((c) => c.name).join(', ');
+  const columns = () => JSON.stringify(q(`SELECT ${names} FROM drafts ORDER BY id`));
   const was = columns();
   db.close();
   await stop(OLD_PORT);
