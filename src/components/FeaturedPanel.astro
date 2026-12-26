@@ -1,7 +1,8 @@
 ---
 import { formatDate } from '../lib/site';
 import { getSection } from '../lib/sections';
-import { storyUrl, type PublicStory } from '../lib/stories';
+import { ownName } from '../lib/languages';
+import { langAttrs, storyUrl, type PublicStory } from '../lib/stories';
 import { photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 
 interface Props { story?: PublicStory; /** The panel is the first thing under the intro (no events above it). */ eager?: boolean }
@@ -19,9 +20,9 @@ const section = d && getSection(d.section);
       )}
       <div class="featured-copy">
         <span class="kicker" data-sec={d.section}>{section ? `Featured story · ${section.label}` : 'Featured story'}</span>
-        <h2 id="featured-title">{d.title}</h2>
-        {d.dek && <p class="dek">{d.dek}</p>}
-        <span class="meta">{d.church ? `${d.church} · ` : ''}{formatDate(d.date)}</span>
+        <h2 id="featured-title" {...langAttrs(d)}>{d.title}</h2>
+        {d.dek && <p class="dek" {...langAttrs(d)}>{d.dek}</p>}
+        <span class="meta">{d.church ? `${d.church} · ` : ''}{formatDate(d.date)}</span>{d.lang && <span class="meta" lang={d.lang}>{ownName(d.lang)}</span>}
         <span class="card-read">Read the story <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span>
       </div>
     </a>

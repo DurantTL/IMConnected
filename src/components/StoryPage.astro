@@ -10,7 +10,9 @@ import StoryCard from './StoryCard.astro';
 import { formatDate } from '../lib/site';
 import { getSection, areaLabel, inSectionOrder } from '../lib/sections';
 import StoryPhotos from './StoryPhotos.astro';
-import type { PublicStory } from '../lib/stories';
+import { langAttrs, type PublicStory } from '../lib/stories';
+import { ownName } from '../lib/languages';
+import { languagesOn, mainLanguage } from '../lib/translations';
 import { photoLayoutOrDefault, planPhotos } from '../lib/photo-layouts';
 import { storyBlockPhotos, walkStoryBlocks, photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
 import { INLINE_MEDIA_CSS } from '../lib/story-media-render';
@@ -102,6 +104,15 @@ let newsletterSignup = '';
 if (!Astro.isPrerendered) { try { newsletterSignup = featureOn('newsletter') ? readNavigation().newsletterSignup : ''; } catch { /* the story still renders without the ask */ } }
 const takesStories = featureOn('form'); // issue #296
 // Section accents (issue #196): an additional section's label takes its own color, not the article's. No attribute otherwise.
+// Issue #271: the story's language, and its other live versions. Nothing at all while languages are off.
+const language = !Astro.isPrerendered && languagesOn() ? d.lang ?? mainLanguage() : undefined;
+const L = langAttrs(d);
+const versions = language ? d.translations ?? [] : [];
+const others_ = versions.filter((v) => v.slug !== story.id);
+const versionUrl = (slug: string) => new URL(`/stories/${slug}/`, Astro.site).href;
+// The first is the main-language version when it is live, else the oldest: what a reader with no match gets.
+const fallback = versions[0];
+const SWITCH_CSS = '.article-languages{display:flex;flex-wrap:wrap;align-items:center;gap:0 1rem;margin:.25rem 0 0}.article-languages a{display:inline-flex;align-items:center;min-width:44px;min-height:44px;text-decoration:underline}';
 const sectionAccents = !Astro.isPrerendered && (Astro.locals.appearance ??= readAppearance()).sectionAccents;
 const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits;
 // Issue #198: the Feature opening photo settles once; never in an administrator's preview.
@@ -119,8 +130,8 @@ const crumbs = breadcrumbData(section ? { key: d.section, label: section.label }
 const hasAudio = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url));
 const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'clip' && b.file);
 ---
-<Base title={d.searchTitle || d.title} description={d.searchDescription || d.dek} image={d.image} imageAlt={d.imageAlt} type="article" current={d.section}>
-  <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
+<Base title={d.searchTitle || d.title} description={d.searchDescription || d.dek} image={d.image} imageAlt={d.imageAlt} type="article" current={d.section} lang={language}>
+  <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>{others_.length > 0 && <Fragment slot="head">{versions.map((v) => <link rel="alternate" hreflang={v.code} href={versionUrl(v.slug)} />)}<link rel="alternate" hreflang="x-default" href={versionUrl(fallback!.slug)} /><style is:inline set:html={SWITCH_CSS}></style></Fragment>}
   {usesPhotoSize(d.storyBlocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   {hasAudio && <style is:inline slot="head" set:html={AUDIO_CSS}></style>}
   {hasClip && <style is:inline slot="head" set:html={CLIP_CSS}></style>}{type === 'gallery' && <style is:inline slot="head" set:html={GALLERY_CSS}></style>}{type === 'live' && <style is:inline slot="head" set:html={LIVE_CSS}></style>}{type === 'video' && <style is:inline slot="head" set:html={VIDEO_TYPE_CSS}></style>}{documentBox && <style is:inline slot="head" set:html={DOCUMENT_CSS}></style>}
@@ -128,6 +139,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
     headline: d.title,
+    inLanguage: language,
     description: d.searchDescription || d.dek,
     datePublished: d.date.toISOString(),
     dateModified: d.updated,
@@ -136,7 +148,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
     sourceOrganization: d.churchPage ? { '@type': 'Organization', name: d.church, url: new URL(`/churches/${d.churchPage}/`, Astro.site).href } : undefined,
     image: d.image ? new URL(d.image, Astro.site).href : undefined,
   })} />}
-  {[event, video, crumbs].map((data) => data && <script type="application/ld+json" slot="head" set:html={jsonLd(data)} />)}
+  {[event && (language ? { ...event, inLanguage: language } : event), video, crumbs].map((data) => data && <script type="application/ld+json" slot="head" set:html={jsonLd(data)} />)}
   <div class="wrap">
     <article class={designed ? `article design-${design === 'photoEssay' ? 'essay' : 'feature'}${dropCap ? ' has-drop-cap' : ''}` : 'article'} data-sec={d.section}>
       <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a>{section && <><span aria-hidden="true">/</span><a href={`/${d.section}/`}>{section.label}</a></>}</nav>
@@ -146,13 +158,13 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
         {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}{d.group && <><span class="kicker" aria-hidden="true"> · </span>{d.groupPage ? <a class="kicker" href={d.groupPage} style="display:inline-flex;align-items:center;min-width:44px;min-height:44px">{d.group.name}</a> : <span class="kicker">{d.group.name}</span>}</>}{type && <><span class="kicker" aria-hidden="true"> · </span><span class="kicker type-label">{TYPE_BADGE[type]}</span></>}
         {inSectionOrder(d.additionalSections ?? []).filter((key) => key !== d.section).map((key, i) => <>{(section || i > 0) && <span class="kicker" aria-hidden="true"> · </span>}<a class="kicker" href={`/${key}/`} data-sec={sectionAccents ? key : undefined}>{getSection(key)?.label}</a></>)}
       </div>
-      <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined}>{d.title}</h1>
-      {d.dek && <p class="dek">{d.dek}</p>}
+      <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined} {...L}>{d.title}</h1>
+      {d.dek && <p class="dek" {...L}>{d.dek}</p>}
       <div class="byline">
         <span>By {d.authorPage ? <a class="byline-author" href={`/authors/${d.authorPage}/`}><strong>{d.author}</strong></a> : <strong>{d.author}</strong>}{d.authorTitle && `, ${d.authorTitle}`}</span>
         {d.church && <span>{d.churchPage ? <a class="byline-church" href={`/churches/${d.churchPage}/`}>{d.church}</a> : d.church}</span>}
         <time datetime={d.date.toISOString()}>{formatDate(d.date)}</time>{d.updated && <span class="byline-updated">Updated <time datetime={d.updated}>{day(d.updated)}</time></span>}
-      </div>
+      </div>{others_.length > 0 && <p class="article-languages"><span>Read this in:</span>{others_.map((v) => <a href={`/stories/${v.slug}/`} lang={v.code} hreflang={v.code}>{ownName(v.code)}</a>)}</p>}
       {issue && <p class="article-provenance">Originally published in <a href={`/issues/${issue.number}/`}>{organization().name} Issue #{issue.number}</a> · <time datetime={issue.date}>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</time></p>}
       {d.series && <p class="article-series">Part {d.series.part} of {d.series.total} in <a href={`/series/${d.series.slug}/`}>{d.series.name}</a></p>}
       {!(documentBox && !story.body?.trim()) && <p class="article-reading"><span>{readingMinutes} min read</span><a href="#article-body">Read the story <span aria-hidden="true">↓</span></a></p>}
@@ -180,14 +192,14 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
       {keyPoints.length > 0 && (
         <section class="key-points" aria-labelledby="key-points-title">
           <h2 id="key-points-title">Key points</h2>
-          <ul>{keyPoints.map((point) => <li>{point}</li>)}</ul>
+          <ul {...L}>{keyPoints.map((point) => <li>{point}</li>)}</ul>
         </section>
       )}
 
       {documentBox && <Fragment set:html={documentBox} />}{Astro.props.videoTop && <Fragment set:html={Astro.props.videoTop} />}{liveBox && <Fragment set:html={liveBox} />}{bigPhotos.length > 0 && (
         <section class="type-gallery" aria-label="Photos">
           {bigPhotos.map((p) => (
-            <figure>
+            <figure {...L}>
               <a href={p.src} data-photo><img src={p.src} alt={p.alt} loading="lazy" decoding="async" /></a>
               {p.caption && <figcaption class="photo-caption">{p.caption}</figcaption>}
             </figure>
@@ -197,7 +209,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
       )}
 
       {designed && leadPhoto && (
-        <figure class="design-opener" data-settle={settles || undefined}>
+        <figure class="design-opener" data-settle={settles || undefined} {...L}>
           <a class="design-opener-frame" href={leadPhoto.src} data-photo {...(photoFrameAttrs(leadPhoto, leadPhoto.src) ?? {})} aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge story photo'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" fetchpriority="high" style={photoFocusStyle(leadPhoto)} /></a>
           {leadPhoto.caption ? (
             <figcaption class="photo-caption">{leadPhoto.caption}{d.photoCredit && <span class="photo-credit-inline"> Photo: {d.photoCredit}</span>}</figcaption>
@@ -207,10 +219,10 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
         </figure>
       )}
 
-      {laid && <StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed ? undefined : d.photoCredit} />}
+      {laid && (d.lang ? <div lang={d.lang}><StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed ? undefined : d.photoCredit} /></div> : <StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed ? undefined : d.photoCredit} />)}
 
       {!designed && !bigPhotos.length && leadPhoto && !laid && (
-        <figure>
+        <figure {...L}>
           {d.announcement ? <a class="story-flyer" href={leadPhoto.src} data-photo aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge flyer'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style="width:100%;height:auto;object-fit:contain;" /></a> : (leadPhoto.zoom ?? 1) > 1 || leadPhoto.fit === 'contain' ? <a class="story-lead-crop" href={leadPhoto.src} data-photo {...(photoFrameAttrs(leadPhoto, leadPhoto.src, '16/9') ?? {})} aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge story photo'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style={`${leadFocus}aspect-ratio:16/9;object-fit:cover;`} /></a> : <img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style={leadFocus ? `${leadFocus}aspect-ratio:16/9;object-fit:cover;` : undefined} />}
           {leadPhoto.caption ? (
             <figcaption class="photo-caption">{leadPhoto.caption}{d.photoCredit && <span class="photo-credit-inline"> Photo: {d.photoCredit}</span>}</figcaption>
@@ -220,15 +232,15 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
         </figure>
       )}
 
-      <Fragment set:html={announcementDetails} />
-      <div class="prose" id="article-body" tabindex="-1">
+      {d.lang && announcementDetails ? <div lang={d.lang}><Fragment set:html={announcementDetails} /></div> : <Fragment set:html={announcementDetails} />}
+      <div class="prose" id="article-body" tabindex="-1" {...L}>
         <slot />
       </div>
 
       {essayPhotos.length > 0 && (
         <section class="essay-photos" aria-label="Photos">
           {essayPhotos.map((p) => (
-            <figure class={p.framed ? `essay-photo is-framed${p.fit === 'contain' ? ' is-whole' : ''}` : 'essay-photo'} style={p.size ? `--w:${p.size.width}px;--shape:${(p.size.width / p.size.height).toFixed(4)}` : undefined}>
+            <figure {...L} class={p.framed ? `essay-photo is-framed${p.fit === 'contain' ? ' is-whole' : ''}` : 'essay-photo'} style={p.size ? `--w:${p.size.width}px;--shape:${(p.size.width / p.size.height).toFixed(4)}` : undefined}>
               <a href={p.src} data-photo {...(photoFrameAttrs(p, p.src, '3/2') ?? {})}><img src={p.src} alt={p.alt} width={p.size?.width} height={p.size?.height} loading="lazy" decoding="async" style={p.framed ? photoFocusStyle(p) : undefined} /></a>
               {p.caption && <figcaption class="photo-caption">{p.caption}</figcaption>}
             </figure>
@@ -239,16 +251,16 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
       {galleryPhotos && galleryPhotos.length > 0 && (
         <section class="gallery" aria-label="More photos">
           {galleryPhotos.map((p) => p.caption
-            ? <figure class="gallery-item"><a href={p.src} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" decoding="async" style={photoFocusStyle(p)} /></a><figcaption class="photo-caption">{p.caption}</figcaption></figure>
-            : <a href={p.src} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" decoding="async" style={photoFocusStyle(p)} /></a>)}
+            ? <figure class="gallery-item" {...L}><a href={p.src} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" decoding="async" style={photoFocusStyle(p)} /></a><figcaption class="photo-caption">{p.caption}</figcaption></figure>
+            : <a href={p.src} {...L} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" decoding="async" style={photoFocusStyle(p)} /></a>)}
         </section>
       )}
 
       {!laid && !bigPhotos.length && design !== 'photoEssay' && plainGallery.length > 0 && (
         <section class="gallery" aria-label="Photos">
           {plainGallery.map((p) => p.caption
-            ? <figure class="gallery-item"><a href={p.src} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" style={photoFocusStyle(p)} /></a><figcaption class="photo-caption">{p.caption}</figcaption></figure>
-            : <a href={p.src} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" style={photoFocusStyle(p)} /></a>)}
+            ? <figure class="gallery-item" {...L}><a href={p.src} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" style={photoFocusStyle(p)} /></a><figcaption class="photo-caption">{p.caption}</figcaption></figure>
+            : <a href={p.src} {...L} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" style={photoFocusStyle(p)} /></a>)}
         </section>
       )}
 
@@ -257,7 +269,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
       {corrections.length > 0 && (
         <section class="story-corrections" aria-labelledby="corrections-title">
           <h2 id="corrections-title">{corrections.length === 1 ? 'Correction' : 'Corrections'}</h2>
-          <ul>{corrections.map((c) => <li><p class="correction-date"><time datetime={c.date}>{day(c.date)}</time></p><p class="correction-text">{c.text}</p></li>)}</ul>
+          <ul>{corrections.map((c) => <li><p class="correction-date"><time datetime={c.date}>{day(c.date)}</time></p><p class="correction-text" {...L}>{c.text}</p></li>)}</ul>
         </section>
       )}
 

@@ -5,7 +5,7 @@ import { DEFAULT_SECTIONS, SECTION_KEYS, type Area, type Section, type SectionKe
 
 export const SECTION_LIMITS = { label: 40, short: 20, blurb: 200, areaLabel: 40, areaKey: 40, areas: 20 } as const;
 /** Words a new category's web address key may never be: routes, paging and retired section keys. */
-export const RESERVED_AREA_KEYS: readonly string[] = ['page', 'all', 'none', 'new', 'index', 'add', 'feed', 'rss', 'sitemap', 'stories', 'story', 'admin', 'api', 'media', 'images', 'submit', 'search', 'confirm', 'issues', 'authors', 'churches', 'topics', 'series', 'groups', 'pages', 'announcements', 'columns', '404'];
+export const RESERVED_AREA_KEYS: readonly string[] = ['page', 'all', 'none', 'new', 'index', 'add', 'feed', 'rss', 'sitemap', 'stories', 'story', 'admin', 'api', 'media', 'images', 'submit', 'search', 'confirm', 'issues', 'authors', 'churches', 'topics', 'series', 'groups', 'language', 'pages', 'announcements', 'columns', '404'];
 
 const AREA_KEY = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const isAreaKey = (v: unknown): v is string => typeof v === 'string' && v.length <= SECTION_LIMITS.areaKey && AREA_KEY.test(v) && v !== 'page';

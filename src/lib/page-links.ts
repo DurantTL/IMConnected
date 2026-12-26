@@ -1,6 +1,8 @@
 // Menu, header and footer links that point at a page which is not on the site (issue #189). Visitors never see them; the
 // saved settings are not changed, so publishing the page brings the link back. Pure string work plus one small read.
 import { featureOn, sitePathOff } from './features';
+import { LANGUAGE_SLUG, liveLanguages } from './language-live';
+import { languageBySlug } from './languages';
 import { getDb } from './db';
 import { GROUPS_SLUG, liveGroupKeys } from './groups';
 import { addressFree } from './sections';
@@ -35,6 +37,14 @@ export function pageOfLink(href: string): string | null {
   return m ? m[1] : '';
 }
 
+/** The language a link's page lists: its code, '/' for any other address under /language/, else null (issue #271). */
+function languageOfLink(href: string): string | null {
+  const url = ownLink(href);
+  if (!url || !(url.pathname === `/${LANGUAGE_SLUG}` || url.pathname.startsWith(`/${LANGUAGE_SLUG}/`)) || !addressFree(LANGUAGE_SLUG)) return null;
+  const m = /^\/[^/]+\/([^/]+)(?:\/page\/\d+)?\/?$/.exec(url.pathname);
+  return (m && languageBySlug(m[1])?.code) || '/';
+}
+
 /** The group a link points at: '' for the list of groups, a key, '/' for any other address under /groups/, else null. */
 function groupOfLink(href: string): string | null {
   const url = ownLink(href);
@@ -45,9 +55,17 @@ function groupOfLink(href: string): string | null {
 
 /** A test for "this link would be a dead end". When pages can't be read, nothing counts as dead. */
 export function deadPageLinks(): (href: string) => boolean {
-  let live: Set<string> | null | undefined, groups: Set<string> | null | undefined;
+  let live: Set<string> | null | undefined, groups: Set<string> | null | undefined, spoken: Set<string> | null | undefined;
   return (href) => {
     if (switchedOff(href)) return true;
+    // Issue #271: a language's page is there only while it has a live story.
+    const language = languageOfLink(href);
+    if (language !== null) {
+      if (spoken === undefined) {
+        try { spoken = liveLanguages(); } catch { spoken = null; }
+      }
+      return spoken !== null && !spoken.has(language);
+    }
     // Issue #268: a group's page, or the list of them, is there only while it has a live story.
     const group = groupOfLink(href);
     if (group !== null) {

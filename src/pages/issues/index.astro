@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import StoryCard from '../../components/StoryCard.astro';
 import { asUnavailable, getPublicStories } from '../../lib/public-stories';
+import { onePerSet } from '../../lib/stories';
 import { groupByIssue, issueHref, PREVIEW_COUNT } from '../../lib/issue-pages';
 import { formatDate } from '../../lib/site';
 import { listIssues, readIssuesForPublic } from '../../lib/newsletter-issues';
@@ -19,7 +20,7 @@ try {
 } catch (err) {
   return asUnavailable(err);
 }
-const issues = groupByIssue(all);
+const issues = groupByIssue(onePerSet(all));
 const read = readIssuesForPublic(listIssues);
 if (read.failed) Astro.response.headers.set('Cache-Control', 'no-store');
 const covers = new Map((read.value ?? []).filter((i) => i.coverFile).map((i) => [i.number, i]));

@@ -73,11 +73,30 @@ export interface PublicStory {
     documentLink?: { href: string; bytes: number };
     photoFocus?: { focalX: number; focalY: number; zoom?: number; fit?: 'cover' | 'contain'; fitFill?: 'blur' | 'paper' | 'navy'; caption?: string }[];
     featured: boolean;
+    /** Issue #271, only while languages are on: the story's language code, when it is not the site's main one. */
+    lang?: string;
+    /** The live versions of this story, this one included, when there is more than one; `versionRank` 0 is what lists show. */
+    translations?: { slug: string; code: string }[];
+    versionSet?: string;
+    versionRank?: number;
   };
 }
 
+/** `lang` for an element that holds a story's own words; nothing when the story is in the site's main language. */
+export const langAttrs = (d: { lang?: string }): { lang?: string } => (d.lang ? { lang: d.lang } : {});
+
+/**
+ * One story per set of versions (issue #271), in the order given: the lowest rank present stands for its set. Stories with
+ * no other version pass through, so with languages off this changes nothing.
+ */
+export function onePerSet<T extends PublicStory>(stories: T[]): T[] {
+  const best = new Map<string, number>();
+  for (const s of stories) if (s.data.versionSet) best.set(s.data.versionSet, Math.min(best.get(s.data.versionSet) ?? Infinity, s.data.versionRank ?? 0));
+  return best.size ? stories.filter((s) => !s.data.versionSet || (s.data.versionRank ?? 0) === best.get(s.data.versionSet)) : stories;
+}
+
 export function bySection<T extends PublicStory>(stories: T[], section: string, area?: string): T[] {
-  return stories.filter(
+  return onePerSet(stories.filter(
     (s) => belongsToSection(s.data, section) && (!area || s.data.section === section && s.data.area === area),
-  );
+  ));
 }

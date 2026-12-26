@@ -5,7 +5,7 @@
 import { asUnavailable, getPublicStories, StoriesUnavailable } from './public-stories';
 import { groupPagesOn, groupSettings, groupsOn, listGroups, type Group } from './groups';
 import { upcomingFirst } from './church-route';
-import type { PublicStory } from './stories';
+import { onePerSet, type PublicStory } from './stories';
 
 const notFound = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 
@@ -24,7 +24,7 @@ export async function groupIndex() {
   try {
     const { stories, groups } = await read();
     const counts = new Map<string, number>();
-    for (const s of stories) if (s.data.group) counts.set(s.data.group.key, (counts.get(s.data.group.key) ?? 0) + 1);
+    for (const k of groups) for (const s of onePerSet(stories.filter((s) => s.data.group?.key === k.key))) if (s.data.group) counts.set(s.data.group.key, (counts.get(s.data.group.key) ?? 0) + 1);
     const entries = groups.filter((g) => counts.has(g.key)).map((g) => ({ key: g.key, name: g.name, count: counts.get(g.key)! }));
     return entries.length ? { kind: 'index' as const, words: groupSettings(), entries } : notFound();
   } catch (err) {
@@ -37,7 +37,7 @@ export async function groupPage(key: string | undefined, n: number) {
   try {
     const { stories, groups } = await read();
     const group = groups.find((g) => g.key === key);
-    const list = group && upcomingFirst(stories.filter((s) => s.data.group?.key === key), n);
+    const list = group && upcomingFirst(onePerSet(stories.filter((s) => s.data.group?.key === key)), n);
     if (!group || !list || !(list.upcoming.length + list.stories.length)) return notFound();
     return { kind: 'group' as const, words: groupSettings(), group, ...list };
   } catch (err) {

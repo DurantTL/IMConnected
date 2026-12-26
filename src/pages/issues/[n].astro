@@ -5,7 +5,7 @@ import { asUnavailable, getPublicStories } from '../../lib/public-stories';
 import { bySectionOfIssue, groupByIssue, issueHref, neighbours, noteParagraphs, parseIssueNumber } from '../../lib/issue-pages';
 import { getIssue, readIssuesForPublic } from '../../lib/newsletter-issues';
 import { coverUrl } from '../../lib/issue-covers';
-import { storyUrl } from '../../lib/stories';
+import { langAttrs, onePerSet, storyUrl } from '../../lib/stories';
 import { formatDate } from '../../lib/site';
 import '../../styles/issue-covers.css';
 import { organization } from '../../lib/organization';
@@ -21,7 +21,7 @@ try {
 } catch (err) {
   return asUnavailable(err);
 }
-const groups = groupByIssue(all);
+const groups = groupByIssue(onePerSet(all));
 const issue = groups.find((g) => g.number === n);
 if (!issue) return new Response(null, { status: 404 });
 const { older, newer } = neighbours(groups, n);
@@ -56,7 +56,7 @@ const opening = !!(cover || headline || note.length || coverStory);
             <span class="kicker">{name} · Issue No. {n} · Sent <time datetime={issue.date}>{sent}</time></span>
             <h1>{headline || issue.title || `Issue No. ${n}`}</h1>
             {headline && issue.title && <p class="issue-name">{issue.title}</p>}
-            {coverStory && <p class="issue-cover-story"><span>Cover story</span> <a href={storyUrl(coverStory)}>{coverStory.data.title}</a></p>}
+            {coverStory && <p class="issue-cover-story"><span>Cover story</span> <a href={storyUrl(coverStory)} {...langAttrs(coverStory.data)}>{coverStory.data.title}</a></p>}
             {note.length > 0 && (
               <div class="issue-note">
                 <h2>Editor’s note</h2>
@@ -72,7 +72,7 @@ const opening = !!(cover || headline || note.length || coverStory);
             {bySectionOfIssue(issue.stories).map((g) => (
               <div>
                 <h3>{g.section.label}</h3>
-                <ul>{g.stories.map((s) => <li><a href={storyUrl(s)}>{s.data.title}</a></li>)}</ul>
+                <ul>{g.stories.map((s) => <li><a href={storyUrl(s)} {...langAttrs(s.data)}>{s.data.title}</a></li>)}</ul>
               </div>
             ))}
           </div>

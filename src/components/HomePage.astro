@@ -8,7 +8,7 @@ import { formatDate } from '../lib/site';
 import { sections, getSection, hasDefaultName, sectionBlurb, visibleAreas } from '../lib/sections';
 import { homepageStories, HOMEPAGE_RECENT_DAYS, type getPublicStories } from '../lib/public-stories';
 import { archiveRail, ARCHIVE_LINK, ARCHIVE_LINK_LABEL } from '../lib/archive-rail';
-import { bySection } from '../lib/stories';
+import { bySection, onePerSet } from '../lib/stories';
 import { featuredPanelStory, statline } from '../lib/home-featured';
 import { latestIssue, issueHref, PREVIEW_COUNT } from '../lib/issue-pages';
 import { isRailKey, railMoreLabel, railSkipsShown, type HomepageBlock, type HomepageDesign } from '../lib/homepage-layout';
@@ -22,7 +22,7 @@ interface Props { stories: Awaited<ReturnType<typeof getPublicStories>>; blocks:
 const props = Astro.props, design = props.design;
 let stories = props.stories;
 // Every block below draws from the recent pool only (last 90 days plus featured); section pages still list everything.
-const allStories = stories;
+const allStories = onePerSet(stories); // issue #271: a story in several languages appears once
 stories = homepageStories(allStories);
 
 // Issue #155: the saved block order and visibility (the default when nothing is saved or it can't be read).

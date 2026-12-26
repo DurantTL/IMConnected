@@ -1,6 +1,9 @@
 ---
 import SectionList from '../../components/SectionList.astro';
 import GroupPages from '../../components/GroupPages.astro';
+import LanguagePages from '../../components/LanguagePages.astro';
+import { languagePage, isLanguageAddress } from '../../lib/language-route';
+import { languagePath } from '../../lib/languages';
 import { groupPage, groupFiltered, isGroupAddress } from '../../lib/group-route';
 import { getSection, movedSectionPath } from '../../lib/sections';
 import type { Section } from '../../lib/site';
@@ -21,8 +24,11 @@ const area = section?.areas?.find((a) => a.key === Astro.params.area);
 // /groups/<key>/ (issue #268): the second part is the group's key.
 const groups = !section && isGroupAddress(Astro.params.section) ? await groupPage(Astro.params.area, 1) : undefined;
 if (groups instanceof Response) return groups;
+// /language/<code>/ (issue #271).
+const inLanguage = !section && isLanguageAddress(Astro.params.section) ? await languagePage(Astro.params.area, 1) : undefined;
+if (inLanguage instanceof Response) return inLanguage;
 let view: { section: Section; area: { key: string; label: string }; stories: PublicStory[]; pages: number; filter?: GroupChoices } | undefined;
-if (!groups) {
+if (!groups && !inLanguage) {
   if (!section || !area) return new Response(null, { status: 404 });
   let narrowed: ReturnType<typeof groupFiltered>;
   try {
@@ -34,4 +40,4 @@ if (!groups) {
   view = { section, area, stories: list.slice(0, PAGE_SIZE), pages: pageCount(list.length), filter };
 }
 ---
-{groups ? <GroupPages view={groups} /> : <SectionList {...view!} />}
+{inLanguage ? <LanguagePages view={inLanguage} /> : groups ? <GroupPages view={groups} /> : <SectionList {...view!} />}
