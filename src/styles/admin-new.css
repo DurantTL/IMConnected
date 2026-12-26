@@ -122,10 +122,25 @@ body.nd .nd-more { display: inline-flex; align-items: center; min-height: 44px; 
 /* ---------- Settings ---------- */
 body.nd .nd-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
 body.nd .nd-settings h2 { margin: 0; }
+body.nd .nd-settings > section { min-width: 0; }
+body.nd .nd-settings > .nd-yours { grid-column: 1 / -1; border-top: 2px solid var(--adm-line); padding-top: 20px; }
+body.nd .nd-find { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; max-width: 640px; margin: 0 0 24px; }
+body.nd .nd-find label { flex: 1 0 100%; font-weight: 700; }
+body.nd .nd-find input { flex: 1 1 200px; width: auto; min-width: 0; min-height: 44px; margin: 0; padding: 8px 12px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); font: inherit; }
+body.nd .nd-find button { min-height: 44px; margin: 0; }
+body.nd .nd-results { max-width: 640px; margin-bottom: 24px; }
+/* The row of a settings group, above each of its screens. */
+body.nd .nd-tabs { margin: 0 0 20px; border-bottom: 1px solid var(--adm-line); }
+body.nd .nd-tabs p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+body.nd .nd-tabs ul { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 0; padding: 0; list-style: none; }
+body.nd .nd-tabs a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 700; color: var(--adm-navy); }
+body.nd .nd-tabs ul a { justify-content: center; padding: 0 12px; text-decoration: none; border-bottom: 3px solid transparent; }
+body.nd .nd-tabs ul a:hover { background: var(--nd-tint); }
+body.nd .nd-tabs ul a[aria-current] { border-bottom-color: var(--adm-navy); background: var(--nd-tint); }
 
 @media (min-width: 900px) {
   body.nd .nd-lead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
   body.nd .nd-cols, body.nd .nd-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 639px) { body.nd .adm-top { padding-block: 6px; } }
-@media print { body.nd .nd-bar, body.nd .nd-new { display: none !important; } }
+@media print { body.nd .nd-bar, body.nd .nd-new, body.nd .nd-tabs { display: none !important; } }

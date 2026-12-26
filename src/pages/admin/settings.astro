@@ -1,42 +1,47 @@
 ---
-// Settings of the new dashboard (issue #250): the settings screens this person may open, in plain groups. It decides
-// nothing: the list is newMenu()'s, and each screen checks again. (#254 redesigns it.)
+// Settings of the new dashboard (issue #254): the screens this person may open in their groups, and a search over single
+// settings (a plain GET form; no script). It decides nothing: the list is newMenu()'s, and each screen checks again.
 import Admin from '../../layouts/Admin.astro';
-import { SETTINGS_GROUPS, newMenu } from '../../lib/admin-menu';
-import { homePath } from '../../lib/permissions';
+import { newMenu } from '../../lib/admin-menu';
+import { can, homePath, mayOpenInRoleView } from '../../lib/permissions';
+import { SCREENS, SEARCH_MAX, findSettings, settingsGroups } from '../../lib/settings-map';
 export const prerender = false;
 
 const user = Astro.locals.user!;
 if (!user.newDashboard) return Astro.redirect(homePath(user));
-const allowed = new Map((newMenu(user).find((g) => g.key === 'settings')?.items ?? []).map((i) => [i.key, i]));
-const HINTS: Record<string, string> = {
-  navigation: 'The links at the top of the website',
-  sections: 'Names, order and categories',
-  homepage: 'What the front page shows',
-  'header-footer': 'The wording at the top and bottom of every page',
-  appearance: 'Colors of the public site',
-  editors: 'Who can sign in, and what they can do',
-  roles: 'What each role may do',
-  audit: 'What was done, and by whom',
-  services: 'Keys for email and other services',
-  notices: 'Which emails go out, to whom, and their wording',
-  security: 'How people sign in',
-  backups: 'Copies kept in case something is lost',
-  account: 'Sign-in, password and emails',
-  profile: 'How your name shows on the site',
-};
-const groups = SETTINGS_GROUPS.map((g) => ({ label: g.label, items: g.keys.flatMap((k) => (allowed.has(k) ? [allowed.get(k)!] : [])) })).filter((g) => g.items.length);
+const allowed = newMenu(user).find((g) => g.key === 'settings')?.items ?? [];
+const groups = settingsGroups(allowed);
+const q = (Astro.url.searchParams.get('q') ?? '').slice(0, SEARCH_MAX).trim();
+// In the read-only view of a role, some places of a screen don't open.
+const found = q ? findSettings(q, allowed, (action) => can(user, action)).filter((f) => !Astro.locals.viewAs || mayOpenInRoleView(f.href.split('#')[0])) : [];
 ---
 <Admin title="Settings" current="settings" wide>
   <div class="admin-page-head"><div><h1>Settings</h1></div></div>
-  <div class="nd-settings">
-    {groups.map((g) => (
-      <section aria-labelledby={`set-${g.label.split(' ')[0]}`}>
-        <h2 id={`set-${g.label.split(' ')[0]}`}>{g.label}</h2>
-        <ul class="nd-rows">
-          {g.items.map((i) => <li><a href={i.href}><span class="nd-row-text"><strong>{i.label}</strong><small>{HINTS[i.key]}</small></span></a></li>)}
-        </ul>
-      </section>
-    ))}
-  </div>
+  <form class="nd-find" method="get" action="/admin/settings" role="search">
+    <label for="settings-q">Search settings</label>
+    <input id="settings-q" name="q" type="search" value={q} maxlength={SEARCH_MAX} autocomplete="off" />
+    <button type="submit" class="cms-btn">Search</button>
+  </form>
+  {q && (
+    <section class="nd-results" aria-labelledby="set-found">
+      <h2 id="set-found">{found.length === 0 ? 'No setting matches' : found.length === 1 ? '1 setting found' : `${found.length} settings found`}</h2>
+      {found.length === 0 && <p>Try another word, or choose from all the groups below.</p>}
+      <ul class="nd-rows">
+        {found.map((f) => <li><a href={f.href}><span class="nd-row-text"><strong>{f.label}</strong><small>{f.where}</small></span></a></li>)}
+      </ul>
+      {found.length > 0 && <a class="nd-more" href="/admin/settings">Show all settings</a>}
+    </section>
+  )}
+  {found.length === 0 && (
+    <div class="nd-settings">
+      {groups.map((g) => (
+        <section class={g.personal ? 'nd-yours' : undefined} aria-labelledby={`set-${g.id}`}>
+          <h2 id={`set-${g.id}`}>{g.label}</h2>
+          <ul class="nd-rows">
+            {g.items.map((i) => <li><a href={i.href}><span class="nd-row-text"><strong>{i.label}</strong><small>{SCREENS[i.key]?.hint}</small></span></a></li>)}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )}
 </Admin>

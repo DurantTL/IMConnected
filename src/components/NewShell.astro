@@ -8,12 +8,15 @@ import NewStart from './NewStart.astro';
 import NewIcon from './NewIcon.astro';
 import NewUser from './NewUser.astro';
 import NewBar from './NewBar.astro';
+import NewSettingsTabs from './NewSettingsTabs.astro';
 import ViewAsBanner from './ViewAsBanner.astro';
 import AdminSignOutForget from './AdminSignOutForget.astro';
 
 interface Props { groups: NewGroup[]; active?: string; current?: string; waiting: Record<string, number>; initials: string; crumb: string; role: string; wide?: boolean; compact?: boolean }
 const { groups, active, current, waiting, initials, crumb, role, wide, compact } = Astro.props;
 const user = Astro.locals.user!;
+// The sidebar has only "Settings": its page lists every screen, and each screen shows its group. "More" lists them all.
+const side = groups.map((g) => (g.key === 'settings' ? { ...g, items: [] } : g));
 const bar = { groups, active, current, waiting, initials };
 ---
 <a class="skip" href="#main">Skip to content</a>
@@ -23,7 +26,7 @@ const bar = { groups, active, current, waiting, initials };
   <aside class="adm-side" aria-label="IMConnected editor dashboard">
     <a class="admin-brand" href="/admin/home"><span class="adm-tile" aria-hidden="true">I</span><span class="adm-brand-text"><strong>IMConnected</strong><span class="admin-brand-kicker">Editor dashboard</span></span></a>
     <div class="adm-panel">
-      <nav aria-label="Editor navigation"><NewMenu groups={groups} active={active} current={current} waiting={waiting} /></nav>
+      <nav aria-label="Editor navigation"><NewMenu groups={side} active={active} current={current} waiting={waiting} /></nav>
       <NewUser initials={initials} />
     </div>
   </aside>
@@ -40,6 +43,7 @@ const bar = { groups, active, current, waiting, initials };
     </header>
     <ViewAsBanner />
     <main id="main" class:list={['admin-main', { wide }]}>
+      <NewSettingsTabs items={groups.find((g) => g.key === 'settings')?.items ?? []} current={current} />
       <slot />
     </main>
   </div>

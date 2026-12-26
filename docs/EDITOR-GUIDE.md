@@ -358,6 +358,14 @@ When you publish changes to a story that is already on the site, the **Publish**
 Each editor can turn "Email me when a story is submitted" on or off under **My account** (on by default). The email holds only the story title and church, with a link to the draft. It goes only to people who may open that draft. See [Email when a draft needs you](#email-when-a-draft-needs-you) for the other emails.
 
 
+## Settings (new dashboard)
+
+**Settings** holds the screens you may open, in groups: Your organization, Brand and style guide, People and roles, Publishing, Connections, and Backups and upkeep. A group with nothing for you is not shown. Your own things (**My account** and **My profile**) are at the bottom, under **Just for you**.
+
+On any settings screen, a row at the top names its group and links to the other screens in it. **Settings** at the start of that row goes back to the whole list.
+
+**Search settings** finds single settings in everyday words, such as "footer", "quiet hours", "session length" or "reply-to", and opens the screen, at the right place where it can. It only finds what you are allowed to open. There is no logo upload yet: "logo" finds the wording beside the logo, under Header and footer.
+
 ## Editor dashboard
 
 Editors sign in at `/admin` with email + password and a required second factor (invite-only; passkeys, Google and Microsoft 365 sign-in are optional first steps, see [SIGN-IN.md](SIGN-IN.md)). The pages are server-rendered, `noindex`, and never cached.
