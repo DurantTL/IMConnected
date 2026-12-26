@@ -13,6 +13,7 @@ import { shownName } from './last-change';
 import { DESIGN_LIMITS, checkDesign, readDesign, type Design } from './design-data';
 import { fromTemplate, makeIdea, toTemplate, type StoryWords } from './design-ideas';
 import { IDEAS, blankDesign, type IdeaKey } from './design-data';
+import { currentKeys } from './design-edit';
 
 export type DesignError = 'hidden' | 'forbidden' | 'invalid' | 'conflict' | 'limit' | 'newer' | 'name';
 export type DesignResult<T> = { ok: true; value: T } | { ok: false; error: DesignError; message: string };
@@ -40,17 +41,29 @@ type Row = Record<string, unknown>;
 const SELECT = 'SELECT x.id, x.draft_id, x.name, x.version, x.data, x.updated_at, x.updated_by, u.name AS by_name FROM designs x LEFT JOIN users u ON u.id = x.updated_by';
 const row = (r: Row): DesignRow => ({ id: Number(r.id), draftId: Number(r.draft_id), name: String(r.name), version: Number(r.version), updatedAt: Number(r.updated_at), updatedBy: r.updated_by == null ? null : Number(r.updated_by), updatedByName: shownName(r.by_name) });
 
-export function getDesign(id: number): StoredDesign | null {
-  const r = getDb().prepare(`${SELECT} WHERE x.id = ?`).get(id) as Row | undefined;
-  return r ? { ...row(r), ...readDesign(String(r.data)) } : null;
+/** A replaced photo's old key leads to the new one. */
+const photoAliases = (draftId: number): Record<string, string> =>
+  Object.fromEntries((getDb().prepare('SELECT old_key, new_key FROM draft_photo_key_aliases WHERE draft_id = ?').all(draftId) as Row[]).map((r) => [String(r.old_key), String(r.new_key)]));
+/** A stored design as its draft's photos are now: every design is read through here. */
+function readFor(draftId: number, data: string, aliases = photoAliases(draftId)): { design: Design; newer: boolean } {
+  const read = readDesign(data);
+  return { design: currentKeys(read.design, aliases), newer: read.newer };
 }
 
-export const listDesigns = (draftId: number): StoredDesign[] =>
-  (getDb().prepare(`${SELECT} WHERE x.draft_id = ? ORDER BY x.id`).all(draftId) as Row[]).map((r) => ({ ...row(r), ...readDesign(String(r.data)) }));
+export function getDesign(id: number): StoredDesign | null {
+  const r = getDb().prepare(`${SELECT} WHERE x.id = ?`).get(id) as Row | undefined;
+  return r ? { ...row(r), ...readFor(Number(r.draft_id), String(r.data)) } : null;
+}
+
+export function listDesigns(draftId: number): StoredDesign[] {
+  const aliases = photoAliases(draftId);
+  return (getDb().prepare(`${SELECT} WHERE x.draft_id = ? ORDER BY x.id`).all(draftId) as Row[]).map((r) => ({ ...row(r), ...readFor(draftId, String(r.data), aliases) }));
+}
 
 export const countDesigns = (draftId: number): number => Number((getDb().prepare('SELECT COUNT(*) AS n FROM designs WHERE draft_id = ?').get(draftId) as { n: number }).n);
 
-export const PAGE_SIZE = 20;
+/** Few at once: each is drawn with full-size photos until there are real thumbnails (#274). */
+export const PAGE_SIZE = 8;
 /** The designs of every draft this person may see, newest first. */
 export function listAllDesigns(actor: Actor, page: number): { items: (DesignRow & { title: string })[]; total: number; page: number; pages: number } {
   const scope = scopeSql(draftScope(actor));
@@ -71,8 +84,7 @@ export interface DesignPhoto { key: string; src: string; alt: string }
 export function designPhotos(draftId: number): { photos: DesignPhoto[]; aliases: Record<string, string> } {
   const keys = new Map((getDb().prepare('SELECT id, media_key FROM draft_photos WHERE draft_id = ?').all(draftId) as Row[]).map((r) => [Number(r.id), String(r.media_key)]));
   const photos = listPhotos(draftId).flatMap((p) => { const src = adminPhotoSrc(p); return src ? [{ key: keys.get(p.id) ?? '', src, alt: p.alt }] : []; });
-  const aliases = Object.fromEntries((getDb().prepare('SELECT old_key, new_key FROM draft_photo_key_aliases WHERE draft_id = ?').all(draftId) as Row[]).map((r) => [String(r.old_key), String(r.new_key)]));
-  return { photos, aliases };
+  return { photos, aliases: photoAliases(draftId) };
 }
 
 export function photoLookup(draftId: number): (key: string) => string | null {
@@ -137,27 +149,34 @@ export function createDesign(userId: number, draftId: number, name: string, valu
   });
 }
 
-interface Held { id: number; draft_id: number; version: number; data: string }
-const held = (id: number) => getDb().prepare('SELECT id, draft_id, version, data FROM designs WHERE id = ?').get(id) as unknown as Held | undefined;
+interface Held { id: number; draft_id: number; version: number; name: string; data: string }
+const held = (id: number) => getDb().prepare('SELECT id, draft_id, version, name, data FROM designs WHERE id = ?').get(id) as unknown as Held | undefined;
+
+/** One save, inside the caller's transaction. */
+function writeDesign(userId: number, id: number, version: number, title: string, design: Design): DesignResult<number> {
+  const now = held(id);
+  if (!now) return fail('hidden');
+  const no = writable(userId, now.draft_id);
+  if (no) return no;
+  const before = readFor(now.draft_id, now.data);
+  if (before.newer) return fail('newer');
+  const data = JSON.stringify(currentKeys(design, photoAliases(now.draft_id)));
+  if (now.version !== version) {
+    // The answer to an earlier save was lost on its way: what is stored is what is sent now, so it is saved.
+    return now.name === title && JSON.stringify(before.design) === data ? { ok: true, value: now.version } : fail('conflict');
+  }
+  if (strangePhoto(now.draft_id, design, before.design)) return fail('invalid', 'A photo in this design is not one of this story’s photos.');
+  getDb().prepare('UPDATE designs SET name = ?, data = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?').run(title, data, userId, Date.now(), id);
+  audit('design.save', { userId, target: String(id), detail: { draft: now.draft_id } });
+  return { ok: true, value: version + 1 };
+}
 
 export function saveDesign(userId: number, id: number, version: number, name: string, value: unknown): DesignResult<number> {
   const checked = checkDesign(value);
   if (!checked.ok) return fail('invalid', checked.error);
   const title = cleanName(name);
   if (!title || title.length > DESIGN_LIMITS.name) return fail('name');
-  return tx(() => {
-    const now = held(id);
-    if (!now) return fail('hidden');
-    const no = writable(userId, now.draft_id);
-    if (no) return no;
-    const before = readDesign(now.data);
-    if (before.newer) return fail('newer');
-    if (now.version !== version) return fail('conflict');
-    if (strangePhoto(now.draft_id, checked.design, before.design)) return fail('invalid', 'A photo in this design is not one of this story’s photos.');
-    getDb().prepare('UPDATE designs SET name = ?, data = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?').run(title, JSON.stringify(checked.design), userId, Date.now(), id);
-    audit('design.save', { userId, target: String(id), detail: { draft: now.draft_id } });
-    return { ok: true, value: version + 1 };
-  });
+  return tx(() => writeDesign(userId, id, version, title, checked.design));
 }
 
 export function deleteDesign(userId: number, id: number, version: number): DesignResult<number> {
@@ -179,18 +198,27 @@ export const listTemplates = (): Template[] =>
   (getDb().prepare('SELECT id, name, version, data FROM design_templates ORDER BY name COLLATE NOCASE, id').all() as Row[])
     .map((r) => ({ id: Number(r.id), name: String(r.name), version: Number(r.version), ...readDesign(String(r.data)) }));
 
-/** A template from a design the person may see: the words and photos are taken out here, whatever was posted. */
-export function saveTemplate(userId: number, designId: number, name: string, value: unknown): DesignResult<number> {
+/**
+ * A template from a design the person may see: the words and photos are taken out here, whatever was posted. With `save`
+ * (the plain form, whose page is gone afterwards) the design is saved in the same step: both are stored or neither is.
+ */
+export function saveTemplate(userId: number, designId: number, name: string, value: unknown, save?: { version: number; name: string }): DesignResult<number> {
   const checked = checkDesign(value);
   if (!checked.ok) return fail('invalid', checked.error);
   const title = cleanName(name);
-  if (!title || title.length > DESIGN_LIMITS.name) return fail('name');
+  if (!title || title.length > DESIGN_LIMITS.name) return fail('name', 'Give the template a name of up to 80 characters.');
+  const own = save ? cleanName(save.name) : '';
+  if (save && (!own || own.length > DESIGN_LIMITS.name)) return fail('name');
   return tx(() => {
     const from = held(designId);
     const actor = actorFor(userId);
     if (!from || designAccess(actor, from.draft_id) === 'hidden') return fail('hidden');
     if (!can(actor, 'design.use')) return fail('forbidden');
     if (Number((getDb().prepare('SELECT COUNT(*) AS n FROM design_templates').get() as { n: number }).n) >= DESIGN_LIMITS.templates) return fail('limit', `The site can keep ${DESIGN_LIMITS.templates} templates.`);
+    if (save) {
+      const saved = writeDesign(userId, designId, save.version, own, checked.design);
+      if (!saved.ok) return saved;
+    }
     const now = Date.now();
     const id = Number(getDb().prepare('INSERT INTO design_templates (name, data, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
       .run(title, JSON.stringify(toTemplate(checked.design)), userId, now, userId, now).lastInsertRowid);
