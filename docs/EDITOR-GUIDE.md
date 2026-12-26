@@ -41,6 +41,14 @@ Under **Settings, Your organization** (or the menu item named after your word), 
 - Public submissions arrive with no conference, so an Editor gives them one. The AI agent may set it on its own drafts. IMConnected Studio does not set it and leaves it as it is.
 - While the feature is off, or their conference is retired, they have Contributor rights only.
 
+### Their pages on the site
+
+Each one with at least one published story has a page, `/groups/<name>/`, with what is coming up first and then everything else, and `/groups/` lists them all. The addresses start with `/groups/` whatever word you use. A retired one keeps its page while it has stories. Press **View page** on the screen above to see one. The name on a story, and on its cards, leads there.
+
+Nothing in the menu leads to these pages until you add one under **Website menu**, such as `/groups/`. A link to a page with no stories yet is not shown to visitors.
+
+To let readers narrow a section to one conference, tick **Let readers filter section pages** and press **Save**. It is off until you do.
+
 ## Roles and People
 
 The four roles above come with the site. An administrator, or anyone given **Roles**, can also make their own at **People, Roles** (`/admin/roles`).

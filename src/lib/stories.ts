@@ -38,6 +38,9 @@ export interface PublicStory {
     author: string;
     authorTitle?: string;
     church?: string;
+    /** Its conference or group (issue #267), only while that feature is on, and the group's page (issue #268). */
+    group?: { key: string; name: string };
+    groupPage?: string;
     date: Date;
     image?: string;
     imageAlt?: string;

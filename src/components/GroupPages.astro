@@ -1,0 +1,78 @@
+---
+// The list of conferences or groups, and one group's stories (issue #268): upcoming events first, then everything else,
+// PAGE_SIZE a page. Flyers are shown whole. The church pages' styles are sent inside the page: the section routes render
+// this too (group-route.ts), and their own pages must not change.
+import Base from '../layouts/Base.astro';
+import StoryCard from './StoryCard.astro';
+import Pagination from './Pagination.astro';
+import churchCss from '../styles/churches.css?inline';
+import { pageHref } from '../lib/pagination';
+import { formatDate } from '../lib/site';
+import { GROUPS_SLUG, groupHref } from '../lib/groups';
+import type { groupIndex, groupPage } from '../lib/group-route';
+
+type View = Exclude<Awaited<ReturnType<typeof groupIndex>> | Awaited<ReturnType<typeof groupPage>>, Response>;
+interface Props { view: View }
+const { view } = Astro.props;
+const { plural, word } = view.words;
+const indexHref = `/${GROUPS_SLUG}/`;
+const base = view.kind === 'group' ? groupHref(view.group.key) : indexHref;
+const page = view.kind === 'group' ? view.page : 1;
+const pages = view.kind === 'group' ? view.pages : 1;
+const name = view.kind === 'group' ? view.group.name : plural;
+const title = page > 1 ? `${name} — page ${page}` : name;
+const description = view.kind === 'group' ? `Stories and upcoming events from ${name}.` : `Stories and upcoming events by ${word.toLowerCase()}.`;
+const url = new URL(pageHref(base, page), Astro.site).href;
+const crumbs = [['Home', '/'], [plural, indexHref], ...(view.kind === 'group' ? [[name, base]] : [])];
+---
+<Base title={title} description={description}>
+  <Fragment slot="head">
+    {page > 1 && <link rel="prev" href={new URL(pageHref(base, page - 1), Astro.site)} />}
+    {page < pages && <link rel="next" href={new URL(pageHref(base, page + 1), Astro.site)} />}
+    <style is:inline set:html={churchCss}></style>
+    <script type="application/ld+json" set:html={JSON.stringify({
+      '@context': 'https://schema.org',
+      '@graph': [
+        { '@type': 'CollectionPage', url, name, description },
+        { '@type': 'BreadcrumbList', itemListElement: crumbs.map(([label, href], i) => ({ '@type': 'ListItem', position: i + 1, name: label, item: new URL(href, Astro.site).href })) },
+      ],
+    }).replace(/</g, '\\u003c')} />
+  </Fragment>
+  <div class="wrap churches-page">
+    <header class="page-head church-head">
+      <nav class="article-breadcrumb" aria-label="Breadcrumb" style="flex-wrap:wrap">{crumbs.map(([label, href], i) => (
+        <>{i > 0 && <span aria-hidden="true">/</span>}{i < crumbs.length - 1 ? <a href={href} style="min-height:44px;min-width:44px">{label}</a> : <span aria-current="page">{label}</span>}</>
+      ))}</nav>
+      <h1>{name}</h1>
+      <p>{description}</p>
+    </header>
+    {view.kind === 'index' ? (
+      <ul class="church-list">
+        {view.entries.map((g) => <li><a href={groupHref(g.key)}><strong>{g.name}</strong><span>{g.count} {g.count === 1 ? 'story' : 'stories'}</span></a></li>)}
+      </ul>
+    ) : (
+      <>
+        {view.upcoming.length > 0 && (
+          <section class="church-block" aria-labelledby="group-upcoming">
+            <h2 id="group-upcoming">Coming up</h2>
+            <div class="grid sec-grid">
+              {view.upcoming.map((s) => {
+                const a = s.data.announcement!;
+                return <StoryCard story={s} variant="row" heading="h3" whole groupName={false} note={[a.eventDate ? `Event date: ${formatDate(new Date(`${a.eventDate}T00:00:00Z`))}` : 'Event date to be announced', a.location].filter(Boolean).join(' · ')} />;
+              })}
+            </div>
+          </section>
+        )}
+        {view.stories.length > 0 && (
+          <section class="church-block" aria-labelledby="group-stories">
+            <h2 id="group-stories">Stories</h2>
+            <div class="grid sec-grid">
+              {view.stories.map((s) => <StoryCard story={s} variant="row" heading="h3" whole={!!s.data.announcement} groupName={false} />)}
+            </div>
+          </section>
+        )}
+        <Pagination base={base} page={page} pages={pages} previous="Previous" next="Next" />
+      </>
+    )}
+  </div>
+</Base>

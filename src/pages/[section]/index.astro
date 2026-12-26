@@ -1,6 +1,11 @@
 ---
 import SectionList from '../../components/SectionList.astro';
+import GroupPages from '../../components/GroupPages.astro';
+import { groupIndex, groupFiltered, isGroupAddress } from '../../lib/group-route';
 import { getSection, movedSectionPath } from '../../lib/sections';
+import type { Section } from '../../lib/site';
+import type { PublicStory } from '../../lib/stories';
+import type { GroupChoices } from '../../lib/group-route';
 import { asUnavailable, getPublicStories } from '../../lib/public-stories';
 import { bySection } from '../../lib/stories';
 import { PAGE_SIZE, pageCount } from '../../lib/pagination';
@@ -12,15 +17,21 @@ export const prerender = false;
 const moved = movedSectionPath(Astro.url.pathname);
 if (moved) return Astro.redirect(moved + Astro.url.search, 301);
 const section = getSection(Astro.params.section ?? '');
-if (!section) return new Response(null, { status: 404 });
-let all: Awaited<ReturnType<typeof getPublicStories>>;
-try {
-  all = await getPublicStories();
-} catch (err) {
-  return asUnavailable(err);
+// /groups/ (issue #268).
+const groups = !section && isGroupAddress(Astro.params.section) ? await groupIndex() : undefined;
+if (groups instanceof Response) return groups;
+let view: { section: Section; stories: PublicStory[]; pages: number; filter?: GroupChoices } | undefined;
+if (!groups) {
+  if (!section) return new Response(null, { status: 404 });
+  let all: PublicStory[];
+  try {
+    all = await getPublicStories();
+  } catch (err) {
+    return asUnavailable(err);
+  }
+  const { list, filter } = groupFiltered(bySection(all, section.key), Astro.url);
+  if (filter?.selected) Astro.response.headers.set('Cache-Control', 'no-store');
+  view = { section, stories: list.slice(0, PAGE_SIZE), pages: pageCount(list.length), filter };
 }
-const matching = bySection(all, section.key);
-const pages = pageCount(matching.length);
-const stories = matching.slice(0, PAGE_SIZE);
 ---
-<SectionList section={section} stories={stories} pages={pages} />
+{groups ? <GroupPages view={groups} /> : <SectionList {...view!} />}

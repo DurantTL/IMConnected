@@ -1,6 +1,11 @@
 ---
 import SectionList from '../../../../components/SectionList.astro';
+import GroupPages from '../../../../components/GroupPages.astro';
+import { groupPage, groupFiltered, isGroupAddress } from '../../../../lib/group-route';
 import { getSection, movedSectionPath } from '../../../../lib/sections';
+import type { Section } from '../../../../lib/site';
+import type { PublicStory } from '../../../../lib/stories';
+import type { GroupChoices } from '../../../../lib/group-route';
 import { asUnavailable, getPublicStories } from '../../../../lib/public-stories';
 import { bySection } from '../../../../lib/stories';
 import { PAGE_SIZE, pageCount, parsePageNumber } from '../../../../lib/pagination';
@@ -14,18 +19,26 @@ if (moved) return Astro.redirect(moved + Astro.url.search, 301);
 const section = getSection(Astro.params.section ?? '');
 const area = section?.areas?.find((a) => a.key === Astro.params.area);
 const n = parsePageNumber(Astro.params.n);
-if (!section || !area || n === null) return new Response(null, { status: 404 });
-const base = `/${section.key}/${area.key}/`;
-if (n === 1) return Astro.redirect(base, 301);
-let all: Awaited<ReturnType<typeof getPublicStories>>;
-try {
-  all = await getPublicStories();
-} catch (err) {
-  return asUnavailable(err);
+// /groups/<key>/page/<n>/ (issue #268).
+const groups = !section && n !== null && isGroupAddress(Astro.params.section) ? await groupPage(Astro.params.area, n) : undefined;
+if (groups instanceof Response) return groups;
+if (groups && n === 1) return Astro.redirect(`/groups/${groups.group.key}/`, 301);
+let view: { section: Section; area: { key: string; label: string }; stories: PublicStory[]; page: number; pages: number; filter?: GroupChoices } | undefined;
+if (!groups) {
+  if (!section || !area || n === null) return new Response(null, { status: 404 });
+  const base = `/${section.key}/${area.key}/`;
+  if (n === 1) return Astro.redirect(base, 301);
+  let all: PublicStory[];
+  try {
+    all = await getPublicStories();
+  } catch (err) {
+    return asUnavailable(err);
+  }
+  const { list, filter } = groupFiltered(bySection(all, section.key, area.key), Astro.url);
+  const pages = pageCount(list.length);
+  if (n > pages) return new Response(null, { status: 404 });
+  if (filter?.selected) Astro.response.headers.set('Cache-Control', 'no-store');
+  view = { section, area, stories: list.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE), page: n, pages, filter };
 }
-const matching = bySection(all, section.key, area.key);
-const pages = pageCount(matching.length);
-if (n > pages) return new Response(null, { status: 404 });
-const stories = matching.slice((n - 1) * PAGE_SIZE, n * PAGE_SIZE);
 ---
-<SectionList section={section} area={area} stories={stories} page={n} pages={pages} />
+{groups ? <GroupPages view={groups} /> : <SectionList {...view!} />}

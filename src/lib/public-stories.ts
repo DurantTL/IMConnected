@@ -1,4 +1,5 @@
-import { publicGroup } from './groups';
+import { GROUPS_SLUG, groupHref, groupNames, groupsOn } from './groups';
+import { getSection } from './sections';
 import { featureOn, kindOn } from './features';
 import { storyBlockPhotos, mapStoryPhotos, walkStoryBlocks, withoutBlock, type StoryBlock } from './story-blocks';
 import { isMainMedia } from './content-types';
@@ -28,14 +29,15 @@ function photoUrl(s: Story, index: number, original: string): string {
   return row?.path ? `/media/${row.path}` : original;
 }
 
-/** The visible authors and churches a story may link to. */
-const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks() });
+/** The visible authors and churches a story may link to, and the group names (read once for a whole list, issue #268). */
+const profileTargets = () => ({ authors: publicLinks(), churches: publicChurchLinks(), tags: publicTagLinks(), groups: groupsOn() ? groupNames() : new Map<string, string>(), groupPages: !getSection(GROUPS_SLUG) });
 
 export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets> = profileTargets(), corrections: Correction[] = listCorrections(s.id)): PublicStory {
   const lead = s.image ? 1 : 0;
   const topics = (s.topics ?? []).flatMap((id) => links.tags.topics.get(id) ?? []).sort((a, b) => a.name.localeCompare(b.name, 'en'));
   const series = links.tags.series.get(s.slug);
-  const group = publicGroup(s.groupKey); // issue #267
+  const groupName = s.groupKey ? links.groups.get(s.groupKey) : undefined; // issue #267
+  const group = groupName ? { key: s.groupKey!, name: groupName } : undefined;
   return {
     id: s.slug,
     body: s.body,
@@ -58,7 +60,7 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       // Issue #190: present only for a story with a topic or series, so every other story reads exactly as before.
       ...(topics.length ? { topics } : {}),
       ...(series ? { series } : {}),
-      ...(group ? { group } : {}),
+      ...(group ? { group, ...(links.groupPages ? { groupPage: groupHref(group.key) } : {}) } : {}),
       date: new Date(`${s.date}T00:00:00.000Z`),
       image: s.image ? photoUrl(s, 0, s.image) : undefined,
       imageAlt: s.imageAlt,

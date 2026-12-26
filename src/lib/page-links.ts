@@ -2,6 +2,8 @@
 // saved settings are not changed, so publishing the page brings the link back. Pure string work plus one small read.
 import { featureOn, sitePathOff } from './features';
 import { getDb } from './db';
+import { GROUPS_SLUG, liveGroupKeys } from './groups';
+import { getSection } from './sections';
 import { siteUrl } from './draft-http';
 import type { Navigation } from './site-navigation';
 import type { PublicChrome } from './site-chrome';
@@ -33,11 +35,27 @@ export function pageOfLink(href: string): string | null {
   return m ? m[1] : '';
 }
 
+/** The group a link points at: '' for the list of groups, a key, '/' for any other address under /groups/, else null. */
+function groupOfLink(href: string): string | null {
+  const url = ownLink(href);
+  if (!url || !(url.pathname === `/${GROUPS_SLUG}` || url.pathname.startsWith(`/${GROUPS_SLUG}/`)) || getSection(GROUPS_SLUG)) return null;
+  const m = /^\/[^/]+(?:\/(?:([^/]+)(?:\/page\/\d+)?\/?)?)?$/.exec(url.pathname);
+  return m ? m[1] ?? '' : '/';
+}
+
 /** A test for "this link would be a dead end". When pages can't be read, nothing counts as dead. */
 export function deadPageLinks(): (href: string) => boolean {
-  let live: Set<string> | null | undefined;
+  let live: Set<string> | null | undefined, groups: Set<string> | null | undefined;
   return (href) => {
     if (switchedOff(href)) return true;
+    // Issue #268: a group's page, or the list of them, is there only while it has a live story.
+    const group = groupOfLink(href);
+    if (group !== null) {
+      if (groups === undefined) {
+        try { groups = liveGroupKeys(); } catch { groups = null; }
+      }
+      return groups !== null && !(group ? groups.has(group) : groups.size);
+    }
     const slug = pageOfLink(href);
     if (slug === null) return false;
     if (live === undefined) {

@@ -28,8 +28,10 @@ interface Props {
   whole?: boolean;
   /** One line above the byline, used for an event's date on a church page (issue #185). */
   note?: string;
+  /** false on a group's own page, where every card would repeat its name. */
+  groupName?: boolean;
 }
-const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false, note } = Astro.props;
+const { story, variant = 'default', showDek = variant !== 'compact', showKicker = true, hideArea = false, kickerMode = 'full', pageSection, heading, priority = false, whole = false, note, groupName = true } = Astro.props;
 const d = story.data;
 const section = getSection(d.section);
 const sub = hideArea ? '' : areaLabel(d.section, d.area);
@@ -51,20 +53,34 @@ const frameCrop = whole && !isFitWhole(crop) ? { ...(crop ?? { focalX: 50, focal
 const kickerShown = showKicker && !!(kickerSection || kickerSub);
 const typeMark = d.contentType ? TYPE_BADGE[d.contentType] : ''; // issue #259
 // Issue #267: the group's name, where the area label is shown.
-const group = showKicker && !hideArea && kickerMode !== 'none' ? d.group?.name : undefined;
+const group = groupName && showKicker && !hideArea && kickerMode !== 'none' ? d.group?.name : undefined;
+// Issue #268: the name links to the group's page. A link can't be inside a link, so such a card is a box whose headline
+// link is stretched over it, with the name's link lifted above that. Every other card stays one link.
+const groupLink = group ? d.groupPage : undefined;
+// Said once on a page, inside the first such card (a sibling element would change which cards are neighbours).
+const splitCss = groupLink && !Astro.locals.groupCardCss;
+if (splitCss) Astro.locals.groupCardCss = true;
 ---
-<a class:list={['card', variant, { 'with-photo': !!d.image, 'without-photo': !d.image }]} href={storyUrl(story)} data-sec={d.section} data-reveal>
+{(() => {
+  const body = (
+    <Fragment>
+  {splitCss && <style is:inline>.card-split{position:relative}.card-split .card-main{color:inherit;text-decoration:inherit;outline:0}.card-split .card-main::after{content:"";position:absolute;inset:0}.card-split .card-main:focus-visible::after{outline:3px solid var(--focus);outline-offset:-3px}.card-split .card-group{position:relative;z-index:1;display:inline-block;min-width:44px;padding:16px 4px;margin:-16px -4px;color:inherit;text-decoration:underline;text-underline-offset:3px}</style>}
   {variant !== 'text' && d.image && (
     <div class="media" {...(photoFrameAttrs(frameCrop, d.image) ?? {})}>
         <img src={d.image} alt={d.imageAlt ?? ''} loading={variant === 'lead' || variant === 'feature' ? 'eager' : 'lazy'} fetchpriority={priority ? 'high' : undefined} style={photoFocusStyle(frameCrop)} />
     </div>
   )}
   <div class="card-copy">
-    {group && !kickerShown && <span class="kicker">{group}</span>}
-    {kickerShown && <span class:list={['kicker', { 'kicker-type': typeMark }]}>{kickerSection}{kickerSection && kickerSub && <span class="sep">/</span>}{kickerSub}{group && <><span class="sep">·</span>{group}</>}{typeMark && <><span class="sep">/</span>{typeMark}</>}</span>}{!kickerShown && typeMark && <span class="kicker kicker-type">{typeMark}</span>}
-    <Heading>{d.title}</Heading>
+    {group && !kickerShown && <span class="kicker">{groupLink ? <a class="card-group" href={groupLink}>{group}</a> : group}</span>}
+    {kickerShown && <span class:list={['kicker', { 'kicker-type': typeMark }]}>{kickerSection}{kickerSection && kickerSub && <span class="sep">/</span>}{kickerSub}{group && <><span class="sep">·</span>{groupLink ? <a class="card-group" href={groupLink}>{group}</a> : group}</>}{typeMark && <><span class="sep">/</span>{typeMark}</>}</span>}{!kickerShown && typeMark && <span class="kicker kicker-type">{typeMark}</span>}
+    <Heading>{groupLink ? <a class="card-main" href={storyUrl(story)}>{d.title}</a> : d.title}</Heading>
     {showDek && d.dek && <p class="dek">{d.dek}</p>}
     {note && <span class="card-note">{note}</span>}<span class="meta">{d.author}{d.church ? ` · ${d.church}` : ''} · {formatDate(d.date)}</span>
     {variant === 'lead' && <span class="card-read">Read the story <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></span>}
   </div>
-</a>
+    </Fragment>
+  );
+  return groupLink
+    ? <div class:list={['card', variant, 'card-split', { 'with-photo': !!d.image, 'without-photo': !d.image }]} data-sec={d.section} data-reveal>{body}</div>
+    : <a class:list={['card', variant, { 'with-photo': !!d.image, 'without-photo': !d.image }]} href={storyUrl(story)} data-sec={d.section} data-reveal>{body}</a>;
+})()}
