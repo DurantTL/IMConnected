@@ -74,13 +74,17 @@ export function startDock(): Dock {
     requestAnimationFrame(() => { if (!byPointer(el)) clear(false); });
   });
 
+  // Tab inside a date field moves between its parts: no focus event, but the browser scrolls it, without the padding.
+  document.addEventListener('keydown', (e) => { if (e.key === 'Tab') requestAnimationFrame(() => clear(true)); });
+
   function place() {
     const barHeight = bar?.offsetHeight ?? 0;
     dock!.style.bottom = barHeight ? `${barHeight + 8}px` : '';
     // Level with the editor, so it never sits over the dashboard's side menu.
     dock!.style.left = `${Math.max(12, Math.round(studio.getBoundingClientRect().left))}px`;
     const height = dock!.offsetHeight;
-    const room = height ? barHeight + height + 16 : 0;
+    // On the Review screen the dock stands above the dashboard's own bar, so where it starts counts too.
+    const room = height ? Math.max(barHeight + height + 16, Math.round(window.innerHeight - dock!.getBoundingClientRect().top)) : 0;
     padding = room ? `${room}px` : '';
     if (!down) document.documentElement.style.scrollPaddingBottom = padding;
     // Room to scroll what is under the messages into view. Taken back only when that cannot move the page.

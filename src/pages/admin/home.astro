@@ -106,7 +106,7 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
             <h2 id="next-h">{title(next)}</h2>
             {nextDraft?.dek && <p>{nextDraft.dek}</p>}
             <div class="nd-acts">
-              <a class="cms-btn" href={`/admin/drafts/${next.id}`}>Start reviewing</a>
+              <a class="cms-btn" href={`${REVIEW_HREF}?draft=${next.id}`}>Start reviewing</a>
               <a class="cms-btn secondary" href={REVIEW_HREF}><span>See all <b data-count="check">{total}</b> to check</span></a>
             </div>
           </div>

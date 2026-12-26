@@ -33,6 +33,7 @@ import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 import { can, decideDraft } from '../../../../../lib/permissions';
 import { clientIp } from '../../../../../lib/request';
 import { jsonResponse, readFormLimited, redirectTo, siteUrl } from '../../../../../lib/draft-http';
+import { forgetWords, keepWords } from '../../../../../lib/review-kept';
 
 export const prerender = false;
 
@@ -53,10 +54,20 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const ip = clientIp(request, clientAddress);
   const id = intParam(params.id);
   const action = params.action ?? '';
+  // Issue #252: a post from the Review screen (`back=review`, the only value) comes back to it.
+  let fromReview = false;
+  let page = `/admin/drafts/${id}`;
+  // A refusal brings the person back to the page; on the Review screen it also keeps what they typed there (never a save
+  // that did work), so the page can show it again.
+  let posted: FormData | null = null, wordsSaved = false;
+  const back = (params: NonNullable<Parameters<typeof redirectTo>[1]>) => {
+    if (fromReview && params.e && id !== null && posted) keepWords(user.id, id, posted, wordsSaved);
+    return redirectTo(page, params);
+  };
   // Issue #182: asked before the draft is looked at, so the answer says nothing about it.
   const mixedUp = () => (/application\/json/i.test(request.headers.get('accept') ?? '')
     ? jsonResponse(409, { ok: false, reason: 'other_user', error: OTHER_USER })
-    : redirectTo(id !== null && Object.hasOwn(ACTIONS, action) ? `/admin/drafts/${id}` : '/admin', { e: 'other_user' }));
+    : redirectTo(id !== null && Object.hasOwn(ACTIONS, action) ? page : '/admin', { e: 'other_user' }));
   if (otherUser(request.headers.get('x-page-user'), user.id)) return mixedUp();
   const draft = id === null ? null : getDraft(id);
   // A draft this person may not open answers exactly like a missing one, before anything else is read.
@@ -65,7 +76,6 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // Issue #179: a form page left open while the draft went to review gets a plain explanation, not a JSON error.
   const locked = allowed === 'forbidden' && ACTIONS[action] === 'draft.edit' && lockedByReview(user, loadDraftItem(draft.id));
   if (allowed === 'forbidden' && !locked) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
-  const page = `/admin/drafts/${draft.id}`;
   // The editor's fetch (autosave, Save with JavaScript) sends `Accept: application/json` and keeps its JSON answers. A native
   // form post (no JavaScript) sends a browser Accept header with text/html and gets a redirect back to the editor. Anything
   // else (scripts and tests with no Accept or `*/*`) keeps JSON, as before.
@@ -75,7 +85,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const photosJson = action === 'photos' && /application\/json/i.test(accept);
   const isJson = (action === 'save' && !nativeSave) || action === 'preview' || photosJson;
   // An unreadable form is a broken transfer, not a wrong draft: the editor tries it again.
-  const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code], ...(code === 'form_unreadable' ? { retry: true } : {}) }) : redirectTo(page, { e: code }));
+  const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code], ...(code === 'form_unreadable' ? { retry: true } : {}) }) : back({ e: code }));
 
   // Issue #182: "not saved" names who changed it last and when. Only reached by someone who may open the draft.
   const lastChange = () => lastChangeSentence(draft.id, user.id);
@@ -85,7 +95,12 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const form = await readFormLimited(request, maxBytes);
   if (form === 'too_big') return refuse('too_big', 413);
   if (!form) return refuse('form_unreadable');
+  fromReview = form.get('back') === 'review';
+  if (fromReview) page = `/admin/review?draft=${draft.id}`;
+  /** A step that finished the draft: the editor, or the Review screen's next one (which says what happened to this one). */
+  const finished = (params: NonNullable<Parameters<typeof redirectTo>[1]>) => { if (fromReview) forgetWords(user.id, draft.id); return redirectTo(fromReview ? `/admin/review?done=${draft.id}` : page, params); };
   if (otherUser(form.get('page_user'), user.id)) return mixedUp();
+  posted = form;
   const version = intParam(form.get('version'));
 
   /** A version-checked step the editor's fetch was refused: what the save answers, so the page handles both alike. */
@@ -188,13 +203,21 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (!can(user, 'draft.feature', item)) form.delete('featured');
     try {
       parsed = readDraftFields(form);
+      // Issue #252: a form that holds only some of the fields (`partial=1`, the Review screen) leaves the others as they
+      // are stored. Without this an absent field would be read as emptied or unticked.
+      if (form.get('partial') === '1') {
+        const f = parsed.fields;
+        for (const name of ['title', 'dek', 'author', 'authorTitle', 'church', 'date', 'photoCredit', 'body', 'featured'] as const) if (!form.has(name)) Object.assign(f, { [name]: draft[name] });
+        if (!form.has('section')) Object.assign(f, { section: draft.section, area: draft.area });
+      }
     } catch (err) {
       // The text of a field problem is free-form, so a redirect carries only a fixed code. Every plain form post (Save,
       // Submit, Approve, Request changes) is answered with a page, never JSON.
-      return isJson ? jsonResponse(400, { ok: false, error: (err as Error).message }) : redirectTo(page, { e: 'save_invalid' });
+      return isJson ? jsonResponse(400, { ok: false, error: (err as Error).message }) : back({ e: 'save_invalid' });
     }
     const r = saveDraft(draft.id, version, parsed.fields, parsed.photoAlts, user.id, parsed.layout, parsed.photoFocus, parsed.photoCaptions);
-    if (!r.ok && !isJson) return redirectTo(page, { e: r.code });
+    if (fromReview && r.ok) { wordsSaved = true; forgetWords(user.id, draft.id); }
+    if (!r.ok && !isJson) return back({ e: r.code });
     if (!r.ok) return refusedJson(r);
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
     const states = linkStates();
@@ -205,7 +228,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   if (action === 'save') {
     const saved = saveFields();
     if (saved instanceof Response) return saved;
-    if (nativeSave) return redirectTo(page, { n: dropped.length ? 'saved_choice_dropped' : 'saved', ...lost() });
+    if (nativeSave) return back({ n: dropped.length ? 'saved_choice_dropped' : 'saved', ...lost() });
     // Story design (issue #193): what the editor's note needs, for the draft as just saved. Never fails a save.
     let design: Awaited<ReturnType<typeof draftDesignState>> | undefined;
     try {
@@ -227,7 +250,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.
   if (version === null) return refuse('stale_page');
-  const done = (r: OpResult, code: string) => (r.ok ? redirectTo(page, { n: code, ...lost() }) : redirectTo(page, { e: r.code, ...lost() }));
+  const done = (r: OpResult, code: string) => (r.ok ? finished({ n: code, ...lost() }) : back({ e: r.code, ...lost() }));
 
   // ---- "Choose from library" (issue #183) ----
   if (action === 'library') {
@@ -238,15 +261,24 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       const saved = saveFields();
       if (saved instanceof Response) return saved;
       // The picker would lose the message: stay, say it, and the button can be pressed again.
-      if (dropped.length) return redirectTo(page, { n: 'saved_choice_dropped', ...lost() });
+      if (dropped.length) return back({ n: 'saved_choice_dropped', ...lost() });
     }
     return redirectTo(`/admin/media/pick?draft=${draft.id}`);
+  }
+
+  // Issue #252: on the Review screen one form holds the words and the buttons, so publishing, scheduling or rejecting saves
+  // what was typed first (the steps below do the same for their own forms). Without it a plain post would lose the words.
+  let at = version;
+  if (fromReview && form.has('title') && (action === 'publish' || action === 'schedule' || action === 'reject')) {
+    if (!can(user, 'draft.edit', loadDraftItem(draft.id))) return refuse('not_allowed');
+    const saved = saveFields();
+    if (saved instanceof Response) return saved;
+    at = saved.updatedAt;
   }
 
   // ---- review (issue #179) ----
   if (action === 'withdraw') return done(changeReview(draft.id, version, user.id, 'withdraw', ip), 'review_withdrawn');
   if (SAVES_FIRST.has(action)) {
-    let at = version;
     // `title` marks a post of the editor form itself (the script saves first and posts only the version).
     if (form.has('title')) {
       if (!can(user, 'draft.edit', loadDraftItem(draft.id))) return refuse('not_allowed');
@@ -256,7 +288,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     if (action === 'submit') {
       const r = await submitForReview(draft.id, at, user.id, ip);
-      if (!r.ok && r.missing) return redirectTo(page, { e: r.code, missing: r.missing.join(','), ...lost() });
+      if (!r.ok && r.missing) return back({ e: r.code, missing: r.missing.join(','), ...lost() });
       return done(r, 'review_submitted');
     }
     if (action === 'approve') return done(changeReview(draft.id, at, user.id, 'approve', ip), 'review_approved');
@@ -266,7 +298,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
 
   if (action === 'reject') {
     const note = String(form.get('note') ?? '').slice(0, 500).trim();
-    return done(rejectDraftItem(draft.id, version, user.id, note, ip), 'rejected');
+    return done(rejectDraftItem(draft.id, at, user.id, note, ip), 'rejected');
   }
 
   // Scheduled publishing (issue #124): a person's version-checked action; the server only carries it out later. The time is
@@ -277,10 +309,14 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (fromSuggestion && draft.suggestedPublishAt === null) return refuse('schedule_none');
     const typed = String(form.get('publish_at') ?? '');
     if (!fromSuggestion && isChicagoGap(typed)) return refuse('schedule_gap');
-    const at = fromSuggestion ? draft.suggestedPublishAt : chicagoLocalToMs(typed);
-    return done(scheduleDraft(draft.id, version, user.id, at, ip, fromSuggestion ? 'suggestion' : 'chosen'), 'scheduled');
+    const when = fromSuggestion ? draft.suggestedPublishAt : chicagoLocalToMs(typed);
+    return done(scheduleDraft(draft.id, at, user.id, when, ip, fromSuggestion ? 'suggestion' : 'chosen'), 'scheduled');
   }
-  if (action === 'unschedule') return done(unscheduleDraft(draft.id, version, user.id, ip), 'unscheduled');
+  if (action === 'unschedule') {
+    const r = unscheduleDraft(draft.id, version, user.id, ip);
+    // Undoing a schedule comes back to that draft, not the next one.
+    return back(r.ok ? { n: 'unscheduled' } : { e: r.code });
+  }
 
   if (action === 'restore') {
     const r = restoreDraft(draft.id, version, user.id);
@@ -351,7 +387,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       const r = copyToDraft(draft.id, version, user.id, op.slice('library:'.length), ip);
       // A success lands on the message inside the Photos card. An error has no fragment: the page brings its alert into view
       // (`library_failed` marks that it came from here).
-      return r.ok ? redirectTo(page, { n: 'library_added', photo: String(r.photoId), hash: 'library-added' }) : redirectTo(page, { n: 'library_failed', e: r.code });
+      return r.ok ? back({ n: 'library_added', photo: String(r.photoId), hash: 'library-added' }) : back({ n: 'library_failed', e: r.code });
     }
     const m = /^(up|down|lead|delete|move|replace):(\d{1,12})$/.exec(op);
     if (!m) return refuse('photo_op');
@@ -366,15 +402,15 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       if (!clean.ok) return refuse(clean.reason === 'type' ? 'photo_type' : 'photo_unclean');
       const rel = writeUpload(draft.id, clean.bytes, clean.ext);
       const r = replacePhotoFile(draft.id, version, user.id, photoId, { rel, ext: clean.ext }, { ip });
-      return r.ok ? redirectTo(page, { n: 'photo_replaced', photo: String(photoId) }) : done(r, 'photo_replaced');
+      return r.ok ? back({ n: 'photo_replaced', photo: String(photoId) }) : done(r, 'photo_replaced');
     }
     // The audit entry, revision and version bump are written inside the lib transaction; this only builds the redirect.
     const moved = (r: OpResult, fallback: string, notice = 'photo_moved') => {
       const focus = m[1];
       if (!r.ok) return done(r, fallback);
-      if (r.noop) return redirectTo(page, { n: 'photo_unchanged', photo: String(photoId), focus });
+      if (r.noop) return back({ n: 'photo_unchanged', photo: String(photoId), focus });
       const now = listPhotos(draft.id);
-      return redirectTo(page, { n: r.warning ? 'photos_markers' : notice, pos: String(now.findIndex((p) => p.id === photoId) + 1), of: String(now.length), photo: String(photoId), focus });
+      return back({ n: r.warning ? 'photos_markers' : notice, pos: String(now.findIndex((p) => p.id === photoId) + 1), of: String(now.length), photo: String(photoId), focus });
     };
     if (m[1] === 'move') {
       const to = intParam(form.get('to'));
@@ -383,7 +419,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     }
     if (m[1] === 'delete') {
       const r = changePhoto(draft.id, version, user.id, 'delete', photoId, undefined, { ip });
-      return r.ok && r.warning ? redirectTo(page, { n: 'photos_markers' }) : done(r, 'photos');
+      return r.ok && r.warning ? back({ n: 'photos_markers' }) : done(r, 'photos');
     }
     return moved(changePhoto(draft.id, version, user.id, m[1] as 'up' | 'down' | 'lead', photoId, undefined, { ip }), 'photos', 'photos');
   }
@@ -391,7 +427,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // ---- publish ----
   // Issue #191: a public note is only ever added from the confirmation screen, which shows it first. A choice posted here
   // is refused rather than dropped, so nothing is published without the note a person asked for.
-  if (readNoteKind(form.get('publishNote')) !== 'none') return redirectTo(page, { e: 'note_confirm' });
-  const out = await publishDraftItem(draft.id, version ?? -1, user.id, ip);
-  return out.ok ? redirectTo(page, { n: out.featuredKept ? 'published_featured_kept' : 'published' }) : redirectTo(page, { e: out.code });
+  if (readNoteKind(form.get('publishNote')) !== 'none') return back({ e: 'note_confirm' });
+  const out = await publishDraftItem(draft.id, at, user.id, ip);
+  return out.ok ? finished({ n: out.featuredKept ? 'published_featured_kept' : 'published' }) : back({ e: out.code });
 };

@@ -50,8 +50,8 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
 export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'newsletter' | 'settings';
 export interface NewGroup { key: NewKey; label: string; href: string; items: MenuItem[] }
 
-/** The drafts list filtered to what is waiting for this person, oldest first. Written as listHref() writes it. */
-export const REVIEW_HREF = '/admin?kind=all&check=yes&sort=created_asc';
+/** The Review screen (issue #252): what is waiting for this person, oldest first. */
+export const REVIEW_HREF = '/admin/review';
 
 // The new dashboard's one list (issue #251) stands for the four current ones, which keep their addresses and still
 // highlight Content when opened.
@@ -79,7 +79,7 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
 /** Which group a page's `current` key (layouts/Admin.astro) belongs to. */
 export function newGroupOf(current: string | undefined, reviewing: boolean): NewKey | undefined {
   if (!current) return undefined;
-  if (reviewing && current === 'drafts') return 'review';
+  if (current === 'review' || (reviewing && current === 'drafts')) return 'review';
   if (current === 'home' || current === 'my-work') return 'home';
   if (CONTENT_KEYS.includes(current)) return 'content';
   if (current === 'media') return 'photos';
