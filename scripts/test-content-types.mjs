@@ -280,6 +280,8 @@ async function main_() {
   run("UPDATE drafts SET announcement = NULL, content_type = 'document', content_details = '{\"later\":1}' WHERE id = ?", lone);
   await save(lone, { announcementKind: 'story', dek: 'Changed while an unknown type is stored.' });
   check('a type from a later release survives an ordinary save', draftRow(lone).content_type === 'document' && draftRow(lone).content_details === '{"later":1}' && draftRow(lone).dek.startsWith('Changed'));
+  await publish(lone);
+  check('and its first publish', storyRow(draftRow(lone).slug)?.content_type === 'document' && storyRow(draftRow(lone).slug).content_details === '{"later":1}');
   const bSlug = draftRow(beside).slug;
   run("UPDATE stories SET content_type = 'document', content_details = '{\"later\":2}', rev = rev + 1 WHERE slug = ?", bSlug);
   await post('/api/admin/stories/edit', { slug: bSlug }, people.admin);
@@ -302,6 +304,8 @@ async function main_() {
   await setFeatures({ videos: false });
   const offSend = await send();
   check('nor rewrite it while videos are off', offSend.status >= 400 && JSON.stringify(storyRow(sSlug)) === row && !offSend.text.includes('needs its video'), offSend.text);
+  const offEdit = await post('/api/admin/stories/edit', { slug: sSlug }, people.admin);
+  check('Edit from an old tab says the type is off', offEdit.status === 303 && offEdit.location.includes('e=feature_off'), `${offEdit.status} ${offEdit.location}`);
   await setFeatures({ videos: true });
 
   // ---- one type ----

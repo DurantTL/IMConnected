@@ -795,7 +795,7 @@ const BAR_NAMES: Record<string, string> = {
               <label>Start time <span class="hint">in {zoneWords()}</span><input form="draft-form" type="datetime-local" id="f-live-start" name="liveStart" value={draft.liveDetails?.start ?? ''} /></label>
               <label>End time <span class="hint">optional</span><input form="draft-form" type="datetime-local" name="liveEnd" value={draft.liveDetails?.end ?? ''} /></label>
               <label class="full">Watch link <span class="hint">a YouTube or Vimeo address</span><input form="draft-form" type="url" name="liveUrl" maxlength="2048" value={draft.liveDetails?.url ?? ''} placeholder="https://" /></label>
-              <p class="admin-note">Choose Live stream with the Type control in Story details. After the start time readers can play the recording from the same link. Nothing loads from the video site until they press Play.</p>
+              <p class="admin-note">Choose Live stream with the Type control in Story details. After the start time readers can watch it from the same link, and later the recording. Nothing loads from the video site until they press Play.</p>
                 </div></div>
               </details>}
               {maySetIssue && featureOn('newsletter') && <details class="ed-group" data-group="newsletter" data-group-default="closed" open>

@@ -399,6 +399,8 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
         }
       }
       writeStory(story, now, draft.slug ? 'upsert' : 'insert');
+      // A type a later release added can't be said here; a story that is already stored keeps its own, a new one gets the draft's.
+      if (draft.contentType === undefined && !row) db.prepare('UPDATE stories SET (content_type, content_details) = (SELECT d.content_type, d.content_details FROM drafts d WHERE d.id = ?), rev = rev + 1 WHERE slug = ?').run(draft.id, slug);
       if (note) correctionId = recordNote(slug, note, conferenceDay(new Date(now)), now, userId); // the same transaction: both or neither
       writeDraftAuthor(draft.id, null); // the story now holds the choice; the draft follows it
       writeDraftChurch(draft.id, null);
