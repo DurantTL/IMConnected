@@ -1,4 +1,5 @@
 ---
+import { CONTENT_TYPES as KINDS, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../../lib/content-types';
 import { featureOn, kindOn, kindOffNote } from '../../lib/features';
 // The new dashboard's Content list (issue #251): stories, announcements and events, drafts and published, one row for
 // each work. Read only: tabs, search and filters are links and a GET form, a row's Edit is the Published list's own post,
@@ -63,7 +64,7 @@ const here = contentHref(f);
 const CLEARED: Partial<ContentFilter> = { q: '', section: '', area: '', issue: '', year: '', source: '', featured: false, assigned: '', overdue: '', work: '', sort: '', perPage: 25 };
 const clearHref = href(CLEARED);
 
-const TYPE_TABS: { key: ContentType; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'story', label: 'Stories' }, { key: 'announcement', label: 'Announcements' }, { key: 'event', label: 'Events' }];
+const TYPE_TABS: { key: ContentType; label: string }[] = [{ key: 'all', label: 'All' }, { key: 'story', label: 'Stories' }, { key: 'announcement', label: 'Announcements' }, { key: 'event', label: 'Events' }, ...KINDS.map((t) => ({ key: t, label: TYPE_PLURAL[t] }))];
 const STATUS_TABS: { key: ContentStatus; label: string }[] = [
   { key: 'all', label: 'All' }, { key: 'review', label: 'Needs review' }, { key: 'drafts', label: 'Drafts' }, { key: 'scheduled', label: 'Scheduled' },
   ...(seesLive ? [{ key: 'published' as const, label: 'Published' }] : []), { key: 'rejected', label: 'Rejected' },
@@ -105,7 +106,13 @@ const ICONS = {
   story: 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7',
   announcement: 'M4 10v4h3l7 4V6L7 10zM17 9a4 4 0 010 6',
   event: 'M5 5h14v15H5zM5 9h14M9 3v4M15 3v4',
+  video: 'M4 5h16v14H4zM10 9v6l5-3z',
+  audio: 'M12 3v11M8 7v5M16 7v5M4 9v2M20 9v2M8 19h8M12 16v3',
+  gallery: 'M7 4h13v13H7zM4 8v12h12M7 14l4-4 3 3 2-2 4 4',
+  live: 'M12 10v4M12 12h.01M8 8a6 6 0 000 8M16 8a6 6 0 010 8M5 5a10 10 0 000 14M19 5a10 10 0 010 14',
 };
+/** A flyer is shown whole; every other picture fills its box. */
+const isNotice = (kind: string) => kind === 'announcement' || kind === 'event';
 const ACTION_WORDS = { review: 'Review', continue: 'Continue', edit: 'Edit', view: 'View' } as const;
 const draftLink = (id: number) => `/admin/drafts/${id}?back=${encodeURIComponent(here)}`;
 const storyLink = (slug: string) => `${base}/stories/${slug}/`;
@@ -123,7 +130,7 @@ const BUTTONS = [
 const pickDraft = (r: ContentRow) => r.open && r.draftId !== null;
 const pickLive = (r: ContentRow) => unpublishes && r.slug !== null;
 const pickable = (r: ContentRow) => seesBulk && (pickDraft(r) || pickLive(r));
-const newKind = f.type === 'announcement' || f.type === 'event' ? f.type : 'story';
+const newKind = f.type === 'all' ? 'story' : f.type;
 const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? 'Nothing in your sections or among your own drafts yet.' : 'Nothing here yet.';
 ---
 <Admin title="Content" current="content" wide>
@@ -135,7 +142,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
       </div>
       {/* The new dashboard's frame has its own New button. */}
       {!user.newDashboard && can(user, 'draft.create') && (
-        <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {newKind}</button></form>
+        <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {isContentType(newKind) ? TYPE_LABEL[newKind].toLowerCase() : newKind}</button></form>
       )}
     </div>
     {notice && <p class="admin-ok" role="status">{notice}</p>}
@@ -263,9 +270,9 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                     </label>
                   )}
                 </div>
-                <div class:list={['ct-thumb', { 'ct-flyer': r.kind !== 'story' }]}>
+                <div class:list={['ct-thumb', { 'ct-flyer': isNotice(r.kind) }]}>
                   {r.photo && (kindOn(r.kind) || r.photo.src.startsWith('/api/admin/')) // a hidden live story's public photo address answers 404
-                    ? <img src={r.photo.src} alt="" width="72" height="54" loading="lazy" decoding="async" style={r.kind === 'story' ? `object-position:${r.photo.focalX}% ${r.photo.focalY}%` : undefined} />
+                    ? <img src={r.photo.src} alt="" width="72" height="54" loading="lazy" decoding="async" style={!isNotice(r.kind) ? `object-position:${r.photo.focalX}% ${r.photo.focalY}%` : undefined} />
                     : <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d={ICONS[r.kind]} /></svg>}
                 </div>
                 <div class="ct-main">

@@ -87,6 +87,8 @@ const section = isStoredSectionKey(fields.section) ? fields.section : sections()
 const day = /^\d{4}-\d{2}-\d{2}$/.test(fields.date) ? fields.date : conferenceDay();
 const issueRef = fields.newsletterIssue === undefined ? draft.newsletterIssue : fields.newsletterIssue;
 const issue = issueRef && featureOn('newsletter') ? getIssue(issueRef.number) : null;
+const contentType = fields.contentType === undefined ? draft.contentType : fields.contentType;
+const liveStream = fields.liveDetails === undefined ? draft.liveDetails : fields.liveDetails;
 const story: PublicStory = {
   id: draft.slug ?? `draft-${draft.id}`,
   body: blocks ? fields.body : draft.modulesUnreadable ? draft.body : fields.body,
@@ -113,6 +115,8 @@ const story: PublicStory = {
     dropCap: fields.dropCap ?? draft.dropCap,
     storyBlocks: blocks,
     announcement,
+    // Issue #259: the label and a live stream's box; a gallery keeps the ordinary photos here, so they can be moved.
+    ...(contentType && contentType !== 'gallery' ? { contentType, ...(contentType === 'live' && liveStream ? { liveStream } : {}) } : {}),
     featured: false,
   },
 };

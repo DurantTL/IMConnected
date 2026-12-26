@@ -50,8 +50,9 @@ Who: **All** = everyone who may edit the draft. **Pub** = may publish it (Editor
 
 | Control | Classic | New | Who |
 | --- | --- | --- | --- |
-| Type (Story, Announcement, Event) | Story details card | first in Details | All |
+| Type (Story, Announcement, Event, and the content types that are turned on) | Story details card | first in Details | All |
 | Event date, location, video, three link buttons | Settings, Announcement | straight after Type, open, for announcements and events | All |
+| Live stream start, end and watch link | Settings, Live stream | straight after Type, open, for live streams | All |
 | Key points | Story details card | Details | All |
 | Section, additional sections, category | Settings | Details | All (section editors: as before) |
 | Feature on the home page | Settings | Details | Editor, Admin |

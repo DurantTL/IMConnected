@@ -322,7 +322,8 @@ async function unchanged() {
   // spellings are the same color, so each var() of the dashboard's is read as what it stands for before comparing.
   const colors = (sheet) => {
     const set = Object.fromEntries([...(/body\.admin\{(--adm-navy:[^}]*)\}/.exec(sheet)?.[1] ?? '').matchAll(/(--adm-[\w-]+):([^;]+)/g)].map((m) => [m[1], m[2]]));
-    let out = sheet, was;
+    // Allowed: the type label on a public card (issue #259); a rule for body:not(.admin) never reaches the dashboard.
+    let out = sheet.replace(/body:not\(\.admin\)[^{}]*\.kicker-type\{[^{}]*\}/g, ''), was;
     do { was = out; out = out.replace(/var\((--adm-[\w-]+)(?:,((?:[^()]|\([^()]*\))*))?\)/, (all, name, fallback) => set[name] ?? fallback ?? all.replace('var(', 'VAR(')); } while (out !== was);
     // The build may then write a rule's declarations in another order.
     return out.replace(/\{([^{}]*)\}/g, (all, body) => `{${body.split(';').filter(Boolean).sort().join(';')}}`);

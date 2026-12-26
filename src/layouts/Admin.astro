@@ -1,6 +1,8 @@
 ---
 import '../styles/global.css';
 import { countOpenDrafts } from '../lib/drafts';
+import { CONTENT_TYPES } from '../lib/content-types';
+import { kindOn } from '../lib/features';
 import { countMyWork, countToCheck } from '../lib/my-work';
 import { waitingCount } from '../lib/my-profile';
 import { can, draftScope, levelLabel, mayReview, sectionsOf } from '../lib/permissions';
@@ -43,7 +45,7 @@ const waiting: Record<string, number> = {};
 if (signedIn) {
   try {
     const scope = draftScope(user);
-    waiting.drafts = countOpenDrafts('story', scope); waiting.announcements = countOpenDrafts('announcement', scope); waiting.events = countOpenDrafts('event', scope);
+    waiting.drafts = countOpenDrafts('story', scope) + CONTENT_TYPES.filter((t) => kindOn(t)).reduce((n, t) => n + countOpenDrafts(t, scope), 0); waiting.announcements = countOpenDrafts('announcement', scope); waiting.events = countOpenDrafts('event', scope);
     // Issue #180: changes requested from me and assigned to me.
     waiting['my-work'] = countMyWork(user!);
     // Issue #219: profile changes waiting for approval, for those who can answer them.

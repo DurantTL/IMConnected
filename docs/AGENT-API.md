@@ -51,3 +51,21 @@ curl -s -X POST https://<your-site>/api/agent/stories \
 - **What the agent can't do.** Publish, unpublish, reject, overwrite an open/rejected draft, or reach any `/api/admin` route. The explicit reopen API may propose changes to a published story previously edited by a person, but publishing those changes stays a person's action in `/admin`.
 - **Tests.** `npm run build`, then `SCRATCH=/tmp/imc-agent node scripts/test-agent-api.mjs` starts the mock email API and several copies of the built server itself and checks the agent API, migration 010 on a database that already has drafts and photos, and `/api/stories`. Use made-up tokens; never call the real site.
 
+## Content types (video, audio, photo gallery, live stream)
+
+While an administrator has a type turned on, `GET /api/agent/sections` describes `contentType` (and `liveStream` when live streams are on). Send `contentType` (`"video"`, `"audio"`, `"gallery"`, `"live"`; `"story"` or `null` for an ordinary story) on create, on an update of a new untouched draft, in reopen `changes` or in a batch item. Omitted keeps the stored type. An item has one type: a `contentType` removes any announcement and an announcement removes the type.
+
+```json
+{ "contentType": "live", "liveStream": { "start": "2027-03-05T18:30", "end": "2027-03-05T20:00", "url": "https://www.youtube.com/watch?v=abcdefghijk" } }
+```
+
+`liveStream` times are what the clock says in the organization's time zone. Only the keys you send change, `""` or `null` clears one, and `"liveStream": null` removes them all. The agent only makes drafts: an editor adds a video or recording and publishes.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `bad_content_type` | An unknown value, or `contentType` together with an `announcement`. |
+| 400 | `bad_live_stream` | A time or link that is not valid, an end before the start, or `liveStream` on another type. |
+| 4xx | as for any part that is turned off | The type is turned off under Features. |
+
+Read-back returns `contentType` for a typed draft and `liveStream` for a live one.
+

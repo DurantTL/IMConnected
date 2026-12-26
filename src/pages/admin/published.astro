@@ -1,4 +1,5 @@
 ---
+import { CONTENT_TYPES, TYPE_BADGE, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../../lib/content-types';
 import { featureOn, kindOn, kindOffNote } from '../../lib/features';
 import Admin from '../../layouts/Admin.astro';
 import '../../styles/admin-published.css';
@@ -61,11 +62,11 @@ function href(over: Partial<PublishedFilter> & { edited?: boolean } = {}, keep =
 // The type tabs keep every other filter but go back to page 1.
 const tabHref = (kind: PublishedFilter['kind']) => href({ kind, page: 1 });
 const KIND_TABS: { kind: PublishedFilter['kind']; label: string }[] = [
-  { kind: 'all', label: 'All' }, { kind: 'story', label: 'Stories' }, { kind: 'announcement', label: 'Announcements' }, { kind: 'event', label: 'Events' },
+  { kind: 'all', label: 'All' }, { kind: 'story', label: 'Stories' }, { kind: 'announcement', label: 'Announcements' }, { kind: 'event', label: 'Events' }, ...CONTENT_TYPES.map((t) => ({ kind: t, label: TYPE_PLURAL[t] })),
 ];
-const KIND_BADGE = { story: 'Story', announcement: 'Announcement', event: 'Event' } as const;
-const KIND_TITLE = { all: 'Published', story: 'Published stories', announcement: 'Published announcements', event: 'Published events' } as const;
-const noun = f.kind === 'announcement' ? ['announcement', 'announcements'] : f.kind === 'event' ? ['event', 'events'] : f.kind === 'story' ? ['story', 'stories'] : ['item', 'items'];
+const KIND_BADGE = { story: 'Story', announcement: 'Announcement', event: 'Event', ...TYPE_BADGE } as const;
+const KIND_TITLE = { all: 'Published', story: 'Published stories', announcement: 'Published announcements', event: 'Published events', video: 'Published videos', audio: 'Published podcasts and audio', gallery: 'Published photo galleries', live: 'Published live streams' } as const;
+const noun = isContentType(f.kind) ? [TYPE_LABEL[f.kind].toLowerCase(), TYPE_PLURAL[f.kind].toLowerCase()] : f.kind === 'announcement' ? ['announcement', 'announcements'] : f.kind === 'event' ? ['event', 'events'] : f.kind === 'story' ? ['story', 'stories'] : ['item', 'items'];
 const backValue = Astro.url.pathname + Astro.url.search;
 
 const anyFilter = !!(f.q || f.section || f.issue !== null || f.year || f.featured || f.openDraft || f.editedThisMonth);

@@ -35,6 +35,8 @@ export function agentDraftView(draft: Draft, editorTouched: boolean) {
     date: draft.date,
     photoLayout: draft.photoLayout,
     announcement: draft.announcement ?? null,
+    // Issue #259: present only for a video, audio, gallery or live stream item.
+    ...(draft.contentType ? { contentType: draft.contentType, ...(draft.contentType === 'live' ? { liveStream: draft.liveDetails ?? null } : {}) } : {}),
     hasModules: !!draft.storyBlocks?.length || !!draft.modulesUnreadable,
     photos: listPhotos(draft.id).map((p) => ({
       position: p.position,

@@ -264,7 +264,9 @@ try {
 
   section('who, refused, conflicts');
   let r = await get('/admin/features', 'admin');
-  check('the screen lists every feature, ticked, with a page user', r.status === 200 && FEATURE_KEYS.every((k) => new RegExp(`value="${k}" checked`).test(r.text)) && r.text.includes('name="page_user"'));
+  // The content types (issue #259) start off, so with nothing saved they are the ones not ticked.
+  const TYPES = ['videos', 'podcasts', 'galleries', 'livestreams'];
+  check('the screen lists every feature, ticked unless it starts off, with a page user', r.status === 200 && FEATURE_KEYS.every((k) => new RegExp(`value="${k}" checked`).test(r.text) === !TYPES.includes(k)) && r.text.includes('name="page_user"'));
   r = await get('/admin/settings', 'modern');
   check('Settings lists Features, its search and quick search find it, and Help explains it', r.text.includes('/admin/features') && (await get('/admin/settings?q=turn+off+events', 'modern')).text.includes('/admin/features') && (await get('/admin/find?q=features', 'modern')).text.includes('/admin/features') && (await get('/admin/help', 'modern')).text.includes('/admin/features'));
   check('the menu has it for administrators only', (await get('/admin', 'admin')).text.includes('href="/admin/features"') && !(await get('/admin', 'editor')).text.includes('/admin/features'));
@@ -272,8 +274,8 @@ try {
   for (const who of ['editor', 'custom']) check(`${who}: the screen and saving are refused`, (await get('/admin/features', who)).status === 403 && (await save(['listen'], { who })).status === 403 && version() === 0);
   check('a wrong Origin is refused', (await save(['listen'], { origin: 'https://evil.example' })).status === 403 && version() === 0);
   check('another person’s open page is refused', (await save(['listen'], { pageUser: P.editor.id })).status === 409 && version() === 0);
-  check('saving nothing new writes no row', (await save([])).loc === '/admin/features?n=unchanged' && version() === 0);
-  await turnOff(['listen']);
+  check('saving nothing new writes no row', (await save(TYPES)).loc === '/admin/features?n=unchanged' && version() === 0);
+  await turnOff(['listen', ...TYPES]);
   r = await save(['calendar'], { who: 'admin2', ver: 0 });
   check('a stale save is a 409 that saves nothing and keeps the ticks', r.status === 409 && version() === 1 && !/value="calendar" checked/.test(r.text) && /value="listen" checked/.test(r.text) && /Saved now: <strong[^>]*>off</.test(r.text) && r.text.includes('name="version" value="1"'), String(r.status));
   const entry = one("SELECT detail, target FROM audit_log WHERE action = 'features.update'");

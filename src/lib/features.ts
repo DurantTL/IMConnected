@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './db/db-core.mjs';
+import { CONTENT_TYPES, isContentType, TYPE_FEATURE, TYPE_SQL, type ContentType } from './content-types.ts';
 import { FEATURE_KEYS, FEATURES, pathIsOff, readFeaturesRow, type FeatureEntry, type FeatureKey } from './features-rules.ts';
 
 export type { FeatureKey };
@@ -70,13 +71,18 @@ export const actionOff = (action: string): boolean => {
 // ---------- announcements and events: a type of content, not only a screen ----------
 export type NoticeKind = 'announcement' | 'event';
 const KIND_FEATURE = { announcement: 'announcements', event: 'events' } as const;
-/** Is this type of content on? A story (and anything that is neither) always is. */
-export const kindOn = (kind: string | null | undefined): boolean => (kind === 'announcement' || kind === 'event' ? featureOn(KIND_FEATURE[kind]) : true);
+/** Is this type of content on? A story (and anything this release does not know) always is. */
+export const kindOn = (kind: string | null | undefined): boolean => (kind === 'announcement' || kind === 'event' ? featureOn(KIND_FEATURE[kind]) : isContentType(kind) ? featureOn(TYPE_FEATURE[kind]) : true);
+/** The content types (issue #259) that are off. */
+export const offTypes = (): ContentType[] => CONTENT_TYPES.filter((t) => !featureOn(TYPE_FEATURE[t]));
 export const offKinds = (): NoticeKind[] => (['announcement', 'event'] as const).filter((k) => !kindOn(k));
 
 /** SQL leaving out rows of a type that is off ('' when none is): `alias` is the table's, with its dot. Constant words only. */
-export const hiddenKindSql = (alias = ''): string =>
-  offKinds().map((k) => ` AND (CASE WHEN json_valid(${alias}announcement) THEN json_extract(${alias}announcement, '$.kind') END) IS NOT '${k}'`).join('');
+export function hiddenKindSql(alias = ''): string {
+  const types = offTypes();
+  return offKinds().map((k) => ` AND (CASE WHEN json_valid(${alias}announcement) THEN json_extract(${alias}announcement, '$.kind') END) IS NOT '${k}'`).join('')
+    + (types.length ? ` AND (${TYPE_SQL(alias)}) NOT IN (${types.map((t) => `'${t}'`).join(', ')})` : '');
+}
 
 /** After a type's name in the dashboard's lists, so a hidden item is found and understood. */
 export const kindOffNote = (kind: string): string => (kindOn(kind) ? '' : ' (turned off)');

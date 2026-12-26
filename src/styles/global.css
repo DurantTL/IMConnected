@@ -230,6 +230,7 @@ body:not(.admin) .card.row { flex-direction: row-reverse; align-items: flex-star
 body:not(.admin) .card.row .media { flex: 0 0 104px; width: 104px; aspect-ratio: 1; border-radius: 4px; }
 body:not(.admin) .card.row .card-copy { flex: 1 1 auto; gap: 4px; }
 body:not(.admin) .card.row .kicker, body:not(.admin) .card.row p.dek { display: none; }
+body:not(.admin) .card.row .kicker.kicker-type { display: inline-block; } /* issue #259: what a video, gallery or live stream is, always said */
 body:not(.admin) .card.row :is(h2, h3) { font-size: 1.1875rem; line-height: 1.25; }
 @media (min-width: 768px) {
   .sec-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 28px; align-items: start; }
@@ -710,6 +711,7 @@ html body:not(.admin) .magazine-home .block-head a.more { font-size: .9375rem; }
   body:not(.admin) .home-rail .card.default:not(:first-child) .card-copy { padding: 0; gap: 4px; flex: 1; min-width: 0; }
   body:not(.admin) .home-rail .card.default:not(:first-child) .kicker,
   body:not(.admin) .home-rail .card.default:not(:first-child) p.dek { display: none; }
+  body:not(.admin) .home-rail .card.default:not(:first-child) .kicker.kicker-type { display: inline-block; }
   body:not(.admin) .home-rail .card.default:not(:first-child) h3 { font-size: 1.1rem; line-height: 1.25; }
 }
 body:not(.admin) .home-intro-note { font-size:.76rem; }

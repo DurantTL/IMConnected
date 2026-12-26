@@ -55,13 +55,14 @@ const PUBLIC = path.resolve(opt('--public', path.join(here, '../public')));
 // copy to drift). They are TypeScript files with only type annotations, which Node can load by stripping the types: built in
 // from Node 22.18, behind --experimental-strip-types from 22.6 (package.json requires 22.22). On a Node that does not strip by
 // default the script re-runs itself once with the flag, so it works on any 22.6+ image.
-let site, limitsMod, blockMod, announcementMod;
+let site, limitsMod, blockMod, announcementMod, typesMod;
 try {
   // The current definitions (issue #187), read from the database this run writes to; the defaults when nothing is saved.
   site = { ...(await import(path.join(here, '../src/lib/site.ts'))), ...(await import(path.join(here, '../src/lib/sections.ts'))) };
   limitsMod = await import(path.join(here, '../src/lib/limits.ts'));
   blockMod = await import(path.join(here, '../src/lib/story-blocks.ts'));
   announcementMod = await import(path.join(here, '../src/lib/announcement.ts'));
+  typesMod = await import(path.join(here, '../src/lib/content-types.ts'));
 } catch (err) {
   if (!process.env.IMPORT_STRIP_RETRY && /ERR_UNKNOWN_FILE_EXTENSION|Unknown file extension/.test(String(err?.code ?? err))) {
     const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, IMPORT_STRIP_RETRY: '1' } });
@@ -133,6 +134,11 @@ function readStory(file) {
   const storyDesign = fm.storyDesign === undefined || fm.storyDesign === null ? undefined : String(fm.storyDesign);
   if (storyDesign !== undefined && !['standard', 'feature', 'photoEssay'].includes(storyDesign)) throw new Error(`unknown storyDesign "${storyDesign.slice(0, 40)}"`);
   const dropCap = fm.dropCap === undefined || fm.dropCap === null ? undefined : fm.dropCap === true;
+  // Content type (issue #259). Absent means "keep what the database has".
+  const contentType = fm.contentType === undefined || fm.contentType === null ? undefined : String(fm.contentType);
+  if (contentType !== undefined && !typesMod.isContentType(contentType)) throw new Error(`unknown contentType "${contentType.slice(0, 40)}"`);
+  if (contentType && fm.announcement) throw new Error('a story has one type: contentType or announcement, not both');
+  const liveDetails = contentType === 'live' ? typesMod.normalizeLive(fm.liveStream, (v) => blockMod.parseStoryVideo(v)?.url ?? null) : null;
   // Same as the dashboard: every "<" becomes &lt; so no tag, comment or autolink can be stored.
   const storyBlocks = blockMod.escapeStoryBlocks(blockMod.normalizeStoryBlocks(fm.storyBlocks));
   // An image module can only show one of this story's own photos (its lead image or gallery), never another address.
@@ -149,7 +155,7 @@ function readStory(file) {
   return {
     slug, title, dek: str(fm.dek) || undefined, section, additionalSections: fm.additionalSections === undefined ? undefined : site.normalizeAdditionalSections(fm.additionalSections, section), area, column: undefined, author, authorTitle: str(fm.authorTitle) || undefined,
     church: str(fm.church) || undefined, date, image, imageAlt: str(fm.imageAlt) || undefined, photoCredit: str(fm.photoCredit) || undefined,
-    announcement: announcementMod.normalizeAnnouncement(fm.announcement), photos, photoAlts, captions, photoLayout, storyDesign, dropCap, storyBlocks, photoFocus, featured: fm.featured === true, draft: fm.draft === true, body,
+    announcement: announcementMod.normalizeAnnouncement(fm.announcement), photos, photoAlts, captions, photoLayout, storyDesign, dropCap, contentType, liveDetails, storyBlocks, photoFocus, featured: fm.featured === true, draft: fm.draft === true, body,
   };
 }
 
@@ -204,6 +210,7 @@ const same = (row, s) =>
   (row.image ?? undefined) === s.image && (row.image_alt ?? undefined) === s.imageAlt && (row.photo_credit ?? undefined) === s.photoCredit &&
   row.photos === JSON.stringify(s.photos) && row.photo_alts === JSON.stringify(s.photoAlts) && row.photo_layout === s.photoLayout && JSON.stringify(heldBy(row, s.section)) === JSON.stringify(s.additionalSections) && (row.announcement ?? null) === (s.announcement ? JSON.stringify(s.announcement) : null) && (row.story_blocks ?? '[]') === JSON.stringify(s.storyBlocks) && (row.featured === 1) === s.featured &&
   (s.storyDesign === undefined || row.story_design === s.storyDesign) && (s.dropCap === undefined || (row.drop_cap === 1) === s.dropCap) &&
+  (s.contentType === undefined || (row.content_type === s.contentType && (row.content_details ?? null) === (s.liveDetails ? JSON.stringify(s.liveDetails) : null))) &&
   (row.draft === 1) === s.draft && String(row.body).replace(/\r\n?/g, '\n').trim() === s.body &&
   db.prepare('SELECT focal_x, focal_y, zoom, fit, fit_fill, caption FROM story_photos WHERE story_id = ? ORDER BY position').all(row.id).every((p, i) => p.focal_x === (s.photoFocus[i]?.focalX ?? 50) && p.focal_y === (s.photoFocus[i]?.focalY ?? 50) && p.zoom === (s.photoFocus[i]?.zoom ?? 1) && p.fit === (s.photoFocus[i]?.fit ?? 'cover') && p.fit_fill === (s.photoFocus[i]?.fitFill ?? 'blur') && p.caption === (s.captions?.[i] ?? ''));
 
@@ -269,6 +276,11 @@ for (const f of files) {
         } else {
           id = Number(db.prepare(`INSERT INTO stories (title, dek, section, area, story_column, author, author_title, church, date, image, image_alt, photo_credit,
             photos, photo_alts, featured, draft, body, status, source, published_at, updated_at, content_hash, photo_layout, story_blocks, announcement, additional_sections, extra_sections, first_live_at, slug) VALUES (${Array(cols.length + 2).fill('?').join(',')})`).run(...cols, cols[19], slug).lastInsertRowid);
+        }
+        if (s.contentType !== undefined) {
+          db.prepare('UPDATE stories SET content_type = ?, content_details = ?, rev = rev + 1 WHERE id = ?').run(s.contentType, s.liveDetails ? JSON.stringify(s.liveDetails) : null, id);
+        } else if (s.announcement) {
+          db.prepare("UPDATE stories SET content_type = '', content_details = NULL, rev = rev + 1 WHERE id = ?").run(id);
         }
         if (s.storyDesign !== undefined || s.dropCap !== undefined) {
           db.prepare('UPDATE stories SET story_design = COALESCE(?, story_design), drop_cap = COALESCE(?, drop_cap), rev = rev + 1 WHERE id = ?').run(s.storyDesign ?? null, s.dropCap === undefined ? null : s.dropCap ? 1 : 0, id);

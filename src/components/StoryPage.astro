@@ -1,4 +1,6 @@
 ---
+import { TYPE_BADGE } from '../lib/content-types';
+import { GALLERY_CSS, LIVE_CSS, VIDEO_TYPE_CSS, renderLive } from '../lib/type-render';
 import { featureOn } from '../lib/features';
 // The whole story page.
 // The default slot is the rendered story body.
@@ -73,15 +75,17 @@ const plan = planPhotos(layout, allPhotos.length);
 const leadPhoto = d.image && !inlinePhotos.has(d.image) && !inlineIndices.has(0) ? allPhotos[0] : undefined;
 const plainGallery = leadPhoto ? allPhotos.slice(1) : allPhotos;
 const leadFocus = d.announcement ? undefined : photoFocusStyle(leadPhoto);
+const type = d.contentType; // issue #259: a typed item uses the Standard design
 // Story design (issue #193). Feature and Photo essay open with the first photo, wide; without a suitable one the page is
 // exactly the Standard page. Only then is the file's size read.
-const opening = d.storyDesign && d.storyDesign !== 'standard' && !d.announcement && leadPhoto ? sizeOf(d.image) : undefined;
-const { design } = effectiveDesign(d.storyDesign, !!d.announcement, { present: !!d.image, inline: !leadPhoto, ...opening, zoom: leadPhoto?.zoom, fit: leadPhoto?.fit });
+const opening = d.storyDesign && d.storyDesign !== 'standard' && !d.announcement && !type && leadPhoto ? sizeOf(d.image) : undefined;
+const { design } = effectiveDesign(d.storyDesign, !!d.announcement || !!type, { present: !!d.image, inline: !leadPhoto, ...opening, zoom: leadPhoto?.zoom, fit: leadPhoto?.fit });
 const designed = design !== 'standard';
 // In Feature the chosen layout arranges the photos after the opening one; Photo essay shows them one after another.
 const others = designed ? allPhotos.slice(1) : allPhotos;
 const otherPlan = designed ? planPhotos(layout, others.length) : plan;
-const laid = !d.announcement && design !== 'photoEssay' && otherPlan.mode === 'layout' && (designed || !!d.image || inlineCount > 0);
+const bigPhotos = type === 'gallery' ? allPhotos : [];
+const laid = !d.announcement && !bigPhotos.length && design !== 'photoEssay' && otherPlan.mode === 'layout' && (designed || !!d.image || inlineCount > 0);
 const galleryPhotos = laid ? otherPlan.rest.map((i) => others[i]) : null;
 const essayPhotos = design === 'photoEssay' ? others.map((p) => {
   const size = sizeOf(p.src);
@@ -102,6 +106,7 @@ const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits
 // Issue #198: the Feature opening photo settles once; never in an administrator's preview.
 const settles = design === 'feature' && !/^\/admin(\/|$)/.test(Astro.url.pathname);
 const announcementDetails = await renderAnnouncementDetails(d.announcement);
+const liveBox = type === 'live' ? renderLive(d.liveStream, d.title) : '';
 // Issue #191: "Updated" shows the latest public change; corrections are all listed, oldest first. Plain text.
 const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
 const corrections = d.corrections ?? [];
@@ -112,7 +117,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>
   {usesPhotoSize(d.storyBlocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   {hasAudio && <style is:inline slot="head" set:html={AUDIO_CSS}></style>}
-  {hasClip && <style is:inline slot="head" set:html={CLIP_CSS}></style>}
+  {hasClip && <style is:inline slot="head" set:html={CLIP_CSS}></style>}{type === 'gallery' && <style is:inline slot="head" set:html={GALLERY_CSS}></style>}{type === 'live' && <style is:inline slot="head" set:html={LIVE_CSS}></style>}{type === 'video' && <style is:inline slot="head" set:html={VIDEO_TYPE_CSS}></style>}
   <script type="application/ld+json" slot="head" set:html={JSON.stringify({
     '@context': 'https://schema.org',
     '@type': 'NewsArticle',
@@ -131,7 +136,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
       <header class="article-heading">
       <div class="article-categories">
         {section && <a class="kicker" href={`/${d.section}/`}>{section.label}</a>}
-        {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}
+        {sub && (<><span class="kicker"><span class="sep">/</span></span>{subHref ? <a class="kicker" href={subHref}>{sub}</a> : <span class="kicker">{sub}</span>}</>)}{type && <><span class="kicker" aria-hidden="true"> · </span><span class="kicker type-label">{TYPE_BADGE[type]}</span></>}
         {inSectionOrder(d.additionalSections ?? []).filter((key) => key !== d.section).map((key, i) => <>{(section || i > 0) && <span class="kicker" aria-hidden="true"> · </span>}<a class="kicker" href={`/${key}/`} data-sec={sectionAccents ? key : undefined}>{getSection(key)?.label}</a></>)}
       </div>
       <h1 class={design === 'feature' && d.title.length > 70 ? 'is-long' : undefined}>{d.title}</h1>
@@ -172,7 +177,17 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
         </section>
       )}
 
-      {Astro.props.videoTop && <Fragment set:html={Astro.props.videoTop} />}
+      {Astro.props.videoTop && <Fragment set:html={Astro.props.videoTop} />}{liveBox && <Fragment set:html={liveBox} />}{bigPhotos.length > 0 && (
+        <section class="type-gallery" aria-label="Photos">
+          {bigPhotos.map((p) => (
+            <figure>
+              <a href={p.src} data-photo><img src={p.src} alt={p.alt} loading="lazy" decoding="async" /></a>
+              {p.caption && <figcaption class="photo-caption">{p.caption}</figcaption>}
+            </figure>
+          ))}
+          {d.photoCredit && <p class="photo-credit">Photo: {d.photoCredit}</p>}
+        </section>
+      )}
 
       {designed && leadPhoto && (
         <figure class="design-opener" data-settle={settles || undefined}>
@@ -187,7 +202,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
 
       {laid && <StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed ? undefined : d.photoCredit} />}
 
-      {!designed && leadPhoto && !laid && (
+      {!designed && !bigPhotos.length && leadPhoto && !laid && (
         <figure>
           {d.announcement ? <a class="story-flyer" href={leadPhoto.src} data-photo aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge flyer'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style="width:100%;height:auto;object-fit:contain;" /></a> : (leadPhoto.zoom ?? 1) > 1 || leadPhoto.fit === 'contain' ? <a class="story-lead-crop" href={leadPhoto.src} data-photo {...(photoFrameAttrs(leadPhoto, leadPhoto.src, '16/9') ?? {})} aria-label={d.imageAlt?.trim() ? undefined : 'Enlarge story photo'}><img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style={`${leadFocus}aspect-ratio:16/9;object-fit:cover;`} /></a> : <img src={leadPhoto.src} alt={d.imageAlt ?? ''} loading="eager" style={leadFocus ? `${leadFocus}aspect-ratio:16/9;object-fit:cover;` : undefined} />}
           {leadPhoto.caption ? (
@@ -222,7 +237,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
         </section>
       )}
 
-      {!laid && design !== 'photoEssay' && plainGallery.length > 0 && (
+      {!laid && !bigPhotos.length && design !== 'photoEssay' && plainGallery.length > 0 && (
         <section class="gallery" aria-label="Photos">
           {plainGallery.map((p) => p.caption
             ? <figure class="gallery-item"><a href={p.src} {...(photoFrameAttrs(p, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" style={photoFocusStyle(p)} /></a><figcaption class="photo-caption">{p.caption}</figcaption></figure>

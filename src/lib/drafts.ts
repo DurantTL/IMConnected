@@ -1,3 +1,4 @@
+import { CONTENT_TYPES, NOTICE_SQL, isContentType, readContentType, readLiveDetails, settleType, type ContentType, type ContentTypeValue, type LiveDetails } from './content-types';
 import { featureOn, hiddenKindSql, kindOn } from './features';
 import { draftExtraSql, sectionMembershipSql } from './site';
 import { usesAllowedAudio } from './audio-files';
@@ -29,7 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
 import { mustClean } from './photo-clean.mjs';
-import { AgentError, AgentConflict, assertPhotoMarkers, checkSuggestionFuture, refusalDetails, refusalReason, type RefusalReason, refuseWhatIsOff } from './agent';
+import { AgentError, assertLiveType, mergeAgentLive, AgentConflict, assertPhotoMarkers, checkSuggestionFuture, refusalDetails, refusalReason, type RefusalReason, refuseWhatIsOff } from './agent';
 import { getDb } from './db';
 import { dataDir } from './db/db-core.mjs';
 import { defaultArea, getSection, isValidArea } from './sections';
@@ -55,6 +56,10 @@ export const FIELD_MAX = { title: 300, dek: 600, short: 200, body: 100_000 };
 
 export interface DraftFields {
   announcement?: Announcement | null;
+  /** The content type (issue #259, src/lib/content-types.ts). undefined = not sent (a save keeps the stored one); '' = none. */
+  contentType?: ContentTypeValue;
+  /** A live stream's start, end and watch link. undefined = not sent; null = none. */
+  liveDetails?: LiveDetails | null;
   title: string;
   dek: string;
   section: string;
@@ -231,6 +236,10 @@ function toDraft(r: Row): Draft {
     storyBlocks: blocks ?? undefined,
     ...(blocks === null ? { modulesUnreadable: true } : {}),
     announcement: parseAnnouncement(r.announcement),
+    // Unknown (a later release's type) is "not said", so a save or publish through this release keeps it.
+    // An announcement beside a type was put there by an earlier release, so it is the later choice (TYPE_SQL says the same).
+    contentType: parseAnnouncement(r.announcement) ? '' : r.content_type === '' || r.content_type === undefined || isContentType(r.content_type) ? readContentType(r.content_type) : undefined,
+    liveDetails: r.content_type === 'live' && !parseAnnouncement(r.announcement) ? readLiveDetails(r.content_details) : null,
     slug: sn(r.slug),
     publishedCommit: sn(r.published_commit),
     submitterName: sn(r.submitter_name),
@@ -304,7 +313,7 @@ export interface NewDraft {
 
 /** Create a draft (also the entry point for the submit form and Studio in the next issue). */
 export function createDraft(opts: NewDraft): number {
-  const made = emptyFields(opts.fields);
+  const made = settleType(emptyFields(opts.fields));
   const f = { ...made, ...settleSections(getDb(), { section: made.section, area: made.area, additionalSections: made.additionalSections }) };
   f.area ??= '';
   const bulletin = announcementJson(f.announcement);
@@ -329,12 +338,26 @@ export function createDraft(opts: NewDraft): number {
   const id = Number(r.lastInsertRowid);
   getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ?, extra_sections = ? WHERE id = ?').run(bulletin, ...splitAdditionalSections(parseAdditionalSections(f.additionalSections, f.section)), id);
   writeDraftDesign(id, f.storyDesign, f.dropCap);
+  writeDraftType(id, f.contentType, f.liveDetails);
   if (f.authorId !== undefined) writeDraftAuthor(id, f.authorId);
   if (f.churchId !== undefined) writeDraftChurch(id, f.churchId);
   if (f.newsletterIssue) writeDraftIssue(id, f.newsletterIssue);
   if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
   if (blocks !== undefined) getDb().prepare('UPDATE drafts SET story_blocks = ?, body = ? WHERE id = ?').run(JSON.stringify(blocks), blocks.length ? storyBlocksToMarkdown(blocks) : f.body, id);
   return id;
+}
+
+/** Sets a draft's content type and a live stream's details; an undefined value keeps the stored one. */
+export function writeDraftType(id: number, type: ContentTypeValue | undefined, live: LiveDetails | null | undefined): void {
+  if (type !== undefined) getDb().prepare("UPDATE drafts SET content_type = ? WHERE id = ?").run(type, id);
+  // Details belong to a live stream only: any other type has none, and '' leaves an unknown later type's alone.
+  if (type !== undefined && type !== 'live' && type !== '') getDb().prepare('UPDATE drafts SET content_details = NULL WHERE id = ?').run(id);
+  if (live !== undefined) getDb().prepare("UPDATE drafts SET content_details = ? WHERE id = ? AND (content_type = 'live' OR ? IS NULL)").run(live ? JSON.stringify(live) : null, id, live ? 1 : null);
+}
+
+/** A type a later release added can't be said here, so the draft of such a story gets the stored values as they are. */
+function copyStoryType(id: number): void {
+  getDb().prepare('UPDATE drafts SET (content_type, content_details) = (SELECT s.content_type, s.content_details FROM stories s WHERE s.slug = drafts.slug) WHERE id = ? AND EXISTS (SELECT 1 FROM stories s WHERE s.slug = drafts.slug)').run(id);
 }
 
 /** Sets a draft's page design; an undefined value keeps the stored one. */
@@ -398,7 +421,8 @@ export const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'all', label: 'All' },
 ];
 
-export type ContentKind = 'story' | 'announcement' | 'event';
+export type ContentKind = 'story' | 'announcement' | 'event' | ContentType;
+export const CONTENT_KINDS: readonly ContentKind[] = ['story', 'announcement', 'event', ...CONTENT_TYPES];
 
 // ---- Drafts list (issue #139): search, filters, sorting and pages, all in SQL ----
 export type DraftSort = 'updated' | 'created_desc' | 'created_asc' | 'date_desc' | 'title' | 'scheduled' | 'due';
@@ -453,7 +477,7 @@ export interface DraftListFilter {
 export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unknown } = {}, defaultKind: ContentKind | 'all' = 'all'): DraftListFilter {
   const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
   const status = STATUS_FILTERS.some((f) => f.value === raw.status) ? (raw.status as StatusFilter) : 'open';
-  const asked = raw.kind === 'story' || raw.kind === 'announcement' || raw.kind === 'event' || raw.kind === 'all' ? raw.kind : defaultKind;
+  const asked = raw.kind === 'all' || (CONTENT_KINDS as readonly unknown[]).includes(raw.kind) ? (raw.kind as ContentKind | 'all') : defaultKind;
   const kind = kindOn(asked) ? asked : 'all'; // issue #296: a type that is turned off is not a filter
   const sectionRaw = str(raw.section);
   const sectionKey = sectionRaw ? (currentSectionKey(sectionRaw) as string) : '';
@@ -484,7 +508,7 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   return { q, status, kind, section, source, review, assigned, overdue, work, check, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
 }
 
-export const KIND_SQL = "CASE WHEN json_valid(d.announcement) THEN COALESCE(json_extract(d.announcement,'$.kind'),'story') ELSE 'story' END";
+export const KIND_SQL = `CASE WHEN ${NOTICE_SQL('d.')} THEN json_extract(d.announcement,'$.kind') WHEN d.content_type IN (${CONTENT_TYPES.map((t) => `'${t}'`).join(', ')}) THEN d.content_type ELSE 'story' END`;
 /** The same rule as readReviewState(), in SQL. */
 export const REVIEW_SQL = "CASE WHEN d.review_state IN ('draft', 'changes') THEN d.review_state WHEN d.review_state = 'approved' AND d.review_version = d.updated_at THEN 'approved' ELSE 'submitted' END";
 const SORT_SQL: Record<DraftSort, string> = {
@@ -671,7 +695,7 @@ export function listDraftsPage(input: { [K in keyof DraftListFilter]?: unknown }
     id: n(r.id),
     status: r.status as DraftStatus,
     source: r.source as DraftSource,
-    kind: (r.kind === 'announcement' || r.kind === 'event' ? r.kind : 'story') as ContentKind,
+    kind: (CONTENT_KINDS as readonly unknown[]).includes(r.kind) ? (r.kind as ContentKind) : 'story',
     title: s(r.title),
     section: s(r.section),
     additionalSections: readAdditionalSections(r.additional_sections, r.extra_sections, s(r.section)),
@@ -818,6 +842,7 @@ export function saveDraft(id: number, expected: number, f: DraftFields, photoAlt
 }
 
 function saveDraftInTransaction(id: number, expected: number, f: DraftFields, photoAlts: Map<number, string>, userId: number, layout: string | null = null, photoFocus: Map<number, PhotoCrop> = new Map(), forceRevision = false, photoCaptions: Map<number, string> = new Map()): SaveResult {
+  f = settleType(f);
   const bulletin = f.announcement === undefined ? undefined : announcementJson(f.announcement);
   // Restoring a revision (forceRevision) puts stored values back, so the keys it holds count as stored.
   const held = getDraft(id);
@@ -834,9 +859,11 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     const actor = loadActor(userId), item = loadDraftItem(id);
     if (!can(actor, 'draft.view', item)) return fail('invalid', 'draft_gone') as SaveResult;
     if (!isEditable({ status: cur.status })) return fail('locked', 'closed') as SaveResult;
-    if (item?.off || (f.announcement && !kindOn(f.announcement.kind))) return fail('forbidden', 'feature_off');
+    if (item?.off || (f.announcement && !kindOn(f.announcement.kind)) || (f.contentType && !kindOn(f.contentType))) return fail('forbidden', 'feature_off');
     if (!can(actor, 'draft.edit', item)) return lockedByReview(actor, item) ? LOCKED_BY_REVIEW : FORBIDDEN;
     if (cur.modulesUnreadable) return fail('invalid', 'modules_newer') as SaveResult;
+    // The form can only say "Story" for a type a later release added, so that is "not said": the type and its details stay.
+    if (cur.contentType === undefined && !f.contentType && !f.announcement) f = { ...f, contentType: undefined, liveDetails: undefined };
     // Issue #178: a change of primary section needs rights over the stored one (read above, inside this transaction) and the new one.
     if (!mayMoveDraft(actor, item!, f.section)) return fail('forbidden', 'section_not_yours') as SaveResult;
     // Fields this person may not set keep their stored value, whatever was posted or restored.
@@ -885,6 +912,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     const cap = getDb().prepare('UPDATE draft_photos SET caption = ? WHERE id = ? AND draft_id = ?');
     for (const [pid, caption] of photoCaptions) cap.run(caption.slice(0, 300), pid, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
+    writeDraftType(id, f.contentType, f.liveDetails);
     if (link !== null) writeDraftAuthor(id, link);
     if (church !== null) writeDraftChurch(id, church);
     if (topics !== null) writeDraftTopics(id, topics);
@@ -1463,12 +1491,12 @@ export function markUnpublished(slug: string, userId: number): void {
  * Unpublish returns it to review with the edited section, category, featured flag and date instead of stale ones. Call inside
  * the transaction that wrote the story. Open drafts are never touched (the bulk edit refuses those stories).
  */
-export function syncPublishedDraftFields(slug: string, draftId: number | undefined, f: { section: string; area: string; column: string; additionalSections: string[]; featured?: boolean; date: string; announcement?: Announcement | null }): void {
+export function syncPublishedDraftFields(slug: string, draftId: number | undefined, f: { section: string; area: string; column: string; additionalSections: string[]; featured?: boolean; date: string; announcement?: Announcement | null; clearsType?: boolean }): void {
   const now = Date.now();
   // `announcement` undefined keeps the closed draft's value; null or an object (a bulk content-type change, issue #154) replaces it.
   getDb()
-    .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, extra_sections = ?, featured = COALESCE(?, featured), date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
-    .run(f.section, f.area, '', ...splitAdditionalSections(f.additionalSections), f.featured === undefined ? null : f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), now, slug, draftId ?? -1);
+    .prepare("UPDATE drafts SET section = ?, area = ?, story_column = ?, additional_sections = ?, extra_sections = ?, featured = COALESCE(?, featured), date = ?, announcement = CASE WHEN ? THEN ? ELSE announcement END, content_type = CASE WHEN ? THEN '' ELSE content_type END, content_details = CASE WHEN ? THEN NULL ELSE content_details END, updated_at = MAX(?, updated_at + 1) WHERE status = 'published' AND (slug = ? OR id = ?)")
+    .run(f.section, f.area, '', ...splitAdditionalSections(f.additionalSections), f.featured === undefined ? null : f.featured ? 1 : 0, f.date, f.announcement === undefined ? 0 : 1, f.announcement === undefined ? null : announcementJson(f.announcement), f.clearsType ? 1 : 0, f.clearsType ? 1 : 0, now, slug, draftId ?? -1);
 }
 
 let lastCleanup = 0;
@@ -1523,6 +1551,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
       )
       .run(f.title, f.dek, f.section, f.area, '', f.author, f.authorTitle, f.church, f.date, f.photoCredit, f.photoLayout, f.featured ? 1 : 0, f.body, now, userId, id);
     writeDraftDesign(id, f.storyDesign, f.dropCap);
+    if (f.contentType === undefined) copyStoryType(id); else writeDraftType(id, f.contentType, f.liveDetails ?? null);
     writeDraftAuthor(id, f.authorId ?? null); // a reopened draft mirrors the story
     writeDraftChurch(id, f.churchId ?? null);
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
@@ -1558,6 +1587,7 @@ export function createDraftFromStory(userId: number, slug: string, f: DraftField
     requireStoryRights(userId, [f.section, live?.section], slug);
     // A new draft copies the story's Featured value as it is now.
     const id = createDraft({ source: 'editor', userId, fields: { ...f, featured: live ? live.featured === 1 : f.featured }, slug });
+    if (f.contentType === undefined) copyStoryType(id);
     replacePhotos(id, photos);
     remapStoryBlocks(id, f.storyBlocks);
     return id;
@@ -1723,8 +1753,12 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
           id = createDraft({ source: 'studio', status: 'published', fields, slug: st.slug });
           getDb().prepare('UPDATE drafts SET published_commit = ?, published_at = ?, published_via_studio = 1, key_points = ? WHERE id = ?').run(commit, now, liveKeyPoints, id);
         }
-        const liveDesign = getDb().prepare('SELECT story_design, drop_cap FROM stories WHERE slug = ?').get(st.slug) as { story_design: string; drop_cap: number } | undefined;
-        if (liveDesign) writeDraftDesign(id, storyDesignOrDefault(liveDesign.story_design), liveDesign.drop_cap === 1);
+        const liveDesign = getDb().prepare('SELECT story_design, drop_cap, content_type, content_details FROM stories WHERE slug = ?').get(st.slug) as { story_design: string; drop_cap: number; content_type: string; content_details: string | null } | undefined;
+        if (liveDesign) {
+          writeDraftDesign(id, storyDesignOrDefault(liveDesign.story_design), liveDesign.drop_cap === 1);
+          // The content type is the story's, byte for byte: Studio never sends one, so a later release's type stays.
+          getDb().prepare('UPDATE drafts SET content_type = ?, content_details = ? WHERE id = ?').run(liveDesign.content_type, liveDesign.content_details, id);
+        }
         // Photos: only a Studio draft's own are replaced (it holds no uploads); another draft's uploaded files are never deleted.
         // A rejected draft may still hold its uploads: they are replaced and the files deleted once the commit below succeeds.
         const keepsUploads = cur && cur.source !== 'studio' && cur.status !== 'rejected' && listPhotos(id).some((p) => p.path);
@@ -1756,6 +1790,10 @@ export interface AgentDraftInput {
   announcement?: Announcement | null;
   /** A partial announcement merged into the stored one (create: must carry `kind`). */
   announcementPatch?: Record<string, unknown>;
+  /** Issue #259: undefined = not sent; '' = none. */
+  contentType?: ContentTypeValue;
+  /** A partial live stream object merged into the stored one; null removes the details. */
+  livePatch?: Record<string, unknown> | null;
   authorTitle?: string;
   photoCredit?: string;
   /** undefined = not sent. */
@@ -1832,7 +1870,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         id = Number(existing.id);
         status = 'updated';
         const current = getDraft(id)!;
-        refuseWhatIsOff([current.announcement?.kind, input.announcement?.kind, input.announcementPatch?.kind], input.newsletterIssue !== undefined);
+        refuseWhatIsOff([current.announcement?.kind, input.announcement?.kind, input.announcementPatch?.kind, current.contentType, input.contentType], input.newsletterIssue !== undefined);
         if (current.modulesUnreadable) throw new AgentConflict('modules_newer', ERRORS.modules_newer, 409, { reason: 'modules_newer', message: ERRORS.modules_newer });
         // Omitted keys keep the stored value; "" (or null) on an optional text field clears it.
         const sets: string[] = [];
@@ -1859,7 +1897,12 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         if (sent('area') && area && !isValidArea(section, area)) throw new AgentError('bad_area', section ? 'That area is not valid for this section.' : 'Send a section together with an area.');
         if (area !== current.area) set('area', area);
         if (input.photoLayout !== null) set('photo_layout', input.photoLayout);
-        if (input.announcement !== undefined) set('announcement', announcementJson(input.announcement));
+        const notice = !!(input.announcement || input.announcementPatch);
+        const type = input.contentType !== undefined ? input.contentType : notice ? '' : undefined;
+        const live = input.livePatch !== undefined ? mergeAgentLive(current.liveDetails, input.livePatch) : type !== undefined && type !== 'live' ? null : undefined;
+        assertLiveType(type ?? current.contentType ?? '', live ?? null);
+        if (type) set('announcement', null);
+        else if (input.announcement !== undefined) set('announcement', announcementJson(input.announcement));
         else if (input.announcementPatch) set('announcement', announcementJson(mergeAgentAnnouncement(current.announcement ?? null, input.announcementPatch)));
         if (sent('body') || input.photos) assertPhotoMarkers(sent('body') ? input.body : current.body, input.photos ? input.photos.length : listPhotos(id).length);
         if (input.date) set('date', input.date);
@@ -1869,6 +1912,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
           .run(...args, now, id);
         if (Number(r.changes) !== 1) return refuse(db.prepare('SELECT id, status, updated_by, slug, published_commit, unpublished_at FROM drafts WHERE id = ?').get(id) as ExistingAgentRow);
         db.prepare('UPDATE drafts SET additional_sections = ?, extra_sections = ? WHERE id = ?').run(...splitAdditionalSections(keepUnknownSections(parseAdditionalSections(input.additionalSections === undefined ? current.additionalSections : input.additionalSections, section), current.additionalSections, section)), id);
+        writeDraftType(id, type, live);
         if (input.newsletterIssue !== undefined) writeDraftIssue(id, resolveAgentIssue(input.newsletterIssue));
         if (input.keyPoints !== undefined) db.prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(input.keyPoints), id);
         if (input.photos) {
@@ -1877,7 +1921,9 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         }
       } else {
         status = 'created';
-        refuseWhatIsOff([input.announcement?.kind, input.announcementPatch?.kind], input.newsletterIssue !== undefined);
+        refuseWhatIsOff([input.announcement?.kind, input.announcementPatch?.kind, input.contentType], input.newsletterIssue !== undefined);
+        const liveDetails = input.livePatch ? mergeAgentLive(null, input.livePatch) : null;
+        assertLiveType(input.contentType ?? '', liveDetails);
         if (!input.title) throw new AgentError('title_required', 'A story needs a title.');
         if (!input.body) throw new AgentError('body_required', 'A story needs body text.');
         if (input.area && !input.section) throw new AgentError('bad_area', 'Send a section together with an area.');
@@ -1886,7 +1932,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
         id = createDraft({
           source: 'agent',
           status: 'new',
-          fields: { additionalSections: input.additionalSections, keyPoints: input.keyPoints, announcement, authorTitle: input.authorTitle ?? '', photoCredit: input.photoCredit ?? '', featured: input.featured === true, title: input.title, dek: input.dek, section: input.section, area: input.area, author: input.author, church: input.church, body: input.body, ...(input.photoLayout ? { photoLayout: input.photoLayout } : {}), ...(input.date ? { date: input.date } : {}) },
+          fields: { additionalSections: input.additionalSections, keyPoints: input.keyPoints, announcement, contentType: input.contentType, liveDetails, authorTitle: input.authorTitle ?? '', photoCredit: input.photoCredit ?? '', featured: input.featured === true, title: input.title, dek: input.dek, section: input.section, area: input.area, author: input.author, church: input.church, body: input.body, ...(input.photoLayout ? { photoLayout: input.photoLayout } : {}), ...(input.date ? { date: input.date } : {}) },
           sourceUrl: input.sourceUrl,
           agentNote: input.note || null,
         });

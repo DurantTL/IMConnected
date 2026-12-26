@@ -752,7 +752,9 @@ async function upgrade(old) {
   const own = Number(/drafts\/(\d+)/.exec(made.loc)?.[1]);
   const form = draft({ title: 'Synthetic form story from before' }), untouched = draft({ title: 'Synthetic form story left alone' });
   await post(`/api/admin/drafts/${form}/save`, editFields(form, { version: String(row(form).updated_at), dek: 'Changed before the update.', page_user: String(P.e2.id) }), 'e2', at);
-  const columns = () => JSON.stringify(q('SELECT * FROM drafts ORDER BY id'));
+  // The columns that release has; later migrations may add others.
+  const names = q('PRAGMA table_info(drafts)').map((c) => c.name).join(', ');
+  const columns = () => JSON.stringify(q(`SELECT ${names} FROM drafts ORDER BY id`));
   const was = columns();
   db.close();
   await stop(OLD_PORT);

@@ -1,10 +1,11 @@
 ---
+import { CONTENT_TYPES, TYPE_LABEL, TYPE_PLURAL, isContentType, typeListPath } from '../lib/content-types';
 import { publishingRules, publisherCount } from '../lib/publishing';
 import { featureOn, kindOn, kindOffNote } from '../lib/features';
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
 import { sections } from '../lib/sections';
-import { WORK_LABEL, assignSections, DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
+import { countOpenDrafts, WORK_LABEL, assignSections, DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
 import { publishedKindCounts } from '../lib/story-store';
 import { listIssues } from '../lib/newsletter-issues';
 import { KIND_LABEL, listHref, pageWindow, sortLabel, type ListView } from '../lib/draft-list-ui';
@@ -52,7 +53,7 @@ const kind = f.kind;
 // "Default order" submits an empty sort, which means the default for the chosen status (soonest first for Scheduled).
 const defaultSort = f.status === 'scheduled' ? 'scheduled' : 'updated';
 const DEFAULT_SORT_NOTE = { updated: 'recently updated', scheduled: 'soonest scheduled' } as const;
-const queueTitle = kind === 'event' ? 'Events' : kind === 'announcement' ? 'Announcements' : kind === 'all' ? 'All drafts' : 'Stories';
+const queueTitle = isContentType(kind) ? TYPE_PLURAL[kind] : kind === 'event' ? 'Events' : kind === 'announcement' ? 'Announcements' : kind === 'all' ? 'All drafts' : 'Stories';
 const newKind = kind === 'all' ? 'story' : kind;
 const counts = countDraftsByStatus(kind, scope);
 // The Published card (issue #164): live items of this page's type; it opens the published list, it is not a draft status.
@@ -68,6 +69,8 @@ const issues = seesIssues ? listIssues() : [];
 const issueKnown = !f.issue || f.issue === 'none' || issues.some((i) => String(i.number) === f.issue);
 
 // The overview blocks belong to the plain, unfiltered /admin view.
+// Issue #259: /admin opens on stories, so drafts of another type that are waiting are named there with a way to them.
+const otherTypes = fixedKind || kind === 'all' ? [] : CONTENT_TYPES.filter((t) => t !== kind && kindOn(t)).map((t) => ({ t, n: countOpenDrafts(t, scope) })).filter((o) => o.n);
 const showHome = !fixedKind && ![...q.keys()].some((k) => k !== 'kind');
 const newest = showHome ? listDraftsPage({ kind, status: 'open', sort: 'created_desc' }, scope, user).items.slice(0, 5) : [];
 const recentPublished = showHome && seesLive ? listRecentPublished(5, liveScope) : [];
@@ -124,7 +127,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
       <SectionNote list="drafts" />
     </div>
     <div>
-      <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {newKind}</button></form>
+      <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {isContentType(newKind) ? TYPE_LABEL[newKind].toLowerCase() : newKind}</button></form>
     </div>
   </div>
 
@@ -134,6 +137,10 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
 
   {showHome && backupsOff && (
     <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Stories, photos and editor accounts live only on this server, and the database is now the only copy of the published stories. <a href="/admin/backups">See how</a>.</p>
+  )}
+
+  {otherTypes.length > 0 && (
+    <p class="admin-note" id="other-types">Also waiting: {otherTypes.map(({ t, n }, i) => <>{i > 0 && ', '}<a href={typeListPath(t)} style="display:inline-flex;align-items:center;min-height:44px">{TYPE_PLURAL[t]} ({n})</a></>)}</p>
   )}
 
   <nav aria-label="Show by status">
@@ -213,7 +220,7 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
         <select name="kind">
           <option value="story" selected={kind === 'story'}>Stories</option>
           {kindOn('announcement') && <option value="announcement" selected={kind === 'announcement'}>Announcements</option>}
-          {kindOn('event') && <option value="event" selected={kind === 'event'}>Events</option>}
+          {kindOn('event') && <option value="event" selected={kind === 'event'}>Events</option>}{CONTENT_TYPES.filter((t) => kindOn(t)).map((t) => <option value={t} selected={kind === t}>{TYPE_PLURAL[t]}</option>)}
           <option value="all" selected={kind === 'all'}>All types</option>
         </select>
       </label>

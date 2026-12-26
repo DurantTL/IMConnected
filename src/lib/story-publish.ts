@@ -1,3 +1,4 @@
+import { typeProblem } from './content-types';
 import { kindOn } from './features';
 import { contentProblems, draftRuleCodes, publishingRules } from './publishing';
 import { walkStoryBlocks, mapStoryBlocks, AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY, storyBlockPhotos, mapStoryPhotos } from './story-blocks';
@@ -261,7 +262,7 @@ export interface DraftPublished {
  */
 export async function draftProblems(draft: Draft, photos: readonly DraftPhoto[]): Promise<ErrorCode[]> {
   if (draft.modulesUnreadable) return ['modules_newer'];
-  if (!kindOn(draft.announcement?.kind)) return ['feature_off']; // issue #296
+  if (!kindOn(draft.announcement?.kind) || !kindOn(draft.contentType)) return ['feature_off']; // issues #296 and #259
   let blocks: StoryBlock[];
   try { blocks = normalizeStoryBlocks(draft.storyBlocks ?? []); } catch { return ['blocks_bad']; }
   const out: ErrorCode[] = [];
@@ -271,6 +272,9 @@ export async function draftProblems(draft: Draft, photos: readonly DraftPhoto[])
   if (walkStoryBlocks(blocks).some((b) => ['button', 'video'].includes(b.type) && !b.url)) out.push('link_unsafe');
   if (walkStoryBlocks(blocks).some((b) => b.type === 'audio' && !b.file && !b.url)) out.push('audio_empty');
   if (walkStoryBlocks(blocks).some((b) => b.type === 'clip' && !b.file)) out.push('video_empty');
+  // Issue #259: a type is not published without its own media.
+  const missing = typeProblem(draft.contentType ?? '', { blocks: walkStoryBlocks(blocks), photos: photos.length, live: draft.liveDetails ?? null });
+  if (missing) out.push(missing);
   if (!title) out.push('title_required');
   if (title.length > LIMITS.title) out.push('title_long');
   if (!author) out.push('author_required');
@@ -353,7 +357,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
     churchId: draft.churchId, // issue #185: the same
     topics: draft.topics, seriesId: draft.seriesId, seriesPart: draft.seriesPart, // issue #190: the same
     ...photoFields(stored, alts, title),
-    announcement: draft.announcement, photoLayout: draft.photoLayout, storyDesign: draft.storyDesign, dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
+    announcement: draft.announcement, ...(draft.contentType === undefined ? {} : { contentType: draft.contentType, liveDetails: draft.liveDetails ?? null }), photoLayout: draft.photoLayout, storyDesign: draft.storyDesign, dropCap: draft.dropCap, featured: draft.featured, draft: false, body: escapeHtmlInMarkdown(body), storyBlocks,
     status: 'live', source: draft.source, draftId: draft.id, publishedAt: now, publishedBy: userId, editedAt: now, photoRows: stored.rows,
   };
 
@@ -395,6 +399,8 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
         }
       }
       writeStory(story, now, draft.slug ? 'upsert' : 'insert');
+      // A type a later release added can't be said here; a story that is already stored keeps its own, a new one gets the draft's.
+      if (draft.contentType === undefined && !row) db.prepare('UPDATE stories SET (content_type, content_details) = (SELECT d.content_type, d.content_details FROM drafts d WHERE d.id = ?), rev = rev + 1 WHERE slug = ?').run(draft.id, slug);
       if (note) correctionId = recordNote(slug, note, conferenceDay(new Date(now)), now, userId); // the same transaction: both or neither
       writeDraftAuthor(draft.id, null); // the story now holds the choice; the draft follows it
       writeDraftChurch(draft.id, null);
@@ -482,7 +488,7 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
   tx(() => {
     const row = getStoryBySlug(slug, { includeUnpublished: true });
     if (!row) return;
-    if (!kindOn(row.announcement?.kind)) throw new EditorError('feature_off');
+    if (!kindOn(row.announcement?.kind) || !kindOn(row.contentType)) throw new EditorError('feature_off');
     if (!userMay(userId, 'story.edit', storyItem(slug, row.section))) throw new EditorError('not_allowed');
     const patch = compute(row);
     out = { title: row.title, changed: !!patch };
@@ -499,7 +505,7 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
     const featured = next.featured !== row.featured ? next.featured : undefined;
     writeStory(next, now);
     // The closed draft linked to this story keeps the same metadata, so unpublishing and publishing again cannot revert the edit.
-    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined });
+    syncPublishedDraftFields(slug, row.draftId, { section: next.section, area: next.area ?? '', column: '', additionalSections: next.additionalSections ?? [], featured, date: next.date, announcement: 'announcement' in patch ? next.announcement ?? null : undefined, clearsType: patch.contentType === '' });
   });
   const result = out as { title: string; changed: boolean } | null;
   if (result?.changed) invalidateStories();
@@ -525,7 +531,7 @@ export function loadStory(slug: string): LoadedStory | null {
   return {
     fields: {
       title: s.title, dek: s.dek ?? '', section: s.section, authorId: s.authorId, churchId: s.churchId, additionalSections: s.additionalSections, newsletterIssue: s.newsletterIssue ?? null, keyPoints: normalizeKeyPoints(s.keyPoints), area: s.area ?? '', column: s.column ?? '', author: s.author, authorTitle: s.authorTitle ?? '',
-      church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
+      church: s.church ?? '', date: s.date, photoCredit: s.photoCredit ?? '', announcement: s.announcement, contentType: s.contentType, liveDetails: s.liveDetails ?? null, photoLayout: photoLayoutOrDefault(s.photoLayout), storyDesign: s.storyDesign, dropCap: s.dropCap, featured: s.featured, body: s.body, storyBlocks,
     },
     photos: sources.map((url, i) => {
       const inline = storyBlockPhotos(storyBlocks ?? []).find((b) => b.url === url);
@@ -584,7 +590,10 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
         const stored = getStoryBySlug(p.slug, { includeUnpublished: true });
         if (stored?.modulesUnreadable || (linked && !isEditable(linked) && linked.modulesUnreadable)) throw new PublishError(ERRORS.modules_newer, p.ref);
         // Issue #296: Studio never changes, or puts back on the site, an announcement or event whose type is off.
-        if (!kindOn(stored?.announcement?.kind) || !kindOn(linked?.announcement?.kind)) throw new PublishError(ERRORS.feature_off, p.ref);
+        if (!kindOn(stored?.announcement?.kind) || !kindOn(linked?.announcement?.kind) || !kindOn(stored?.contentType) || !kindOn(linked?.contentType)) throw new PublishError(ERRORS.feature_off, p.ref);
+        // Issue #259: Studio's text takes the place of the modules, so it would leave a video or recording without its media.
+        const missing = typeProblem(stored?.contentType ?? '', { blocks: [], photos: p.photos.length, live: stored?.liveDetails ?? null });
+        if (missing) throw new PublishError(`${ERRORS[missing]} IMConnected Studio can’t send it, so change this item in the dashboard.`, p.ref);
         // Issue #304: the publishing rules, and nothing is written for any story when one is refused. Studio is one
         // token, not a person, so it can never show that a second one looked.
         if (publishingRules().secondPerson) throw new PublishError('A second person has to approve stories on this site, so IMConnected Studio can’t publish them directly. Publish from the dashboard, or ask an administrator to turn the rule off under Settings, Publishing.', p.ref);
