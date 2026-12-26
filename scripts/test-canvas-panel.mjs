@@ -405,6 +405,7 @@ try {
       await w.locator('#f-author').fill('X');
       await w.locator('#f-author').fill('');
       const again = await said();
+      await w.locator('[name="eventLocation"]').fill('A made-up hall'); // it asks only when something would be cleared
       await w.locator('[data-type-control] .ed-seg-opt', { hasText: 'Story' }).click();
       await classic(w);
       const old = await said();

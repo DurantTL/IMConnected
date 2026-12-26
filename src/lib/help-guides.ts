@@ -170,6 +170,12 @@ export const GUIDES: Guide[] = [
     'Tick what your readers need, and untick the rest.',
     'Press “Save”. What is off is hidden everywhere. Nothing is deleted, and turning it on again brings it back.',
   ]),
+  g('search', 'search', 'Help readers find stories', 'search typo spelling mistakes synonyms same meaning first result found nothing', '/admin/search', [
+    'Leave “Forgive typing mistakes” ticked, so a mistyped word like gardn still finds garden.',
+    'Under “Words that mean the same”, type words separated by commas, such as kids, children, and press “Add”.',
+    'Under “Show a story first”, type the words and choose a story.',
+    'To see what readers miss, tick “Keep searches that found nothing” and press “Save”. Nothing about who searched is kept.',
+  ]),
   g('publishing-rules', 'publishing-rules', 'Choose what has to happen before publishing', 'publishing rules second person approve summary alt description transcript confirm ask required', '/admin/publishing-rules', [
     'Tick what you want: a second person to approve, things every story needs, or asking once more before publishing.',
     'Press “Save” and enter your authenticator code if asked. Drafts that don’t meet a rule say what is missing.',

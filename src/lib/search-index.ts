@@ -122,15 +122,37 @@ export async function reindexAll(db: DatabaseSync, yieldToLoop: () => Promise<vo
   return total;
 }
 
-/** Live, non-draft stories matching every word, best first, at most MAX_RESULTS. */
-export function searchIndex(db: DatabaseSync, terms: string[], section?: string): SearchHit[] {
-  const args: (string | number)[] = [ftsQuery(terms)];
+type StoryRow = { slug: string; title: string; dek: string | null; section: string; date: string; author: string; church: string | null; body: string; story_blocks: string };
+const COLUMNS = 's.slug, s.title, s.dek, s.section, s.date, s.author, s.church, s.body, s.story_blocks';
+const hitFrom = (r: StoryRow, words: string[]): SearchHit =>
+  toHit({ slug: r.slug, title: r.title, dek: r.dek ?? undefined, section: r.section, date: r.date, author: r.author, church: r.church ?? undefined, body: r.body, spoken: transcripts(r.story_blocks) }, words);
+
+/**
+ * Live, non-draft stories matching every word, best first, at most `limit`. `match` is the FTS5 string when it is more
+ * than the typed words (words that mean the same, issue #262; only search-words.ts builds one, from quoted words), and
+ * `words` are then what to highlight. Stories named in `skip` are left out.
+ */
+export function searchIndex(db: DatabaseSync, terms: string[], section?: string, match = ftsQuery(terms), words = terms, limit = MAX_RESULTS, skip: string[] = []): SearchHit[] {
+  const args: (string | number)[] = [match];
   if (section) args.push(section, section);
-  args.push(MAX_RESULTS);
+  args.push(...skip, limit);
   const rows = db.prepare(
-    `SELECT s.slug, s.title, s.dek, s.section, s.date, s.author, s.church, s.body, s.story_blocks FROM stories_fts JOIN stories s ON s.id = stories_fts.rowid
-     WHERE stories_fts MATCH ? AND s.status = 'live' AND s.draft = 0${hiddenKindSql('s.')} ${section ? 'AND ' + sectionMembershipSql('s.') : ''}
+    `SELECT ${COLUMNS} FROM stories_fts JOIN stories s ON s.id = stories_fts.rowid
+     WHERE stories_fts MATCH ? AND s.status = 'live' AND s.draft = 0${hiddenKindSql('s.')} ${section ? 'AND ' + sectionMembershipSql('s.') : ''}${skip.length ? ` AND s.slug NOT IN (${skip.map(() => '?').join(',')})` : ''}
      ORDER BY bm25(stories_fts, 10, 4, 3, 2, 1), s.date DESC, s.slug ASC LIMIT ?`,
-  ).all(...args) as unknown as { slug: string; title: string; dek: string | null; section: string; date: string; author: string; church: string | null; body: string; story_blocks: string }[];
-  return rows.map((r) => toHit({ slug: r.slug, title: r.title, dek: r.dek ?? undefined, section: r.section, date: r.date, author: r.author, church: r.church ?? undefined, body: r.body, spoken: transcripts(r.story_blocks) }, terms));
+  ).all(...args) as unknown as StoryRow[];
+  return rows.map((r) => hitFrom(r, words));
+}
+
+/** Does any live, non-draft story hold this word (or, as a prefix, one it starts)? `match` is ftsQuery() of that word. */
+export const anyStory = (db: DatabaseSync, match: string): boolean => !!db.prepare(
+  `SELECT 1 FROM stories_fts JOIN stories s ON s.id = stories_fts.rowid WHERE stories_fts MATCH ? AND s.status = 'live' AND s.draft = 0${hiddenKindSql('s.')} LIMIT 1`,
+).get(match);
+
+/** One live story by its address, as a result: the chosen first result (issue #262). Nothing when it is not on the site. */
+export function storyHit(db: DatabaseSync, slug: string, words: string[], section?: string): SearchHit | undefined {
+  const row = db.prepare(
+    `SELECT ${COLUMNS} FROM stories s WHERE s.slug = ? AND s.status = 'live' AND s.draft = 0${hiddenKindSql('s.')} ${section ? 'AND ' + sectionMembershipSql('s.') : ''}`,
+  ).get(...(section ? [slug, section, section] : [slug])) as StoryRow | undefined;
+  return row ? hitFrom(row, words) : undefined;
 }

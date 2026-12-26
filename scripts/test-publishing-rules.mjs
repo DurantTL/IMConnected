@@ -7,7 +7,7 @@
 // Throwaway DATA_DIR, synthetic data only, no network, no email.
 //   npm run build
 //   node scripts/test-publishing-rules.mjs        # from the repo root; PORT (default 32310, also PORT+1)
-// BASE_REF (default origin/main) is the release compared with; BASE_ROOT uses an already built checkout.
+// BASE_REF (default bd3c30f, the last commit before the rules) is the release compared with; BASE_ROOT uses an already built checkout.
 // Browser parts need playwright (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1); SHOTS=<folder> saves screenshots.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -152,9 +152,10 @@ function table() {
 }
 
 // ---------- 2. nothing saved: what the release before sends ----------
+// (Reader search, issue #262, added a menu link after the rules.)
 const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
-  .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/publishing-rules"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/publishing-rules"[\s\S]*?<\/a>/g, '')
-  .replace(/data-beat="\d+"/g, '').replace(/\d{13,}/g, 'T').replace(/>\s+</g, '><');
+  .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search)"[\s\S]*?<\/a>/g, '')
+  .replace(/data-beat="\d+"/g, '').replace(/( min="\d{4}-\d\d-\d\dT)\d\d:\d\d"/g, '$1"').replace(/\d{13,}/g, 'T').replace(/>\s+</g, '><');
 async function unchanged(old) {
   section('nothing saved: the same pages and answers as the release before');
   const results = {};
@@ -768,7 +769,7 @@ async function upgrade(old) {
 
 try {
   table();
-  const old = release(process.env.BASE_REF || 'origin/main');
+  const old = release(process.env.BASE_REF || 'bd3c30f');
   check('the release before was built', !!old);
   const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/');
   ({ chromium } = require('playwright'));

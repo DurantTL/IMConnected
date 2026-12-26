@@ -1,0 +1,232 @@
+---
+// Reader search (issue #262): forgiving typing mistakes, words that mean the same, a chosen first result and the searches
+// that found nothing. Plain form posts, no JavaScript needed. The rules are in search-words.ts, saving in search-store.ts.
+import Admin from '../../layouts/Admin.astro';
+import { can } from '../../lib/permissions';
+import { getDb } from '../../lib/db';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { clientIp } from '../../lib/request';
+import { centralTime } from '../../lib/central-time';
+import { parseQuery } from '../../lib/search';
+import { runSearch, type SearchOutcome } from '../../lib/search-run';
+import { clearMisses, listMisses, saveSearch, searchSettingsView, type SearchChange } from '../../lib/search-store';
+import { SEARCH_LIMITS } from '../../lib/search-words';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'search.manage')) return new Response('You can’t change the search settings.', { status: 403 });
+
+const NOTICES: Record<string, string> = { saved: 'Saved.', unchanged: 'No changes to save.', removed: 'Removed.' };
+let error = '', success = '';
+let typedGroup = (Astro.url.searchParams.get('match') ?? '').slice(0, SEARCH_LIMITS.missChars);
+let typedWords = (Astro.url.searchParams.get('first') ?? '').slice(0, SEARCH_LIMITS.pinChars);
+let typedStory = '';
+if (typedGroup) typedGroup += ', ';
+if (Astro.request.method === 'GET') {
+  success = NOTICES[Astro.url.searchParams.get('n') ?? ''] ?? '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else {
+    const text = (name: string) => String(form.get(name) ?? '');
+    const op = text('op');
+    typedGroup = text('group').slice(0, 2000);
+    typedWords = text('words').slice(0, 400);
+    typedStory = text('story').slice(0, 500);
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    const back = (n: string, hash: string) => Astro.redirect(`/admin/search?n=${n}#${hash}`, 303);
+    if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+    else if (op === 'miss-remove') {
+      clearMisses(text('query'), user.id, ip);
+      return back('removed', 'search-nothing');
+    } else if (op === 'miss-clear') {
+      if (form.get('sure') !== 'yes') fail(400, 'Tick “Yes, remove the whole list” first.');
+      else { clearMisses(null, user.id, ip); return back('removed', 'search-nothing'); }
+    } else {
+      const index = Number(form.get('index') ?? -1);
+      const change: SearchChange | null = op === 'options' ? { op, typo: form.get('typo') === 'on', log: form.get('log') === 'on' }
+        : op === 'syn-add' ? { op, words: typedGroup }
+        : op === 'pin-add' ? { op, words: typedWords, story: typedStory }
+        : op === 'syn-remove' || op === 'pin-remove' ? { op, index } : null;
+      if (!change) fail(400, 'That action is not known.');
+      else {
+        const saved = saveSearch(change, Number(form.get('version')), user.id, ip);
+        const hash = op === 'options' ? 'search-options' : op.startsWith('syn') ? 'search-words' : 'search-first';
+        if (saved.status === 'saved' || saved.status === 'unchanged') return back(saved.status, hash);
+        if (saved.status === 'invalid') fail(400, saved.error);
+        else fail(409, 'Someone else changed the search settings, so nothing was saved. The page now shows what is saved. Check, then try again.');
+      }
+    }
+  }
+}
+
+const view = searchSettingsView();
+const { settings, version } = view;
+const db = getDb();
+const titleOf = db.prepare("SELECT title FROM stories WHERE slug = ? AND status = 'live' AND draft = 0");
+const newest = db.prepare("SELECT slug, title FROM stories WHERE status = 'live' AND draft = 0 ORDER BY date DESC, id DESC LIMIT 200").all() as unknown as { slug: string; title: string }[];
+const pins = settings.pins.map((p) => ({ ...p, title: (titleOf.get(p.slug) as { title: string } | undefined)?.title }));
+const misses = listMisses();
+
+// "Try it": the search a reader gets, without keeping anything about it.
+const asked = (Astro.url.searchParams.get('q') ?? '').slice(0, 200);
+let tried: SearchOutcome | null = null;
+let tryError = '';
+if (asked.trim()) {
+  const parsed = parseQuery(asked);
+  if (!parsed.ok) tryError = parsed.error;
+  else {
+    try { tried = await runSearch(parsed.terms); }
+    catch { tryError = 'Search is not available right now. Try again in a moment.'; }
+  }
+}
+const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const hidden = { version, page_user: user.id };
+---
+<Admin title="Reader search" current="search">
+  <p class="admin-eyebrow">Site</p>
+  <h1>Reader search</h1>
+  <p>Help readers find stories even when they use different words.</p>
+  {view.changedAt && <p class="admin-note">Last changed by {view.changedBy}, {centralTime(view.changedAt)}.</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+
+  <form class="admin-card rs-card" method="post" action="/admin/search" id="search-options">
+    {Object.entries(hidden).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+    <input type="hidden" name="op" value="options" />
+    <label class="rs-check" id="search-typo">
+      <input type="checkbox" name="typo" checked={settings.typo} />
+      <span><strong>Forgive typing mistakes</strong> <span class="rs-hint">A search for “gardn” that finds nothing still finds garden.</span></span>
+    </label>
+    <label class="rs-check" id="search-log">
+      <input type="checkbox" name="log" checked={settings.log} aria-describedby="search-log-note" />
+      <span><strong>Keep searches that found nothing</strong></span>
+    </label>
+    <p class="admin-note" id="search-log-note">Only the words searched for, how many times, and the first and last day are kept, for {SEARCH_LIMITS.missDays} days. Nothing about who searched. Readers may type a person’s name; remove a row you don’t want kept.</p>
+    <button type="submit">Save</button>
+  </form>
+
+  <section class="admin-card rs-card" aria-labelledby="rs-try">
+    <h2 id="rs-try">Try it</h2>
+    <form method="get" action="/admin/search#rs-try" class="rs-row">
+      <label>Search as a reader<input type="search" name="q" maxlength="200" value={asked} placeholder="Type a word or two" /></label>
+      <button type="submit">Search</button>
+    </form>
+    {tryError && <p role="alert">{tryError}</p>}
+    {tried && (
+      <div role="status">
+        {tried.corrected && <p>Showing results for “{tried.corrected.to}” instead of “{tried.corrected.from}”.</p>}
+        {tried.hits.length + tried.pages.length === 0 ? <p>Nothing found.</p> : (
+          <ol class="rs-tried">
+            {tried.hits.slice(0, 8).map((h) => <li><a href={h.url}>{h.title}</a></li>)}
+            {tried.pages.map((p) => <li><a href={p.url}>{p.title}</a> (page)</li>)}
+          </ol>
+        )}
+      </div>
+    )}
+  </section>
+
+  <section class="admin-card rs-card" id="search-words" aria-labelledby="rs-words">
+    <h2 id="rs-words">Words that mean the same</h2>
+    <p class="admin-note">Searching one finds the others too. Stories with the reader’s own word come first.</p>
+    {settings.synonyms.length === 0 && <p>None yet.</p>}
+    <ul class="rs-list">
+      {settings.synonyms.map((group, i) => (
+        <li>
+          <span><strong>{group.join(' = ')}</strong></span>
+          <form method="post" action="/admin/search">
+            {Object.entries(hidden).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+            <input type="hidden" name="op" value="syn-remove" /><input type="hidden" name="index" value={i} />
+            <button type="submit" class="cms-btn secondary" aria-label={`Remove ${group.join(', ')}`}>Remove</button>
+          </form>
+        </li>
+      ))}
+    </ul>
+    <form method="post" action="/admin/search" class="rs-row">
+      {Object.entries(hidden).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+      <input type="hidden" name="op" value="syn-add" />
+      <label>Words or short phrases, separated by commas<input name="group" required value={typedGroup} placeholder="kids, children" aria-describedby="rs-words-limit" /></label>
+      <button type="submit">Add</button>
+    </form>
+    <p class="admin-note" id="rs-words-limit">{SEARCH_LIMITS.groupMin} to {SEARCH_LIMITS.groupMax} in a group, each up to {SEARCH_LIMITS.memberWords} words and {SEARCH_LIMITS.memberChars} characters.</p>
+  </section>
+
+  <section class="admin-card rs-card" id="search-first" aria-labelledby="rs-first">
+    <h2 id="rs-first">Show a story first</h2>
+    <p class="admin-note">When a reader searches exactly these words, this story comes first while it is on the site.</p>
+    {pins.length === 0 && <p>None yet.</p>}
+    <ul class="rs-list">
+      {pins.map((p, i) => (
+        <li>
+          <span>“{p.words}” shows {p.title ? <a href={`/stories/${p.slug}/`}><strong>{p.title}</strong></a> : <span>a story that is not on the site now ({p.slug})</span>}</span>
+          <form method="post" action="/admin/search">
+            {Object.entries(hidden).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+            <input type="hidden" name="op" value="pin-remove" /><input type="hidden" name="index" value={i} />
+            <button type="submit" class="cms-btn secondary" aria-label={`Remove “${p.words}”`}>Remove</button>
+          </form>
+        </li>
+      ))}
+    </ul>
+    <form method="post" action="/admin/search" class="rs-row">
+      {Object.entries(hidden).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
+      <input type="hidden" name="op" value="pin-add" />
+      <label>When readers search<input name="words" required value={typedWords} /></label>
+      <label>Story address<input name="story" required value={typedStory} list="rs-stories" placeholder="/stories/…/" aria-describedby="rs-story-help" /></label>
+      <button type="submit">Add</button>
+    </form>
+    <p class="admin-note" id="rs-story-help">Choose from the newest stories, or paste the address of any story on the site.</p>
+    <datalist id="rs-stories">{newest.map((s) => <option value={`/stories/${s.slug}/`}>{s.title}</option>)}</datalist>
+  </section>
+
+  <section class="admin-card rs-card" id="search-nothing" aria-labelledby="rs-nothing">
+    <h2 id="rs-nothing">Searches that found nothing</h2>
+    {!settings.log && <p>Not being kept. Tick “Keep searches that found nothing” above to start.</p>}
+    {misses.length === 0 ? settings.log && <p>Nothing yet.</p> : (
+      <>
+        <ul class="rs-list">
+          {misses.map((m) => (
+            <li>
+              <span><strong>{m.query}</strong> <span class="rs-hint">{m.count} {m.count === 1 ? 'time' : 'times'}, {m.firstDay === m.lastDay ? day(m.lastDay) : `${day(m.firstDay)} to ${day(m.lastDay)}`}</span></span>
+              <span class="rs-actions">
+                <a class="cms-btn secondary" href={`/admin/search?match=${encodeURIComponent(m.query)}#search-words`} aria-label={`Add a match for ${m.query}`}>Add a match</a>
+                <a class="cms-btn secondary" href={`/admin/search?first=${encodeURIComponent(m.query)}#search-first`} aria-label={`Show a story first for ${m.query}`}>Show a story first</a>
+                <form method="post" action="/admin/search">
+                  <input type="hidden" name="page_user" value={user.id} />
+                  <input type="hidden" name="op" value="miss-remove" /><input type="hidden" name="query" value={m.query} />
+                  <button type="submit" class="cms-btn secondary" aria-label={`Remove ${m.query}`}>Remove</button>
+                </form>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <form method="post" action="/admin/search" class="rs-row">
+          <input type="hidden" name="page_user" value={user.id} />
+          <input type="hidden" name="op" value="miss-clear" />
+          <label class="rs-check"><input type="checkbox" name="sure" value="yes" /><span>Yes, remove the whole list</span></label>
+          <button type="submit" class="cms-btn secondary">Remove all</button>
+        </form>
+      </>
+    )}
+  </section>
+</Admin>
+<style is:global>
+  .rs-card { max-width: 46rem; min-width: 0; margin-bottom: 16px; }
+  .rs-card h2 { margin-top: 0; font-size: 1.1rem; }
+  .rs-card .rs-check { display: flex; flex-direction: row; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+  .rs-card .rs-check input { width: 22px; height: 22px; min-height: 0; flex: none; margin: 0; }
+  .rs-card .rs-check strong { display: block; }
+  .rs-hint { color: var(--adm-muted); font-weight: 400; }
+  .rs-list button { margin: 0; }
+  .rs-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; }
+  .rs-row > label:not(.rs-check) { flex: 1 1 14rem; min-width: 0; }
+  .rs-row input:not([type='checkbox']) { width: 100%; min-height: 44px; }
+  .rs-card button, .rs-card .cms-btn { min-height: 44px; }
+  .rs-list { list-style: none; margin: 0 0 12px; padding: 0; }
+  .rs-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 0; border-top: 1px solid var(--adm-line); overflow-wrap: anywhere; }
+  .rs-list li > span:first-child { flex: 1 1 14rem; min-width: 0; }
+  .rs-list form { margin: 0; }
+  .rs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .rs-tried a { display: inline-block; min-height: 44px; padding: 10px 0; overflow-wrap: anywhere; }
+</style>
