@@ -174,6 +174,19 @@ function readBlock(v: unknown, strict: boolean, note: () => void): Block | Bad {
   const keep = new Set<string>(['id', 'type', ...FIELDS[type], ...STYLE_FIELDS]);
   if (Object.keys(v).some((k) => !keep.has(k))) note();
   const named = TYPE_NAMES[type];
+  // A value that is given but not one this release offers: a save refuses it, a read notes it.
+  let wrong = '';
+  const expect = (key: string, ok: (value: unknown) => boolean, words: string) => { if (v[key] !== undefined && !ok(v[key])) wrong ||= `${named}: ${words}`; };
+  const colored = (x: unknown) => x === '' || isColor(x);
+  const between = (min: number, max: number) => (x: unknown) => typeof x === 'number' && Number.isInteger(x) && x >= min && x <= max;
+  expect('bg', colored, 'that background isn’t a color.');
+  expect('color', colored, 'that color isn’t a color.');
+  expect('align', (x) => typeof x === 'string' && (x === '' || Object.hasOwn(ALIGNS, x)), 'choose how to line it up from the list.');
+  expect('size', (x) => x === 0 || between(13, 44)(x), 'the size is from 13 to 44.');
+  expect('space', between(0, 50), 'the space around it is from 0 to 50.');
+  if (FIELDS[type].includes('pic')) expect('pic', (x) => obj(x) && (['file', 'full'] as const).every((k) => x[k] === undefined || x[k] === '' || (typeof x[k] === 'string' && PICTURE_FILE.test(x[k] as string))), 'that picture can’t be used.');
+  if (FIELDS[type].includes('place')) expect('place', (x) => typeof x === 'string' && (x === '' || Object.hasOwn(PLACES, x)), 'choose the photo place from the list.');
+  if (wrong) { if (strict) return bad(wrong); note(); }
   for (const field of FIELDS[type]) {
     const raw = v[field];
     if (field === 'pic') block.pic = readPic(raw);
@@ -204,7 +217,12 @@ function readBlock(v: unknown, strict: boolean, note: () => void): Block | Bad {
 function readSettings(v: unknown, note: () => void): Settings {
   const s = obj(v) ? v : {};
   if (Object.keys(s).some((k) => !Object.hasOwn(DEFAULT_SETTINGS, k))) note();
-  const pick = <T extends string>(value: unknown, table: Record<T, unknown>, fallback: T): T => (typeof value === 'string' && Object.hasOwn(table, value) ? (value as T) : fallback);
+  const pick = <T extends string>(value: unknown, table: Record<T, unknown>, fallback: T): T => {
+    if (typeof value === 'string' && Object.hasOwn(table, value)) return value as T;
+    if (value !== undefined) note();
+    return fallback;
+  };
+  if (s.color !== undefined && !isColor(s.color)) note();
   return {
     look: typeof s.look === 'string' && (s.look === '' || LOOKS.some((l) => l.key === s.look)) ? s.look : '',
     style: pick(s.style, STYLES, DEFAULT_SETTINGS.style), font: pick(s.font, FONTS, DEFAULT_SETTINGS.font),
@@ -234,7 +252,9 @@ export function checkData(value: unknown): { ok: true; data: EditionData } | Bad
     ids.add(block.id);
     blocks.push(block);
   }
-  const data = { settings: readSettings(value.settings, () => {}), blocks };
+  let odd = false;
+  const data = { settings: readSettings(value.settings, () => { odd = true; }), blocks };
+  if (odd) return bad('One of the design choices isn’t offered. Choose it again.');
   return bytesOf(serializeData(data)) > LIMITS.bytes ? bad('This edition is too large to save. Shorten some blocks.') : { ok: true, data };
 }
 

@@ -43,7 +43,7 @@ function unit() {
   }
   for (const actor of [admin, editor, writer]) for (const action of ['draft.destroy', 'admin', '', 'toString', 'constructor', '__proto__']) check(`unknown action ${JSON.stringify(action)} is refused (${actor.id})`, !P.can(actor, action, own));
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
-  const OFF_AT_FIRST = ['groups.manage', 'magazine.view', 'magazine.manage', 'family.manage', 'family.settings', 'language.manage', 'design.use', 'design.manage'];
+  const OFF_AT_FIRST = ['groups.manage', 'magazine.view', 'magazine.manage', 'family.manage', 'family.settings', 'language.manage', 'design.use', 'design.manage', 'newsletter.edit'];
   check('administrators may do every action (the groups, languages and magazine screens only while those features are on; they start off)', P.ACTIONS.every((a) => P.can(admin, a, own) === !OFF_AT_FIRST.includes(a)));
   // Issue #244 named each administrator area; an Editor holds none of them (only the calendar, which everyone has).
   const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'family.settings'];
@@ -470,6 +470,10 @@ async function routeMatrix() {
     'admin/designs/index.astro': ['/admin/designs', s('login', 404, 404, 404)],
     'admin/designs/[id].astro': ['/admin/designs/1', s('login', 404, 404, 404)],
     'admin/designs/templates.astro': ['/admin/designs/templates', s('login', 404, 404, 404)],
+    // Email editions (issue #275): the switch starts off, so they answer as if not there.
+    'admin/newsletters/index.astro': ['/admin/newsletters', s('login', 404, 404, 404)],
+    'admin/newsletters/add.astro': ['/admin/newsletters/add', s('login', 404, 404, 404)],
+    'admin/newsletters/[id].astro': ['/admin/newsletters/1', s('login', 404, 404, 404)],
     // Family notices start off (issue #270); the rest is in test-family-notices.mjs.
     'admin/family-notices/index.astro': ['/admin/family-notices', s('login', 404, 404, 404)],
     'admin/family-notices/new.astro': ['/admin/family-notices/new', s('login', 404, 404, 404)],
@@ -589,6 +593,10 @@ async function routeMatrix() {
       ['GET', `/api/admin/photos/${agent.photoIds[0]}`, null, s(401, 404, 200, 200)],
       ['GET', '/api/admin/photos/99999999', null, s(401, 404, 404, 404)],
     ],
+    'api/admin/newsletters/[id]/save.ts': [['POST', '/api/admin/newsletters/1/save', null, s(401, 404, 404, 404)]],
+    'api/admin/newsletters/[id]/export.ts': [['GET', '/api/admin/newsletters/1/export', null, s(401, 404, 404, 404)]],
+    'api/admin/newsletters/pictures.ts': [['POST', '/api/admin/newsletters/pictures', null, s(401, 404, 404, 404)]],
+    'api/admin/newsletters/picture/[file].ts': [['GET', `/api/admin/newsletters/picture/${'0'.repeat(64)}.png`, null, s(401, 404, 404, 404)]],
     'api/admin/media/[sha].ts': [
       ['GET', `/api/admin/media/${LIB}`, null, all(401, 200)],
       ['GET', `/api/admin/media/${'0'.repeat(64)}`, null, s(401, 404, 404, 404)],
@@ -752,6 +760,7 @@ function guard(covered) {
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
     'admin/magazine/text.ts': 'GET', 'api/admin/magazine/place.ts': 'POST', 'api/admin/family-notices/[id]/photo.ts': 'GET',
+    'api/admin/newsletters/[id]/save.ts': 'POST', 'api/admin/newsletters/[id]/export.ts': 'GET', 'api/admin/newsletters/pictures.ts': 'POST', 'api/admin/newsletters/picture/[file].ts': 'GET',
   };
   const wrong = files.filter((f) => f.endsWith('.ts')).filter((f) => {
     const text = fs.readFileSync(path.join(ROOT, 'src/pages', f), 'utf8');

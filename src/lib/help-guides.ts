@@ -307,8 +307,9 @@ export const GUIDES: Guide[] = [
 
 /** The screens of this person's menu, under the names guides use. */
 export function openScreens(actor: Actor): Set<string> {
-  const names: Record<string, string> = { photos: 'media', newsletter: 'issues' };
-  return new Set(newMenu(actor).flatMap((group) => [names[group.key] ?? group.key, ...group.items.map((i) => i.key)]));
+  // The Newsletter group is one of two screens (issue #275): with one of them it stands for that one only.
+  const names = (group: { key: string; href: string }) => (group.key === 'photos' ? 'media' : group.key !== 'newsletter' ? group.key : group.href === '/admin/issues' ? 'issues' : 'newsletters');
+  return new Set(newMenu(actor).flatMap((group) => [names(group), ...group.items.map((i) => i.key)]));
 }
 
 /** The screen a dashboard page belongs to, from its `current` key (layouts/Admin.astro). */

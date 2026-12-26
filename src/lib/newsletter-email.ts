@@ -246,7 +246,9 @@ ${header}${rows}${footer}</table>
 /** The plain text version: what each block says, with its links written out. */
 export function emailText(doc: EmailDoc, ctx: EmailContext): string {
   const s = doc.data.settings;
-  const out: string[] = [[ctx.orgName, ctx.group ? `${ctx.group} edition` : '', ctx.month].filter(Boolean).join(' · ')];
+  // A service marker belongs only where this file puts one, never where a person typed it.
+  const calm = (words: string) => words.replace(/\{(?=\{)|\}(?=\})/g, '$& ');
+  const out: string[] = [calm([ctx.orgName, ctx.group ? `${ctx.group} edition` : '', ctx.month].filter(Boolean).join(' · '))];
   for (const b of doc.data.blocks) {
     const url = safeLink(b.url);
     let part: (string | false)[] = [];
@@ -263,10 +265,9 @@ export function emailText(doc: EmailDoc, ctx: EmailContext): string {
     else if (b.type === 'divider') part = ['----------'];
     else if (b.type === 'picture') part = [!!b.pic.file && !!b.alt && `[Picture: ${b.alt}]`, url];
     const words = part.filter(Boolean).join('\n');
-    // A marker belongs only where this file puts one.
-    if (words) out.push(words.replace(/\{(?=\{)|\}(?=\})/g, '$& '));
+    if (words) out.push(calm(words));
   }
-  out.push([[ctx.publisher, ctx.email].filter(Boolean).join(' · '), `Unsubscribe: ${UNSUBSCRIBE_MARKER}`, POSTAL_MARKER].filter(Boolean).join('\n'));
+  out.push([calm([ctx.publisher, ctx.email].filter(Boolean).join(' · ')), `Unsubscribe: ${UNSUBSCRIBE_MARKER}`, POSTAL_MARKER].filter(Boolean).join('\n'));
   return out.join('\n\n') + '\n';
 }
 

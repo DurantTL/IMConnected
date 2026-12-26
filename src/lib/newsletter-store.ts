@@ -142,10 +142,10 @@ export type Stored = { ok: true; file: string; width: number; height: number } |
 export function storePicture(userId: number, input: Uint8Array, maxWidth = 0): Stored {
   const no = (message: string) => ({ ok: false as const, message });
   if (input.length > PICTURE_BYTES) return no('That picture is larger than 10 MB.');
-  const clean = intakeImage(input);
+  const clean = intakeImage(Buffer.from(input));
   if (!clean.ok) return no('That file is not a picture this site can use.');
   if (clean.ext !== 'jpg' && clean.ext !== 'png') return no('Outlook can’t show WebP or AVIF pictures. Turn on JavaScript so a copy can be made, or choose a JPG or PNG.');
-  const size = imageSizeOfBytes(clean.bytes);
+  const size = imageSizeOfBytes(Buffer.from(clean.bytes));
   if (!size || !size.width || !size.height) return no('That file is not a picture this site can use.');
   if (maxWidth && size.width > maxWidth) return no(`A copy for email is at most ${maxWidth} pixels wide.`);
   const bytes = mustClean(clean.bytes);
