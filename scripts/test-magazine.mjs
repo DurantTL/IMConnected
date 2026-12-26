@@ -62,6 +62,14 @@ function upgrade() {
   const now = Date.now();
   person('admin', 'admin', { access: 'full', admin: true });
   run("INSERT INTO drafts (status, source, title, section, area, body, created_at, updated_at) VALUES ('new', 'editor', 'Synthetic older draft', 'news', 'conference', 'x', ?, ?)", now, now);
+  const roleOf = (id, skip = '') => {
+    run("INSERT INTO roles (id, name, created_at, updated_at) VALUES (?, ?, 1, 1)", id, `Synthetic ${id}`);
+    run("INSERT INTO role_permissions SELECT ?, permission, scope FROM role_permissions WHERE role_id = 'editor' AND permission <> 'sitecheck.view' AND permission <> ?", id, skip);
+    if (id !== 'synthetic-copy') run("INSERT INTO role_permissions VALUES (?, 'people.manage', 'all')", id);
+  };
+  roleOf('synthetic-copy');
+  roleOf('synthetic-manager');
+  roleOf('synthetic-less', 'media.manage');
   const tables = () => JSON.stringify([q('SELECT id, email, role, access, status, role_id FROM users'), q('SELECT id, title, updated_at FROM drafts'), q('SELECT slug, rev FROM stories')]);
   const was = tables();
   const applied = runMigrations(db, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
@@ -69,6 +77,17 @@ function upgrade() {
   check('...changes no account, draft or story', tables() === was);
   check('...seeds no section, month or item', ['magazine_sections', 'magazine_months', 'magazine_items'].every((t) => q(`SELECT 1 FROM ${t}`).length === 0));
   const grants = (role) => q("SELECT permission p FROM role_permissions WHERE role_id = ? AND permission LIKE 'magazine.%' ORDER BY 1", role).map((r) => r.p).join();
+  check('...a custom role that held all an Editor does still does, one that held less gains nothing', grants('synthetic-manager') === 'magazine.manage,magazine.view' && grants('synthetic-less') === ''
+    && q("SELECT 1 FROM role_permissions e WHERE role_id = 'editor' AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = 'synthetic-manager' AND h.permission = e.permission)").length === 0, grants('synthetic-manager'));
+  check('...nor does one that manages nobody', grants('synthetic-copy') === '' && !one("SELECT 1 FROM role_permissions WHERE role_id = 'synthetic-copy' AND permission = 'sitecheck.view'"));
+  // An Editor role an administrator has narrowed: what was taken from it is given to nobody.
+  const dir = path.join(scratch, 'narrow'), narrow = openDatabase(dir), all = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations'));
+  runMigrations(narrow, all.filter((m) => m.name < '080'));
+  narrow.exec("DELETE FROM role_permissions WHERE role_id = 'editor' AND permission = 'sitecheck.view'; INSERT INTO roles (id, name, created_at, updated_at) VALUES ('m', 'Synthetic', 1, 1); INSERT INTO role_permissions SELECT 'm', permission, scope FROM role_permissions WHERE role_id = 'editor'; INSERT INTO role_permissions VALUES ('m', 'people.manage', 'all')");
+  runMigrations(narrow, all);
+  const got = narrow.prepare("SELECT permission p FROM role_permissions WHERE role_id = 'm' AND permission IN ('magazine.view', 'magazine.manage', 'sitecheck.view') ORDER BY 1").all().map((r) => r.p).join();
+  narrow.close();
+  check('...a right taken from the Editor role reaches nobody', got === 'magazine.manage,magazine.view', got);
   check('...gives the built-in roles their rights', grants('admin') === 'magazine.manage,magazine.view' && grants('editor') === 'magazine.manage,magazine.view'
     && grants('section') === '' && grants('communicator') === '' && grants('contributor') === '', ['admin', 'editor', 'section', 'communicator', 'contributor'].map(grants).join(' | '));
 }
@@ -202,9 +221,41 @@ function items({ mine, north, south }) {
   check('a hidden section cannot be newly chosen', M.place(admin, `d:${mine}`, { month: next, section: '' }, '') === 'saved' && M.place(admin, `d:${mine}`, { month: next, section: 'news' }, '') === 'bad');
   sec({ do: 'show', key: 'news' });
   M.place(admin, `d:${mine}`, { month: next, section: 'news' }, '');
+  check('a step from a stale page is a conflict', M.move(admin, `d:${mine}`, 'up', '', `${M.thisMonth()}|news`) === 'conflict' && M.move(admin, `d:${mine}`, 'up', '', `${next}|features`) === 'conflict');
+  const far = `${Number(next.slice(0, 4)) + 2}-05`;
+  M.place(admin, `d:${south}`, { month: far, section: 'features' }, '');
+  check('a month that holds only hidden items is not shown', M.usedMonths(actor('admin')).includes(far) && !M.usedMonths(actor('comm')).includes(far) && M.usedMonths(actor('comm')).includes(next), M.usedMonths(actor('comm')).join());
+  check('an "add" leaves an item of another month where it is', M.place(admin, `d:${south}`, { month: next }, '', undefined, true) === 'elsewhere' && q('SELECT month m FROM magazine_items WHERE draft_id = ?', south)[0].m === far);
+  check('a section is in use by an open draft', M.usedSections().has('features'));
+  run("UPDATE drafts SET status = 'rejected' WHERE id = ?", south);
+  check('...not by a rejected one nobody can take out', !M.usedSections().has('features') && M.usedSections().has('news'));
+  run("UPDATE drafts SET status = 'new' WHERE id = ?", south);
   check('taken out', M.place(admin, `d:${south}`, { month: '' }, '') === 'saved' && q('SELECT 1 FROM magazine_items WHERE draft_id = ?', south).length === 0);
   const audit = one("SELECT detail, target FROM audit_log WHERE action = 'magazine.place' ORDER BY id DESC");
   check('audited with ids and field names only', audit.target === `draft:${south}` && audit.detail === '{"fields":["month","section"]}', JSON.stringify(audit));
+}
+
+function words() {
+  const same = (name, from, to) => { const got = T.readableText(from); check(`text: ${name}`, got === to, JSON.stringify(got)); };
+  same('an address with double marks', 'See https://example.org/a__b__c now', 'See https://example.org/a__b__c now');
+  same('an address with single marks', 'https://example.org/_x_/y*z*', 'https://example.org/_x_/y*z*');
+  same('an address inside bold', 'Go to **https://example.org/a_b_c** today', 'Go to https://example.org/a_b_c today');
+  same('a bold address that ends a sentence', 'Go to **https://example.org/a_b**. Or *see https://example.org/k*, then', 'Go to https://example.org/a_b. Or see https://example.org/k, then');
+  same('a bold sentence that ends in an address', '**Go to https://example.org/a_b.** Now', 'Go to https://example.org/a_b. Now');
+  same('an address in brackets', '(see https://example.org/a_b_c)', '(see https://example.org/a_b_c)');
+  same('an address without https', 'Visit www.example.org/a__b__c.', 'Visit www.example.org/a__b__c.');
+  same('a link target in angle brackets', '[a](<https://example.org/z_z_z>)', 'a (https://example.org/z_z_z)');
+  same('a link with brackets in its words', '[x [y]](https://example.org/z)', 'x [y] (https://example.org/z)');
+  same('a link target with brackets', '[Wiki](https://example.org/wiki/A_(b)) and **more**', 'Wiki (https://example.org/wiki/A_(b)) and more');
+  same('a link that is its own address', '[https://example.org/a_b](https://example.org/a_b)', 'https://example.org/a_b');
+  same('an email link', '[Write to us](mailto:office_a@synthetic.invalid)', 'Write to us (office_a@synthetic.invalid)');
+  same('escaped marks in an address', 'https://example.org/a\\_b?x=1&amp;y=2', 'https://example.org/a_b?x=1&y=2');
+  same('marks made up to look like ours', 'a \uf8fe0\uf8ff b', 'a  0  b');
+  same('direction marks', 'ab\u202ecd\u200f', 'ab cd');
+  for (const [name, text] of [['spaces', ' '.repeat(20000) + 'x'], ['brackets', '['.repeat(20000)], ['open links', '[a]('.repeat(5000)], ['bracket pairs', '[[]'.repeat(6600)], ['pairs in one', '[' + '[]'.repeat(9999)], ['www', 'www.'.repeat(5000)], ['nested', '[a](' + '('.repeat(19990)], ['pictures', '!['.repeat(10000)], ['stars', '*a '.repeat(6600)], ['lows', '_'.repeat(20000)], ['dashes', '- '.repeat(10000)], ['addresses', 'https://a.b/_ '.repeat(1400)]]) {
+    const t = performance.now(); T.readableText(text); const ms = performance.now() - t;
+    check(`text: 20,000 characters of ${name} stay quick`, ms < 150, `${Math.round(ms)} ms`);
+  }
 }
 
 function addresses() {
@@ -283,11 +334,38 @@ async function screen({ north, south }) {
   r = await post('admin', { do: 'bulk', pick: 'forged', month });
   check('...and says when one could not be added', r.loc.includes('e=magazine_some'), r.loc);
 
+  r = await post('admin', { do: 'bulk', month });
+  check('...and when nothing was ticked', r.loc.includes('e=magazine_none'), r.loc);
+  M.place(PEOPLE.admin.id, `d:${south}`, { month: M.thisMonth() }, '');
+  r = await post('admin', { do: 'bulk', pick: `${south}.${draft(south).updated_at}:`, month });
+  check('...one already in another month stays there, and that is said', r.loc.includes('e=magazine_elsewhere') && where(south) === `${M.thisMonth()}|`, `${r.loc} ${where(south)}`);
+  M.place(PEOPLE.admin.id, `d:${south}`, { month }, '');
+  r = await post('admin', { do: 'up', work: `d:${north}`, was: `${month}|features`, back: `/admin/magazine?month=${month}` });
+  check('a stale step says so and comes back to the row', r.loc === `/admin/magazine?month=${month}&e=magazine_conflict#mag-d-${north}`, r.loc);
+  const asJson = (extra) => req('admin', 'POST', '/api/admin/magazine/place', { page_user: String(PEOPLE.admin.id), do: 'set', work: `d:${south}`, ...extra }, { Accept: 'application/json' });
+  r = await asJson({ month, section: 'features', was: `${month}|` });
+  check('saved for a script', r.status === 200 && JSON.parse(r.text).ok === true && JSON.parse(r.text).was === `${month}|features`, r.text);
+  r = await asJson({ month: '', section: '', was: `${month}|` });
+  check('...a conflict gives what is stored', r.status === 409 && JSON.parse(r.text).was === `${month}|features` && where(south) === `${month}|features`, r.text);
+
+  // A communicator who may also turn down anything sees the other conference's drafts, but not its live stories.
+  run("INSERT INTO user_permissions (user_id, permission, effect, scope, created_at) VALUES (?, 'stories.reject', 'grant', 'all', 1)", PEOPLE.comm.id);
+  r = await req('comm', 'GET', '/admin/magazine');
+  const board = r.text.slice(r.text.indexOf('id="mag-board"')).split('</section>')[0];
+  check('the board counts only conferences seen whole', board.includes('What you have sent') && board.includes('Synthetic North') && !board.includes('Synthetic South'), board.slice(0, 400));
+  run('DELETE FROM user_permissions WHERE user_id = ?', PEOPLE.comm.id);
+  person('planner', 'planner');
+  run("INSERT INTO user_permissions (user_id, permission, effect, scope, created_at) VALUES (?, 'magazine.view', 'grant', 'all', 1), (?, 'magazine.manage', 'grant', 'all', 1)", PEOPLE.planner.id, PEOPLE.planner.id);
+  r = await req('planner', 'GET', '/admin/magazine/sections');
+  check('the sections screen never counts items', whole(r) && !/\d+ items?\b/.test(r.text) && r.text.includes('In use, so it can be hidden'), `${r.status}`);
+
   const v = () => String(M.version('sections'));
   const secPost = (extra) => req('admin', 'POST', '/admin/magazine/sections', { version: v(), page_user: String(PEOPLE.admin.id), ...extra });
   r = await secPost({ do: 'add', new_name: 'Synthetic <b>Tab</b>' });
   r = await req('admin', 'GET', '/admin/magazine/sections');
   check('a section is added, and its name escaped', whole(r) && r.text.includes('Synthetic &lt;b&gt;Tab') && !tags(r.text).includes('<b>Tab'), r.status + ' ' + r.text.slice(r.text.indexOf('magsec-form'), r.text.indexOf('magsec-form') + 600));
+  r = await secPost({ do: 'save', new_name: 'Synthetic by Enter' });
+  check('Enter in the new name adds it', r.status === 303 && M.listSections().some((s) => s.name === 'Synthetic by Enter'));
   r = await secPost({ version: '0', do: 'add', new_name: 'Late' });
   check('...a stale page saves nothing', r.status === 409 && r.text.includes('Someone else saved'));
   const dv = String(M.version('months'));
@@ -310,6 +388,14 @@ async function screen({ north, south }) {
   r = await req('admin', 'GET', '/admin/content?type=all&status=all&mag=none');
   check('...and "not in an issue"', whole(r) && !r.text.includes('Synthetic northern draft'));
   r = await req('admin', 'GET', '/admin/calendar?month=' + month);
+  const home = async () => (await req('admin', 'GET', '/admin/home')).text;
+  run('UPDATE users SET new_dashboard = 1 WHERE id = ?', PEOPLE.admin.id);
+  M.saveMonths([row(month, { textDue: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10) })], M.version('months'), PEOPLE.admin.id, '');
+  check('Home shows a coming deadline once', (await home()).split('Stories due for the').length === 2, String((await home()).split('Stories due for the').length - 1));
+  M.saveMonths([row(month, { textDue: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) })], M.version('months'), PEOPLE.admin.id, '');
+  check('...and none that is a month away', (await home()).includes('id="coming-h"') && !(await home()).includes('Stories due for the'));
+  run('UPDATE users SET new_dashboard = 0 WHERE id = ?', PEOPLE.admin.id);
+  M.saveMonths([row(month, { theme: 'Synthetic <i>posted</i>', textDue: `${month}-07`, adsDue: `${month}-03` })], M.version('months'), PEOPLE.admin.id, '');
   check('the calendar shows both deadlines', whole(r) && r.text.includes('Stories due for the') && r.text.includes('Ads due for the') && r.text.includes('cal-t-magazine'), r.status + ' ' + [whole(r), r.text.includes('Stories due for the'), r.text.includes('Ads due for the'), r.text.includes('cal-t-magazine')]);
   r = await req('writer', 'GET', '/admin/calendar?month=' + month);
   check('...not to someone who may not see the magazine', whole(r) && !r.text.includes('magazine'), `${r.status}`);
@@ -339,7 +425,7 @@ async function copy({ north }) {
   check('headline on one line, byline, summary and group', text.includes('Synthetic "hostile" <img src=x onerror=1> Content-Type: text/html\n') && text.includes('By Synthetic Author') && text.includes('Synthetic summary.') && text.includes('Synthetic North'));
   check('body is readable and whole', text.includes('First line\n\n<b>not markup</b> <i>') && text.includes('\n\nHeading\n\nquoted\n\n*stars* and soft snake_case_word') && !text.includes('{{photo'), text);
   check('photo, caption and credit', text.includes('Photo credit: Synthetic Photographer') && text.includes('Photo: lead-photo.jpg | Caption: Synthetic caption'));
-  check('a module story reads as words', text.includes('Synthetic module heading\n\nSynthetic module words with a link & a <script>alert(1)</script> tag.\n\n- one\n- two\n\nSynthetic quoted line.'), text.slice(text.indexOf('Synthetic module')));
+  check('a module story reads as words', text.includes('Synthetic module heading\n\nSynthetic module words with a link (https://synthetic.invalid/x) & a <script>alert(1)</script> tag.\n\n- one\n- two\n\nSynthetic quoted line.'), text.slice(text.indexOf('Synthetic module')));
   check('unfinished ones are marked', text.includes('[NOT FINAL: still to check]'));
   const page = await req('admin', 'GET', `/admin/magazine?month=${month}`);
   check('the screen never holds it as markup', whole(page) && !tags(page.text).includes('<img src=x') && !tags(page.text).includes('<script>alert'));
@@ -495,6 +581,26 @@ async function browse({ north }) {
       await page.waitForURL(/n=magazine_saved/);
       check('the editor saves typed words first, then files it', draft(north).title === 'Synthetic typed then filed' && where(north) === `${month}|features`, `${draft(north).title} ${where(north)}`);
     }
+    if (width === 1280) {
+      const waiting = addDraft('Synthetic to review', N);
+      await page.goto(`${BASE}/admin/review?draft=${waiting}`);
+      const tall = await page.locator('.group-bar select').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+      check('Review: the conference menu is 44px', tall.length === 1 && tall[0] >= 44, tall.join());
+      await page.selectOption('#magazine-form select[name="month"]', month);
+      let asked = 0;
+      page.on('dialog', (d) => { asked++; void d.accept(); });
+      await page.locator('#rv-form [data-approve]').first().click();
+      await page.waitForURL((u) => !u.href.endsWith(`draft=${waiting}`), { timeout: 8000 });
+      check('Review: a month chosen and not saved is saved with Approve', where(waiting) === `${month}|` && draft(waiting).review_state === 'approved' && asked === 0, `${where(waiting)} ${draft(waiting).review_state} ${asked}`);
+      const two = addDraft('Synthetic to publish', N);
+      await page.goto(`${BASE}/admin/drafts/${two}`);
+      await page.getByText('Story settings', { exact: true }).first().click();
+      if (!(await page.locator('#magazine-form').isVisible())) await page.locator('details[data-group="magazine"] > summary').click();
+      await page.selectOption('#magazine-form select[name="month"]', month);
+      await page.evaluate(() => document.querySelector('#reject-form').requestSubmit());
+      await page.waitForURL((u) => u.pathname !== `/admin/drafts/${two}` || u.search !== '', { timeout: 8000 }).catch(() => {});
+      check('the editor: saved before another button too', where(two) === `${month}|`, where(two));
+    }
     if (width === 360) {
       await page.goto(`${BASE}/admin/magazine?month=${month}`);
       check('without JavaScript: no Copy button, a download link', (await page.locator('[data-magcopy]').isHidden()) && (await page.getByRole('link', { name: 'Download all text for layout' }).isVisible()));
@@ -515,7 +621,7 @@ try {
   section('rules'); const ids = rules();
   section('sections and months'); sections();
   section('items'); items(ids);
-  section('addresses'); addresses();
+  section('addresses'); addresses(); words();
   if (OLD_ROOT) {
     section('the release before, run on the upgraded database');
     await start(OLD_ROOT);

@@ -59,16 +59,25 @@ export const listSections = (): Section[] =>
     .map((r) => ({ key: String(r.key), name: String(r.name), hidden: Number(r.hidden) === 1 }));
 /** The choices of a menu that now holds `stored`: the sections in use, plus the stored one even when hidden. */
 export const sectionOptions = (stored = ''): Section[] => listSections().filter((s) => !s.hidden || s.key === stored);
-export const sectionUse = (): Map<string, number> =>
-  new Map((getDb().prepare("SELECT section_key AS k, COUNT(*) AS n FROM magazine_items WHERE section_key <> '' GROUP BY section_key").all() as Row[]).map((r) => [String(r.k), Number(r.n)]));
+/**
+ * The sections that hold a live story or an open draft, whoever may see it: only whether, never how many. A rejected or
+ * unpublished item that nobody can take out of its section does not count.
+ */
+export const usedSections = (): Set<string> => {
+  const w = worksIn(EVERY, EVERY);
+  return new Set((getDb().prepare(`SELECT DISTINCT COALESCE(ms.section_key, md.section_key) AS k FROM (${w.sql}) w ${PLACED} WHERE COALESCE(ms.section_key, md.section_key, '') <> ''`).all(...w.args) as Row[]).map((r) => String(r.k)));
+};
 
 export const listMonths = (): Map<string, Month> =>
   new Map((getDb().prepare('SELECT month, theme, text_due, ads_due FROM magazine_months ORDER BY month').all() as Row[])
     .map((r) => [String(r.month), { month: String(r.month), theme: String(r.theme), textDue: String(r.text_due), adsDue: String(r.ads_due) }]));
 export const getMonth = (month: string): Month => listMonths().get(month) ?? { month, theme: '', textDue: '', adsDue: '' };
-/** Every month with a theme, a deadline or an item. */
-export const usedMonths = (): string[] =>
-  (getDb().prepare("SELECT month FROM magazine_months WHERE theme || text_due || ads_due <> '' UNION SELECT month FROM magazine_items ORDER BY month").all() as Row[]).map((r) => String(r.month));
+/** Every month with a theme, a deadline or an item this person may open. */
+export const usedMonths = (actor: Actor): string[] => {
+  const w = works(actor);
+  return (getDb().prepare(`SELECT month FROM magazine_months WHERE theme || text_due || ads_due <> ''
+    UNION SELECT COALESCE(ms.month, md.month) FROM (${w.sql}) w ${PLACED} WHERE COALESCE(ms.id, md.id) IS NOT NULL ORDER BY 1`).all(...w.args) as Row[]).map((r) => String(r.month));
+};
 
 export const version = (part: 'months' | 'sections'): number =>
   Number((getDb().prepare('SELECT version FROM magazine_versions WHERE part = ?').get(part) as Row | undefined)?.version ?? 0);
@@ -90,7 +99,7 @@ const bump = (part: 'months' | 'sections', expected: number, userId: number) =>
   getDb().prepare(`INSERT INTO magazine_versions (part, version, updated_at, updated_by) VALUES (?, ?, ?, ?)
     ON CONFLICT (part) DO UPDATE SET version = excluded.version, updated_at = excluded.updated_at, updated_by = excluded.updated_by`).run(part, expected + 1, Date.now(), userId);
 
-const oneLine = (v: unknown): string => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+const oneLine = (v: unknown): string => String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim();
 
 export type Save = { status: 'saved' | 'unchanged' | 'conflict' | 'refused' } | { status: 'invalid'; error: string };
 
@@ -189,7 +198,7 @@ export function saveSections(change: SectionsChange, expected: number, userId: n
             ids.add(s.key);
           }
         } else if (a.do === 'remove') {
-          if (sectionUse().has(s.key)) refuse(`${s.name} is used by items, so it can be hidden but not removed.`);
+          if (usedSections().has(s.key)) refuse(`${s.name} is used by items, so it can be hidden but not removed.`);
           db.prepare('UPDATE magazine_sections SET removed_at = ? WHERE key = ?').run(Date.now(), s.key);
           list.splice(at, 1);
           fields.add('removed');
@@ -254,13 +263,13 @@ export function placing(actor: Actor, work: string): Placing | null {
   return !f || may === 'hidden' ? null : { placement: asPlacement(rowsOf(f)[0]), mayPlace: may === 'ok' };
 }
 
-export type Placed = 'saved' | 'unchanged' | 'conflict' | 'hidden' | 'refused' | 'bad';
+export type Placed = 'saved' | 'unchanged' | 'conflict' | 'hidden' | 'refused' | 'bad' | 'elsewhere';
 
 /**
  * Put an item in a month (and perhaps a section), move it, or take it out (`month` ''). `was` is what the form showed;
- * without it (an "add" button) the section is kept when none is given.
+ * without it (an "add" button) the section is kept when none is given. `onlyNew` leaves an item of another month where it is.
  */
-export function place(userId: number, work: string, to: { month: string; section?: string }, ip: string, was?: string): Placed {
+export function place(userId: number, work: string, to: { month: string; section?: string }, ip: string, was?: string, onlyNew = false): Placed {
   return tx((): Placed => {
     const actor = loadActor(userId), f = findWork(work);
     if (!actor || !f) return 'hidden';
@@ -269,6 +278,7 @@ export function place(userId: number, work: string, to: { month: string; section
     const rows = rowsOf(f), now = asPlacement(rows[0]);
     if (was !== undefined && was !== placementToken(now)) return 'conflict';
     if (to.month && !validIssueMonth(to.month)) return 'bad';
+    if (onlyNew && now.month && now.month !== to.month) return 'elsewhere';
     const section = to.month ? to.section ?? now.section : '';
     if (section && section !== now.section && !sectionOptions().some((s) => s.key === section)) return 'bad';
     if (to.month === now.month && section === now.section) return 'unchanged';
@@ -285,13 +295,13 @@ export function place(userId: number, work: string, to: { month: string; section
 }
 
 /** One step up or down among the items of its section that the person can see. */
-export function move(userId: number, work: string, dir: 'up' | 'down', ip: string): Placed {
+export function move(userId: number, work: string, dir: 'up' | 'down', ip: string, was?: string): Placed {
   return tx((): Placed => {
     const actor = loadActor(userId), f = findWork(work);
     if (!actor || !f || decidePlacing(actor, f.draft, f.story) === 'hidden') return 'hidden';
     if (!can(actor, 'magazine.manage')) return 'refused';
     const mine = rowsOf(f)[0];
-    if (!mine) return 'conflict';
+    if (!mine || (was !== undefined && was !== placementToken(asPlacement(mine)))) return 'conflict';
     const db = getDb(), section = String(mine.section_key), month = String(mine.month);
     const seen = new Set(monthItems(actor, month).filter((i) => i.section === section).map((i) => i.rowId));
     const all = (db.prepare('SELECT id FROM magazine_items WHERE month = ? AND section_key = ? ORDER BY position, id').all(month, section) as Row[]).map((r) => Number(r.id));
@@ -313,9 +323,10 @@ export function move(userId: number, work: string, dir: 'up' | 'down', ip: strin
  * One row for each work the person may open: a live story they see, or an open draft that is no such story's. The scopes
  * are the Content list's own (drafts.ts, story-store.ts), so nothing else can be listed or counted.
  */
-function works(actor: Actor): { sql: string; args: (string | number)[] } {
-  const stories = scopeCond(can(actor, 'story.list') ? storyScope(actor) : 'none');
-  const drafts = scopeSql(draftScope(actor));
+const works = (actor: Actor): Limit => worksIn(scopeCond(can(actor, 'story.list') ? storyScope(actor) : 'none'), scopeSql(draftScope(actor)));
+interface Limit { sql: string; args: (string | number)[] }
+const EVERY: Limit = { sql: '', args: [] };
+function worksIn(stories: Limit, drafts: Limit): Limit {
   const live = `s.status = 'live' AND s.draft = 0${stories.sql ? ` AND ${stories.sql}` : ''}${hiddenKindSql('s.')}`;
   return {
     sql: `SELECT s.id AS sid, d.id AS did, s.slug AS slug, s.title AS title, s.group_key AS grp, ${PUB_KIND_SQL} AS kind, s.updated_at AS changed

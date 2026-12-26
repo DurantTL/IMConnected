@@ -2,6 +2,7 @@
 // them before a button posts the page away. Without it every button is an ordinary form post, and the server saves first.
 import { startDock } from './editor-dock';
 import { appRefused, startPresence } from './editor-presence';
+import { magazineUnsaved, saveMagazine } from './magazine-choice';
 
 const form = document.getElementById('rv-form') as HTMLFormElement | null;
 if (form) {
@@ -16,7 +17,7 @@ if (form) {
   form.addEventListener('input', (e) => { if ((e.target as Element).matches('[data-word]')) { dirty = true; edits++; } });
   // A note typed for "Ask for changes" or "Reject" is lost by leaving just as much.
   const noted = () => Array.from(form.querySelectorAll<HTMLTextAreaElement>('textarea[data-keep]')).some((t) => t.value.trim());
-  window.addEventListener('beforeunload', (e) => { if (!leaving && (dirty || noted())) e.preventDefault(); });
+  window.addEventListener('beforeunload', (e) => { if (!leaving && (dirty || noted() || magazineUnsaved())) e.preventDefault(); });
   const stay = () => { leaving = false; for (const f of words()) f.disabled = false; };
   window.addEventListener('pageshow', stay);
 
@@ -80,6 +81,8 @@ if (form) {
       }
       // Typed while that was on its way: what goes out must be what is on the screen, so the person looks and presses again.
       if (dirty) { status.textContent = 'You typed more while this was being saved, so nothing else was done. Press the button again.'; return; }
+      const filed = await saveMagazine();
+      if (filed) { status.textContent = filed; return; }
       leaving = true;
       // Nothing was left unsaved, so the words are not sent again: an unchanged draft is not saved over.
       for (const f of words()) f.disabled = true;

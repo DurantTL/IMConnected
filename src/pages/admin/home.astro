@@ -7,7 +7,7 @@ import { getDb } from '../../lib/db';
 import { SOURCE_LABEL, WORK_LABEL, listDraftsPage, listPhotos, listRecentPublished, getDraft, type DraftListItem } from '../../lib/drafts';
 import { listWork, myWorkGroups } from '../../lib/my-work';
 import { loadCalendar, ENTRY_LABEL } from '../../lib/calendar';
-import { addDays } from '../../lib/calendar-dates';
+import { CALENDAR_KINDS, addDays } from '../../lib/calendar-dates';
 import { chicagoDay } from '../../lib/work-sql';
 import { loadDraftItem } from '../../lib/draft-access';
 import { can, draftScope, homePath, mayReview, storyScope } from '../../lib/permissions';
@@ -50,9 +50,8 @@ const today = chicagoDay(Date.now());
 const coming: { day: string; title: string; href: string; note: string }[] = [];
 let calendarFailed = false;
 if (calendar) {
-  const take = (to: string, only: 'scheduled' | 'events', limit: number) => {
-    const all = ['scheduled', 'due', 'events', 'issues', 'published'] as const;
-    const data = loadCalendar(user, { from: today, to, perDay: limit, hide: all.filter((k) => k !== only) });
+  const take = (to: string, only: 'scheduled' | 'magazine' | 'events', limit: number) => {
+    const data = loadCalendar(user, { from: today, to, perDay: limit, hide: CALENDAR_KINDS.filter((k) => k !== only) });
     calendarFailed ||= data.failed.length > 0;
     let count = 0;
     for (const [day, slot] of data.days) for (const e of slot.entries) {
@@ -61,6 +60,7 @@ if (calendar) {
     }
   };
   take(addDays(today, 8), 'scheduled', 10);
+  take(addDays(today, 8), 'magazine', 4);
   take(addDays(today, 366), 'events', 5);
   coming.sort((a, b) => a.day.localeCompare(b.day));
 }
