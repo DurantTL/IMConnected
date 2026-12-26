@@ -73,9 +73,10 @@ export interface DraftTranslation {
   checkedAt: number | null;
 }
 
-export function draftTranslation(id: number): DraftTranslation {
+/** `was`: count a check of that earlier version too (takeVersion() leaves it in place when it ends it). */
+export function draftTranslation(id: number, was?: number): DraftTranslation {
   const r = getDb().prepare(`SELECT ${DRAFT_LANG_SQL} AS language, ${DRAFT_SET_SQL} AS tset, d.machine_translated AS machine, d.translation_checked_by AS by_user,
-    d.translation_checked_at AS at, d.translation_checked_version IS d.updated_at AS checked FROM drafts d ${DRAFT_STORY} WHERE d.id = ?`).get(id) as
+    d.translation_checked_at AS at, (d.translation_checked_version IS d.updated_at OR d.translation_checked_version = ?) AS checked FROM drafts d ${DRAFT_STORY} WHERE d.id = ?`).get(was ?? null, id) as
     { language: string; tset: string; machine: number; by_user: number | null; at: number | null; checked: number } | undefined;
   if (!r) return { language: '', set: '', machine: false, checked: false, checkedBy: null, checkedAt: null };
   const machine = Number(r.machine) === 1, checked = machine && Number(r.checked) === 1;
@@ -105,6 +106,11 @@ export function dropMachine(id: number): void {
 export function markChecked(id: number, version: number, userId: number): boolean {
   return Number(getDb().prepare("UPDATE drafts SET translation_checked_by = ?, translation_checked_at = ?, translation_checked_version = updated_at WHERE id = ? AND updated_at = ? AND machine_translated = 1 AND status IN ('new', 'in_review')")
     .run(userId, Date.now(), id, version).changes) === 1;
+}
+
+/** Carry a check of these same words to the version the draft is at now, or end it. */
+export function carryCheck(id: number, checked: boolean): void {
+  getDb().prepare('UPDATE drafts SET translation_checked_version = CASE WHEN ? THEN updated_at END WHERE id = ? AND machine_translated = 1').run(checked ? 1 : 0, id);
 }
 
 /** A live story in `set` written in this language, other than the story at `exceptSlug`. */
