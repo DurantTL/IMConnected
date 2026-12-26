@@ -231,11 +231,12 @@ export function findContent(q: string, viewer: Actor, max: number, now = Date.no
   const f = parseContentFilter(new URLSearchParams({ q }));
   if (!f.q) return { rows: [], more: false };
   const all = flagged(f, viewer, now);
-  // The title the row will show: the open draft's where the person may open it, otherwise the story's.
-  const title = `CASE WHEN src = 1 OR (v AND hopen) THEN (SELECT title FROM drafts WHERE id = did) ELSE (SELECT title FROM stories WHERE id = sid) END`;
+  // The live title (what the row shows), or that of a draft the person may open.
+  const named = `EXISTS (SELECT 1 FROM stories WHERE id = sid AND title LIKE ? ESCAPE '\\') OR ((src = 1 OR (v AND hopen)) AND EXISTS (SELECT 1 FROM drafts WHERE id = did AND title LIKE ? ESCAPE '\\'))`;
+  const like = `%${f.q.replace(/[\\%_]/g, '\\$&')}%`;
   const found = getDb()
-    .prepare(`SELECT src, sid, did, hopen, v FROM (${all.sql}) WHERE t_all AND s_all ORDER BY (${title} LIKE ? ESCAPE '\\') DESC, (sk IS NULL), sk DESC, src, id LIMIT ?`)
-    .all(...all.args, `%${f.q.replace(/[\\%_]/g, '\\$&')}%`, max + 1) as { src: number; sid: number | null; did: number | null; hopen: number; v: number }[];
+    .prepare(`SELECT src, sid, did, hopen, v FROM (${all.sql}) WHERE t_all AND s_all ORDER BY (${named}) DESC, (sk IS NULL), sk DESC, src, id LIMIT ?`)
+    .all(...all.args, like, like, max + 1) as { src: number; sid: number | null; did: number | null; hopen: number; v: number }[];
   const rows = rowsFor(found, viewer);
   return { rows: rows.slice(0, max), more: rows.length > max };
 }

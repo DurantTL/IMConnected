@@ -46,7 +46,7 @@ export const GUIDES: Guide[] = [
   ], 'writer'),
   g('publish-own', 'content', 'Publish a story you wrote', 'post live website put online my own draft approved schedule later time date tomorrow', '/admin/content', [
     'Find your draft under Content and open it. Do the same for a draft someone has already approved.',
-    'Press “Publish” at the top. Fix anything listed under “Check before publishing”, then press the “Publish” button below it.',
+    'Press “Publish” at the top (“Review & publish” on a phone). Fix anything listed under “Check before publishing”, then press the “Publish” button below it.',
     'To publish later, open “Publish at a set time” instead, choose a day and time (Central Time) and press “Schedule”.',
     { text: 'If you decide against it, open “Reject this draft” there and press “Reject draft”.', need: 'turn-down' },
   ], 'publish-own'),
@@ -64,7 +64,7 @@ export const GUIDES: Guide[] = [
   ], 'review'),
   g('fix-live', 'content', 'Change a story that is already on the site', 'edit fix mistake typo correction update published', '/admin/content?status=published', [
     'Choose “Published”, find the story and press “Edit”. If a change was already started, the button there carries on with it.',
-    'Make your change, then press “Publish” at the top.',
+    'Make your change, then press “Publish” at the top (“Review & publish” on a phone).',
     'To tell readers about it, choose “Updated” or “Correction” there. You will see the note before anything goes live.',
     'Press “Publish changes”.',
   ], 'edit-live'),
@@ -87,7 +87,7 @@ export const GUIDES: Guide[] = [
     'To leave a message about a draft, open it and choose “Notes”.',
   ]),
   g('account', 'account', 'Your password, devices and emails', 'security login sign in lost phone notifications messages quiet hours stop', '/admin/account', [
-    'Under “Change password”, type your current password, a new one twice, and a code from your authenticator app. If you sign in with Google or Microsoft and have no password, it says “Set a password”.',
+    'Under “Change password”, type your current password, a new one twice, and a code from your authenticator app (a recovery code or passkey works too). If you sign in with Google or Microsoft and have no password, it says “Set a password”.',
     'Under “Your devices”, sign out any device you don’t know.',
     'Under “Notifications”, tick the emails you want, choose how often, then press “Save”.',
   ]),

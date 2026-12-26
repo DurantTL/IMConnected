@@ -80,7 +80,10 @@ function fill() {
   D.rejected = draft('Zephyr rejected thing', { status: 'rejected' });
   for (let i = 1; i <= 12; i++) draft(`Plentiful made-up item ${i}`, { source: 'form' });
   draft('Campfire plans', { source: 'form' });
-  for (let i = 1; i <= 45; i++) draft(`Made-up filler ${i}`, { source: 'form', body: 'A made-up body that names a campfire in passing.' });
+  // A live story whose open draft has a new title: found first by either.
+  add(`INSERT INTO stories (slug, title, dek, section, area, author, church, date, body, status, source, published_at, updated_at) VALUES ('lighthouse-tale', 'Lighthouse tale', 'x', 'news', 'conference', '', '', '2026-01-05', 'Made-up words.', 'live', 'editor', 1000, 1000)`);
+  run("UPDATE drafts SET slug = 'lighthouse-tale' WHERE id = ?", draft('Renamed piece', { source: 'form' }));
+  for (let i = 1; i <= 45; i++) draft(`Made-up filler ${i}`, { source: 'form', body: 'A made-up body that names a campfire, a lighthouse and something renamed in passing.' });
   draft('Heading sample', { source: 'form', body: '## nd find\n\nMade-up words.\n\n## nd help\n\nMore made-up words.' });
   draft('Percent 100% sure', { source: 'form' });
   draft('<img src=x onerror=alert(1)> Zephyr markup', { source: 'form' });
@@ -134,7 +137,7 @@ async function broken(who, href, o) {
 
 // The names of screens, as guide text would say them, and where each lives: written here on its own.
 const NAMED = [
-  [/\bunder Content\b/i, '/admin/content'], [/\bReview\b(?! changes| the new section)/, '/admin/review'], [/\bCalendar\b/, '/admin/calendar'],
+  [/\bunder Content\b/i, '/admin/content'], [/\bReview\b(?! changes| the new section| & publish)/, '/admin/review'], [/\bCalendar\b/, '/admin/calendar'],
   [/\bphoto library\b|“Choose from library”/i, '/admin/media'], [/\bMy work\b/, '/admin/my-work'], [/\bSettings\b/, '/admin/settings'],
   [/\bNewsletter issues\b/, '/admin/issues'], [/\bAuthors\b/, '/admin/authors'], [/\bChurches\b/, '/admin/churches'],
   [/\bPages\b/, '/admin/pages'], [/\bPeople\b/, '/admin/editors'], [/\bRoles\b/, '/admin/roles'], [/\bBackups\b/, '/admin/backups'],
@@ -179,7 +182,7 @@ async function run_() {
   check('an editor is told how to publish their own story', ids('editor').includes('publish-own') && !ids('writer').includes('publish-own'));
   // Every “quoted” name is somewhere in the dashboard's own source, so a renamed button can't leave a wrong guide.
   const source = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? source(`${dir}/${f.name}`) : /\.(astro|ts|js)$/.test(f.name) && !['help-guides.ts', 'help.astro', 'new-find.js', 'settings-map.ts'].includes(f.name) ? [fs.readFileSync(path.join(ROOT, dir, f.name), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '')] : []));
-  const code = ['src/pages/admin', 'src/components', 'src/lib', 'src/scripts'].flatMap(source).join('\n').replace(/&rsquo;/g, '’');
+  const code = ['src/pages/admin', 'src/components', 'src/lib', 'src/scripts'].flatMap(source).join('\n').replace(/&rsquo;/g, '’').replace(/&amp;/g, '&');
   const word = (w) => new RegExp(`(^|[>'"\`}:]|\\n)\\s*${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w])`, 'm');
   check('a name no screen has is caught', !word('Publish everything').test(code));
   for (const g of GUIDES) for (const st of g.steps) for (const [, w] of (st.text ?? st).matchAll(/“([^”]+)”/g)) check(`guide ${g.id}: “${w}” is on a screen`, word(w).test(code));
@@ -217,6 +220,7 @@ async function run_() {
   check('a match in the body gives the title only', raw.includes('Zephyr youth rally') && !raw.includes('quokka in them') && !raw.includes('synthetic.invalid') && !raw.includes('Sam Sample'), raw);
   const fire = (await api('editor', 'campfire')).data;
   check('a title match comes first, however many newer ones only mention it', items(fire, 'stories')[0].label === 'Campfire plans' && items(fire, 'stories').length === 8 && !!fire.more, items(fire, 'stories')[0].label);
+  for (const w of ['lighthouse', 'renamed']) check(`a live story with a renamed draft comes first for "${w}"`, (await titles('editor', w))[0] === 'Lighthouse tale', (await titles('editor', w))[0]);
   check('contact details are never matched', (await titles('admin', 'hidden-zephyr')).length === 0 && (await titles('admin', 'Sam Sample')).length === 0);
   const many = (await api('editor', 'plentiful')).data;
   check('at most eight of a kind, and Content holds the rest without a count', items(many, 'stories').length === 8 && many.more === '/admin/content?q=plentiful' && !/\b12\b/.test(JSON.stringify(many.more)), JSON.stringify(many.more));
