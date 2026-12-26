@@ -225,10 +225,16 @@ const BROWSER_FILES = /^\/(favicon\.[a-z]+|apple-touch-icon[^/]*|robots\.txt|sit
 /** Does this part of an address look like a random code (a link meant for one person)? Dropping an ordinary one costs little. */
 function looksRandom(part: string): boolean {
   if (/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(part)) return true;
-  return part.split(/[-_.=~]/).some((run) => {
+  const year = (text: string) => text.replace(/(^|\D)(?:19|20)\d\d(?!\d)/, '$1');
+  if (/^[A-Za-z0-9_=]{24,}$/.test(year(part)) && /\d/.test(year(part))) return true;
+  return part.split(/[-_.=~]/).some((whole) => {
+    // Old sites have names like CampMeeting2024 and youthrally2024photos: a year and whole capitalized words are ordinary.
+    const run = year(whole);
+    if (/^(?:[A-Z]?[a-z]{2,})(?:[A-Z][a-z]{2,})*$/.test(run) && run.length < 60 && (/[A-Z]/.test(run) || run.length < 28)) return false;
     const upper = /[A-Z]/.test(run), lower = /[a-z]/.test(run), digit = /\d/.test(run);
     if (run.length >= 10 && (run.match(/[a-z][A-Z]/g)?.length ?? 0) >= 3) return true;
     if (run.length >= 10 && upper && lower && digit) return true;
+    if (run.length >= 10 && (run.match(/[A-Za-z](?=\d)|\d(?=[A-Za-z])/g)?.length ?? 0) >= 3) return true;
     if (run.length >= 16 && (upper || lower) && digit) return true;
     return run.length >= 28 && /^[A-Za-z]+$/.test(run);
   });
@@ -245,7 +251,7 @@ export function worthKeeping(read: ReadPath): boolean {
   // A % that is still there after decoding was encoded twice, as links in emails often are: it could hide anything.
   if (path.includes('@') || path.includes('%')) return false;
   if (/\d(?:[ .()+_-]{0,2}\d){6,}/.test(path.replace(/(?<!\d)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)/g, 'date'))) return false;
-  if (parts.some((p) => /^[a-z0-9_=]{24,}$/.test(p) && /\d/.test(p)) || path.split('/').some(looksRandom)) return false;
+  if (path.split('/').some(looksRandom)) return false;
   return true;
 }
 

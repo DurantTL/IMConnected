@@ -133,7 +133,7 @@ Administrators open **Old links** (Settings, **Google and search**, or the Site 
 - One step only: you can't forward to an address that is forwarded or that sends readers on. Use the final address. (An import checks the other forwards and moved sections, but not a page or topic that has itself moved.)
 - **Try an address** says what a reader who is not signed in would get.
 - **Import from a file:** a CSV with the columns `old,new` (a third column may say `permanent` or `temporary`), or one "old new" pair per line, at most 1 MB and 5,000 rows. You see what will be added, changed, skipped and refused, then confirm. **Download the list (CSV)** gives the whole list back. At most 10,000 forwards.
-- **Missed addresses** is off until you press **Start keeping them**. It keeps only the address, how often and the first and last day (never who asked), at most 500 for 90 days, and leaves out robots' probes and anything that looks like an email address or phone number. **Forward it** fills in the form.
+- **Missed addresses** is off until you press **Start keeping them**. It keeps only the address, how often and the first and last day (never who asked), at most 500 for 90 days, and leaves out robots' probes and anything that looks like an email address, a phone number or a personal code (most of them; a short one can slip through). **Forward it** fills in the form.
 - Forwards never apply to the dashboard, the APIs or files.
 
 ## Appearance: color themes

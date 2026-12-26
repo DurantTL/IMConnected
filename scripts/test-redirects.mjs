@@ -152,9 +152,9 @@ async function rules() {
     check('a folder to the top never makes //', dest('/o/*', '/*', '/o/evil.example') === '/evil.example');
     check('never to the address it came from', dest('/o/*', '/*', '/o/o/x') === '/o/x' && dest('/a', '/a', '/a') === null);
     for (const junk of ['/wp-login', '/wp-login.php', '/index.PHP', '/.env', '/a/.git/config', '/wp-admin/x', '/favicon.ico', '/robots.txt', '/me@example.org', '/call/515-555-0100', '/n/1234567890', '/reset/abcdef0123456789abcdef0123456789', '/images/stories/a/b.jpg', '/' + 'a'.repeat(201),
-      '/reset/AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEf-gh', '/unsub/jane%2540example.org', '/x/123e4567-e89b-42d3-a456-426614174000', '/go/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXN5bnRoZXRpYw', '/v/kT9xQ2mZ7p'])
+      '/reset/AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEf-gh', '/unsub/jane%2540example.org', '/x/123e4567-e89b-42d3-a456-426614174000', '/go/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXN5bnRoZXRpYw', '/v/kT9xQ2mZ7p', '/i/3f9a1c7be20d', '/i/k3v9x2m7q1ab'])
       check(`missed: ${junk.slice(0, 40)} is not kept`, !R.worthKeeping(R.readPath(junk)));
-    for (const real of ['/camp-2024', '/2024/05/12/spring-supper', '/news/2024-05-12-supper', '/About-Us', '/old-site/page.html', '/Sabbath-School/quarterly-lessons-for-the-whole-family-2024', '/youth/camp-meeting-2024-schedule-for-families', '/PathfinderCamporee', '/news/iowa-missouri-camp-meeting-draws-record-crowd'])
+    for (const real of ['/camp-2024', '/2024/05/12/spring-supper', '/news/2024-05-12-supper', '/About-Us', '/old-site/page.html', '/Sabbath-School/quarterly-lessons-for-the-whole-family-2024', '/youth/camp-meeting-2024-schedule-for-families', '/PathfinderCamporee', '/CampMeeting2024', '/campmeeting2024schedule', '/youthrally2024photos', '/NewsAndEventsCalendar', '/IowaMissouriCampMeeting2024', '/news/iowa-missouri-camp-meeting-draws-record-crowd'])
       check(`missed: ${real} is kept`, R.worthKeeping(R.readPath(real)));
     for (const [typed, stored] of [['/a%2520b', '/a%20b'], ['/100%25', '/100%'], ['/caf%C3%A9/*', '/café/*'], ['/a b', '/a b']]) {
       const once = R.readSource(typed);
@@ -434,7 +434,7 @@ async function main() {
   run("INSERT INTO redirect_missed VALUES ('/ancient', '/ancient', 9, '2020-01-01', '2020-01-02')");
   await stop(PORT);
   await start(ROOT, PORT, dataDir);
-  await req('admin', '/admin').catch(() => {});
+  await req('admin', 'GET', '/admin').catch(() => {});
   for (let i = 0; i < 60 && one("SELECT COUNT(*) AS n FROM redirect_missed WHERE path = '/ancient'").n; i++) await sleep(100);
   check('and with the daily cleanup, when nobody opens the screen', one("SELECT COUNT(*) AS n FROM redirect_missed WHERE path = '/ancient'").n === 0);
   await act({ action: 'miss_remove', path: '/one' });
