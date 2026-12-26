@@ -88,6 +88,14 @@ Rolling back to the previous release is safe for stories that hold data this rel
 
 Update to the newer release to edit these stories again. This covers new module types, not new fields added inside an existing type.
 
+**Roles and permissions** (issue #244, migration `059_roles.sql`, additive). `users.role` and `users.access` stay, and are written only so that the release before this one never allows more than this one does: an Administrator is `admin`; anyone else is `editor` with `full` only if what they hold covers everything that release gave an Editor, `section` only if it covers everything it gave a Section editor (limited there to their sections), and otherwise `contributor`. Removed permissions lower the value even while they are temporary; given ones never raise it. The one exception: a role or person without the calendar or the photo library sees them again, because that release shows both to everyone who signs in (they show no draft the person couldn't open). So after rolling back:
+
+- the built-in roles behave as before; a custom role, or a built-in one that was adjusted, gives the same or fewer rights, never more;
+- the new tables (`roles`, `role_permissions`, `user_permissions`) and `users.role_id` are ignored and left in place;
+- if the older release then changes a person's role, that choice wins: on updating again, `role_id` and the permissions given to that person are dropped (a trigger on `users` does this; removed permissions stay). Choosing the role they already show there changes nothing.
+
+As before, disable Contributor, Section editor **and custom-role** accounts before going back past issue #177: an image that old reads every `editor` as a full Editor.
+
 **Releases older than this behaviour** cannot read newer modules at all: one such live story makes the whole public site answer 503. Before rolling back that far, unpublish every story that uses them (for example the pull quote, fact box, timeline and Q&A modules). Drafts that use them should not be opened there.
 
 **Photo width and start line** (issue #220). Image modules may carry two optional numbers in `story_blocks`: `width` (whole percent, 20 to 100) and `linesDown` (whole lines, 1 to 60; 0 is not stored). No migration. Releases before this one read the module, do not know these fields and ignore them: nothing is hidden or refused, the story shows with a plain left or right photo, and reading or looking at a draft changes nothing. **They are lost when that release writes the modules:** saving a draft, publishing a draft (even without an edit), "Edit" on a live story (the new draft has none; the live story keeps them until it is published), and any other write that rebuilds the story from its modules (bulk edit, revision restore, agent reopen). Updating again does not bring lost values back, except from a History version saved by this release or from a backup.

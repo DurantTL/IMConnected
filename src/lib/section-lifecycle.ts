@@ -5,8 +5,8 @@ import { getDb } from './db';
 import { tx } from './drafts';
 import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
-import { loadActor, loadDraftItem } from './draft-access';
-import { can, withoutSection } from './permissions';
+import { loadActor, loadDraftItem, storyItem } from './draft-access';
+import { can, mayRetireSections, withoutSection } from './permissions';
 import { lastChangeBlocks } from './story-publish';
 import { MAX_FAILURES } from './work-sql';
 import { carryLinkRevs } from './section-tidy';
@@ -154,14 +154,14 @@ export function planRetirement(key: string, target: string, choices: Record<stri
   const editors = holders.map((u) => ({ ...u, keeps: (getDb().prepare('SELECT section FROM user_sections WHERE user_id = ? AND section <> ?').all(u.id, key) as { section: string }[]).map((r) => current.find((s) => s.key === r.section)?.label).filter((l): l is string => !!l) }));
   // What the scheduler will check, as it will be: the rights of the person who set each schedule and of the last person
   // to change the draft since, without the retired section. A draft whose live story moves counts even if it does not.
-  const scheduled = (getDb().prepare(`SELECT d.id, d.title, d.section, d.publish_at_by, d.publish_fail_count, (SELECT s.section FROM stories s WHERE s.slug = d.slug) AS live
+  const scheduled = (getDb().prepare(`SELECT d.id, d.title, d.section, d.publish_at_by, d.publish_fail_count, (SELECT s.section FROM stories s WHERE s.slug = d.slug) AS live, d.slug
       FROM drafts d WHERE d.publish_at IS NOT NULL AND d.status IN ('new', 'in_review') AND (d.section = ? OR ? IN (SELECT value FROM json_each(d.additional_sections)) OR ? IN (SELECT value FROM json_each(d.extra_sections))
-        OR EXISTS (SELECT 1 FROM stories s WHERE s.slug = d.slug AND s.section = ?)) ORDER BY d.id`).all(key, key, key, key) as { id: number; title: string; section: string; publish_at_by: number | null; publish_fail_count: number; live: string | null }[]).map((d) => {
+        OR EXISTS (SELECT 1 FROM stories s WHERE s.slug = d.slug AND s.section = ?)) ORDER BY d.id`).all(key, key, key, key) as { id: number; title: string; section: string; publish_at_by: number | null; publish_fail_count: number; live: string | null; slug: string | null }[]).map((d) => {
     const section = d.section === key ? to.key : d.section;
     const live = d.live === null ? undefined : d.live === key ? to.key : d.live;
     const found = d.publish_at_by === null ? null : loadActor(d.publish_at_by), at = loadDraftItem(d.id);
     const owner = found ? withoutSection(found, key) : null;
-    const ownerMay = !!owner && !!at && can(owner, 'draft.publish', { ...at, section }) && (live === undefined || can(owner, 'story.edit', { section: live }));
+    const ownerMay = !!owner && !!at && can(owner, 'draft.publish', { ...at, section }) && (live === undefined || can(owner, 'story.edit', storyItem(d.slug, live)));
     const stops = d.publish_fail_count >= MAX_FAILURES ? 'stopped' as const : !ownerMay ? 'owner' as const : lastChangeBlocks(d.id, { retired: key, section, live }) ? 'changed' as const : null;
     return { id: d.id, title: d.title, stops };
   });
@@ -191,6 +191,7 @@ export function retireSection(key: string, target: string, choices: Record<strin
   holdForTest();
   forgetSections();
   const result = tx((): 'retired' | 'changed' | 'conflict' => {
+    if (!mayRetireSections(loadActor(userId))) throw new Error('You don’t have permission to do that.');
     if (currentVersion() !== expected) return 'conflict';
     const plan = planRetirement(key, target, choices);
     if (plan.fingerprint !== fingerprint) return 'changed';

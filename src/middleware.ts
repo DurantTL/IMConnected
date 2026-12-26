@@ -1,6 +1,6 @@
 import { defineMiddleware } from 'astro:middleware';
 import { getDb } from './lib/db';
-import { mayReachPath } from './lib/permissions';
+import { mayReachPath, isAdminOnlyPath } from './lib/permissions';
 import { ensureRetention } from './lib/retention';
 import { authSecretOk } from './lib/auth/secret';
 import { cachedPage, publicCacheKey, PUBLIC_CACHE_CONTROL } from './lib/public-cache';
@@ -95,26 +95,6 @@ function harden(res: Response): Response {
   }
 }
 
-// Admin-only: the audit log, the backup status, and every state-changing request to the Editors page. Editors may read
-// /admin/editors (names only). The pages and the actions check the role again.
-const adminOnly = (path: string, method: string) =>
-  path === '/admin/navigation' ||
-  path === '/admin/sections' || path.startsWith('/admin/sections/') ||
-  path === '/admin/appearance' ||
-  path === '/admin/appearance/preview' ||
-  path === '/admin/homepage' ||
-  path === '/admin/homepage/preview' ||
-  path === '/admin/header-footer' ||
-  path === '/admin/issues' ||
-  path === '/admin/audit' ||
-  path.startsWith('/admin/corrections/') ||
-  path === '/api/admin/audit' ||
-  path === '/admin/backups' ||
-  path === '/admin/services' ||
-  path === '/api/admin/backups' || path.startsWith('/api/admin/backups/') ||
-  path === '/api/admin/editors' || path.startsWith('/api/admin/editors/') ||
-  (!SAFE_METHODS.has(method) && path === '/admin/editors');
-
 const redirect = (to: string) => harden(new Response(null, { status: 302, headers: { Location: to } }));
 const json = (status: number, error: string, extra: Record<string, string> = {}) =>
   harden(new Response(JSON.stringify({ ok: false, error, ...extra }), { status, headers: { 'Content-Type': 'application/json' } }));
@@ -204,21 +184,14 @@ export const onRequest = defineMiddleware(async (context, next) => {
     rememberDestination(context.cookies, request.method, url);
     return redirect('/admin/2fa');
   }
-  if (context.locals.user?.role !== 'admin' && adminOnly(path, request.method)) {
+  // The first layer (issues #177, #244): permissions.ts says which permission each address needs; the routes check again.
+  if (found.session.mfaPassed && !mayReachPath(found.user, path, request.method)) {
+    const admins = found.user.role !== 'admin' && isAdminOnlyPath(path, request.method);
+    const message = admins ? 'Administrators only.' : 'You don’t have permission to do that.';
+    const [heading, text] = admins ? ['Administrators only', 'This page is for administrators. <a href="/admin">Back to the drafts</a>.'] : ['Not allowed', 'Your account can’t open this page. <a href="/admin">Back to your drafts</a>.'];
     return kind === 'api'
-      ? json(403, 'Administrators only.')
-      : harden(
-          new Response(
-            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not allowed</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>Administrators only</h1><p>This page is for administrators. <a href="/admin">Back to the drafts</a>.</p></body>',
-            { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } },
-          ),
-        );
-  }
-  // Contributors (issue #177) reach only the addresses permissions.ts lists; the routes check the draft again.
-  if (found.session.mfaPassed && !mayReachPath(found.user, path)) {
-    return kind === 'api'
-      ? json(403, 'You don’t have permission to do that.')
-      : harden(new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not allowed</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>Not allowed</h1><p>Your account can’t open this page. <a href="/admin">Back to your drafts</a>.</p></body>', { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+      ? json(403, message)
+      : harden(new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Not allowed</title><body style="font-family:system-ui;max-width:640px;margin:48px auto;padding:0 16px"><h1>${heading}</h1><p>${text}</p></body>`, { status: 403, headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
   }
   return harden(await next());
 });

@@ -20,7 +20,7 @@ import { slugify } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
 import { getDb } from './db';
-import { loadActor, loadDraftItem, userMay } from './draft-access';
+import { loadActor, loadDraftItem, userMay, storyCreator, storyItem } from './draft-access';
 import { can, mayMoveStory, mergeAdditional, withoutSection } from './permissions';
 import { invalidateStories } from './public-cache';
 import { recordNote, type PublicNote } from './story-notes';
@@ -333,13 +333,13 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       // after an unpublish, and needs rights over the story it is about. Adding one keeps the story's place in lists.
       if (note) {
         if (scheduled || !row || row.status !== 'live' || row.draft === 1) throw new EditorError('note_not_live');
-        if (!can(loadActor(userId), 'story.note', { section: row.section })) throw new EditorError('not_allowed');
+        if (!can(loadActor(userId), 'story.note', storyItem(slug, row.section))) throw new EditorError('not_allowed');
         story.publishedAt = Number(row.published_at);
       }
       if (row) {
         const actor = loadActor(userId);
-        if (!can(actor, 'story.edit', { section: row.section })) throw new EditorError(scheduled ? 'schedule_owner_not_allowed' : 'not_allowed');
-        if (!can(actor, 'story.feature', { section: row.section })) {
+        if (!can(actor, 'story.edit', storyItem(slug, row.section))) throw new EditorError(scheduled ? 'schedule_owner_not_allowed' : 'not_allowed');
+        if (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', storyItem(slug, story.section))) {
           featuredKept = story.featured !== (row.featured === 1);
           story.featured = row.featured === 1;
         }
@@ -390,7 +390,7 @@ export function lastChangeBlocks(draftId: number, after?: { retired: string; sec
   const live = d.slug ? (getDb().prepare('SELECT section FROM stories WHERE slug = ?').get(d.slug) as { section: string } | undefined) : undefined;
   const item = loadDraftItem(draftId);
   const liveSection = after?.live ?? live?.section;
-  return !can(editor, 'draft.publish', after && item ? { ...item, section: after.section } : item) || (liveSection !== undefined && !can(editor, 'story.edit', { section: liveSection }));
+  return !can(editor, 'draft.publish', after && item ? { ...item, section: after.section } : item) || (liveSection !== undefined && !can(editor, 'story.edit', storyItem(d.slug, liveSection)));
 }
 
 // ---- unpublish and edit ----
@@ -401,7 +401,7 @@ export function unpublishLive(slug: string, userId: number): { title: string } |
   const title = tx(() => {
     const row = getStoryBySlug(slug, { includeUnpublished: true });
     if (!row) return null;
-    if (!userMay(userId, 'story.unpublish', { section: row.section })) throw new EditorError('not_allowed');
+    if (!userMay(userId, 'story.unpublish', storyItem(slug, row.section))) throw new EditorError('not_allowed');
     // Read before markUnpublished, which records this person as the draft's last changer.
     const pending = getDb().prepare("SELECT id, featured, updated_by FROM drafts WHERE slug = ? AND status <> 'rejected'").get(slug) as { id: number; featured: number; updated_by: number | null } | undefined;
     markUnpublished(slug, userId);
@@ -409,7 +409,7 @@ export function unpublishLive(slug: string, userId: number): { title: string } |
     // Issue #178: a Featured choice still pending on the linked draft (made while the story was live) is applied now, by
     // someone who may set Featured, and only when the draft was last changed by someone who may too: never the AI agent's
     // (no user) or anyone else's. Otherwise it stays pending. A rejected draft's is not pending.
-    if (pending && row.status === 'live' && userMay(userId, 'story.feature', { section: row.section })) {
+    if (pending && row.status === 'live' && userMay(userId, 'story.feature', storyItem(slug, row.section))) {
       const changer = pending.updated_by === null ? null : loadActor(pending.updated_by);
       if (changer && can({ ...changer, status: undefined }, 'draft.feature', loadDraftItem(pending.id))) setStoryFeatured(slug, pending.featured === 1);
     }
@@ -432,14 +432,14 @@ export function editLiveStory(slug: string, userId: number, compute: (story: Sto
   tx(() => {
     const row = getStoryBySlug(slug, { includeUnpublished: true });
     if (!row) return;
-    if (!userMay(userId, 'story.edit', { section: row.section })) throw new EditorError('not_allowed');
+    if (!userMay(userId, 'story.edit', storyItem(slug, row.section))) throw new EditorError('not_allowed');
     const patch = compute(row);
     out = { title: row.title, changed: !!patch };
     if (!patch) return;
     // Issue #178: a new primary section needs both; Featured only for those who may set it; other people's additional sections stay.
     const actor = loadActor(userId);
-    if (patch.section !== undefined && patch.section !== row.section && !mayMoveStory(actor, row.section, patch.section)) throw new EditorError('section_not_yours');
-    if (patch.featured !== undefined && patch.featured !== row.featured && !can(actor, 'story.feature', { section: row.section })) throw new EditorError('not_allowed');
+    if (patch.section !== undefined && patch.section !== row.section && !mayMoveStory(actor, row.section, patch.section, storyCreator(slug))) throw new EditorError('section_not_yours');
+    if (patch.featured !== undefined && patch.featured !== row.featured && (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', storyItem(slug, patch.section ?? row.section)))) throw new EditorError('not_allowed');
     if (patch.additionalSections) patch.additionalSections = mergeAdditional(actor, row.additionalSections ?? [], patch.additionalSections);
     const now = Date.now();
     // contentHash is cleared like every dashboard write; editedAt makes the one-time import leave the story alone.

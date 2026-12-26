@@ -14,7 +14,7 @@ const MAX = 1000;
 
 const LISTS = ['/admin', '/admin/announcements', '/admin/events'];
 const PLAIN = ['/admin/my-work', '/admin/account', '/admin/editors', '/admin/pages', '/admin/profile'];
-const ADMIN_ONLY = ['/admin/audit', '/admin/backups', '/admin/services', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/header-footer', '/admin/issues'];
+const SITE_PAGES = ['/admin/audit', '/admin/backups', '/admin/services', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/header-footer', '/admin/issues'];
 
 /** The canonical dashboard address for a path and query, or null for anything that is not one of the listed pages. */
 export function safeDestination(raw: unknown): string | null {
@@ -34,7 +34,7 @@ export function safeDestination(raw: unknown): string | null {
     const issue = new URLSearchParams(query).get('issue') ?? '';
     return /^[1-9]\d{0,3}$/.test(issue) ? `${path}?issue=${issue}` : path;
   }
-  if (PLAIN.includes(path) || ADMIN_ONLY.includes(path)) return path;
+  if (PLAIN.includes(path) || SITE_PAGES.includes(path)) return path;
   const one = /^\/admin\/pages\/(\d{1,12})$/.exec(path);
   if (one) return `/admin/pages/${Number(one[1])}`;
   const draft = /^\/admin\/drafts\/(\d{1,12})(\/notes)?$/.exec(path);
@@ -61,6 +61,6 @@ export function takeDestination(cookies: AstroCookies, actor: Actor | null | und
   forgetDestination(cookies);
   if (!to) return homePath(actor);
   const path = to.split('?')[0];
-  if (!mayReachPath(actor, path) || (ADMIN_ONLY.includes(path) && actor?.role !== 'admin')) return homePath(actor);
+  if (!mayReachPath(actor, path)) return homePath(actor);
   return to;
 }

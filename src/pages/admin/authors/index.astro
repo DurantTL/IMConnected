@@ -44,7 +44,7 @@ const answered = ({ profile_approved: 'Approved. The profile is updated.', profi
         <li>
           <div>
             <a class="au-link" href={`/admin/authors/changes/${c.userId}`}>Review<span class="sr-only"> the change to</span> {c.name}</a>
-            <p class="hint">{c.newProfile ? 'New profile' : 'Change'} from {loginName(c.userId, user.role === 'admin')} · {centralTime(c.updatedAt)}</p>
+            <p class="hint">{c.newProfile ? 'New profile' : 'Change'} from {loginName(c.userId, can(user, 'people.manage'))} · {centralTime(c.updatedAt)}</p>
           </div>
         </li>
       ))}</ul>

@@ -1,11 +1,16 @@
-// The only place that decides what a signed-in person may do (issue #177). Pure functions over (actor, action, item):
-// no database (the only imports are the section list and the review states), and everything that is not recognised is refused. Loading the actor
-// or an item for a check is src/lib/draft-access.ts. The AI agent, Studio, the public form and the scheduler's own
-// housekeeping are not people and never come here.
+// The only place that decides what a signed-in person may do (issues #177, #244). Pure functions over
+// (actor, action, item): no database (the only imports are the permission catalogue, the section list and the review
+// states), and everything that is not recognised is refused. Loading the actor or an item for a check is
+// src/lib/draft-access.ts. The AI agent, Studio, the public form and the scheduler's own housekeeping are not people and
+// never come here.
 //
-// Section editors (issue #178): full draft and story actions where the item's PRIMARY section is one of theirs (never
-// Featured), Contributor rights on drafts they started elsewhere, nothing else. With no valid section they are a
-// Contributor. Additional sections never grant anything.
+// A person has one role (built in or made by the organization), which lists permissions from permission-catalogue.ts,
+// plus extras of their own (a permission given or removed, optionally until a date, checked at the time of the decision).
+// Story and draft permissions have a scope: everything, the person's sections (the item's PRIMARY section; additional
+// sections never grant anything), or their own. Fixed rules no role changes: administrators hold everything; writing
+// your own drafts belongs to every role; someone who may not publish a draft edits it
+// only where the review state machine lets a writer; a role, permission or scope that is not recognised grants nothing.
+import { BUILTIN_ROLES, BUILTIN_ROLE_IDS, FLOOR, PERMISSIONS, grantable, permission, validScope, type Scope } from './permission-catalogue.ts';
 import { writerMayEdit } from './review-state.ts';
 import { canonicalSectionKey } from './site.ts';
 import { sections } from './sections.ts';
@@ -16,12 +21,19 @@ export interface Actor {
   id: number;
   /** users.role: 'admin' or 'editor'. */
   role: string;
-  /** users.access: 'full' makes a non-administrator an Editor, 'section' a section editor; anything else is a Contributor. */
+  /** users.access: what an older image reads. Decides the built-in role when none is stored. */
   access?: string | null;
-  /** user_sections, as a list or the comma-joined text of group_concat. Only meaningful for a section editor. */
+  /** user_sections, as a list or the comma-joined text of group_concat. Only meaningful for section-scoped rights. */
   sections?: readonly string[] | string | null;
   /** When given, only 'active' may do anything. */
   status?: string;
+  /** The role as loaded from the database (actor-sql.ts). */
+  roleId?: string | null;
+  roleName?: string | null;
+  /** The role's (permission, scope) rows; null = the role is not known, which grants nothing; absent = built in. */
+  rolePermissions?: readonly (readonly [string, string])[] | null;
+  /** This person's own (permission, 'grant' | 'remove', scope, end time or null) rows. */
+  extras?: readonly (readonly [string, string, string, number | null])[] | null;
 }
 
 /** What a decision about a draft needs. */
@@ -38,13 +50,17 @@ export interface DraftItem {
   reviewState: string;
 }
 
-/** What a decision about a live story needs. */
+/** What a decision about a live story needs. `createdBy` is who started it in the dashboard; absent = nobody's own. */
 export interface StoryItem {
   section: string;
+  createdBy?: number | null;
 }
 
 /** Actions that need no item. */
-export const GLOBAL_ACTIONS = ['admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit', 'services.manage'] as const;
+export const GLOBAL_ACTIONS = [
+  'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage',
+] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
 export const DRAFT_ACTIONS = ['draft.view', 'draft.edit', 'draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.reject', 'draft.restore', 'draft.feature', 'draft.set_issue', 'draft.private', 'draft.submit', 'draft.withdraw', 'draft.request_changes', 'draft.approve', 'draft.assign', 'draft.note'] as const;
@@ -54,7 +70,7 @@ export const STORY_ACTIONS = ['story.edit', 'story.unpublish', 'story.feature', 
 export const ACTIONS = [...GLOBAL_ACTIONS, ...DRAFT_ACTIONS, ...STORY_ACTIONS] as const;
 export type Action = (typeof ACTIONS)[number];
 
-/** null = not a person we recognise: refused everything. */
+/** null = not a person we recognise: refused everything. The base level of users.role and users.access. */
 export function effectiveLevel(actor: Actor | null | undefined): Level | null {
   if (!actor || !Number.isInteger(actor.id) || actor.id <= 0) return null;
   if (actor.status !== undefined && actor.status !== 'active') return null;
@@ -63,15 +79,29 @@ export function effectiveLevel(actor: Actor | null | undefined): Level | null {
   return actor.access === 'full' ? 'editor' : actor.access === 'section' ? 'section' : 'contributor';
 }
 
-/** Where a person starts after signing in (issue #180): My work for Contributors only, the lists for everyone else. */
-export function homePath(actor: Actor | null | undefined): '/admin' | '/admin/my-work' {
-  return effectiveLevel(actor) === 'contributor' ? '/admin/my-work' : '/admin';
-}
+/** Which permissions a person holds, each with its scopes. Status is not looked at here. */
+export type Rights = ReadonlyMap<string, ReadonlySet<Scope>>;
+const EVERYTHING: Rights = new Map(PERMISSIONS.map((p) => [p.key, new Set<Scope>(['all'])]));
+const NOTHING: Rights = new Map();
 
-/** May this person publish any draft at all, so "sent for review" can ever reach them (issue #181)? */
-export function mayReview(actor: Actor | null | undefined): boolean {
-  const level = rights(actor);
-  return level !== null && level !== 'contributor';
+/**
+ * 'now' is what a person may do at this moment. Two more views are for judging who may give what (holdsAll): 'lasting'
+ * leaves out what they were given only until a date, 'most' leaves out what was taken from them only until a date.
+ */
+export type RightsView = 'now' | 'lasting' | 'most';
+export function rightsOf(actor: Actor, now: number = Date.now(), view: RightsView = 'now'): Rights {
+  if (actor.role === 'admin') return EVERYTHING;
+  // Only users.role makes an administrator; a role that claims to be one without it is not trusted.
+  if (actor.role !== 'editor' || actor.roleId === 'admin' || actor.rolePermissions === null) return NOTHING;
+  const base = actor.rolePermissions ?? BUILTIN_ROLES[actor.access === 'full' ? 'editor' : actor.access === 'section' ? 'section' : 'contributor'].grants;
+  const out = new Map<string, Set<Scope>>();
+  const add = (key: string, scope: string) => { if (validScope(key, scope) && grantable(key)) out.set(key, (out.get(key) ?? new Set<Scope>()).add(scope)); };
+  for (const [key, scope] of base) add(key, scope);
+  const running = (actor.extras ?? []).filter(([, , , ends]) => ends === null || ends > now);
+  for (const [key, effect, scope, ends] of running) if (effect === 'grant' && !(view === 'lasting' && ends !== null)) add(key, scope);
+  for (const [key, effect, , ends] of running) if (effect === 'remove' && !(view === 'most' && ends !== null)) out.delete(key);
+  for (const key of FLOOR) out.set(key, new Set<Scope>(['all']));
+  return out;
 }
 
 /** The valid section keys in a stored or posted value: the columns alias mapped, unknown and retired ones dropped, in the order shown. */
@@ -85,74 +115,131 @@ export function sectionKeys(value: unknown): string[] {
 /** The same person once a section has been retired: it is gone from what they hold (issue #188). */
 export const withoutSection = (actor: Actor, retired: string): Actor => ({ ...actor, sections: (typeof actor.sections === 'string' ? actor.sections.split(',') : actor.sections ?? []).filter((k) => k !== retired) });
 
-/** The sections a section editor looks after; empty for everyone else. */
-export const sectionsOf = (actor: Actor | null | undefined): string[] => (effectiveLevel(actor) === 'section' ? sectionKeys(actor!.sections) : []);
-
-/** The level decisions use: a section editor with no valid section left has Contributor rights only. */
-function rights(actor: Actor | null | undefined): Level | null {
-  const level = effectiveLevel(actor);
-  return level === 'section' && sectionsOf(actor).length === 0 ? 'contributor' : level;
+/** What a decision works with: the person's rights and the sections they can use them in. */
+interface Holder { actor: Actor; rights: Rights; mine: string[]; admin: boolean }
+function holder(actor: Actor | null | undefined, view: RightsView = 'now'): Holder | null {
+  if (!effectiveLevel(actor) || !actor) return null;
+  const rights = rightsOf(actor, Date.now(), view);
+  const bySection = [...rights.values()].some((s) => s.has('sections'));
+  return { actor, rights, mine: bySection ? sectionKeys(actor.sections) : [], admin: actor.role === 'admin' };
 }
+
+const has = (h: Holder, key: string): boolean => h.rights.has(key);
+const scoped = (h: Holder, key: string, scope: Scope): boolean => h.rights.get(key)?.has(scope) ?? false;
+/** Holds it somewhere: a section scope with no valid section left is nowhere. */
+const somewhere = (h: Holder, key: string): boolean => scoped(h, key, 'all') || scoped(h, key, 'own') || (scoped(h, key, 'sections') && h.mine.length > 0);
+/** The rights that make other people's drafts and the live list part of someone's work. */
+const EDITORIAL = ['stories.edit', 'stories.publish', 'stories.reject'];
+const editorial = (h: Holder): boolean => EDITORIAL.some((k) => somewhere(h, k));
+const covers = (h: Holder, key: string, section: string, mineAlready: boolean): boolean =>
+  scoped(h, key, 'all') || (scoped(h, key, 'sections') && h.mine.includes(section)) || (scoped(h, key, 'own') && mineAlready);
+
+/** The sections a section-scoped person holds; empty for everyone else. */
+export const sectionsOf = (actor: Actor | null | undefined): string[] => holder(actor)?.mine ?? [];
+/** Are any of this person's rights limited to their sections (whether or not they have one)? */
+export const usesSections = (actor: Actor | null | undefined): boolean => [...(holder(actor)?.rights.values() ?? [])].some((s) => s.has('sections'));
 
 export const LEVEL_LABEL: Record<Level, string> = { admin: 'Administrator', editor: 'Editor', section: 'Section editor', contributor: 'Contributor' };
-export const levelLabel = (actor: Actor | null | undefined): string => LEVEL_LABEL[effectiveLevel(actor) ?? 'contributor'];
+export const levelLabel = (actor: Actor | null | undefined): string => {
+  const level = effectiveLevel(actor);
+  return !level ? LEVEL_LABEL.contributor : level === 'admin' ? LEVEL_LABEL.admin : actor!.roleName || LEVEL_LABEL[level];
+};
 
-/** The stored (role, access) pair for a role an administrator picked, or null for anything else. */
-export function storedLevel(level: string): { role: 'admin' | 'editor'; access: 'full' | 'section' | 'contributor' } | null {
-  if (level === 'admin') return { role: 'admin', access: 'full' };
-  if (level === 'editor') return { role: 'editor', access: 'full' };
-  if (level === 'section') return { role: 'editor', access: 'section' };
-  if (level === 'contributor') return { role: 'editor', access: 'contributor' };
-  return null;
+/** Where a person starts after signing in (issue #180): My work for writers only, the lists for everyone else. */
+export function homePath(actor: Actor | null | undefined): '/admin' | '/admin/my-work' {
+  const h = holder(actor);
+  return h && !EDITORIAL.some((k) => has(h, k)) ? '/admin/my-work' : '/admin';
 }
 
-/** A Contributor's own draft: they made it in the dashboard and it has never been live. */
+/** May this person publish other people's drafts at all, so "sent for review" can ever reach them (issue #181)? */
+export function mayReview(actor: Actor | null | undefined): boolean {
+  const h = holder(actor);
+  return !!h && (scoped(h, 'stories.publish', 'all') || (scoped(h, 'stories.publish', 'sections') && h.mine.length > 0));
+}
+
+/** The sections whose drafts this person may publish (and so assign): null = every section, [] = none. */
+export function publishSections(actor: Actor | null | undefined): string[] | null {
+  const h = holder(actor);
+  if (!h) return [];
+  if (scoped(h, 'stories.publish', 'all')) return null;
+  return scoped(h, 'stories.publish', 'sections') ? h.mine : [];
+}
+
+/** Whose submitter details (contact.view) this person may see: every draft's, none, or those of `sections` and (own) their own. */
+export type ContactScope = 'all' | 'none' | { sections: string[]; own: number | null };
+export function contactScope(actor: Actor | null | undefined): ContactScope {
+  const h = holder(actor);
+  if (!h) return 'none';
+  if (scoped(h, 'contact.view', 'all')) return 'all';
+  const sections = scoped(h, 'contact.view', 'sections') ? h.mine : [];
+  const own = scoped(h, 'contact.view', 'own') ? h.actor.id : null;
+  return sections.length || own !== null ? { sections, own } : 'none';
+}
+
+/**
+ * Retiring a section moves everything in it, so it takes sections.manage and full editing and publishing rights, with no
+ * right held only for certain sections (the move could bring drafts and contact details into them).
+ */
+export function mayRetireSections(actor: Actor | null | undefined): boolean {
+  const h = holder(actor);
+  if (!h || !can(actor, 'sections.manage')) return false;
+  return h.admin || (scoped(h, 'stories.edit', 'all') && scoped(h, 'stories.publish', 'all') && ![...h.rights.values()].some((s) => s.has('sections') && !s.has('all')));
+}
+
+/** A writer's own draft: they made it in the dashboard and it has never been live. */
 const isOwn = (actor: Actor, item: DraftItem) => item.createdBy === actor.id && item.source === 'editor' && item.everLive === false;
+/** What an 'own' scope means: they started it in the dashboard, live or not. */
+const isMine = (actor: Actor, item: DraftItem) => item.createdBy === actor.id && item.source === 'editor';
+const isOpen = (item: DraftItem) => item.status === 'new' || item.status === 'in_review';
 
 /** Their own draft with no pending schedule: the only one a person may move where they have no rights. */
 const isFreeOwn = (actor: Actor, item: DraftItem) => isOwn(actor, item) && item.scheduled === false;
 
-function canDraft(actor: Actor, level: Level, action: (typeof DRAFT_ACTIONS)[number], item: DraftItem): boolean {
-  if (level === 'admin' || level === 'editor') return true;
-  // A section editor: everything but Featured on a draft whose primary section is theirs; elsewhere as a Contributor.
-  if (level === 'section' && sectionsOf(actor).includes(item.section)) return action !== 'draft.feature';
-  if (!isOwn(actor, item)) return false;
+const PUBLISHING = new Set<string>(['draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.request_changes', 'draft.approve', 'draft.assign']);
+
+function canDraft(h: Holder, action: (typeof DRAFT_ACTIONS)[number], item: DraftItem): boolean {
+  const on = (key: string) => covers(h, key, item.section, isMine(h.actor, item));
+  const writes = has(h, 'stories.write') && isOwn(h.actor, item);
+  if (PUBLISHING.has(action)) return on('stories.publish');
+  if (action === 'draft.reject' || action === 'draft.restore') return on('stories.reject');
+  if (action === 'draft.feature') return on('stories.feature');
+  if (action === 'draft.set_issue') return on('stories.issue');
+  if (action === 'draft.private') return on('contact.view');
   // Notes (issue #180): anyone who may open the draft reads and writes them.
-  if (action === 'draft.view' || action === 'draft.note') return true;
-  const open = item.status === 'new' || item.status === 'in_review';
-  // Once someone has scheduled it, a change would go live without anyone reading it: read only until the schedule is gone.
-  // While it waits for review or is approved (issue #179), it is read only until it is withdrawn or sent back.
-  if (action === 'draft.edit') return open && item.scheduled === false && writerMayEdit(item.reviewState);
+  if (action === 'draft.view' || action === 'draft.note') return writes || EDITORIAL.some(on);
   // Sending it for review and taking it back; the state machine says from which step.
-  return open && (action === 'draft.submit' || action === 'draft.withdraw');
+  if (action === 'draft.submit' || action === 'draft.withdraw') return on('stories.edit') || on('stories.publish') || (writes && isOpen(item));
+  // Editing. Once someone has scheduled it, a change would go live without anyone reading it: read only for anyone who
+  // may not publish it. While it waits for review or is approved (issue #179), the same until it is withdrawn or sent back.
+  const writerStep = isOpen(item) && item.scheduled === false && writerMayEdit(item.reviewState);
+  if (on('stories.edit') && (on('stories.publish') || writerStep)) return true;
+  return writes && writerStep;
+}
+
+function canStory(h: Holder, action: (typeof STORY_ACTIONS)[number], item: StoryItem): boolean {
+  const on = (key: string) => covers(h, key, item.section, item.createdBy === h.actor.id);
+  if (action === 'story.feature') return on('stories.feature');
+  if (action === 'story.unpublish') return on('stories.publish');
+  // Editing a live story puts words on the site, so it takes both rights.
+  return on('stories.edit') && on('stories.publish');
 }
 
 export function can(actor: Actor | null | undefined, action: string, item?: DraftItem | StoryItem | null): boolean {
-  const level = rights(actor);
-  if (!level || !actor) return false;
+  const h = holder(actor);
+  if (!h) return false;
   if ((GLOBAL_ACTIONS as readonly string[]).includes(action)) {
-    if (level === 'admin') return true;
-    // Pages (issue #189): Editors and administrators only, like the profiles below.
-    // Author profiles (issue #184) and church and school entries (issue #185): Editors and administrators manage them; only
-    // administrators link existing stories. Only an administrator takes a published correction down (issue #191).
-    // Topics and series (issue #190) are managed by Editors and administrators too.
-    // Keys for outside services (issue #247) are the administrators' only.
-    if (action === 'services.manage' || action === 'admin.manage' || action === 'author.link' || action === 'church.link' || action === 'correction.remove') return false;
-    if (level === 'editor') return true;
-    // My profile (issue #219): everyone, for the profile connected to their own login only (the routes take no other).
-    // Approving, connecting and sending back are author.manage.
-    if (action === 'profile.edit') return true;
-    // The photo library (issue #183): everyone may look, choose and upload; only Editors and administrators change details or delete.
-    if (action === 'account.manage' || action === 'draft.create' || action === 'media.use') return true;
-    // A section editor gets the lists, bulk actions and submission notices (each still checked per item), not the accounts list.
-    return level === 'section' && action !== 'editors.view' && action !== 'media.manage' && action !== 'author.manage' && action !== 'church.manage' && action !== 'page.manage' && action !== 'topic.manage';
+    if (h.admin) return true;
+    if (action === 'admin.manage') return false;
+    // My account and My profile (issue #219): everyone with a known role, for their own only (the routes take no other).
+    if (action === 'account.manage' || action === 'profile.edit') return h.rights.size > 0;
+    if (action === 'draft.create') return has(h, 'stories.write');
+    // Lists, bulk actions and submission notices, each still checked per item.
+    if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
+    return !!permission(action) && has(h, action);
   }
   if (!item) return false;
-  if ((DRAFT_ACTIONS as readonly string[]).includes(action)) return canDraft(actor, level, action as (typeof DRAFT_ACTIONS)[number], item as DraftItem);
-  if ((STORY_ACTIONS as readonly string[]).includes(action)) {
-    if (level === 'admin' || level === 'editor') return true;
-    return level === 'section' && action !== 'story.feature' && sectionsOf(actor).includes(item.section);
-  }
+  if ((DRAFT_ACTIONS as readonly string[]).includes(action)) return canDraft(h, action as (typeof DRAFT_ACTIONS)[number], item as DraftItem);
+  if ((STORY_ACTIONS as readonly string[]).includes(action)) return canStory(h, action as (typeof STORY_ACTIONS)[number], item as StoryItem);
   return false;
 }
 
@@ -163,7 +250,7 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
  * src/lib/work-sql.ts says the same in SQL.
  */
 export function canBeAssigned(actor: Actor | null | undefined, item: DraftItem | null): boolean {
-  return !!item && (item.status === 'new' || item.status === 'in_review') && can(actor, 'draft.edit', { ...item, reviewState: 'draft' });
+  return !!item && isOpen(item) && can(actor, 'draft.edit', { ...item, reviewState: 'draft' });
 }
 
 /** For a route: 'hidden' answers 404 (the draft's existence is private), 'forbidden' answers 403. */
@@ -179,26 +266,32 @@ export function decideDraft(actor: Actor | null | undefined, action: string, ite
  * a move would carry the scheduler's authority somewhere the mover has none.
  */
 export function mayMoveDraft(actor: Actor | null | undefined, item: DraftItem, to: string): boolean {
-  const level = rights(actor);
-  if (!level || !actor) return false;
-  if (to === item.section || level === 'admin' || level === 'editor' || isFreeOwn(actor, item)) return true;
-  const mine = sectionsOf(actor);
-  return level === 'section' && mine.includes(item.section) && mine.includes(to);
+  const h = holder(actor);
+  if (!h) return false;
+  if (to === item.section || (has(h, 'stories.write') && isFreeOwn(h.actor, item))) return true;
+  const mine = isMine(h.actor, item);
+  return covers(h, 'stories.edit', item.section, mine) && covers(h, 'stories.edit', to, mine);
 }
 
 /** The same for a live story: both sections, no exception. */
-export function mayMoveStory(actor: Actor | null | undefined, from: string, to: string): boolean {
-  return can(actor, 'story.edit', { section: from }) && can(actor, 'story.edit', { section: to });
+export function mayMoveStory(actor: Actor | null | undefined, from: string, to: string, createdBy: number | null = null): boolean {
+  return can(actor, 'story.edit', { section: from, createdBy }) && can(actor, 'story.edit', { section: to, createdBy });
 }
+
+/** Is this person's editing limited to their sections? */
+const sectionBound = (h: Holder | null): boolean => !!h && !scoped(h, 'stories.edit', 'all') && scoped(h, 'stories.edit', 'sections') && h.mine.length > 0;
 
 /** Primary sections to offer for a draft: null = all. The stored one is always kept in the menu by the caller. */
 export function sectionChoices(actor: Actor | null | undefined, item: DraftItem): string[] | null {
-  return rights(actor) === 'section' && !isFreeOwn(actor!, item) ? sectionsOf(actor) : null;
+  const h = holder(actor);
+  if (!h || !sectionBound(h) || isFreeOwn(h.actor, item) || (scoped(h, 'stories.edit', 'own') && isMine(h.actor, item))) return null;
+  return h.mine;
 }
 
 /** The additional sections this person may add or remove: null = any. */
 export function extraChoices(actor: Actor | null | undefined): string[] | null {
-  return rights(actor) === 'section' ? sectionsOf(actor) : null;
+  const h = holder(actor);
+  return sectionBound(h) ? h!.mine : null;
 }
 
 /**
@@ -211,43 +304,123 @@ export function mergeAdditional<T extends string>(actor: Actor | null | undefine
   return [...stored.filter((k) => !mine.includes(k)), ...posted.filter((k) => mine.includes(k))];
 }
 
-/** Which drafts a person's lists, counts and badges cover: their own as a Contributor, plus (section editor) `sections`. */
-export type DraftScope = 'all' | 'none' | { own: number; sections?: string[] };
+/**
+ * Which drafts a person's lists, counts and badges cover: everything, or their own never-live drafts, plus (section
+ * scope) `sections` and (own scope, `ownAll`) everything they started.
+ */
+export type DraftScope = 'all' | 'none' | { own: number; sections?: string[]; ownAll?: boolean };
 export function draftScope(actor: Actor | null | undefined): DraftScope {
-  const level = rights(actor);
-  if (!level || !actor) return 'none';
-  if (level === 'contributor') return { own: actor.id };
-  return level === 'section' ? { own: actor.id, sections: sectionsOf(actor) } : 'all';
+  const h = holder(actor);
+  if (!h) return 'none';
+  if (EDITORIAL.some((k) => scoped(h, k, 'all'))) return 'all';
+  const bySection = h.mine.length > 0 && EDITORIAL.some((k) => scoped(h, k, 'sections'));
+  const ownAll = EDITORIAL.some((k) => scoped(h, k, 'own'));
+  if (!has(h, 'stories.write') && !bySection && !ownAll) return 'none';
+  return { own: h.actor.id, ...(bySection ? { sections: h.mine } : {}), ...(ownAll ? { ownAll: true } : {}) };
 }
 
-/** Which live stories a person's lists and counts cover, by primary section. */
-export type StoryScope = 'all' | 'none' | { sections: string[] };
+/** Which live stories a person's lists and counts cover, by primary section (and, with an own scope, who started them). */
+export type StoryScope = 'all' | 'none' | { sections: string[]; own?: number };
 export function storyScope(actor: Actor | null | undefined): StoryScope {
-  const level = rights(actor);
-  if (level === 'admin' || level === 'editor') return 'all';
-  return level === 'section' ? { sections: sectionsOf(actor) } : 'none';
+  const h = holder(actor);
+  if (!h) return 'none';
+  const live = ['stories.edit', 'stories.publish'];
+  if (live.some((k) => scoped(h, k, 'all'))) return 'all';
+  const bySection = h.mine.length > 0 && live.some((k) => scoped(h, k, 'sections'));
+  const own = live.some((k) => scoped(h, k, 'own'));
+  if (!bySection && !own) return 'none';
+  return { sections: bySection ? h.mine : [], ...(own ? { own: h.actor.id } : {}) };
 }
 
-// The first layer (src/middleware.ts): a Contributor reaches only these admin addresses; a new route is refused until listed.
-const CONTRIBUTOR_PATHS: RegExp[] = [
-  /^\/admin(\/announcements|\/events|\/my-work|\/calendar|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/,
-  /^\/admin\/invite\/[^/]+$/,
-  /^\/admin\/media(\/pick|\/[0-9a-f]{64})?$/,
-  /^\/admin\/profile(\/photo)?$/,
-  /^\/api\/admin\/profile\/check$/,
-  /^\/api\/admin\/media\/[0-9a-f]{64}$/,
-  /^\/admin\/oauth\/(google|microsoft)(\/callback)?$/,
-  /^\/api\/admin\/(logout|layouts|drafts\/new)$/,
-  /^\/api\/admin\/passkeys\/(options|login\/options|register\/options)$/,
-  /^\/api\/admin\/drafts\/\d{1,12}\/[a-z]+$/,
-  /^\/admin\/drafts\/\d{1,12}\/canvas$/,
-  /^\/api\/admin\/photos\/\d{1,12}$/,
+/**
+ * Does `actor` hold everything `target` holds, in every section the target holds it (nobody gives what they lack)? The
+ * actor is judged by what they hold for good and the target by the most they can come to hold, so a permission with an end
+ * date can't be passed on, and one taken away for a while still counts as the target's.
+ */
+export function holdsAll(actor: Actor | null | undefined, target: Actor): boolean {
+  const h = holder(actor, 'lasting');
+  if (!h) return false;
+  if (h.admin) return true;
+  if (target.role === 'admin') return false;
+  const theirs = rightsOf(target, Date.now(), 'most');
+  const targetSections = sectionKeys(target.sections);
+  for (const [key, scopes] of theirs) {
+    for (const scope of scopes) {
+      if (scoped(h, key, 'all') || (scope !== 'all' && scoped(h, key, scope) && (scope !== 'sections' || targetSections.every((k) => h.mine.includes(k))))) continue;
+      return false;
+    }
+  }
+  return true;
+}
+
+// The first layer (src/middleware.ts): which permission each dashboard address needs. Every route is listed here (and in
+// scripts/test-permissions.mjs, which fails otherwise); each page and action checks again.
+type Need = 'signed-in' | 'stories' | 'editorial' | string[];
+interface Route { re: RegExp; need: Need; write?: string[] }
+const route = (re: RegExp, need: Need, write?: string[]): Route => ({ re, need, write });
+const ROUTES: Route[] = [
+  route(/^\/admin(\/announcements|\/events|\/my-work|\/drafts|\/drafts\/\d{1,12}(\/notes)?|\/account|\/login|\/2fa|\/2fa\/setup)?$/, 'signed-in'),
+  route(/^\/admin\/invite\/[^/]+$/, 'signed-in'),
+  route(/^\/admin\/profile(\/photo)?$/, 'signed-in'),
+  route(/^\/api\/admin\/profile\/check$/, 'signed-in'),
+  route(/^\/admin\/oauth\/(google|microsoft)(\/callback)?$/, 'signed-in'),
+  route(/^\/api\/admin\/(logout|layouts|drafts\/new)$/, 'signed-in'),
+  route(/^\/api\/admin\/passkeys\/(options|login\/options|register\/options)$/, 'signed-in'),
+  route(/^\/api\/admin\/drafts\/\d{1,12}\/[a-z]+$/, 'signed-in'),
+  route(/^\/admin\/drafts\/\d{1,12}\/canvas$/, 'signed-in'),
+  route(/^\/api\/admin\/photos\/\d{1,12}$/, 'signed-in'),
+  route(/^\/admin\/calendar$/, ['calendar.view']),
+  route(/^\/admin\/media(\/pick|\/[0-9a-f]{64})?$/, ['media.use']),
+  route(/^\/api\/admin\/media\/[0-9a-f]{64}$/, ['media.use']),
+  route(/^\/admin\/(published|bulk)$/, 'editorial'),
+  route(/^\/admin\/drafts\/\d{1,12}\/publish$/, 'editorial'),
+  route(/^\/api\/admin\/stories\/(edit|unpublish)$/, 'editorial'),
+  route(/^\/admin\/editors$/, ['editors.view', 'people.manage'], ['people.manage']),
+  route(/^\/api\/admin\/editors(\/.*)?$/, ['people.manage']),
+  route(/^\/admin\/authors\/\d{1,12}\/link$/, ['author.manage', 'author.link']),
+  route(/^\/admin\/authors(\/.*)?$/, ['author.manage']),
+  route(/^\/admin\/churches\/\d{1,12}\/link$/, ['church.manage', 'church.link']),
+  route(/^\/admin\/churches(\/.*)?$/, ['church.manage']),
+  route(/^\/admin\/topics(\/.*)?$/, ['topic.manage']),
+  route(/^\/(api\/)?admin\/pages(\/.*)?$/, ['page.manage']),
+  route(/^\/admin\/issues$/, ['issue.manage']),
+  route(/^\/admin\/navigation$/, ['navigation.manage']),
+  route(/^\/admin\/sections(\/.*)?$/, ['sections.manage']),
+  route(/^\/admin\/appearance(\/preview)?$/, ['appearance.manage']),
+  route(/^\/admin\/homepage(\/preview)?$/, ['homepage.manage']),
+  route(/^\/admin\/header-footer$/, ['chrome.manage']),
+  route(/^(\/api)?\/admin\/audit$/, ['activity.view']),
+  route(/^(\/api\/admin\/backups(\/.*)?|\/admin\/backups)$/, ['backups.manage']),
+  route(/^\/admin\/services$/, ['services.manage']),
+  route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
 ];
-/** What a section editor reaches as well (each route still checks every item). */
-const SECTION_PATHS: RegExp[] = [/^\/admin\/(published|bulk)$/, /^\/admin\/drafts\/\d{1,12}\/publish$/, /^\/api\/admin\/stories\/(edit|unpublish)$/];
-export function mayReachPath(actor: Actor | null | undefined, path: string): boolean {
-  const level = rights(actor);
-  if (level === 'contributor') return CONTRIBUTOR_PATHS.some((re) => re.test(path));
-  if (level === 'section') return [...CONTRIBUTOR_PATHS, ...SECTION_PATHS].some((re) => re.test(path));
-  return level !== null;
+
+/** The addresses that were for administrators only when the built-in roles were fixed (they keep that wording). */
+export const isAdminOnlyPath = (path: string, method: string): boolean =>
+  /^\/admin\/(navigation|sections(\/.*)?|appearance(\/preview)?|homepage(\/preview)?|header-footer|issues|audit|backups|services|corrections\/.*)$/.test(path) ||
+  /^\/api\/admin\/(audit|backups(\/.*)?|editors(\/.*)?)$/.test(path) ||
+  (path === '/admin/editors' && !['GET', 'HEAD', 'OPTIONS'].includes(method));
+
+export function mayReachPath(actor: Actor | null | undefined, path: string, method = 'GET'): boolean {
+  const h = holder(actor);
+  if (!h) return false;
+  const found = ROUTES.find((r) => r.re.test(path));
+  // Nothing is there (the catch-all's 404): only for those who run everything editorial, as before.
+  if (!found) return h.admin || (scoped(h, 'stories.edit', 'all') && scoped(h, 'stories.publish', 'all'));
+  const need = found.write && !['GET', 'HEAD', 'OPTIONS'].includes(method) ? found.write : found.need;
+  if (need === 'signed-in') return true;
+  if (need === 'editorial') return editorial(h);
+  return (need as string[]).some((key) => h.admin || has(h, key));
+}
+
+/** The built-in role a person has when none is stored (the same rule as actor-sql.ts). */
+export const isBuiltinRole = (id: string | null | undefined): boolean => (BUILTIN_ROLE_IDS as readonly string[]).includes(id ?? '');
+
+/** The stored (role, access) pair for a built-in role, or null for anything else. */
+export function storedLevel(level: string): { role: 'admin' | 'editor'; access: 'full' | 'section' | 'contributor' } | null {
+  if (level === 'admin') return { role: 'admin', access: 'full' };
+  if (level === 'editor') return { role: 'editor', access: 'full' };
+  if (level === 'section') return { role: 'editor', access: 'section' };
+  if (level === 'contributor') return { role: 'editor', access: 'contributor' };
+  return null;
 }

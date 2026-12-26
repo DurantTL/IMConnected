@@ -1,4 +1,5 @@
 ---
+import { can, mayRetireSections } from '../../lib/permissions';
 import Admin from '../../layouts/Admin.astro';
 import { planSections, readSectionSettings, saveSections } from '../../lib/section-store';
 import { SECTION_MAX } from '../../lib/section-lifecycle';
@@ -12,7 +13,7 @@ import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 export const prerender = false;
 const user = Astro.locals.user!;
-if (user.role !== 'admin') return new Response('Administrators only.', { status: 403 });
+if (!can(user, 'sections.manage')) return new Response('Administrators only.', { status: 403 });
 
 // Issue #187. Every button re-renders the page with the unsaved values carried in the form; "Review changes" lists them,
 // and only "Save these changes" on that list saves. Works without JavaScript.
@@ -155,7 +156,7 @@ if (changes) {
           return <li class="sections-card" id={`section-${k}`}>
             <input type="hidden" name="section" value={k} />
             <div class="sections-head">
-              <div><h2>{name}</h2><p class="admin-note">Web address /{k}/ (fixed)</p>{!staged && saved.sections.find((o) => o.key === k)?.added && <p><a class="sections-retire" href={`/admin/sections/retire?key=${k}`}>Retire this section<span class="sr-only">: {name}</span></a></p>}</div>
+              <div><h2>{name}</h2><p class="admin-note">Web address /{k}/ (fixed)</p>{!staged && mayRetireSections(user) && saved.sections.find((o) => o.key === k)?.added && <p><a class="sections-retire" href={`/admin/sections/retire?key=${k}`}>Retire this section<span class="sr-only">: {name}</span></a></p>}</div>
               <div class="sections-order">
                 <button type="submit" id={`act-${k}-up`} name="action" value={`up:${k}`} class="cms-btn secondary" formnovalidate disabled={at === 0}>Move up<span class="sr-only"> {name}</span></button>
                 <button type="submit" id={`act-${k}-down`} name="action" value={`down:${k}`} class="cms-btn secondary" formnovalidate disabled={at === input.length - 1}>Move down<span class="sr-only"> {name}</span></button>
