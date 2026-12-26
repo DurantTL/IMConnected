@@ -1,5 +1,6 @@
 import { renderLive } from '../../../../../lib/type-render';
 import { audioFirst, mainFirst, storyBlockPhotos, walkStoryBlocks } from '../../../../../lib/story-blocks';
+import { publishingRules } from '../../../../../lib/publishing';
 import { adminAudioSrc } from '../../../../../lib/audio-files';
 import { AUDIO_CSS } from '../../../../../lib/audio-render';
 import { adminVideoSrc } from '../../../../../lib/video-files';
@@ -449,6 +450,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // Issue #191: a public note is only ever added from the confirmation screen, which shows it first. A choice posted here
   // is refused rather than dropped, so nothing is published without the note a person asked for.
   if (readNoteKind(form.get('publishNote')) !== 'none') return back({ e: 'note_confirm' });
+  // Issue #304, "ask before publishing": a press that has not been through a confirmation (an old tab) is shown one.
+  if (publishingRules().ask && form.get('confirmed') !== '1') return redirectTo(`/admin/drafts/${draft.id}/publish`);
   const out = await publishDraftItem(draft.id, at, user.id, ip);
   return out.ok ? finished({ n: out.featuredKept ? 'published_featured_kept' : 'published' }) : back({ e: out.code });
 };

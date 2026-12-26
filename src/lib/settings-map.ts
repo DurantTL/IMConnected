@@ -13,7 +13,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'organization', label: 'Your organization', keys: ['organization', 'sections', 'navigation'] },
   { id: 'brand', label: 'Brand and style guide', keys: ['appearance', 'header-footer', 'style-guide'] },
   { id: 'people', label: 'People and roles', keys: ['editors', 'roles', 'notices', 'security'] },
-  { id: 'publishing', label: 'Publishing', keys: ['homepage'] },
+  { id: 'publishing', label: 'Publishing', keys: ['publishing-rules', 'homepage'] },
   { id: 'features', label: 'Features', keys: ['features'] },
   { id: 'search', label: 'Google and search', keys: [] },
   { id: 'connections', label: 'Connections', keys: ['services'] },
@@ -24,6 +24,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 
 /** Each screen: what it is for, and the everyday words people might search for. */
 export const SCREENS: Record<string, { hint: string; words: string }> = {
+  'publishing-rules': { hint: 'What has to happen before readers see a story', words: 'publish rules second person approve approval required summary description alt transcript confirm ask before two editors' },
   features: { hint: 'Which parts of the site are on', words: 'turn on off switch hide disable enable modules parts announcements events public submit form listen churches schools topics series calendar newsletter issues' },
   organization: { hint: 'Name, publisher, contact email and time zone', words: 'organisation site name conference church school title rename about' },
   sections: { hint: 'Names, order and categories', words: 'rename reorder retire remove hide category categories areas topics of the site' },
@@ -60,6 +61,9 @@ export const SETTINGS: Setting[] = [
   s('organization', 'What a place is called', '/admin/organization#org-placeOne', 'church churches school campus wording label'),
   s('organization', 'Area served', '/admin/organization#org-areaServed', 'region territory states where count line edition'),
   s('organization', 'What the organization is called', '/admin/organization#org-orgWord', 'conference union school magazine wording'),
+  s('publishing-rules', 'A second person must approve', '/admin/publishing-rules#rule-secondPerson', 'two people review own work approval'),
+  s('publishing-rules', 'Required before publishing', '/admin/publishing-rules#rule-summary', 'summary alt description photo transcript recording mandatory'),
+  s('publishing-rules', 'Ask before publishing', '/admin/publishing-rules#rule-ask', 'confirm twice confirmation'),
   s('sections', 'Add a section', '/admin/sections/new', 'new section create'),
   s('navigation', 'Newsletter signup link', '/admin/navigation#newsletter-signup', 'subscribe sign up email list', undefined, 'newsletter'),
   s('appearance', 'Color theme', '/admin/appearance', 'colour colours palette wheat cedar brick accent'),

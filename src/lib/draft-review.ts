@@ -1,6 +1,7 @@
 // The review workflow's actions (issue #179): submit, withdraw, request changes, approve. Each one is a person's action on
 // one draft: version-checked, permission-checked and audited in one transaction (ids only, never the note's text). None
 // of them publishes or schedules anything.
+import { forgetApprovals, noteApproval } from './publishing';
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { fail, getDraft, isEditable, listPhotos, setReviewState, tx, type OpResult } from './drafts';
@@ -46,6 +47,9 @@ export function changeReview(id: number, expected: number, userId: number, actio
     // set, which also marks the draft as touched so the AI agent can no longer update it.
     getDb().prepare('UPDATE drafts SET updated_at = ?, updated_by = CASE WHEN publish_at IS NULL AND slug IS NULL THEN ? ELSE updated_by END WHERE id = ?').run(version, userId, id);
     setReviewState(id, next.state, next.state === 'approved' ? version : null);
+    // Issue #304: who approved it, for "a second person must approve".
+    if (action === 'approve') noteApproval(id, userId);
+    else if (action !== 'submit') forgetApprovals(id);
     let unscheduled = false;
     if (action === 'request_changes') {
       getDb().prepare('UPDATE drafts SET review_note = ?, review_note_by = ?, review_note_at = ? WHERE id = ?').run(text, userId, now, id);
@@ -73,7 +77,7 @@ export async function submitForReview(id: number, expected: number, userId: numb
   const draft = getDraft(id);
   // Anything about rights, version or step is changeReview's to answer; only a draft this person may submit is checked.
   if (draft && draft.updatedAt === expected && isEditable(draft) && !draft.modulesUnreadable && can(loadActor(userId), 'draft.submit', loadDraftItem(id))) {
-    const missing = await draftProblems(draft, listPhotos(id).length);
+    const missing = await draftProblems(draft, listPhotos(id));
     if (missing.length) return { ...fail('invalid', 'review_incomplete'), missing };
   }
   return changeReview(id, expected, userId, 'submit', ip);

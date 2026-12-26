@@ -111,6 +111,16 @@ An administrator turns each of these on under **Features**. They start off, so n
 
 An item without its media can't be published, and the message says where to add it. Lists, **Content** and **Published** can be filtered by type. Turning a type off hides its items everywhere and deletes nothing.
 
+## Publishing rules
+
+Administrators can set rules under **Settings, Publishing, Publishing rules**. All are off until you turn them on. Unpublishing and rejecting are never held back.
+
+- **A second person must approve.** Nobody can publish or schedule a draft that only they changed since it was last on the site. Another person who may publish it presses **Approve** first, and the approval ends when the words or photos change. A form, agent or Studio story that you publish without changing it needs no one else: you are the second person. Administrators are not exempt. If someone else scheduled your draft and you change it afterwards, it won't publish until they approve it again. Studio can't publish directly while this is on, and live stories can't be bulk edited. Two things it doesn't cover: the text of a public correction, and words someone sends in through the public form and then publishes themselves.
+- **Required before publishing:** a summary, a description for every photo (pictures written in the text too), a transcript for every recording and uploaded video (silent loops don't need one). Announcements and events can be left out of the summary rule. An author is always required.
+- **Ask before publishing:** Publish shows what will happen and asks once more.
+
+What is missing shows on the editor's Publish tab, in Review and in bulk lists. A scheduled story that no longer meets a rule is not published: it says why on Home and on the story. The second-person rule needs two people who can publish; if only one is left, an administrator can turn it off.
+
 ## Appearance: color themes
 
 Administrators only, under **Site → Appearance**.

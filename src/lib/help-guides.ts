@@ -170,6 +170,10 @@ export const GUIDES: Guide[] = [
     'Tick what your readers need, and untick the rest.',
     'Press “Save”. What is off is hidden everywhere. Nothing is deleted, and turning it on again brings it back.',
   ]),
+  g('publishing-rules', 'publishing-rules', 'Choose what has to happen before publishing', 'publishing rules second person approve summary alt description transcript confirm ask required', '/admin/publishing-rules', [
+    'Tick what you want: a second person to approve, things every story needs, or asking once more before publishing.',
+    'Press “Save” and enter your authenticator code if asked. Drafts that don’t meet a rule say what is missing.',
+  ]),
   g('storage', 'storage', 'See how much room photos and video take', 'storage disk space full photos audio video uploads limit', '/admin/storage', [
     'The first table shows what is on the site and what drafts hold.',
     'Under “Upload limits” is what is left for recordings and videos, and the largest file allowed.',

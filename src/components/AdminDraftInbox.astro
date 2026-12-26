@@ -1,5 +1,6 @@
 ---
 import { CONTENT_TYPES, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../lib/content-types';
+import { publishingRules, publisherCount } from '../lib/publishing';
 import { featureOn, kindOn, kindOffNote } from '../lib/features';
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
@@ -127,6 +128,10 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
       <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={newKind} /><button class="cms-btn" type="submit">New {isContentType(newKind) ? TYPE_LABEL[newKind].toLowerCase() : newKind}</button></form>
     </div>
   </div>
+
+  {showHome && can(Astro.locals.user, 'publishing.manage') && publishingRules().secondPerson && publisherCount() < 2 && (
+    <p class="admin-error" role="alert" id="second-person-stuck"><strong>A second person must approve, but only one person can publish now.</strong> Their own drafts are held back. <a href="/admin/publishing-rules">Turn the rule off</a> or give another person the right to publish.</p>
+  )}
 
   {showHome && backupsOff && (
     <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Stories, photos and editor accounts live only on this server, and the database is now the only copy of the published stories. <a href="/admin/backups">See how</a>.</p>

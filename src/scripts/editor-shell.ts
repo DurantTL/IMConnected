@@ -3,6 +3,7 @@
 // panel, and every form submits. The module builder (story-builder.ts) meets this file through editor-bus.ts.
 import { CONTENT_TYPES, TYPE_LABEL, TYPE_NOTE, TYPE_PLURAL, isContentType, typeListPath, typeProblem } from '../lib/content-types';
 import { designProblem, designNoteText } from '../lib/story-design';
+import { lacksTranscript } from '../lib/story-blocks';
 import { editorBus } from './editor-bus';
 import { keepInView, revealEditorTarget } from './editor-groups';
 import {
@@ -403,6 +404,12 @@ if (root && form && body && sidebar) {
     const missing = type ? typeProblem(type, { blocks: all(blocks), photos: document.querySelectorAll('[data-photo-item]').length, live: { start: value('liveStart'), url: value('liveUrl') } }) : null;
     return Object.fromEntries(CONTENT_TYPES.map((t) => [`${t}_type_missing`, missing === `${t}_type_missing`]));
   };
+  /** A recording with no transcript, in the builder's hidden field (issue #304: shown only where one is required). */
+  const untranscribed = (json: string): boolean => {
+    let found = false;
+    try { JSON.parse(json || '[]', (_key, v) => { if (v && lacksTranscript(v)) found = true; return v; }); } catch { /* half written: the save says */ }
+    return found;
+  };
   form.addEventListener('input', () => {
     refreshCardSummaries();
     const value = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '').trim();
@@ -416,7 +423,8 @@ if (root && form && body && sidebar) {
     const sectionText = sectionSelect?.value ? [sectionSelect.selectedOptions[0]?.textContent, area].filter(Boolean).join(' · ') : '';
     const line = [sectionText, value('author'), value('date'), value('church')].filter(Boolean).join(' · ');
     for (const el of document.querySelectorAll('[data-details-text]')) el.textContent = line || 'Section, author and date are set in Story settings.';
-    const missing: Record<string, boolean> = { title: !value('title'), author: !value('author'), section: !value('section'), date: !value('date'), body: !bodyField.value.trim(), eventDate: value('announcementKind') === 'event' && !value('eventDate'), ...typeMissing(value('announcementKind'), value) };
+    const missing: Record<string, boolean> = { title: !value('title'), author: !value('author'), section: !value('section'), date: !value('date'), body: !bodyField.value.trim(), eventDate: value('announcementKind') === 'event' && !value('eventDate'), summary: !value('dek') && !(document.querySelector('[data-notices-exempt]') && ['announcement', 'event'].includes(value('announcementKind'))), transcript: untranscribed(value('storyBlocks')), ...typeMissing(value('announcementKind'), value) };
+    const second = document.querySelector<HTMLElement>('[data-second-person]'); if (second) second.hidden = false; // issue #304: a change of theirs ends an approval
     for (const li of document.querySelectorAll<HTMLElement>('[data-problem]')) li.hidden = !missing[li.dataset.problem!];
     const list = document.querySelector<HTMLElement>('.ed-problems'), ok = document.querySelector<HTMLElement>('.ed-ok');
     if (list && ok) { const any = Array.from(list.children).some((li) => !(li as HTMLElement).hidden); list.hidden = !any; ok.hidden = any; }

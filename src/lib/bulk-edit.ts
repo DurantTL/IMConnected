@@ -2,6 +2,7 @@
 // else is carried over as stored. Drafts go through the editor's own version-checked save (which records a revision);
 // live stories go through the story writer (one transaction, rev bumped, edited_at set, search entry, cache invalidation).
 // Audit entries list field NAMES only, never values.
+import { contentProblems, publishingRules } from './publishing';
 import { kindOn } from './features';
 import { getDraft, getDraftBySlug, isEditable, saveDraft, type DraftFields } from './drafts';
 import { editLiveStory, validSlug } from './story-publish';
@@ -230,6 +231,13 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
       if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, story.section))) { refusal = FEATURED_REASON; return null; }
       const applied = applyEdit(story, changes, actor);
       if (!applied.ok) { refusal = applied.reason; return null; }
+      // Issue #304: this puts one person's change straight on the site, so the publishing rules hold for the story as it
+      // would then read. Nothing is refused when nothing would change.
+      if (applied.changed.length) {
+        if (publishingRules().secondPerson) { refusal = 'A second person has to approve changes to live stories, so they can’t be bulk edited. Open the story, make the change and ask another editor to publish it.'; return null; }
+        const [held] = contentProblems({ kind: (applied.patch.announcement === undefined ? story.announcement : applied.patch.announcement)?.kind, dek: story.dek ?? '', photoAlts: story.photoRows.map((p) => p.alt), body: story.body, blocks: story.storyBlocks });
+        if (held) { refusal = ERRORS[held]; return null; }
+      }
       if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, applied.patch.section))) { refusal = FEATURED_REASON; return null; }
       changed = applied.changed;
       if (changed.length === 0) return null;

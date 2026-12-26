@@ -1,5 +1,6 @@
 import { parseAdditionalSections, currentPlace } from './sections';
 import { getDb } from './db';
+import { publishingRules } from './publishing';
 import type { DraftFields } from './drafts';
 import { normalizeStoryBlocks, photoFit, photoFitFill, type PhotoFit, type PhotoFitFill } from './story-blocks';
 import { normalizeAnnouncement } from './announcement';
@@ -42,6 +43,8 @@ export function recordDraftRevision(id: number, userId: number | null, snapshot:
   const payload = JSON.stringify(snapshot);
   if (payload.length > 600_000) throw new Error('The story revision is too large.');
   getDb().prepare('INSERT INTO draft_revisions(draft_id,user_id,created_at,payload) VALUES(?,?,?,?)').run(id, userId, Date.now(), payload);
+  // Issue #304: where a second person must approve, a change of content also ends "Approved", a publisher's own included.
+  if (publishingRules().secondPerson) getDb().prepare("UPDATE drafts SET review_state='submitted', review_version=NULL WHERE id=? AND review_state='approved'").run(id);
   getDb().prepare('DELETE FROM draft_revisions WHERE draft_id=? AND id NOT IN (SELECT id FROM draft_revisions WHERE draft_id=? ORDER BY id DESC LIMIT 20)').run(id, id);
 }
 export function listDraftRevisions(id: number): { id: number; createdAt: number; editor: string }[] {

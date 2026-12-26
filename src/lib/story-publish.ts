@@ -1,5 +1,6 @@
 import { typeProblem } from './content-types';
 import { kindOn } from './features';
+import { contentProblems, draftRuleCodes, publishingRules } from './publishing';
 import { walkStoryBlocks, mapStoryBlocks, AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY, storyBlockPhotos, mapStoryPhotos } from './story-blocks';
 // Publishing to the database (epic #25, step 4). Server-side only. There is no git and no GitHub call anywhere here.
 //
@@ -259,7 +260,7 @@ export interface DraftPublished {
  * Everything that would stop this draft from being published for its content, as error codes in the order publishing
  * reports them. Submitting for review (issue #179) uses the same list, so the two cannot drift apart.
  */
-export async function draftProblems(draft: Draft, photoCount: number): Promise<ErrorCode[]> {
+export async function draftProblems(draft: Draft, photos: readonly DraftPhoto[]): Promise<ErrorCode[]> {
   if (draft.modulesUnreadable) return ['modules_newer'];
   if (!kindOn(draft.announcement?.kind) || !kindOn(draft.contentType)) return ['feature_off']; // issues #296 and #259
   let blocks: StoryBlock[];
@@ -286,8 +287,9 @@ export async function draftProblems(draft: Draft, photoCount: number): Promise<E
   if (!getSection(draft.section)) out.push(draft.section ? 'section_unknown' : 'section_required');
   else if (!isValidArea(draft.section, draft.area || undefined)) out.push('area_bad');
   if (!validDate(draft.date)) out.push('date_required');
-  if (photoCount > LIMITS.maxPhotos) out.push('photos_many');
+  if (photos.length > LIMITS.maxPhotos) out.push('photos_many');
   if (body && !long && (await renderMarkdownSafe(body)).unsafeLinks) out.push('link_unsafe');
+  out.push(...draftRuleCodes({ ...draft, storyBlocks: blocks }, photos)); // issue #304
   return [...new Set(out)];
 }
 
@@ -297,7 +299,7 @@ export async function draftProblems(draft: Draft, photoCount: number): Promise<E
  * code an editor can act on; anything else is an unexpected failure (the caller shows "could not publish").
  */
 export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: number, userId: number, scheduled?: { now: number }, note?: PublicNote): Promise<DraftPublished> {
-  const [problem] = await draftProblems(draft, photos.length);
+  const [problem] = await draftProblems(draft, photos);
   if (problem) throw new EditorError(problem);
   const title = oneLine(draft.title);
   const author = oneLine(draft.author);
@@ -370,6 +372,9 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       // A new address may have been taken since freshSlug looked (another process); never take another story's.
       if (!draft.slug && (storyExists(slug) || getDraftBySlug(slug))) throw new EditorError('slug_taken');
       if (scheduled) requireLastChangeAllowed(draft.id);
+      // Issue #304: the publishing rules as they are at this moment, before publishing starts the count of authors again.
+      const [held] = draftRuleCodes(draft, photos, userId, !!scheduled);
+      if (held) throw new EditorError(held);
       const r = publishDraftRow(draft.id, version, { slug, userId }, scheduled);
       if (!r.ok) throw new EditorError(r.code);
       firstPublish = r.firstPublish;
@@ -528,7 +533,9 @@ export function loadStory(slug: string): LoadedStory | null {
     },
     photos: sources.map((url, i) => {
       const inline = storyBlockPhotos(storyBlocks ?? []).find((b) => b.url === url);
-      return { url, alt: alts[i] ?? inline?.alt ?? '', caption: s.photoRows.find((p) => p.position === i)?.caption ?? '', focalX: s.photoRows.find((p) => p.position === i)?.focalX ?? inline?.focalX ?? 50, focalY: s.photoRows.find((p) => p.position === i)?.focalY ?? inline?.focalY ?? 50, zoom: s.photoRows.find((p) => p.position === i)?.zoom ?? inline?.zoom ?? 1, fit: s.photoRows.find((p) => p.position === i)?.fit ?? inline?.fit ?? 'cover', fitFill: s.photoRows.find((p) => p.position === i)?.fitFill ?? inline?.fitFill ?? 'blur' };
+      // Issue #304: where descriptions are required, the title standing in for a missing one is not a description.
+      const none = publishingRules().photoAlt && s.photoRows.find((p) => p.position === i)?.alt === '';
+      return { url, alt: none ? '' : alts[i] ?? inline?.alt ?? '', caption: s.photoRows.find((p) => p.position === i)?.caption ?? '', focalX: s.photoRows.find((p) => p.position === i)?.focalX ?? inline?.focalX ?? 50, focalY: s.photoRows.find((p) => p.position === i)?.focalY ?? inline?.focalY ?? 50, zoom: s.photoRows.find((p) => p.position === i)?.zoom ?? inline?.zoom ?? 1, fit: s.photoRows.find((p) => p.position === i)?.fit ?? inline?.fit ?? 'cover', fitFill: s.photoRows.find((p) => p.position === i)?.fitFill ?? inline?.fitFill ?? 'blur' };
     }),
   };
 }
@@ -582,6 +589,11 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
         if (stored?.modulesUnreadable || (linked && !isEditable(linked) && linked.modulesUnreadable)) throw new PublishError(ERRORS.modules_newer, p.ref);
         // Issue #296: Studio never changes, or puts back on the site, an announcement or event whose type is off.
         if (!kindOn(stored?.announcement?.kind) || !kindOn(linked?.announcement?.kind)) throw new PublishError(ERRORS.feature_off, p.ref);
+        // Issue #304: the publishing rules, and nothing is written for any story when one is refused. Studio is one
+        // token, not a person, so it can never show that a second one looked.
+        if (publishingRules().secondPerson) throw new PublishError('A second person has to approve stories on this site, so IMConnected Studio can’t publish them directly. Publish from the dashboard, or ask an administrator to turn the rule off under Settings, Publishing.', p.ref);
+        const [held] = contentProblems({ kind: (stored ?? linked)?.announcement?.kind, dek: p.dek, photoAlts: p.photos.map((ph) => ph.alt), blocks: [], body: p.body });
+        if (held) throw new PublishError(ERRORS[held], p.ref);
       }
       for (const { p, stored } of planned) {
         // Resolve inheritance now, after all asynchronous file preparation, so an

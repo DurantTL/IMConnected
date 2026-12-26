@@ -7,6 +7,7 @@ import { inPlaceWords, organization, zoneDay } from './organization';
 import { DEFAULT_ORGANIZATION } from './organization-rules';
 import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, settleSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
+import { forgetAuthors } from './publishing';
 import { restoreMediaMarkers } from './revision-media';
 import { audit } from './auth/audit';
 import { draftKindOff, loadActor, loadDraftItem, userMay, userMayDraft, storyCreator, storyItem } from './draft-access';
@@ -1553,6 +1554,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     const old = replacePhotos(id, photos);
     remapStoryBlocks(id, f.storyBlocks);
     setReviewState(id, userId === null ? 'submitted' : 'draft'); // issue #179: a person's reopen starts at Draft, the agent's waits for review
+    forgetAuthors(id); // issue #304: it reads as the live story again, so nothing in it is anyone's change
     return old;
 }
 
