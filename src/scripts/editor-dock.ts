@@ -42,7 +42,11 @@ export function startDock(): Dock {
     if (!r.height || r.right <= box.left || r.left >= box.right || r.bottom <= box.top) return;
     const hidden = () => { const now = rect(); return now.top >= box.top - 1 && now.left >= box.left - 4 && now.right <= box.right + 4; };
     if (onlyIfHidden && !hidden()) return;
-    const by = Math.min(r.bottom - box.top + 8, r.top - 8);
+    // A panel with its own scrolling (the new editor's) is scrolled first: the page behind it would not move it.
+    const own = el.closest<HTMLElement>('[data-studio-panel]');
+    if (own && own.scrollHeight > own.clientHeight + 1) own.scrollTop += r.bottom - box.top + 8;
+    const after = rect();
+    const by = Math.min(after.bottom - box.top + 8, after.top - 8);
     if (by > 0) window.scrollBy({ top: by, behavior: 'instant' });
     // Something that does not scroll with the page (the sidebar): fold the messages instead.
     if (hidden()) for (const message of dock!.querySelectorAll<HTMLElement>('.ed-conflict:not([hidden])')) fold(message, true);

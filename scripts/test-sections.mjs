@@ -174,8 +174,11 @@ const current = () => structuredClone(sectionInputs(readableSections(stored()?.d
 const saveWith = async (change) => { const list = current(); const next = change(list) ?? list; const r = await post('/admin/sections', sectionFields(next, stored()?.version ?? 0, 'confirm')); assert.equal(r.status, 200, `save: ${r.status} ${/admin-error[^>]*>([^<]+)/.exec(r.text)?.[1]}`); return r; };
 
 // What may differ from before without anyone seeing it: script bodies and built file names, and the one new sidebar link.
-/** The new editor (issue #221) is later than the older build: leave out its own markup, and nothing else, before comparing. */
-const withoutCanvas = (s) => s.replace(/<div class="cv-page" data-canvas-readonly=[^>]*><\/div>/g, '').replace(/<div class="cv-switch"[^>]*><button[^>]*>Try the new editor<\/button>\s*<\/div>/g, '')
+/** The new editor (issues #221, #223) is later than the older build: leave out its own markup, and nothing else, before comparing. */
+/** Issue #223 tied these fields, which the new editor moves out of the form, to it by name. Others that have the attribute keep it. */
+const tied = (s) => s.replace(/<input\b[^>]*>/g, (tag) => (/ name="(title|dek|keyPointsPresent|keyPoint[0-2]|photo_\d+_(alt|caption|fit|fitFill|focalX|focalY|zoom)|photoLayout)"/.test(tag) ? tag.replace(' form="draft-form"', '') : tag))
+  .replace(/ data-problem-kind(="[^"]*")?/g, '').replace(/ data-review-back(="[^"]*")?/g, '').replace(/ id="raw-html-warning"/g, '');
+const withoutCanvas = (s) => tied(s).replace(/<div class="cv-page" data-canvas-readonly=[^>]*><\/div>/g, '').replace(/<div class="cv-switch"[^>]*><button[^>]*>Try the new editor<\/button>\s*<\/div>/g, '')
   .replace(/<div class="cv" id="canvas-editor"[\s\S]*?<div class="cv-menu"[^>]*><\/div>\s*<\/div>/g, '').replace(/ data-classic-words(="[^"]*")?/g, '');
 const normalize = (s) => withoutCanvas(s).replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '')
   .replace(/<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>/g, '').replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js')

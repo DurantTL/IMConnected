@@ -757,8 +757,9 @@ try {
       await canvas(page, other.id);
       await sleep(900);
       navigated = 0;
-      const sidebar = await page.locator('.ed-sidebar, #ed-sidebar, aside').first().boundingBox();
-      await dropFiles([good], { x: sidebar.x + 40, y: sidebar.y + 200 });
+      // Issue #223: the side panel holds the photo tray, which takes files; its tabs do not.
+      const beside = await page.locator('.ed-tablist').boundingBox();
+      await dropFiles([good], { x: beside.x + 40, y: beside.y + 20 });
       await sleep(500);
       check('a file let go beside the story does not open it in place of the editor', navigated === 0 && page.url().endsWith(`/admin/drafts/${other.id}`) && /Drop photos onto the story page/.test(await said()), [page.url(), await said()]);
       const n0 = JSON.stringify(await blocks(page));
@@ -1396,7 +1397,8 @@ try {
         await slow(page);
         await pick(page);
         await F(page).locator('#article-body h2').click();
-        await page.locator('[data-studio-tab=module]').click();
+        // Issue #223: a part's settings are opened by the Settings button, not by a tab.
+        await page.locator('.cv-bar [data-command=settings]').click();
         const field = page.locator('#module-fields [data-module-field=text]');
         await field.click();
         await page.keyboard.press('End');

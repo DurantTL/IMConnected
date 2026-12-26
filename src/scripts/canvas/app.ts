@@ -15,7 +15,7 @@ import { initInput } from './input';
 import { createModel } from './model';
 import { initWords } from './words';
 
-export interface Canvas { open(focus: boolean): void; goTo(where: 'title' | 'body'): void }
+export interface Canvas { open(focus: boolean): void; goTo(where: 'title' | 'body'): void; readOnly(): boolean }
 
 export async function startCanvas({ root, host, form, shown }: { root: HTMLElement; host: HTMLElement; form: HTMLFormElement; shown: () => boolean }): Promise<Canvas> {
   const bridge = editorBus.builder;
@@ -38,6 +38,7 @@ export async function startCanvas({ root, host, form, shown }: { root: HTMLEleme
     restored: (caret) => { if (shown()) model.restore(caret); },
     announce: (message) => { if (shown()) model.announce(message); },
     flush: () => { if (shown()) model.flush(); },
+    reveal: () => { if (shown()) model.reveal(); },
   };
   return model;
 }
