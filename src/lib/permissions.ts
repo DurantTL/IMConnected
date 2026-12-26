@@ -400,6 +400,7 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
  * not listed here (the page editor, which saves by itself, among them) is refused then, so a new page is closed in that view until someone has checked it.
  */
 const VIEW_AS_OPEN: RegExp[] = [
+  /^\/(admin\/(find|help)|api\/admin\/find)$/,
   /^\/admin(\/(home|settings|content|announcements|events|my-work|drafts|review|calendar|published|account|profile|profile\/photo))?$/,
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
@@ -425,6 +426,8 @@ const ROUTES: Route[] = [
   route(/^\/api\/admin\/(logout|layouts|drafts\/new)$/, 'signed-in'),
   // Switching between the current and the new dashboard (issue #250): only the person's own choice.
   route(/^\/api\/admin\/dashboard$/, 'signed-in'),
+  // Quick search and Help (issue #253): read only; what they name is decided for each result and guide.
+  route(/^\/(admin\/(find|help)|api\/admin\/find)$/, 'signed-in'),
   route(/^\/api\/admin\/passkeys\/(options|login\/options|register\/options)$/, 'signed-in'),
   route(/^\/api\/admin\/drafts\/\d{1,12}\/[a-z]+$/, 'signed-in'),
   route(/^\/admin\/drafts\/\d{1,12}\/canvas$/, 'signed-in'),

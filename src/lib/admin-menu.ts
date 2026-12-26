@@ -78,7 +78,8 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
 
 /** Which group a page's `current` key (layouts/Admin.astro) belongs to. */
 export function newGroupOf(current: string | undefined, reviewing: boolean): NewKey | undefined {
-  if (!current) return undefined;
+  // Search and Help (issue #253) belong to no group of the menu.
+  if (!current || current === 'find' || current === 'help') return undefined;
   if (current === 'review' || (reviewing && current === 'drafts')) return 'review';
   if (current === 'home' || current === 'my-work') return 'home';
   if (CONTENT_KEYS.includes(current)) return 'content';

@@ -1,0 +1,185 @@
+// The Help guides (issue #253): short, in plain words, one list. A guide is listed, found and named only for someone who
+// may open its screen (and holds its `need`); a step with its own `need` or `screen` is left out for those who can't.
+// Names of buttons go in “quotes”; the name of a screen goes without, and only where the person has that screen.
+// scripts/test-search-help.mjs checks every guide for every kind of person, and every address and #id: add a guide here
+// when a screen is added.
+import { newMenu } from './admin-menu';
+import { matcher } from './settings-map';
+import { can, mayOpenInRoleView, mayReview, sectionsOf, type Action, type Actor } from './permissions';
+
+/** A permission, or: may review drafts, may turn them down, writes but can't publish, may change or unpublish live stories. */
+export type Need = Action | 'review' | 'turn-down' | 'writer' | 'edit-live' | 'unpublish';
+export interface Step { text: string; need?: Need; screen?: string }
+export interface Guide { id: string; title: string; words: string; screen: string; need?: Need; href: string; steps: (string | Step)[] }
+
+const g = (id: string, screen: string, title: string, words: string, href: string, steps: (string | Step)[], need?: Need): Guide => ({ id, screen, title, words, href, steps, need });
+
+export const GUIDES: Guide[] = [
+  g('write-story', 'content', 'Write a new story', 'new create add start article news draft preview check', '/admin/content', [
+    'Press “New” and choose “Story”.',
+    'Give it a “Title” and a short summary, then write under “Story”.',
+    'Press “Save changes”. It also saves by itself while you work.',
+    'Press “Preview” at the top to see how it will look.',
+  ], 'draft.create'),
+  g('add-event', 'content', 'Add an event or announcement', 'calendar date meeting program coming up notice flyer bulletin', '/admin/content', [
+    'Press “New” and choose “Event” or “Announcement”.',
+    'Give it a “Title” and a few words about it.',
+    'For an event, open “Announcement” in the story’s settings and fill in the “Event date”. The “Event location” is there too.',
+    'The first photo you add is shown whole, as the flyer.',
+  ], 'draft.create'),
+  g('add-photos', 'content', 'Add and describe photos', 'picture image upload flyer lead alt text caption blind screen reader accessibility', '/admin/content', [
+    'Open the story.',
+    'Under “Add photos to this story”, choose up to 6 pictures and press “Upload”.',
+    'Press “Details” under a photo. In “Alt text”, say what someone would see; screen readers say these words. A “Caption” is shown to everyone.',
+    'To choose which picture comes first, press “Make lead” in the same place.',
+    { text: 'To use a picture that is already on the site, press “Choose from library”.', need: 'media.use' },
+  ], 'draft.create'),
+  g('library', 'media', 'Put a photo in the photo library', 'upload picture image reuse save', '/admin/media#upload', [
+    'Open “Add a photo to the library”.',
+    'Choose the picture, say what is in it under “Description”, then press “Add photo”.',
+    'Everyone who signs in here can see and use it.',
+  ], 'media.use'),
+  g('submit', 'content', 'Send your draft to an editor', 'submit review finished done approve waiting', '/admin/content', [
+    'Open your draft and press “Submit for review”, then “Yes, submit it for review”.',
+    'You can read it but not change it while it waits.',
+    'To fix something first, press “Withdraw from review”.',
+  ], 'writer'),
+  g('publish', 'review', 'Publish a story, now or later', 'post live website approve check schedule time date tomorrow', '/admin/review', [
+    'The draft that has waited longest opens first. Choose another from the list if you like.',
+    'Look at “Before publishing” and fix anything listed there.',
+    'Press “Publish”, then “Yes, publish now”.',
+    'To publish later, press “Schedule” instead, choose a day and time (Central Time), then press “Schedule it”.',
+    'To change your mind, open the draft in the full editor and press “Unschedule”.',
+  ], 'review'),
+  g('send-back', 'review', 'Send a draft back, or turn it down', 'changes feedback fix return writer note reject restore undo recover', '/admin/review', [
+    'Open the draft. For one that is waiting for review, press “Ask for changes”, say what to change, then press “Send it back”.',
+    { text: 'To turn a draft down instead, press “Reject”, then “Reject draft”.', need: 'turn-down' },
+    { text: 'To bring one back, choose “Rejected” under Content, open it and press “Restore draft”. Its photos are kept for 30 days.', need: 'turn-down' },
+  ], 'review'),
+  g('fix-live', 'content', 'Change a story that is already on the site', 'edit fix mistake typo correction update published', '/admin/content?status=published', [
+    'Choose “Published”, find the story and press “Edit”.',
+    'Make your change, then open “Publish” and press “Publish changes”.',
+    'To tell readers, choose “Updated” or “Correction” first.',
+  ], 'edit-live'),
+  g('unpublish', 'content', 'Take a story off the site', 'unpublish remove delete hide published', '/admin/content?status=published', [
+    'Choose “Published” and tick the story.',
+    'Press “Unpublish” and confirm. Nothing is deleted, and you can publish it again.',
+  ], 'unpublish'),
+  g('find', 'content', 'Find something', 'search look jump filter where is', '/admin/content', [
+    'Press the search button at the top, or Ctrl+K (Command+K on a Mac), and type a few words.',
+    'Under Content, the search box looks in titles, churches, authors and text. “Filters” narrows the list.',
+  ]),
+  g('calendar', 'calendar', 'See what is coming up', 'calendar dates schedule due events month', '/admin/calendar', [
+    'The calendar shows one month: what will publish, what is due, events and published stories.',
+    'The links beside “Show” turn each kind on and off.',
+    'Open an entry to work on it.',
+  ]),
+  g('my-work', 'my-work', 'See what is waiting for you', 'tasks assigned due to do notes', '/admin/my-work', [
+    'My work lists your drafts, soonest due first.',
+    { text: 'To give a draft to someone, open it and choose “Assign or set due date”.', need: 'review' },
+    'To leave a message about a draft, open it and choose “Notes”.',
+  ]),
+  g('account', 'account', 'Your password, devices and emails', 'security login sign in lost phone notifications messages quiet hours stop', '/admin/account', [
+    'Under “Change password”, type your current password and a new one.',
+    'Under “Your devices”, sign out any device you don’t know.',
+    'Under “Notifications”, tick the emails you want, choose how often, then press “Save”.',
+  ]),
+  g('profile', 'profile', 'Change how your name shows on the site', 'byline photo biography author about me', '/admin/profile', [
+    'Fill in your name, title, a short bio and a photo.',
+    { text: 'Press “Save profile” or “Create my profile”.', need: 'author.manage' },
+    'If someone has to approve it, press “Send for approval”. Readers keep seeing the approved version until then.',
+  ]),
+  g('authors', 'authors', 'Give a writer their own page', 'author profile byline writer', '/admin/authors', [
+    'Type the name and press “Add author”.',
+    'Tick “Show this profile to readers” and save. The page appears once a published story is signed with that name.',
+  ]),
+  g('churches', 'churches', 'Give a church or school its own page', 'church school club directory', '/admin/churches', [
+    'Type the name, choose the type and press “Add entry”.',
+    'Tick “Show this entry to readers” and save. The page appears once a published story names it.',
+  ]),
+  g('topics', 'topics', 'Group stories by topic or series', 'tags topic series parts related', '/admin/topics', [
+    'Add a topic or a series here.',
+    'Then choose it in a story’s settings, under “Topics and series”.',
+  ]),
+  g('pages', 'pages', 'Make a page such as About or Contact', 'about contact page static', '/admin/pages', [
+    'Type a title and press “New page”.',
+    'Write it, then press “Publish…” and confirm. Every photo needs a description first.',
+  ]),
+  g('issue-cover', 'issues', 'Give a newsletter issue a cover', 'newsletter magazine issue editor note headline', '/admin/issues', [
+    'Press “Cover and note” on the issue.',
+    'Add a cover photo and describe it. A headline, a note and a cover story are optional.',
+    'Press the “Save issue” button.',
+  ]),
+  g('invite', 'editors', 'Invite someone', 'new person user editor account add team', '/admin/editors#inv-name', [
+    'Open “Invite someone” and enter their name, email and role.',
+    'Press “Send invite”. If the page shows an invite link, copy it and send it to them yourself.',
+  ], 'people.manage'),
+  g('roles', 'roles', 'Choose what a role can do', 'permissions rights access custom', '/admin/roles#rl-new', [
+    'Open “Add a role”, name it and press “Add role”.',
+    'Tick what it may do and press “Save changes”.',
+    'Press “See the dashboard as this role” to check it. Nothing can be changed in that view.',
+  ]),
+  g('menu', 'navigation', 'Change the links at the top of the website', 'menu navigation header link', '/admin/navigation', [
+    'Change a link’s label or address, and tick its box to show it.',
+    'Press “Save website menu”.',
+  ]),
+  g('sections', 'sections', 'Rename or add a section or category', 'section category area order', '/admin/sections', [
+    'Change the names, descriptions, order or categories.',
+    'Press “Review changes”, read the list, then press “Save these changes”.',
+  ]),
+  g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
+    'Choose a front page design, show or hide each block, and move blocks up or down.',
+    'Press “Preview” to look, then “Save layout”.',
+  ]),
+  g('header-footer', 'header-footer', 'Change the words at the top and bottom of every page', 'header footer contact masthead', '/admin/header-footer', [
+    'Edit the words and links, or untick a part to hide it.',
+    'Press “Save header and footer”.',
+  ]),
+  g('colors', 'appearance', 'Change the site’s colors', 'colour theme accent look style', '/admin/appearance', [
+    'Choose a color theme.',
+    'Press “Preview the home page” to look, then “Save appearance”.',
+  ]),
+  g('backups', 'backups', 'Check that backups are on', 'backup copy google drive safe restore', '/admin/backups', [
+    'This page says whether backups are on, and when the last one worked.',
+    'If they are off, the page says what is missing.',
+  ]),
+];
+
+/** The screens of this person's menu, under the names guides use. */
+export function openScreens(actor: Actor): Set<string> {
+  const names: Record<string, string> = { photos: 'media', newsletter: 'issues' };
+  return new Set(newMenu(actor).flatMap((group) => [names[group.key] ?? group.key, ...group.items.map((i) => i.key)]));
+}
+
+/** The screen a dashboard page belongs to, from its `current` key (layouts/Admin.astro). */
+export const helpScreen = (current: string | undefined): string =>
+  !current ? '' : ['drafts', 'announcements', 'events', 'published'].includes(current) ? 'content' : current;
+
+export interface ShownGuide { id: string; title: string; href: string | null; steps: string[] }
+
+/** The guides this person may read, those of the screen they came from first; with a query, those that match it. */
+export function guidesFor(actor: Actor, query: string, on: string, viewing = false): ShownGuide[] {
+  const open = openScreens(actor);
+  // Could they do this somewhere: in a section of theirs, or (an all-sections right) any.
+  const somewhere = (action: Action, more: object = {}) => [...sectionsOf(actor), 'news'].some((section) => can(actor, action, { section, createdBy: null, ...more }));
+  const may = (need?: Need): boolean => {
+    if (!need) return true;
+    if (need === 'review') return mayReview(actor);
+    if (need === 'writer') return !mayReview(actor) && can(actor, 'draft.create');
+    if (need === 'turn-down') return somewhere('draft.reject', { source: 'form', status: 'new' });
+    if (need === 'edit-live' || need === 'unpublish') return can(actor, 'story.list') && somewhere(need === 'unpublish' ? 'story.unpublish' : 'story.edit');
+    return can(actor, need);
+  };
+  const match = query.trim() ? matcher(query) : null;
+  const listed = GUIDES.filter((x) => open.has(x.screen) && may(x.need)).flatMap((x) => {
+    const rank = match ? match(x.title, x.words) : 0;
+    return rank === null || (query.trim() && !match) ? [] : [{ guide: x, rank }];
+  });
+  listed.sort((a, b) => b.rank - a.rank || Number(b.guide.screen === on) - Number(a.guide.screen === on));
+  return listed.map(({ guide }) => ({
+    id: guide.id,
+    title: guide.title,
+    href: viewing && !mayOpenInRoleView(guide.href.split(/[?#]/)[0]) ? null : guide.href,
+    steps: guide.steps.map((s) => (typeof s === 'string' ? { text: s } : s)).filter((s) => may(s.need) && (!s.screen || open.has(s.screen))).map((s) => s.text),
+  }));
+}

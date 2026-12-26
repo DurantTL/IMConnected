@@ -1,0 +1,44 @@
+---
+// Search without JavaScript (issue #253): a plain GET form with the same results as the dialog, from the same function.
+import Admin from '../../layouts/Admin.astro';
+import { SEARCH_MAX, quickSearch } from '../../lib/quick-search';
+import { homePath } from '../../lib/permissions';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!user.newDashboard) return Astro.redirect(homePath(user));
+let result: ReturnType<typeof quickSearch> | null = null;
+const asked = Astro.url.searchParams.get('q') ?? '';
+try {
+  result = quickSearch(user, asked, !!Astro.locals.viewAs);
+} catch (err) {
+  console.error('[admin] search failed', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
+}
+const total = result?.groups.reduce((n, g) => n + g.items.length, 0) ?? 0;
+---
+<Admin title="Search" current="find">
+  <div class="admin-page-head"><div><h1>Search</h1></div></div>
+  <form class="nd-find" method="get" action="/admin/find" role="search">
+    <label for="find-q">Stories, screens, settings and things to start</label>
+    <input id="find-q" name="q" type="search" value={result?.q ?? ''} maxlength={SEARCH_MAX} autocomplete="off" />
+    <button type="submit" class="cms-btn">Search</button>
+  </form>
+  {!result ? <p class="admin-error" role="alert">Search is not working just now. Please try again in a minute.</p> : result.q && (
+    <div class="nd-found-page">
+      <p role="status">{total === 0 ? 'Nothing matches. Try another word.' : total === 1 ? '1 result' : `${total} results`}</p>
+      {result.groups.map((g) => (
+        <section aria-labelledby={`found-${g.id}`}>
+          <h2 id={`found-${g.id}`}>{g.label}</h2>
+          <ul class="nd-rows">
+            {g.items.map((r) => (
+              <li>{r.kind
+                ? <form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={r.kind} /><button type="submit" class="nd-row-button">{r.label}</button></form>
+                : <a href={r.href}><span class="nd-row-text"><strong>{r.label}</strong>{r.note && <small>{r.note}</small>}</span></a>}</li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {result.more && <a class="nd-more" href={result.more}>See every matching item in Content</a>}
+    </div>
+  )}
+</Admin>

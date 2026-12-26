@@ -9,7 +9,7 @@ import NewIcon from './NewIcon.astro';
 import NewCount from './NewCount.astro';
 import NewUser from './NewUser.astro';
 
-const { groups, active, current, waiting, initials } = Astro.props as { groups: NewGroup[]; active?: string; current?: string; waiting: Record<string, number>; initials: string };
+const { groups, active, current, waiting, initials, helpHref } = Astro.props as { groups: NewGroup[]; active?: string; current?: string; waiting: Record<string, number>; initials: string; helpHref: string };
 const find = (key: string) => groups.find((g) => g.key === key);
 const second = find('review') ?? find('photos') ?? find('calendar');
 const inBar = [find('home'), second, find('content')].filter(Boolean).map((g) => g!.key) as string[];
@@ -31,6 +31,7 @@ const link = (g: NewGroup) => ({ href: g.href, 'aria-current': g.key === active 
         <summary class:list={{ 'is-current': !!active && !inBar.includes(active) }}><NewIcon name="more" /><span>More</span></summary>
         <div class="nd-sheet nd-sheet-more">
           <nav aria-label="All of the dashboard"><NewMenu groups={groups} active={active} current={current} waiting={waiting} /></nav>
+          <p class="nd-more-tools"><a href="/admin/find" data-find><NewIcon name="search" /> Search</a> <a href={helpHref} data-help><NewIcon name="help" /> Help</a></p>
           <NewUser initials={initials} />
         </div>
       </details>
