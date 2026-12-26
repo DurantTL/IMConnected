@@ -595,7 +595,7 @@ async function inBrowser() {
   await rules();
   let context = await open('admin', 360, false), tab = await context.newPage();
   await tab.goto(BASE + '/admin/publishing-rules');
-  for (const name of ['A second person must approve', 'Ask before publishing', 'A summary', 'A description for every photo', 'A transcript for every recording']) await tab.getByLabel(name, { exact: true }).check();
+  for (const name of ['A second person must approve', 'Ask before publishing', 'A summary', 'A description for every photo', 'A transcript for every recording and video']) await tab.getByLabel(name, { exact: true }).check();
   await Promise.all([tab.waitForURL(/n=saved/), tab.getByRole('button', { name: 'Save' }).click()]);
   check('the screen saves', RULE_KEYS.filter((k) => readRulesRow(one('SELECT config FROM publishing_rules').config)[k]).length === 5);
   const small = async (sel) => tab.evaluate((s) => [...document.querySelectorAll(s)].filter((e) => e.getBoundingClientRect().height < 44).length, sel);
