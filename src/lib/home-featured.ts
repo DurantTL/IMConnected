@@ -27,9 +27,11 @@ export function siteCounts(stories: PublicStory[]): { stories: number; churches:
 }
 
 /** One line from the counts, or '' when there are no stories. With no church named it states the story count alone. */
-export function statline(stories: PublicStory[], region = 'Iowa and Missouri'): string {
+export function statline(stories: PublicStory[], region: string, say: (own: string) => string = (t) => t): string {
   const { stories: n, churches } = siteCounts(stories);
   if (n === 0) return '';
   const head = `${n} ${n === 1 ? 'story' : 'stories'}`;
-  return churches === 0 ? `${head} across ${region}` : `${head} from ${churches} ${churches === 1 ? 'church, school or club' : 'churches, schools and clubs'} across ${region}`;
+  // `say` words the site's own part only; the area is what an administrator typed (empty: no "across" at all).
+  const own = churches === 0 ? head : `${head} from ${churches} ${say(churches === 1 ? 'church, school or club' : 'churches, schools and clubs')}`;
+  return region ? `${own} across ${region}` : own;
 }

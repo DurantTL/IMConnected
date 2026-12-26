@@ -2,6 +2,8 @@
 import Base from '../layouts/Base.astro';
 import { asUnavailable, getPublicStories } from '../lib/public-stories';
 import { formatDate } from '../lib/site';
+import { organization } from '../lib/organization';
+import { fromAcross } from '../lib/organization-rules';
 import { storyExcerpt } from '../lib/excerpt';
 export const prerender = false;
 let all: Awaited<ReturnType<typeof getPublicStories>>;
@@ -9,7 +11,7 @@ try { all = await getPublicStories(); } catch (err) { return asUnavailable(err);
 const notices = all.filter((s) => s.data.announcement);
 const events = notices.filter((s) => s.data.announcement?.kind === 'event').length;
 ---
-<Base title="Announcements & events" description="Community announcements, event invitations and flyers from across Iowa and Missouri." current="announcements">
+<Base title="Announcements & events" description={fromAcross('Community announcements, event invitations and flyers', organization())} current="announcements">
   <div class="wrap board-page">
     <header class="board-heading">
       <div><p class="kicker">The community board</p><h1>Announcements<br /><em>&amp; events.</em></h1><p class="board-intro">Dates to remember. Invitations to share. Find what’s happening across our community.</p></div>

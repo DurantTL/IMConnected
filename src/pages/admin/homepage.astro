@@ -2,6 +2,7 @@
 import { can } from '../../lib/permissions';
 import Admin from '../../layouts/Admin.astro';
 import { readHomepageLayout, saveHomepageLayout } from '../../lib/homepage-layout-store';
+import { inPlaceWords } from '../../lib/organization';
 import { defaultBlocks, newRailKey, isRailKey, BLOCK_INFO, DESIGNS, DESIGN_INFO, DEFAULT_DESIGN, RAIL_LIMIT, normalizeHomepageDesign, type HomepageBlock, type HomepageDesign, type FixedBlockKey } from '../../lib/homepage-layout';
 import { readHomepageBlocks, readHomepageDesignField } from '../../lib/homepage-form';
 import { sections, getSection } from '../../lib/sections';
@@ -11,7 +12,7 @@ export const prerender = false;
 const user = Astro.locals.user!;
 if (!can(user, 'homepage.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
-const nameOf = (b: HomepageBlock) => isRailKey(b.key) ? `${getSection(b.section ?? '')?.label ?? 'Section'} rail` : BLOCK_INFO[b.key as FixedBlockKey]?.label ?? b.key;
+const nameOf = (b: HomepageBlock) => isRailKey(b.key) ? `${getSection(b.section ?? '')?.label ?? 'Section'} rail` : inPlaceWords(BLOCK_INFO[b.key as FixedBlockKey]?.label ?? b.key);
 let layout = readHomepageLayout(), blocks: HomepageBlock[] = layout.blocks, version = layout.version, design: HomepageDesign = layout.design;
 let error = '', status = '', staged = false, focusId = '', submitted = false;
 if (Astro.request.method === 'POST') {
