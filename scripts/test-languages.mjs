@@ -110,6 +110,8 @@ function seed() {
     person(d, 'writer');
     for (let i = 1; i <= 3; i++) addStory(d, `plain-${i}`, `Synthetic plain story ${i}`, `2026-09-0${i}`);
     addStory(d, 'harvest', 'Synthetic harvest supper', '2026-09-10');
+    addStory(d, 'notice', 'Synthetic notice', '2026-09-11');
+    d.prepare("UPDATE stories SET announcement = ?, rev = rev + 1 WHERE slug = 'notice'").run(JSON.stringify({ kind: 'event', eventDate: '2031-03-10', location: 'Hall', links: [] }));
   });
 }
 
