@@ -56,6 +56,7 @@ Who: **All** = everyone who may edit the draft. **Pub** = may publish it (Editor
 | Key points | Story details card | Details | All |
 | Search and sharing: words to search for, search title, search summary, previews, advice | Settings | Details | All |
 | Section, additional sections, category | Settings | Details | All (section editors: as before) |
+| Conference or group (issue #267, only when on) | Settings | Details | All (communicators: their own) |
 | Feature on the home page | Settings | Details | Editor, Admin |
 | Story design, drop cap | Settings | Details | All |
 | Author, author profile, author title, date, photo credit | Settings | Details | All |

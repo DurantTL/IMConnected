@@ -19,6 +19,7 @@ export function publishedHref(g: PublishedFilter): string {
   if (g.q) p.set('q', g.q);
   if (g.section) p.set('section', g.section);
   if (g.area) p.set('area', g.area);
+  if (g.group) p.set('group', g.group);
   if (g.issue !== null) p.set('issue', String(g.issue));
   if (g.year) p.set('year', g.year);
   if (g.featured) p.set('featured', 'yes');
@@ -66,7 +67,7 @@ export function safeContentBack(raw: unknown): string | null {
 }
 
 const DRAFT_PATHS: readonly string[] = Object.values(KIND_PATH);
-const DRAFT_KEYS = ['q', 'status', 'section', 'source', 'review', 'check', 'assigned', 'overdue', 'work', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'] as const;
+const DRAFT_KEYS = ['q', 'status', 'section', 'group', 'source', 'review', 'check', 'assigned', 'overdue', 'work', 'issue', 'from', 'to', 'sort', 'perPage', 'page', 'livePage'] as const;
 
 /**
  * The canonical drafts list address for a `back` value: one of /admin, /admin/announcements, /admin/events plus a query

@@ -5,7 +5,7 @@ import { featureOn, kindOn, kindOffNote } from '../lib/features';
 import Admin from '../layouts/Admin.astro';
 import '../styles/admin-lists.css';
 import { sections } from '../lib/sections';
-import { countOpenDrafts, WORK_LABEL, assignSections, DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
+import { countOpenDrafts, WORK_LABEL, assignReach, DRAFT_SORTS, DRAFT_SOURCES, DRAFT_QUERY_MAX, PER_PAGE_CHOICES, SOURCE_LABEL, STATUS_FILTERS, STATUS_LABEL, cleanupRejectedPhotos, countDraftsByStatus, listDraftsPage, listRecentPublished, normalizeDraftFilter, type ContentKind, type DraftListItem } from '../lib/drafts';
 import { publishedKindCounts } from '../lib/story-store';
 import { listIssues } from '../lib/newsletter-issues';
 import { KIND_LABEL, listHref, pageWindow, sortLabel, type ListView } from '../lib/draft-list-ui';
@@ -39,12 +39,12 @@ const raw = Object.fromEntries(['q', 'status', 'section', 'source', 'review', 'a
 const filter = normalizeDraftFilter({ ...raw, kind: fixedKind ?? q.get('kind') }, 'story');
 // Issue #180: "needs a new owner" and another person's name are for people who may assign; theirs is dropped from the
 // address for everyone else (the query would ignore it anyway).
-const assignIn = assignSections(user);
-const assigns = assignIn === null || assignIn.length > 0;
+const assignIn = assignReach(user);
+const assigns = assignIn.any;
 if (!assigns && filter.assigned !== 'me' && filter.assigned !== 'nobody') filter.assigned = '';
 const assignees = assigns ? assignedPeople(user) : [];
 const assigneeName = (value: string) => assignees.find((p) => String(p.id) === value)?.name ?? 'someone';
-const mayAssignHere = (section: string) => assignIn === null || assignIn.includes(section);
+const mayAssignHere = (section: string, groupKey: string) => assignIn.here({ section, groupKey });
 const result = listDraftsPage(seesBulk ? filter : { ...filter, issue: '' }, scope, user);
 const f = result.filter;
 const view: ListView = { filter: f, sortParam: DRAFT_SORTS.some((o) => o.value === raw.sort) ? (raw.sort as ListView['sortParam']) : '' };
@@ -341,8 +341,8 @@ const homeBadge = (st: string) => (st === 'published' ? 'live' : st === 'rejecte
               <span class="adm-sub">{d.church ? `${d.church} · ` : ''}{KIND_LABEL[d.kind]}{kindOffNote(d.kind)} · {d.photoCount} {d.photoCount === 1 ? 'photo' : 'photos'}</span>
               {(d.assigneeId !== null || d.dueDate) && (
                 <span class="adm-sub adm-work">
-                  {d.assigneeId !== null && <span class={d.needsOwner && mayAssignHere(d.section) ? 'adm-work-needs' : undefined}>{assigneeText(d, user.id, mayAssignHere(d.section))}</span>}
-                  {d.assigneeId !== null && d.dueDate && !(d.needsOwner && mayAssignHere(d.section)) && ' · '}
+                  {d.assigneeId !== null && <span class={d.needsOwner && mayAssignHere(d.section, d.groupKey) ? 'adm-work-needs' : undefined}>{assigneeText(d, user.id, mayAssignHere(d.section, d.groupKey))}</span>}
+                  {d.assigneeId !== null && d.dueDate && !(d.needsOwner && mayAssignHere(d.section, d.groupKey)) && ' · '}
                   {d.dueDate && <span>Due {fmtDay(d.dueDate)}</span>}
                   {isOverdue(d.dueDate, d.status) && <> <span class="adm-badge rejected">Overdue</span></>}
                 </span>

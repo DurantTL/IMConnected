@@ -1,7 +1,7 @@
 import { TYPE_SQL } from './content-types';
 // Loads what src/lib/permissions.ts needs to decide (issue #177). Separate from the rules, so they stay pure.
 import { getDb } from './db';
-import { MAX_FAILURES } from './work-sql';
+import { MAX_FAILURES, DRAFT_GROUP_SQL } from './work-sql';
 import { ACTOR_SQL, SECTIONS_SQL, activeSql, actorFields, statusSql, type ActorRow } from './actor-sql';
 import { can, type Actor, type DraftItem, type StoryItem } from './permissions';
 import { readReviewState } from './review-state';
@@ -42,7 +42,14 @@ export function storyCreator(slug: string | null | undefined): number | null {
 }
 
 /** What a decision about the live story at this address needs. */
-export const storyItem = (slug: string | null | undefined, section: string): StoryItem => ({ section, createdBy: storyCreator(slug), ...(storyKindOff(slug) ? { off: true } : {}) });
+export const storyItem = (slug: string | null | undefined, section: string): StoryItem => ({ section, group: storyGroup(slug), createdBy: storyCreator(slug), ...(storyKindOff(slug) ? { off: true } : {}) });
+
+/** The conference or group of the story at this address (issue #267); '' = none. */
+export function storyGroup(slug: string | null | undefined): string {
+  if (!slug) return '';
+  const r = getDb().prepare('SELECT group_key FROM stories WHERE slug = ?').get(slug) as { group_key: string } | undefined;
+  return r?.group_key ?? '';
+}
 
 // The announcement's kind, else the content type of issue #259 (the order of KIND_SQL).
 const KIND = `COALESCE(NULLIF(${TYPE_SQL()}, ''), CASE WHEN json_valid(announcement) THEN json_extract(announcement, '$.kind') END) AS kind`;
@@ -61,7 +68,7 @@ export function draftKindOff(draftId: number): string | null {
 
 export function loadDraftItem(draftId: number): DraftItem | null {
   const r = getDb()
-    .prepare('SELECT created_by, source, status, slug, published_commit, published_at, unpublished_at, submitter_notified_at, publish_at, publish_fail_count, section, review_state, review_version, updated_at FROM drafts WHERE id = ?')
+    .prepare(`SELECT created_by, source, status, slug, published_commit, published_at, unpublished_at, submitter_notified_at, publish_at, publish_fail_count, section, review_state, review_version, updated_at, ${DRAFT_GROUP_SQL} AS group_in FROM drafts d WHERE id = ?`)
     .get(draftId) as Record<string, unknown> | undefined;
   if (!r) return null;
   return {
@@ -71,6 +78,7 @@ export function loadDraftItem(draftId: number): DraftItem | null {
     everLive: [r.slug, r.published_commit, r.published_at, r.unpublished_at, r.submitter_notified_at].some((v) => v != null),
     scheduled: r.publish_at != null && Number(r.publish_fail_count) < MAX_FAILURES,
     section: String(r.section),
+    group: String(r.group_in),
     reviewState: readReviewState(r.review_state, r.review_version, r.updated_at),
     ...(draftKindOff(draftId) ? { off: true } : {}),
   };

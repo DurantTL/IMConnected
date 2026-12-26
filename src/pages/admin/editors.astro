@@ -2,17 +2,19 @@
 import { freshWindowMs } from '../../lib/security-settings';
 import Admin from '../../layouts/Admin.astro';
 import FreshField from '../../components/FreshField.astro';
-import { listEditors, checkSections, needsSections, normalizePeopleFilter, storedSections, whyNotManage, inviteEditor, resendInvite, changeRole, checkInviteInput, disableUser, enableUser, resetUserTwoFactor, revokeInvite, unlinkOauth, userExists, accountControl, PAUSE_MAX_DAYS, type InviteResult, type InviteField, type EditorRow } from '../../lib/editors';
+import { listEditors, checkGroups, checkSections, needsGroups, needsSections, storedGroups, normalizePeopleFilter, storedSections, whyNotManage, inviteEditor, resendInvite, changeRole, checkInviteInput, disableUser, enableUser, resetUserTwoFactor, revokeInvite, unlinkOauth, userExists, accountControl, PAUSE_MAX_DAYS, type InviteResult, type InviteField, type EditorRow } from '../../lib/editors';
 import { isFresh, requireFresh } from '../../lib/auth/fresh';
 import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
 import { field, readForm } from '../../lib/auth/form';
 import { fmtTime } from '../../lib/admin-ui';
 import { can } from '../../lib/permissions';
-import { getRole, hasSectionExtra, listRoles, mayGiveRole, MOVED, rightsMark, sectionBoundRights, setExtra } from '../../lib/roles';
+import { getRole, hasGroupExtra, hasSectionExtra, listRoles, mayGiveRole, MOVED, rightsMark, sectionBoundRights, setExtra } from '../../lib/roles';
 import { loadActor } from '../../lib/draft-access';
 import { securitySettings } from '../../lib/security-settings';
 import { PERMISSIONS, SCOPES, grantable, permission, type Scope } from '../../lib/permission-catalogue';
-import { SCOPE_LABEL } from '../../lib/role-preview';
+import { scopeLabel } from '../../lib/role-preview';
+import { groupNames, groupsOn, groupWord } from '../../lib/groups';
+import GroupChecks from '../../components/GroupChecks.astro';
 import { addDays, dayStartMs, fullDay, validDay } from '../../lib/calendar-dates';
 import { chicagoDay } from '../../lib/work-sql';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
@@ -35,8 +37,8 @@ let shownLink = '';
 // A failed invite or role change shows what was typed again (escaped by Astro), so nothing is lost. The second factor
 // is never echoed.
 let errorField: InviteField | '' = '';
-let kept: { action: 'invite' | 'role'; id: number; name: string; email: string; role: string; sections: string[] } | null = null;
-let posted: { action: string; id: number; name: string; email: string; role: string; sections: string[] } | null = null;
+let kept: { action: 'invite' | 'role'; id: number; name: string; email: string; role: string; sections: string[]; groups: string[] } | null = null;
+let posted: { action: string; id: number; name: string; email: string; role: string; sections: string[]; groups: string[] } | null = null;
 let extraTyped = { permission: '', effect: '', scope: '', ends: '' };
 
 // Server-side permission check (the middleware does it too): editors never reach the actions.
@@ -50,17 +52,19 @@ const filter = normalizePeopleFilter(Object.fromEntries(['q', 'role', 'status', 
 // The list's own address, rebuilt from the whitelisted values: forms post to it, so the answer shows the same view.
 const listQuery = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
 const here = listQuery ? `/admin/editors?${listQuery}` : '/admin/editors';
-let bulk: { role: string; sections: string[]; people: EditorRow[] } | null = null;
+let bulk: { role: string; sections: string[]; groups: string[]; people: EditorRow[] } | null = null;
 /** Sent again unchanged when the form itself was refused (a missing field or second step), so that never hides a change made meanwhile. */
 const stillSeen = new Map<number, string>();
 const mark = (id: number) => stillSeen.get(id) ?? rightsMark(id);
 let picked: number[] = [];
 let results: { name: string; ok: boolean; text: string }[] | null = null;
 /** The role a bulk change gives one person ('' keeps theirs) and the sections that go with it. */
-const bulkFor = (id: number, role: string, picked: string[]) => {
+const bulkFor = (id: number, role: string, picked: string[], pickedGroups: string[]) => {
   const to = role || listEditors().find((p) => p.id === id)!.role;
   // Someone whose own extra reaches their sections keeps them when the role itself doesn't ask for any.
-  return { to, sections: needsSections(to) ? picked : !role ? picked : hasSectionExtra(id) ? storedSections(id) : [] };
+  return { to, sections: needsSections(to) ? picked : !role ? picked : hasSectionExtra(id) ? storedSections(id) : [],
+    // Nothing ticked keeps what they have; a role that doesn't use groups gives none unless their own extra does.
+    groups: !needsGroups(to) && !hasGroupExtra(id) ? [] : pickedGroups.length ? pickedGroups : storedGroups(id) };
 };
 
 function showInvite(r: InviteResult, verb: string) {
@@ -86,6 +90,7 @@ if (Astro.request.method === 'POST') {
   const action = form ? field(form, 'action', 40) : '';
   const targetId = form ? Number(field(form, 'id', 12)) : 0;
   const sections = form ? form.getAll('sections').filter((v): v is string => typeof v === 'string').slice(0, 20) : [];
+  const groups = form ? form.getAll('groups').filter((v): v is string => typeof v === 'string').slice(0, 60) : [];
   const ACTIONS = ['invite', 'resend', 'role', 'disable', 'enable', 'reset2fa', 'revoke', 'oauth_unlink', 'extra', 'extra_remove', 'signout', 'pause', 'unpause', 'bulk_confirm', 'bulk_apply'];
   const bulkAction = action === 'bulk_confirm' || action === 'bulk_apply';
   const picks = [...new Set(form ? form.getAll('pick').filter((v): v is string => typeof v === 'string' && /^[1-9]\d{0,9}$/.test(v)).map(Number) : [])];
@@ -96,14 +101,14 @@ if (Astro.request.method === 'POST') {
   const seenOf = (id: number, name = `seen_${id}`) => (form?.has(name) ? typed(name) : undefined);
   const endsDay = typed('ends');
   extraTyped = { permission: extraKey, effect: typed('effect'), scope: typed('scope'), ends: endsDay };
-  posted = { action, id: targetId, name: typed('name'), email: typed('email'), role: typed('role'), sections };
+  posted = { action, id: targetId, name: typed('name'), email: typed('email'), role: typed('role'), sections, groups };
   // Everything that can be checked without a factor is checked first, so a bad POST never burns a recovery code or counts toward a lockout.
   let bad = '';
   if (!form) bad = 'The form could not be read.';
   else if (other) bad = OTHER_USER;
   else if (!ACTIONS.includes(action)) bad = 'That action is not recognized.';
   else if (action === 'invite') {
-    const c = checkInviteInput({ email: field(form, 'email', 300), name: field(form, 'name', 300), role: field(form, 'role', 40), sections });
+    const c = checkInviteInput({ email: field(form, 'email', 300), name: field(form, 'name', 300), role: field(form, 'role', 40), sections, groups });
     if (!c.ok) { bad = c.error; errorField = c.field; }
   } else if (bulkAction) {
     if (!picks.length) bad = 'Tick at least one person.';
@@ -111,13 +116,15 @@ if (Astro.request.method === 'POST') {
     else if (picks.includes(user.id)) bad = 'Change your own role on its own, not with other people.';
     else if (!picks.every((id) => userExists(id))) bad = 'That person was not found.';
     else if (bulkRole && !getRole(bulkRole)) bad = 'Choose a role.';
-    else if (!bulkRole && !sections.length) { bad = 'Choose a role, or tick at least one section.'; errorField = 'sections'; }
+    else if (!bulkRole && !sections.length && !groups.length) { bad = 'Choose a role, or tick at least one section.'; errorField = 'sections'; }
     else {
       // A role that works in chosen sections needs them ticked; anyone's sections must be ones that exist.
       for (const id of picks) {
-        const next = bulkFor(id, bulkRole, sections);
+        const next = bulkFor(id, bulkRole, sections, groups);
         const checked = checkSections(next.to, next.sections, id);
         if (!checked.ok) { bad = checked.error; errorField = 'sections'; break; }
+        const inGroups = checkGroups(next.to, next.groups, id);
+        if (!inGroups.ok) { bad = inGroups.error; errorField = 'groups'; break; }
       }
     }
   } else if (!/^[1-9]\d{0,9}$/.test(field(form, 'id', 12)) || !userExists(targetId)) bad = 'That person was not found.';
@@ -125,6 +132,8 @@ if (Astro.request.method === 'POST') {
   else if (action === 'role') {
     const picked = checkSections(field(form, 'role', 40), sections, targetId);
     if (!picked.ok) { bad = picked.error; errorField = 'sections'; }
+    const inGroups = checkGroups(field(form, 'role', 40), groups, targetId);
+    if (!inGroups.ok) { bad = inGroups.error; errorField = 'groups'; }
   }
   else if (action === 'oauth_unlink' && !['google', 'microsoft'].includes(field(form, 'provider', 20))) bad = 'Choose a provider.';
   else if ((action === 'extra' || action === 'extra_remove') && !permission(extraKey)) bad = 'Choose a permission from the list.';
@@ -136,7 +145,7 @@ if (Astro.request.method === 'POST') {
     error = bad;
     Astro.response.status = other ? 409 : 400;
   } else if (action === 'bulk_confirm') {
-    bulk = { role: bulkRole, sections, people: listEditors().filter((p) => picks.includes(p.id)) };
+    bulk = { role: bulkRole, sections, groups, people: listEditors().filter((p) => picks.includes(p.id)) };
   } else {
     const fresh = await requireFresh(user, session, form!, ip, Astro.cookies);
     if (!fresh.ok) {
@@ -145,19 +154,19 @@ if (Astro.request.method === 'POST') {
       Astro.response.status = fresh.status;
       if (action === 'bulk_apply') for (const id of picks) { const seen = seenOf(id); if (seen !== undefined) stillSeen.set(id, seen); }
       keepSeen();
-      if (action === 'bulk_apply') bulk = { role: bulkRole, sections, people: listEditors().filter((p) => picks.includes(p.id)) };
+      if (action === 'bulk_apply') bulk = { role: bulkRole, sections, groups, people: listEditors().filter((p) => picks.includes(p.id)) };
     } else {
       session = fresh.session; // rotated when a factor was just proved; the old cookie no longer works
       if (action === 'invite') {
-        showInvite(await inviteEditor(user, { email: field(form!, 'email', 300), name: field(form!, 'name', 300), role: field(form!, 'role', 40), sections }, ip), 'Invite created');
+        showInvite(await inviteEditor(user, { email: field(form!, 'email', 300), name: field(form!, 'name', 300), role: field(form!, 'role', 40), sections, groups }, ip), 'Invite created');
       } else if (action === 'resend') {
         showInvite(await resendInvite(user, targetId, ip), 'New invite created; the old link no longer works');
       } else if (action === 'bulk_apply') {
         const names = new Map(listEditors().map((p) => [p.id, p.name]));
         // Each person is judged, changed and recorded on their own, exactly as one change is.
         results = picks.map((id) => {
-          const next = bulkFor(id, bulkRole, sections);
-          const r = changeRole(user, id, next.to, ip, next.sections, seenOf(id));
+          const next = bulkFor(id, bulkRole, sections, groups);
+          const r = changeRole(user, id, next.to, ip, next.sections, seenOf(id), next.groups);
           return { name: names.get(id)!, ok: r.ok, text: r.ok ? 'Changed.' : r.status === 409 && r.error === MOVED ? 'Not changed: someone else changed this person since you looked.' : r.error };
         });
       } else if (action === 'extra' || action === 'extra_remove') {
@@ -173,7 +182,7 @@ if (Astro.request.method === 'POST') {
         else { error = r.error; Astro.response.status = r.status; }
       } else {
         const r =
-          action === 'role' ? changeRole(user, targetId, field(form!, 'role', 40), ip, sections, seenOf(targetId, 'seen'))
+          action === 'role' ? changeRole(user, targetId, field(form!, 'role', 40), ip, sections, seenOf(targetId, 'seen'), groups)
           : action === 'disable' ? disableUser(user, targetId, ip)
           : action === 'enable' ? enableUser(user, targetId, ip)
           : action === 'revoke' ? revokeInvite(user, targetId, ip)
@@ -185,7 +194,7 @@ if (Astro.request.method === 'POST') {
           // Own account: don't render the admin view for someone who may no longer be an admin or signed in.
           if (targetId === user.id && action === 'disable') return Astro.redirect('/admin/login', 303);
           if (targetId === user.id && action === 'role' && field(form!, 'role', 40) !== 'admin') return Astro.redirect(can(loadActor(user.id), 'editors.view') ? '/admin/editors' : '/admin', 303);
-          message = action === 'signout' ? 'Signed out everywhere.' : action === 'pause' ? 'Account paused and signed out everywhere.' : action === 'unpause' ? 'The pause has ended.' : action === 'role' ? (needsSections(field(form!, 'role', 40)) || hasSectionExtra(targetId) ? 'Role and sections saved.' : 'Role changed.') : action === 'disable' ? 'Account disabled and signed out everywhere.' : action === 'enable' ? (statusOf(targetId) === 'invited' ? 'Account re-enabled, but they have no way to sign in yet: they are back to Invited, so send them a new invite (Manage, then Send a new invite). If they still have an authenticator app set up, they will be asked for its code; if they lost it, use Reset two-step sign-in.' : 'Account re-enabled.') : action === 'revoke' ? (r.disabled ? 'Invite revoked. This person has worked here before, so the account was disabled, not deleted.' : 'Invite revoked. The link no longer works.') : action === 'oauth_unlink' ? 'Linked account removed. They were signed out everywhere.' : r.reinvite ? 'Two-step sign-in reset. They have no password, so they are back to Invited: send them a new invite (Manage, then Send a new invite).' : 'Two-step sign-in reset. They set it up again at their next sign-in.';
+          message = action === 'signout' ? 'Signed out everywhere.' : action === 'pause' ? 'Account paused and signed out everywhere.' : action === 'unpause' ? 'The pause has ended.' : action === 'role' ? (needsGroups(field(form!, 'role', 40)) ? `Role and ${groupWord().toLowerCase()} saved.` : needsSections(field(form!, 'role', 40)) || hasSectionExtra(targetId) ? 'Role and sections saved.' : 'Role changed.') : action === 'disable' ? 'Account disabled and signed out everywhere.' : action === 'enable' ? (statusOf(targetId) === 'invited' ? 'Account re-enabled, but they have no way to sign in yet: they are back to Invited, so send them a new invite (Manage, then Send a new invite). If they still have an authenticator app set up, they will be asked for its code; if they lost it, use Reset two-step sign-in.' : 'Account re-enabled.') : action === 'revoke' ? (r.disabled ? 'Invite revoked. This person has worked here before, so the account was disabled, not deleted.' : 'Invite revoked. The link no longer works.') : action === 'oauth_unlink' ? 'Linked account removed. They were signed out everywhere.' : r.reinvite ? 'Two-step sign-in reset. They have no password, so they are back to Invited: send them a new invite (Manage, then Send a new invite).' : 'Two-step sign-in reset. They set it up again at their next sign-in.';
         } else {
           error = r.error;
           Astro.response.status = r.status;
@@ -204,13 +213,14 @@ const people = manages ? listEditors(filter) : everyone;
 const roles = listRoles();
 const me = loadActor(user.id)!;
 const sectionNames = (keys: string[]) => inSectionOrder(keys).map((k) => getSection(k)!.label).join(', ');
-const giveable = (id: string) => mayGiveRole(me, id, allSections().map((s) => s.key));
+const names = groupNames();
+const giveable = (id: string) => mayGiveRole(me, id, allSections().map((s) => s.key), [...names.keys()]);
 const filtered = !!listQuery;
 const today = chicagoDay(Date.now());
 const extraOptions = PERMISSIONS.filter((p) => grantable(p.key) && !p.floor);
 const extraText = (e: EditorRow['extras'][number]) => {
   const p = permission(e.permission);
-  const reach = e.effect === 'grant' && p?.scoped ? `, ${SCOPE_LABEL[e.scope as Scope]?.toLowerCase() ?? e.scope}` : '';
+  const reach = e.effect === 'grant' && p?.scoped ? `, ${(SCOPES as readonly string[]).includes(e.scope) ? scopeLabel(e.scope as Scope).toLowerCase() : e.scope}` : '';
   const until = e.endsAt === null ? '' : e.endsAt <= Date.now() ? ' (ended)' : `, until ${fullDay(chicagoDay(e.endsAt - 1))}`;
   return `${e.effect === 'grant' ? 'Given' : 'Taken away'}: ${p ? inPlaceWords(p.label) : e.permission}${reach}${until}`;
 };
@@ -223,7 +233,7 @@ const invited = kept?.action === 'invite' ? kept : null;
 const changing = (id: number) => (kept?.action === 'role' && kept.id === id ? kept : null);
 const fieldError = (name: InviteField) => errorField === name;
 // Focus goes to the field at fault; otherwise to the message (or the role menu of the person being changed).
-const focusAlert = !!kept && !['name', 'email', 'sections'].includes(errorField) && !(kept.action === 'role' && people.some((p) => p.id === kept!.id));
+const focusAlert = !!kept && !['name', 'email', 'sections', 'groups'].includes(errorField) && !(kept.action === 'role' && people.some((p) => p.id === kept!.id));
 const needFresh = manages && !isFresh(session);
 const hasPk = hasPasskey(user.id) && passkeysEnabled();
 const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
@@ -257,13 +267,14 @@ const twoFa = (p: (typeof people)[number]) => {
       {bulk && (
         <section class="admin-card" aria-labelledby="ec-bulk-confirm">
           <h2 id="ec-bulk-confirm">Change {bulk.people.length} {bulk.people.length === 1 ? 'person' : 'people'}?</h2>
-          <p>{bulk.role ? <>New role: <strong>{getRole(bulk.role)!.name}</strong>.</> : 'Each keeps their role.'}{bulk.sections.length > 0 && <> Sections, for roles and extras that use them: <strong>{sectionNames(bulk.sections)}</strong>.</>}</p>
+          <p>{bulk.role ? <>New role: <strong>{getRole(bulk.role)!.name}</strong>.</> : 'Each keeps their role.'}{bulk.sections.length > 0 && <> Sections, for roles and extras that use them: <strong>{sectionNames(bulk.sections)}</strong>.</>}{groupsOn() && bulk.groups.length > 0 && <> {groupWord()}, for roles and extras that use it: <strong>{bulk.groups.map((k) => names.get(k) ?? k).join(', ')}</strong>.</>}</p>
           <ul>{bulk.people.map((p) => <li>{p.name} (now {p.roleName})</li>)}</ul>
           <form method="post" action={here} {...freshAttrs}>
             <input type="hidden" name="page_user" value={user.id} />
             <input type="hidden" name="action" value="bulk_apply" />
             <input type="hidden" name="role" value={bulk.role} />
             {bulk.sections.map((k) => <input type="hidden" name="sections" value={k} />)}
+            {bulk.groups.map((k) => <input type="hidden" name="groups" value={k} />)}
             {bulk.people.map((p) => <><input type="hidden" name="pick" value={p.id} /><input type="hidden" name={`seen_${p.id}`} value={mark(p.id)} /></>)}
             <input type="hidden" name="assertion" value="" />
             {needFresh && <FreshField id="bulk-code" hasPasskeys={hasPk} />}
@@ -298,6 +309,7 @@ const twoFa = (p: (typeof people)[number]) => {
             {inOrder(['editor', 'section', 'contributor', 'admin']).map((r) => <option value={r.id} selected={invited?.role === r.id}>{roleOptionLabel[r.id] ?? r.name}{giveable(r.id) ? '' : ' (you don’t hold all of it)'}</option>)}
           </select>
           <SectionChecks id="inv-sections" checked={invited?.sections} error={invited && fieldError('sections') ? error : undefined} />
+          {groupsOn() && <GroupChecks id="inv-groups" checked={invited?.groups} error={invited && fieldError('groups') ? error : undefined} />}
           {needFresh && <FreshField id="inv-code" hasPasskeys={hasPk} />}
           {!needFresh && <p class="admin-note">Your recent two-step sign-in covers this for {freshWindowMs() / 60000} minutes.</p>}
           <button type="submit">Send invite</button>
@@ -328,6 +340,7 @@ const twoFa = (p: (typeof people)[number]) => {
             {inOrder(['contributor', 'editor', 'section', 'admin']).map((r) => <option value={r.id} selected={posted?.action.startsWith('bulk') && posted.role === r.id}>{r.name}</option>)}
           </select>
           <SectionChecks id="bulk-sections" checked={posted?.action.startsWith('bulk') ? posted.sections : []} note="Ticked sections are given to everyone whose role or extras use sections." />
+          {groupsOn() && <GroupChecks id="bulk-groups" checked={posted?.action.startsWith('bulk') ? posted.groups : []} />}
           <button type="submit" class="cms-btn secondary">Review the change</button>
         </form>
       </details>
@@ -350,6 +363,7 @@ const twoFa = (p: (typeof people)[number]) => {
             <div class="cms-meta">
               <span>{p.email}</span>
               {p.usesSections && <span data-sections>Sections: {p.sections.length ? sectionNames(p.sections) : needsSections(p.role) ? 'none (Contributor rights only)' : 'none chosen'}{!needsSections(p.role) && ` (for their extras: ${bound.join(', ')})`}</span>}
+              {groupsOn() && p.usesGroups && <span data-groups-of>{groupWord()}: {p.groups.length ? p.groups.map((k) => names.get(k) ?? k).join(', ') : 'none (Contributor rights only)'}</span>}
               {p.usesSections && p.unknownSections.length > 0 && <span data-unknown-sections>Also holds: {p.unknownSections.join(', ')} (not known to this version)</span>}
               <span>Sign-in: {methods(p)}</span>
               <span>Two-step: {twoFa(p)}</span>
@@ -374,6 +388,7 @@ const twoFa = (p: (typeof people)[number]) => {
                     {inOrder(['contributor', 'editor', 'section', 'admin']).map((r) => <option value={r.id} selected={(changing(p.id)?.role ?? p.role) === r.id}>{r.name}</option>)}
                   </select>
                   <SectionChecks id={`role-sections-${p.id}`} checked={changing(p.id)?.sections ?? p.sections} error={changing(p.id) && fieldError('sections') ? error : undefined} note={bound.length ? `These are the sections for: ${bound.join(', ')}.` : undefined} />
+                  {groupsOn() && <GroupChecks id={`role-groups-${p.id}`} checked={changing(p.id)?.groups ?? p.groups} error={changing(p.id) && fieldError('groups') ? error : undefined} />}
                   {needFresh && <FreshField id={`role-code-${p.id}`} hasPasskeys={hasPk} />}
                   <button type="submit" class="cms-btn secondary">Change role or sections</button>
                 </form>
@@ -404,7 +419,7 @@ const twoFa = (p: (typeof people)[number]) => {
                       <label for={`x-effect-${p.id}`}>Give or take away</label>
                       <select id={`x-effect-${p.id}`} name="effect"><option value="grant">Give</option><option value="remove" selected={posted?.id === p.id && extraTyped.effect === 'remove'}>Take away</option></select>
                       <label for={`x-scope-${p.id}`}>How far it reaches (for story and draft rights)</label>
-                      <select id={`x-scope-${p.id}`} name="scope"><option value="">Choose</option>{SCOPES.map((x) => <option value={x} selected={posted?.id === p.id && extraTyped.scope === x}>{SCOPE_LABEL[x]}</option>)}</select>
+                      <select id={`x-scope-${p.id}`} name="scope"><option value="">Choose</option>{SCOPES.filter((x) => x !== 'group' || groupsOn()).map((x) => <option value={x} selected={posted?.id === p.id && extraTyped.scope === x}>{scopeLabel(x)}</option>)}</select>
                       <label for={`x-ends-${p.id}`}>Last day (optional)</label>
                       <input id={`x-ends-${p.id}`} type="date" name="ends" min={today} value={posted?.id === p.id ? extraTyped.ends : ''} />
                       {needFresh && <FreshField id={`x-code-${p.id}`} hasPasskeys={hasPk} />}

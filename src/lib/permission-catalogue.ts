@@ -2,8 +2,11 @@
 // with it, migration 059 seeds the same built-in roles into the database (scripts/test-roles.mjs checks the two agree),
 // and the Roles screen (#245) shows it. An unknown permission or scope is never granted.
 
-/** How far a story or draft right reaches. 'sections' means the person's own sections (user_sections). */
-export const SCOPES = ['all', 'sections', 'own'] as const;
+/**
+ * How far a story or draft right reaches. 'sections' means the person's own sections (user_sections), 'group' the items of
+ * the person's own conferences or groups (user_groups, issue #267).
+ */
+export const SCOPES = ['all', 'sections', 'own', 'group'] as const;
 export type Scope = (typeof SCOPES)[number];
 
 export const PERMISSION_GROUPS = ['Stories', 'Content', 'Newsletter and social', 'Audience', 'Site', 'People', 'Private and sensitive'] as const;
@@ -46,6 +49,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'page.manage', group: 'Site', label: 'Pages such as About' },
   { key: 'navigation.manage', group: 'Site', label: 'Website menu' },
   { key: 'sections.manage', group: 'Site', label: 'Sections and categories' },
+  { key: 'groups.manage', group: 'Site', label: 'Conferences and groups', hint: 'The list of groups that share this site, and what one is called' },
   { key: 'homepage.manage', group: 'Site', label: 'Home page layout' },
   { key: 'chrome.manage', group: 'Site', label: 'Header and footer' },
   { key: 'appearance.manage', group: 'Site', label: 'Appearance' },
@@ -82,19 +86,20 @@ export const grantable = (key: string): boolean => !!permission(key) && !permiss
 
 export type Grant = readonly [permission: string, scope: string];
 
-export const BUILTIN_ROLE_IDS = ['admin', 'editor', 'section', 'contributor'] as const;
+export const BUILTIN_ROLE_IDS = ['admin', 'editor', 'section', 'contributor', 'communicator'] as const;
 export type BuiltinRoleId = (typeof BUILTIN_ROLE_IDS)[number];
 
 const at = (scope: Scope, ...keys: string[]): Grant[] => keys.map((k) => [k, permission(k)?.scoped ? scope : 'all'] as const);
 const CONTRIBUTOR: Grant[] = at('all', ...FLOOR, 'calendar.view', 'media.use');
 const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'];
 
-/** The four built-in roles, decided exactly as the fixed levels were before. Migration 059 seeds the same rows. */
+/** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
   editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
+  communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS)] },
 };
 
 const all = (...keys: string[]): Grant[] => keys.map((k) => [k, 'all'] as const);

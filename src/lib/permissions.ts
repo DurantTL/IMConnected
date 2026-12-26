@@ -7,14 +7,15 @@
 // A person has one role (built in or made by the organization), which lists permissions from permission-catalogue.ts,
 // plus extras of their own (a permission given or removed, optionally until a date, checked at the time of the decision).
 // Story and draft permissions have a scope: everything, the person's sections (the item's PRIMARY section; additional
-// sections never grant anything), or their own. Fixed rules no role changes: administrators hold everything; writing
+// sections never grant anything), their conferences or groups (the item's one group; issue #267, only while that feature
+// is on), or their own. Fixed rules no role changes: administrators hold everything; writing
 // your own drafts belongs to every role; someone who may not publish a draft edits it
 // only where the review state machine lets a writer; a role, permission or scope that is not recognised grants nothing.
 import { BUILTIN_ROLES, BUILTIN_ROLE_IDS, FLOOR, PERMISSIONS, grantable, permission, validScope, type Scope } from './permission-catalogue.ts';
 import { writerMayEdit } from './review-state.ts';
 import { canonicalSectionKey } from './site.ts';
 import { sections } from './sections.ts';
-import { actionOff } from './features.ts';
+import { actionOff, featureOn } from './features.ts';
 
 export type Level = 'admin' | 'editor' | 'section' | 'contributor';
 
@@ -26,6 +27,8 @@ export interface Actor {
   access?: string | null;
   /** user_sections, as a list or the comma-joined text of group_concat. Only meaningful for section-scoped rights. */
   sections?: readonly string[] | string | null;
+  /** user_groups that are still in use (issue #267). Only meaningful for group-scoped rights. */
+  groups?: readonly string[];
   /** When given, only 'active' may do anything. */
   status?: string;
   /** The role as loaded from the database (actor-sql.ts). */
@@ -51,6 +54,8 @@ export interface DraftItem {
   /** A scheduled publish is still going to run. */
   scheduled: boolean;
   section: string;
+  /** Its conference or group (issue #267); '' = none. */
+  group: string;
   /** The effective review step (issue #179, review-state.ts). Anything but 'draft' or 'changes' is read only for a writer. */
   reviewState: string;
   /** Its type (announcement or event) is turned off (issue #296). */
@@ -60,6 +65,7 @@ export interface DraftItem {
 /** What a decision about a live story needs. `createdBy` is who started it in the dashboard; absent = nobody's own. */
 export interface StoryItem {
   section: string;
+  group: string;
   createdBy?: number | null;
   off?: boolean;
 }
@@ -67,7 +73,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -124,26 +130,34 @@ export function sectionKeys(value: unknown): string[] {
 export const withoutSection = (actor: Actor, retired: string): Actor => ({ ...actor, sections: (typeof actor.sections === 'string' ? actor.sections.split(',') : actor.sections ?? []).filter((k) => k !== retired) });
 
 /** What a decision works with: the person's rights and the sections they can use them in. */
-interface Holder { actor: Actor; rights: Rights; mine: string[]; admin: boolean }
+interface Holder { actor: Actor; rights: Rights; mine: string[]; groups: readonly string[]; admin: boolean }
 function holder(actor: Actor | null | undefined, view: RightsView = 'now'): Holder | null {
   if (!effectiveLevel(actor) || !actor) return null;
   const rights = rightsOf(actor, Date.now(), view);
   const bySection = [...rights.values()].some((s) => s.has('sections'));
-  return { actor, rights, mine: bySection ? sectionKeys(actor.sections) : [], admin: actor.role === 'admin' };
+  return { actor, rights, mine: bySection ? sectionKeys(actor.sections) : [], groups: featureOn('groups') ? actor.groups ?? [] : [], admin: actor.role === 'admin' };
 }
 
 const has = (h: Holder, key: string): boolean => h.rights.has(key);
 const scoped = (h: Holder, key: string, scope: Scope): boolean => h.rights.get(key)?.has(scope) ?? false;
-/** Holds it somewhere: a section scope with no valid section left is nowhere. */
-const somewhere = (h: Holder, key: string): boolean => scoped(h, key, 'all') || scoped(h, key, 'own') || (scoped(h, key, 'sections') && h.mine.length > 0);
+/** Holds it somewhere: a section or group scope with no valid one left is nowhere. */
+const somewhere = (h: Holder, key: string): boolean => scoped(h, key, 'all') || scoped(h, key, 'own') || (scoped(h, key, 'sections') && h.mine.length > 0) || (scoped(h, key, 'group') && h.groups.length > 0);
 /** The rights that make other people's drafts and the live list part of someone's work. */
 const EDITORIAL = ['stories.edit', 'stories.publish', 'stories.reject'];
 const editorial = (h: Holder): boolean => EDITORIAL.some((k) => somewhere(h, k));
-const covers = (h: Holder, key: string, section: string, mineAlready: boolean): boolean =>
-  scoped(h, key, 'all') || (scoped(h, key, 'sections') && h.mine.includes(section)) || (scoped(h, key, 'own') && mineAlready);
+/** Where an item is: what a section or group scope is judged by. */
+interface Place { section: string; group: string }
+const covers = (h: Holder, key: string, at: Place, mineAlready: boolean): boolean =>
+  scoped(h, key, 'all') || (scoped(h, key, 'sections') && h.mine.includes(at.section)) || (scoped(h, key, 'group') && at.group !== '' && h.groups.includes(at.group))
+  || (scoped(h, key, 'own') && mineAlready);
 
 /** The sections a section-scoped person holds; empty for everyone else. */
 export const sectionsOf = (actor: Actor | null | undefined): string[] => holder(actor)?.mine ?? [];
+/** The groups a group-scoped person holds; empty for everyone else and while the feature is off. */
+export const groupsOf = (actor: Actor | null | undefined): string[] => {
+  const h = holder(actor);
+  return h && [...h.rights.values()].some((s) => s.has('group')) ? [...h.groups] : [];
+};
 /** Are any of this person's rights limited to their sections (whether or not they have one)? */
 export const usesSections = (actor: Actor | null | undefined): boolean => [...(holder(actor)?.rights.values() ?? [])].some((s) => s.has('sections'));
 
@@ -166,26 +180,27 @@ export function homePath(actor: Actor | null | undefined): '/admin' | '/admin/my
 /** May this person publish other people's drafts at all, so "sent for review" can ever reach them (issue #181)? */
 export function mayReview(actor: Actor | null | undefined): boolean {
   const h = holder(actor);
-  return !!h && (scoped(h, 'stories.publish', 'all') || (scoped(h, 'stories.publish', 'sections') && h.mine.length > 0));
+  return !!h && (scoped(h, 'stories.publish', 'all') || (scoped(h, 'stories.publish', 'sections') && h.mine.length > 0) || (scoped(h, 'stories.publish', 'group') && h.groups.length > 0));
 }
 
-/** The sections whose drafts this person may publish (and so assign): null = every section, [] = none. */
-export function publishSections(actor: Actor | null | undefined): string[] | null {
+/** Where this person may publish (and so assign): null = everywhere, else these sections and these groups. */
+export function publishReach(actor: Actor | null | undefined): { sections: string[]; groups: string[] } | null {
   const h = holder(actor);
-  if (!h) return [];
+  if (!h) return { sections: [], groups: [] };
   if (scoped(h, 'stories.publish', 'all')) return null;
-  return scoped(h, 'stories.publish', 'sections') ? h.mine : [];
+  return { sections: scoped(h, 'stories.publish', 'sections') ? h.mine : [], groups: scoped(h, 'stories.publish', 'group') ? [...h.groups] : [] };
 }
 
 /** Whose submitter details (contact.view) this person may see: every draft's, none, or those of `sections` and (own) their own. */
-export type ContactScope = 'all' | 'none' | { sections: string[]; own: number | null };
+export type ContactScope = 'all' | 'none' | { sections: string[]; groups: string[]; own: number | null };
 export function contactScope(actor: Actor | null | undefined): ContactScope {
   const h = holder(actor);
   if (!h) return 'none';
   if (scoped(h, 'contact.view', 'all')) return 'all';
   const sections = scoped(h, 'contact.view', 'sections') ? h.mine : [];
+  const groups = scoped(h, 'contact.view', 'group') ? [...h.groups] : [];
   const own = scoped(h, 'contact.view', 'own') ? h.actor.id : null;
-  return sections.length || own !== null ? { sections, own } : 'none';
+  return sections.length || groups.length || own !== null ? { sections, groups, own } : 'none';
 }
 
 /**
@@ -210,7 +225,7 @@ const isFreeOwn = (actor: Actor, item: DraftItem) => isOwn(actor, item) && item.
 const PUBLISHING = new Set<string>(['draft.publish', 'draft.schedule', 'draft.unschedule', 'draft.request_changes', 'draft.approve', 'draft.assign']);
 
 function canDraft(h: Holder, action: (typeof DRAFT_ACTIONS)[number], item: DraftItem): boolean {
-  const on = (key: string) => covers(h, key, item.section, isMine(h.actor, item));
+  const on = (key: string) => covers(h, key, item, isMine(h.actor, item));
   const writes = has(h, 'stories.write') && isOwn(h.actor, item);
   if (PUBLISHING.has(action)) return on('stories.publish');
   if (action === 'draft.reject' || action === 'draft.restore') return on('stories.reject');
@@ -229,7 +244,7 @@ function canDraft(h: Holder, action: (typeof DRAFT_ACTIONS)[number], item: Draft
 }
 
 function canStory(h: Holder, action: (typeof STORY_ACTIONS)[number], item: StoryItem): boolean {
-  const on = (key: string) => covers(h, key, item.section, item.createdBy === h.actor.id);
+  const on = (key: string) => covers(h, key, item, item.createdBy === h.actor.id);
   if (action === 'story.feature') return on('stories.feature');
   if (action === 'story.unpublish') return on('stories.publish');
   // Editing a live story puts words on the site, so it takes both rights.
@@ -283,22 +298,22 @@ export function decideDraft(actor: Actor | null | undefined, action: string, ite
 }
 
 /**
- * May the primary section of a draft this person can edit change from item.section (the stored one) to `to`?
- * A section editor needs both, except on a draft they started themselves and that nobody has scheduled, where they choose
- * freely as a Contributor does (they can publish it only if it ends up in one of their sections). While it is scheduled,
- * a move would carry the scheduler's authority somewhere the mover has none.
+ * May a draft this person can edit move from where it is stored (`item`) to another primary section or group (issue #267)?
+ * Someone limited to sections or groups needs both places, except on a draft they started themselves and that nobody has
+ * scheduled, where they choose freely as a Contributor does (they can publish it only if it ends up within their reach).
+ * While it is scheduled, a move would carry the scheduler's authority somewhere the mover has none.
  */
-export function mayMoveDraft(actor: Actor | null | undefined, item: DraftItem, to: string): boolean {
+export function mayMoveDraft(actor: Actor | null | undefined, item: DraftItem, to: string, toGroup: string = item.group): boolean {
   const h = holder(actor);
   if (!h) return false;
-  if (to === item.section || (has(h, 'stories.write') && isFreeOwn(h.actor, item))) return true;
+  if ((to === item.section && toGroup === item.group) || (has(h, 'stories.write') && isFreeOwn(h.actor, item))) return true;
   const mine = isMine(h.actor, item);
-  return covers(h, 'stories.edit', item.section, mine) && covers(h, 'stories.edit', to, mine);
+  return covers(h, 'stories.edit', item, mine) && covers(h, 'stories.edit', { section: to, group: toGroup }, mine);
 }
 
-/** The same for a live story: both sections, no exception. */
-export function mayMoveStory(actor: Actor | null | undefined, from: string, to: string, createdBy: number | null = null): boolean {
-  return can(actor, 'story.edit', { section: from, createdBy }) && can(actor, 'story.edit', { section: to, createdBy });
+/** The same for a live story: both places, no exception. */
+export function mayMoveStory(actor: Actor | null | undefined, from: Place, to: Place, createdBy: number | null = null): boolean {
+  return can(actor, 'story.edit', { ...from, createdBy }) && can(actor, 'story.edit', { ...to, createdBy });
 }
 
 /** Is this person's editing limited to their sections? */
@@ -307,8 +322,17 @@ const sectionBound = (h: Holder | null): boolean => !!h && !scoped(h, 'stories.e
 /** Primary sections to offer for a draft: null = all. The stored one is always kept in the menu by the caller. */
 export function sectionChoices(actor: Actor | null | undefined, item: DraftItem): string[] | null {
   const h = holder(actor);
-  if (!h || !sectionBound(h) || isFreeOwn(h.actor, item) || (scoped(h, 'stories.edit', 'own') && isMine(h.actor, item))) return null;
+  if (!h || !sectionBound(h) || isFreeOwn(h.actor, item) || (scoped(h, 'stories.edit', 'own') && isMine(h.actor, item))
+    || (scoped(h, 'stories.edit', 'group') && h.groups.includes(item.group))) return null;
   return h.mine;
+}
+
+/** The groups this person may move a draft to: null = any (or none). */
+export function groupChoices(actor: Actor | null | undefined, item: DraftItem): string[] | null {
+  const h = holder(actor);
+  if (!h || scoped(h, 'stories.edit', 'all') || !scoped(h, 'stories.edit', 'group') || !h.groups.length || isFreeOwn(h.actor, item)
+    || (scoped(h, 'stories.edit', 'own') && isMine(h.actor, item)) || (scoped(h, 'stories.edit', 'sections') && h.mine.includes(item.section))) return null;
+  return [...h.groups];
 }
 
 /** The additional sections this person may add or remove: null = any. */
@@ -331,28 +355,30 @@ export function mergeAdditional<T extends string>(actor: Actor | null | undefine
  * Which drafts a person's lists, counts and badges cover: everything, or their own never-live drafts, plus (section
  * scope) `sections` and (own scope, `ownAll`) everything they started.
  */
-export type DraftScope = 'all' | 'none' | { own: number; sections?: string[]; ownAll?: boolean };
+export type DraftScope = 'all' | 'none' | { own: number; sections?: string[]; groups?: string[]; ownAll?: boolean };
 export function draftScope(actor: Actor | null | undefined): DraftScope {
   const h = holder(actor);
   if (!h) return 'none';
   if (EDITORIAL.some((k) => scoped(h, k, 'all'))) return 'all';
   const bySection = h.mine.length > 0 && EDITORIAL.some((k) => scoped(h, k, 'sections'));
+  const byGroup = h.groups.length > 0 && EDITORIAL.some((k) => scoped(h, k, 'group'));
   const ownAll = EDITORIAL.some((k) => scoped(h, k, 'own'));
-  if (!has(h, 'stories.write') && !bySection && !ownAll) return 'none';
-  return { own: h.actor.id, ...(bySection ? { sections: h.mine } : {}), ...(ownAll ? { ownAll: true } : {}) };
+  if (!has(h, 'stories.write') && !bySection && !byGroup && !ownAll) return 'none';
+  return { own: h.actor.id, ...(bySection ? { sections: h.mine } : {}), ...(byGroup ? { groups: [...h.groups] } : {}), ...(ownAll ? { ownAll: true } : {}) };
 }
 
-/** Which live stories a person's lists and counts cover, by primary section (and, with an own scope, who started them). */
-export type StoryScope = 'all' | 'none' | { sections: string[]; own?: number };
+/** Which live stories a person's lists and counts cover, by primary section, group (and, with an own scope, who started them). */
+export type StoryScope = 'all' | 'none' | { sections: string[]; groups?: string[]; own?: number };
 export function storyScope(actor: Actor | null | undefined): StoryScope {
   const h = holder(actor);
   if (!h) return 'none';
   const live = ['stories.edit', 'stories.publish'];
   if (live.some((k) => scoped(h, k, 'all'))) return 'all';
   const bySection = h.mine.length > 0 && live.some((k) => scoped(h, k, 'sections'));
+  const byGroup = h.groups.length > 0 && live.some((k) => scoped(h, k, 'group'));
   const own = live.some((k) => scoped(h, k, 'own'));
-  if (!bySection && !own) return 'none';
-  return { sections: bySection ? h.mine : [], ...(own ? { own: h.actor.id } : {}) };
+  if (!bySection && !byGroup && !own) return 'none';
+  return { sections: bySection ? h.mine : [], ...(byGroup ? { groups: [...h.groups] } : {}), ...(own ? { own: h.actor.id } : {}) };
 }
 
 /**
@@ -367,10 +393,13 @@ export function lacking(actor: Actor | null | undefined, target: Actor): string[
   if (target.role === 'admin') return 'admin';
   const theirs = rightsOf(target, Date.now(), 'most');
   const targetSections = sectionKeys(target.sections);
+  // Judged by what is stored on both, whether or not the feature is on: turning it on must not reveal a gift.
+  const reaches = (scope: Scope) => (scope === 'sections' ? targetSections.every((k) => h!.mine.includes(k))
+    : scope === 'group' ? (target.groups ?? []).every((g) => h!.actor.groups?.includes(g)) : true);
   const out = new Set<string>();
   for (const [key, scopes] of theirs) {
     for (const scope of scopes) {
-      if (h && (scoped(h, key, 'all') || (scope !== 'all' && scoped(h, key, scope) && (scope !== 'sections' || targetSections.every((k) => h.mine.includes(k)))))) continue;
+      if (h && (scoped(h, key, 'all') || (scope !== 'all' && scoped(h, key, scope) && reaches(scope)))) continue;
       out.add(key);
     }
   }
@@ -390,7 +419,7 @@ export function holdsAll(actor: Actor | null | undefined, target: Actor): boolea
  * reaches that can't be expressed together ('own' and 'sections') give nothing. Sections are the ones picked, never more
  * than the viewer's own where the viewer is limited to sections.
  */
-export function viewingAs(viewer: Actor, role: { id: string; name: string; grants: readonly (readonly [string, string])[] }, picked: readonly string[]): Actor {
+export function viewingAs(viewer: Actor, role: { id: string; name: string; grants: readonly (readonly [string, string])[] }, picked: readonly string[], allGroups: readonly string[] = []): Actor {
   const mine = rightsOf(viewer);
   const theirs = rightsOf({ id: viewer.id, role: 'editor', roleId: role.id, rolePermissions: role.grants });
   const grants: [string, string][] = [];
@@ -409,7 +438,9 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
   const roleBySection = [...theirs.values()].some((s) => s.has('sections'));
   const held = sectionKeys(viewer.sections);
   const within = roleBySection ? sectionKeys([...picked]).filter((k) => !bound || held.includes(k)) : bound ? held : [];
-  return { id: viewer.id, status: viewer.status, newDashboard: viewer.newDashboard, colorScheme: viewer.colorScheme, role: 'editor', access: 'contributor', sections: within, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
+  // No group is picked in the view: a viewer limited to groups keeps theirs, anyone else sees the role across all of them.
+  const byGroup = [...mine.values()].some((s) => s.has('group') && !s.has('all'));
+  return { id: viewer.id, status: viewer.status, newDashboard: viewer.newDashboard, colorScheme: viewer.colorScheme, role: 'editor', access: 'contributor', sections: within, groups: byGroup ? viewer.groups ?? [] : allGroups, roleId: role.id, roleName: role.name, rolePermissions: grants, extras: [] };
 }
 
 /**
@@ -425,7 +456,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
   /^\/admin\/authors\/\d{1,12}\/photo$/,
   /^\/admin\/topics\/series\/\d{1,12}$/,
-  /^\/admin\/(issues|navigation|sections|appearance|homepage|header-footer|audit|backups|storage|services|notices|editors|roles|pages)$/,
+  /^\/admin\/(issues|navigation|sections|groups|appearance|homepage|header-footer|audit|backups|storage|services|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
 
@@ -471,6 +502,7 @@ const ROUTES: Route[] = [
   route(/^\/admin\/issues$/, ['issue.manage']),
   route(/^\/admin\/navigation$/, ['navigation.manage']),
   route(/^\/admin\/sections(\/.*)?$/, ['sections.manage']),
+  route(/^\/admin\/groups$/, ['groups.manage']),
   route(/^\/admin\/appearance(\/preview)?$/, ['appearance.manage']),
   route(/^\/admin\/homepage(\/preview)?$/, ['homepage.manage']),
   route(/^\/admin\/header-footer$/, ['chrome.manage']),

@@ -2,23 +2,26 @@
 // permissions in words. Sections are all of them, so a right limited to sections shows as it would for someone who has one.
 import { inPlaceWords } from './organization';
 import { adminMenu } from './admin-menu';
+import { currentGroups, groupWord } from './groups';
 import { PERMISSIONS, type Grant, type Scope } from './permission-catalogue';
 import { rightsOf } from './permissions';
 import { roleActor } from './roles';
 import { sections } from './sections';
 
-export const SCOPE_LABEL: Record<Scope, string> = { all: 'Everything', sections: 'Their sections', own: 'Only their own' };
+const SCOPE_WORDS: Record<Exclude<Scope, 'group'>, string> = { all: 'Everything', sections: 'Their sections', own: 'Only their own' };
+/** How far a right reaches, in words; the group scope says the organization's word for one (issue #267). */
+export const scopeLabel = (scope: Scope): string => (scope === 'group' ? `Their ${groupWord().toLowerCase()}` : SCOPE_WORDS[scope]);
 
 export interface RolePreview { menu: string[]; can: string[] }
 
 export function rolePreview(roleId: string, grants: readonly Grant[]): RolePreview {
-  const actor = roleActor(roleId, grants, sections().map((s) => s.key));
+  const actor = roleActor(roleId, grants, sections().map((s) => s.key), currentGroups().map((g) => g.key));
   const rights = rightsOf(actor);
   return {
     menu: adminMenu(actor).flatMap((g) => g.items.map((i) => i.label)),
     can: PERMISSIONS.filter((p) => rights.has(p.key)).map((p) => {
       const scopes = rights.get(p.key)!;
-      return !p.scoped || scopes.has('all') ? inPlaceWords(p.label) : `${inPlaceWords(p.label)} (${[...scopes].map((s) => SCOPE_LABEL[s].toLowerCase()).join(' and ')})`;
+      return !p.scoped || scopes.has('all') ? inPlaceWords(p.label) : `${inPlaceWords(p.label)} (${[...scopes].map((s) => scopeLabel(s).toLowerCase()).join(' and ')})`;
     }),
   };
 }

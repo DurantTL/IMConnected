@@ -10,7 +10,7 @@ import '../../styles/admin-content.css';
 import BulkBar from '../../components/BulkBar.astro';
 import SectionNote from '../../components/SectionNote.astro';
 import { CONTENT_PATH, CONTENT_SORTS, contentHref, contentYears, defaultSort, listContent, parseContentFilter, type ContentFilter, type ContentPage, type ContentRow, type ContentStatus, type ContentType } from '../../lib/content-list';
-import { DRAFT_SOURCES, PER_PAGE_CHOICES, SOURCE_LABEL, WORK_LABEL, DRAFT_QUERY_MAX, assignSections, cleanupRejectedPhotos } from '../../lib/drafts';
+import { DRAFT_SOURCES, PER_PAGE_CHOICES, SOURCE_LABEL, WORK_LABEL, DRAFT_QUERY_MAX, assignReach, cleanupRejectedPhotos } from '../../lib/drafts';
 import { assignedPeople } from '../../lib/draft-work';
 import { KIND_LABEL, pageWindow } from '../../lib/draft-list-ui';
 import { assigneeText, fmtDay, noticeText, sectionLabel } from '../../lib/admin-ui';
@@ -31,9 +31,9 @@ const notice = noticeText(q.get('n'));
 const error = errorText(q.get('e'));
 const seesLive = can(user, 'story.list');
 const seesBulk = can(user, 'bulk.use');
-const assignIn = assignSections(user);
-const assigns = assignIn === null || assignIn.length > 0;
-const mayAssignHere = (section: string) => assignIn === null || assignIn.includes(section);
+const assignIn = assignReach(user);
+const assigns = assignIn.any;
+const mayAssignHere = (section: string, groupKey: string) => assignIn.here({ section, groupKey });
 
 // What the person can't have is dropped from the address, as the lists do.
 const asked = parseContentFilter(q);
@@ -259,7 +259,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
           {rows.map((r) => {
             const title = r.title || 'Untitled story';
             // Nobody assigned is the usual case, so it isn't said on every row (the filter finds them).
-            const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection)) : '';
+            const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection, r.groupKey)) : '';
             return (
               <li class="ct-row" data-slug={r.slug ?? undefined} data-draft={r.draftId ?? undefined} data-kind={r.kind}>
                 <div class="ct-pick">

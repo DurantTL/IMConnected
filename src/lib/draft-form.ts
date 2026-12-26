@@ -53,6 +53,10 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   // Church or school page (issue #185): the same rule, with its own menu.
   const church = form.get('churchPage');
   if (featureOn('churches') && church !== null && church !== form.get('churchPageWas')) fields.churchId = linkValue(church);
+  // Conference or group (issue #267). A form without the field (an older page, or the feature off) keeps the stored one;
+  // whether the person may choose it is decided on save.
+  const group = form.get('group');
+  if (featureOn('groups') && group !== null) fields.groupKey = line(form, 'group', 60, 'The choice');
   // Topics and series (issue #190): like the menus above, the page sends what it showed (…Was), and only a change counts.
   // A form without these fields (an older page) keeps what the draft has.
   const topicsWas = featureOn('topics') ? form.get('topicsWas') : null;
