@@ -6,6 +6,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { CLEAN_VERSION, etagMatches, openCleanPhoto } from './clean-send';
+import { keepAsked } from './asked-address';
 import { archivePhotoVisible, PHOTO_CACHE_CONTROL } from './photo-visibility';
 
 const TYPES: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif' };
@@ -41,6 +42,7 @@ function end(res: ServerResponse, status: number, text: string): void {
  * app as one, so status, headers and the work done are the same whatever the method.
  */
 function asUnknown(req: IncomingMessage, app: () => void): void {
+  keepAsked(req);
   req.url = '/images/stories/no-such-story/no-such-photo.jpg';
   app();
 }

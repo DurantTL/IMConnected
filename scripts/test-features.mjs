@@ -222,7 +222,7 @@ async function snapshot(base = BASE) {
 }
 const identical = (name, a, b) => { for (const key of Object.keys(a)) check(`${name}: ${key}`, a[key] === b[key], diff(a[key], b[key])); };
 /** The dashboard without its new menu links (Features, Reader search from issue #262, Publishing rules from issue #304, Media storage from issue #258, Style guide from issue #260) and card, its no-JavaScript video form, stylesheets and script names. */
-const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage|style-guide|publishing-rules|search)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage|style-guide|publishing-rules|redirects|search)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
   .replace(/<form class="ed-card ed-audio-plain" method="post" action="\/api\/admin\/drafts\/\d+\/video"(?:(?!<\/form>)[\s\S])*<\/form>/g, '')
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
 const DASHBOARD = ['/admin', '/admin/content', '/admin/events', '/admin/announcements', '/admin/published', '/admin/review', '/admin/calendar', '/admin/my-work', '/admin/churches', '/admin/topics', '/admin/issues'];

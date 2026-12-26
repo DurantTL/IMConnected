@@ -498,7 +498,7 @@ async function rollback({ admin }) {
   }
   const sectionSets = [[], ['youth'], ['news', 'youth'], ['features', 'kids', 'news', 'youth']];
   const cases = [];
-  for (let i = 0; i < 140; i++) {
+  for (let i = 0; i < 260; i++) {
     const id = person(`roll${i}`, 'editor', 'contributor', pick(sectionSets));
     const role = roles[i < roles.length ? i : rnd(roles.length)];
     const given = E.changeRole({ id: admin }, id, role, '', q('SELECT section FROM user_sections WHERE user_id = ?', id).map((r) => r.section));

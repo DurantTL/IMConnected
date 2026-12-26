@@ -186,6 +186,12 @@ export const GUIDES: Guide[] = [
     'Tick what you want: a second person to approve, things every story needs, or asking once more before publishing.',
     'Press “Save” and enter your authenticator code if asked. Drafts that don’t meet a rule say what is missing.',
   ]),
+  g('old-links', 'redirects', 'Forward an old link', 'redirect forward old address url broken not found 404 moved website import csv', '/admin/redirects#add', [
+    'Under “Add a forward”, enter the “Old address” and the “New address”, then press “Add forward”. An old folder ends in /*.',
+    'A forward only works while there is no page at the old address. To check, enter it under “Try an address” and press “Try it”.',
+    'To add many at once, open “Import from a file”, choose the file and press “Preview the import”. Nothing changes until you confirm.',
+    'Under “Missed addresses” you can see what people could not find, once you press “Start keeping them”.',
+  ]),
   g('storage', 'storage', 'See how much room photos and video take', 'storage disk space full photos audio video uploads limit', '/admin/storage', [
     'The first table shows what is on the site and what drafts hold.',
     'Under “Upload limits” is what is left for recordings and videos, and the largest file allowed.',
