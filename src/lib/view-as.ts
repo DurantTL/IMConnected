@@ -27,21 +27,63 @@ export function startViewing(cookies: AstroCookies, user: SessionUser, session: 
   return true;
 }
 
-const TAG = /<(?:form|button|input)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+/** The end of the tag that starts at `from` (just after its ">"), quoted values taken whole; -1 when it never ends. */
+function tagEnd(html: string, from: number): number {
+  for (let i = from + 1; i < html.length; i++) {
+    const c = html[i];
+    if (c === '>') return i + 1;
+    if (c === '"' || c === "'") { i = html.indexOf(c, i + 1); if (i < 0) return -1; }
+  }
+  return -1;
+}
+const ATTRIBUTE = /([^\s=>"'\/]+)(?:(\s*=\s*)("[^"]*"|'[^']*'|[^\s>"']+))?/g;
+const WRITES_TO = new Set(['formaction', 'data-save', 'data-save-then']);
 /**
  * A page made in the view, with every form that changes something pointed at VIEW_DEAD_PATH (Stop and signing out
  * excepted). The page says nothing can be changed, so that has to stay true for as long as it is open, whatever the cookie
  * says by then.
  */
 export function deadForms(html: string): string {
-  return html.replace(TAG, (tag) => {
-    const out = tag.replace(/(\s(?:formaction|data-save|data-save-then)=)(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, `$1"${VIEW_DEAD_PATH}"`);
-    if (!/^<form\b/i.test(tag) || !/\smethod=["']?post\b/i.test(tag)) return out;
-    const action = /\saction=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
-    const to = action ? action[1] ?? action[2] ?? action[3] : '';
-    if (to === VIEW_STOP_PATH || to === '/api/admin/logout') return out;
-    return action ? out.replace(/(\saction=)(?:"[^"]*"|'[^']*'|[^\s>]+)/i, `$1"${VIEW_DEAD_PATH}"`) : out.replace(/^<form/i, `<form action="${VIEW_DEAD_PATH}"`);
+  // Read once from left to right, as a browser does: a comment, a script or style with its content, or one whole tag. So
+  // nothing someone typed (a story title in a label, a search in its box) is ever read as an attribute or a tag, and hostile
+  // text takes no longer than any other.
+  const out: string[] = [];
+  let kept = 0;
+  for (let at = html.indexOf('<'); at >= 0; at = html.indexOf('<', at)) {
+    if (html.startsWith('<!--', at)) { const end = html.indexOf('-->', at + 4); if (end < 0) break; at = end + 3; continue; }
+    const name = /^[a-z][a-z0-9-]*/i.exec(html.slice(at + 1, at + 33))?.[0];
+    if (!name) { at++; continue; }
+    const end = tagEnd(html, at);
+    if (end < 0) break;
+    const tag = name.toLowerCase();
+    if (tag === 'form' || tag === 'button' || tag === 'input') {
+      out.push(html.slice(kept, at), `<${name}`, deadTag(tag, html.slice(at + 1 + name.length, end)));
+      kept = end;
+    }
+    at = end;
+    if (tag === 'script' || tag === 'style') {
+      const close = tag === 'script' ? /<\/script/gi : /<\/style/gi;
+      close.lastIndex = end;
+      const found = close.exec(html);
+      if (!found) break;
+      at = found.index + 2;
+    }
+  }
+  return out.join('') + html.slice(kept);
+}
+
+/** The rest of a form, button or input tag, from after its name. */
+function deadTag(tag: string, rest: string): string {
+  // The first of a repeated attribute counts, as in a browser.
+  const found = new Map<string, string>();
+  for (const [, key, , value = ''] of rest.matchAll(ATTRIBUTE)) if (!found.has(key.toLowerCase())) found.set(key.toLowerCase(), value.replace(/^(["'])([\s\S]*)\1$/, '$2'));
+  const to = found.get('action');
+  const dead = tag === 'form' && found.get('method')?.trim().toLowerCase() === 'post' && to !== VIEW_STOP_PATH && to !== '/api/admin/logout';
+  const out = rest.replace(ATTRIBUTE, (attribute, key: string, equals: string | undefined) => {
+    const k = key.toLowerCase();
+    return equals && (WRITES_TO.has(k) || (dead && k === 'action')) ? `${key}="${VIEW_DEAD_PATH}"` : attribute;
   });
+  return (dead && to === undefined ? ` action="${VIEW_DEAD_PATH}"` : '') + out;
 }
 
 export function stopViewing(cookies: AstroCookies): void {

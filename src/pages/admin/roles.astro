@@ -71,13 +71,13 @@ if (Astro.request.method === 'POST') {
         else if (action === 'save') out = setRolePermissions(user.id, roleId, version!, grantsFromForm(form), ip, form.has('shown') ? field(form, 'shown', 4000).split(',') : undefined);
         else out = deleteRole(user.id, roleId, version!, ip, form.has('listed') ? field(form, 'listed', 20000).split(',').filter(Boolean).map(Number) : undefined);
         if (!out.ok) fail(out.status, out.error);
-        else return Astro.redirect(action === 'delete' ? '/admin/roles?n=deleted' : `/admin/roles?role=${encodeURIComponent(out.id)}&n=${action === 'save' ? 'saved' : action === 'rename' ? 'renamed' : 'created'}`, 303);
+        else return Astro.redirect(action === 'delete' ? '/admin/roles?n=deleted' : `/admin/roles?role=${encodeURIComponent(out.id)}&n=${action === 'save' ? (out.sectionsCleared ? 'sections' : 'saved') : action === 'rename' ? 'renamed' : 'created'}`, 303);
       }
     }
   }
 }
 
-const NOTICES: Record<string, string> = { saved: 'Saved.', renamed: 'Renamed.', created: 'Role created. Choose what it can do below.', deleted: 'Role deleted.' };
+const NOTICES: Record<string, string> = { saved: 'Saved.', sections: 'Saved. This role now works in chosen sections, so choose them for each person who has it on the People screen.', renamed: 'Renamed.', created: 'Role created. Choose what it can do below.', deleted: 'Role deleted.' };
 const n = q.get('n') ?? '';
 const notice = Astro.request.method === 'GET' && Object.hasOwn(NOTICES, n) ? NOTICES[n] : '';
 
@@ -101,7 +101,11 @@ const changeable = !isAdminRole && !own && !missing;
 const copyable = !isAdminRole && holdsAll(me, roleActor('r_copy', role.grants));
 
 // A refused or previewed save shows what was sent.
-const staged: Grant[] = posted && (about === 'save' || about === 'preview') ? grantsFromForm(posted) : role.grants as Grant[];
+const shownThen = posted?.has('shown') ? field(posted, 'shown', 4000).split(',') : null;
+const staged: Grant[] = posted && (about === 'save' || about === 'preview')
+  // A switch that form didn't have shows what is stored, or the next save would take it for "off".
+  ? [...grantsFromForm(posted), ...(shownThen ? (role.grants as Grant[]).filter(([k]) => permission(k) && !shownThen.includes(k)) : [])]
+  : role.grants as Grant[];
 const value = (key: string) => staged.find(([k]) => k === key)?.[1] ?? '';
 const preview = rolePreview(isAdminRole ? 'admin' : 'preview', staged);
 const typed = (action: string) => (posted && about === action ? String(posted.get('name') ?? '') : '');
@@ -109,6 +113,8 @@ const version = posted && ['save', 'rename', 'delete'].includes(about) ? String(
 const confirming = !isAdminRole && !role.builtin && (q.get('delete') === '1' || about === 'delete');
 const namesPeople = can(user, 'people.manage') || can(user, 'editors.view');
 const holders = confirming ? listEditors().filter((p) => p.role === role.id) : [];
+// Sent again as it was when only the second step was missing, so a list that changed meanwhile is still noticed.
+const listed = posted?.has('listed') && Astro.response.status === 401 ? String(posted.get('listed')) : holders.map((p) => p.id).join(',');
 const needsSections = !isAdminRole && roleUsesSections(role.id);
 const pickedSections = posted ? posted.getAll('sections').map(String) : [];
 
@@ -150,7 +156,7 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
       {changeable
         ? (
           <form method="post" action={`/admin/roles?role=${role.id}&delete=1`} {...freshAttrs}>
-            <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="delete" /><input type="hidden" name="listed" value={holders.map((p) => p.id).join(',')} /><input type="hidden" name="role" value={role.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="assertion" value="" />
+            <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="delete" /><input type="hidden" name="listed" value={listed} /><input type="hidden" name="role" value={role.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="assertion" value="" />
             {needFresh && <FreshField id="rl-del-code" hasPasskeys={hasPk} />}
             <div class="rl-actions"><button type="submit" class="cms-btn danger">Delete role</button><a class="cms-btn secondary" href={`/admin/roles?role=${role.id}`}>Keep it</a></div>
           </form>

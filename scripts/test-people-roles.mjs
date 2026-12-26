@@ -227,6 +227,8 @@ async function switches() {
   const has = (key) => grantsOf(role.id).some((g) => g.permission === key);
   await saveRole('admin', role.id, { ...BASE_GRANTS }, { shown: switches.split(',').filter((k) => k !== 'backups.manage').join(',') });
   check('a permission the form never showed is kept, and so is an unknown one', has('later.permission') && has('backups.manage'));
+  const reshown = await req('admin', 'POST', `/admin/roles?role=${role.id}`, { action: 'save', preview: '1', role: role.id, version: String(roleByName('Probe role').version), shown: switches.split(',').filter((k) => k !== 'backups.manage').join(',') });
+  check('...and is shown as stored when that form comes back', /name="perm_backups.manage" value="all" checked/.test(reshown.text));
   await saveRole('admin', role.id, { ...BASE_GRANTS }, { shown: switches });
   check('...one it showed and left off goes', has('later.permission') && !has('backups.manage'));
   const copied = await req('admin', 'POST', '/admin/roles', { action: 'copy', role: role.id, name: 'Copy with unknown' });
@@ -312,6 +314,17 @@ async function seeAs() {
     }
   }
   check(`no form in the view can change anything (${dead} forms)`, !live.length && dead > 25, live.slice(0, 5).join(' | '));
+  // What people typed never becomes markup or hides a form: it is read as a browser reads it.
+  const nasty = ['Picnic formaction=y onfocus=window.hit=1 autofocus z', 'A <input \' x', 'x action=/api/admin/logout y', 'data-save=1 <form method=post action=z>', '<!-- open'];
+  const nastyIds = nasty.map((t) => draft(t));
+  const attributes = (tag) => [...tag.replace(/^<[a-z]+/i, '').matchAll(/([^\s=>"'\/]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+))?/g)].map((m) => m[1]);
+  const tagsOf = (html) => html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '').match(/<(?:form|button|input)\b(?:[^>"']|"[^"]*"|'[^']*')*>/g) ?? [];
+  for (const u of ['/admin?perPage=100', ...nasty.map((t) => `/admin?q=${encodeURIComponent(t)}`), ...nasty.map((t) => `/admin/published?q=${encodeURIComponent(t)}`)]) {
+    const { text } = await req('admin', 'GET', u, undefined, { jar });
+    const names = tagsOf(text).flatMap(attributes);
+    check(`typed text stays text in the view: ${decodeURIComponent(u).slice(0, 60)}`, text.includes('adm-viewas"') && !names.some((n) => /^on|window/.test(n)) && tagsOf(text).filter((t) => /^<form/.test(t) && /method="post"/.test(t)).every((t) => /action="\/(admin\/view-as\/closed|api\/admin\/view-as\/stop|api\/admin\/logout)"/.test(t)), names.filter((n) => /^on|window/.test(n)).join());
+  }
+  for (const id of nastyIds) run('DELETE FROM drafts WHERE id = ?', id);
   check('the page editor, which saves by itself, is closed in the view', (await req('admin', 'GET', '/admin/pages/1', undefined, { jar })).status === 403);
   const inView = await req('admin', 'POST', '/admin/view-as/closed', { version: '5' }, { jar });
   check('...such a form says it is read only', inView.status === 403 && inView.text.includes('Stop seeing as'));
@@ -494,6 +507,13 @@ async function peopleScreen() {
   check('how far a story right reaches has to be chosen', r.status === 400 && one("SELECT ends_at e FROM user_permissions WHERE user_id = ? AND permission = 'stories.edit'", P.helper.id).e === 1, `${r.status} ${alertOf(r)}`);
   for (const p of ['contact.view', 'stories.edit']) await people('admin', [['action', 'extra_remove'], ['id', h], ['permission', p]]);
 
+  // An extra of a later release keeps the sections it needs.
+  run("INSERT INTO user_permissions (user_id, permission, effect, scope, created_at) VALUES (?, 'later.permission', 'grant', 'sections', 1)", P.helper.id);
+  run("INSERT INTO user_sections (user_id, section) VALUES (?, 'youth')", P.helper.id);
+  await extra([['permission', 'backups.manage'], ['effect', 'grant']]);
+  check('sections of an extra this version doesn’t know stay', sectionsOf(P.helper.id) === 'youth');
+  run('DELETE FROM user_permissions WHERE user_id = ?', P.helper.id); run('DELETE FROM user_sections WHERE user_id = ?', P.helper.id);
+
   // Someone else changed the person meanwhile.
   const markOf = (text, name) => new RegExp(`name="${name}" value="([^"]+)"`).exec(text)?.[1];
   const asked = await people('admin', [['action', 'bulk_confirm'], ['role', 'editor'], ['pick', b1], ['pick', b2]]);
@@ -507,6 +527,8 @@ async function peopleScreen() {
     const now = markOf(old.text.slice(old.text.indexOf(`data-person="${b1}"`)), 'seen');
     check(`${name}: a change made from an older view is refused (409)`, old.status === 409 && snapshot() === snap && !!now && now !== m1, `${old.status} ${alertOf(old)}`);
   }
+  const slip = await people('admin', [['action', 'role'], ['role', 'section'], ['id', b1], ['seen', m1]]);
+  check('a form refused for a missing choice keeps what it was made from', slip.status === 400 && markOf(slip.text.slice(slip.text.indexOf(`data-person="${b1}"`)), 'seen') === m1);
   run('UPDATE sessions SET fresh_at = 0 WHERE user_id = ?', P.admin.id);
   const held = await people('admin', [['action', 'bulk_apply'], ['role', 'editor'], ['pick', b1], [`seen_${b1}`, m1]]);
   run('UPDATE sessions SET fresh_at = ? WHERE user_id = ?', Date.now(), P.admin.id);

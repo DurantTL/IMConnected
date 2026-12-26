@@ -16,7 +16,7 @@ import { BUILTIN_ROLES, FLOOR, PERMISSIONS, grantable, olderAccessFor, permissio
 import { can, holdsAll, isBuiltinRole, lacking, rightsOf, sectionKeys, type Actor } from './permissions';
 
 export interface Role { id: string; name: string; builtin: boolean; version: number; grants: Grant[]; people: number }
-export type RoleResult = { ok: true; id: string } | { ok: false; error: string; status: number };
+export type RoleResult = { ok: true; id: string; sectionsCleared?: number } | { ok: false; error: string; status: number };
 
 const fail = (error: string, status = 400) => ({ ok: false as const, error, status });
 const NOT_HELD = 'You can only give or take away permissions you hold yourself.';
@@ -70,6 +70,13 @@ export const sectionBoundRights = (userId: number): string[] => {
 /** Does one of the person's own extras reach only their sections (one still running)? */
 export const hasSectionExtra = (userId: number): boolean =>
   (getDb().prepare("SELECT permission FROM user_permissions WHERE user_id = ? AND effect = 'grant' AND scope = 'sections' AND (ends_at IS NULL OR ends_at > ?)").all(userId, Date.now()) as { permission: string }[]).some((r) => grantable(r.permission));
+
+/**
+ * Must the person's sections be kept for an extra? Also for one a later release gave that this version doesn't know: it
+ * grants nothing here, but its sections have to be there when that release runs again.
+ */
+export const keepsSections = (userId: number): boolean =>
+  hasSectionExtra(userId) || (getDb().prepare("SELECT permission FROM user_permissions WHERE user_id = ? AND effect = 'grant' AND scope = 'sections' AND (ends_at IS NULL OR ends_at > ?)").all(userId, Date.now()) as { permission: string }[]).some((r) => !permission(r.permission));
 
 /** The role part of an Actor, for asking permissions.ts about a role before anyone has it. */
 export const roleActor = (roleId: string, grants: readonly Grant[], sections: readonly string[] = []): Actor =>
@@ -212,14 +219,15 @@ export function setRolePermissions(actorId: number, roleId: string, version: num
     for (const [key, scope] of grants) ins.run(roleId, key, scope);
     for (const id of people) storeUserRole(id, roleId);
     // The role reaches sections only from now on: ones left over from something earlier must not come back to life.
-    if (!usedSections && roleUsesSections(roleId)) for (const id of people) if (!hasSectionExtra(id)) db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(id);
+    const cleared = usedSections || !roleUsesSections(roleId) ? [] : people.filter((id) => !keepsSections(id));
+    for (const id of cleared) db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(id);
     if (!holdsAllOf(found.actor, people)) return fail(NOT_HELD + holdersWords(found.actor, people), 403);
     bump(roleId);
     const before = new Set(found.role.grants.map(([k, s]) => `${k} ${s}`));
     const after = new Set(grants.map(([k, s]) => `${k} ${s}`));
     const changed = [...new Set([...before, ...after].filter((v) => !before.has(v) || !after.has(v)).map((v) => v.split(' ')[0]))].sort();
-    audit('role.update', { userId: actorId, target: `role:${roleId}`, ip, detail: { changed } });
-    return { ok: true as const, id: roleId };
+    audit('role.update', { userId: actorId, target: `role:${roleId}`, ip, detail: { changed, ...(cleared.length ? { needSections: cleared } : {}) } });
+    return { ok: true as const, id: roleId, sectionsCleared: cleared.length };
   });
 }
 
@@ -234,7 +242,7 @@ export function deleteRole(actorId: number, roleId: string, version: number, ip:
     // Their sections go with the role, so nothing given later applies to sections nobody chose. An extra of their own that
     // reaches only their sections still needs them (issue #245).
     const sections = getDb().prepare('DELETE FROM user_sections WHERE user_id = ?');
-    for (const id of people) { storeUserRole(id, 'contributor'); if (!hasSectionExtra(id)) sections.run(id); }
+    for (const id of people) { storeUserRole(id, 'contributor'); if (!keepsSections(id)) sections.run(id); }
     if (!holdsAllOf(found.actor, people)) return fail(NOT_HELD + holdersWords(found.actor, people), 403);
     getDb().prepare('DELETE FROM roles WHERE id = ?').run(roleId);
     audit('role.delete', { userId: actorId, target: `role:${roleId}`, ip, detail: { movedToContributor: people } });
@@ -279,7 +287,7 @@ export function setExtra(actorId: number, targetId: number, key: string, change:
       if (endsAt !== null && !(Number.isSafeInteger(endsAt) && endsAt > Date.now())) return fail('The end date has to be in the future.');
     }
     // What the person would hold afterwards, and the permission itself (taking it away counts too), must be the actor's.
-    const usedSections = roleUsesSections(roleIdOf(targetId)!) || hasSectionExtra(targetId);
+    const usedSections = roleUsesSections(roleIdOf(targetId)!) || keepsSections(targetId);
     const sections = usedSections ? target.sections : [];
     const next: Actor = { ...target, sections, extras: [...(target.extras ?? []).filter(([p]) => p !== key), ...(change ? [[key, change.effect, scope, endsAt] as const] : [])] };
     const touched: Actor = roleActor('touched', [[key, change?.effect === 'grant' ? scope : known.scoped ? 'sections' : 'all']], sectionKeys(sections));
@@ -293,7 +301,7 @@ export function setExtra(actorId: number, targetId: number, key: string, change:
       return fail('That person has nothing extra for that permission.', 404);
     }
     // The last thing that used their sections is gone: so are the sections, or a later extra would apply to ones nobody chose.
-    if (usedSections && !roleUsesSections(roleIdOf(targetId)!) && !hasSectionExtra(targetId)) db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(targetId);
+    if (usedSections && !roleUsesSections(roleIdOf(targetId)!) && !keepsSections(targetId)) db.prepare('DELETE FROM user_sections WHERE user_id = ?').run(targetId);
     storeUserRole(targetId, roleIdOf(targetId)!);
     audit('admin.permission_changed', { userId: actorId, target: `user:${targetId}`, ip, detail: { permission: key, change: change ? change.effect : 'cleared', ...(change && known.scoped && change.effect === 'grant' ? { scope } : {}), ...(endsAt ? { endsAt } : {}) } });
     return { ok: true as const };

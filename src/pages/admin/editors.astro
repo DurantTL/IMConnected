@@ -48,7 +48,7 @@ const filter = normalizePeopleFilter(Object.fromEntries(['q', 'role', 'status', 
 const listQuery = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
 const here = listQuery ? `/admin/editors?${listQuery}` : '/admin/editors';
 let bulk: { role: string; sections: string[]; people: EditorRow[] } | null = null;
-/** Sent again unchanged when only the second step was missing, so asking for it never hides a change made meanwhile. */
+/** Sent again unchanged when the form itself was refused (a missing field or second step), so that never hides a change made meanwhile. */
 const stillSeen = new Map<number, string>();
 const mark = (id: number) => stillSeen.get(id) ?? rightsMark(id);
 let picked: number[] = [];
@@ -126,7 +126,9 @@ if (Astro.request.method === 'POST') {
   else if (action === 'oauth_unlink' && !['google', 'microsoft'].includes(field(form, 'provider', 20))) bad = 'Choose a provider.';
   else if ((action === 'extra' || action === 'extra_remove') && !permission(extraKey)) bad = 'Choose a permission from the list.';
   else if (action === 'extra' && endsDay && !validDay(endsDay)) bad = 'Choose a date for the end, or leave it empty.';
+  const keepSeen = () => { const seen = seenOf(targetId, 'seen'); if (seen !== undefined && (action === 'role' || action === 'extra' || action === 'extra_remove')) stillSeen.set(targetId, seen); };
   if (bad) {
+    keepSeen();
     error = bad;
     Astro.response.status = other ? 409 : 400;
   } else if (action === 'bulk_confirm') {
@@ -138,7 +140,7 @@ if (Astro.request.method === 'POST') {
       error = fresh.error;
       Astro.response.status = fresh.status;
       if (action === 'bulk_apply') for (const id of picks) { const seen = seenOf(id); if (seen !== undefined) stillSeen.set(id, seen); }
-      if (action === 'role' || action.startsWith('extra')) { const seen = seenOf(targetId, 'seen'); if (seen !== undefined) stillSeen.set(targetId, seen); }
+      keepSeen();
       if (action === 'bulk_apply') bulk = { role: bulkRole, sections, people: listEditors().filter((p) => picks.includes(p.id)) };
     } else {
       session = fresh.session; // rotated when a factor was just proved; the old cookie no longer works

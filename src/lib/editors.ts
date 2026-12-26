@@ -10,7 +10,7 @@ import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
 import { can, holdsAll, sectionKeys } from './permissions';
 import { roleIdSql } from './actor-sql';
-import { getRole, hasSectionExtra, MOVED, lackingWords, listExtras, rightsMark, mayGiveRole, roleActor, roleUsesSections, storeUserRole, type Extra } from './roles';
+import { getRole, hasSectionExtra, keepsSections, MOVED, lackingWords, listExtras, rightsMark, mayGiveRole, roleActor, roleUsesSections, storeUserRole, type Extra } from './roles';
 import { LEGACY_SECTION_KEYS, canonicalSectionKey } from './site';
 import { retirements, sections } from './sections';
 import { SECTIONS_SQL, loadActor } from './draft-access';
@@ -298,7 +298,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     // activated_at is never cleared and is set whenever an account becomes active, so Revoke invite can never delete someone who worked here.
     const now = Date.now();
     db.prepare("UPDATE users SET status = ?, updated_at = ?, activated_at = CASE WHEN ? = 'active' THEN COALESCE(activated_at, ?) ELSE activated_at END WHERE id = ?").run(status, now, status, now, targetId);
-    const extra = hasSectionExtra(targetId);
+    const extra = keepsSections(targetId);
     const stays = (needsSections(t.roleId) || extra) && (needsSections(next.roleId ?? t.roleId) || extra);
     if (next.roleId) storeUserRole(targetId, next.roleId);
     if (next.sections) writeSections(targetId, next.sections, stays);
