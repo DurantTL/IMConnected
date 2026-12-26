@@ -57,9 +57,10 @@
 
 ## Family notices
 
-- Issue #270. A sender's name, email, phone and relation are in `family_notice_contacts` only, shown on that notice's own screen to people with `family.manage` and the contact right, and never in a list, export, log, audit entry, email or public page. Deleted 180 days after the decision.
-- The public form has the same-origin check, size cap, rate limit, hidden-field and timing traps, Turnstile and photo cleaning of the story form. Nothing is emailed to the sender. Text is stored raw and escaped on output.
-- Nothing is public until a person approves it. Pages are `noindex` unless an administrator allows listing; photos are served only while the notice is approved.
+- Issue #270. A sender's name, email, phone and relation are in `family_notice_contacts` only, shown on that notice's own screen to people with `family.manage` and the contact right, and never in a list, export, log, audit entry, email or public page. Deleted 180 days after the first decision, also when the notice went back to waiting since; a notice nobody decides on is deleted whole, details and photo, 180 days after its last change.
+- Deleting them works like removing a correction: `secure_delete`, the small contacts table rewritten, and the write-ahead log emptied, with a flag (`family_scrub_pending`) so the server retries if another connection is in the way. **Backups already made keep the details until they are rotated out** (up to about five weeks).
+- The public form has the same-origin check, size cap, rate limit, hidden-field trap, Turnstile and photo cleaning of the story form. A form sent within four seconds of being opened is asked to be sent again, never answered with a false thank-you; a missing time, or one ahead of the server's clock, is ignored. Names need a letter, and zero-width and direction marks are removed (joiners stay). Nothing is emailed to the sender. Text is stored raw and escaped on output.
+- Nothing is public until a person approves it. Pages are `noindex`, and the home page block is `data-nosnippet`, unless an administrator allows listing; photos are served only while the notice is approved.
 
 ## Author profiles
 
