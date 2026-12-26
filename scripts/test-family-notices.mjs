@@ -66,7 +66,8 @@ function oldMigrations() {
 }
 function upgrade() {
   db = openDatabase(dataDir);
-  runMigrations(db, oldMigrations());
+  // From before the magazine: 080 and 081 give a role like the one below their own rights on the way.
+  runMigrations(db, oldMigrations().filter((m) => m.name < '080'));
   const now = Date.now();
   person('admin', { admin: true });
   run("INSERT INTO drafts (status, source, title, section, area, body, created_at, updated_at) VALUES ('new', 'editor', 'Synthetic older draft', 'news', 'conference', 'x', ?, ?)", now, now);
