@@ -158,6 +158,17 @@ export const GUIDES: Guide[] = [
     'Type a title and press “New page”.',
     'Write it, then press “Publish…” and confirm. Every photo needs a description first.',
   ]),
+  g('family-notices', 'family-notices', 'Approve a family notice', 'obituary obituaries wedding anniversary birthday birth new member family announcement approve', '/admin/family-notices', [
+    'Open a notice that is waiting. Check the names, the dates, the words and the photo.',
+    'Press “Approve and put on the website”. Nothing shows to readers before that.',
+    'To decline it press “Don’t use it”. To remove one that is showing, press “Take off the website”.',
+    'Press “Add a notice” to type in one that came to the office.',
+  ], 'family.manage'),
+  g('family-settings', 'family-settings', 'Choose which family notices can be sent', 'family notices minimum years age anniversary birthday search engines', '/admin/family-notices/settings', [
+    'Tick the kinds families can send.',
+    'Set where anniversaries and birthdays start. 0 means any number.',
+    'Tick “Let search engines list family notices” only if families expect that, then press “Save”.',
+  ], 'family.settings'),
   g('magazine', 'magazine', 'Plan the monthly magazine', 'print magazine month issue layout copy sections order deadline', '/admin/magazine', [
     'Choose the month along the top.',
     { text: 'Under “Not in an issue yet”, press “Add” beside each item you want.' },
