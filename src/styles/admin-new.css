@@ -61,7 +61,7 @@ body.nd .nd-bar { display: none; }
 }
 
 /* Under 1024px (tablets and zoomed-in windows too): the bar, whose More holds the whole menu. */
-@media (max-width: 1023px) {
+@media (width < 1024px) {
   body.nd .adm-side { display: none; }
   body.nd .nd-new { display: none; }
   body.nd:not(.adm-compact) .nd-top-brand { display: grid; }

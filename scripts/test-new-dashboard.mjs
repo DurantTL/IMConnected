@@ -263,7 +263,7 @@ async function theSwitch() {
   check('...the only one, in More as well', (more.match(/aria-current="page"/g) ?? []).length === 1 && (navOf(filtered.text).match(/aria-current="page"/g) ?? []).length === 1);
   const waiting = draftIds(mainOf(filtered.text));
   const bulk = await req('admin', 'POST', '/admin/bulk', [['action', 'reject'], ['kind', 'draft'], ['back', '/admin?kind=all&check=yes&sort=created_asc'], ...waiting.slice(0, 1).flatMap((id) => [['id', String(id)], [`v_${id}`, String(one('SELECT updated_at u FROM drafts WHERE id = ?', id).u)]])]);
-  check('bulk actions from Review lead back to Review', hrefs(bulk.text).some((h) => h.includes('check=yes')) || bulk.text.includes('check=yes'), `${bulk.status} ${bulk.loc} ${mainOf(bulk.text).slice(0, 400)}`);
+  check('bulk actions from Review lead back to Review', bulk.status === 200 && mainOf(bulk.text).includes('check=yes'), `${bulk.status} ${bulk.loc} ${mainOf(bulk.text).slice(0, 400)}`);
   const jar3 = {};
   await get(null, '/admin?kind=all&check=yes&sort=created_asc', { jar: jar3 });
   check('...and so does signing in for it', (await get('admin', '/admin/login', { jar: jar3 })).loc === '/admin?kind=all&check=yes&sort=created_asc', (await get('admin', '/admin/login', { jar: jar3 })).loc);
