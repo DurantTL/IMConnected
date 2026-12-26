@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { mediaDir, resolveMediaFile } from '../../lib/media';
 import { audioType } from '../../lib/audio-files';
+import { videoType } from '../../lib/video-files';
 import { sendAudio } from '../../lib/audio-send';
-import { AUDIO_KEY } from '../../lib/story-blocks';
+import { AUDIO_KEY, VIDEO_KEY, CAPTIONS_KEY } from '../../lib/story-blocks';
 import { CLEAN_VERSION, etagMatches, openCleanPhoto } from '../../lib/clean-send';
 import { mediaPhotoVisible, PHOTO_CACHE_CONTROL } from '../../lib/photo-visibility';
 
@@ -20,7 +21,7 @@ const plain = (status: number, text: string) => new Response(text, { status, hea
 const notFound = () => plain(404, 'Not found');
 
 /** The file in a story's folder, or null; a link anywhere on the way out of the media folder is refused. */
-function storyAudioFile(slug: string, file: string): string | null {
+function storyMediaFile(slug: string, file: string): string | null {
   if (!/^[A-Za-z0-9_][A-Za-z0-9._-]{0,199}$/.test(slug)) return null;
   try {
     const real = fs.realpathSync(path.join(mediaDir(), 'stories', slug, file));
@@ -38,8 +39,9 @@ async function serve(request: Request, head: boolean): Promise<Response> {
   const story = parts.length === 3 && parts[0] === 'stories';
   if (!story && !(parts.length === 3 && parts[0] === 'issues')) return notFound();
   if (!story && sitePathOff(`/media/${rel}`)) return notFound(); // newsletter covers while newsletter issues are off
-  // A story's recording (issue #257) has its own rule: the hash name, mp3 or m4a, and the story rule photos follow.
+  // A story's recording, clip or captions file (issues #257, #258): the hash name, and the story rule photos follow.
   const audio = story && AUDIO_KEY.test(parts[2]);
+  const video = story && (VIDEO_KEY.test(parts[2]) || CAPTIONS_KEY.test(parts[2]));
   if (story) {
     try {
       if (!mediaPhotoVisible(parts[1], parts[2])) return notFound();
@@ -48,9 +50,9 @@ async function serve(request: Request, head: boolean): Promise<Response> {
       return plain(503, 'Temporarily unavailable');
     }
   }
-  if (audio) {
-    const file = storyAudioFile(parts[1], parts[2]);
-    const sent = file && await sendAudio(file, request, { 'Content-Type': audioType(parts[2]), 'Cache-Control': PHOTO_CACHE_CONTROL, ETag: `"${parts[2]}"` });
+  if (audio || video) {
+    const file = storyMediaFile(parts[1], parts[2]);
+    const sent = file && await sendAudio(file, request, { 'Content-Type': (video ? videoType : audioType)(parts[2]), 'Cache-Control': PHOTO_CACHE_CONTROL, ETag: `"${parts[2]}"` });
     return sent || notFound();
   }
   const found = resolveMediaFile(pathname.slice('/media/'.length));

@@ -1,6 +1,6 @@
 // Publishing rules (issue #304): what a rule asks for, and whether something meets it. Pure: no database. publishing.ts is
 // the only reader of the saved row, and asks these.
-import { walkStoryBlocks, type StoryBlock } from './story-blocks.ts';
+import { lacksTranscript, walkStoryBlocks, type StoryBlock } from './story-blocks.ts';
 
 export interface PublishingRules { secondPerson: boolean; photoAlt: boolean; summary: boolean; transcript: boolean; noticesExempt: boolean; ask: boolean }
 export const RULE_KEYS = ['secondPerson', 'photoAlt', 'summary', 'transcript', 'noticesExempt', 'ask'] as const satisfies readonly (keyof PublishingRules)[];
@@ -16,9 +16,6 @@ export function readRulesRow(config: string): PublishingRules | null {
     return null;
   }
 }
-
-/** Module types that must carry a transcript once they hold a recording or a link. A new kind (video) is one more entry. */
-const TRANSCRIBED: readonly string[] = ['audio'];
 
 export type RuleCode = 'summary_required' | 'photo_alt_required' | 'image_alt_required' | 'transcript_required' | 'second_person';
 
@@ -42,7 +39,7 @@ export function contentRuleCodes(rules: PublishingRules, c: RuleContent): RuleCo
   if (rules.summary && !(notice && rules.noticesExempt) && !c.dek.trim()) out.push('summary_required');
   if (rules.photoAlt && c.photoAlts.some((a) => !a.trim())) out.push('photo_alt_required');
   if (rules.photoAlt && c.bareImage) out.push('image_alt_required');
-  if (rules.transcript && [...walkStoryBlocks(c.blocks ?? [])].some((b) => TRANSCRIBED.includes(b.type) && !!(b.file || b.url) && !b.transcript?.trim())) out.push('transcript_required');
+  if (rules.transcript && [...walkStoryBlocks(c.blocks ?? [])].some(lacksTranscript)) out.push('transcript_required');
   return out;
 }
 

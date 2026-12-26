@@ -421,9 +421,9 @@ async function required() {
     check('single publish is refused with its own code', code(r) === want && !published(id), code(r));
     r = await act('e2', id, 'schedule', { publish_at: at });
     check('so is scheduling', code(r) === want && row(id).publish_at === null, code(r));
-    const words = { summary_required: 'Add a summary before publishing.', transcript_required: 'Add a transcript to every recording before publishing.', photo_alt_required: 'Add a description to every photo, in the Photos card, before publishing.' }[want];
+    const words = { summary_required: 'Add a summary before publishing.', transcript_required: 'Add a transcript to every recording and video before publishing.', photo_alt_required: 'Add a description to every photo, in the Photos card, before publishing.' }[want];
     r = await get(`/admin/drafts/${id}`, 'e2');
-    const inEditor = { summary: 'Summary is missing', transcript: 'A recording has no transcript', photoAlt: 'photo has no description' }[rule];
+    const inEditor = { summary: 'Summary is missing', transcript: 'A recording or video has no transcript', photoAlt: 'photo has no description' }[rule];
     check('the Publish tab names it, with a link', new RegExp(`<li[^>]*>\\s*<a href="#[a-z-]+"[^>]*>[^<]*${inEditor}`).test(r.text));
     if (rule === 'transcript') check('the “you can still publish” advice is gone', !r.text.includes('id="audio-advice"'));
     r = await get(`/admin/review?draft=${id}`, 'e2');
@@ -511,6 +511,9 @@ async function required() {
   id = draft({ blocks: AUDIO.replace('"transcript":""', '"transcript":"The words that were said."') });
   await publish('e2', id);
   check('a recording with a transcript publishes', published(id), row(id).publish_error ?? '');
+  const { contentRuleCodes, NO_RULES } = await import(path.join(process.cwd(), 'src/lib/publishing-rules.ts'));
+  const clip = (extra) => contentRuleCodes({ ...NO_RULES, transcript: true }, { kind: null, dek: '', photoAlts: [], blocks: [{ type: 'clip', id: 'c1', file: 'a'.repeat(64) + '.mp4', ...extra }] }).join();
+  check('an uploaded video needs one too, but not a silent loop', clip({}) === 'transcript_required' && clip({ transcript: ' ' }) === 'transcript_required' && clip({ transcript: 'The words.' }) === '' && clip({ loop: true }) === '' && clip({ file: '' }) === '');
 }
 
 // ---------- 6. ask before publishing ----------

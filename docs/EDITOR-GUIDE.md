@@ -105,7 +105,7 @@ Administrators open **Features** (Settings, or the Site menu) and untick what th
 Administrators can set rules under **Settings, Publishing, Publishing rules**. All are off until you turn them on. Unpublishing and rejecting are never held back.
 
 - **A second person must approve.** Nobody can publish or schedule a draft that only they changed since it was last on the site. Another person who may publish it presses **Approve** first, and the approval ends when the words or photos change. A form, agent or Studio story that you publish without changing it needs no one else: you are the second person. Administrators are not exempt. If someone else scheduled your draft and you change it afterwards, it won't publish until they approve it again. Studio can't publish directly while this is on, and live stories can't be bulk edited. Two things it doesn't cover: the text of a public correction, and words someone sends in through the public form and then publishes themselves.
-- **Required before publishing:** a summary, a description for every photo (pictures written in the text too), a transcript for every recording. Announcements and events can be left out of the summary rule. An author is always required.
+- **Required before publishing:** a summary, a description for every photo (pictures written in the text too), a transcript for every recording and uploaded video (silent loops don't need one). Announcements and events can be left out of the summary rule. An author is always required.
 - **Ask before publishing:** Publish shows what will happen and asks once more.
 
 What is missing shows on the editor's Publish tab, in Review and in bulk lists. A scheduled story that no longer meets a rule is not published: it says why on Home and on the story. The second-person rule needs two people who can publish; if only one is left, an administrator can turn it off.
@@ -496,6 +496,17 @@ Each line under "what is still needed" is a link: it opens the right tab and gro
 ### Recordings (audio)
 
 Add the **Audio** module (Images & video) to play a recording in a story: upload an MP3 or M4A (up to 60 MB; hidden details such as the recorder, place and cover art are removed) or link to an audio file, then give it a title and a **transcript**. **Show at the top** puts it under the headline. Without JavaScript, the draft page has an **Add a recording** form. Simple pages do not take audio.
+
+### Video
+
+Add the **Video** module (Images & video). It offers both kinds in one place:
+
+- **Add a link (YouTube or Vimeo).** Best for anything longer than a couple of minutes.
+- **Upload a short clip.** An MP4 with H.264 video (with AAC sound or none), up to 95 MB. iPhone clips recorded as "High Efficiency" (HEVC) and `.mov` files are refused with the reason: export them as MP4 (H.264) first, for example with a video editing app. Hidden details (names, dates, place, camera, chapters) are removed; the picture and sound are not re-encoded.
+
+For an uploaded clip you can give a title, caption and video credit; choose a **poster picture** (one of the story's photos, or pause the video and press **Use this frame as the poster**); add **captions** (a VTT or SRT file, plain words only) and a **transcript**; make it **wider than the text**; **play silently on a loop** (readers can pause it; it does not start by itself for people who have reduced motion or data saving on); or **use it instead of the main photo** (the poster stays the picture in lists and sharing, and the story page uses the Standard design). Missing captions are pointed out but never stop publishing. Without JavaScript, the draft page has an **Add a video** form. Simple pages do not take uploaded clips.
+
+**Media storage** (Settings, administrators) shows how much room photos, audio and video take and what is left of the limits.
 
 ### Story design (Standard, Feature, Photo essay)
 

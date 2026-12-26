@@ -3,12 +3,15 @@
 import type { StoryBlock } from '../lib/story-blocks';
 
 export interface BuilderPhoto { id: number; src: string; alt: string }
+export type MediaKind = 'audio' | 'video' | 'captions';
+/** What an upload answered: a recording or clip (`file` and its facts), or a captions file (`captions`). */
+export interface MediaAnswer { file?: string; seconds?: number; bytes?: number; width?: number; height?: number; captions?: string }
 /** The editor's own saving and uploading, for photos dropped on the page (issue #222). */
 export interface DraftHooks {
   /** Saves first, then sends the files by the ordinary upload route. The new photos, or the reason in plain words. */
   upload(files: File[]): Promise<{ added: BuilderPhoto[] } | { error: string }>;
-  /** Saves first, then sends one recording (issue #257). Nothing in the draft changes until the module takes the name. */
-  audio(file: File, progress: (percent: number) => void): { done: Promise<{ file: string; seconds: number; bytes: number } | { error: string }>; cancel: () => void };
+  /** Saves first, then sends one recording, clip or captions file (issues #257, #258). Nothing in the draft changes until the module takes the name. */
+  media(kind: MediaKind, file: File, progress: (percent: number) => void): { done: Promise<MediaAnswer | { error: string }>; cancel: () => void };
 }
 
 /** What the module builder gives the new editor's canvas (issue #221): one list of modules, one history, one set of limits. */

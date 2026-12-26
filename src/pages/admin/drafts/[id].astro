@@ -2,7 +2,7 @@
 import { textHasBareImage, publishingRules, secondPersonNeeded, soleIfEdited, secondPersonText, awaitsSecondPerson } from '../../../lib/publishing';
 import { featureOn, kindOn } from '../../../lib/features';
 import { adminPhotoSrc } from '../../../lib/admin-photo';
-import { countStoryBlocks, walkStoryBlocks } from '../../../lib/story-blocks';
+import { countStoryBlocks, walkStoryBlocks, lacksTranscript } from '../../../lib/story-blocks';
 import { STORY_DESIGNS } from '../../../lib/story-design';
 import { draftDesignState } from '../../../lib/story-design-state';
 import { isMediaMarkerLine, parsePhotoMarker, galleryMarker } from '../../../lib/story-media';
@@ -156,6 +156,7 @@ const unknownExtras = (draft?.additionalSections ?? []).filter((k) => !SECTIONS.
 const eyebrow = draft && sectionKnown ? sectionLabel(draft.section, draft.area) : '';
 const hasBody = !!draft && !!draft.body.trim();
 const isModular = !!draft?.storyBlocks?.length;
+const anyWithoutTranscript = walkStoryBlocks(draft?.storyBlocks ?? []).some(lacksTranscript);
 const recordingWithoutTranscript = walkStoryBlocks(draft?.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url) && !b.transcript?.trim());
 // Problems the editor already knows about (the rules publishing enforces, plus photo descriptions and inline photo markers), shown as links to the part that fixes them.
 const problems: { text: string; panel: string; href: string; key?: string; kind?: string }[] = [];
@@ -168,7 +169,7 @@ if (draft && editable) {
   if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'Event date is missing', panel: 'settings', href: '#f-event-date', key: 'eventDate' });
   const noAlt = photos.filter((p) => !p.alt.trim()).length;
   if (rules.summary && !draft.dek.trim() && !(draft.announcement && rules.noticesExempt)) problems.push({ text: 'Summary is missing', panel: 'details', href: '#f-dek', key: 'summary' });
-  if (rules.transcript && recordingWithoutTranscript) problems.push({ text: 'A recording has no transcript', panel: 'content', href: '#story-builder', key: 'transcript' });
+  if (rules.transcript && anyWithoutTranscript) problems.push({ text: 'A recording or video has no transcript', panel: 'content', href: '#story-builder', key: 'transcript' });
   if (rules.photoAlt && textHasBareImage(draft)) problems.push({ text: 'A picture in the text has no description', panel: 'content', href: '#story-builder', kind: 'image' });
   if (noAlt) problems.push({ text: `${noAlt} ${noAlt === 1 ? 'photo has' : 'photos have'} no description`, panel: 'photos', href: '#photos', kind: 'alt' });
   // Only a live marker counts: lines in code blocks, escaped examples and the like are left out, exactly as the renderer treats them.
@@ -184,7 +185,7 @@ const KEYED = [
   { key: 'body', text: 'Story text is missing', panel: 'content', href: '#story-builder' },
   { key: 'eventDate', text: 'Event date is missing', panel: 'settings', href: '#f-event-date' },
   ...(rules.summary ? [{ key: 'summary', text: 'Summary is missing', panel: 'details', href: '#f-dek' }] : []),
-  ...(rules.transcript ? [{ key: 'transcript', text: 'A recording has no transcript', panel: 'content', href: '#story-builder' }] : []),
+  ...(rules.transcript ? [{ key: 'transcript', text: 'A recording or video has no transcript', panel: 'content', href: '#story-builder' }] : []),
 ];
 // The second-person rule: said while it holds them, and ready to show once a change of theirs would make the draft theirs alone.
 const heldNow = !!draft && open && mayPublish && secondPersonNeeded(draft.id, Astro.locals.user!.id);
@@ -597,6 +598,20 @@ const BAR_NAMES: Record<string, string> = {
               <label><input type="checkbox" name="audio_top" value="1" /> Show at the top, under the headline</label>
               <button class="ed-btn" type="submit">Upload recording</button>
             </form>
+            <form class="ed-card ed-audio-plain" method="post" action={`/api/admin/drafts/${draft.id}/video`} enctype="multipart/form-data" aria-labelledby="ed-video-heading">
+              <h2 id="ed-video-heading">Add a video</h2>
+              <p class="admin-note">MP4 (H.264), up to 95 MB. It is added at the end of the story. Save your other changes first. For anything longer than a few minutes, use YouTube or Vimeo.</p>
+              <input type="hidden" name="version" value={draft.updatedAt} />
+              <input type="hidden" name="page_user" value={Astro.locals.user!.id} />
+              <label>Video<input type="file" name="video" accept=".mp4,video/mp4" required /></label>
+              <label>Title<input type="text" name="video_title" maxlength="200" /></label>
+              <label>Caption (optional)<input type="text" name="video_caption" maxlength="300" /></label>
+              <label>Video credit (optional)<input type="text" name="video_credit" maxlength="120" /></label>
+              <label>Captions file, VTT or SRT (optional)<input type="file" name="captions" accept=".vtt,.srt" /></label>
+              <label>Transcript<textarea name="video_transcript" rows="6"></textarea></label>
+              <label><input type="checkbox" name="video_top" value="1" /> Use instead of the main photo</label>
+              <button class="ed-btn" type="submit">Upload video</button>
+            </form>
           </noscript>}
           <form id="photo-form" method="post" action={`/api/admin/drafts/${draft.id}/photos`} enctype="multipart/form-data">
             <input type="hidden" name="version" value={draft.updatedAt} />
@@ -830,6 +845,7 @@ const BAR_NAMES: Record<string, string> = {
               <ul class="ed-problems" aria-label="Things to fix before publishing" hidden={problems.length === 0 && !heldNow}>{KEYED.map((p) => <li data-problem={p.key} data-notices-exempt={p.key === 'summary' && rules.noticesExempt ? '' : undefined} hidden={!problems.some((x) => x.key === p.key)}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}{problems.filter((p) => !p.key).map((p) => <li data-problem-kind={p.kind}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}{(heldNow || mayHold) && <li data-second-person hidden={!heldNow}>{secondPersonText(draft!.id, Astro.locals.user!.id, Astro.locals.user!.id)}</li>}</ul>
               <p class="ed-ok" hidden={problems.length > 0 || heldNow}>No problems found.</p>
               {!rules.transcript && recordingWithoutTranscript && <p class="admin-note" id="audio-advice">A recording has no transcript. Please add one in its audio module, so people who can’t hear it can read it. You can still publish.</p>}
+              {!(rules.transcript && anyWithoutTranscript) && walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'clip' && b.file && !b.captions) && <p class="admin-note" id="video-advice">A video has no captions. If anyone speaks in it, please add them in its video module. You can still publish.</p>}
           <div class="studio-review-summary"><div><span>Story</span><strong data-review-title>{draft.title || 'Untitled story'}</strong></div><div><span>Author</span><strong data-review-author>{draft.author || 'Add an author in Story settings'}</strong></div><div><span>Content</span><strong data-review-content>{draft.storyBlocks?.length ? `${countStoryBlocks(draft.storyBlocks)} modules` : 'Markdown story'}</strong></div><div><span>Photos</span><strong>{photos.length} {photos.length === 1 ? 'photo' : 'photos'}</strong></div></div>
           <ul class="studio-review-checklist"><li>Check the headline, names and facts.</li><li>Confirm permission to use the story and photos.</li><li>Read the phone preview and describe your images with alt text.</li></ul>
           {backupsOff && <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Published stories now live only in this server's database, so there is no other copy. You can still publish. <a href="/admin/backups">See how to set up backups</a>.</p>}

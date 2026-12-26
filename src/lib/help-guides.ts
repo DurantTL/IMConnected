@@ -44,6 +44,13 @@ export const GUIDES: Guide[] = [
     'Add a “Title” and a “Transcript”, so people who can’t hear it can read it. Tick “Show at the top, under the headline” if it is the main thing.',
     'Press “Save changes”.',
   ], 'draft.create'),
+  g('add-video', 'content', 'Add a video', 'video mp4 youtube vimeo clip captions subtitles loop upload poster', '/admin/content', [
+    'Open the story in the editor.',
+    'Under “Modules”, open “Images & video” and press “Video”.',
+    'For a long video, choose “Add a link” and paste a YouTube or Vimeo address. For a short clip, choose “Upload a short clip”, pick an MP4 file and press “Upload video”.',
+    'Choose a “Poster picture”, or play the video and press “Use this frame as the poster”. Add a captions file and a transcript if anyone speaks.',
+    'Press “Save changes”.',
+  ], 'draft.create'),
   g('library', 'media', 'Put a photo in the photo library', 'upload picture image reuse save', '/admin/media#upload', [
     'Open “Add a photo to the library”.',
     'Choose the picture, say what is in it under “Description”, then press “Add photo”.',
@@ -144,6 +151,10 @@ export const GUIDES: Guide[] = [
   g('publishing-rules', 'publishing-rules', 'Choose what has to happen before publishing', 'publishing rules second person approve summary alt description transcript confirm ask required', '/admin/publishing-rules', [
     'Tick what you want: a second person to approve, things every story needs, or asking once more before publishing.',
     'Press “Save” and enter your authenticator code if asked. Drafts that don’t meet a rule say what is missing.',
+  ]),
+  g('storage', 'storage', 'See how much room photos and video take', 'storage disk space full photos audio video uploads limit', '/admin/storage', [
+    'The first table shows what is on the site and what drafts hold.',
+    'Under “Upload limits” is what is left for recordings and videos, and the largest file allowed.',
   ]),
   g('organization', 'organization', 'Change the site’s name and time zone', 'organisation publisher tagline description contact email clock wording', '/admin/organization', [
     'Change the name, tagline, description, publisher, contact email or time zone.',

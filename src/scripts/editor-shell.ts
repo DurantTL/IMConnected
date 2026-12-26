@@ -2,6 +2,7 @@
 // preview dialog. Everything here is an enhancement: without JavaScript the page is the canvas followed by every sidebar
 // panel, and every form submits. The module builder (story-builder.ts) meets this file through editor-bus.ts.
 import { designProblem, designNoteText } from '../lib/story-design';
+import { lacksTranscript } from '../lib/story-blocks';
 import { editorBus } from './editor-bus';
 import { keepInView, revealEditorTarget } from './editor-groups';
 import {
@@ -377,7 +378,7 @@ if (root && form && body && sidebar) {
   /** A recording with no transcript, in the builder's hidden field (issue #304: shown only where one is required). */
   const untranscribed = (json: string): boolean => {
     let found = false;
-    try { JSON.parse(json || '[]', (_key, v) => { if (v && v.type === 'audio' && (v.file || v.url) && !String(v.transcript ?? '').trim()) found = true; return v; }); } catch { /* half written: the save says */ }
+    try { JSON.parse(json || '[]', (_key, v) => { if (v && lacksTranscript(v)) found = true; return v; }); } catch { /* half written: the save says */ }
     return found;
   };
   form.addEventListener('input', () => {

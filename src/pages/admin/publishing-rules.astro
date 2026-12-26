@@ -77,7 +77,7 @@ const GROUPS: { title: string; items: { key: keyof PublishingRules; label: strin
   { title: 'Required before publishing', items: [
     { key: 'summary', label: 'A summary', hint: 'The sentence or two under the headline.' },
     { key: 'photoAlt', label: 'A description for every photo', hint: 'Needed by people who use screen readers.' },
-    { key: 'transcript', label: 'A transcript for every recording', hint: 'For audio with a file or a link.' },
+    { key: 'transcript', label: 'A transcript for every recording and video', hint: 'For audio, and for videos you upload. Silent loops and YouTube or Vimeo links don’t need one.' },
     { key: 'noticesExempt', label: 'Announcements and events don’t need a summary', hint: 'Only matters when a summary is required.' },
   ] },
 ];
