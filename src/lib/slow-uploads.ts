@@ -3,7 +3,7 @@
 // other request keeps the 5, and so does an upload that has been answered (refused, signed out) but goes on sending. astro.config.mjs calls this where the adapter creates its server.
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
-const SLOW = /^\/api\/admin\/drafts\/\d+\/audio\/?(?:\?|$)/;
+const SLOW = /^\/api\/admin\/drafts\/\d+\/(?:audio|video)\/?(?:\?|$)/;
 const LONG_MS = 30 * 60_000;
 
 export function allowSlowUploads<T extends Server>(server: T): T {

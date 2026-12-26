@@ -346,6 +346,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       for (const block of blocks()) {
         if (block.type === 'gallery' && (block.photos?.length ?? 0) < 2) found.push({ text: 'A gallery needs at least two photos', href: '#module-fields', panel: 'module', part: block.id, field: '[data-gallery-photo]' });
         if (block.type === 'audio' && !block.url && !block.file) found.push({ text: 'An audio part has no recording', href: '#module-fields', panel: 'module', part: block.id, field: '[data-module-field="audio-file"]' });
+        if (block.type === 'clip' && !block.file) found.push({ text: 'A video part has no video', href: '#module-fields', panel: 'module', part: block.id, field: '[data-module-field="video-file"]' });
         if ((block.type === 'button' || block.type === 'video') && !block.url) found.push({ text: `A ${block.type} has no link`, href: '#module-fields', panel: 'module', part: block.id, field: '[data-module-field="url"]' });
       }
     }

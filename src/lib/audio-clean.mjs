@@ -16,13 +16,13 @@ const SAMPLES_MAX = 2_000_000;
 const CHUNKS_MAX = 100_000;
 const BOXES_MAX = 2000;
 
-class Refused extends Error {
+export class Refused extends Error {
   constructor(reason) { super(reason); this.reason = reason; }
 }
-const refuse = (reason = 'unreadable') => { throw new Refused(reason); };
+export const refuse = (reason = 'unreadable') => { throw new Refused(reason); };
 
 /** Positional reads through one block, for code that walks forward. */
-function reader(handle, size) {
+export function reader(handle, size) {
   let start = 0, data = Buffer.alloc(0);
   /** At least `n` bytes from `at` (fewer only at the end of the file). */
   async function view(at, n) {
@@ -44,7 +44,7 @@ function reader(handle, size) {
 }
 
 /** Output with a running hash of everything written. */
-function writer(handle) {
+export function writer(handle) {
   const hash = createHash('sha256');
   let bytes = 0;
   return {
@@ -168,14 +168,14 @@ async function cleanMp3(input, output) {
 
 // ---- MP4 (M4A) ----
 
-const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; };
-const box = (type, ...parts) => {
+export const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; };
+export const box = (type, ...parts) => {
   const body = Buffer.concat(parts);
   return Buffer.concat([u32(body.length + 8), Buffer.from(type, 'latin1'), body]);
 };
 
 /** The boxes directly inside `b`. Anything that does not add up refuses the file. */
-function children(b) {
+export function children(b) {
   const out = [];
   let at = 0;
   while (at + 8 <= b.length) {
@@ -186,13 +186,13 @@ function children(b) {
   }
   return out;
 }
-const one = (list, type) => list.find((c) => c.type === type)?.body;
-const need = (list, type) => one(list, type) ?? refuse();
+export const one = (list, type) => list.find((c) => c.type === type)?.body;
+export const need = (list, type) => one(list, type) ?? refuse();
 /** `b` cut to `n` bytes: never more than the box's own fields say it holds. */
-const exact = (b, n) => (b.length >= n ? b.subarray(0, n) : refuse());
+export const exact = (b, n) => (b.length >= n ? b.subarray(0, n) : refuse());
 
 /** mvhd, tkhd and mdhd with their creation and change times blanked. */
-function header(b, sizes) {
+export function header(b, sizes) {
   const version = exact(b, 4)[0];
   if (version > 1) refuse();
   const out = Buffer.from(exact(b, sizes[version]));
@@ -201,7 +201,7 @@ function header(b, sizes) {
 }
 
 /** A full box holding a count and that many rows of `row` bytes. */
-function table(b, row) {
+export function table(b, row) {
   const count = exact(b, 8).readUInt32BE(4);
   if (count > SAMPLES_MAX) refuse();
   return { count, out: exact(b, 8 + count * row) };
@@ -259,18 +259,12 @@ function stsd(b) {
   return box('stsd', u32(0), u32(1), box('mp4a', fixed, esds(settings)));
 }
 
-/** A sound track: its rebuilt boxes, and where its chunks are in the old file. `offsets` are filled in by the caller. */
-function soundTrack(trak) {
-  const mdia = children(need(trak, 'mdia'));
-  const minf = children(need(mdia, 'minf'));
-  const stbl = children(need(minf, 'stbl'));
-  const dref = one(children(one(minf, 'dinf') ?? Buffer.alloc(0)), 'dref');
-  if (dref) for (const r of children(dref.subarray(8))) if (!(r.body.length >= 4 && r.body[3] & 1)) refuse(); // data kept elsewhere
+/** Where a track's samples are: the size table, and each chunk's place with the samples it holds. */
+export function layout(stbl, most = SAMPLES_MAX) {
   if (one(stbl, 'stz2')) refuse();
-
   const stsz = need(stbl, 'stsz');
   const uniform = exact(stsz, 12).readUInt32BE(4), samples = stsz.readUInt32BE(8);
-  if (!samples || samples > SAMPLES_MAX) refuse();
+  if (!samples || samples > most) refuse();
   const sizes = uniform ? stsz.subarray(0, 12) : exact(stsz, 12 + samples * 4);
   const stsc = table(need(stbl, 'stsc'), 12);
   const wide = !one(stbl, 'stco');
@@ -286,16 +280,34 @@ function soundTrack(trak) {
     let length = 0;
     if (uniform) length = uniform * per;
     else for (let i = sample; i < sample + per; i++) length += sizes.readUInt32BE(12 + i * 4);
-    sample += per;
     const offset = wide ? Number(chunks.out.readBigUInt64BE(8 + c * 8)) : chunks.out.readUInt32BE(8 + c * 4);
-    places.push({ offset, length });
+    places.push({ offset, length, first: sample, count: per });
+    sample += per;
   }
   if (sample !== samples) refuse();
+  return { uniform, samples, sizes, stsc, places };
+}
+
+/** The length a media header states, or 0 when it says "unknown" or anything longer than a day (it is only shown). */
+export function secondsOf(mdhd, scale) {
+  const n = mdhd[0] === 1 ? Number(mdhd.readBigUInt64BE(24)) : mdhd.readUInt32BE(16);
+  const seconds = scale && !(mdhd[0] !== 1 && n === 0xffffffff) ? n / scale : 0;
+  return seconds <= 86_400 ? seconds : 0;
+}
+
+/** A sound track: its rebuilt boxes, and where its chunks are in the old file. `offsets` are filled in by the caller. */
+export function soundTrack(trak) {
+  const mdia = children(need(trak, 'mdia'));
+  const minf = children(need(mdia, 'minf'));
+  const stbl = children(need(minf, 'stbl'));
+  const dref = one(children(one(minf, 'dinf') ?? Buffer.alloc(0)), 'dref');
+  if (dref) for (const r of children(dref.subarray(8))) if (!(r.body.length >= 4 && r.body[3] & 1)) refuse(); // data kept elsewhere
+  const { sizes, stsc, places } = layout(stbl);
 
   const mdhd = header(need(mdia, 'mdhd'), [24, 36]);
   const long = mdhd[0] === 1;
   const scale = mdhd.readUInt32BE(long ? 20 : 12);
-  const duration = long ? Number(mdhd.readBigUInt64BE(24)) : mdhd.readUInt32BE(16);
+  const seconds = secondsOf(mdhd, scale);
   mdhd.fill(0, mdhd.length - 2); // pre_defined
   const elst = one(children(one(trak, 'edts') ?? Buffer.alloc(0)), 'elst');
   const keep = (type, fn) => { const b = one(stbl, type); return b ? [box(type, fn(b))] : []; };
@@ -324,10 +336,11 @@ function soundTrack(trak) {
             ...keep('stss', rows(4)),
           ))));
   };
-  return { build, places, seconds: scale ? duration / scale : 0 };
+  return { build, places, seconds };
 }
 
-async function cleanMp4(input, output, copyFrom) {
+/** The top-level boxes: the movie box (whole, at most `moovMax`) and where the sample data lies. Nothing else is read. */
+export async function topBoxes(input, moovMax) {
   let at = 0, moov = null, boxes = 0;
   const data = [];
   while (at + 8 <= input.size) {
@@ -345,12 +358,31 @@ async function cleanMp4(input, output, copyFrom) {
     if (type === 'moof') refuse('fragmented');
     if (type === 'mdat') data.push({ start: at + start, end: at + size });
     if (type === 'moov') {
-      if (moov || size > MOOV_MAX) refuse();
+      if (moov || size > moovMax) refuse();
       moov = Buffer.from((await input.view(at + start, size - start)).subarray(0, size - start));
     }
     at += size;
   }
   if (!moov || !data.length) refuse('cut');
+  return { moov, data };
+}
+
+/** Every chunk must lie inside the sample data and no two may share bytes, so a copy is never larger than the file. */
+export function checkPlaces(places, data) {
+  const ordered = [...places].sort((a, b) => a.offset - b.offset);
+  let d = 0, reached = 0, total = 0;
+  data.sort((a, b) => a.start - b.start);
+  for (const p of ordered) {
+    while (d < data.length && data[d].end < p.offset + p.length) d++;
+    if (d >= data.length || p.offset < data[d].start || p.offset < reached) refuse('cut');
+    reached = p.offset + p.length;
+    total += p.length;
+  }
+  return { ordered, total };
+}
+
+async function cleanMp4(input, output, copyFrom) {
+  const { moov, data } = await topBoxes(input, MOOV_MAX);
   const inside = children(moov);
   if (one(inside, 'mvex')) refuse('fragmented');
   let track = null, trackSource = null;
@@ -367,17 +399,8 @@ async function cleanMp4(input, output, copyFrom) {
   }
   if (!track || !trackSource) refuse();
 
-  // Every chunk must lie inside the sound data and no two may share bytes, so the copy is never larger than the file.
   const places = track.places;
-  const ordered = [...places].sort((a, b) => a.offset - b.offset);
-  let d = 0, reached = 0, total = 0;
-  data.sort((a, b) => a.start - b.start);
-  for (const p of ordered) {
-    while (d < data.length && data[d].end < p.offset + p.length) d++;
-    if (d >= data.length || p.offset < data[d].start || p.offset < reached) refuse('cut');
-    reached = p.offset + p.length;
-    total += p.length;
-  }
+  const { total } = checkPlaces(places, data);
 
   const ftyp = box('ftyp', Buffer.from('M4A '), u32(0), Buffer.from('M4A mp42isom'));
   const movie = header(need(inside, 'mvhd'), [100, 112]);

@@ -20,13 +20,15 @@ export const storyDesignOrDefault = (v: unknown): StoryDesign => (isStoryDesign(
  *  smallest one is enlarged by a third on a very wide screen: slightly soft, and better than refusing most photos. */
 export const OPENER = { width: 1200, height: 675, minShape: 1.2 } as const;
 
-export type DesignProblem = 'announcement' | 'no_photo' | 'photo_inline' | 'unknown_size' | 'too_narrow' | 'too_small';
+export type DesignProblem = 'announcement' | 'video' | 'no_photo' | 'photo_inline' | 'unknown_size' | 'too_narrow' | 'too_small';
 
 export interface OpenerPhoto {
   /** False when the story has no first photo. */
   present: boolean;
   /** The first photo is placed in the story text (a marker or a module), so it cannot also open the page. */
   inline?: boolean;
+  /** A video is shown instead of it (issue #258). */
+  video?: boolean;
   /** Pixel size as displayed (after camera rotation); undefined when it cannot be read. */
   width?: number;
   height?: number;
@@ -38,6 +40,7 @@ export interface OpenerPhoto {
 export function designProblem(isAnnouncement: boolean, photo: OpenerPhoto): DesignProblem | null {
   if (isAnnouncement) return 'announcement';
   if (!photo.present) return 'no_photo';
+  if (photo.video) return 'video';
   if (photo.inline) return 'photo_inline';
   const { width, height } = photo;
   if (!width || !height) return 'unknown_size';
@@ -63,6 +66,7 @@ export function designProblemText(problem: DesignProblem, photo?: { width?: numb
   switch (problem) {
     case 'announcement': return 'Announcements and events always use Standard, so a flyer is never cropped.';
     case 'no_photo': return 'There is no photo yet. Feature and Photo essay open with the first photo.';
+    case 'video': return 'A video is shown instead of the main photo, so the page uses the Standard design.';
     case 'photo_inline': return 'The first photo is placed inside the story text. Take it out of the text so it can open the page.';
     case 'unknown_size': return 'The size of the first photo can’t be checked. Upload the photo itself instead of linking to it.';
     case 'too_narrow': return `The first photo${size} is upright or nearly square. A wide photo is needed.`;

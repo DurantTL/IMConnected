@@ -487,6 +487,17 @@ Each line under "what is still needed" is a link: it opens the right tab and gro
 
 Add the **Audio** module (Images & video) to play a recording in a story: upload an MP3 or M4A (up to 60 MB; hidden details such as the recorder, place and cover art are removed) or link to an audio file, then give it a title and a **transcript**. **Show at the top** puts it under the headline. Without JavaScript, the draft page has an **Add a recording** form. Simple pages do not take audio.
 
+### Video
+
+Add the **Video** module (Images & video). It offers both kinds in one place:
+
+- **Add a link (YouTube or Vimeo).** Best for anything longer than a couple of minutes.
+- **Upload a short clip.** An MP4 with H.264 video (with AAC sound or none), up to 95 MB. iPhone clips recorded as "High Efficiency" (HEVC) and `.mov` files are refused with the reason: export them as MP4 (H.264) first, for example with a video editing app. Hidden details (names, dates, place, camera, chapters) are removed; the picture and sound are not re-encoded.
+
+For an uploaded clip you can give a title, caption and video credit; choose a **poster picture** (one of the story's photos, or pause the video and press **Use this frame as the poster**); add **captions** (a VTT or SRT file, plain words only) and a **transcript**; make it **wider than the text**; **play silently on a loop** (readers can pause it; it does not start by itself for people who have reduced motion or data saving on); or **use it instead of the main photo** (the poster stays the picture in lists and sharing, and the story page uses the Standard design). Missing captions are pointed out but never stop publishing. Without JavaScript, the draft page has an **Add a video** form. Simple pages do not take uploaded clips.
+
+**Media storage** (Settings, administrators) shows how much room photos, audio and video take and what is left of the limits.
+
 ### Story design (Standard, Feature, Photo essay)
 
 The editor's **Settings** tab has a **Story design** group. It changes how the published story page looks; cards, lists, search and feeds are unaffected.

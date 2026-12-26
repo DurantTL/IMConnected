@@ -1,6 +1,6 @@
 // The module buttons of a page's editor (issue #189). The list is filtered by the types this version knows, so a type added
 // to story-blocks.ts (with a label below) appears for pages without any other change. The story editor keeps its own list.
-// Audio (issue #257) has no label here: pages do not offer it, and pages.ts refuses it.
+// Audio (issue #257) and uploaded clips (`clip`, issue #258) have no label here: pages do not offer them, and pages.ts refuses them.
 import { STORY_BLOCK_TYPES } from './story-blocks';
 
 export type ModuleGroup = 'writing' | 'media' | 'layout' | 'actions';

@@ -221,9 +221,9 @@ async function snapshot(base = BASE) {
   return out;
 }
 const identical = (name, a, b) => { for (const key of Object.keys(a)) check(`${name}: ${key}`, a[key] === b[key], diff(a[key], b[key])); };
-/** The dashboard without its new menu link and card, stylesheets and script names. */
-// Issue #260 added a menu link of its own, Style guide, and one field in the agent's section list.
-const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/style-guide"(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li>\s*<a href="\/admin\/features"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+/** The dashboard without its new menu links (Features, Media storage from issue #258, Style guide from issue #260) and card, its no-JavaScript video form, stylesheets and script names. */
+const sameAdmin = (s) => same(s).replace(/<li>\s*<a href="\/admin\/(?:features|storage|style-guide)"(?:(?!<\/li>)[\s\S])*<\/li>/g, '')
+  .replace(/<form class="ed-card ed-audio-plain" method="post" action="\/api\/admin\/drafts\/\d+\/video"(?:(?!<\/form>)[\s\S])*<\/form>/g, '')
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '').replace(/<script type="module">[\s\S]*?<\/script>/g, '').replace(/data-astro-cid-\w+(="true")?/g, '').replace(/\s+/g, ' ').replace(/> </g, '><');
 const DASHBOARD = ['/admin', '/admin/content', '/admin/events', '/admin/announcements', '/admin/published', '/admin/review', '/admin/calendar', '/admin/my-work', '/admin/churches', '/admin/topics', '/admin/issues'];
 

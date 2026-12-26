@@ -2,6 +2,8 @@ import { editorBus } from './editor-bus';
 import { revealEditorTarget, setGroup } from './editor-groups';
 import { initBlockDrag } from './block-drag';
 import { audioFields } from './audio-fields';
+import { LONG_VIDEO, videoFields } from './video-fields';
+import type { MediaTools } from './media-fields';
 import { pageWords } from '../lib/page-words';
 import { photoStarts, startNote } from '../lib/photo-float';
 import { isStoryButtonUrl, checkStoryBlockLength, walkStoryBlocks, mapStoryBlocks, countStoryBlocks, findStoryBlockLocation, STORY_BLOCK_LIMIT, MAGAZINE_LIMITS, PHOTO_SIZE, stringItems, qaItems, splitMarkdownIntoModules, storyBlocksToMarkdown, type StoryBlock } from '../lib/story-blocks';
@@ -55,7 +57,7 @@ if (form && blocksField) {
   const future: string[] = [];
   let editKey = '';
   let editAt = 0;
-  const labels: Record<StoryBlock['type'], string> = { text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', image: 'Image', gallery: 'Gallery', flyer: 'Flyer', video: 'Video', audio: 'Audio', section: 'Section / columns', button: 'Button / link', divider: 'Divider', pullquote: 'Pull quote', factbox: 'Fact box', timeline: 'Timeline', qa: 'Q&A' };
+  const labels: Record<StoryBlock['type'], string> = { text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', image: 'Image', gallery: 'Gallery', flyer: 'Flyer', video: 'Video', audio: 'Audio', clip: 'Video', section: 'Section / columns', button: 'Button / link', divider: 'Divider', pullquote: 'Pull quote', factbox: 'Fact box', timeline: 'Timeline', qa: 'Q&A' };
   const uid = () => `module-${crypto.randomUUID()}`;
   if (editable && builderData.emptyStory && !blocks.length) {
     // The starter module is not an edit: opening an empty draft must not mark it changed (that would autosave, move it to review and write an audit entry).
@@ -161,7 +163,7 @@ if (form && blocksField) {
       select.setAttribute('aria-pressed', String(selected === block.id));
       if (selected === block.id) select.setAttribute('aria-current', 'true');
       select.className = 'sb-select-module';
-      const summary = block.text || block.label || (block.type === 'audio' ? (block.file ? 'Uploaded recording' : block.url) : '') || (block.type === 'image' ? photos.find((p) => p.id === block.photoId)?.alt : '') || magazineSummary(block);
+      const summary = block.text || block.label || (block.type === 'audio' ? (block.file ? 'Uploaded recording' : block.url) : '') || (block.type === 'clip' && block.file ? 'Uploaded video' : '') || (block.type === 'image' ? photos.find((p) => p.id === block.photoId)?.alt : '') || magazineSummary(block);
       if (summary) select.append(node('small', summary.slice(0, 64)));
       item.append(select);
       const actions = node('div', undefined, 'sb-module-actions');
@@ -428,28 +430,36 @@ if (form && blocksField) {
       fields.append(start);
     }
     magazineFields(block);
-    if (block.type === 'audio') audioFields(fields, block, {
-      editable, node, button, plainField, announce, inSection: !!location?.section,
-      update: (b, key, value, rerender) => { update(b, key, value, rerender); if (rerender) redraw(key); },
-      // An upload's answer can arrive while someone types the transcript: keep them where they were.
-      redraw: () => {
-        if (selected !== block.id) return;
-        const held = fields.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;
-        const key = held?.dataset.moduleField, caret = held && /^(text|textarea|url)$/.test(held.type) ? [held.selectionStart, held.selectionEnd] : null;
-        renderFields();
-        if (!key) return;
-        const next = fields.querySelector<HTMLInputElement>(`[data-module-field="${key}"]`) ?? fields.querySelector<HTMLInputElement>('[data-module-field="audio-cancel"], [data-module-field="audio-remove"], [data-module-field="audio-file"]');
-        next?.focus();
-        if (caret && next) next.setSelectionRange(caret[0], caret[1]);
-      },
-      attach: (id, file, seconds, bytes) => {
-        const at = findStoryBlockLocation(blocks, id), found = at?.siblings[at.index];
-        if (!found) return false;
-        remember(); Object.assign(found, { file, seconds, bytes, url: '' }); render(); changed();
-        return true;
-      },
-      detach: (b) => { remember(); delete b.file; delete b.seconds; delete b.bytes; render(); changed(); fields.querySelector<HTMLElement>('[data-module-field="audio-file"]')?.focus(); },
-    });
+    if (['audio', 'video', 'clip'].includes(block.type)) {
+      const tools: MediaTools = {
+        editable, node, button, plainField, announce, inSection: !!location?.section,
+        update: (b, key, value, rerender) => { update(b, key, value, rerender); if (rerender) redraw(key); },
+        // An upload's answer can arrive while someone types the transcript: keep them where they were.
+        redraw: () => {
+          if (selected !== block.id) return;
+          const held = fields.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;
+          const key = held?.dataset.moduleField, caret = held && /^(text|textarea|url)$/.test(held.type) ? [held.selectionStart, held.selectionEnd] : null;
+          renderFields();
+          if (!key) return;
+          const next = fields.querySelector<HTMLInputElement>(`[data-module-field="${key}"]`) ?? fields.querySelector<HTMLInputElement>('[data-module-field$="-cancel"], [data-module-field$="-remove"], [data-module-field$="-file"]');
+          next?.focus();
+          if (caret && next) next.setSelectionRange(caret[0], caret[1]);
+        },
+        attach: (id, changes) => {
+          const at = findStoryBlockLocation(blocks, id), found = at?.siblings[at.index];
+          if (!found) return false;
+          remember();
+          for (const [key, value] of Object.entries(changes)) if (value === undefined) delete (found as unknown as Record<string, unknown>)[key]; else (found as unknown as Record<string, unknown>)[key] = value;
+          render(); changed();
+          return true;
+        },
+      };
+      if (block.type === 'audio') audioFields(fields, block, tools);
+      else {
+        videoSource(block);
+        if (block.type === 'clip') videoFields(fields, block, tools, photos);
+      }
+    }
     if (['text', 'heading', 'quote'].includes(block.type)) field(block, block.type === 'heading' ? 'Heading text' : block.type === 'quote' ? 'Quote text' : 'Paragraph text (Markdown supported)', 'text', block.text || '', block.type !== 'heading');
     if (block.type === 'heading') {
       const label = node('label', 'Heading level');
@@ -498,7 +508,7 @@ if (form && blocksField) {
     if (block.type === 'video') {
       field(block, 'Video title', 'label', block.label || '');
       field(block, 'YouTube or Vimeo URL (HTTPS)', 'url', block.url || '');
-      fields.append(node('p', 'Paste the video link. Readers press Play to open an embedded video popup. Private preview shows a safe provider link.', 'admin-note'));
+      fields.append(node('p', 'Paste the video link. Readers press Play to open an embedded video popup. Private preview shows a safe provider link.', 'admin-note'), node('p', LONG_VIDEO, 'admin-note'));
     }
     if (['image', 'flyer'].includes(block.type)) {
       const label = node('label', say('Story photo'));
@@ -683,6 +693,38 @@ if (form && blocksField) {
     remember(); body.value = projection; modular = false; blocks = []; selected = ''; render(); changed(); announce('Markdown mode enabled.');
     (revealEditorTarget(body), body.focus());
   });
+  /** "Add a link" or "Upload a short clip": two module types behind one choice, switched only while nothing would be lost. */
+  function videoSource(block: StoryBlock) {
+    const clip = block.type === 'clip';
+    const full = clip ? !!(block.file || block.captions || block.transcript) : !!block.url;
+    const choice = node('fieldset', undefined, 'sb-video-source');
+    choice.append(node('legend', 'Where is the video?'));
+    for (const [value, text] of [['video', 'Add a link (YouTube or Vimeo)'], ['clip', 'Upload a short clip']] as const) {
+      const row = node('label', text, 'ed-check');
+      const radio = node('input');
+      radio.type = 'radio';
+      radio.name = `video-source-${block.id}`;
+      radio.checked = block.type === value;
+      radio.disabled = !editable || (full && block.type !== value);
+      radio.dataset.moduleField = `source-${value}`;
+      radio.style.cssText = 'width:22px;height:22px;min-height:0;margin:0;flex:none';
+      radio.addEventListener('change', () => {
+        const at = findStoryBlockLocation(blocks, block.id);
+        if (!at || full) return;
+        remember();
+        const kept = { id: block.id, ...(block.spacing ? { spacing: block.spacing } : {}) };
+        const title = block.label === 'Event video' ? '' : block.label ?? '';
+        at.siblings[at.index] = value === 'clip' ? { ...kept, type: 'clip', label: title, caption: '', credit: '', transcript: '' } : { ...kept, type: 'video', label: title || 'Event video', url: '' };
+        render(); changed();
+        fields.querySelector<HTMLElement>(`[data-module-field="source-${value}"]`)?.focus();
+      });
+      row.prepend(radio);
+      choice.append(row);
+    }
+    if (full) choice.append(node('p', clip ? 'To use a link instead, remove the video, captions and transcript first.' : 'To upload a clip instead, clear the link first.', 'admin-note'));
+    fields.append(choice);
+  }
+
   /** The module "+ Add" and a dragged library item both insert: same defaults. Null when it cannot be made (no story photo for an image type). */
   function makeBlock(type: StoryBlock['type']): StoryBlock | null {
     if (['image', 'gallery', 'flyer'].includes(type) && !photos.some((p) => p.src)) return null;
