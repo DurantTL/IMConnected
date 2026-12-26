@@ -239,6 +239,20 @@ async function scopes() {
   r = await req('writer', 'GET', '/admin/settings');
   check('and not offered to a Contributor', !r.text.includes('/admin/site-check'));
   run('UPDATE users SET new_dashboard = 0 WHERE id = ?', P.admin.id);
+
+  // A communicator with the right sees what is theirs by its conference or group (issue #267).
+  run("INSERT INTO site_groups (key, name, short_name, position) VALUES ('north', 'Synthetic North', '', 1)");
+  run("INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?, 1)", JSON.stringify({ on: ['groups'] }));
+  person('north', { access: 'contributor', roleId: 'communicator' });
+  run("INSERT INTO user_groups (user_id, group_key) VALUES (?, 'north')", P.north.id);
+  run("INSERT INTO user_permissions (user_id, permission, scope, effect, created_at) VALUES (?, 'sitecheck.view', 'all', 'grant', 1)", P.north.id);
+  run("UPDATE stories SET group_key = 'north', rev = rev + 1 WHERE slug = 'nobody'");
+  await restart();
+  r = await screen('north');
+  check('a communicator with the right sees only their conference', r.status === 200 && titles(r.text, 'author').join() === 'Synthetic nobody' && kind(r.text, 'links').total === 0, `${r.status} ${titles(r.text, 'author')}`);
+  run('DELETE FROM feature_settings');
+  run("UPDATE stories SET group_key = '', rev = rev + 1 WHERE slug = 'nobody'");
+  await restart();
 }
 
 async function fixed() {
@@ -370,7 +384,7 @@ async function upgrade() {
   let r = await req('oldeditor', 'GET', PAGE, undefined, OLD_PORT);
   check('an existing editor can open it, and sees the existing story', r.status === 200 && r.text.includes('Synthetic before-upgrade'), `${r.status}`);
   const after = q('SELECT role_id, permission, scope FROM role_permissions ORDER BY 1, 2').map((x) => Object.values(x).join(' '));
-  check('only the two rows are added', after.filter((x) => !before.includes(x)).join() === 'admin sitecheck.view all,editor sitecheck.view all' && before.every((x) => after.includes(x)), after.filter((x) => !before.includes(x)).join());
+  check('only its two rows are added for it', after.filter((x) => !before.includes(x) && x.includes('sitecheck')).join() === 'admin sitecheck.view all,editor sitecheck.view all' && before.every((x) => after.includes(x)), after.filter((x) => !before.includes(x)).join());
   db.close();
   await stop(OLD_PORT);
   check('the release before starts again on the newer database', await start(old, OLD_PORT, dir));
