@@ -1,6 +1,7 @@
 // Server-only module rendering. Keep the shared schema usable in the editor without pulling Markdown into its bundle.
 import { escapeHtml, renderMarkdownSafe } from './markdown';
 import { captionHtml } from './story-media-render';
+import { renderAudio } from './audio-render';
 import { photoStarts, photoSizeAttrs, PHOTO_CLEAR } from './photo-float';
 import { parseStoryVideo, focalPoint, photoFocusStyle, photoFrameHtml, isStoryImageUrl, normalizeStoryBlocks, nextHeadingLevel, stringItems, qaItems, type HeadingContext, type StoryBlock } from './story-blocks';
 
@@ -12,6 +13,8 @@ export interface StoryBlockRenderOptions {
   /** Other words for the gallery and unnamed photo links (pages, issue #189). Stories pass none. */
   labels?: { gallery: string; enlarge: string };
   flyerUrl?: string;
+  /** Where an uploaded recording (issue #257) is played from; without it such a module shows nothing. */
+  audioSrc?: (file: string) => string;
   /** The authenticated editor can resolve an image's draft photo ID without exposing it publicly. */
   /** Public pages: the caption of a published image module's photo (looked up by the story's photo order). Captions are not copied into the module JSON. */
   resolveCaption?: (block: StoryBlock) => string | undefined;
@@ -91,6 +94,7 @@ export async function renderStoryBlocksSafe(input: StoryBlock[], options: StoryB
         out.push(`<div class="story-module story-module-video"${attr}>${options.preview ? '' : `<div class="story-video-player" data-video-embed="${escapeHtml(video.embed)}" data-video-title="${plain(label)}"><button type="button" class="btn" data-load-video aria-haspopup="dialog">Play video: ${plain(label)}</button><p>Opens a video popup. The player loads from ${video.provider} when you press Play.</p></div>`}<p><a href="${escapeHtml(video.url)}">Watch ${plain(label)} on ${video.provider}</a></p></div>`);
         break;
       }
+      case 'audio': { const audio = renderAudio(b, attr, options.audioSrc); if (audio) out.push(audio); break; }
       case 'flyer':
       case 'image': {
         const photo = b.photoId ? options.resolvePhoto?.(b.photoId) : undefined;

@@ -34,6 +34,13 @@ export const GUIDES: Guide[] = [
     'To choose which picture comes first, press “Make lead” in the same place.',
     { text: 'To use a picture that is already on the site, press “Choose from library”.', need: 'media.use' },
   ], 'draft.create'),
+  g('add-recording', 'content', 'Add a recording', 'audio sound mp3 m4a podcast sermon music listen transcript upload', '/admin/content', [
+    'Open the story in the editor.',
+    'Under “Modules”, open “Images & video” and press “Audio”.',
+    'Choose an MP3 or M4A file and press “Upload recording”, or paste a link to an audio file.',
+    'Add a “Title” and a “Transcript”, so people who can’t hear it can read it. Tick “Show at the top, under the headline” if it is the main thing.',
+    'Press “Save changes”.',
+  ], 'draft.create'),
   g('library', 'media', 'Put a photo in the photo library', 'upload picture image reuse save', '/admin/media#upload', [
     'Open “Add a photo to the library”.',
     'Choose the picture, say what is in it under “Description”, then press “Add photo”.',

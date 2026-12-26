@@ -11,4 +11,4 @@ try { view = await loadStoryView(Astro.params.slug ?? ''); } catch (err) { retur
 // An unknown or unpublished story is a real 404.
 if (!view) return new Response(null, { status: 404 });
 ---
-<StoryPage author={view.author} story={view.story} related={view.related} tagged={view.tagged} inlinePhotoUrls={view.used} inlinePhotoIndices={view.usedPhotoIndices} dropCapFits={view.dropCapFits}><Fragment set:html={view.html} /></StoryPage>
+<StoryPage author={view.author} story={view.story} related={view.related} tagged={view.tagged} inlinePhotoUrls={view.used} inlinePhotoIndices={view.usedPhotoIndices} dropCapFits={view.dropCapFits} audioTop={view.audioTop}><Fragment set:html={view.html} /></StoryPage>

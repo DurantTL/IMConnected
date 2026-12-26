@@ -503,7 +503,40 @@ if (form) {
     if (!answer.querySelector('.sb-upload-zone')) body.querySelector('.sb-upload-zone')?.remove();
     return items;
   }
-  editorBus.draft = { upload };
+  // A recording (issue #257): saved words first, then the file, with progress and Cancel. The answer is only its name, which
+  // changes nothing in the draft until the module takes it, so a lost answer is safe to repeat.
+  function audio(file: File, progress: (percent: number) => void) {
+    const xhr = new XMLHttpRequest();
+    let cancelled = false;
+    const done = (async (): Promise<{ file: string; seconds: number; bytes: number } | { error: string }> => {
+      if (!editable || conflict) return { error: `This ${noun} can’t be changed here, so nothing was uploaded.` };
+      if (!(await flushSaves())) return { error: 'Your latest words could not be saved, so nothing was uploaded. Try again when they are saved.' };
+      if (cancelled) return { error: 'Upload cancelled. Nothing was added.' };
+      return new Promise((resolve) => {
+        const data = new FormData();
+        data.set('page_user', pageUser);
+        data.set('audio', file);
+        xhr.open('POST', `/api/admin/drafts/${document.querySelector<HTMLElement>('.editor-studio')?.dataset.draft}/audio`);
+        xhr.setRequestHeader('Accept', 'application/json');
+        if (pageUser) xhr.setRequestHeader('X-Page-User', pageUser);
+        xhr.upload.addEventListener('progress', (e) => { if (e.lengthComputable) progress(Math.round((e.loaded / e.total) * 100)); });
+        const lost = 'The recording did not arrive, or its answer was lost. Choose it and upload again; it will not be added twice.';
+        xhr.addEventListener('abort', () => resolve({ error: 'Upload cancelled. Nothing was added.' }));
+        for (const event of ['error', 'timeout'] as const) xhr.addEventListener(event, () => resolve({ error: lost }));
+        xhr.addEventListener('load', () => {
+          let json: any = null;
+          try { json = JSON.parse(xhr.responseText); } catch { /* not the app speaking */ }
+          if (xhr.status === 200 && json?.ok === true && typeof json.file === 'string') return resolve(json);
+          if (!appRefused(json) || json.retry) return resolve({ error: lost });
+          if (xhr.status === 401 || json.reason === 'mfa' || json.reason === 'other_user') refusedAnswer(xhr.status, json);
+          resolve({ error: String(json.error ?? 'The recording was not uploaded.') });
+        });
+        xhr.send(data);
+      });
+    })();
+    return { done, cancel: () => { cancelled = true; xhr.abort(); } };
+  }
+  editorBus.draft = { upload, audio };
 
   // Save before something that leaves or reloads the page. If that save kept a link choice out, stop here: the message would
   // be lost, and the person might publish without knowing. Pressing again goes ahead.

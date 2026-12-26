@@ -1,6 +1,7 @@
 import { editorBus } from './editor-bus';
 import { revealEditorTarget, setGroup } from './editor-groups';
 import { initBlockDrag } from './block-drag';
+import { audioFields } from './audio-fields';
 import { pageWords } from '../lib/page-words';
 import { photoStarts, startNote } from '../lib/photo-float';
 import { isStoryButtonUrl, checkStoryBlockLength, walkStoryBlocks, mapStoryBlocks, countStoryBlocks, findStoryBlockLocation, STORY_BLOCK_LIMIT, MAGAZINE_LIMITS, PHOTO_SIZE, stringItems, qaItems, splitMarkdownIntoModules, storyBlocksToMarkdown, type StoryBlock } from '../lib/story-blocks';
@@ -54,7 +55,7 @@ if (form && blocksField) {
   const future: string[] = [];
   let editKey = '';
   let editAt = 0;
-  const labels: Record<StoryBlock['type'], string> = { text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', image: 'Image', gallery: 'Gallery', flyer: 'Flyer', video: 'Video', section: 'Section / columns', button: 'Button / link', divider: 'Divider', pullquote: 'Pull quote', factbox: 'Fact box', timeline: 'Timeline', qa: 'Q&A' };
+  const labels: Record<StoryBlock['type'], string> = { text: 'Paragraph', heading: 'Heading', quote: 'Quote', list: 'List', image: 'Image', gallery: 'Gallery', flyer: 'Flyer', video: 'Video', audio: 'Audio', section: 'Section / columns', button: 'Button / link', divider: 'Divider', pullquote: 'Pull quote', factbox: 'Fact box', timeline: 'Timeline', qa: 'Q&A' };
   const uid = () => `module-${crypto.randomUUID()}`;
   if (editable && builderData.emptyStory && !blocks.length) {
     // The starter module is not an edit: opening an empty draft must not mark it changed (that would autosave, move it to review and write an audit entry).
@@ -160,7 +161,7 @@ if (form && blocksField) {
       select.setAttribute('aria-pressed', String(selected === block.id));
       if (selected === block.id) select.setAttribute('aria-current', 'true');
       select.className = 'sb-select-module';
-      const summary = block.text || block.label || (block.type === 'image' ? photos.find((p) => p.id === block.photoId)?.alt : '') || magazineSummary(block);
+      const summary = block.text || block.label || (block.type === 'audio' ? (block.file ? 'Uploaded recording' : block.url) : '') || (block.type === 'image' ? photos.find((p) => p.id === block.photoId)?.alt : '') || magazineSummary(block);
       if (summary) select.append(node('small', summary.slice(0, 64)));
       item.append(select);
       const actions = node('div', undefined, 'sb-module-actions');
@@ -427,6 +428,28 @@ if (form && blocksField) {
       fields.append(start);
     }
     magazineFields(block);
+    if (block.type === 'audio') audioFields(fields, block, {
+      editable, node, button, plainField, announce, inSection: !!location?.section,
+      update: (b, key, value, rerender) => { update(b, key, value, rerender); if (rerender) redraw(key); },
+      // An upload's answer can arrive while someone types the transcript: keep them where they were.
+      redraw: () => {
+        if (selected !== block.id) return;
+        const held = fields.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;
+        const key = held?.dataset.moduleField, caret = held && /^(text|textarea|url)$/.test(held.type) ? [held.selectionStart, held.selectionEnd] : null;
+        renderFields();
+        if (!key) return;
+        const next = fields.querySelector<HTMLInputElement>(`[data-module-field="${key}"]`) ?? fields.querySelector<HTMLInputElement>('[data-module-field="audio-cancel"], [data-module-field="audio-remove"], [data-module-field="audio-file"]');
+        next?.focus();
+        if (caret && next) next.setSelectionRange(caret[0], caret[1]);
+      },
+      attach: (id, file, seconds, bytes) => {
+        const at = findStoryBlockLocation(blocks, id), found = at?.siblings[at.index];
+        if (!found) return false;
+        remember(); Object.assign(found, { file, seconds, bytes, url: '' }); render(); changed();
+        return true;
+      },
+      detach: (b) => { remember(); delete b.file; delete b.seconds; delete b.bytes; render(); changed(); fields.querySelector<HTMLElement>('[data-module-field="audio-file"]')?.focus(); },
+    });
     if (['text', 'heading', 'quote'].includes(block.type)) field(block, block.type === 'heading' ? 'Heading text' : block.type === 'quote' ? 'Quote text' : 'Paragraph text (Markdown supported)', 'text', block.text || '', block.type !== 'heading');
     if (block.type === 'heading') {
       const label = node('label', 'Heading level');
@@ -677,6 +700,7 @@ if (form && blocksField) {
       block.content = [[{ id: uid(), type: 'text', text: '' }], [{ id: uid(), type: 'text', text: '' }]];
     }
     if (type === 'video') { block.label = 'Event video'; block.url = ''; }
+    if (type === 'audio') { block.label = ''; block.caption = ''; block.transcript = ''; block.url = ''; }
     if (['image', 'flyer'].includes(type)) { block.photoId = photos.find((p) => p.src)!.id; if (type === 'image') block.alt = photos.find((p) => p.id === block.photoId)?.alt || ''; }
     return block;
   }

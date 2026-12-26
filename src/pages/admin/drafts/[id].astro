@@ -1,6 +1,6 @@
 ---
 import { adminPhotoSrc } from '../../../lib/admin-photo';
-import { countStoryBlocks } from '../../../lib/story-blocks';
+import { countStoryBlocks, walkStoryBlocks } from '../../../lib/story-blocks';
 import { STORY_DESIGNS } from '../../../lib/story-design';
 import { draftDesignState } from '../../../lib/story-design-state';
 import { isMediaMarkerLine, parsePhotoMarker, galleryMarker } from '../../../lib/story-media';
@@ -115,7 +115,7 @@ const isAgent = draft?.source === 'agent';
 const libraryModules = [
   ['text','Paragraph','writing'],['heading','Heading','writing'],['quote','Quote','writing'],['list','List','writing'],['pullquote','Pull quote','writing'],['factbox','Fact box','writing'],
   ['timeline','Timeline','layout'],['qa','Q&A','layout'],
-  ['image','Image','media'],['gallery','Gallery','media'],['flyer','Flyer','media'],['video','Video','media'],
+  ['image','Image','media'],['gallery','Gallery','media'],['flyer','Flyer','media'],['video','Video','media'],['audio','Audio','media'],
   ['button','Button / link','actions'],['divider','Divider','layout'],['section','Section / columns','layout'],
 ];
 // Administrators are reminded on the publish screen when backups are off: the database is the only copy of the stories.
@@ -556,6 +556,20 @@ const BAR_NAMES: Record<string, string> = {
               </section>
             </fieldset>
           </form>
+          {editable && <noscript>
+            <form class="ed-card ed-audio-plain" method="post" action={`/api/admin/drafts/${draft.id}/audio`} enctype="multipart/form-data" aria-labelledby="ed-audio-heading">
+              <h2 id="ed-audio-heading">Add a recording</h2>
+              <p class="admin-note">MP3 or M4A, up to 60 MB. It is added at the end of the story. Save your other changes first.</p>
+              <input type="hidden" name="version" value={draft.updatedAt} />
+              <input type="hidden" name="page_user" value={Astro.locals.user!.id} />
+              <label>Recording<input type="file" name="audio" accept=".mp3,.m4a,audio/mpeg,audio/mp4" required /></label>
+              <label>Title<input type="text" name="audio_title" maxlength="200" /></label>
+              <label>Caption (optional)<input type="text" name="audio_caption" maxlength="300" /></label>
+              <label>Transcript<textarea name="audio_transcript" rows="6"></textarea></label>
+              <label><input type="checkbox" name="audio_top" value="1" /> Show at the top, under the headline</label>
+              <button class="ed-btn" type="submit">Upload recording</button>
+            </form>
+          </noscript>}
           <form id="photo-form" method="post" action={`/api/admin/drafts/${draft.id}/photos`} enctype="multipart/form-data">
             <input type="hidden" name="version" value={draft.updatedAt} />
           </form>
@@ -786,6 +800,7 @@ const BAR_NAMES: Record<string, string> = {
               <h3 class="ed-subtitle">Check before publishing</h3>
               <ul class="ed-problems" aria-label="Things to fix before publishing" hidden={problems.length === 0}>{KEYED.map((p) => <li data-problem={p.key} hidden={!problems.some((x) => x.key === p.key)}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}{problems.filter((p) => !p.key).map((p) => <li data-problem-kind={p.kind}><a href={p.href} data-open-panel={p.panel}>{p.text}</a></li>)}</ul>
               <p class="ed-ok" hidden={problems.length > 0}>No problems found.</p>
+              {walkStoryBlocks(draft.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url) && !b.transcript?.trim()) && <p class="admin-note" id="audio-advice">A recording has no transcript. Please add one in its audio module, so people who can’t hear it can read it. You can still publish.</p>}
           <div class="studio-review-summary"><div><span>Story</span><strong data-review-title>{draft.title || 'Untitled story'}</strong></div><div><span>Author</span><strong data-review-author>{draft.author || 'Add an author in Story settings'}</strong></div><div><span>Content</span><strong data-review-content>{draft.storyBlocks?.length ? `${countStoryBlocks(draft.storyBlocks)} modules` : 'Markdown story'}</strong></div><div><span>Photos</span><strong>{photos.length} {photos.length === 1 ? 'photo' : 'photos'}</strong></div></div>
           <ul class="studio-review-checklist"><li>Check the headline, names and facts.</li><li>Confirm permission to use the story and photos.</li><li>Read the phone preview and describe your images with alt text.</li></ul>
           {backupsOff && <p class="admin-error" role="alert" id="backups-notice"><strong>Backups to Google Drive are not set up.</strong> Published stories now live only in this server's database, so there is no other copy. You can still publish. <a href="/admin/backups">See how to set up backups</a>.</p>}

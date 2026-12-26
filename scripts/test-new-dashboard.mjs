@@ -318,8 +318,11 @@ async function unchanged() {
     for (const m of html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) all += await (await fetch(base + m[1])).text();
     return all.replace(/\s+/g, '').replace(/data-astro-cid-\w+/g, '');
   };
-  // Allowed differences: the one new form, the menu link #246 added, asset names and the space between tags.
-  const normal = (s) => s.replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
+  // Allowed differences: the one new form, the menu link #246 added, what #257 added to a draft page (the plain upload form
+  // and Audio in the module library), asset names and the space between tags.
+  const audio = (s) => s.replace(/<noscript>\s*<form class="ed-card ed-audio-plain"(?:(?!<\/noscript>)[\s\S])*<\/noscript>/, '')
+    .replace(/<button\b[^>]*data-add-module="audio"(?:(?!<\/button>)[\s\S])*<\/button>/g, '').replace(/<label\b[^>]*><input\b[^>]*data-pin-module="audio"[^>]*>\s*Audio\s*<\/label>/g, '').replace('>16 modules<', '>15 modules<');
+  const normal = (s) => audio(s).replace(/<form method="post" action="\/api\/admin\/dashboard">(?:(?!<\/form>)[\s\S])*<\/form>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replace(/<link rel="stylesheet"[^>]*>/g, '').replace(/<script\b[^>]*src="[^"]*"[^>]*><\/script>/g, '<script></script>').replace(/<script type="module">[\s\S]*?<\/script>/g, '<script></script>')
     .replace(/(^|[\s;{}])\/\/ [^\n]*\n/g, '$1\n').replace(/\s+/g, ' ').replace(/> </g, '><').replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/data-astro-cid-\w+(="true")?/g, '');
   for (const who of ['admin', 'writer']) {

@@ -1,4 +1,5 @@
 import { draftExtraSql, sectionMembershipSql } from './site';
+import { usesAllowedAudio } from './audio-files';
 import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, settleSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision } from './draft-revisions';
 import { restoreMediaMarkers } from './revision-media';
@@ -844,6 +845,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     const blocks = f.storyBlocks === undefined ? cur.storyBlocks ?? [] : normalizeStoryBlocks(f.storyBlocks);
     if (storyBlockPhotos(blocks).some((b) => b.url)) return fail('invalid', 'block_image_url');
     try { checkStoryBlockLength(blocks); } catch { return fail('invalid', 'body_long'); }
+    if (!usesAllowedAudio(blocks, id, cur.slug)) return fail('invalid', 'audio_gone') as SaveResult;
     const ownedPhotos = listPhotos(id);
     if (storyBlockPhotos(blocks).some((b) => b.photoId !== undefined && !ownedPhotos.some((p) => p.id === b.photoId))) return fail('invalid', 'photo_gone');
     const body = blocks.length ? storyBlocksToMarkdown(blocks) : f.body;
