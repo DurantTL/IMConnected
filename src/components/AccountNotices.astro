@@ -1,0 +1,74 @@
+---
+// The Notifications card on My account (issue #249): for each kind of email that can reach this person, on or off and
+// right away or once a day, then quiet hours and "only my sections". Saving is saveNoticeForm() in lib/notice-prefs.ts.
+import { getDb } from '../lib/db';
+import { can, type Actor } from '../lib/permissions';
+import { sections } from '../lib/sections';
+import { WORKFLOW_LABEL, type WorkflowKind } from '../lib/email';
+import { NOTICES, SUMMARY_HOUR, type NoticeKind } from '../lib/notice-kinds';
+import { accountKinds, chosenSections, clockValue, loadPrefs, openSections } from '../lib/notice-prefs';
+
+interface Props { user: Actor; }
+const { user } = Astro.props;
+const { open, stopped } = accountKinds(user);
+const prefs = loadPrefs(user.id);
+const stored = getDb().prepare('SELECT notify_submissions, notify_review, notify_changes, notify_approved, notify_assigned FROM users WHERE id = ?').get(user.id) as Record<string, number>;
+const mine = chosenSections(prefs);
+const offered = openSections(user);
+const label = (k: NoticeKind) => (k === 'submission' ? 'Email me when a story is submitted' : WORKFLOW_LABEL[k as WorkflowKind]);
+const boxName = (k: NoticeKind) => (k === 'submission' ? 'notify' : NOTICES[k].column!);
+---
+<section class="admin-card notices" aria-labelledby="nt">
+  <h2 id="nt">Notifications</h2>
+  <form method="post" action="/admin/account">
+    <input type="hidden" name="action" value="notify" />
+    <input type="hidden" name="page_user" value={user.id} />
+    <input type="hidden" name="version" value={prefs.version} />
+    {can(user, 'submission.notify') && !open.includes('submission') && <input type="hidden" name="kept" value="notify" />}
+    {open.map((k) => (
+      <div class="notices-kind">
+        {k !== 'submission' && <input type="hidden" name="shown" value={k} />}
+        <label class="notify-check"><input id={boxName(k)} name={boxName(k)} type="checkbox" value="1" checked={stored[NOTICES[k].column!] !== 0} /> {label(k)}</label>
+        <label class="notices-when">How often<span class="visually-hidden"> for {NOTICES[k].name}</span>
+          <select name={`when_${k}`} id={`when_${k}`}>
+            <option value="now" selected={!prefs.daily.includes(k)}>Right away</option>
+            <option value="daily" selected={prefs.daily.includes(k)}>Once a day</option>
+          </select>
+        </label>
+      </div>
+    ))}
+    {stopped.length > 0 && <p class="admin-note" id="notices-stopped">Turned off by your organization, so you get no email about: {stopped.map((k) => NOTICES[k].name).join(', ')}.</p>}
+    <p class="admin-note">Untick a box to turn that email off. Once a day puts it in one summary, sent after {SUMMARY_HOUR}:00 a.m. Central Time.</p>
+    <fieldset aria-describedby="quiet-help">
+      <legend>Quiet hours (optional)</legend>
+      <label for="quiet_start">From</label>
+      <input id="quiet_start" name="quiet_start" type="time" value={clockValue(prefs.quietStart)} />
+      <label for="quiet_end">Until</label>
+      <input id="quiet_end" name="quiet_end" type="time" value={clockValue(prefs.quietEnd)} />
+      <p class="admin-note" id="quiet-help">Central Time. It may run past midnight, such as 21:00 to 07:00. What arrives in that time is sent when it ends. Leave both empty for none.</p>
+    </fieldset>
+    {offered.length > 1 && open.some((k) => NOTICES[k].bySection) && (
+      <fieldset aria-describedby="sections-help">
+        <legend>Only my sections (optional)</legend>
+        <input type="hidden" name="sections_shown" value="1" />
+        {sections().filter((s) => offered.includes(s.key)).map((s) => <label class="notify-check"><input type="checkbox" name="section" value={s.key} checked={mine.includes(s.key)} /> {s.label}</label>)}
+        <p class="admin-note" id="sections-help">Tick sections to hear about new submissions and drafts sent for review only when their main section is one of them. Tick none for every section you can open. A message about your own draft, or one assigned to you, always comes.</p>
+      </fieldset>
+    )}
+    <p class="admin-note">Each email names only the story title, with a link to the draft{can(user, 'submission.notify') ? ' (a new submission sent right away also names the church)' : ''}. Contact details and notes stay in the dashboard. You are never emailed about your own action. Invitations and sign-in or account messages are always sent right away and can’t be turned off{can(user, 'backups.manage') ? ', and neither can backup warnings' : ''}.</p>
+    <button type="submit">Save</button>
+  </form>
+</section>
+
+<style>
+  .notices{min-width:0}
+  .notices-kind{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;border-bottom:1px solid var(--line);padding:4px 0}
+  .notices-kind .notify-check{flex:1 1 260px;min-height:44px}
+  .notices-when{display:flex;align-items:center;gap:8px;margin:0}
+  .notices select,.notices input[type="time"]{min-height:44px;width:auto;margin:0;font:inherit;border:1px solid var(--line);border-radius:8px;padding:0 8px;background:#fff}
+  .notices fieldset{border:1px solid var(--line);border-radius:8px;margin:16px 0;padding:8px 12px;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+  .notices fieldset p{flex-basis:100%;margin:0}
+  .notices fieldset label{margin:0}
+  .notices legend{font-weight:700}
+  .notices button{min-height:44px}
+</style>

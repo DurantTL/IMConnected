@@ -10,12 +10,12 @@ import { generateRecoveryCodes, remainingRecoveryCodes } from '../../lib/auth/re
 import { audit } from '../../lib/auth/audit';
 import { field, readForm } from '../../lib/auth/form';
 import { clientIp } from '../../lib/request';
+import { can, levelLabel } from '../../lib/permissions';
+import AccountNotices from '../../components/AccountNotices.astro';
+import { saveNoticeForm } from '../../lib/notice-prefs';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
 import { deviceLabel } from '../../lib/security-rules';
 import { RESULT_TEXT, recentSignIns, sessionRef } from '../../lib/sign-ins';
-import { can, levelLabel, mayReview } from '../../lib/permissions';
-import { WORKFLOW_COLUMN, type WorkflowKind } from '../../lib/workflow-mail';
-import { WORKFLOW_LABEL } from '../../lib/email';
 import SectionNote from '../../components/SectionNote.astro';
 import { getDb } from '../../lib/db';
 import { PROVIDER_LABEL, beginFlow, enabledProviders, isProvider, listLinks, otherFirstFactors, providerConfig, sessionBinding } from '../../lib/auth/oauth';
@@ -47,8 +47,6 @@ if (oauthCode) {
   else error = text;
 }
 let codes: string[] | null = null;
-// Issue #181: the workflow emails that can apply to this role. "Sent for review" reaches only people who can publish.
-const workKinds: WorkflowKind[] = [...(mayReview(user) ? (['review'] as const) : []), 'changes', 'approved', 'assigned'];
 
 /** Sensitive actions need a fresh second factor (TOTP, recovery code or a passkey), under the sign-in rate limits. */
 async function fresh(form: FormData): Promise<boolean> {
@@ -255,28 +253,12 @@ if (Astro.request.method === 'POST') {
       audit('auth.session_revoked', { userId: user.id, ip });
       message = 'Session signed out.';
     }
-  } else if (action === 'notify' && !can(user, 'submission.notify') && !form.has('shown')) {
-    error = 'You don’t have permission to do that.';
-    Astro.response.status = 403;
   } else if (action === 'notify') {
-    // `shown` names the checkboxes the page really had, so an unsent one (another role, or a page left open from before
-    // an update) keeps its stored value.
-    const shown = workKinds.filter((k) => form.getAll('shown').includes(k));
-    let on = false;
-    if (can(user, 'submission.notify')) {
-      on = field(form, 'notify', 4) === '1';
-      db.prepare('UPDATE users SET notify_submissions = ? WHERE id = ?').run(on ? 1 : 0, user.id);
-      audit('account.notify_submissions', { userId: user.id, ip, detail: { enabled: on } });
-      message = on ? 'You will get an email when a story is submitted.' : 'You will not get emails about new submissions.';
-    }
-    if (shown.length) {
-      const values: Record<string, boolean> = {};
-      for (const k of shown) {
-        values[k] = field(form, WORKFLOW_COLUMN[k], 4) === '1';
-        db.prepare(`UPDATE users SET ${WORKFLOW_COLUMN[k]} = ? WHERE id = ?`).run(values[k] ? 1 : 0, user.id);
-      }
-      audit('account.notify_work', { userId: user.id, ip, detail: values });
-      message = 'Your email settings were saved.';
+    const saved = saveNoticeForm(user, form, ip);
+    if (saved.ok) message = saved.message;
+    else {
+      error = saved.message;
+      Astro.response.status = saved.status;
     }
   } else if (action === 'revoke-others') {
     revokeAllForUser(user.id, session.id);
@@ -292,8 +274,6 @@ const sessions = (db
   .all(user.id) as { id: string; created_at: number; last_seen_at: number; expires_at: number; ip: string | null; user_agent: string | null }[])
   .filter((s) => s.id === session.id || (s.expires_at > now && s.created_at + lifetimeMs() > now && s.last_seen_at + idleMs() > now));
 const signIns = recentSignIns(user.id);
-const settings = db.prepare('SELECT notify_submissions, notify_review, notify_changes, notify_approved, notify_assigned FROM users WHERE id = ?').get(user.id) as Record<string, number> | undefined;
-const notifyOn = settings?.notify_submissions !== 0;
 const remaining = remainingRecoveryCodes(user.id);
 const passkeyList = listPasskeys(user.id);
 const passkeysOn = passkeysEnabled();
@@ -322,23 +302,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
     </section>
   )}
 
-  <section class="admin-card" aria-labelledby="nt">
-    <h2 id="nt">Notifications</h2>
-    <form method="post" action="/admin/account">
-      <input type="hidden" name="action" value="notify" />
-      {can(user, 'submission.notify') && (
-        <label class="notify-check"><input id="notify" name="notify" type="checkbox" value="1" checked={notifyOn} /> Email me when a story is submitted</label>
-      )}
-      {workKinds.map((k) => (
-        <>
-          <input type="hidden" name="shown" value={k} />
-          <label class="notify-check"><input id={WORKFLOW_COLUMN[k]} name={WORKFLOW_COLUMN[k]} type="checkbox" value="1" checked={settings?.[WORKFLOW_COLUMN[k]] !== 0} /> {WORKFLOW_LABEL[k]}</label>
-        </>
-      ))}
-      <p class="admin-note">Each email names only the story title, with a link to the draft{can(user, 'submission.notify') ? ' (a new submission also names the church)' : ''}. Contact details and notes stay in the dashboard. You are never emailed about your own action.</p>
-      <button type="submit">Save</button>
-    </form>
-  </section>
+  <AccountNotices user={user} />
 
   {passwordsOn && !hasPassword && (
     <section class="admin-card" aria-labelledby="pws">

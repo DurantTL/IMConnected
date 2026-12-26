@@ -184,6 +184,8 @@ const normalize = (s) => withoutCanvas(s).replace(/<script\b[^>]*>[\s\S]*?<\/scr
   .replace(/<a\b[^>]*href="\/admin\/sections"[^>]*>[\s\S]*?<\/a>/g, '').replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js')
   // Issue #247 added one menu link, Connections; nothing else may differ.
   .replace(/<li><a href="\/admin\/services" title="Connections"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
+  // Issue #249 added one more, Email notices.
+  .replace(/<li><a href="\/admin\/notices" title="Email notices"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   .replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '')
   // Issue #245 renamed the Editors link to People and added Roles.
   .replace(/<li><a href="\/admin\/(editors|roles)" title="[^"]*"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')

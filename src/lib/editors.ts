@@ -7,6 +7,7 @@ import { getDb } from './db';
 import { audit } from './auth/audit';
 import { allocateUserId, resetTwoFactor } from './db/db-core.mjs';
 import { buildInviteEmail, postEmail } from './email';
+import { dressed } from './notice-settings';
 import { siteUrl } from './draft-http';
 import { can, holdsAll, sectionKeys } from './permissions';
 import { activeSql, pausedSql, roleIdSql } from './actor-sql';
@@ -121,7 +122,7 @@ const EMAIL_RE = /^[^\s@<>"',;:]+@[^\s@<>"',;:]+\.[^\s@<>"',;:]+$/;
 
 async function deliver(actorName: string, to: string, token: string): Promise<{ link: string; emailed: boolean; emailError?: string }> {
   const link = inviteLink(token);
-  const res = await postEmail({ to, purpose: 'security', ...buildInviteEmail(actorName, link, { days: securitySettings().inviteDays, password: methodAllowed('password') }) });
+  const res = await postEmail({ to, purpose: 'security', ...dressed('invite', buildInviteEmail(actorName, link, { days: securitySettings().inviteDays, password: methodAllowed('password') })) });
   return res.sent ? { link, emailed: true } : { link, emailed: false, emailError: res.reason };
 }
 

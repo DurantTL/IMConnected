@@ -33,6 +33,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('appearance.manage'), 'appearance', '/admin/appearance', 'Appearance'),
       ...when(may('security.manage'), 'security', '/admin/security', 'Sign-in and security'),
       ...when(may('services.manage'), 'services', '/admin/services', 'Connections'),
+      ...when(may('notices.manage'), 'notices', '/admin/notices', 'Email notices'),
       ...when(may('editors.view') || may('people.manage'), 'editors', '/admin/editors', 'People'),
       ...when(may('roles.manage'), 'roles', '/admin/roles', 'Roles'),
       ...when(may('activity.view'), 'audit', '/admin/audit', 'Audit log'),
