@@ -35,7 +35,7 @@ export const isRailKey = (key: string) => RAIL_KEY.test(key);
 /** Admin-facing names and one-line descriptions of the fixed blocks. */
 export const BLOCK_INFO: Record<FixedBlockKey | OptionalBlockKey, { label: string; note: string }> = {
   intro: { label: 'Introduction', note: 'The page title, tagline and story count.' },
-  spotlight: { label: 'Event spotlight', note: 'Upcoming events and announcements (shown only when there are some).' },
+  spotlight: { label: 'Event spotlight', note: 'Upcoming events and announcements (shown only when there are some). Search engines are asked not to quote it unless “Let search engines list family notices” is on.' },
   featured: { label: 'Featured story panel', note: 'The newest featured story. When hidden, that story can appear in the top stories and rails instead.' },
   hero: { label: 'Top stories', note: 'The lead story and the latest list.' },
   latest_issue: { label: 'Latest newsletter issue', note: 'Previews of the newest issue (shown only when there is one).' },

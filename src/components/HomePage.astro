@@ -1,6 +1,6 @@
 ---
 import { featureOn } from '../lib/features';
-import { familyPagesOn, publicPage } from '../lib/family-notices';
+import { familyPagesOn, familySettings, publicPage } from '../lib/family-notices';
 import { KIND_INFO } from '../lib/family-rules';
 import StoryCard from '../components/StoryCard.astro';
 import FeaturedPanel from '../components/FeaturedPanel.astro';
@@ -75,6 +75,9 @@ const archive = on('archive') && featureOn('newsletter') ? archiveRail(allStorie
 const notices = (() => {
   try { return on('notices') && familyPagesOn() ? publicPage(null, 1, 3) : []; } catch { return []; }
 })();
+
+// Unless the settings let search engines list the notices, they are asked not to quote the names from the home page either.
+const unquoted = notices.length > 0 && !familySettings().index;
 
 // Sent only with the block, so a page without it (and the dashboard, which shares global.css) is what it was.
 const FAMILY_CSS = '.family-block-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }.family-block-list li { min-width: 0; border-top: 2px solid var(--brand); padding-top: 8px; overflow-wrap: anywhere; }.family-block-list p { margin: 0; font-size: 0.82rem; font-weight: 700; color: var(--brand-text); }.family-block-list h3 { margin: 0; font-family: var(--serif); font-size: 1.2rem; }.family-block-list a, .family-block-send { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }';
@@ -205,7 +208,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
   )}
 
   {key === 'notices' && (
-    <section class="block family-block" aria-labelledby="family-block-title">
+    <section class="block family-block" aria-labelledby="family-block-title" data-nosnippet={unquoted ? '' : undefined}>
       <style is:inline set:html={FAMILY_CSS}></style>
       <div class="block-head">
         <div><h2 id="family-block-title">Family notices</h2></div>
