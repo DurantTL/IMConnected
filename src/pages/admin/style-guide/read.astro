@@ -1,0 +1,44 @@
+---
+// The whole style guide on one clean, printable page (issue #260), for everyone who can sign in, while it is on. It
+// only reads.
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { readGuide } from '../../../lib/style-guide-store';
+import { GUIDE_CSS, guideHtml } from '../../../lib/style-guide';
+import { currentGuideView } from '../../../lib/style-guide-view';
+import { organization } from '../../../lib/organization';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const manage = can(user, 'guide.manage');
+const guide = readGuide();
+// Off: to everyone else there is nothing here.
+if (!guide.on && !manage) return new Response(null, { status: 404 });
+const view = guide.on ? currentGuideView(guide) : null;
+---
+<Admin title="Style guide" current="style-guide">
+  {view ? (
+    <>
+      <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;700&family=Source+Serif+4:wght@400;700&display=swap" rel="stylesheet" />
+      <p class="sg-tools"><a class="cms-btn secondary" href="/admin/style-guide/copy" download>Save a copy</a>{manage && <a class="cms-btn secondary" href="/admin/style-guide">Change the style guide</a>}<span>Use your browser’s Print to print it.</span></p>
+      <div class="sg">
+        <h1>{organization().name} style guide</h1>
+        <Fragment set:html={guideHtml(view)} />
+      </div>
+      <style is:inline set:html={`${GUIDE_CSS}.sg-on-dark{background:${view.tokens['--ink']}}.sg-on-light{background:${view.tokens['--surface']}}`}></style>
+    </>
+  ) : (
+    <>
+      <h1>Style guide</h1>
+      <p>The style guide is off. <a href="/admin/style-guide">Turn it on</a> to read it here.</p>
+    </>
+  )}
+</Admin>
+<style is:global>
+  .sg-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .sg-tools a { min-height: 44px; display: inline-flex; align-items: center; }
+  @media print {
+    .sg-tools, .adm-side, .adm-top, .nd-side, .nd-top, .nd-tabs, .nd-bar, .skip, .admin-banner, header, nav, aside { display: none !important; }
+    body.admin, body.admin .adm-shell, body.admin .admin-main { background: var(--adm-card); margin: 0; padding: 0; max-width: none; display: block; }
+  }
+</style>

@@ -1,0 +1,24 @@
+---
+// The optional public link to the style guide (issue #260): off unless an administrator turned on both the guide and the
+// link. Never listed by search engines, and nothing links to it by itself. The wording list is for the team only.
+import Base from '../layouts/Base.astro';
+import { readGuide } from '../lib/style-guide-store';
+import { GUIDE_CSS, guideHtml } from '../lib/style-guide';
+import { currentGuideView } from '../lib/style-guide-view';
+import { organization } from '../lib/organization';
+export const prerender = false;
+
+const guide = readGuide();
+if (!guide.on || !guide.publicLink) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+const view = currentGuideView(guide, { wording: false });
+const title = `${organization().name} style guide`;
+---
+<Base title="Style guide" description={title} noindex>
+  <style is:inline set:html={`${GUIDE_CSS}.sg{margin:0 auto;padding-block:24px}.sg-on-dark{background:var(--ink)}.sg-on-light{background:var(--surface)}`}></style>
+  <div class="wrap">
+    <div class="sg">
+      <h1>{title}</h1>
+      <Fragment set:html={guideHtml(view)} />
+    </div>
+  </div>
+</Base>
