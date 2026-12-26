@@ -1042,6 +1042,8 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     }
     const after = editorialSnapshot(id, getDraft(id)!);
     const same = sameContent(before, after);
+    // The save that says a machine wrote it: the words before it were most likely the same ones (markMachine() has the rest).
+    if (f.machineTranslated && !before.machine) before.machine = 'unchecked';
     if (forceRevision || !same) recordDraftRevision(id, userId, before);
     // Issue #271: a save that changed nothing (a form posted whole, without JavaScript) leaves the checked words as they were.
     else if (before.machine === 'checked') carryCheck(id, true);
@@ -1252,7 +1254,7 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     // Issue #271: words a machine wrote come back as that, whatever the draft is now, and as checked only when they had been
     // and the person may check. A revision that doesn't say, or was written by a person, leaves the draft's own mark.
     if (snapshot.machine) {
-      markMachine(id);
+      markMachine(id, true);
       if (snapshot.machine === 'checked' && userMay(userId, 'translation.check')) markChecked(id, saved.updatedAt, userId);
       else carryCheck(id, false);
     }

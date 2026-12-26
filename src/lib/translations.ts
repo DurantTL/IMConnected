@@ -95,11 +95,20 @@ export function writeDraftLanguage(id: number, language: string | null): void {
 export function writeDraftSet(id: number, set: string | null): void {
   getDb().prepare('UPDATE drafts SET translation_set = ? WHERE id = ?').run(set, id);
 }
-/** The flag is only ever raised here; dropMachine() is for a person with translation.check. */
-export function markMachine(id: number): void {
+const isMarked = (id: number): boolean => Number((getDb().prepare('SELECT machine_translated AS m FROM drafts WHERE id = ?').get(id) as { m: number } | undefined)?.m) === 1;
+
+/**
+ * The flag is only ever raised here; dropMachine() is for a person with translation.check. The words were often saved
+ * before anyone said a machine wrote them, so the draft's earlier versions then count as unchecked too, or restoring one
+ * would bring them back as a person's. `restoring` a version says nothing about the others.
+ */
+export function markMachine(id: number, restoring = false): void {
+  if (!restoring && !isMarked(id)) getDb().prepare("UPDATE draft_revisions SET payload = json_set(payload, '$.machine', 'unchecked') WHERE draft_id = ? AND COALESCE(json_extract(payload, '$.machine'), 0) = 0").run(id);
   getDb().prepare('UPDATE drafts SET machine_translated = 1 WHERE id = ?').run(id);
 }
 export function dropMachine(id: number): void {
+  // A version an earlier release saved of a marked draft doesn't say so.
+  if (isMarked(id)) getDb().prepare("UPDATE draft_revisions SET payload = json_set(payload, '$.machine', 'unchecked') WHERE draft_id = ? AND json_type(payload, '$.machine') IS NULL").run(id);
   getDb().prepare('UPDATE drafts SET machine_translated = 0, translation_checked_by = NULL, translation_checked_at = NULL, translation_checked_version = NULL WHERE id = ?').run(id);
 }
 /** Record that the person checked the version the draft is at. False when it is not an open machine draft at `version`. */

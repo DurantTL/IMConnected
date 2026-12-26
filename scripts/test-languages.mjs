@@ -529,7 +529,27 @@ async function history() {
   await op('editor', id, 'check');
   await save('editor', id, { machinePresent: '1', title: 'Synthetic history one, by hand' });
   await restore('news', id, old.id);
-  check('...or keeps it off', draft(id).machine_translated === 0);
+  check('...and counts as unchecked once someone has said it was a machine’s and taken the mark off', draft(id).body === MACHINE && waits(id));
+  // The words were saved before anyone ticked the box, several times.
+  id = addDraft('Synthetic history late', { language: 'es', by: 'writer' });
+  const BY_HAND = BODY + ' Written before any of it.';
+  await save('writer', id, { body: BY_HAND });
+  await save('writer', id, { body: MACHINE });
+  await save('writer', id, { title: 'Synthetic history late, autosaved' });
+  await save('writer', id, { machinePresent: '1', machineTranslated: '1' });
+  await save('editor', id, { machinePresent: '1', body: BODY + ' Rewritten by hand.' });
+  check('a mark taken off by an editor', draft(id).machine_translated === 0);
+  const late = revisions(id).filter((x) => x.fields.body === MACHINE);
+  check('every version of the words saved before the tick says a machine wrote them', late.length >= 2 && late.every((x) => x.machine === 'unchecked'), JSON.stringify(revisions(id).map((x) => x.machine)));
+  for (const x of late) {
+    await restore('news', id, x.id);
+    await publish('news', id);
+    check('...restored, it waits and is not published', draft(id).body === MACHINE && waits(id) && !draft(id).slug);
+  }
+  // Looking at a machine's version does not turn a person's own version into one.
+  await restore('editor', id, revisions(id).find((x) => x.fields.body.includes('Rewritten')).id);
+  await save('editor', id, { machinePresent: '1', title: 'Synthetic history late, by hand' });
+  check('a version written by hand after that is still a person’s', revisions(id).filter((x) => x.fields.body.includes('Rewritten')).some((x) => x.machine === false), JSON.stringify(revisions(id).map((x) => [x.machine, x.fields.body.slice(-20)])));
   // Studio publishes over a rejected one: what it replaces stays a machine's in the history.
   id = (await send('two', { title: 'Synthetic history studio' })).data.id;
   await op('editor', id, 'check');
