@@ -1,0 +1,40 @@
+---
+// Help of the new dashboard (issue #253): short guides, searchable with a plain GET form. The panel a person opens on a
+// wide screen is this page's #help-body, so there is one list. The tour needs JavaScript, so its button starts hidden.
+import Admin from '../../layouts/Admin.astro';
+import { guidesFor } from '../../lib/help-guides';
+import { SEARCH_MAX } from '../../lib/settings-map';
+import { homePath } from '../../lib/permissions';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!user.newDashboard) return Astro.redirect(homePath(user));
+const params = Astro.url.searchParams;
+const q = (params.get('q') ?? '').slice(0, SEARCH_MAX).trim();
+const on = (params.get('on') ?? '').slice(0, 30);
+const guides = guidesFor(user, q, on, !!Astro.locals.viewAs);
+const opened = params.get('guide') ?? '';
+---
+<Admin title="Help" current="help">
+  <div id="help-body">
+    <div class="admin-page-head"><div><h1 id="help-title">Help</h1></div></div>
+    <button type="button" class="cms-btn secondary" data-tour hidden>Show me around</button>
+    <form class="nd-find" method="get" action="/admin/help" role="search">
+      {on && <input type="hidden" name="on" value={on} />}
+      <label for="help-q">What do you want to do?</label>
+      <input id="help-q" name="q" type="search" value={q} maxlength={SEARCH_MAX} autocomplete="off" />
+      <button type="submit" class="cms-btn">Search</button>
+    </form>
+    <p role="status" class="admin-note">{guides.length === 0 ? 'No guide matches. Try fewer words.' : guides.length === 1 ? '1 guide' : `${guides.length} guides`}</p>
+    {q && <p><a class="nd-more" href={`/admin/help${on ? `?on=${encodeURIComponent(on)}` : ''}`} data-help-nav>Show all guides</a></p>}
+    <div class="nd-guides">
+      {guides.map((x) => (
+        <details class="nd-guide" id={`g-${x.id}`} open={x.id === opened || (!!q && guides.length < 3)}>
+          <summary>{x.title}</summary>
+          <ol>{x.steps.map((step) => <li>{step}</li>)}</ol>
+          {x.href && <a class="cms-btn secondary" href={x.href}>Take me there<span class="visually-hidden">: {x.title}</span></a>}
+        </details>
+      ))}
+    </div>
+  </div>
+</Admin>

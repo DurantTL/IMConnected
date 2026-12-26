@@ -117,6 +117,12 @@ The Drafts, Announcements, Events and Published lists are still at their old add
 - **Undo** is offered only after scheduling (it removes the publish time). A rejected draft is restored from its own page. Nothing else can be taken back from here.
 - **If someone else is on the same draft**, their name shows. If they save or finish it first, nothing of theirs is overwritten: you are told who it was, and what you typed is shown so you can copy it.
 
+### Search and Help
+
+**Search** (at the top, also in **More** on a phone, or Ctrl+K, Command+K on a Mac) finds stories, announcements and events, screens, settings and things to start. Type a few words; the arrow keys move through the results, Enter opens the first and Escape closes. It shows only what you can open, and only titles. In the story and page editors, Ctrl+K inside the words still adds a link.
+
+**Help** (beside Search) has short guides in plain words. Search them, or read the one for the screen you are on, which comes first. **Take me there** goes to the right screen. **Show me around** is a short tour of the menu, New, Review, Content and Help. It starts only when you press it, and Escape or **Skip the tour** ends it.
+
 ## How review works
 
 Each open draft has a review step, shown at the top of the editor and in the lists:

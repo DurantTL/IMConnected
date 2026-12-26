@@ -223,6 +223,24 @@ export function listContent(f: ContentFilter, viewer: Actor, now = Date.now()): 
   return { rows: rowsFor(found, viewer), total, page, pages, typeCounts, statusCounts };
 }
 
+/**
+ * Quick search (issue #253): the same works, scopes and matching as the list above, rejected drafts left out as All does.
+ * Titles that hold the words come first, however old, then the latest. No counts: only whether there are more.
+ */
+export function findContent(q: string, viewer: Actor, max: number, now = Date.now()): { rows: ContentRow[]; more: boolean } {
+  const f = parseContentFilter(new URLSearchParams({ q }));
+  if (!f.q) return { rows: [], more: false };
+  const all = flagged(f, viewer, now);
+  // The live title (what the row shows), or that of a draft the person may open.
+  const named = `EXISTS (SELECT 1 FROM stories WHERE id = sid AND title LIKE ? ESCAPE '\\') OR ((src = 1 OR (v AND hopen)) AND EXISTS (SELECT 1 FROM drafts WHERE id = did AND title LIKE ? ESCAPE '\\'))`;
+  const like = `%${f.q.replace(/[\\%_]/g, '\\$&')}%`;
+  const found = getDb()
+    .prepare(`SELECT src, sid, did, hopen, v FROM (${all.sql}) WHERE t_all AND s_all ORDER BY (${named}) DESC, (sk IS NULL), sk DESC, src, id LIMIT ?`)
+    .all(...all.args, like, like, max + 1) as { src: number; sid: number | null; did: number | null; hopen: number; v: number }[];
+  const rows = rowsFor(found, viewer);
+  return { rows: rows.slice(0, max), more: rows.length > max };
+}
+
 type Row = Record<string, unknown>;
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
