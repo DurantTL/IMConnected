@@ -24,12 +24,12 @@
 .rv-words summary, .rv-confirm summary { min-height: 44px; cursor: pointer; }
 .rv-words summary { line-height: 44px; font-weight: 700; }
 .rv-jump { display: flex; flex-wrap: wrap; margin: 0 0 8px; }
-.rv-main { display: grid; gap: 10px; }
-.rv-main .cms-btn { width: 100%; box-sizing: border-box; min-height: 44px; margin: 0; justify-content: center; text-align: center; }
+.rv-main { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rv-main > [data-save], .rv-main > .rv-status, .rv-main > [data-confirm='publish'], .rv-main > .rv-confirm[open], .rv-main > .rv-link { grid-column: 1 / -1; }
+.rv-main .cms-btn { width: 100%; padding-inline: 8px; box-sizing: border-box; min-height: 44px; margin: 0; justify-content: center; text-align: center; }
 .rv-confirm summary { display: flex; align-items: center; list-style: none; }
 .rv-confirm summary::-webkit-details-marker { display: none; }
 .rv-confirm[open] { border: 1px solid var(--adm-line, #dce6ea); border-radius: var(--adm-radius, 12px); padding: 8px; }
-.rv-status:empty { display: none; }
 .rv-status { margin: 0; font-weight: 700; }
 .rv-checks ul { padding-left: 20px; margin: 6px 0; }
 .rv-checks li.rv-bad { list-style: none; margin-left: -20px; }
