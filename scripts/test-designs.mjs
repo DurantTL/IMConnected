@@ -16,7 +16,8 @@ import { pathToFileURL } from 'node:url';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import * as D from '../src/lib/design-data.ts';
 import { makeIdea, toTemplate, fromTemplate } from '../src/lib/design-ideas.ts';
-import { placed, setPlace, countLines, fitSize } from '../src/lib/design-layout.ts';
+import { placed, setPlace, countLines, fitSize, tallness } from '../src/lib/design-layout.ts';
+import * as E from '../src/lib/design-edit.ts';
 import { renderDesign } from '../src/lib/design-render.ts';
 
 const ROOT = process.cwd();
@@ -122,7 +123,8 @@ async function addPhoto(who, draftId) {
 }
 
 const STORY = { title: 'Harvest supper feeds the neighbors', summary: 'A made-up church shared a made-up meal with everyone on its street.', site: 'IMConnected' };
-const LONG = 'Members gather through a long rainy weekend to rebuild the community garden beside the school';
+const LONG = 'Members gather through a long rainy weekend to rebuild the community garden by the schools'; // 90 characters
+const LONG_SUMMARY = 'Members of three made-up congregations met for a long weekend of digging, planting and shared meals, and by Sunday evening the garden beside the school was ready for its first season of vegetables too'; // 200
 
 // ================= 1. the data rules =================
 function rules() {
@@ -187,6 +189,54 @@ function rules() {
   check('the Website size is the layer itself', layer.x === 33 && placed(layer, 'phone').x === 11);
   check('words are sized to fit their box', Object.keys(D.IDEAS).every((k) => makeIdea(k, { ...STORY, title: LONG }, '').layers.filter((l) => l.type === 'text' && l.role !== 'word').every((l) => D.SIZE_KEYS.filter((s) => l.at?.[s]?.room).every((s) => { const p = placed(l, s); return countLines(p.text, p, p.s, p.w) * p.s * p.lh <= p.room + 0.01; }))));
   check('a word is never wider than its box', fitSize('Extraordinarily', { font: 'archivo', upper: false, ls: 0, lh: 1 }, 30, 100, 20) * 15 * 0.5 < 30);
+
+  // The smallest words of an idea, with the longest title and summary, in every size: 2.2% of the width at least, inside the page.
+  for (const idea of Object.keys(D.IDEAS)) {
+    const wrong = [];
+    for (const [title, summary] of [[LONG, LONG_SUMMARY], ['Harvest supper', 'A made-up summary.']]) for (const l of makeIdea(idea, { title, summary, site: 'Synthetic Conference' }, 'k').layers.filter((x) => x.type === 'text' && x.role !== 'word')) for (const size of D.EDITOR_SIZES) {
+      const p = placed(l, size), end = p.y + (countLines(p.text, p, p.s, p.w) * p.s * p.lh) / tallness(size);
+      if (p.s < 2.2 || end > 100.5) wrong.push(`${size} ${l.role} ${p.s} to ${end.toFixed(1)}`);
+    }
+    check(`${idea}: no words under 2.2% of the width, none past the edge`, wrong.length === 0, wrong.join('; '));
+  }
+
+  // M1, M4, M5, M6, L8: the background's picture, a save that changes nothing, photos that wait, replaced photos, wider ranges.
+  const photos = [['one1', 'Photo 1'], ['two2', 'Photo 2']];
+  const plain = D.blankDesign();
+  check('the background has a Picture choice', E.bgFields(plain, photos).some((f) => f.key === 'key' && f.choices.some(([k]) => k === 'two2')));
+  plain.bg.photo = true; E.fillBackground(plain, []);
+  check('with no photos nothing is chosen', plain.bg.key === '');
+  E.fillBackground(plain, photos);
+  check('a filled background takes the first photo', plain.bg.key === 'one1');
+  plain.bg.key = 'two2'; E.fillBackground(plain, photos);
+  check('and keeps one that is there', plain.bg.key === 'two2');
+  let seed = 273;
+  const rand = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const pinned = [];
+  for (let i = 0; i < 400; i++) {
+    const made = D.blankDesign();
+    for (let j = 0; j < 6; j++) {
+      const layer = E.addLayer(made, ['text', 'photo', 'phone', 'rect', 'wave', 'arch'][rand(6)], 'one1');
+      for (const f of E.layerFields(layer, photos)) if (f.kind === 'number') layer[f.key] = D.clamp(f.range, rand(20000) / 97 - 50);
+      if (rand(3) === 0) setPlace(layer, D.SIZE_KEYS[rand(D.SIZE_KEYS.length)], { x: rand(9999) / 101 });
+    }
+    const strict = D.checkDesign(made).design;
+    for (const size of D.EDITOR_SIZES) {
+      const again = structuredClone(strict);
+      for (const [target, fields] of [['bg', E.bgFields(again, photos)], ...again.layers.map((l) => [l.id, E.layerFields(l, photos)])]) for (const f of fields) E.setField(again, size, target, f, E.fieldValue(again, size, target, f.key));
+      if (JSON.stringify(again) !== JSON.stringify(strict)) pinned.push(size);
+    }
+  }
+  check('posting every field as it was shown changes nothing, on 400 random designs in every size', pinned.length === 0, `${pinned.length} changed`);
+  check('photos wait in lists and not on the canvas', /<img loading="lazy" decoding="async"/.test(renderDesign(good(), 'wide', { id: 't', photo: () => '/x', story: STORY, lazy: true })) && !/loading="lazy"/.test(renderDesign(good(), 'wide', { id: 't', photo: () => '/x', story: STORY })));
+  const old = good(); old.bg.key = 'abc123';
+  const fresh = E.currentKeys(old, { abc123: 'def456' });
+  check('replaced photos get their new keys', fresh.bg.key === 'def456' && fresh.layers.filter((l) => l.type === 'photo').every((l) => l.key === 'def456'));
+  const wider = good(); wider.layers[0].x = 900;
+  check('a stored number past this release’s range is read only', D.readDesign(JSON.stringify(wider)).newer === true);
+  const wideAt = good(); wideAt.layers[0].at.phone.w = 900;
+  check('also in one size’s own places', D.readDesign(JSON.stringify(wideAt)).newer === true);
+  check('what is saved here never is', Object.keys(D.IDEAS).every((k) => !D.readDesign(JSON.stringify(D.checkDesign(makeIdea(k, STORY, 'abc123')).design)).newer));
 
   // Templates hold no story words and no photo.
   const full = makeIdea('hand', { title: 'Secretword title', summary: 'Secretword summary', site: 'Secretword site' }, 'photokey123');
@@ -290,6 +340,8 @@ async function serverChecks() {
   check('on: the editor links to the story’s designs', editorPage.includes(`href="/admin/designs?draft=${ids.story}"`) && editorPage.includes('Designs (0)'));
   check('on: the menu has Studio', /href="\/admin\/designs"/.test(editorPage));
   check('a signed-out person is sent to sign in', [302, 303].includes((await get('/admin/designs')).status));
+  const kept = async (url) => decodeURIComponent(/__Host-imc_next=([^;]*)/.exec((await get(url)).headers.getSetCookie().join('\n'))?.[1] ?? '');
+  check('signing in comes back to the story’s designs', (await kept(`/admin/designs?draft=${ids.story}`)) === `/admin/designs?draft=${ids.story}` && (await kept('/admin/designs?draft=1%22x')) === '/admin/designs', await kept(`/admin/designs?draft=${ids.story}`));
 
   // Making.
   const beforeDraft = one('SELECT * FROM drafts WHERE id = ?', ids.story);
@@ -354,9 +406,21 @@ async function serverChecks() {
   check('a photo that is gone shows a box and is said', gone.text.includes('id="ds-gone"') && gone.text.includes('This photo is not there any more'));
   check('a design that still names it can be saved', (await save('admin', ids.design, design)).status === 200);
   run('INSERT INTO draft_photo_key_aliases (old_key, new_key, draft_id) VALUES (?, ?, ?)', ids.key, 'replacedkey', ids.story);
-  check('a replaced photo is followed', !(await get(`/admin/designs/${ids.design}`, 'admin')).text.includes('id="ds-gone"'));
+  const followed = (await get(`/admin/designs/${ids.design}`, 'admin')).text;
+  check('a replaced photo is followed', !followed.includes('id="ds-gone"'));
+  check('and its menu names it', !followed.includes('A photo that is gone') && /<option value="replacedkey" selected/.test(followed));
+  check('saving it stores the new key', (await save('admin', ids.design, design)).status === 200 && !designRow(ids.design).data.includes(ids.key) && designRow(ids.design).data.includes('replacedkey'));
   run('UPDATE draft_photos SET media_key = ? WHERE draft_id = ?', ids.key, ids.story);
   run('DELETE FROM draft_photo_key_aliases WHERE draft_id = ?', ids.story);
+
+  await save('admin', ids.design, design);
+  // A save whose answer was lost: the same data with the old version is that save again.
+  const beforeLost = designRow(ids.design).version;
+  const first = await save('admin', ids.design, makeIdea('hand', STORY, ids.key));
+  const again = await save('admin', ids.design, makeIdea('hand', STORY, ids.key), { version: beforeLost });
+  check('sending the same save again is a success, not a conflict', first.status === 200 && again.status === 200 && again.data.version === first.data.version && designRow(ids.design).version === first.data.version, again.text.slice(0, 200));
+  check('another name or design is still a conflict', (await save('admin', ids.design, makeIdea('hand', STORY, ids.key), { version: beforeLost, name: 'Other' })).status === 409 && (await save('admin', ids.design, makeIdea('type', STORY, ids.key), { version: beforeLost })).status === 409);
+  await save('admin', ids.design, design);
 
   // A newer design is look only and never written over.
   const good = designRow(ids.design).data;
@@ -365,7 +429,15 @@ async function serverChecks() {
   const page = await get(`/admin/designs/${ids.design}`, 'admin');
   check('a newer design is shown, look only', page.status === 200 && page.text.includes('id="ds-newer"') && !page.text.includes('id="ds-form"'));
   check('and is never written over', (await save('admin', ids.design, JSON.parse(good))).status === 403 && designRow(ids.design).data === newer);
+  const past = JSON.parse(good); past.layers[0].w = 5000;
+  run('UPDATE designs SET data = ? WHERE id = ?', JSON.stringify(past), ids.design);
+  check('a design with a wider number is look only and never clamped into the store', (await get(`/admin/designs/${ids.design}`, 'admin')).text.includes('id="ds-newer"') && (await save('admin', ids.design, JSON.parse(good))).status === 403 && JSON.parse(designRow(ids.design).data).layers[0].w === 5000);
   run('UPDATE designs SET data = ? WHERE id = ?', good, ids.design);
+
+  // The list draws few at once, and their photos wait.
+  const firstPage = (await get('/admin/designs', 'admin')).text;
+  check('the list shows eight designs a page', (firstPage.match(/class="ds-item"/g) ?? []).length === 8 && /Page 1 of/.test(firstPage));
+  check('every photo in a list waits', [firstPage, (await get(`/admin/designs?draft=${ids.story}`, 'admin')).text].every((h) => { const imgs = h.match(/<img[^>]*\/api\/admin\/photos[^>]*>/g) ?? []; return imgs.length > 0 && imgs.every((i) => /loading="lazy"/.test(i)); }));
 
   // Templates.
   const template = await api('news', `/admin/designs/${ids.design}`, { do: 'template', data: good, template_name: 'House layout', version: String(designRow(ids.design).version), page_user: uid('news') });
@@ -434,7 +506,7 @@ async function browserChecks() {
     await context.addCookies([{ name, value, domain: 'localhost', path: '/', secure: true }]);
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => { if (m.type() === 'error' && !/status of (400|403|404|409)/.test(m.text())) errors.push(m.text()); });
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of (400|403|404|409)|net::ERR_FAILED/.test(m.text())) errors.push(m.text()); });
     return { context, page };
   };
   const shot = async (page, name, opts = {}) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), ...opts }); };
@@ -506,6 +578,37 @@ async function browserChecks() {
     await page.fill('input[name=template_name]', 'No script template');
     await Promise.all([page.waitForNavigation(), page.click('button[value=template]')]);
     check('no JS: a template is saved', !!one("SELECT 1 FROM design_templates WHERE name = 'No script template'"));
+    // Saving a template keeps what was changed on the page.
+    const quiet = data().layers.find((l) => l.role === 'title');
+    await page.click(`details[data-block="l${quiet.id}"] summary`);
+    await page.fill(`textarea[name="l${quiet.id}.text"]`, 'Changed before the template');
+    await page.fill('input[name=template_name]', 'Second template');
+    await Promise.all([page.waitForNavigation(), page.click('button[value=template]')]);
+    check('no JS: Save template saves the design too', data().layers.find((l) => l.id === quiet.id).text === 'Changed before the template' && !!one("SELECT 1 FROM design_templates WHERE name = 'Second template'"));
+    await page.click(`details[data-block="l${quiet.id}"] summary`);
+    await page.fill(`textarea[name="l${quiet.id}.text"]`, 'Kept on the page');
+    await page.fill('input[name=template_name]', '');
+    await Promise.all([page.waitForNavigation(), page.click('button[value=template]')]);
+    check('no JS: a refused template keeps what was typed', (await page.inputValue(`textarea[name="l${quiet.id}.text"]`)) === 'Kept on the page' && data().layers.find((l) => l.id === quiet.id).text === 'Changed before the template');
+    // The background's photo.
+    run('UPDATE designs SET data = ? WHERE id = ?', JSON.stringify(D.blankDesign()), id);
+    await page.goto(`${BASE}/admin/designs/${id}`);
+    await page.click('details[data-block=bg] summary');
+    await page.check('input[name="bg.photo"][type=checkbox]');
+    await Promise.all([page.waitForNavigation(), page.click('.ds-form > button.cms-btn[value=save] >> nth=0')]);
+    check('no JS: “Photo fills the page” takes the story’s photo', data().bg.key === key && !!(await page.$('#ds-cv .ds-bg img')));
+    check('no JS: it can be chosen', !!(await page.$('select[name="bg.key"]')));
+    // The most layers.
+    const crowd = D.blankDesign();
+    for (let i = 0; i < 40; i++) E.addLayer(crowd, 'rect', '');
+    run('UPDATE designs SET data = ? WHERE id = ?', JSON.stringify(crowd), id);
+    await page.goto(`${BASE}/admin/designs/${id}`);
+    await Promise.all([page.waitForNavigation(), page.click('text=Add words')]);
+    check('no JS: a 41st layer is refused in words', /40 layers at most/.test(await page.textContent('.admin-error')) && !(await page.isVisible('text=Design saved.')) && data().layers.length === 40);
+    await page.click('details[data-block="l1"] summary');
+    await Promise.all([page.waitForNavigation(), page.click('button[value="copy:1"]')]);
+    check('no JS: so is a copy', /40 layers at most/.test(await page.textContent('.admin-error')));
+    await page.goto(`${BASE}/admin/designs/${id}`);
     await page.check('input[name=sure]');
     await Promise.all([page.waitForNavigation(), page.click('button[value=delete]')]);
     check('no JS: the design is deleted', !designRow(id));
@@ -581,7 +684,9 @@ async function browserChecks() {
     await page.click('text=Undo');
     check('Undo brings it back', (await page.$$eval('.ds-holder .ds-layer', (n) => n.length)) === count);
     // Fields.
+    await page.click('#ds-tab-layers');
     await page.click(`.ds-layer-name:has-text("Words")`);
+    check('a layer chosen in the list brings its settings forward', await page.isVisible('#ds-panel-settings') && !(await page.isVisible('#ds-panel-layers')));
     await page.fill(`.ds-props [name="l${title.id}.r"]`, '10');
     await page.fill(`.ds-props [name="l${title.id}.w"]`, '50');
     const fielded = await now();
@@ -595,7 +700,7 @@ async function browserChecks() {
     await page.click('.ds-props button:has-text("Copy")');
     check('Copy adds one', (await page.$$eval('.ds-holder .ds-layer', (n) => n.length)) === count + 1);
     await page.click('.ds-props button:has-text("Delete")');
-    for (const what of ['text', 'photo', 'phone', 'arch']) await page.click(`.ds-tools [data-add="${what}"]`);
+    for (const what of ['text', 'photo', 'phone', 'arch']) { await page.click('#ds-tab-add'); await page.click(`[data-add="${what}"]`); }
     check('words, a photo, a phone screen and a shape are added', (await page.$$eval('.ds-holder .ds-layer', (n) => n.length)) === count + 4);
     check('the save works', await saveNow());
     check('what was saved is what was done', data().layers.length === count + 4 && data().layers.some((l) => l.type === 'phone'));
@@ -624,9 +729,11 @@ async function browserChecks() {
     page.on('dialog', (d) => d.accept());
     await page.goto(`${BASE}/admin/designs/${id}`);
     await page.waitForSelector('.ds-live');
+    await page.click('#ds-tab-ideas');
     await page.click('.ds-idea[data-idea=quiet]');
     await page.waitForFunction(() => document.getElementById('ds-contrast').textContent.includes('All words are easy to read'));
     check('readable words are said to be so', true);
+    await page.click('#ds-tab-layers');
     await page.click('.ds-layer-name:has-text("Harvest")');
     const t2 = await page.$eval('.ds-props textarea', (e) => e.name.split('.')[0]);
     await page.fill(`.ds-props [name="${t2}.color"]`, '#f6f2e9');
@@ -636,6 +743,7 @@ async function browserChecks() {
     await page.waitForFunction(() => document.getElementById('ds-contrast').textContent.includes('All words are easy to read'));
     check('Fix it puts a block behind the words', (await page.$$eval('.ds-holder .ds-layer', (n) => n.length)) === layersBefore + 1);
     // Colors from the photo.
+    await page.click('#ds-tab-ideas');
     await page.click('.ds-idea[data-idea=circle]');
     const bg = await page.$eval('.ds-holder .ds-canvas', (e) => e.style.background);
     check('an idea takes its colors from the photo', !bg.includes('11, 57, 84'), bg);
@@ -652,9 +760,260 @@ async function browserChecks() {
     check('nothing is loaded from another site', (await page.evaluate(() => performance.getEntriesByType('resource').every((r) => r.name.startsWith(location.origin) || r.name.startsWith('data:')))));
     check('the fonts load', await page.evaluate(async () => (await document.fonts.load("700 20px 'ds-fraunces'")).length > 0));
     // Delete from the editor.
+    await page.click('.ds-delete summary');
     await page.check('#ds-sure');
     await Promise.all([page.waitForNavigation(), page.click('#ds-delete')]);
     check('the editor deletes a design', !designRow(id));
+    await context.close();
+  }
+
+  // ---- the size of the design, and the review of issue #273 ----
+  section('the design is the biggest thing');
+  {
+    const fid = await make('split', 'Room');
+    const measure = (page) => page.evaluate(() => { const c = document.querySelector('.ds-holder .ds-canvas').getBoundingClientRect(), p = document.querySelector('.ds-panel').getBoundingClientRect(); return { w: c.width, h: c.height, top: c.top, bottom: c.bottom, panel: p.width, right: p.left > c.right, tall: innerHeight, page: document.documentElement.scrollHeight }; });
+    let before = 0;
+    for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1080]]) {
+      const { context, page } = await open('admin', { width, height });
+      await page.goto(`${BASE}/admin/designs/${fid}`);
+      await page.waitForSelector('.ds-live');
+      const m = await measure(page);
+      check(`${width}: the design is at least 620px wide beside one panel, and grows`, m.w >= 620 && m.w > before && m.right && m.panel >= 270 && m.panel <= 310, JSON.stringify(m));
+      before = m.w;
+      for (const size of D.EDITOR_SIZES) {
+        await page.click(`[data-size-choice=${size}]`);
+        const t = await measure(page);
+        check(`${width}: ${size} is seen whole without scrolling`, t.top >= 0 && t.bottom <= t.tall && t.h > t.tall * 0.4, JSON.stringify(t));
+        // Also while a layer's long list of settings is open beside it.
+        await page.click('#ds-tab-layers');
+        await page.click('.ds-layer-name >> nth=2');
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const open2 = await measure(page);
+        check(`${width}: ${size} stays where it is beside a layer's settings`, Math.abs(open2.top - t.top) < 2 && Math.abs(open2.w - t.w) < 2, JSON.stringify([t, open2]));
+      }
+      await context.close();
+    }
+    for (const [width, height] of [[360, 740], [390, 844], [768, 1024]]) {
+      const { context, page } = await open('admin', { width, height });
+      await page.goto(`${BASE}/admin/designs/${fid}`);
+      await page.waitForSelector('.ds-live');
+      for (const size of ['wide', 'tall']) {
+        await page.click(`[data-size-choice=${size}]`);
+        await page.click('#ds-tab-layers');
+        await page.click('.ds-layer-name >> nth=2');
+        await page.evaluate(() => window.scrollTo(0, 400));
+        await page.waitForTimeout(100);
+        const m = await page.evaluate(() => { const s = document.querySelector('.ds-stage').getBoundingClientRect(), c = document.querySelector('.ds-holder').getBoundingClientRect(); return { top: s.top, h: s.height, left: c.left, w: c.width, tall: innerHeight, y: scrollY }; });
+        check(`${width}: ${size} stays in view over its settings, in half the window`, m.y > 50 && m.top >= -1 && m.top < 2 && m.h <= m.tall / 2 + 2 && (size === 'tall' || m.w > Math.min(width * 0.9, 560) - 4), JSON.stringify(m));
+      }
+      // Whatever holds the focus is never under it.
+      const under = await page.evaluate(() => {
+        const out = [];
+        for (const f of document.querySelectorAll('.ds-props :is(input, select, textarea, button)')) {
+          f.focus();
+          const r = f.getBoundingClientRect(), s = document.querySelector('.ds-stage').getBoundingClientRect();
+          if (r.top < s.bottom - 1) out.push(`${f.name || f.textContent} ${Math.round(r.top)} < ${Math.round(s.bottom)}`);
+        }
+        return out;
+      });
+      check(`${width}: no field takes the focus behind the design`, under.length === 0, under.join('; '));
+      await context.close();
+    }
+    run('DELETE FROM designs WHERE id = ?', fid);
+  }
+
+  section('the review');
+  {
+    const rid = await make('quiet', 'Review');
+    const { context, page } = await open('admin');
+    page.on('dialog', (d) => d.accept());
+    const put = async (d) => { run('UPDATE designs SET data = ? WHERE id = ?', JSON.stringify(D.checkDesign(d).design), rid); await page.goto(`${BASE}/admin/designs/${rid}`); await page.waitForSelector('.ds-live'); };
+    const holds = () => page.evaluate(() => { const a = document.activeElement; return a === document.body ? 'BODY' : a.id || a.dataset.idea || a.dataset.template || a.dataset.keep || a.dataset.add || a.dataset.layer || a.textContent; });
+    const line = () => page.waitForTimeout(250).then(() => page.textContent('#ds-contrast'));
+    const base = { r: 0, op: 1, blend: 'normal' };
+    const words = (id, over = {}) => ({ ...base, id, type: 'text', text: 'Made-up words', role: 'other', font: 'archivo', s: 5, color: '#ffffff', align: 'left', lh: 1.1, ls: 0, upper: false, x: 10, y: 20, w: 60, ...over });
+    const rect = (id, over = {}) => ({ ...base, id, type: 'shape', shape: 'rect', color: '#888888', h: 0.6, x: 0, y: 0, w: 100, ...over });
+    const page1 = (layers, bg = {}) => ({ ...D.blankDesign(), bg: { ...D.blankDesign().bg, color: '#ffffff', ...bg }, layers });
+
+    // M1: the background's photo.
+    await put(page1([]));
+    await page.click('#ds-tab-settings');
+    await page.check('[name="bg.photo"]');
+    check('M1: ticking “Photo fills the page” shows the story’s photo', !!(await page.$('.ds-holder .ds-bg img')) && await page.inputValue('[name="bg.key"]') === key);
+    check('M1: and the focus stays on the tick', await holds() === 'bg.photo', await holds());
+    run('UPDATE designs SET data = ? WHERE id = ?', JSON.stringify(D.checkDesign(page1([], { photo: true, key: 'gone1' })).design), rid);
+    await page.goto(`${BASE}/admin/designs/${rid}`);
+    await page.click('#ds-tab-settings');
+    await page.selectOption('[name="bg.key"]', key);
+    check('M1: a background photo that is gone can be replaced', !!(await page.$('.ds-holder .ds-bg img')));
+    const bare = addDraft('A made-up story with no photo');
+    const bid = Number((await create('admin', bare, 'blank')).loc.split('/').pop());
+    await page.goto(`${BASE}/admin/designs/${bid}`);
+    await page.click('#ds-tab-settings');
+    await page.check('[name="bg.photo"]');
+    check('M1: with no photo at all it says so', await page.isVisible('#ds-no-photos'));
+
+    // M2: the line about contrast.
+    await put(page1([words(1)], { photo: true, key: '', dim: 0.9, dimColor: '#101a21' }));
+    check('M2: a shade that is not drawn does not count', /^Hard to read/.test(await line()), await line());
+    await put(page1([rect(1, { blend: 'multiply' }), rect(2, { blend: 'multiply' }), words(3, { color: '#101a21', s: 2.4 })]));
+    check('M2: shapes count with their blend', /^Hard to read/.test(await line()), await line());
+    await put(page1([rect(1, { blend: 'multiply' }), rect(2, { blend: 'multiply' }), words(3, { color: '#ffffff' })]));
+    check('M2: and the other way round', /^All words are easy/.test(await line()), await line());
+    await put(page1([{ ...base, id: 1, type: 'phone', device: 'phone', color: '#101a21', scroll: 0, x: 10, y: 0, w: 60 }, words(2, { x: 20, y: 45, w: 40 })], { color: '#101a21' }));
+    check('M2: words over a phone screen are not called easy', !/^All words/.test(await line()) && /look yourself|Hard/.test(await line()), await line());
+    await put(page1([words(1, { blend: 'overlay', color: '#ffffff' })]));
+    check('M2: words with a blend are judged as they look', /^Hard to read/.test(await line()), await line());
+    await put(page1([words(1, { color: '#101a21' })]));
+    check('M2: readable words are still said to be so', /^All words are easy/.test(await line()), await line());
+
+    // M3: the focus is never dropped.
+    await put(makeIdea('quiet', STORY, key));
+    await page.click('#ds-tab-add');
+    await page.click('[data-add=rect]');
+    await page.focus('#ds-save');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /Design saved/.test(document.getElementById('ds-status').textContent));
+    check('M3: Save keeps the focus', await holds() === 'ds-save', await holds());
+    await page.click('#ds-tab-ideas');
+    await page.focus('.ds-idea[data-idea=circle]');
+    await page.keyboard.press('Enter');
+    check('M3: choosing an idea keeps it', await holds() === 'circle', await holds());
+    await page.focus('text=Undo');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Enter');
+    check('M3: the last Undo keeps it', await holds() === 'Undo' && await page.getAttribute('text=Undo', 'aria-disabled') === 'true', await holds());
+    await page.fill('#ds-template-name', 'Focus template');
+    await page.click('#ds-save-template');
+    await page.waitForSelector('.ds-idea[data-template]:has-text("Focus template")');
+    await page.focus('.ds-idea[data-template]:has-text("Focus template")');
+    await page.keyboard.press('Enter');
+    check('M3: choosing a template keeps it', /^\d+$/.test(await holds()) && await page.evaluate(() => !!document.activeElement.dataset.template), await holds());
+    await put(page1([rect(1), words(2, { color: '#8a8a8a' })]));
+    await page.waitForSelector('#ds-contrast button');
+    await page.focus('#ds-contrast button');
+    await page.keyboard.press('Enter');
+    check('M3: Fix it goes to the words', await holds() === '2', await holds());
+    check('L2: mid-tone words are fixed once and for all', /^All words are easy/.test(await line()), await line());
+    await page.click('.ds-props [data-keep=bg]');
+    check('M3: Background goes to its first field', await holds() === 'bg.photo', await holds());
+    await put(page1([rect(1)]));
+    await page.focus('.ds-holder [data-layer="1"]');
+    await page.keyboard.press('Delete');
+    check('M3: with the last layer gone, “Add words” has it', await holds() === 'text', await holds());
+
+    // L2 at the limit.
+    await put(page1([...Array.from({ length: 39 }, (_, i) => rect(i + 1)), words(50, { color: '#909090' })]));
+    await page.click('#ds-contrast button');
+    const said = await page.textContent('#ds-status');
+    check('L2: at 40 layers no block is claimed', !/Added a block/.test(said) && /no room for a block/.test(said) && (await page.$$('.ds-holder .ds-layer')).length === 40 && /^All words/.test(await line()), `${said} ${await line()}`);
+    await page.click('#ds-tab-add');
+    await page.click('[data-add=text]');
+    check('at 40 layers adding says why not', /40 layers at most/.test(await page.textContent('#ds-status')));
+
+    // L1: a turned layer grows from the corner across from the handle.
+    for (const turned of [30, 90, -140]) {
+      await put(page1([rect(1, { x: 35, y: 30, w: 20, h: 0.8, r: turned })]));
+      await page.focus('.ds-holder [data-layer="1"]');
+      const corners = () => page.evaluate(() => { const n = document.querySelector('.ds-holder [data-layer="1"]'), m = new DOMMatrix(getComputedStyle(n).transform), b = n.getBoundingClientRect(), cx = b.x + b.width / 2, cy = b.y + b.height / 2; const at = (x, y) => { const p = m.transformPoint({ x: x * n.offsetWidth / 2, y: y * n.offsetHeight / 2 }); return { x: cx + p.x, y: cy + p.y }; }; return [at(-1, -1), at(1, 1)]; });
+      const [a0, b0] = await corners();
+      const long = Math.hypot(b0.x - a0.x, b0.y - a0.y), ux = (b0.x - a0.x) / long, uy = (b0.y - a0.y) / long;
+      await page.mouse.move(b0.x, b0.y);
+      await page.mouse.down();
+      await page.mouse.move(b0.x + ux * 60, b0.y + uy * 60, { steps: 5 });
+      await page.mouse.up();
+      const [a1, b1] = await corners();
+      check(`L1: turned ${turned}°, the far corner stays and the handle follows`, Math.hypot(a1.x - a0.x, a1.y - a0.y) < 2 && Math.hypot(b1.x - b0.x - ux * 60, b1.y - b0.y - uy * 60) < 4, JSON.stringify([a0, a1, b0, b1]));
+    }
+
+    // L3: Escape cancels a drag; other keys wait.
+    await put(page1([rect(1, { x: 20, y: 20, w: 20 }), words(2, { color: '#101a21' })]));
+    await page.focus('.ds-holder [data-layer="1"]');
+    await page.keyboard.press('ArrowRight');
+    const spot = () => page.$eval('.ds-holder [data-layer="1"]', (e) => `${e.style.left} ${e.style.top}`);
+    const s0 = await spot();
+    const rb = await (await page.$('.ds-holder [data-layer="1"]')).boundingBox();
+    await page.mouse.move(rb.x + 60, rb.y + rb.height - 20);
+    await page.mouse.down();
+    await page.mouse.move(rb.x + 130, rb.y + rb.height + 10, { steps: 4 });
+    const moving = await spot();
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Delete');
+    check('L3: other keys are ignored during a drag', await spot() === moving && moving !== s0);
+    await page.keyboard.press('Escape');
+    check('L3: Escape puts it back', await spot() === s0, `${s0} ${await spot()}`);
+    await page.mouse.move(rb.x + 200, rb.y + 90);
+    await page.mouse.up();
+    check('L3: and the rest of the drag does nothing', await spot() === s0);
+
+    // L4: Ctrl+Z after a slider, a menu, a tick and a color.
+    await page.focus('.ds-holder [data-layer="1"]');
+    const drawn = () => page.$eval('.ds-holder', (n) => n.innerHTML.replace(/ ?ds-chosen/g, ''));
+    for (const [what, act] of [['a slider', async () => { await page.focus('.ds-props [name="l1.op"]'); await page.keyboard.press('Home'); }], ['a menu', async () => { await page.focus('.ds-props [name="l1.blend"]'); await page.selectOption('.ds-props [name="l1.blend"]', 'multiply'); }], ['a color', async () => { await page.focus('.ds-props [name="l1.color"]'); await page.fill('.ds-props [name="l1.color"]', '#00ff00'); }]]) {
+      const was = await drawn();
+      await act();
+      const changed = await drawn() !== was;
+      await page.keyboard.press('Control+z');
+      check(`L4: Ctrl+Z undoes ${what}`, changed && await drawn() === was);
+      check(`L4: and ${what} keeps the focus`, /^l1\./.test(await holds()), await holds());
+    }
+    await page.click('.ds-props [data-keep=bg]');
+    await page.keyboard.press('Space');
+    const ticked = !!(await page.$('.ds-holder .ds-bg'));
+    await page.keyboard.press('Control+z');
+    check('L4: Ctrl+Z undoes a tick', ticked && !(await page.$('.ds-holder .ds-bg')));
+
+    // L5: the handles are no stop for Tab.
+    await page.focus('.ds-holder [data-layer="2"]');
+    const stops = [];
+    for (let i = 0; i < 6; i++) { await page.keyboard.press('Tab'); stops.push(await page.evaluate(() => document.activeElement.className)); }
+    check('L5: Tab never stops on a handle', !stops.some((c) => /ds-handle/.test(c)), stops.join(', '));
+
+    // L6: names follow the words.
+    await page.focus('.ds-holder [data-layer="2"]');
+    await page.fill('.ds-props textarea', 'Renamed while typing');
+    check('L6: the heading and the list follow the words', /Renamed while/.test(await page.textContent('.ds-props h2')) && /Renamed while/.test(await page.textContent('#ds-panel-layers')));
+
+    // L7: a lost answer, and one that never comes.
+    await page.route('**/admin/designs/*', async (route) => { if (route.request().method() !== 'POST') return route.continue(); await route.fetch(); await route.abort(); }, { times: 1 });
+    await page.click('#ds-save');
+    await page.waitForFunction(() => /Could not save/.test(document.getElementById('ds-status').textContent));
+    await page.click('#ds-save');
+    await page.waitForFunction(() => /Design saved|saved this design/.test(document.getElementById('ds-status').textContent));
+    check('L7: after a lost answer the next save works', /Design saved/.test(await page.textContent('#ds-status')), await page.textContent('#ds-status'));
+    await page.clock.install();
+    await page.fill('.ds-props textarea', 'Waiting for an answer');
+    await page.route('**/admin/designs/*', () => {}, { times: 1 });
+    await page.click('#ds-save');
+    await page.clock.runFor(31_000);
+    check('L7: a save without an answer ends', await page.waitForFunction(() => /Could not save/.test(document.getElementById('ds-status').textContent), null, { timeout: 5000 }).then(() => true, () => false));
+
+    // L10: headings have room above.
+    await page.goto(`${BASE}/admin/designs/${rid}`);
+    await page.waitForSelector('.ds-live');
+    const close = [];
+    for (const tab of ['add', 'ideas', 'layers', 'settings']) {
+      await page.click(`#ds-tab-${tab}`);
+      close.push(...await page.$$eval(`#ds-panel-${tab} h2`, (hs, name) => hs.map((h) => { const up = h.previousElementSibling ?? document.querySelector('.ds-tabs'); return [name, h.textContent, h.getBoundingClientRect().top - up.getBoundingClientRect().bottom]; }), tab));
+    }
+    check('L10: every heading has room above it', close.length >= 5 && close.every(([, , gap]) => gap >= 12), JSON.stringify(close));
+
+    // M5: a photo used by many pictures is fetched once.
+    const asked = [];
+    page.on('request', (r) => { if (/\/api\/admin\/photos\//.test(r.url())) asked.push(r.url()); });
+    await page.goto(`${BASE}/admin/designs?draft=${draftId}`);
+    await page.evaluate(async () => { for (let y = 0; y < document.documentElement.scrollHeight; y += 300) { window.scrollTo(0, y); await new Promise((r) => setTimeout(r, 60)); } });
+    await page.waitForLoadState('networkidle');
+    check('M5: each photo is fetched once for the whole page', asked.length > 0 && new Set(asked).size === asked.length, asked.join(' '));
+    // M6 in the editor.
+    await put(page1([{ ...base, id: 1, type: 'photo', key, h: 0.75, z: 1, px: 50, py: 50, mask: 'rect', border: 0, x: 10, y: 10, w: 40 }]));
+    run('UPDATE draft_photos SET media_key = ? WHERE draft_id = ? AND media_key = ?', 'swapped', draftId, key);
+    run('INSERT INTO draft_photo_key_aliases (old_key, new_key, draft_id) VALUES (?, ?, ?)', key, 'swapped', draftId);
+    await page.goto(`${BASE}/admin/designs/${rid}`);
+    await page.focus('.ds-holder [data-layer="1"]');
+    check('M6: the Picture menu names a replaced photo', await page.inputValue('[name="l1.key"]') === 'swapped' && !(await page.textContent('[name="l1.key"]')).includes('gone'));
+    run('UPDATE draft_photos SET media_key = ? WHERE draft_id = ? AND media_key = ?', key, draftId, 'swapped');
+    run('DELETE FROM draft_photo_key_aliases WHERE draft_id = ?', draftId);
+    run('DELETE FROM designs WHERE id = ?', rid);
     await context.close();
   }
 
@@ -692,6 +1051,7 @@ async function browserChecks() {
   // ---- every idea, in every size, with a short and a long title ----
   section('words that fit');
   const long = addDraft(LONG);
+  run('UPDATE drafts SET dek = ? WHERE id = ?', LONG_SUMMARY, long);
   await addPhoto('admin', long);
   const short = addDraft('Harvest supper');
   await addPhoto('admin', short);
@@ -763,15 +1123,30 @@ async function browserChecks() {
       }
       await context.close();
     }
-    for (const [name, options] of [['dark', { colorScheme: 'dark' }]]) {
-      run("UPDATE users SET name = name WHERE id = ?", PEOPLE.admin.id);
-      const { context, page } = await open('admin', options);
-      await page.goto(`${BASE}/admin/designs/${wid}`);
-      await page.waitForSelector('.ds-live');
-      await axeCheck(page, `the editor, ${name}`);
-      await shot(page, `editor-${name}`);
-      await context.close();
+    // Dark is the new dashboard's: the person's own choice, on every page of Studio.
+    run("UPDATE users SET new_dashboard = 1, color_scheme = 'dark' WHERE id = ?", PEOPLE.admin.id);
+    for (const [width, height] of [[360, 740], [390, 844], [768, 1024], [1024, 768], [1280, 800], [1440, 900], [1920, 1080]]) {
+      for (const scheme of ['dark', 'light']) {
+        run('UPDATE users SET color_scheme = ? WHERE id = ?', scheme, PEOPLE.admin.id);
+        const { context, page } = await open('admin', { width, height });
+        for (const [name, url] of [['editor', `/admin/designs/${wid}`], ...(scheme === 'dark' ? [['list', '/admin/designs'], ['story', `/admin/designs?draft=${draftId}`]] : [])]) {
+          await page.goto(BASE + url);
+          if (name === 'editor') { await page.waitForSelector('.ds-live'); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(150); }
+          const light = await page.evaluate(() => { const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g).map(Number); return (r + g + b) / 3; });
+          check(`new dashboard, ${width} ${scheme}: ${name} is ${scheme}`, scheme === 'dark' ? light < 70 : light > 200, `${light}`);
+          await shot(page, `new-${name}-${width}-${scheme}`);
+          if (scheme === 'dark' && (width === 390 || width === 1280)) await axeCheck(page, `${name}, dark at ${width}`);
+        }
+        await page.goto(`${BASE}/admin/designs/${wid}`);
+        await page.waitForSelector('.ds-live');
+        await page.locator('.ds-holder .ds-layer').nth(1).focus();
+        await page.waitForTimeout(100);
+        await shot(page, `new-chosen-${width}-${scheme}`);
+        if (scheme === 'dark' && (width === 390 || width === 1280)) await axeCheck(page, `a layer’s settings, dark at ${width}`);
+        await context.close();
+      }
     }
+    run("UPDATE users SET new_dashboard = 0, color_scheme = 'device' WHERE id = ?", PEOPLE.admin.id);
     const { context, page } = await open('editor', { width: 1280, height: 900 });
     await page.goto(`${BASE}/admin/drafts/${draftId}`);
     check('the classic editor has the Designs link', await page.isVisible('#designs-link'));
