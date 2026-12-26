@@ -1,5 +1,6 @@
 // Behaviour for /admin/drafts/<id>: toolbar, server-side preview, autosave, conflict handling.
 // Everything the server renders works without it except the toolbar, the preview and autosave.
+import { magazineUnsaved, saveMagazine } from './magazine-choice';
 import { DEFAULT_ORGANIZATION } from '../lib/organization-rules';
 import './story-builder';
 import './editor-shell';
@@ -565,17 +566,20 @@ if (form) {
   // Before a button posts the page away: save, then ask that this is still the same person's session, so that a refusal
   // can't take typed text (a review note, a reason) with it.
   let posting = false; // one press at a time while it is being asked
-  async function mayPost(): Promise<boolean> {
+  async function mayPost(own = false): Promise<boolean> {
     if (posting) return false;
     posting = true;
     try {
-      return await askToPost();
+      return await askToPost(own);
     } finally {
       posting = false;
     }
   }
-  async function askToPost(): Promise<boolean> {
+  async function askToPost(own: boolean): Promise<boolean> {
     if (!(await flushBeforeLeaving())) return false;
+    // A magazine month chosen and not saved goes first; its own button posts it itself.
+    const filed = own ? '' : await saveMagazine();
+    if (filed) { say(filed, true); return false; }
     const answer = await presence.check();
     if (answer === 'ok') return true;
     if (answer === 'unreachable') couldNotSave();
@@ -601,7 +605,7 @@ if (form) {
   }, 20000);
   window.addEventListener('beforeunload', (e) => {
     // Anything not saved is worth a warning, whatever stopped the save (issue #182).
-    if (((dirty || saving || uploads.state() === 'sending') && !copied || sendingMedia.length) && !reloading) e.preventDefault();
+    if (((dirty || saving || uploads.state() === 'sending') && !copied || sendingMedia.length || magazineUnsaved()) && !reloading) e.preventDefault();
   });
 
   // A reviewer's note is kept in this tab until it has been sent: a conflict or a reload must not lose it.
@@ -684,7 +688,7 @@ if (form) {
   });
 
   // Photo, publish, reject, restore and withdraw are ordinary form posts; save pending edits first.
-  for (const other of document.querySelectorAll<HTMLFormElement>('#photo-form, #document-form, #publish-form, #reject-form, #schedule-form, #suggest-form, #unschedule-form')) {
+  for (const other of document.querySelectorAll<HTMLFormElement>('#photo-form, #document-form, #publish-form, #reject-form, #schedule-form, #suggest-form, #unschedule-form, #magazine-form')) {
     let resubmitting = false;
     other.addEventListener('submit', (e) => {
       if (resubmitting) return;
@@ -701,7 +705,7 @@ if (form) {
       }
       markPost(other);
       e.preventDefault();
-      void mayPost().then((ok) => {
+      void mayPost(other.id === 'magazine-form').then((ok) => {
         if (!ok) return;
         resubmitting = true;
         other.requestSubmit(submitter ?? undefined); // the submit event is sent before this returns

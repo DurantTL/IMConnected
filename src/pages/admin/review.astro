@@ -38,6 +38,7 @@ import WordingAdvice from '../../components/WordingAdvice.astro';
 import { readGuide } from '../../lib/style-guide-store';
 import { fmtChicago, errorTextFor, msToChicagoInput } from '../../lib/scheduled-publish';
 import { noticeText, sectionLabel, looksLikeEmail } from '../../lib/admin-ui';
+import MagazineChoice from '../../components/MagazineChoice.astro';
 import { ERRORS, errorText, type ErrorCode } from '../../lib/messages';
 import { REVIEW_LABEL, REVIEW_NOTE_MAX } from '../../lib/review-state';
 import { siteUrl } from '../../lib/draft-http';
@@ -380,6 +381,8 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
             </aside>
           </form>
         )}
+        {/* Issue #269: its own form, so it can never send the words with it. */}
+        {draft && item && <MagazineChoice work={`d:${draft.id}`} back={`review:${draft.id}`} where="review" />}
       </div>
     )}
   </div>

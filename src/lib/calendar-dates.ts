@@ -7,9 +7,9 @@ export { dayStartMs };
 
 export const CALENDAR_PATH = '/admin/calendar';
 /** In the order they appear within a day: what needs doing first. Also the only values `hide` accepts. */
-export const CALENDAR_KINDS = ['scheduled', 'due', 'events', 'issues', 'published'] as const;
+export const CALENDAR_KINDS = ['scheduled', 'due', 'magazine', 'events', 'issues', 'published'] as const;
 export type CalendarKind = (typeof CALENDAR_KINDS)[number];
-export const KIND_NAME: Record<CalendarKind, string> = { scheduled: 'Scheduled to publish', due: 'Due dates', events: 'Upcoming events', issues: 'Newsletter issues', published: 'Published stories' };
+export const KIND_NAME: Record<CalendarKind, string> = { scheduled: 'Scheduled to publish', due: 'Due dates', magazine: 'Magazine deadlines', events: 'Upcoming events', issues: 'Newsletter issues', published: 'Published stories' };
 
 /** The range a person can browse: from January 2000 to December, this many years after the current one. */
 export const FIRST_MONTH = '2000-01';

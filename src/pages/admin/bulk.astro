@@ -24,6 +24,7 @@ import { clientIp } from '../../lib/request';
 import { driveConfig } from '../../lib/db/gdrive.mjs';
 import { draftRuleCodes, publishingRules, secondPersonText } from '../../lib/publishing';
 import { ERRORS } from '../../lib/messages';
+import { comingMonths, magazineOn, monthName, sectionOptions } from '../../lib/magazine';
 export const prerender = false;
 
 const draftBased = (a: string) => a === 'publish' || a === 'reject' || a === 'edit';
@@ -334,6 +335,22 @@ const pairOptions = offered.flatMap((s) => [
               </select>
             </fieldset>
           )}
+          {magazineOn() && can(user, 'magazine.view') && (
+            <fieldset class="bulk-field">
+              <legend>Magazine</legend>
+              <label><input type="checkbox" name="tick_magazine" value="1" checked={carried(['tick_magazine']).length > 0} /> Change the magazine issue</label>
+              <label for="e_magazine_month">Magazine issue</label>
+              <select id="e_magazine_month" name="e_magazine_month">
+                <option value="none" selected={carried(['e_magazine_month'])[0]?.v === 'none'}>Take out of the magazine</option>
+                {comingMonths(6).map((m) => <option value={m} selected={(carried(['e_magazine_month'])[0]?.v ?? comingMonths(2)[1]) === m}>{monthName(m)} issue</option>)}
+              </select>
+              <label for="e_magazine_section">Magazine section</label>
+              <select id="e_magazine_section" name="e_magazine_section">
+                <option value="">Keep each item’s section</option>
+                {sectionOptions().map((sec) => <option value={sec.key} selected={carried(['e_magazine_section'])[0]?.v === sec.key}>{sec.name}</option>)}
+              </select>
+            </fieldset>
+          )}
           {offKinds().length < 2 && <fieldset class="bulk-field">
             <legend>Content type</legend>
             <label><input type="checkbox" name="tick_type" value="1" checked={carried(['tick_type']).length > 0} /> Change the content type</label>
@@ -355,7 +372,7 @@ const pairOptions = offered.flatMap((s) => [
         <>
           <p class="admin-note">These fields will change on every {nounOne} below, and nothing else will:</p>
           <ul class="bulk-changes" id="bulk-changes">{describeChanges(changes).map((line) => <li>{line}</li>)}</ul>
-          <p class="admin-note">{action === 'edit' ? 'Drafts are saved the same way as in the editor: a New draft moves to Opened, so the AI agent can no longer update it, and each draft keeps a revision of what it was before.' : 'These changes show on the public site at once. A story that has an open draft is skipped, so edit it in that draft.'} Nothing happens until you confirm.</p>
+          <p class="admin-note">{changes.magazine && Object.keys(changes).length === 1 ? 'This is planning information only: the items themselves do not change.' : action === 'edit' ? 'Drafts are saved the same way as in the editor: a New draft moves to Opened, so the AI agent can no longer update it, and each draft keeps a revision of what it was before.' : 'These changes show on the public site at once. A story that has an open draft is skipped, so edit it in that draft.'} Nothing happens until you confirm.</p>
         </>
       )}
       {rulesOnLive && <p class="admin-note" id="bulk-rules">{rules.secondPerson ? 'A second person has to approve changes to live stories, so these will not be changed. Open each story to make the change and have another editor publish it.' : 'The publishing rules apply to live stories too: a story that would not meet them after this change is skipped, with the reason.'}</p>}

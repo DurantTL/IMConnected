@@ -1,0 +1,325 @@
+---
+// The monthly print magazine (issue #269): what is in a month, by section, and each month's theme and deadlines. Every
+// change is a plain form post; the only script is the Copy button's. Planning information only: nothing here changes a
+// story or draft, and readers see none of it. Items are listed by magazine.ts from what this person may open.
+import Admin from '../../../layouts/Admin.astro';
+import { can, draftScope, storyScope } from '../../../lib/permissions';
+import {
+  MAGAZINE_LIMITS, comingMonths, getMonth, listMonths, listSections, magazineHref, monthItems, monthName, parseMagazineView,
+  placementToken, saveMonths, sectionOptions, unplaced, usedMonths, validIssueMonth, version,
+} from '../../../lib/magazine';
+import { wordsOfItem } from '../../../lib/magazine-text';
+import { groupSettings, groupsOn, listGroups } from '../../../lib/groups';
+import { shortDay } from '../../../lib/calendar-dates';
+import { chicagoDay } from '../../../lib/work-sql';
+import { noticeText } from '../../../lib/admin-ui';
+import { errorText } from '../../../lib/messages';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'magazine.view')) return new Response('You don’t have permission to do that.', { status: 403 });
+const view = parseMagazineView(Astro.url.searchParams);
+const { month, tab } = view;
+const manages = can(user, 'magazine.manage') && !Astro.locals.viewAs;
+const act = !Astro.locals.viewAs;
+
+let error = errorText(Astro.url.searchParams.get('e'));
+let success = noticeText(Astro.url.searchParams.get('n'));
+let form: FormData | null = null, sentVersion = 0;
+if (Astro.request.method === 'POST') {
+  success = '';
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const got = await readFormLimited(Astro.request, 64 * 1024);
+  if (!got || got === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(got.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const read = (name: string) => String(got.get(name) ?? '').slice(0, 300);
+    sentVersion = Number(got.get('version'));
+    const rows = got.getAll('months').slice(0, 200).map(String).map((m) => ({ month: m, theme: read(`theme_${m}`), textDue: read(`text_${m}`), adsDue: read(`ads_${m}`) }));
+    const saved = saveMonths(rows, sentVersion, user.id, clientIp(Astro.request, Astro.clientAddress));
+    if (saved.status === 'saved' || saved.status === 'unchanged') return Astro.redirect(`${magazineHref({ month, tab: 'dates' })}&n=${saved.status}`, 303);
+    if (saved.status === 'invalid') { fail(400, saved.error); form = got; }
+    else if (saved.status === 'refused') fail(403, 'You don’t have permission to do that.');
+    else fail(409, 'Someone else saved the themes and deadlines while you were editing, so nothing was saved. What is saved now is shown below: make your change again.');
+  }
+}
+const noted = Astro.url.searchParams.get('n');
+if (!success && Astro.request.method === 'GET') success = noted === 'saved' ? 'Saved.' : noted === 'unchanged' ? 'No changes to save.' : '';
+
+const today = chicagoDay();
+const chips = [...new Set([...comingMonths(4), month])].sort();
+const others = [...new Set([...comingMonths(12), ...usedMonths(user)])].filter((m) => !chips.includes(m) && validIssueMonth(m)).sort();
+const current = getMonth(month);
+const days = (due: string) => Math.round((Date.parse(due) - Date.parse(today)) / 86_400_000);
+const dueLine = (what: string, due: string) => {
+  if (!due) return '';
+  const n = days(due);
+  if (n < 0) return `${what} were due ${shortDay(due)}`;
+  return `${what} are due ${shortDay(due)}, ${n === 0 ? 'today' : `in ${n} ${n === 1 ? 'day' : 'days'}`}`;
+};
+
+// The Stories tab.
+const items = tab === 'items' ? monthItems(user, month) : [];
+const rows = items.map((item) => ({ item, w: wordsOfItem(item) }));
+const sections = listSections();
+const shown = [
+  ...sections.map((s) => ({ key: s.key, name: s.name, items: rows.filter((r) => r.item.section === s.key), hidden: s.hidden })).filter((s) => !s.hidden || s.items.length),
+  { key: '', name: 'Not in a section yet', items: rows.filter((r) => !sections.some((s) => s.key === r.item.section)), hidden: false },
+].filter((s) => s.key || s.items.length);
+const waiting = tab === 'items' ? unplaced(user, view.q, view.page) : null;
+const groups = groupsOn() ? listGroups() : [];
+const groupName = new Map(groups.map((g) => [g.key, g.name]));
+// The board counts only what this person may open, so it is shown only where that is the whole of each group listed.
+// Drafts and live stories can reach differently, and a group is whole only where both do.
+const wholeOf = (scope: ReturnType<typeof draftScope> | ReturnType<typeof storyScope>): string[] | null => (scope === 'all' ? null : typeof scope === 'object' ? scope.groups ?? [] : []);
+const reach = [wholeOf(draftScope(user)), wholeOf(can(user, 'story.list') ? storyScope(user) : 'none')];
+const mine = reach[0] && reach[1] ? reach[0].filter((g) => reach[1]!.includes(g)) : reach[0] ?? reach[1];
+const board = tab === 'items' && groupsOn()
+  ? groups.filter((g) => (mine === null || mine.includes(g.key)) && (!g.retired || items.some((i) => i.group === g.key)))
+      .map((g) => ({ name: g.name, n: items.filter((i) => i.group === g.key).length }))
+  : [];
+const textHref = `/admin/magazine/text?month=${month}`;
+const back = magazineHref({ month, q: view.q, page: view.page });
+const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
+const storyOrDraft = (item: (typeof items)[number]) => (item.draftId !== null ? `/admin/drafts/${item.draftId}` : `/stories/${item.work.slice(2)}/`);
+
+// The Themes and deadlines tab: this month and five more, and any other month that is used.
+const saved = listMonths();
+const rowsOfDates = tab === 'dates' ? [...new Set([...comingMonths(6), month, ...saved.keys()])].filter((m) => validIssueMonth(m)).sort() : [];
+// A refused save keeps what was typed and the version the form was opened with.
+const typed = (name: string, value: string) => (form ? String(form.get(name) ?? value) : value);
+const datesVersion = form ? sentVersion : version('months');
+---
+<Admin title="Magazine" current="magazine">
+  <div class="mag">
+    <p class="admin-eyebrow">Newsletter</p>
+    <h1>Magazine</h1>
+    <p class="admin-note">Plan each issue of the print magazine from the same stories. Readers see nothing of this.</p>
+    <nav class="mag-tabs" aria-label="Magazine">
+      <a href={magazineHref({ month })} aria-current={tab === 'items' ? 'page' : undefined}>Stories</a>
+      <a href={magazineHref({ month, tab: 'dates' })} aria-current={tab === 'dates' ? 'page' : undefined}>Themes and deadlines</a>
+      {manages && <a href="/admin/magazine/sections">Magazine sections</a>}
+    </nav>
+    {success && <p class="admin-ok" role="status">{success}</p>}
+    {error && <p class="admin-error" role="alert">{error}</p>}
+
+    {tab === 'dates' ? (
+      <form method="post" action={magazineHref({ month, tab: 'dates' })} class="mag-dates">
+        <input type="hidden" name="version" value={datesVersion} />
+        <input type="hidden" name="page_user" value={user.id} />
+        <p class="admin-note">Each date is the last day to send something in. Leave a date empty if there is none. They show on the calendar.</p>
+        <table>
+          <caption class="visually-hidden">Themes and deadlines by issue</caption>
+          <thead><tr><th scope="col">Issue</th><th scope="col">Theme</th><th scope="col">Ads due</th><th scope="col">Stories due</th></tr></thead>
+          <tbody>
+            {rowsOfDates.map((m) => {
+              const was = saved.get(m) ?? { theme: '', textDue: '', adsDue: '' };
+              const name = monthName(m);
+              return (
+                <tr>
+                  <th scope="row">{name}</th>
+                  {manages ? (
+                    <>
+                      <td data-label="Theme"><input type="hidden" name="months" value={m} /><input type="text" name={`theme_${m}`} value={typed(`theme_${m}`, was.theme)} maxlength={MAGAZINE_LIMITS.theme} aria-label={`Theme for ${name}`} /></td>
+                      <td data-label="Ads due"><input type="date" name={`ads_${m}`} value={typed(`ads_${m}`, was.adsDue)} aria-label={`Ads due for ${name}`} /></td>
+                      <td data-label="Stories due"><input type="date" name={`text_${m}`} value={typed(`text_${m}`, was.textDue)} aria-label={`Stories due for ${name}`} /></td>
+                    </>
+                  ) : (
+                    <>
+                      <td data-label="Theme">{was.theme || 'No theme yet'}</td>
+                      <td data-label="Ads due">{was.adsDue ? shortDay(was.adsDue) : 'No date'}</td>
+                      <td data-label="Stories due">{was.textDue ? shortDay(was.textDue) : 'No date'}</td>
+                    </>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        {manages && <button type="submit" class="cms-btn">Save themes and deadlines</button>}
+      </form>
+    ) : (
+      <Fragment>
+        <nav class="mag-months" aria-label="Issue">
+          {chips.map((m) => <a href={magazineHref({ month: m })} aria-current={m === month ? 'page' : undefined}>{monthName(m)}</a>)}
+        </nav>
+        {others.length > 0 && (
+          <form class="mag-other" method="get" action="/admin/magazine">
+            <label for="mag-other">Another month</label>
+            <select id="mag-other" name="month">{others.map((m) => <option value={m}>{monthName(m)}</option>)}</select>
+            <button type="submit" class="cms-btn secondary">Show</button>
+          </form>
+        )}
+        <p class="mag-line">{[current.theme || 'No theme yet', dueLine('Stories', current.textDue), dueLine('Ads', current.adsDue)].filter(Boolean).join(' · ')}</p>
+
+        {board.length > 0 && (
+          <section aria-labelledby="mag-board">
+            <h2 id="mag-board">{mine === null ? `What each ${groupSettings().word.toLowerCase()} has sent` : 'What you have sent'}</h2>
+            <ul class="mag-board">
+              {board.map((g) => <li class={g.n ? '' : 'mag-none'}><strong>{g.n}</strong> <span>{g.name}</span> <span class="mag-small">{g.n ? 'in this issue' : 'Nothing sent yet'}</span></li>)}
+            </ul>
+          </section>
+        )}
+
+        {items.length > 0 && (
+          <div class="mag-copy">
+            <button type="button" class="cms-btn" data-magcopy data-src={textHref} hidden>Copy all text for layout</button>
+            <a class="cms-btn secondary" href={textHref} download>Download all text for layout</a>
+            <span class="mag-small">Grouped by section, ready to paste into your design program</span>
+            <p role="status" data-magcopy-status></p>
+          </div>
+        )}
+
+        {items.length === 0 && (
+          <div class="mag-empty">
+            <h2>{monthName(month)} is empty</h2>
+            <p>Add stories below, or choose the issue while you review a story.</p>
+          </div>
+        )}
+
+        {items.length > 0 && shown.map((s) => (
+          <section aria-labelledby={`mag-s-${s.key || 'none'}`}>
+            <h2 id={`mag-s-${s.key || 'none'}`}>{s.name}{s.hidden && <span class="mag-small"> (hidden section)</span>}</h2>
+            {s.items.length === 0 ? <p class="mag-small">Nothing here yet</p> : (
+              <ul class="mag-list">
+                {s.items.map(({ item, w }, i) => (
+                  <li data-work={item.work} id={`mag-${item.work.replace(':', '-')}`} tabindex="-1">
+                    {w?.thumb ? <img src={w.thumb} alt="" width="64" height="48" loading="lazy" /> : <span class="mag-nothumb" aria-hidden="true"></span>}
+                    <div class="mag-what">
+                      <a class="mag-title" href={storyOrDraft(item)}>{item.title}</a>
+                      <p class="mag-small">{[groupName.get(item.group), item.state].filter(Boolean).join(' · ')}</p>
+                      <p class="mag-small">{[w?.author || 'No author', plural(w?.words ?? 0, 'word'), plural(w?.photos.length ?? 0, 'photo'), item.waiting ? 'Changes in a draft are not in this text' : ''].filter(Boolean).join(' · ')}</p>
+                    </div>
+                    {act && item.mayPlace && (
+                      <form class="mag-acts" method="post" action="/api/admin/magazine/place">
+                        <input type="hidden" name="work" value={item.work} />
+                        <input type="hidden" name="month" value={month} />
+                        <input type="hidden" name="was" value={placementToken({ month, section: item.section })} />
+                        <input type="hidden" name="back" value={back} />
+                        <input type="hidden" name="page_user" value={user.id} />
+                        {sections.length > 0 && (
+                          <>
+                            <select name="section" aria-label={`Magazine section for ${item.title}`}>
+                              <option value="">No section yet</option>
+                              {sectionOptions(item.section).map((o) => <option value={o.key} selected={o.key === item.section}>{o.name}</option>)}
+                            </select>
+                            <button type="submit" class="cms-btn secondary" name="do" value="set">Move<span class="visually-hidden"> {item.title} to the chosen section</span></button>
+                          </>
+                        )}
+                        {manages && i > 0 && <button type="submit" class="cms-btn secondary" name="do" value="up">Move up<span class="visually-hidden">: {item.title}</span></button>}
+                        {manages && i < s.items.length - 1 && <button type="submit" class="cms-btn secondary" name="do" value="down">Move down<span class="visually-hidden">: {item.title}</span></button>}
+                        <button type="submit" class="cms-btn secondary" name="do" value="remove">Remove<span class="visually-hidden"> {item.title}</span></button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+
+        <section aria-labelledby="mag-unplaced">
+          <h2 id="mag-unplaced">Not in an issue yet</h2>
+          {waiting && (waiting.total > 0 || view.q) && (
+            <form class="mag-other" method="get" action="/admin/magazine">
+              <input type="hidden" name="month" value={month} />
+              <label for="mag-q">Search titles</label>
+              <input id="mag-q" type="search" name="q" value={view.q} maxlength="200" />
+              <button type="submit" class="cms-btn secondary">Search</button>
+            </form>
+          )}
+          {waiting && waiting.total === 0 && <p>{view.q ? 'Nothing found.' : 'Everything has an issue.'}</p>}
+          {waiting && waiting.rows.length > 0 && (
+            <ul class="mag-list">
+              {waiting.rows.map((r) => (
+                <li>
+                  <div class="mag-what">
+                    <span class="mag-title">{r.title}</span>
+                    {groupName.get(r.group) && <p class="mag-small">{groupName.get(r.group)}</p>}
+                  </div>
+                  {act && r.mayPlace && (
+                    <form class="mag-acts" method="post" action="/api/admin/magazine/place">
+                      <input type="hidden" name="work" value={r.work} />
+                      <input type="hidden" name="month" value={month} />
+                      <input type="hidden" name="was" value="|" />
+                      <input type="hidden" name="back" value={back} />
+                      <input type="hidden" name="page_user" value={user.id} />
+                      <button type="submit" class="cms-btn secondary" name="do" value="set">Add<span class="visually-hidden"> {r.title} to {monthName(month)}</span></button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {waiting && waiting.pages > 1 && (
+            <nav class="mag-pages" aria-label="More items not in an issue">
+              {waiting.page > 1 && <a href={magazineHref({ month, q: view.q, page: waiting.page - 1 })}>Previous</a>}
+              <span>Page {waiting.page} of {waiting.pages}</span>
+              {waiting.page < waiting.pages && <a href={magazineHref({ month, q: view.q, page: waiting.page + 1 })}>Next</a>}
+            </nav>
+          )}
+        </section>
+      </Fragment>
+    )}
+  </div>
+</Admin>
+<script>
+  // The Copy button. Without script (or a clipboard) the download link beside it does the same job.
+  const button = document.querySelector<HTMLButtonElement>('[data-magcopy]');
+  const status = document.querySelector('[data-magcopy-status]');
+  if (button && status && navigator.clipboard) {
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      const text = fetch(button.dataset.src!).then((r) => {
+        if (!r.ok || !r.headers.get('content-disposition')) throw new Error('not the text');
+        return r.text();
+      });
+      try {
+        // A ClipboardItem of a promise keeps the press that allows copying (Safari); others take the words once they are here.
+        if (typeof ClipboardItem === 'function') await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t], { type: 'text/plain' })) })]);
+        else await navigator.clipboard.writeText(await text);
+        status.textContent = 'Copied. Paste it into your design program.';
+      } catch {
+        status.textContent = 'Couldn’t copy. Use “Download all text for layout”.';
+      }
+    });
+  }
+</script>
+<style is:global>
+  .mag { max-width: 60rem; overflow-wrap: anywhere; }
+  .mag h2 { margin-top: 28px; }
+  .mag-tabs, .mag-months, .mag-pages, .mag-copy, .mag-other, .mag-acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .mag-tabs a, .mag-months a, .mag-pages a { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); text-decoration: none; font-weight: 700; }
+  .mag a[aria-current="page"] { background: var(--adm-fill, var(--adm-navy-deep)); color: var(--adm-on-fill, #fff); border-color: transparent; }
+  .mag-months, .mag-other { margin-top: 12px; }
+  .mag input, .mag select { min-height: 44px; padding: 8px 10px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); max-width: 100%; }
+  .mag button, .mag .cms-btn { min-height: 44px; }
+  .mag [hidden] { display: none; }
+  .mag-line { font-weight: 700; }
+  .mag-small { font-size: .9rem; color: var(--adm-muted, var(--adm-ink)); margin: 2px 0; }
+  .mag-board { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 8px; }
+  .mag-board li { display: flex; flex-direction: column; padding: 12px; border: 1px solid var(--adm-line, #dce6ea); border-radius: var(--adm-radius); background: var(--adm-card, #fff); }
+  .mag-board strong { font-size: 1.5rem; }
+  .mag-board .mag-none { border-style: dashed; border-color: var(--adm-field); }
+  .mag-list { list-style: none; margin: 0; padding: 0; }
+  .mag-list li { scroll-margin-top: 96px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--adm-line, #dce6ea); }
+  .mag-list img, .mag-nothumb { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; flex: none; }
+  .mag-nothumb { background: var(--adm-line, #dce6ea); }
+  .mag-what { flex: 1 1 14rem; min-width: 0; }
+  .mag-title { font-weight: 700; display: inline-block; padding: 4px 0; }
+  .mag-empty { padding: 8px 0; }
+  .mag-dates table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+  .mag-dates th, .mag-dates td { text-align: left; padding: 8px 8px 8px 0; border-top: 1px solid var(--adm-line, #dce6ea); vertical-align: middle; }
+  .mag-dates input[type="text"] { width: 100%; }
+  @media (max-width: 760px) {
+    .mag-dates thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .mag-dates table, .mag-dates tbody, .mag-dates tr, .mag-dates th, .mag-dates td { display: block; }
+    .mag-dates th { padding-top: 16px; }
+    .mag-dates td { border: 0; padding: 4px 0; }
+    .mag-dates td::before { content: attr(data-label); display: block; font-size: .9rem; font-weight: 700; }
+    .mag-dates input { width: 100%; }
+  }
+</style>

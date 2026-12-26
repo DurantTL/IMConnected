@@ -1,4 +1,5 @@
 ---
+import { magazineOn } from '../../lib/magazine';
 import GroupBar from '../../components/GroupBar.astro';
 import { groupFilter } from '../../lib/groups';
 import { featureOn } from '../../lib/features';
@@ -31,7 +32,7 @@ const data = loadCalendar(Astro.locals.user!, day
   : { from: `${month}-01`, to: `${addMonths(month, 1)}-01`, perDay: MONTH_PER_DAY, hide, group: view.group, now });
 const total = [...data.days.values()].reduce((n, d) => n + d.total, 0);
 // Issue #296: kinds of entry for a feature that is turned off are not offered.
-const offered = CALENDAR_KINDS.filter((k) => (k === 'events' ? featureOn('events') || featureOn('livestreams') : k === 'issues' ? featureOn('newsletter') : true));
+const offered = CALENDAR_KINDS.filter((k) => (k === 'events' ? featureOn('events') || featureOn('livestreams') : k === 'issues' ? featureOn('newsletter') : k === 'magazine' ? magazineOn() && can(Astro.locals.user, 'magazine.view') : true));
 const allOff = offered.every((k) => hide.includes(k));
 
 const to = (changes: Partial<typeof view>) => calendarHref({ ...view, ...changes });
@@ -164,6 +165,7 @@ const moreHref = (d: string) => to({ day: d });
         <div class="cal-t-overdue"><dt>Overdue</dt><dd>That day has passed and the draft is still open.</dd></div>
         {(featureOn('events') || featureOn('livestreams')) && <><div class="cal-t-event"><dt>Event</dt><dd>{featureOn('livestreams') ? 'The day a published event or live stream happens.' : 'The day a published event happens.'} Only today and later.</dd></div>
         <div class="cal-t-draft-event"><dt>Event, not published</dt><dd>{featureOn('livestreams') ? 'An event or live stream still in a draft.' : 'An event still in a draft.'} Readers can’t see it yet.</dd></div></>}
+        {offered.includes('magazine') && <div class="cal-t-magazine"><dt>Magazine deadline</dt><dd>The day text or ads are due for a month’s print magazine.</dd></div>}
         {featureOn('newsletter') && <div class="cal-t-issue"><dt>Issue</dt><dd>The day a newsletter issue was sent.</dd></div>}
         <div class="cal-t-published"><dt>Published</dt><dd>On the website, shown on the date printed on the story.</dd></div>
       </dl>

@@ -25,7 +25,8 @@ if (Astro.request.method === 'GET') {
     const read = (name: string) => String(got.get(name) ?? '').slice(0, 300);
     sentVersion = Number(got.get('version'));
     const [verb, key = ''] = read('do').split(':');
-    const action: GroupsChange['action'] = verb === 'add' ? { do: 'add', name: read('new_name'), shortName: read('new_short') }
+    // Enter in the new name's box presses the form's first button, which is Save: a typed name is still meant to be added.
+    const action: GroupsChange['action'] = verb === 'add' || (verb === 'save' && read('new_name').trim()) ? { do: 'add', name: read('new_name'), shortName: read('new_short') }
       : verb === 'up' || verb === 'down' || verb === 'retire' || verb === 'restore' || verb === 'remove' ? { do: verb, key }
       : { do: 'save' };
     const names = new Map(listGroups().filter((g) => got.has(`name_${g.key}`)).map((g) => [g.key, { name: read(`name_${g.key}`), shortName: read(`short_${g.key}`) }]));

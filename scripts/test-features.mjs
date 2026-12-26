@@ -266,7 +266,7 @@ try {
   section('who, refused, conflicts');
   let r = await get('/admin/features', 'admin');
   // The content types (issues #259 and #310) and the podcast feed start off, so with nothing saved they are the ones not ticked.
-  const TYPES = ['videos', 'podcasts', 'galleries', 'livestreams', 'documents', 'podcastfeed', 'groups']; // and conferences or groups (issue #267)
+  const TYPES = ['videos', 'podcasts', 'galleries', 'livestreams', 'documents', 'podcastfeed', 'groups', 'magazine']; // conferences (#267) and the magazine (#269)
   check('the screen lists every feature, ticked unless it starts off, with a page user', r.status === 200 && FEATURE_KEYS.every((k) => new RegExp(`value="${k}" checked`).test(r.text) === !TYPES.includes(k)) && r.text.includes('name="page_user"'));
   r = await get('/admin/settings', 'modern');
   check('Settings lists Features, its search and quick search find it, and Help explains it', r.text.includes('/admin/features') && (await get('/admin/settings?q=turn+off+events', 'modern')).text.includes('/admin/features') && (await get('/admin/find?q=features', 'modern')).text.includes('/admin/features') && (await get('/admin/help', 'modern')).text.includes('/admin/features'));

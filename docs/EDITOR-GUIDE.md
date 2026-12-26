@@ -428,6 +428,18 @@ The buttons under **Show** turn each kind off and on. **Previous**, **Today** an
 
 What you see follows your role. Contributors see their own drafts, and section editors their sections' drafts and their own. Everyone sees published stories and events. Administrators see every newsletter issue and are taken to Newsletter issues; others see an issue once it has a story on the website, and are taken to its public page.
 
+## Magazine (print planning)
+
+For planning a monthly printed magazine from the same stories. It is off until an administrator turns on **Monthly magazine** under **Features**. Readers never see any of it.
+
+- **Magazine** (`/admin/magazine`): pick a month. Its items are listed by magazine section with their state (**Still a draft**, **Still to check**, **Text is final**). **Move up**, **Move down**, **Move** and **Remove** change the plan only, never the story. **Not in an issue yet** adds an item to the month.
+- **Themes and deadlines**: a theme and two dates for each month, for stories and for ads. The dates show on the **Calendar**.
+- **Magazine sections** (`/admin/magazine/sections`): add, rename, reorder, hide and remove them. None exist at first; **Start with a common set** adds a few you can change. A section in use can be hidden, not removed.
+- One item is in one month. Choose it on the editor's Settings tab (**Magazine**), on **Review**, on the Content list, or with bulk edit.
+- **Copy all text for layout** gives the month's words as plain text, grouped by section. **Download all text for layout** is the same as a file. Unfinished items are marked **NOT FINAL**.
+
+Administrators and Editors run the magazine. Section editors and Conference communicators see it and place the items they may edit. Nobody is shown an item they may not open, and the counts by conference include only what they may see.
+
 ## When someone else has the same draft open
 
 The editor shows a note at the bottom of the screen: "Ana is also editing this", or "Ana and 2 others are also editing this". It appears within half a minute and goes away within a minute and a half of them leaving (at once when they close the page or go elsewhere). Someone who can only read the draft is shown as "also has this open". Your own second tab or phone does not count. A tab in the background sends nothing, so after about a minute others stop seeing you until you come back to it.

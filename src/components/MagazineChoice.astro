@@ -1,0 +1,56 @@
+---
+// Which month of the magazine an item is in (issue #269), on the editor's Settings tab and on Review. Its own small form,
+// never part of the draft: it posts to /api/admin/magazine/place and comes back. Shown to people who may see the magazine;
+// the menus only to someone who may also place this item.
+import { comingMonths, magazineOn, monthName, placementToken, placing, sectionOptions } from '../lib/magazine';
+interface Props { work: string; back: string; where: 'editor' | 'review' }
+const { work, back, where } = Astro.props;
+const user = Astro.locals.user!;
+const now = magazineOn() && !Astro.locals.viewAs ? placing(user, work) : null;
+const months = now ? [...new Set([...comingMonths(6), ...(now.placement.month ? [now.placement.month] : [])])].sort() : [];
+const options = now ? sectionOptions(now.placement.section) : [];
+const said = now && [now.placement.month ? `${monthName(now.placement.month)} issue` : 'Not in an issue yet', options.find((s) => s.key === now.placement.section)?.name].filter(Boolean).join(', ');
+// The editor's groups are <details>; Review's are plain sections.
+const inEditor = where === 'editor';
+const Box = inEditor ? 'details' : 'section';
+---
+{/* Inline and inside the test: with the magazine off the page gets no styles either. */}
+{now && (
+  <div class={inEditor ? undefined : 'rv-magazine'}>
+  <style is:inline>
+    .mag-choice label { display: block; font-weight: 700; margin-bottom: 8px; }
+    .mag-choice select { display: block; width: 100%; min-height: 44px; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); }
+    .mag-choice button { min-height: 44px; }
+    .rv-magazine section { background: var(--adm-card); border: 1px solid var(--adm-line); border-radius: var(--adm-radius, 12px); padding: 16px; max-width: 30rem; }
+    @media (width >= 1024px) { .rv-magazine { grid-column: 2; } }
+  </style>
+  <Box class={inEditor ? 'ed-group' : undefined} data-group={inEditor ? 'magazine' : undefined} data-group-default={inEditor ? 'closed' : undefined} open={inEditor ? true : undefined}>
+    {inEditor ? <summary class="ed-group-summary"><span>Magazine</span></summary> : <h3>Magazine</h3>}
+    <div class={inEditor ? 'ed-group-body' : undefined}>
+      {now.mayPlace ? (
+        <form class="mag-choice" id="magazine-form" method="post" action="/api/admin/magazine/place">
+          <input type="hidden" name="do" value="set" />
+          <input type="hidden" name="work" value={work} />
+          <input type="hidden" name="back" value={back} />
+          <input type="hidden" name="page_user" value={user.id} />
+          <input type="hidden" name="was" value={placementToken(now.placement)} />
+          <label>Magazine issue
+            <select name="month">
+              <option value="">Not in the magazine</option>
+              {months.map((m) => <option value={m} selected={m === now.placement.month}>{monthName(m)} issue</option>)}
+            </select>
+          </label>
+          {options.length > 0 && <label>Magazine section
+            <select name="section">
+              <option value="">No section yet</option>
+              {options.map((s) => <option value={s.key} selected={s.key === now.placement.section}>{s.name}{s.hidden ? ' (hidden)' : ''}</option>)}
+            </select>
+          </label>}
+          <button class="cms-btn secondary" type="submit">Save magazine choice</button>
+          <noscript><p class="admin-note">Save this before you press another button: they don’t save it.</p></noscript>
+        </form>
+      ) : <p class="admin-note">{said}</p>}
+    </div>
+  </Box>
+  </div>
+)}

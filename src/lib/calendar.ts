@@ -9,11 +9,12 @@ import { scopeSql } from './drafts';
 import { can, draftScope, type Actor } from './permissions';
 import { DRAFT_GROUP_SQL, MAX_FAILURES, OPEN_SQL, chicagoDay, isOverdue } from './work-sql';
 import { zoneWords } from './organization';
+import { magazineHref, magazineOn, monthName, listMonths } from './magazine';
 import { CALENDAR_KINDS, addDays, clockTime, dayStartMs, shortDay, validDay, type CalendarKind } from './calendar-dates';
 
-export type EntryType = 'scheduled' | 'stopped' | 'due' | 'overdue' | 'event' | 'draft-event' | 'issue' | 'published';
+export type EntryType = 'scheduled' | 'stopped' | 'due' | 'overdue' | 'event' | 'draft-event' | 'magazine' | 'issue' | 'published';
 export const ENTRY_LABEL: Record<EntryType, string> = {
-  scheduled: 'Scheduled', stopped: 'Schedule stopped', due: 'Due', overdue: 'Overdue', event: 'Event', 'draft-event': 'Event, not published', issue: 'Issue', published: 'Published',
+  scheduled: 'Scheduled', stopped: 'Schedule stopped', due: 'Due', overdue: 'Overdue', event: 'Event', 'draft-event': 'Event, not published', magazine: 'Magazine deadline', issue: 'Issue', published: 'Published',
 };
 export interface CalendarEntry {
   type: EntryType;
@@ -144,6 +145,19 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
         (r) => ({ type: 'draft-event', title: titleOf(r.title), href: draftHref(r.id), detail: liveNote(r.start) }),
       )];
       return [live, drafts, ...streams()];
+    },
+    // Issue #269: a month's two deadlines, for people who may see the magazine.
+    magazine: () => {
+      if (!magazineOn() || !can(actor, 'magazine.view')) return [];
+      const out: Source = { rows: [], totals: new Map() };
+      for (const m of listMonths().values()) {
+        for (const [day, what] of [[m.textDue, 'Stories due'], [m.adsDue, 'Ads due']]) {
+          if (!day || day < q.from || day >= q.to) continue;
+          out.totals.set(day, (out.totals.get(day) ?? 0) + 1);
+          out.rows.push({ day, entry: { type: 'magazine', title: `${what} for the ${monthName(m.month)} magazine`, href: magazineHref({ month: m.month }), detail: m.theme } });
+        }
+      }
+      return [out];
     },
     issues: () => {
       if (!featureOn('newsletter')) return [];

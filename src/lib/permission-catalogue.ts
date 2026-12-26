@@ -46,6 +46,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'topic.manage', group: 'Content', label: 'Manage topics and series' },
   { key: 'stories.issue', group: 'Newsletter and social', label: 'Put stories in a newsletter issue', scoped: true },
   { key: 'issue.manage', group: 'Newsletter and social', label: 'Newsletter issues' },
+  { key: 'magazine.view', group: 'Newsletter and social', label: 'See the magazine', hint: 'What is in each month’s issue. Anyone who edits other people’s stories sees it already' },
+  { key: 'magazine.manage', group: 'Newsletter and social', label: 'Plan the magazine', hint: 'Themes, deadlines, sections and order' },
   { key: 'page.manage', group: 'Site', label: 'Pages such as About' },
   { key: 'navigation.manage', group: 'Site', label: 'Website menu' },
   { key: 'sections.manage', group: 'Site', label: 'Sections and categories' },
@@ -98,7 +100,7 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view', 'sitecheck.view')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'editors.view', 'magazine.view', 'magazine.manage', 'sitecheck.view')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
   communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS)] },
