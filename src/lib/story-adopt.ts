@@ -1,3 +1,4 @@
+import { readLiveDetails } from './content-types';
 import { parseAdditionalSections, readAdditionalSections } from './sections';
 // ONE-TIME ADOPTION of the built stories (epic #25, step 4). Server-side only.
 //
@@ -264,6 +265,8 @@ export async function adoptBuiltStories(): Promise<AdoptResult> {
       if (d.photoLayout && d.photoLayout !== 'one') (base as Record<string, unknown>).photoLayout = d.photoLayout;
       if (d.storyDesign && d.storyDesign !== 'standard') (base as Record<string, unknown>).storyDesign = d.storyDesign;
       if (d.dropCap) (base as Record<string, unknown>).dropCap = true;
+      if (d.contentType) (base as Record<string, unknown>).contentType = d.contentType;
+      if (d.contentType === 'live') (base as Record<string, unknown>).liveDetails = readLiveDetails(d.liveStream);
       if (d.announcement) (base as Record<string, unknown>).announcement = d.announcement;
       if (d.storyBlocks?.length) (base as Record<string, unknown>).storyBlocks = d.storyBlocks;
 

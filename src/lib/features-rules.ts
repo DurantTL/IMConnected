@@ -13,6 +13,8 @@ export interface FeatureEntry {
   admin?: RegExp[];
   /** Permission actions nobody has (permissions.can()). */
   actions?: string[];
+  /** Off until an administrator turns it on, on every site (issue #259). Without this a missing choice means on. */
+  startsOff?: boolean;
 }
 
 export const FEATURES = [
@@ -22,6 +24,14 @@ export const FEATURES = [
   { key: 'events', group: 'Stories and news', label: 'Events', hint: 'Items with a date and a place.',
     hides: 'Events on the site and in feeds, the home page spotlight, their list, the “Event” choice and their choice on the public form.',
     admin: [/^\/admin\/events\/?$/] },
+  { key: 'videos', group: 'Stories and news', label: 'Videos', hint: 'Items that are mainly one video.', startsOff: true,
+    hides: 'Video items on the site, in feeds, search and lists, and the “Video” choice.' },
+  { key: 'podcasts', group: 'Stories and news', label: 'Podcasts and audio', hint: 'A sermon, interview or episode.', startsOff: true,
+    hides: 'Audio items on the site, in feeds, search and lists, and the “Podcast or audio” choice.' },
+  { key: 'galleries', group: 'Stories and news', label: 'Photo galleries', hint: 'A set of pictures with captions.', startsOff: true,
+    hides: 'Photo gallery items on the site, in feeds, search and lists, and the “Photo gallery” choice.' },
+  { key: 'livestreams', group: 'Stories and news', label: 'Live streams', hint: 'A start time and a watch link.', startsOff: true,
+    hides: 'Live stream items on the site, in feeds, search, lists and the calendar, and the “Live stream” choice.' },
   { key: 'form', group: 'Stories and news', label: 'Public submission form', hint: 'Readers can send in stories.',
     hides: 'The Submit page, every link to it and new submissions. What was already sent stays.',
     site: [/^\/submit(\/.*)?$/] },
@@ -49,14 +59,22 @@ export const FEATURE_GROUPS = ['Stories and news', 'Magazine and newsletter', 'S
 
 const isKey = (v: unknown): v is FeatureKey => typeof v === 'string' && (FEATURE_KEYS as readonly string[]).includes(v);
 
-/** The features turned off in a stored row. Lenient: anything unreadable or unknown is "on". */
+/** The features that are off until somebody turns them on. */
+export const STARTS_OFF: readonly FeatureKey[] = (FEATURES as readonly FeatureEntry[]).filter((f) => f.startsOff).map((f) => f.key as FeatureKey);
+
+/**
+ * The features turned off in a stored row. A row lists what was turned off (`off`) and, of the features that start off,
+ * what was turned on (`on`). Lenient: with nothing saved or nothing readable, only those that start off are off.
+ */
 export function readFeaturesRow(config: string | null | undefined): FeatureKey[] {
+  let off: unknown, on: unknown;
   try {
-    const off = (JSON.parse(config || '{}') as { off?: unknown }).off;
-    return Array.isArray(off) ? FEATURE_KEYS.filter((k) => off.some((v) => v === k && isKey(v))) : [];
+    ({ off, on } = JSON.parse(config || '{}') as { off?: unknown; on?: unknown });
   } catch {
-    return [];
+    return [...STARTS_OFF];
   }
+  const has = (list: unknown, k: FeatureKey) => Array.isArray(list) && list.some((v) => v === k && isKey(v));
+  return FEATURE_KEYS.filter((k) => has(off, k) || (STARTS_OFF.includes(k) && !has(on, k)));
 }
 
 /** The addresses (public or dashboard) that are not there while these features are off. */

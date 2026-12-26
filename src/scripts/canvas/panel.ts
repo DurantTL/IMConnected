@@ -283,6 +283,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       const placement = settings.querySelector(':scope > details[data-group="placement"]');
       move(keypoints, settings, placement);
       placeAnnouncement();
+      placeLive();
       const state = readGroupState();
       for (const name of ['byline', 'church']) {
         const group = settings.querySelector<HTMLElement>(`:scope > details[data-group="${name}"]`);
@@ -293,6 +294,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
     if (settings) move(byId('wording'), byId('studio-panel-settings')!);
     rename(root.querySelector('[data-review-author]'), 'in Story settings', 'in Details');
     rename(root.querySelector('[data-announcement-group] fieldset > .admin-note'), 'in Story details', 'at the top of Details');
+    rename(root.querySelector('[data-live-group] .admin-note'), 'in Story details', 'at the top of Details');
     set(settingsTab, 'textContent', 'Details');
     set(settingsTab, 'ariaLabel', 'Details');
     set(byId('studio-panel-settings')?.querySelector<HTMLElement>('.ed-panel-title'), 'textContent', 'Details');
@@ -318,7 +320,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
     const settings = groups();
     const group = root.querySelector<HTMLElement>('[data-announcement-group]');
     if (!settings || !group) return;
-    const wanted = kind() !== 'story';
+    const wanted = kind() === 'announcement' || kind() === 'event';
     flyerNote.hidden = !wanted;
     // Moving an element takes the focus off what is inside it (the event date, the moment Event is chosen).
     const focused = document.activeElement as HTMLElement | null;
@@ -332,7 +334,25 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       hold();
     } else if (!wanted) { announcementMoved?.(); hold(); }
   }
-  form.addEventListener('input', () => { if (on) placeAnnouncement(); });
+  // A live stream's start time and watch link (issue #259) come straight after Type in the same way.
+  let liveMoved: (() => void) | null = null;
+  function placeLive() {
+    const settings = groups();
+    const group = root.querySelector<HTMLElement>('[data-live-group]');
+    if (!settings || !group) return;
+    const wanted = kind() === 'live';
+    const focused = document.activeElement as HTMLElement | null;
+    const hold = () => { if (focused && focused !== document.activeElement && group.contains(focused)) focused.focus({ preventScroll: true }); };
+    if (wanted && !liveMoved) {
+      const mark = document.createComment('');
+      group.before(mark);
+      settings.querySelector(':scope > [data-type-control]')!.after(group);
+      const closeAgain = openGroup(group);
+      liveMoved = () => { closeAgain(); mark.replaceWith(group); liveMoved = null; };
+      hold();
+    } else if (!wanted) { liveMoved?.(); hold(); }
+  }
+  form.addEventListener('input', () => { if (on) { placeAnnouncement(); placeLive(); } });
 
   // ---- what still blocks publishing, about a photo or a part of the story ----
   const blocks = () => { const state = editorBus.builder?.state(); return state?.modular ? walkStoryBlocks(state.blocks) : []; };
@@ -422,6 +442,7 @@ export function initPanel(root: HTMLElement, host: HTMLElement, form: HTMLFormEl
       } else {
         open = false;
         announcementMoved?.();
+        liveMoved?.();
         for (const restore of restores.reverse()) restore();
         restores = [];
         delete page.dataset.phone;

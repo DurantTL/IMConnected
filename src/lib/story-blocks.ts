@@ -1,5 +1,6 @@
 // Version-one story modules. Pure validation and Markdown projection shared by the editor and server.
 // The Markdown body remains available to search, feeds and older consumers; the structured modules own layout.
+import { isMainMedia, type ContentTypeValue } from './content-types.ts';
 export const STORY_BLOCK_TYPES = ['text', 'heading', 'quote', 'list', 'image', 'gallery', 'flyer', 'video', 'button', 'divider', 'section', 'pullquote', 'factbox', 'timeline', 'qa', 'audio', 'clip'] as const;
 export type StoryBlockType = (typeof STORY_BLOCK_TYPES)[number];
 export interface StoryPhotoRef {
@@ -155,6 +156,21 @@ export function assertOwnStoryImages(blocks: readonly StoryBlock[], own: Iterabl
 /** Sections keep column-major source order and globally unique node IDs. */
 export function walkStoryBlocks(blocks: readonly StoryBlock[]): StoryBlock[] {
   return blocks.flatMap((b) => [b, ...(b.content ? b.content.flatMap((column) => walkStoryBlocks(column)) : [])]);
+}
+/** The modules without one of them. A Section column it leaves empty goes too, so the text beside it gets the full width. */
+export function withoutBlock(blocks: StoryBlock[], id: string): StoryBlock[] {
+  const alone = blocks.find((b) => b.content?.some((c) => c.length === 1 && c[0].id === id))?.id;
+  return mapStoryBlocks(blocks, (b) => (b.id === id ? null : b)).flatMap((b) => {
+    if (!alone || b.id !== alone) return [b];
+    const content = b.content!.filter((c) => c.length);
+    return content.length ? [{ ...b, content }] : [];
+  });
+}
+/** A video or audio item's own media (issue #259) stands first, and only there, as the story page shows it. */
+export function mainFirst(blocks: StoryBlock[], type: ContentTypeValue): StoryBlock[] {
+  const main = type ? walkStoryBlocks(blocks).find((b) => isMainMedia(type, b)) : undefined;
+  if (!main) return blocks;
+  return [main.type === 'video' ? main : { ...main, top: true }, ...withoutBlock(blocks, main.id)];
 }
 export const countStoryBlocks = (blocks: readonly StoryBlock[]): number => walkStoryBlocks(blocks).length;
 export function mapStoryBlocks(blocks: StoryBlock[], map: (block: StoryBlock) => StoryBlock | null): StoryBlock[] {

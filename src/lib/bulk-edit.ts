@@ -110,8 +110,8 @@ export function describeChanges(c: EditChanges): string[] {
   return out;
 }
 
-interface EditTarget { section: string; area?: string; column?: string; additionalSections?: string[]; featured: boolean; date: string; announcement?: Announcement | null }
-interface Patch { section: string; area: string; column: string; additionalSections: string[]; featured: boolean; date: string; announcement?: Announcement | null }
+interface EditTarget { contentType?: string; section: string; area?: string; column?: string; additionalSections?: string[]; featured: boolean; date: string; announcement?: Announcement | null }
+interface Patch { contentType?: ''; section: string; area: string; column: string; additionalSections: string[]; featured: boolean; date: string; announcement?: Announcement | null }
 
 /**
  * The announcement an item gets from the ticked content type. Story clears it; Announcement keeps what is stored (an event's
@@ -151,6 +151,7 @@ export function applyEdit(cur: EditTarget, c: EditChanges, actor: Actor | null):
   if (c.contentType) {
     const next = nextAnnouncement(cur.announcement ?? null, c);
     if (!next.ok) return next;
+    patch.contentType = ''; // issue #259: an item has one type
     patch.announcement = next.value;
   }
   const before = parseAdditionalSections(cur.additionalSections ?? [], cur.section);
@@ -160,7 +161,7 @@ export function applyEdit(cur: EditTarget, c: EditChanges, actor: Actor | null):
   if (JSON.stringify(before) !== JSON.stringify(additionalSections)) changed.push('additionalSections');
   if (patch.featured !== cur.featured) changed.push('featured');
   if (patch.date !== cur.date) changed.push('date');
-  if (c.contentType && JSON.stringify(patch.announcement ?? null) !== JSON.stringify(cur.announcement ?? null)) changed.push('announcement');
+  if (c.contentType && (JSON.stringify(patch.announcement ?? null) !== JSON.stringify(cur.announcement ?? null) || !!cur.contentType)) changed.push('announcement');
   return { ok: true, patch, changed };
 }
 
@@ -197,6 +198,7 @@ export function editDraftItem(draftId: number, version: number, changes: EditCha
     column: applied.patch.column, author: draft.author, authorTitle: draft.authorTitle, church: draft.church, date: applied.patch.date,
     photoCredit: draft.photoCredit, photoLayout: draft.photoLayout, featured: applied.patch.featured, body: draft.body,
     ...(applied.patch.announcement !== undefined ? { announcement: applied.patch.announcement } : {}),
+    ...(applied.patch.contentType === '' ? { contentType: '' } : {}),
   };
   try {
     const r = saveDraft(draft.id, version, fields, new Map(), userId);
@@ -224,7 +226,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
         refusal = 'An open draft exists for this story. Edit it there, so the draft and the live story do not drift apart.';
         return null;
       }
-      if (!kindOn(story.announcement?.kind)) { refusal = ERRORS.feature_off; return null; }
+      if (!kindOn(story.announcement?.kind) || !kindOn(story.contentType)) { refusal = ERRORS.feature_off; return null; }
       const actor = loadActor(userId);
       if (changes.featured !== undefined && !can(actor, 'story.feature', storyItem(slug, story.section))) { refusal = FEATURED_REASON; return null; }
       const applied = applyEdit(story, changes, actor);
@@ -243,6 +245,7 @@ export function editStoryItem(slug: string, changes: EditChanges, userId: number
         section: applied.patch.section, area: applied.patch.area || undefined, column: applied.patch.column || undefined,
         additionalSections: applied.patch.additionalSections, featured: applied.patch.featured, date: applied.patch.date,
         ...(applied.patch.announcement !== undefined ? { announcement: applied.patch.announcement } : {}),
+        ...(applied.patch.contentType === '' ? { contentType: '' as const, liveDetails: null } : {}),
       };
     });
     if (!out) return { ok: false, reason: ERRORS.story_missing };

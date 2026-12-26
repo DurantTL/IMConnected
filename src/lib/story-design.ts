@@ -20,7 +20,7 @@ export const storyDesignOrDefault = (v: unknown): StoryDesign => (isStoryDesign(
  *  smallest one is enlarged by a third on a very wide screen: slightly soft, and better than refusing most photos. */
 export const OPENER = { width: 1200, height: 675, minShape: 1.2 } as const;
 
-export type DesignProblem = 'announcement' | 'video' | 'no_photo' | 'photo_inline' | 'unknown_size' | 'too_narrow' | 'too_small';
+export type DesignProblem = 'announcement' | 'type' | 'video' | 'no_photo' | 'photo_inline' | 'unknown_size' | 'too_narrow' | 'too_small';
 
 export interface OpenerPhoto {
   /** False when the story has no first photo. */
@@ -65,6 +65,7 @@ export function designProblemText(problem: DesignProblem, photo?: { width?: numb
   const size = photo?.width && photo.height ? ` (${photo.width} × ${photo.height} pixels)` : '';
   switch (problem) {
     case 'announcement': return 'Announcements and events always use Standard, so a flyer is never cropped.';
+    case 'type': return 'Video, audio, photo gallery and live stream items always use Standard.';
     case 'no_photo': return 'There is no photo yet. Feature and Photo essay open with the first photo.';
     case 'video': return 'A video is shown instead of the main photo, so the page uses the Standard design.';
     case 'photo_inline': return 'The first photo is placed inside the story text. Take it out of the text so it can open the page.';
@@ -77,7 +78,7 @@ export function designProblemText(problem: DesignProblem, photo?: { width?: numb
 /** The editor's note beside the choice; empty when nothing stops a design. */
 export function designNoteText(chosen: unknown, problem: DesignProblem | null, photo?: { width?: number; height?: number }): string {
   if (!problem) return '';
-  const lead = storyDesignOrDefault(chosen) !== 'standard' ? 'Readers will see Standard for now. ' : problem === 'announcement' ? '' : 'Feature and Photo essay can’t be used yet. ';
+  const lead = storyDesignOrDefault(chosen) !== 'standard' ? 'Readers will see Standard for now. ' : problem === 'announcement' || problem === 'type' ? '' : 'Feature and Photo essay can’t be used yet. ';
   return `${lead}${designProblemText(problem, photo)}`;
 }
 

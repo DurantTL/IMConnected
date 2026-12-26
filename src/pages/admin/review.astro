@@ -1,4 +1,6 @@
 ---
+import { TYPE_BADGE } from '../../lib/content-types';
+import { renderLive } from '../../lib/type-render';
 import { publishingRules, secondPersonNeeded, secondPersonText } from '../../lib/publishing';
 import { kindOffNote } from '../../lib/features';
 // Review one draft after another (issue #252): the queue beside the draft, words fixed in place, the publish checks, and
@@ -20,7 +22,7 @@ import { getStoryBySlug } from '../../lib/story-store';
 import { paragraphLines, renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../lib/story-media-render';
 import { galleryMarker, isMediaMarkerLine, parsePhotoMarker } from '../../lib/story-media';
 import { renderStoryBlocksSafe } from '../../lib/story-block-render';
-import { audioFirst, lacksTranscript, storyBlockPhotos, walkStoryBlocks } from '../../lib/story-blocks';
+import { audioFirst, mainFirst, lacksTranscript, storyBlockPhotos, walkStoryBlocks } from '../../lib/story-blocks';
 import { usesPhotoSize, PHOTO_SIZE_CSS, PHOTO_SIZE_PREVIEW_CSS } from '../../lib/photo-float';
 import { renderAnnouncementDetails } from '../../lib/announcement-render';
 import { restrictPreviewImages } from '../../lib/markdown';
@@ -121,7 +123,7 @@ if (draft) {
     used = new Set(photos.flatMap((p, i) => (ids.has(p.id) ? [i] : [])));
     const lead = photos[0] && !draft.announcement ? forRender(photos[0]) : undefined; // the poster of a clip shown instead of it
     if (walkStoryBlocks(draft.storyBlocks!).some((b) => b.type === 'clip' && b.top && b.file)) used.add(0);
-    bodyHtml = await renderStoryBlocksSafe(audioFirst(draft.storyBlocks!), { preview: true, audioSrc: (file) => adminAudioSrc(draft.id, file), videoSrc: (file) => adminVideoSrc(draft.id, file), mainPoster: lead, flyerPhotoId: draft.announcement ? photos[0]?.id : undefined, resolvePhoto: (id) => { const p = photos.find((x) => x.id === id); return p ? forRender(p) : undefined; } });
+    bodyHtml = await renderStoryBlocksSafe(mainFirst(audioFirst(draft.storyBlocks!), draft.contentType ?? ''), { preview: true, audioSrc: (file) => adminAudioSrc(draft.id, file), videoSrc: (file) => adminVideoSrc(draft.id, file), mainPoster: lead, flyerPhotoId: draft.announcement ? photos[0]?.id : undefined, resolvePhoto: (id) => { const p = photos.find((x) => x.id === id); return p ? forRender(p) : undefined; } });
   } else {
     const r = await renderMediaMarkdown(draft.body, photos.map((p) => ({ ...p, ...forRender(p) })), true, draft.announcement ? 0 : undefined);
     bodyHtml = r.html;
@@ -132,6 +134,7 @@ if (draft) {
   bodyHtml = restrictPreviewImages(bodyHtml, hosts);
   if (usesPhotoSize(draft.storyBlocks)) bodyHtml = `<div class="prose">${bodyHtml}</div>`;
   if (draft.announcement) announcementHtml = restrictPreviewImages(await renderAnnouncementDetails(draft.announcement, true), hosts);
+  else if (draft.contentType === 'live') announcementHtml = renderLive(draft.liveDetails, draft.title, true);
 }
 const shownPhotos = photos.map((p, i) => ({ p, i })).filter(({ i }) => !used.has(i));
 const srcOf = (p: (typeof photos)[number]) => (p.path || (p.url && /^https:\/\//.test(p.url)) || (p.url && /^\/(images|media)\//.test(p.url)) ? adminPhotoSrc(p) : '');
@@ -143,6 +146,7 @@ if (draft) {
   const words = (hash: string) => (editable && !(modular && hash === '#rv-words') ? hash : editor(''));
   const where: Partial<Record<ErrorCode, string>> = {
     title_required: words('#rv-title'), title_long: words('#rv-title'), summary_required: words('#rv-dek'), transcript_required: editor(''), image_alt_required: words('#rv-words'), dek_long: words('#rv-dek'), body_required: words('#rv-words'), body_long: words('#rv-words'), link_unsafe: words('#rv-words'),
+    video_type_missing: editor('#story-builder'), audio_type_missing: editor('#story-builder'), gallery_type_missing: editor('#photos'),
   };
   // (A description missing is listed below, photo by photo.)
   for (const code of await draftProblems(draft, photos)) if (code !== 'photo_alt_required') problems.push({ text: ERRORS[code], href: where[code] ?? editor('#settings') });
@@ -161,7 +165,7 @@ const api = draft ? `/api/admin/drafts/${draft.id}` : '';
 const studioBlocked = !!draft && draft.studioOverwroteAt !== null;
 const suggestion = draft && draft.suggestedPublishAt !== null && draft.suggestedPublishAt > Date.now() ? draft.suggestedPublishAt : null;
 const awaiting = !!draft && draft.reviewState === 'submitted';
-const eyebrow = draft ? [draft.announcement ? (draft.announcement.kind === 'event' ? 'Event' : 'Announcement') : '', sectionLabel(draft.section, draft.area)].filter(Boolean).join(' · ') : '';
+const eyebrow = draft ? [draft.contentType ? TYPE_BADGE[draft.contentType] : '', draft.announcement ? (draft.announcement.kind === 'event' ? 'Event' : 'Announcement') : '', sectionLabel(draft.section, draft.area)].filter(Boolean).join(' · ') : '';
 // A note or a time typed for a step that was refused goes back into its own box when that box is there, else it is listed.
 const canChanges = awaiting && may('draft.request_changes'), canReject = !!draft && may('draft.reject') && isEditable(draft), canSchedule = !!draft && may('draft.schedule') && isEditable(draft);
 const again = held && draft?.id === asked?.id ? { reviewNote: canChanges ? held.reviewNote : '', note: canReject ? held.note : '', publishAt: canSchedule && !studioBlocked && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(held.publishAt) ? held.publishAt : '' } : { reviewNote: '', note: '', publishAt: '' };

@@ -1,5 +1,7 @@
 ---
 import { kindOn, offKinds } from '../../lib/features';
+import { typeProblem } from '../../lib/content-types';
+import { walkStoryBlocks } from '../../lib/story-blocks';
 import { storyItem } from '../../lib/draft-access';
 // Bulk publish and unpublish (issue #88): a confirmation step and a result page, both server-rendered, so everything
 // works without JavaScript. Each item goes through the SAME functions as the single actions, one at a time; a failure
@@ -126,7 +128,10 @@ const rules = publishingRules();
 const heldBy = (item: Item): string[] => {
   if (action !== 'publish' || item.missing || !mayOpen(item.key)) return [];
   const d = getDraft(Number(item.key));
-  return d && isEditable(d) ? draftRuleCodes(d, listPhotos(d.id), user.id).map((c) => (c === 'second_person' ? secondPersonText(d.id, user.id, user.id) : ERRORS[c])) : [];
+  if (!d || !isEditable(d)) return [];
+  const photos = listPhotos(d.id);
+  const missing = typeProblem(d.contentType ?? '', { blocks: walkStoryBlocks(d.storyBlocks ?? []), photos: photos.length, live: d.liveDetails ?? null }); // issue #259
+  return [...draftRuleCodes(d, photos, user.id).map((c) => (c === 'second_person' ? secondPersonText(d.id, user.id, user.id) : ERRORS[c])), ...(missing ? [ERRORS[missing]] : [])];
 };
 const rulesOnLive = action === 'editstory' && (rules.secondPerson || rules.summary || rules.photoAlt || rules.transcript);
 

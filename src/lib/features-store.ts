@@ -5,7 +5,7 @@ import { tx } from './drafts';
 import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
 import { forgetFeatures, storedFeatures } from './features';
-import { FEATURE_KEYS, readFeaturesRow, type FeatureKey } from './features-rules';
+import { FEATURE_KEYS, readFeaturesRow, STARTS_OFF, type FeatureKey } from './features-rules';
 
 export function featuresView() {
   const row = storedFeatures(getDb());
@@ -26,14 +26,15 @@ export function saveFeatures(on: readonly string[], expected: number, userId: nu
     const turnedOff = off.filter((k) => !before.includes(k)), turnedOn = before.filter((k) => !off.includes(k));
     if (!turnedOff.length && !turnedOn.length) return { status: 'unchanged' };
     // What this release does not know (a later one added it) is kept.
-    let kept: Record<string, unknown> = {}, unknown: unknown[] = [];
+    let kept: Record<string, unknown> = {}, unknown: unknown[] = [], unknownOn: unknown[] = [];
     try {
       const old = JSON.parse(row?.config ?? '{}') as Record<string, unknown>;
       if (old && typeof old === 'object' && !Array.isArray(old)) kept = old;
       if (Array.isArray(kept.off)) unknown = kept.off.filter((k) => !FEATURE_KEYS.includes(k as FeatureKey));
+      if (Array.isArray(kept.on)) unknownOn = kept.on.filter((k) => !FEATURE_KEYS.includes(k as FeatureKey));
     } catch { /* a damaged row is replaced */ }
     getDb().prepare('INSERT INTO feature_settings (id, config, version, updated_by, updated_at) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET config = excluded.config, version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at')
-      .run(JSON.stringify({ ...kept, off: [...off, ...unknown] }), expected + 1, userId, Date.now());
+      .run(JSON.stringify({ ...kept, off: [...off, ...unknown], on: [...STARTS_OFF.filter((k) => !off.includes(k)), ...unknownOn] }), expected + 1, userId, Date.now());
     audit('features.update', { userId, target: 'site:features', detail: { version: expected + 1, turnedOff, turnedOn }, ip });
     return { status: 'saved' };
   });

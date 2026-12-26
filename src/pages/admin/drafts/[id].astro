@@ -1,4 +1,5 @@
 ---
+import { CONTENT_TYPES, TYPE_LABEL, TYPE_NOTE, TYPE_PLURAL, TYPE_PROBLEM_TEXT, typeListPath, typeProblem } from '../../../lib/content-types';
 import { textHasBareImage, publishingRules, secondPersonNeeded, soleIfEdited, secondPersonText, awaitsSecondPerson } from '../../../lib/publishing';
 import { featureOn, kindOn } from '../../../lib/features';
 import { adminPhotoSrc } from '../../../lib/admin-photo';
@@ -78,9 +79,14 @@ const open = draft ? isEditable(draft) : false;
 // Seeing the dashboard as a role (issue #245) is read only, so nothing here is typed into or saved.
 const editable = open && may('draft.edit') && !Astro.locals.viewAs;
 // Issue #296: a type that is turned off can't be chosen; a draft of one is read only and says why.
-const typeOff = draft?.announcement && !kindOn(draft.announcement.kind) ? draft.announcement.kind : null;
-const kindChoices = ([['story', 'Story'], ['announcement', 'Announcement'], ['event', 'Event']] as const).filter(([v]) => kindOn(v === 'story' ? undefined : v) || draft?.announcement?.kind === v);
+const typeOff = draft?.announcement && !kindOn(draft.announcement.kind) ? draft.announcement.kind : draft?.contentType && !kindOn(draft.contentType) ? draft.contentType : null;
+const draftType = draft?.contentType || ''; // issue #259
+const kindChoices = ([['story', 'Story'], ['announcement', 'Announcement'], ['event', 'Event'], ...CONTENT_TYPES.map((t) => [t, TYPE_LABEL[t]] as const)] as const).filter(([v]) => kindOn(v === 'story' ? undefined : v) || draft?.announcement?.kind === v || draftType === v);
+const chosenKind: string = draftType || (draft?.announcement?.kind ?? 'story');
+const offersNotice = kindChoices.some(([v]) => v === 'announcement' || v === 'event');
+const offersLive = kindChoices.some(([v]) => v === 'live');
 const backKind = typeOff ? null : draft?.announcement?.kind;
+const backType = typeOff || !draftType ? null : draftType;
 // Issue #179: a writer may edit this draft but not publish it; their way forward is Submit for review.
 const writer = open && !mayPublish;
 const maySubmit = may('draft.submit');
@@ -166,6 +172,11 @@ if (draft && editable) {
   if (!sectionKnown) problems.push({ text: 'Choose a section', panel: 'settings', href: '#f-section', key: 'section' });
   if (!draft.date) problems.push({ text: 'Date is missing', panel: 'settings', href: '#f-date', key: 'date' });
   if (!hasBody) problems.push({ text: 'Story text is missing', panel: 'content', href: '#story-builder', key: 'body' });
+  // Issue #259: a type is not published without its own media.
+  if (draftType) {
+    const missing = typeProblem(draftType, { blocks: walkStoryBlocks(draft.storyBlocks ?? []), photos: photos.length, live: draft.liveDetails ?? null });
+    if (missing) problems.push({ text: TYPE_PROBLEM_TEXT[missing], panel: missing === 'gallery_type_missing' ? 'photos' : missing === 'live_type_missing' ? 'settings' : 'content', href: missing === 'gallery_type_missing' ? '#photos' : missing === 'live_type_missing' ? '#f-live-start' : '#story-builder', key: missing });
+  }
   if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'Event date is missing', panel: 'settings', href: '#f-event-date', key: 'eventDate' });
   const noAlt = photos.filter((p) => !p.alt.trim()).length;
   if (rules.summary && !draft.dek.trim() && !(draft.announcement && rules.noticesExempt)) problems.push({ text: 'Summary is missing', panel: 'details', href: '#f-dek', key: 'summary' });
@@ -184,6 +195,7 @@ const KEYED = [
   { key: 'date', text: 'Date is missing', panel: 'settings', href: '#f-date' },
   { key: 'body', text: 'Story text is missing', panel: 'content', href: '#story-builder' },
   { key: 'eventDate', text: 'Event date is missing', panel: 'settings', href: '#f-event-date' },
+  ...CONTENT_TYPES.filter((t) => kindChoices.some(([v]) => v === t)).map((t) => { const key = `${t}_type_missing` as const; return { key, text: TYPE_PROBLEM_TEXT[key], panel: t === 'gallery' ? 'photos' : t === 'live' ? 'settings' : 'content', href: t === 'gallery' ? '#photos' : t === 'live' ? '#f-live-start' : '#story-builder' }; }),
   ...(rules.summary ? [{ key: 'summary', text: 'Summary is missing', panel: 'details', href: '#f-dek' }] : []),
   ...(rules.transcript ? [{ key: 'transcript', text: 'A recording or video has no transcript', panel: 'content', href: '#story-builder' }] : []),
 ];
@@ -192,7 +204,7 @@ const heldNow = !!draft && open && mayPublish && secondPersonNeeded(draft.id, As
 const mayHold = !!draft && open && mayPublish && soleIfEdited(draft.id, Astro.locals.user!.id);
 // Story design (issue #193): whether Feature and Photo essay can be used with the saved draft, and why not. Every save
 // answers with the same state (draftDesignState), which the page script applies.
-const design = draft ? await draftDesignState({ chosen: draft.storyDesign, announcement: !!draft.announcement, body: draft.body, storyBlocks: draft.storyBlocks, photos, slug: draft.slug }) : null;
+const design = draft ? await draftDesignState({ chosen: draft.storyDesign, announcement: !!draft.announcement, typed: !!draft.contentType, body: draft.body, storyBlocks: draft.storyBlocks, photos, slug: draft.slug }) : null;
 const hasNotes = !!draft && maySeePrivate && (isAgent || !!draft.agentNote || hasSubmitter);
 // The compact line under the headline (kept in step by the page script as the Story settings change).
 const detailsLine = draft ? ([sectionKnown ? eyebrow : '', draft.author, draft.date, draft.church].filter(Boolean).join(' · ') || 'Section, author and date are set in Story settings.') : '';
@@ -215,7 +227,7 @@ const BAR_NAMES: Record<string, string> = {
   smaller: 'Smaller photo', larger: 'Larger photo', drag: 'Drag this part', columns: 'Drag columns, both together',
 };
 ---
-<Admin title={draft ? draft.title || 'Untitled story' : 'Draft not found'} current={draft && !kindOn(draft.announcement?.kind) ? 'drafts' : draft?.announcement?.kind === 'event' ? 'events' : draft?.announcement ? 'announcements' : 'drafts'} wide compact>
+<Admin title={draft ? draft.title || 'Untitled story' : 'Draft not found'} current={draft && (!kindOn(draft.announcement?.kind) || draft.contentType) ? 'drafts' : draft?.announcement?.kind === 'event' ? 'events' : draft?.announcement ? 'announcements' : 'drafts'} wide compact>
   {!draft ? (
     <>
       <h1>Draft not found</h1>
@@ -245,7 +257,7 @@ const BAR_NAMES: Record<string, string> = {
       <header class="ed-bar" id="ed-bar">
         {contentBack
           ? <a class="studio-back ed-back" href={contentBack}>← Content</a>
-          : <a class="studio-back ed-back" data-kind-back href={backKind === 'event' ? '/admin/events' : backKind ? '/admin/announcements' : '/admin'}>← {backKind === 'event' ? 'Events' : backKind ? 'Announcements' : 'Stories'}</a>}
+          : <a class="studio-back ed-back" data-kind-back href={backType ? typeListPath(backType) : backKind === 'event' ? '/admin/events' : backKind ? '/admin/announcements' : '/admin'}>← {backType ? TYPE_PLURAL[backType] : backKind === 'event' ? 'Events' : backKind ? 'Announcements' : 'Stories'}</a>}
         <div class="ed-title">
           <h1 class="ed-headline" title={draft.title || 'Untitled story'}>{draft.title || 'Untitled story'}</h1>
           <p class="ed-subline">
@@ -346,7 +358,7 @@ const BAR_NAMES: Record<string, string> = {
       )}
 
       {typeOff && (
-        <p class="admin-note" role="status" id="type-off">{typeOff === 'event' ? 'Events are turned off on this site, so this event' : 'Announcements are turned off on this site, so this announcement'} is not shown to readers and can’t be changed or published. Nothing has been deleted. An administrator can turn them on in Settings, under Features.</p>
+        <p class="admin-note" role="status" id="type-off">{typeOff === 'event' ? 'Events are turned off on this site, so this event' : typeOff === 'announcement' ? 'Announcements are turned off on this site, so this announcement' : `${TYPE_PLURAL[typeOff]} are turned off on this site, so this item`} is not shown to readers and can’t be changed or published. Nothing has been deleted. An administrator can turn them on in Settings, under Features.</p>
       )}
       {typeOff && scheduledAt !== null && may('draft.unschedule') && <section class="ed-card"><h2>Schedule</h2><DraftScheduled draft={draft} at={scheduledAt} mayUnschedule /></section>}
       {typeOff && open && may('draft.reject') && <section class="ed-card"><h2>Reject this draft</h2><DraftRejectForm draft={draft} /></section>}
@@ -393,12 +405,12 @@ const BAR_NAMES: Record<string, string> = {
                 </div>
                 <div class="ed-group-body" id="ed-details-body" data-card-body>
                 {kindChoices.length > 1 && <fieldset class="ed-type" data-type-control>
-                  <legend>Type {kindOn('event') && <span class="hint">Choosing Event moves you to the event date.</span>}</legend>
-                  <div class="ed-seg">
+                  <legend>Type {(kindOn('event') || offersLive) && <span class="hint">{offersLive ? kindOn('event') ? 'Clicking Event or Live stream moves you to its date.' : 'Clicking Live stream moves you to its start time.' : 'Choosing Event moves you to the event date.'}</span>}</legend>
+                  <div class={kindChoices.length > 3 ? 'ed-seg ed-seg-many' : 'ed-seg'}>
                     {kindChoices.map(([value, label]) => (
-                      <label class="ed-seg-opt"><input form="draft-form" type="radio" name="announcementKind" value={value} checked={(draft.announcement?.kind ?? 'story') === value} /><span>{label}</span></label>
+                      <label class="ed-seg-opt"><input form="draft-form" type="radio" name="announcementKind" value={value} checked={chosenKind === value} /><span>{label}</span></label>
                     ))}
-                  </div>
+                  </div>{kindChoices.length > 3 && <p class="hint ed-type-note" data-type-note hidden={!draftType}>{draftType ? TYPE_NOTE[draftType] : ''}</p>}
                 </fieldset>}
                 <div class="ed-grid" data-classic-words>
               <label class="full ed-big">Title <span class="hint">up to {LIMITS.title} characters</span>
@@ -765,7 +777,7 @@ const BAR_NAMES: Record<string, string> = {
                 </div></div>
               </details>
               {featureOn('topics') && <DraftTopics draft={draft} actor={Astro.locals.user!} refusedTopics={dropped.topics} refusedSeries={dropped.series} />}
-              {kindChoices.length > 1 && <details class="ed-group" data-group="announcement" data-group-default="closed" data-announcement-group open>
+              {offersNotice && <details class="ed-group" data-group="announcement" data-group-default="closed" data-announcement-group open>
                 <summary class="ed-group-summary"><span>Announcement</span></summary>
                 <div class="ed-group-body"><div class="ed-grid ed-stack">
               <label>Event date <span class="hint">needed for an event</span><input form="draft-form" type="date" id="f-event-date" name="eventDate" value={draft.announcement?.eventDate ?? ''} /></label>
@@ -774,6 +786,18 @@ const BAR_NAMES: Record<string, string> = {
               <fieldset class="full"><legend>Announcement link buttons</legend><p class="admin-note">Choose Announcement or Event with the Type control in Story details. The first photo is its full-height flyer. Add a text summary so the flyer is also accessible.</p>
                 {[0, 1, 2].map((i) => <div class="ed-grid"><label>Link {i + 1} label<input form="draft-form" name={`announcementLink${i}Label`} maxlength="120" value={draft.announcement?.links[i]?.label ?? ''} /></label><label>Link {i + 1} address<input form="draft-form" name={`announcementLink${i}Url`} maxlength="2048" value={draft.announcement?.links[i]?.url ?? ''} placeholder="https://" /></label></div>)}
               </fieldset>
+                </div></div>
+              </details>}
+              {offersLive && <details class="ed-group" data-group="live" data-group-default="closed" data-group-auto-open={draftType === 'live' ? 'true' : undefined} data-live-group open>
+                <summary class="ed-group-summary"><span>Live stream</span></summary>
+                {/* Here and not in the shared sheet, so an editor with live streams off gets nothing new. */}
+                <style is:inline>[data-live-group] :is(input[type=datetime-local], input[type=url]) { min-height: 44px; font: inherit; padding: 9px 10px; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); max-width: 100%; }</style>
+                <div class="ed-group-body"><div class="ed-grid ed-stack">
+              <input form="draft-form" type="hidden" name="livePresent" value="1" />
+              <label>Start time <span class="hint">in {zoneWords()}</span><input form="draft-form" type="datetime-local" id="f-live-start" name="liveStart" value={draft.liveDetails?.start ?? ''} /></label>
+              <label>End time <span class="hint">optional</span><input form="draft-form" type="datetime-local" name="liveEnd" value={draft.liveDetails?.end ?? ''} /></label>
+              <label class="full">Watch link <span class="hint">a YouTube or Vimeo address</span><input form="draft-form" type="url" name="liveUrl" maxlength="2048" value={draft.liveDetails?.url ?? ''} placeholder="https://" /></label>
+              <p class="admin-note">Choose Live stream with the Type control in Story details. After the start time readers can watch it from the same link, and later the recording. Nothing loads from the video site until they press Play.</p>
                 </div></div>
               </details>}
               {maySetIssue && featureOn('newsletter') && <details class="ed-group" data-group="newsletter" data-group-default="closed" open>

@@ -48,7 +48,7 @@ function collect(el: Element, out: string[]): void {
  */
 export function storyBlocks(root: ParentNode = document): string[] {
   const out: string[] = [];
-  for (const sel of ['.article-heading h1', '.article-heading .dek', '.key-points', '.announcement-details', '#article-body', '.story-corrections']) {
+  for (const sel of ['.article-heading h1', '.article-heading .dek', '.key-points', '.announcement-details', '.story-live .live-when', '#article-body', '.story-corrections']) {
     const el = root.querySelector(sel);
     if (!el) continue;
     if (/^H[1-6]$/.test(el.tagName) || el.classList.contains('dek')) { const t = inlineText(el).replace(/\s+/g, ' ').trim(); if (t) out.push(t); } else collect(el, out);

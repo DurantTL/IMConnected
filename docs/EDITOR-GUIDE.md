@@ -100,6 +100,17 @@ Administrators open **Features** (Settings, or the Site menu) and untick what th
 - With the public form off, nobody can send anything in through the website.
 - Links to a hidden part that you typed into the text of a story or page are not changed; they lead to "page not found" until you turn it on.
 
+## Videos, podcasts, photo galleries and live streams
+
+An administrator turns each of these on under **Features**. They start off, so nothing changes until then. After that they are in the **New** list and in the **Type** control at the top of a story's details. An item has one type; choosing another one removes the event details (you are asked first).
+
+- **Video:** add the video with the **Video** module (a YouTube or Vimeo link, or a short uploaded clip). It is shown under the headline.
+- **Podcast or audio:** add the recording with the **Audio** module (upload it or link to it). It is shown under the headline.
+- **Photo gallery:** upload at least two photos and write a caption under each. They are shown large, in their order, and each can be opened full size.
+- **Live stream:** fill in the **Start time** (the organization's time) and the **Watch link** from YouTube or Vimeo; an **End time** is optional. Before it starts the page says when it begins. After that the same page has the player: “Live now” until the end time, then the recording. With no end time it only says when the stream began, because the site can’t know whether it is still going on. Nothing loads from the video site until a reader presses play. It is also on the Calendar.
+
+An item without its media can't be published, and the message says where to add it. Lists, **Content** and **Published** can be filtered by type. Turning a type off hides its items everywhere and deletes nothing.
+
 ## Search: helping readers find stories
 
 Administrators (and anyone whose role has **Reader search**) open it at **Settings, Google and search** (`/admin/search`).
