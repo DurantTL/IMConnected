@@ -98,7 +98,7 @@ const capital = (w: string) => w.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
 const titleCase = (w: string) => w.replace(/(?<![\p{L}\p{M}'’-])(?!(?:of|the|and|for|in|de|del|la|y)\b(?! *$))\p{Ll}/gu, (c) => c.toUpperCase());
 /** "a union", "an hour", "an SDA Union": by sound, as far as the first letters tell. */
 const article = (a: string, word: string) =>
-  a + (/^(?:hour|hono|honest|heir)/i.test(word) || (/^\p{Lu}{2,}\b/u.test(word) ? /^[AEFHILMNORSX]/ : /^(?!uni(?!n)|eu|one\b|once|us[ae]|ut[ei])[aeiou]/i).test(word) ? 'n' : '');
+  a + (/^(?:hour|honou?r|honest|heir)/i.test(word) || (/^\p{Lu}{2,}\b/u.test(word) ? /^[AEFHILMNORSX]/ : /^(?!uni(?!n)|eu|one\b|once|us[ae]|ut[ei])[aeiou]/i).test(word) ? 'n' : '');
 
 /**
  * A sentence of the site's own (never anything a person typed) with "church", "churches" and "conference" said the

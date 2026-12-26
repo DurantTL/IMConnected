@@ -528,7 +528,8 @@ try {
     'src/lib/home-featured.ts': [/t\.includes\('conference'\)/], // which church values are not counted: a rule on data, not wording
     'src/pages/admin/header-footer.astro': [], 'src/styles/global.css': [/\.conference-strip/g], 'src/components/Header.astro': [/conference-strip/g],
   };
-  const bare2 = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/[^\n]*|([;,{})]\s*)\/\/ [^\n]*/gm, '$1')
+  // Whole-line comments first: one may hold "/*" (a path such as /media/*), which must not swallow the code after it.
+  const bare2 = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/^[ \t]*\/\/[^\n]*/gm, '').replace(/(^|[\s{(,;])\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->/g, '$1').replace(/([;,{})]\s*)\/\/ [^\n]*/g, '$1')
     .replace(/(?:inPlaceWords|placeWords)\(\s*'(?:[^'\\\n]|\\.)*'/g, '');
   const bad = [];
   for (const f of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true }).map((x) => `src/${x}`)) {

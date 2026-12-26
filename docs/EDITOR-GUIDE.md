@@ -78,7 +78,7 @@ Administrators set who the site belongs to at **Organization** (Settings, then Y
 - **What a place is called** changes labels only. Web addresses such as `/churches/` stay the same.
 - **Area served** (at first "Iowa and Missouri") is used in the home page's count line, on the search and announcements pages and as the header's edition label. Leave it empty to name no area. The tagline and description are separate boxes above.
 - **What the organization is called** (at first "conference") is what the site's own sentences call you, such as "union", "school" or "magazine". It never changes text a person typed.
-- Section and category names and descriptions, such as the News category "Conference", are changed at **Sections**.
+- Section and category names, such as the News category "Conference", are changed at **Sections**. A section description follows your word for the organization until you write your own there.
 - A sender or reply address set on the server still wins over the contact email.
 - The logo picture and the site icon are not changed here.
 
