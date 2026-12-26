@@ -1,5 +1,4 @@
 ---
-import { organization, zoneWords } from '../../lib/organization';
 // Email notices (issue #249): which emails the site sends, which roles may get each, and the opening and closing words.
 // Plain form posts, no JavaScript. Rules and saving are in lib/notice-settings.ts; this page reads the form.
 import Admin from '../../layouts/Admin.astro';
@@ -15,6 +14,7 @@ import { OTHER_USER, otherUser } from '../../lib/page-user';
 import { readFormLimited } from '../../lib/draft-http';
 import { centralTime } from '../../lib/central-time';
 import { clientIp } from '../../lib/request';
+import { organization, zoneWords } from '../../lib/organization';
 export const prerender = false;
 
 const user = Astro.locals.user!;

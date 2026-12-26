@@ -1,5 +1,4 @@
 ---
-import { inPlaceWords } from '../lib/organization';
 // A visible church or school (issue #185): its details, what is coming up and its live stories, one list of PAGE_SIZE a page.
 // A flyer is shown whole.
 import Base from '../layouts/Base.astro';
@@ -11,6 +10,7 @@ import { CHURCH_TYPES, placeLine, websiteHost } from '../lib/church-fields';
 import type { Church } from '../lib/churches';
 import type { PublicStory } from '../lib/stories';
 import '../styles/churches.css';
+import { inPlaceWords } from '../lib/organization';
 
 interface Props { church: Church; upcoming: PublicStory[]; stories: PublicStory[]; page: number; pages: number }
 const { church, upcoming, stories, page, pages } = Astro.props;

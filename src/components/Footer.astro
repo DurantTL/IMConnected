@@ -1,10 +1,10 @@
 ---
 import BrandMark from './BrandMark.astro';
-import { organizationFor } from '../lib/organization';
 import { sectionsFor } from '../lib/sections';
 import { readPublicChrome } from '../lib/chrome-store';
 import { chromeWithoutDeadLinks } from '../lib/page-links';
 import { defaultPublicChrome, splitIntro } from '../lib/site-chrome';
+import { organizationFor } from '../lib/organization';
 const year = new Date().getFullYear();
 // Issue #156: editable text, links and visibility; prerendered pages render the defaults and refresh from the API (see Header.astro).
 const chrome = (Astro.isPrerendered ? defaultPublicChrome() : chromeWithoutDeadLinks(readPublicChrome(Astro.request))).footer;

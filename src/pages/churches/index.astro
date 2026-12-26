@@ -1,5 +1,4 @@
 ---
-import { inPlaceWords } from '../../lib/organization';
 // /churches/ (issue #185): visible entries that have a live story, by state, with a plain GET search. The plain page is cached;
 // a search never is (src/middleware.ts).
 import Base from '../../layouts/Base.astro';
@@ -8,6 +7,7 @@ import { listVisibleChurches, type Church } from '../../lib/churches';
 import { CHURCH_TYPES, HOME_STATES, searchFold, stateName } from '../../lib/church-fields';
 import { oneLine } from '../../lib/profile-store';
 import '../../styles/churches.css';
+import { inPlaceWords } from '../../lib/organization';
 
 export const prerender = false;
 

@@ -1,5 +1,4 @@
 ---
-import { inPlaceWords } from '../../../lib/organization';
 // Churches and schools (issue #185): Editors and administrators. The list starts empty; nothing is imported or filled in.
 import Admin from '../../../layouts/Admin.astro';
 import { churchCounts, createChurch, listChurches, CHURCH_LIMITS } from '../../../lib/churches';
@@ -8,6 +7,7 @@ import { can } from '../../../lib/permissions';
 import { readFormLimited, redirectTo } from '../../../lib/draft-http';
 import { clientIp } from '../../../lib/request';
 import '../../../styles/admin-authors.css';
+import { inPlaceWords } from '../../../lib/organization';
 export const prerender = false;
 const user = Astro.locals.user!;
 if (!can(user, 'church.manage')) return new Response('Not allowed.', { status: 403 });

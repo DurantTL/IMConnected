@@ -1,12 +1,12 @@
 ---
 import BrandMark from './BrandMark.astro';
-import { organizationFor } from '../lib/organization';
 import { sectionsFor } from '../lib/sections';
 import { defaultNavigation, currentNavigation } from '../lib/site-navigation';
 import { readNavigation } from '../lib/navigation-store';
 import { readPublicChrome } from '../lib/chrome-store';
 import { withoutDeadLinks, chromeWithoutDeadLinks } from '../lib/page-links';
 import { defaultPublicChrome, STRIP_DEFAULT } from '../lib/site-chrome';
+import { organizationFor } from '../lib/organization';
 const { current } = Astro.props as { current?: string };
 let items = defaultNavigation(sectionsFor(Astro.isPrerendered));
 // Prerendered submission/search/error pages never open the database during a build.

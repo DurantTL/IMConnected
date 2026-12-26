@@ -490,8 +490,7 @@ const ORDER: Record<Exclude<PublishedSort, 'event'>, string> = {
  */
 function orderFor(sort: PublishedSort, now: number): { sql: string; args: string[] } {
   if (sort !== 'event') return { sql: ORDER[sort], args: [] };
-  const { y, mo, d } = chicagoParts(now);
-  const today = `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const today = zoneDay(now);
   const ev = EVENT_DATE_SQL;
   return {
     sql: `CASE WHEN ${ev} IS NULL THEN 2 WHEN ${ev} >= ? THEN 0 ELSE 1 END, CASE WHEN ${ev} >= ? THEN ${ev} END ASC, CASE WHEN ${ev} < ? THEN ${ev} END DESC, ${ORDER.published_desc}`,

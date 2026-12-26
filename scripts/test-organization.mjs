@@ -112,7 +112,7 @@ const textOf = (html) => html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/g, 
 // ---------- the pages, feeds and emails compared and followed ----------
 const PUBLIC = ['/', '/news/', '/news/churches/', '/features/', '/stories/synthetic-story/', '/stories/synthetic-event/', '/announcements/', '/issues/', '/issues/1/', '/churches/', '/churches/synthetic-hill/', '/stories.json', '/rss.xml', '/api/navigation', '/api/churches', '/submit/', '/submit/thanks/', '/search/', '/confirm/', '/no-such-page/'];
 const PRERENDERED = ['/submit/', '/submit/thanks/', '/search/', '/confirm/', '/no-such-page/'];
-const DASHBOARD = ['/admin', '/admin/calendar', '/admin/my-work', '/admin/published', '/admin/editors', '/admin/churches', '/admin/account', '/admin/login'];
+const DASHBOARD = ['/admin', '/admin/events', '/admin/announcements', '/admin/published?sort=event', '/admin/calendar', '/admin/my-work', '/admin/published', '/admin/editors', '/admin/churches', '/admin/account', '/admin/login'];
 
 function seed() {
   const now = Date.parse('2027-03-01T12:00:00Z');

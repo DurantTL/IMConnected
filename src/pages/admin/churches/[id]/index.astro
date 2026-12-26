@@ -1,5 +1,4 @@
 ---
-import { inPlaceWords } from '../../../../lib/organization';
 // One church or school entry (issue #185): edit, show or hide, delete when nothing points at it. Works without JavaScript.
 import Admin from '../../../../layouts/Admin.astro';
 import { CHURCH_LIMITS, churchCounts, churchInUse, deleteChurch, getChurch, updateChurch } from '../../../../lib/churches';
@@ -9,6 +8,7 @@ import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
 import { noticeText } from '../../../../lib/admin-ui';
 import { clientIp } from '../../../../lib/request';
 import '../../../../styles/admin-authors.css';
+import { inPlaceWords } from '../../../../lib/organization';
 export const prerender = false;
 const user = Astro.locals.user!;
 if (!can(user, 'church.manage')) return new Response('Not allowed.', { status: 403 });

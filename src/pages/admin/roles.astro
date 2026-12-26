@@ -1,5 +1,4 @@
 ---
-import { inPlaceWords } from '../../lib/organization';
 // Roles (issue #245): what each kind of person can do. Every rule is permissions.ts's and every write roles.ts's; this
 // page only reads the form and says what came back. Saving needs a fresh second step, like the People screen.
 import Admin from '../../layouts/Admin.astro';
@@ -19,6 +18,7 @@ import { listEditors } from '../../lib/editors';
 import { sections } from '../../lib/sections';
 import { getDb } from '../../lib/db';
 import { clientIp } from '../../lib/request';
+import { inPlaceWords } from '../../lib/organization';
 export const prerender = false;
 
 const user = Astro.locals.user!;

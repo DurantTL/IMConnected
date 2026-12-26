@@ -1,5 +1,4 @@
 ---
-import { organization } from '../../lib/organization';
 import Base from '../../layouts/Base.astro';
 import StoryCard from '../../components/StoryCard.astro';
 import { asUnavailable, getPublicStories } from '../../lib/public-stories';
@@ -9,6 +8,7 @@ import { coverUrl } from '../../lib/issue-covers';
 import { storyUrl } from '../../lib/stories';
 import { formatDate } from '../../lib/site';
 import '../../styles/issue-covers.css';
+import { organization } from '../../lib/organization';
 
 // Issue #99: one newsletter issue's live stories in newsletter order. Unknown, empty (no live story) and malformed numbers are 404s.
 export const prerender = false;

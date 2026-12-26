@@ -1,5 +1,4 @@
 ---
-import { organization, zoneWords, inPlaceWords } from '../../lib/organization';
 import { freshWindowMs } from '../../lib/security-settings';
 import Admin from '../../layouts/Admin.astro';
 import FreshField from '../../components/FreshField.astro';
@@ -20,6 +19,7 @@ import { OTHER_USER, otherUser } from '../../lib/page-user';
 import SectionChecks from '../../components/SectionChecks.astro';
 import { getSection, inSectionOrder, sections as allSections } from '../../lib/sections';
 import { clientIp } from '../../lib/request';
+import { organization, zoneWords, inPlaceWords } from '../../lib/organization';
 export const prerender = false;
 
 const user = Astro.locals.user!;

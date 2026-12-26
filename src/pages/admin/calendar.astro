@@ -1,5 +1,4 @@
 ---
-import { zoneWords } from '../../lib/organization';
 import { can } from '../../lib/permissions';
 // The editorial calendar (issue #186): a month, or one day behind "n more". Read only: no form and no action; every
 // control is an ordinary link built from the checked address. It works without JavaScript and needs none.
@@ -11,6 +10,7 @@ import {
   CALENDAR_KINDS, FIRST_MONTH, KIND_NAME, addDays, addMonths, calendarHref, fullDay, lastMonth, monthName, monthWeeks,
   readCalendarView, weekDay, type CalendarKind,
 } from '../../lib/calendar-dates';
+import { zoneWords } from '../../lib/organization';
 
 export const prerender = false;
 /** Entries shown per day in the month, and the most the day view lists. */

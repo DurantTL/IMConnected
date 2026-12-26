@@ -1,5 +1,4 @@
 ---
-import { zoneWords } from '../../../../lib/organization';
 // Assignment, due date and private notes of one draft (issue #180). Its own page so it works without JavaScript, never
 // disturbs unsaved text in the story editor, and can hand back what was typed when something is refused.
 import Admin from '../../../../layouts/Admin.astro';
@@ -13,6 +12,7 @@ import { errorText } from '../../../../lib/messages';
 import { fmtChicago } from '../../../../lib/scheduled-publish';
 import { readFormLimited } from '../../../../lib/draft-http';
 import { clientIp } from '../../../../lib/request';
+import { zoneWords } from '../../../../lib/organization';
 export const prerender = false;
 
 const user = Astro.locals.user!;

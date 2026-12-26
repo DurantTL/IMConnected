@@ -1,5 +1,4 @@
 ---
-import { zoneWords, inPlaceWords } from '../lib/organization';
 // The Notifications card on My account (issue #249): for each kind of email that can reach this person, on or off and
 // right away or once a day, then quiet hours and "only my sections". Saving is saveNoticeForm() in lib/notice-prefs.ts.
 import { getDb } from '../lib/db';
@@ -8,6 +7,7 @@ import { sections } from '../lib/sections';
 import { WORKFLOW_LABEL, type WorkflowKind } from '../lib/email';
 import { NOTICES, SUMMARY_HOUR, type NoticeKind } from '../lib/notice-kinds';
 import { accountKinds, chosenSections, clockValue, loadPrefs, openSections } from '../lib/notice-prefs';
+import { zoneWords, inPlaceWords } from '../lib/organization';
 
 interface Props { user: Actor; }
 const { user } = Astro.props;

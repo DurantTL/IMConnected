@@ -1,8 +1,8 @@
 ---
 import Base from '../../layouts/Base.astro';
-import { organizationFor } from '../../lib/organization';
 import { sectionsFor, requiresArea, visibleAreas } from '../../lib/sections';
 import { LIMITS } from '../../lib/limits';
+import { organizationFor } from '../../lib/organization';
 
 // Built with the default details (issue #255): the server rewrites them as it sends the page (organization-static.ts).
 const org = organizationFor(Astro.isPrerendered);

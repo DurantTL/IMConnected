@@ -1,5 +1,4 @@
 ---
-import { organization } from '../../lib/organization';
 import Admin from '../../layouts/Admin.astro';
 import { SESSION_COOKIE, createSession, revokeSession, readSession, setSessionCookie } from '../../lib/auth/session';
 import { dummyVerify, verifyPassword } from '../../lib/auth/password';
@@ -14,6 +13,7 @@ import { statusSql } from '../../lib/actor-sql';
 import { takeDestination } from '../../lib/sign-in-return';
 import { PROVIDER_LABEL, enabledProviders } from '../../lib/auth/oauth';
 import { methodAllowed, methodWorks } from '../../lib/security-settings';
+import { organization } from '../../lib/organization';
 export const prerender = false;
 
 // Step 1 of sign-in: email + password. Success starts a session with mfa_passed=0 and goes to /admin/2fa.

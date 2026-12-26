@@ -4,7 +4,6 @@ import FeaturedPanel from '../components/FeaturedPanel.astro';
 import EventSpotlight from '../components/EventSpotlight.astro';
 import { upcomingEvents, conferenceDay } from '../lib/event-spotlight';
 import { formatDate } from '../lib/site';
-import { inPlaceWords, organization } from '../lib/organization';
 import { sections, getSection, hasDefaultName, visibleAreas } from '../lib/sections';
 import { homepageStories, HOMEPAGE_RECENT_DAYS, type getPublicStories } from '../lib/public-stories';
 import { archiveRail, ARCHIVE_LINK, ARCHIVE_LINK_LABEL } from '../lib/archive-rail';
@@ -13,6 +12,7 @@ import { featuredPanelStory, statline } from '../lib/home-featured';
 import { latestIssue, issueHref, PREVIEW_COUNT } from '../lib/issue-pages';
 import { isRailKey, railMoreLabel, railSkipsShown, type HomepageBlock, type HomepageDesign } from '../lib/homepage-layout';
 import TopStories from './TopStories.astro';
+import { inPlaceWords, organization } from '../lib/organization';
 
 // The whole home page body (issue #192), shared by `/` and the administrator preview so both render through the same code.
 // `blocks` is the saved or staged layout and `design` the front page design; the stories are the live public ones.

@@ -1,5 +1,4 @@
 ---
-import { organization } from '../../lib/organization';
 import Base from '../../layouts/Base.astro';
 import StoryCard from '../../components/StoryCard.astro';
 import { asUnavailable, getPublicStories } from '../../lib/public-stories';
@@ -8,6 +7,7 @@ import { formatDate } from '../../lib/site';
 import { listIssues, readIssuesForPublic } from '../../lib/newsletter-issues';
 import { coverUrl } from '../../lib/issue-covers';
 import '../../styles/issue-covers.css';
+import { organization } from '../../lib/organization';
 
 // Issue #99: every newsletter issue with at least one live story, newest first. Rendered on the server from the stories
 // table; the middleware caches it (publicCacheKey) and every story or issue write clears it.

@@ -1,5 +1,4 @@
 ---
-import { inPlaceWords } from '../lib/organization';
 // The "Church page" choice under the Church box (issue #185). Other names are sent only to people who manage entries; for
 // everyone else the server says whether the typed church links.
 import DraftProfileChoice from './DraftProfileChoice.astro';
@@ -7,6 +6,7 @@ import { choosableChurches, churchNames } from '../lib/churches';
 import { CHURCH_TYPES, placeLine } from '../lib/church-fields';
 import { churchPickerState, type Draft } from '../lib/drafts';
 import { can, type Actor } from '../lib/permissions';
+import { inPlaceWords } from '../lib/organization';
 
 /** `refused`: said in the note's place after a choice was not saved. */
 interface Props { draft: Draft; actor: Actor; refused?: string }

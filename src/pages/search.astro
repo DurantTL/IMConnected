@@ -1,8 +1,8 @@
 ---
-import { organizationFor } from '../lib/organization';
 import Base from '../layouts/Base.astro';
 import { sectionsFor } from '../lib/sections';
 import '../styles/story-search.css';
+import { organizationFor } from '../lib/organization';
 const shown = sectionsFor(Astro.isPrerendered);
 const org = organizationFor(Astro.isPrerendered); // built with the defaults; organization-static.ts rewrites them
 ---

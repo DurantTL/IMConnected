@@ -3,7 +3,6 @@
 // page works inside either without changes of its own. It keeps the current frame's class names, so page styles and
 // scripts find what they expect. No styles here: styles/admin-new.css, sent by the layout.
 import type { NewGroup } from '../lib/admin-menu';
-import { organization } from '../lib/organization';
 import NewMenu from './NewMenu.astro';
 import NewStart from './NewStart.astro';
 import NewIcon from './NewIcon.astro';
@@ -12,6 +11,7 @@ import NewBar from './NewBar.astro';
 import NewSettingsTabs from './NewSettingsTabs.astro';
 import ViewAsBanner from './ViewAsBanner.astro';
 import AdminSignOutForget from './AdminSignOutForget.astro';
+import { organization } from '../lib/organization';
 
 interface Props { groups: NewGroup[]; active?: string; current?: string; waiting: Record<string, number>; initials: string; crumb: string; role: string; wide?: boolean; compact?: boolean }
 const { groups, active, current, waiting, initials, crumb, role, wide, compact } = Astro.props;

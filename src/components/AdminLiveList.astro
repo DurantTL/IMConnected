@@ -1,5 +1,4 @@
 ---
-import { inZone } from '../lib/organization';
 // "Live on the site" on /admin/announcements and /admin/events (issue #168): every live, non-draft item of the page's type,
 // straight from the stories table through listStoriesPage() (the same type rule and rows as /admin/published). It has its
 // own page parameter, `livePage`, so it never disturbs the drafts table's `page`.
@@ -10,6 +9,7 @@ import { fmtTime, sectionLabel } from '../lib/admin-ui';
 import { siteUrl } from '../lib/draft-http';
 import BulkBar from './BulkBar.astro';
 import { storyScope } from '../lib/permissions';
+import { inZone } from '../lib/organization';
 
 interface Props { kind: 'announcement' | 'event'; view: ListView; back: string }
 const { kind, view, back } = Astro.props;
