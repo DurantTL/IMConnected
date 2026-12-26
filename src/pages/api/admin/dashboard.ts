@@ -7,7 +7,8 @@ import { getDb } from '../../../lib/db';
 import { field, readForm } from '../../../lib/auth/form';
 import { OTHER_USER, otherUser } from '../../../lib/page-user';
 import { homePath } from '../../../lib/permissions';
-import { SCHEMES } from '../../../lib/actor-sql';
+import { SCHEMES, type Scheme } from '../../../lib/actor-sql';
+import { darkSheet } from '../../../lib/dark-sheet';
 import { safeDestination } from '../../../lib/sign-in-return';
 
 export const prerender = false;
@@ -23,9 +24,11 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (scheme) {
     if (!(SCHEMES as readonly string[]).includes(scheme)) return say(400, 'Choose Device, Light or Dark.');
     getDb().prepare('UPDATE users SET color_scheme = ? WHERE id = ?').run(scheme, user.id);
+    // The menu's buttons ask with a script, so the page and what is typed or staged on it stay.
+    if (request.headers.get('accept') === 'application/json') return Response.json({ ok: true, scheme, sheet: darkSheet(scheme as Scheme) });
     // Back where they were: a listed page rebuilt from its parts, else a bare dashboard path, else My account.
-    const back = field(form, 'back', 300);
-    const where = safeDestination(back) ?? (/^\/admin(\/[a-z0-9-]+)+$/.test(back) ? back : '/admin/account?look=saved#appearance');
+    const back = field(form, 'back', 1000), path = back.split('?')[0];
+    const where = safeDestination(back) ?? (/^\/admin(\/[a-z0-9-]+)+$/.test(path) ? path : '/admin/account?look=saved#appearance');
     return new Response(null, { status: 303, headers: { Location: where } });
   }
   const to = field(form, 'to', 8);

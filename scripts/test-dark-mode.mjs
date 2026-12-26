@@ -376,6 +376,10 @@ async function choice() {
   let r = await post('writer', { scheme: 'dark', page_user: String(P.writer.id), id: String(P.light.id), back: '/admin/my-work' });
   check('the choice is a form post that comes back to the page', r.status === 303 && r.loc === '/admin/my-work' && scheme('writer') === 'dark', `${r.status} ${r.loc}`);
   check('...only one’s own, with no audit entry', others() === before && one('SELECT COUNT(*) n FROM audit_log').n === audits);
+  for (const [back, want] of [['/admin/media?source=hidden', '/admin/media'], ['/admin/roles?role=contributor', '/admin/roles'], ['/admin/content?type=event', '/admin/content?type=event']]) {
+    r = await post('writer', { scheme: 'dark', back });
+    check(`a page with a query comes back to that page (${back})`, r.loc === want, r.loc);
+  }
   for (const back of ['https://evil.invalid/', '//evil.invalid', '/admin/..%2f', '/submit/', '']) {
     r = await post('writer', { scheme: 'dark', back });
     check(`a way back that is not ours is not followed (${back || 'none'})`, r.loc === '/admin/account?look=saved#appearance', r.loc);
@@ -385,6 +389,24 @@ async function choice() {
   check('a cross-origin post is refused', (await post('writer', { scheme: 'light' }, { origin: 'https://evil.invalid' })).status === 403 && scheme('writer') === 'dark');
   check('an unknown choice is refused', (await post('writer', { scheme: 'sepia' })).status === 400 && scheme('writer') === 'dark');
   check('signed out, it is refused', (await post(null, { scheme: 'light' })).status >= 300);
+
+  const staged = await open('dark', { os: 'light' });
+  await staged.go('/admin/organization');
+  await staged.fill('.org-form input[name=name]', 'Typed and not saved');
+  const press = (v) => staged.click(`.adm-side .nd-scheme button[value=${v}]`);
+  const till = (v) => staged.waitForFunction((x) => document.querySelector(`.adm-side .nd-scheme button[value=${x}]`).getAttribute('aria-pressed') === 'true', v);
+  await press('light'); await till('light');
+  check('the buttons change the colors in place', scheme('dark') === 'light' && (await bg(staged)) !== 'rgb(8, 28, 41)');
+  await press('dark'); await till('dark');
+  check('...back to dark, with what was typed still there', scheme('dark') === 'dark' && (await bg(staged)) === 'rgb(8, 28, 41)' && await staged.inputValue('.org-form input[name=name]') === 'Typed and not saved');
+  await press('device'); await till('device');
+  const light = await bg(staged); await staged.emulateMedia({ colorScheme: 'dark' });
+  check('...and Device follows the device', light !== 'rgb(8, 28, 41)' && (await bg(staged)) === 'rgb(8, 28, 41)');
+  await staged.route('**/api/admin/dashboard', (route) => route.fulfill({ status: 200, contentType: 'text/html', body: 'Sign in' }));
+  await press('light'); await staged.waitForFunction(() => document.querySelector('.adm-side .nd-scheme-said').textContent);
+  check('a choice that was not saved is said, and nothing changes', scheme('dark') === 'device' && (await bg(staged)) === 'rgb(8, 28, 41)' && await staged.inputValue('.org-form input[name=name]') === 'Typed and not saved');
+  await staged.context().close();
+  run("UPDATE users SET color_scheme = 'dark' WHERE id = ?", P.dark.id);
 
   const page = await open('writer', { js: false, os: 'light' });
   await page.go('/admin/account');

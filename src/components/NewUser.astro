@@ -9,7 +9,28 @@ const here = Astro.url.pathname + Astro.url.search;
 <div class="adm-user">
   <a class="adm-site-link" href="/">View website <span aria-hidden="true">→</span></a>
   <p class="adm-who"><span class="adm-avatar" aria-hidden="true">{initials}</span><span class="adm-who-text">{user.name || user.email}</span></p>
-  {!Astro.locals.viewAs && <form class="nd-scheme" method="post" action="/api/admin/dashboard" aria-label="Dark mode"><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="back" value={here} />{[['device', 'Device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, label]) => <button type="submit" name="scheme" value={v} aria-pressed={chosen === v ? 'true' : 'false'} title={v === 'device' ? 'Follow this device' : `${label} colors`}>{label}</button>)}</form>}
+  {!Astro.locals.viewAs && <form class="nd-scheme" method="post" action="/api/admin/dashboard" aria-label="Dark mode"><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="back" value={here} />{[['device', 'Device'], ['light', 'Light'], ['dark', 'Dark']].map(([v, label]) => <button type="submit" name="scheme" value={v} aria-pressed={chosen === v ? 'true' : 'false'} title={v === 'device' ? 'Follow this device' : `${label} colors`}>{label}</button>)}<p class="nd-scheme-said" role="status"></p></form>}
   {!Astro.locals.viewAs && <form method="post" action="/api/admin/dashboard"><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="to" value="current" /><button type="submit" title="Back to the current dashboard"><span class="adm-label">Back to the current dashboard</span></button></form>}
   <form method="post" action="/api/admin/logout"><button type="submit" title="Sign out"><span class="adm-label">Sign out</span></button></form>
 </div>
+<script is:inline>
+  // Changes the colors in place, so nothing typed or staged on the page is lost. Without it the form posts and comes back.
+  (() => {
+    const forms = document.querySelectorAll('.nd-scheme');
+    let last = 0;
+    forms.forEach((form) => form.addEventListener('submit', async (e) => {
+      if (!e.submitter) return;
+      e.preventDefault();
+      const turn = ++last, body = new URLSearchParams(new FormData(form)), said = form.querySelector('.nd-scheme-said');
+      body.set('scheme', e.submitter.value);
+      let got;
+      try { got = await (await fetch(form.action, { method: 'POST', body, headers: { Accept: 'application/json' } })).json(); } catch { /* said below */ }
+      if (turn !== last) return;
+      said.textContent = got?.ok ? '' : 'Not saved. Reload the page and try again.';
+      if (!got?.ok) return;
+      document.querySelector('style[data-dark]')?.remove();
+      if (got.sheet) { const style = document.createElement('style'); style.dataset.dark = got.scheme; style.textContent = got.sheet; document.head.append(style); }
+      forms.forEach((f) => f.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.value === got.scheme))));
+    }));
+  })();
+</script>

@@ -46,6 +46,7 @@ body.admin.nd :is(.ed-btn:not(.primary), .ed-icon-btn, .ed-toolbar button, .sb-c
 :where(body.admin.nd) :where(input:not([type=checkbox], [type=radio], [type=color]), select, textarea) { background-color: var(--adm-card); color: var(--adm-ink); }
 body.admin.nd ::placeholder { color: var(--adm-muted); opacity: 1; }
 body.admin.nd.nd.nd :is(button, .cms-btn, .ed-btn):disabled { background: var(--adm-well); color: var(--adm-muted); border-color: var(--adm-line); opacity: 1; }
+body.admin.nd input[type=file]:disabled::file-selector-button { background: var(--adm-well); color: var(--adm-muted); }
 /* The little drawings of the photo layouts. */
 body.admin.nd .lay-mini i { background: var(--adm-field); opacity: .8; }
 body.admin.nd .ed-layout:has(input:checked) .lay-mini i { background: #4f93b5; opacity: 1; }

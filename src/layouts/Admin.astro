@@ -11,7 +11,7 @@ import ViewAsBanner from '../components/ViewAsBanner.astro';
 import AdminSignOutForget from '../components/AdminSignOutForget.astro';
 import newCss from '../styles/admin-new.css?inline';
 // Issue #298: the dark set, sent by the server with the page so nothing flashes. Light sends none of it.
-import darkCss from '../styles/admin-dark.css?inline';
+import { darkSheet } from '../lib/dark-sheet';
 import { getSection, inSectionOrder } from '../lib/sections';
 import { DEFAULT_ORGANIZATION } from '../lib/organization-rules';
 import { organization, inPlaceWords, zoneShortWords } from '../lib/organization';
@@ -38,7 +38,7 @@ const signedIn = !!(user && Astro.locals.session?.mfaPassed);
 // Issue #250: the person's own choice. Sign-in pages always look the same.
 const isNew = signedIn && !!user!.newDashboard;
 const scheme = isNew ? (user!.colorScheme ?? 'device') : 'light';
-const dark = scheme === 'light' ? '' : `@media screen${scheme === 'dark' ? '' : ' and (prefers-color-scheme: dark)'} {\n${darkCss}}`;
+const dark = darkSheet(scheme);
 const waiting: Record<string, number> = {};
 if (signedIn) {
   try {
