@@ -431,7 +431,11 @@ async function exactVersion() {
   await op('editor', src, 'check');
   run('DELETE FROM drafts WHERE id = ?', copy);
   const second = madeId(await op('news', src, 'make', { new_language: 'fr' }));
-  check('a copy of a checked one is not marked', second > 0 && draft(second).machine_translated === 0);
+  check('a copy of a checked one waits as well: the check was of the other draft', second > 0 && waits(second), String(second));
+  await save('news', second, { language: 'es' });
+  await publish('news', second);
+  check('...so neither can that be published in the first language', !draft(second).slug);
+  run('DELETE FROM drafts WHERE id = ?', second);
   // Steps that change no words carry the check; words by someone who may not check end it.
   const planned = await req('news', 'POST', `/api/admin/drafts/${src}/schedule`, { version: String(draft(src).updated_at), publish_at: `${day(-20)}T10:00` });
   check('scheduling keeps the check', !!draft(src).publish_at && checkedNow(src), planned.loc);
@@ -474,6 +478,75 @@ async function exactVersion() {
   await publish('editor', off);
   check('...and published', !!draft(off).slug);
   feature('languages'); await sleep(1300);
+}
+
+async function history() {
+  section('earlier versions remember whose words they were');
+  const revisions = (id) => q('SELECT id, payload FROM draft_revisions WHERE draft_id = ? ORDER BY id DESC', id).map((r) => ({ id: r.id, ...JSON.parse(r.payload) }));
+  const restore = (who, id, revision) => req(who, 'POST', `/api/admin/drafts/${id}/revisions`, { version: String(draft(id).updated_at), revisionId: String(revision) });
+  const MACHINE = 'Texto sintetico de una maquina que nadie ha leido todavia, lo bastante largo para publicarse en esta prueba.';
+  const send = (n, over) => agent('/api/agent/stories', { title: `Synthetic history ${n}`, body: MACHINE, section: 'news', area: 'churches', author: 'Synthetic', sourceUrl: `https://example.invalid/hist-${n}`, language: 'es', ...over });
+  // The box is unticked with a rewrite, then the machine's words come back.
+  let id = (await send('one')).data.id;
+  await save('editor', id, { machinePresent: '1', body: BODY });
+  check('an editor rewrites it and unticks the box', draft(id).machine_translated === 0 && draft(id).body === BODY);
+  let old = revisions(id).find((r) => r.fields.body === MACHINE);
+  check('the earlier version says it was a machine’s, beside the fields an older release reads', old?.machine === 'unchecked' && !('machine' in old.fields), JSON.stringify(old?.machine));
+  await restore('news', id, old.id);
+  check('restoring it brings the mark back', draft(id).body === MACHINE && waits(id));
+  await publish('news', id);
+  check('...so it cannot be published', !draft(id).slug);
+  await save('editor', id, { machinePresent: '1', body: BODY });
+  await restore('editor', id, revisions(id).find((r) => r.fields.body === MACHINE).id);
+  check('unchecked words come back unchecked for anyone', draft(id).body === MACHINE && waits(id));
+  // Words that had been checked.
+  await op('editor', id, 'check');
+  await save('news', id, { body: BODY + ' Changed.' });
+  old = revisions(id)[0];
+  check('a checked version is kept as checked, also when the change ended the check', old.machine === 'checked' && old.fields.body === MACHINE, String(old.machine));
+  await restore('news', id, old.id);
+  check('restored by someone who may not check, it waits', draft(id).body === MACHINE && waits(id));
+  await restore('editor', id, old.id);
+  check('...by someone who may, it is checked', draft(id).body === MACHINE && checkedNow(id));
+  // A revision from before languages keeps the draft's mark.
+  run("UPDATE draft_revisions SET payload = json_remove(payload, '$.machine') WHERE id = ?", old.id);
+  await restore('news', id, old.id);
+  check('a version that does not say keeps the mark', waits(id));
+  await op('editor', id, 'check');
+  await save('editor', id, { machinePresent: '1', title: 'Synthetic history one, by hand' });
+  await restore('news', id, old.id);
+  check('...or keeps it off', draft(id).machine_translated === 0);
+  // Studio publishes over a rejected one: what it replaces stays a machine's in the history.
+  id = (await send('two', { title: 'Synthetic history studio' })).data.id;
+  await op('editor', id, 'check');
+  await publish('editor', id);
+  const slug = draft(id).slug, title = slug.slice(11).replaceAll('-', ' ');
+  await agent('/api/agent/stories/reopen', { slug, requestId: 'synthetic-history-1', changes: { body: MACHINE + ' Otra vez.' } });
+  await save('news', id, { title: 'Synthetic history studio x' });
+  // Built from modules too, so that Studio's plain text is what takes them away.
+  run('UPDATE drafts SET story_blocks = ? WHERE id = ?', JSON.stringify([{ id: 'p1', type: 'text', text: MACHINE + ' En partes.' }]), id);
+  await req('news', 'POST', `/api/admin/drafts/${id}/reject`, { version: String(draft(id).updated_at), page_user: String(PEOPLE.news.id) });
+  const r = await req(null, 'POST', '/api/publish', JSON.stringify({ newsletter: { name: 'Synthetic', issueDate: slug.slice(0, 10) }, stories: [{ ref: 'one', title, section: 'news', area: 'churches', author: 'Synthetic', body: BODY, photos: [] }] }), { Authorization: `Bearer ${PUBLISH}`, 'Content-Type': 'application/json' });
+  check('Studio publishes over it', r.status === 200 && draft(id).status === 'published' && draft(id).machine_translated === 0, `${r.status} ${draft(id).status} ${slug} ${r.text.slice(0, 200)}`);
+  check('...the history says what it took away', revisions(id)[0].machine === 'unchecked' && revisions(id)[0].fields.storyBlocks.length === 1, String(revisions(id)[0].machine));
+  await req('news', 'POST', '/api/admin/stories/edit', { slug });
+  await restore('news', id, revisions(id).find((x) => x.fields.body.includes('Otra vez')).id);
+  check('opened again and restored, the agent’s words wait', draft(id).body.includes('En partes') && waits(id));
+  await publish('news', id);
+  check('...and are not published', !!story(slug) && !story(slug).body.includes('En partes'));
+  // Without JavaScript the review buttons post the whole form.
+  id = (await send('three', { language: 'fr' })).data.id;
+  run('INSERT INTO draft_photos (draft_id, url, alt, caption, position, created_at) VALUES (?, ?, ?, ?, 0, 1)', id, 'https://example.invalid/three.jpg', 'A made-up stall', 'A made-up caption');
+  const photo = one('SELECT id FROM draft_photos WHERE draft_id = ?', id).id;
+  const approve = (caption, alt = 'A made-up stall') => req('news', 'POST', `/api/admin/drafts/${id}/approve`, { ...fields(id), language: 'fr', machinePresent: '1', page_user: String(PEOPLE.news.id), [`photo_${photo}_caption`]: caption, [`photo_${photo}_alt`]: alt });
+  await op('editor', id, 'check');
+  let a = await approve('A made-up caption');
+  check('approving with nothing changed keeps the check', draft(id).review_state === 'approved' && checkedNow(id), a.loc);
+  a = await approve('Another caption');
+  check('...with a changed caption it ends', one('SELECT caption FROM draft_photos WHERE id = ?', photo).caption === 'Another caption' && waits(id), a.loc);
+  await op('editor', id, 'check');
+  a = await approve('Another caption', 'Another description');
+  check('...and with a changed description', one('SELECT alt FROM draft_photos WHERE id = ?', photo).alt === 'Another description' && waits(id), a.loc);
 }
 
 async function agentMarks() {
@@ -593,6 +666,17 @@ async function lists() {
   check('...and the parts before and after are other stories', steps.includes('fx-1') && steps.includes('fx-3') && !steps.includes('fx-2'), steps.join());
   const typed = (await get('/admin/topics/series/1', 'admin')).text + (await get('/admin/topics?series=1', 'admin')).text;
   if (typed.includes('Shown as part')) check('the dashboard says the same', typed.includes('of 3 ·') && !typed.includes('of 5 ·'));
+  // One block of the home page, several areas or sections: never two versions of a story.
+  seedStories([...[1, 2, 3, 4].map((i) => [`fx-top${i}`, { date: day(1) }]), ['fx-w', { area: 'schools', date: day(0) }], ['fx-w-es', { language: 'es', set: 'fx-w', area: 'camp', date: day(0) }],
+    ['fx-v', { section: 'features', date: day(4) }], ['fx-v-es', { language: 'es', set: 'fx-v', section: 'youth', area: 'pathfinders', date: day(4) }],
+    ['fx-x', { section: 'features', additional_sections: '["youth"]', date: day(4) }]]);
+  await restart();
+  const blocks = (await get('/')).text.split(/<section /);
+  const areas = blocks.filter((b) => b.includes('area-col')).join('');
+  check('the areas of a section show a story in one language', areas.includes('/stories/fx-w/') !== areas.includes('/stories/fx-w-es/'), [...new Set(areas.match(/stories\/[\w-]+/g))].join(' '));
+  const all = blocks.join('');
+  check('...and so do two section rails', all.includes('/stories/fx-v/') && !all.includes('/stories/fx-v-es/'));
+  check('...the same story may still be in both', (all.match(/href="\/stories\/fx-x\/"/g) ?? []).length >= 2, String((all.match(/href="\/stories\/fx-x\/"/g) ?? []).length));
   // Sitemaps.
   const xml = (await get('/sitemap.xml')).text, entry = xml.match(/<url><loc>[^<]*\/stories\/fx-f-es\/<\/loc>.*?<\/url>/)?.[0] ?? '';
   check('the sitemap names the version for everyone else', /hreflang="x-default" href="[^"]*\/stories\/fx-f\/"/.test(entry), entry);
@@ -754,8 +838,8 @@ try {
   await agentApi();
   await readers();
   // TRY_ALL=1 goes on to the next part when one throws (to see what an older build does).
-  if (process.env.TRY_ALL) for (const part of [exactVersion, agentMarks, studioOver, notTold, lists, linkSteps]) { try { await part(); } catch (e) { check(part.name, false, e.message); if (server.exitCode !== null) await start(); } }
-  else { await exactVersion(); await agentMarks(); await studioOver(); await notTold(); await lists(); await linkSteps(); }
+  if (process.env.TRY_ALL) for (const part of [exactVersion, history, agentMarks, studioOver, notTold, lists, linkSteps]) { try { await part(); } catch (e) { check(part.name, false, e.message); if (server.exitCode !== null) await start(); } }
+  else { await exactVersion(); await history(); await agentMarks(); await studioOver(); await notTold(); await lists(); await linkSteps(); }
   await rollback();
   await screens();
   await big();
