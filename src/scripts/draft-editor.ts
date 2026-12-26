@@ -134,11 +134,11 @@ if (form) {
     conflictEl.hidden = false;
     notSaved();
   }
-  function finallyRefused() {
+  function finallyRefused(why = `You can’t change this ${noun} any more, so your changes were not saved.`) {
     conflict = true;
     presence.stop();
     for (const link of conflictEl.querySelectorAll<HTMLElement>('[data-conflict-latest], [data-conflict-reload]')) link.hidden = true;
-    showNotSaved(`You can’t change this ${noun} any more, so your changes were not saved.`);
+    showNotSaved(why);
   }
   // Short, so the text below does not move; the reason is almost always the connection.
   const couldNotSave = () => {
@@ -168,8 +168,9 @@ if (form) {
       presence.lost(why);
       notSaved();
     } else if (status === 404 || (status === 403 && !data.fixable)) {
-      // Final: published, rejected, moved or no longer theirs. The answer says nothing about which, and neither does this.
-      finallyRefused();
+      // Final: published, rejected, moved or no longer theirs. The answer says nothing about which, and neither does this
+      // (a type that is turned off is no secret: issue #296).
+      finallyRefused(data?.reason === 'feature_off' && typeof data.error === 'string' ? `Your changes were not saved. ${data.error}` : undefined);
     } else if (data.error) {
       // Refused as it stands (too long, a bad date, a section they don't look after, which choosing another one fixes): autosave waits for a change, so it can't keep the session alive.
       // Too busy or too slow (408, 429) and an unreadable transfer are not the draft's fault.
@@ -238,7 +239,7 @@ if (form) {
       const t = new Date(data.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(noun === 'page' ? { timeZone: zone() } : {}) }) + (noun === 'page' ? ` ${zoneShort()}` : '');
       // Issues #184 and #185: a choice that was kept out is announced by its field's own note. When that note is out of
       // sight (another tab, a closed group) the save status says it instead.
-      const refused = ['author', 'church', 'topics', 'series'].filter((kind) => data[kind]?.refused);
+      const refused = ['author', 'church', 'topics', 'series', 'newsletter'].filter((kind) => data[kind]?.refused);
       if (refused.length) kept.push(...refused);
       const unseen = refused.filter((kind) => !document.querySelector(`[data-${kind}-note]`)?.getClientRects().length).map((kind) => String(data[kind].note));
       say([`Last saved ${t} by ${data.savedBy}${unseen.length ? '.' : ''}`, ...unseen].join(' '), unseen.length > 0);

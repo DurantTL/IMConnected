@@ -12,6 +12,7 @@ import {
 } from '../../../../../lib/drafts';
 import { readDraftFields, intParam } from '../../../../../lib/draft-form';
 import { LINK_FIELD, SEES_ALL, choiceDropped, choiceDroppedText, type LinkKindName } from '../../../../../lib/link-choice';
+import { featureOn, kindOn } from '../../../../../lib/features';
 import { droppedTags } from '../../../../../lib/topic-choice';
 import { publishDraftItem, rejectDraftItem } from '../../../../../lib/bulk-actions';
 import { readNoteKind } from '../../../../../lib/story-notes';
@@ -90,7 +91,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const photosJson = action === 'photos' && /application\/json/i.test(accept);
   const isJson = (action === 'save' && !nativeSave) || action === 'preview' || photosJson;
   // An unreadable form is a broken transfer, not a wrong draft: the editor tries it again.
-  const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code], ...(code === 'form_unreadable' ? { retry: true } : {}) }) : back({ e: code }));
+  const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code], ...(code === 'form_unreadable' ? { retry: true } : {}), ...(code === 'feature_off' ? { reason: code } : {}) }) : back({ e: code }));
 
   if (typeOff) return refuse('feature_off', 403);
 
@@ -115,7 +116,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     // Published or rejected by someone else in the meantime is a conflict too: the typed text must be kept the same way.
     const closed = r.code === 'closed';
     const named = r.reason === 'conflict' || closed || r.code === 'review_locked';
-    return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), ...(closed ? { closed: true } : {}), ...(r.code === 'section_not_yours' ? { fixable: true } : {}), error: r.message, ...(named ? { lastChange: lastChange() } : {}) });
+    return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), ...(r.code === 'feature_off' ? { reason: r.code } : {}), ...(closed ? { closed: true } : {}), ...(r.code === 'section_not_yours' ? { fixable: true } : {}), error: r.message, ...(named ? { lastChange: lastChange() } : {}) });
   };
 
   if (action === 'preview') {
@@ -203,6 +204,11 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // The editor form as it stands, saved under the version check. Returns a finished response when it cannot be.
   const saveFields = (): { updatedAt: number } | Response => {
     if (version === null) return refuse('stale_page');
+    // Issue #296: a page opened before a type or the newsletter was turned off can still choose it. That is said, never lost.
+    const asked = form.get('announcementKind');
+    if (typeof asked === 'string' && !kindOn(asked)) return refuse('type_off');
+    const issue = draft.newsletterIssue, issueLost = !featureOn('newsletter') && form.has('newsletterIssuePresent')
+      && (String(form.get('newsletterIssue') ?? '') !== String(issue?.number ?? '') || String(form.get('newsletterPosition') ?? '') !== String(issue?.position ?? ''));
     let parsed;
     // Posted values for things this person may not set are dropped before they are even read (saveDraft keeps the stored ones).
     const item = loadDraftItem(draft.id);
@@ -228,7 +234,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     if (!r.ok) return refusedJson(r);
     if (saveAuditDue(user.id, draft.id)) audit('draft.save', { userId: user.id, target: `draft:${draft.id}`, ip });
     const states = linkStates();
-    dropped = [...(['author', 'church'] as const).filter((kind) => choiceDropped(form.get(LINK_FIELD[kind]), states[kind].offered)), ...droppedTags(form, tagPickerState(user, getDraft(draft.id)!))];
+    dropped = [...(['author', 'church'] as const).filter((kind) => choiceDropped(form.get(LINK_FIELD[kind]), states[kind].offered)), ...droppedTags(form, tagPickerState(user, getDraft(draft.id)!)), ...(issueLost ? ['newsletter' as const] : [])];
     return { updatedAt: r.updatedAt };
   };
 
@@ -252,7 +258,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       note: dropped.includes(kind) ? choiceDroppedText(kind, can(user, SEES_ALL[kind])) : kind === 'topics' ? tags.topicsNote : tags.seriesNote,
       ...(dropped.includes(kind) ? { refused: true } : {}),
     });
-    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(design ? { design } : {}) });
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(dropped.includes('newsletter') ? { newsletter: { refused: true, note: choiceDroppedText('newsletter', false) } } : {}), ...(design ? { design } : {}) });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.

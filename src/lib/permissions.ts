@@ -267,7 +267,7 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
  * src/lib/work-sql.ts says the same in SQL.
  */
 export function canBeAssigned(actor: Actor | null | undefined, item: DraftItem | null): boolean {
-  return !!item && isOpen(item) && can(actor, 'draft.edit', { ...item, reviewState: 'draft' });
+  return !!item && isOpen(item) && can(actor, 'draft.edit', { ...item, reviewState: 'draft', off: false });
 }
 
 /** For a route: 'hidden' answers 404 (the draft's existence is private), 'forbidden' answers 403. */

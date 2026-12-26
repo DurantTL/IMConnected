@@ -5,6 +5,7 @@
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { invalidateStories } from './public-cache';
+import { hiddenKindSql } from './features';
 import { userMay } from './draft-access';
 import { can, type Actor } from './permissions';
 import { bylineKey, sameByline, validProfileSlug } from './byline';
@@ -76,7 +77,7 @@ export function visibleAuthor(slug: string | undefined): Author | null {
 export function linkedCounts(): Map<number, { shown: number; differs: number }> {
   const names = new Map(listAuthors().map((a) => [a.id, authorNames(a)]));
   const out = new Map<number, { shown: number; differs: number }>();
-  for (const r of getDb().prepare("SELECT author_id, author FROM stories WHERE author_id > 0 AND status = 'live' AND draft = 0").all() as { author_id: number; author: string }[]) {
+  for (const r of getDb().prepare(`SELECT author_id, author FROM stories WHERE author_id > 0 AND status = 'live' AND draft = 0${hiddenKindSql()}`).all() as { author_id: number; author: string }[]) {
     const mine = names.get(Number(r.author_id));
     if (!mine) continue;
     const c = out.get(Number(r.author_id)) ?? { shown: 0, differs: 0 };

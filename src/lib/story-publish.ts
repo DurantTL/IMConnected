@@ -22,7 +22,7 @@ import { slugify } from './submission';
 import { clean, escapeHtmlInMarkdown, validDate } from './storyfile';
 import { renderMarkdownSafe } from './markdown';
 import { getDb } from './db';
-import { loadActor, loadDraftItem, userMay, storyCreator, storyItem } from './draft-access';
+import { loadActor, loadDraftItem, userMay, storyCreator, storyItem, storyKindOff } from './draft-access';
 import { can, mayMoveStory, mergeAdditional, withoutSection } from './permissions';
 import { invalidateStories } from './public-cache';
 import { recordNote, type PublicNote } from './story-notes';
@@ -378,6 +378,7 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       }
       if (row) {
         const actor = loadActor(userId);
+        if (storyKindOff(slug)) throw new EditorError('feature_off'); // the live story it would replace is hidden, not theirs to lack
         if (!can(actor, 'story.edit', storyItem(slug, row.section))) throw new EditorError(scheduled ? 'schedule_owner_not_allowed' : 'not_allowed');
         if (!can(actor, 'story.feature', storyItem(slug, row.section)) || !can(actor, 'story.feature', storyItem(slug, story.section))) {
           featuredKept = story.featured !== (row.featured === 1);

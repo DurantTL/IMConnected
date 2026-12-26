@@ -84,8 +84,7 @@ function migration() {
   check('the four built-in roles are seeded', seeded.map((r) => r.id).join() === 'admin,contributor,editor,section' && seeded.every((r) => r.builtin === 1 && r.name === C.BUILTIN_ROLES[r.id].name));
   for (const id of C.BUILTIN_ROLE_IDS) {
     const stored = d.prepare('SELECT permission p, scope s FROM role_permissions WHERE role_id = ?').all(id).map((r) => `${r.p} ${r.s}`).sort();
-    // features.manage (issue #296) has no seeded row: administrators hold everything without one, and it can be given to nobody.
-    check(`the seeded rows of ${id} are the ones the code holds`, stored.join() === C.BUILTIN_ROLES[id].grants.filter(([p]) => p !== 'features.manage').map(([p, s]) => `${p} ${s}`).sort().join(), stored.join());
+    check(`the seeded rows of ${id} are the ones the code holds`, stored.join() === C.BUILTIN_ROLES[id].grants.map(([p, s]) => `${p} ${s}`).sort().join(), stored.join());
   }
   d.close();
 }

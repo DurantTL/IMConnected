@@ -235,7 +235,7 @@ try {
   run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1');
   seed();
   if (!(await start(ROOT, PORT, dataDir))) throw new Error('the server did not start: ' + logs.join(''));
-  check('migration 068: the table is there, empty, and seeds no permission', !!one("SELECT 1 FROM schema_migrations WHERE name = '068_features.sql'") && version() === 0 && !one("SELECT 1 FROM role_permissions WHERE permission = 'features.manage' AND role_id <> 'custom-x'"));
+  check('migration 068: the table is there, empty, and only the administrator is seeded', !!one("SELECT 1 FROM schema_migrations WHERE name = '068_features.sql'") && version() === 0 && one("SELECT group_concat(role_id) r FROM role_permissions WHERE permission = 'features.manage' AND role_id <> 'custom-x'").r === 'admin');
   for (let i = 0; i < 40 && !(await get('/api/search?q=synthetic')).data?.ok; i++) await sleep(250);
 
   section('nothing saved: the same as the release before');
@@ -333,6 +333,10 @@ try {
   r = await post(`/api/admin/stories/edit`, { slug: EVENT, page_user: String(P.admin.id) });
   check('editing a live event that is off is refused', /e=feature_off/.test(r.loc) || r.status === 403, `${r.status} ${r.loc}`);
   check('none of it changed a row', stored() === rows);
+  r = await req(null, 'GET', `/images/stories/${EVENT}/old.png`);
+  check('the old photo address of a hidden item answers like one that never existed', r.status === 404, `${r.status} ${r.loc}`);
+  r = await req(null, 'POST', '/submit/', {});
+  check('posting to the hidden form page is not the page either', r.status === 404, String(r.status));
   const studio = (slugTitle) => ({ newsletter: { name: 'Synthetic Issue', issueDate: '2027-02-22' }, stories: [{ ref: 'a', title: slugTitle, section: 'news', area: 'churches', author: 'Studio Author', body: 'A made-up body.', photos: [] }] });
   r = await req(null, 'POST', '/api/publish', undefined, { headers: { Authorization: `Bearer ${PUBLISH}` }, json: studio('Synthetic supper') });
   check('Studio cannot publish over a hidden event: the whole request is refused', r.status >= 400 && r.status < 500 && /turned off/.test(r.text) && stored() === rows, `${r.status} ${r.text.slice(0, 200)}`);
@@ -373,6 +377,12 @@ try {
   for (let i = 0; i < 50 && !one('SELECT publish_error FROM drafts WHERE id = ?', DRAFTS.event).publish_error; i++) await sleep(200);
   const held = one('SELECT status, publish_error, publish_fail_count, publish_at FROM drafts WHERE id = ?', DRAFTS.event);
   check('not published: the reason is stored and it is not tried again', held.status === 'new' && held.publish_error === 'feature_off' && held.publish_fail_count >= 3 && held.publish_at !== null, JSON.stringify(held));
+  r = await get('/admin/home', 'modern');
+  check('Home names the stopped publish and why', /data-problem="schedule"/.test(r.text) && r.text.includes('Scheduled publish stopped: this type is turned off'), String(r.status));
+  r = await get(`/admin/drafts/${DRAFTS.event}`, 'admin');
+  check('its page offers Unschedule and Reject', r.text.includes(`/api/admin/drafts/${DRAFTS.event}/unschedule`) && r.text.includes(`/api/admin/drafts/${DRAFTS.event}/reject`) && r.text.includes('Once its type is turned on again'));
+  r = await post(`/api/admin/drafts/${DRAFTS.event}/unschedule`, { version: String(one('SELECT updated_at u FROM drafts WHERE id = ?', DRAFTS.event).u), page_user: String(P.admin.id) });
+  check('and Unschedule works while it is off', r.status === 303 && one('SELECT publish_at p FROM drafts WHERE id = ?', DRAFTS.event).p === null, `${r.status} ${r.loc}`);
   run('UPDATE drafts SET publish_at = NULL, publish_at_by = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, publish_claimed_at = NULL WHERE id = ?', DRAFTS.event);
   await start(ROOT, PORT, dataDir);
 
@@ -406,6 +416,35 @@ try {
   check('a draft saved while features are off keeps its church, topics, series and issue', one('SELECT title FROM drafts WHERE id = ?', DRAFTS.story).title.endsWith('saved while off') && kept() === was, `${was} ${kept()}`);
   run("UPDATE drafts SET title = 'Synthetic draft story', status = 'new' WHERE id = ?", DRAFTS.story);
   await context.close();
+
+  section('a page opened before the switch');
+  await turnOff([]);
+  context = await open(1280, true); tab = await context.newPage();
+  const errors = []; tab.on('pageerror', (e) => errors.push(e.message)); tab.on('dialog', (d) => d.accept());
+  await tab.goto(`${BASE}/admin/drafts/${DRAFTS.story}`, { waitUntil: 'networkidle' });
+  await turnOff(['events', 'newsletter']);
+  const status = tab.locator('#save-status'), stands = kept();
+  await tab.locator('input[name="announcementKind"][value="event"]').check({ force: true });
+  await tab.locator('#save-btn').click();
+  await tab.waitForFunction(() => /turned off on this site, so nothing was saved/.test(document.getElementById('save-status').textContent), null, { timeout: 15000 });
+  check('choosing a type that was turned off is said, and nothing is stored', kept() === stands && !/Last saved/.test(await status.textContent()));
+  await tab.locator('input[name="announcementKind"][value="story"]').check({ force: true });
+  await tab.locator('select[name="newsletterIssue"]').evaluate((e) => { e.value = e.value ? '' : [...e.options].find((o) => o.value).value; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+  await tab.locator('#save-btn').click();
+  await tab.waitForFunction(() => /newsletter issue was not saved/.test(document.getElementById('save-status').textContent), null, { timeout: 15000 });
+  check('a newsletter issue that could not be saved is said; the rest is saved', kept() === stands && /Last saved/.test(await status.textContent()));
+  await turnOff([]);
+  await tab.goto(`${BASE}/admin/drafts/${DRAFTS.event}`, { waitUntil: 'networkidle' });
+  await turnOff(['events']);
+  await tab.fill('#f-title', 'Typed while it was turned off');
+  await tab.locator('#save-btn').click();
+  await tab.locator('#conflict:visible, .ed-dock :text("turned off")').first().waitFor({ timeout: 15000 });
+  check('an open event says its type was turned off, and keeps the words', /turned off/.test(await tab.locator('.ed-dock').innerText()) && await tab.inputValue('#f-title') === 'Typed while it was turned off' && errors.length === 0, errors.join());
+  r = await req('admin', 'POST', `/api/admin/drafts/${DRAFTS.story}/save`, { version: String(one('SELECT updated_at u FROM drafts WHERE id = ?', DRAFTS.story).u), title: 'x', announcementKind: 'event', page_user: String(P.admin.id) }, { headers: { Accept: 'text/html' } });
+  check('without JavaScript it is said too', r.status === 303 && /e=type_off/.test(r.loc), `${r.status} ${r.loc}`);
+  await context.close();
+  run("UPDATE drafts SET title = 'Synthetic draft story', status = 'new' WHERE id = ?", DRAFTS.story);
+  await turnOff(['topics', 'churches', 'newsletter', 'listen']);
 
   if (SHOTS) {
     section('screenshots');

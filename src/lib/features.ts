@@ -59,8 +59,6 @@ export function featuresOff(): readonly FeatureKey[] {
 }
 
 export const featureOn = (key: FeatureKey): boolean => !featuresOff().includes(key);
-/** For pages that are also built ahead of time: the build never opens the database, so they are built with all on. */
-export const featureOnFor = (prerendered: boolean, key: FeatureKey): boolean => prerendered || featureOn(key);
 
 export const sitePathOff = (pathname: string): boolean => pathIsOff(pathname, featuresOff(), 'site');
 export const adminPathOff = (pathname: string): boolean => pathIsOff(pathname, featuresOff(), 'admin');

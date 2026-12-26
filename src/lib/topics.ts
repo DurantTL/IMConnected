@@ -102,14 +102,14 @@ export function mergedInto(slug: string | undefined): Tag | null {
 /** Every story that holds a topic or a series: live ones counted for the lists. */
 export function liveCounts(kind: TagKind): Map<number, number> {
   const out = new Map<number, number>();
-  const rows = getDb().prepare("SELECT topics, series_id FROM stories WHERE status = 'live' AND draft = 0").all() as { topics: string; series_id: number | null }[];
+  const rows = getDb().prepare(`SELECT topics, series_id FROM stories WHERE status = 'live' AND draft = 0${hiddenKindSql()}`).all() as { topics: string; series_id: number | null }[];
   for (const r of rows) for (const id of kind === 'topic' ? tagIds(r.topics) : r.series_id ? [Number(r.series_id)] : []) out.set(id, (out.get(id) ?? 0) + 1);
   return out;
 }
 
 /** Live parts of one series in their public order, with the typed part number. */
 export const seriesParts = (id: number): { slug: string; title: string; part: number; date: string }[] =>
-  (getDb().prepare("SELECT slug, title, series_part AS part, date FROM stories WHERE series_id = ? AND status = 'live' AND draft = 0 ORDER BY series_part, date, published_at, slug").all(id) as { slug: string; title: string; part: number; date: string }[]);
+  (getDb().prepare(`SELECT slug, title, series_part AS part, date FROM stories WHERE series_id = ? AND status = 'live' AND draft = 0${hiddenKindSql()} ORDER BY series_part, date, published_at, slug`).all(id) as { slug: string; title: string; part: number; date: string }[]);
 
 /** Another live story already numbered `part` in this series? (Public information, so anyone editing may be warned.) */
 export const partTaken = (seriesId: number, part: number, slug: string | null): boolean =>

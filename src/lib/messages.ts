@@ -124,6 +124,7 @@ export const ERRORS = {
   review_note_required: 'Write a note that says what needs to change.',
   review_note_long: 'The note is longer than 2,000 characters.',
   review_incomplete: 'Not sent for review yet. Your work is saved.',
+  type_off: 'That type (announcement or event) is turned off on this site, so nothing was saved. Choose another type. An administrator can turn it on in Settings, under Features.',
   save_invalid: 'Some fields were not valid, so nothing was saved. Check the fields and save again.',
   work_conflict: 'Someone else changed who is working on this, or its due date, so your choice was not saved. Check how it stands now and choose again.',
   assignee_bad: 'That person can’t work on this draft now, so nothing was saved. Choose someone else.',

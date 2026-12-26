@@ -331,6 +331,8 @@ const BAR_NAMES: Record<string, string> = {
       {typeOff && (
         <p class="admin-note" role="status" id="type-off">{typeOff === 'event' ? 'Events are turned off on this site, so this event' : 'Announcements are turned off on this site, so this announcement'} is not shown to readers and can’t be changed or published. Nothing has been deleted. An administrator can turn them on in Settings, under Features.</p>
       )}
+      {typeOff && scheduledAt !== null && may('draft.unschedule') && <section class="ed-card"><h2>Schedule</h2><DraftScheduled draft={draft} at={scheduledAt} mayUnschedule /></section>}
+      {typeOff && open && may('draft.reject') && <section class="ed-card"><h2>Reject this draft</h2><DraftRejectForm draft={draft} /></section>}
 
       {open && !editable && !typeOff && !(writer && (draft.reviewState === 'submitted' || draft.reviewState === 'approved') && !item?.scheduled) && (
         <p class="admin-note" role="status" id="draft-read-only">This draft is scheduled to be published{scheduledAt !== null ? <> on {fmtChicago(scheduledAt)}</> : null}, so you can’t change it. Ask an editor if it needs a change.</p>

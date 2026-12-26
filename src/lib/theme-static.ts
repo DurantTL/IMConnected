@@ -57,14 +57,14 @@ export function builtPage(client: string, url: string): string | null {
 
 /** True when the request was answered here (a built page under a theme); false leaves it to the adapter. */
 export function themedStatic(req: IncomingMessage, res: ServerResponse, client: string): boolean {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  const reads = req.method === 'GET' || req.method === 'HEAD';
   let file = builtPage(client, req.url ?? '/');
   // A built page of a feature that is off (the Submit page) is the ordinary 404, never cached.
   let status = 200;
   if (file && sitePathOff(`/${path.relative(path.resolve(client), path.dirname(file)).split(path.sep).join('/')}`)) {
     status = 404;
     file = builtPage(client, '/404.html');
-  }
+  } else if (!reads) return false;
   const body = file ? themedHtmlFile(file) ?? (status === 404 ? fs.readFileSync(file, 'utf8') : null) : null;
   if (body === null) return false;
   // No validators: a browser asks again and gets the theme that is saved at that moment.
