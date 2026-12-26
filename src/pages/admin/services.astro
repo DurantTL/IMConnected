@@ -19,7 +19,10 @@ if (!can(user, 'services.manage')) return new Response('Administrators only.', {
 let session = Astro.locals.session!;
 const ip = clientIp(Astro.request, Astro.clientAddress);
 
-let error = '', success = '';
+// A save answers with a redirect, so refreshing the page never posts a key again.
+const DONE: Record<string, string> = { saved: 'Saved.', removed: 'The saved settings were removed.', unchanged: 'No changes to save.' };
+const n = Astro.url.searchParams.get('n') ?? '';
+let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
 /** The service a message is about, and the plain (never secret) text typed into its refused form. */
 let about = '';
 let typed: Record<string, string> = {};
@@ -65,7 +68,7 @@ if (Astro.request.method === 'POST') {
           const out = action === 'save' ? saveService(def, input, Number(version), user.id, ip) : removeService(def, Number(version), user.id, ip);
           if (out.result === 'conflict') fail(409, conflict);
           else if (out.result === 'invalid') { keep(); fail(400, out.error); }
-          else success = out.result === 'removed' ? 'The saved settings were removed.' : out.result === 'unchanged' ? 'No changes to save.' : 'Saved.';
+          else return Astro.redirect(`/admin/services?n=${out.result}`, 303);
         }
       }
     }
@@ -115,17 +118,17 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
               <>
                 <label for={id(f.def.id)}>{f.def.label}{!f.def.required && ' (optional)'}</label>
                 {f.def.secret ? (
-                  <input id={id(f.def.id)} name={`field_${f.def.id}`} type="password" autocomplete="new-password" spellcheck="false" maxlength={f.def.max} aria-describedby={id(`${f.def.id}-help`)} data-lpignore="true" data-1p-ignore />
+                  <input id={id(f.def.id)} name={`field_${f.def.id}`} type="password" autocomplete="new-password" spellcheck="false" aria-describedby={id(`${f.def.id}-help`)} data-lpignore="true" data-1p-ignore />
                 ) : (
                   <input id={id(f.def.id)} name={`field_${f.def.id}`} type="text" maxlength={f.def.max} spellcheck="false" autocapitalize="none" autocomplete="off" value={about === s.def.id && f.def.id in typed ? typed[f.def.id] : f.value} aria-describedby={id(`${f.def.id}-help`)} />
                 )}
                 <p class="admin-note" id={id(`${f.def.id}-help`)}>
-                  {f.def.secret && (f.source === 'saved' ? 'A key is saved. Leave this empty to keep it, or enter a new one to replace it. ' : f.source === 'reenter' ? 'Enter the key again. ' : '')}{f.def.help}
+                  {f.def.secret && (f.source === 'saved' ? 'A key is saved. Leave this empty to keep it, or enter a new one to replace it. ' : f.source === 'reenter' ? 'Enter the key again. ' : '')}{!f.def.secret && f.source === 'reenter' && 'What was saved here can’t be read. Enter it again. '}{f.def.help}
                 </p>
               </>
             ))}
             {needFresh && <FreshField id={id('code')} hasPasskeys={hasPk} />}
-            <button type="submit">{open.some((f) => f.def.secret && f.kept) ? 'Replace' : 'Save'}</button>
+            <button type="submit">{open.some((f) => f.def.secret && f.kept) ? 'Save changes' : 'Save'}</button>
           </form>
         )}
         {s.kept && (

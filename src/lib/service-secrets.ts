@@ -15,6 +15,7 @@ import { getDb } from './db';
 import { dataDir } from './db/db-core.mjs';
 import { subkey } from './auth/secret';
 import { audit } from './auth/audit';
+import { markScrub, scrubWithRetry } from './db-scrub';
 
 export interface ServiceField {
   id: string;
@@ -38,6 +39,8 @@ export interface ServiceDef {
   fields: readonly ServiceField[];
 }
 
+// A sender's name has none of the characters that give an address header another meaning (a comma would make two senders).
+const NAME = '[^\\p{Cs}<>",;:@()\\[\\]\\\\]{1,100}';
 const ADDRESS = '[^\\s@<>()\\[\\]\\\\,;:"]+@[^\\s@<>()\\[\\]\\\\,;:"]+\\.[^\\s@<>()\\[\\]\\\\,;:"]+';
 
 export const SERVICES: readonly ServiceDef[] = [
@@ -47,7 +50,7 @@ export const SERVICES: readonly ServiceDef[] = [
     about: 'The service that sends the site’s email: invitations, review notices, confirmations and thank-you notes.',
     fields: [
       { id: 'api_key', label: 'API key', secret: true, required: true, max: 200, pattern: /^[\x21-\x7e]+$/, rule: 'The API key is one line with no spaces.', env: 'RESEND_API_KEY', help: 'From your Resend account.' },
-      { id: 'from', label: 'Sender address', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${ADDRESS}|[^<>"]{1,100}<${ADDRESS}>)$`), rule: 'Enter the sender as name@example.org or Name <name@example.org>.', env: 'EMAIL_FROM', help: 'On a domain verified in Resend, for example IMConnected <stories@example.org>.' },
+      { id: 'from', label: 'Sender address', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${ADDRESS}|${NAME}<${ADDRESS}>)$`, 'u'), rule: 'Enter the sender as name@example.org or Name <name@example.org>. The name can’t contain commas, colons, semicolons, quotes, brackets, @ or backslashes.', env: 'EMAIL_FROM', help: 'On a domain verified in Resend, for example IMConnected <stories@example.org>.' },
       { id: 'reply_to', label: 'Reply-to address', secret: false, required: false, max: 200, pattern: new RegExp(`^${ADDRESS}$`), rule: 'Enter the reply-to as one address, name@example.org.', env: 'EMAIL_REPLY_TO', help: 'Where replies go. Left empty, the site’s contact address is used.' },
     ],
   },
@@ -221,6 +224,8 @@ export function planService(def: ServiceDef, input: Record<string, string>, env:
   const secrets: Record<string, unknown> = { ...(row?.secrets ?? {}) };
   const changed: string[] = [];
   let dropsSecret = false;
+  // Damaged stored data is replaced as a whole.
+  const unreadable = !!row && !row.secrets;
   const missing: ServiceField[] = [];
   for (const f of def.fields) {
     if (env[f.env]) continue;
@@ -231,7 +236,7 @@ export function planService(def: ServiceDef, input: Record<string, string>, env:
     if (typed) {
       present = true;
       if (f.secret) {
-        dropsSecret ||= has(secrets, f.id);
+        dropsSecret ||= unreadable || has(secrets, f.id);
         secrets[f.id] = sealSecret(def.id, f.id, typed);
         changed.push(f.id);
       } else if (before.state !== 'ok' || before.value !== typed) {
@@ -255,14 +260,17 @@ export function planService(def: ServiceDef, input: Record<string, string>, env:
 /**
  * Replace the whole (small) table with `write` applied, inside the caller's transaction. SQLite can leave an old copy of a
  * row in a page's unused part when it rearranges it; emptying the table overwrites its pages (`secure_delete` is on).
+ * Every column is written back, those a newer release added included.
  */
 function writeRow(service: string, config: object, secrets: object, version: number, userId: number): void {
   const db = getDb();
-  const rest = db.prepare('SELECT * FROM service_secrets WHERE service <> ?').all(service) as Record<string, string | number | null>[];
+  const all = db.prepare('SELECT * FROM service_secrets').all() as Record<string, string | number | null>[];
+  const mine = { ...all.find((r) => r.service === service), service, config: JSON.stringify(config), secrets: JSON.stringify(secrets), version, updated_by: userId, updated_at: Date.now() };
   db.exec('DELETE FROM service_secrets');
-  const insert = db.prepare('INSERT INTO service_secrets (service, config, secrets, version, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
-  for (const r of rest) insert.run(r.service, r.config, r.secrets, r.version, r.updated_by, r.updated_at);
-  insert.run(service, JSON.stringify(config), JSON.stringify(secrets), version, userId, Date.now());
+  for (const row of [...all.filter((r) => r.service !== service), mine]) {
+    const cols = Object.keys(row);
+    db.prepare(`INSERT INTO service_secrets (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...Object.values(row));
+  }
 }
 
 function transaction<T>(work: () => T): T {
@@ -275,19 +283,6 @@ function transaction<T>(work: () => T): T {
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
-  }
-}
-
-/** Empty the write-ahead log, which still holds the earlier page. Best effort: a busy reader only delays it. */
-function checkpoint(): void {
-  const db = getDb();
-  try {
-    db.exec('PRAGMA busy_timeout = 100');
-    db.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
-  } catch {
-    /* SQLite checkpoints again later */
-  } finally {
-    db.exec('PRAGMA busy_timeout = 5000');
   }
 }
 
@@ -305,10 +300,11 @@ export function saveService(def: ServiceDef, input: Record<string, string>, expe
     if (!c) return { result: 'unchanged' };
     writeRow(def.id, c.config, c.secrets, version + 1, userId);
     drops = c.dropsSecret;
+    if (drops) markScrub('service_keys_scrub_pending');
     audit('service.update', { userId, target: `service:${def.id}`, detail: { service: def.id, fields: c.fields }, ip });
     return { result: 'saved' };
   });
-  if (drops) checkpoint();
+  if (drops) scrubWithRetry();
   return out;
 }
 
@@ -321,10 +317,11 @@ export function removeService(def: ServiceDef, expected: number, userId: number,
     const empty = (o: Record<string, unknown> | null) => !!o && Object.keys(o).length === 0;
     if (!row || (empty(row.config) && empty(row.secrets))) return { result: 'unchanged' };
     writeRow(def.id, {}, {}, row.version + 1, userId);
+    markScrub('service_keys_scrub_pending');
     audit('service.remove', { userId, target: `service:${def.id}`, detail: { service: def.id, fields }, ip });
     return { result: 'removed' };
   });
-  if (out.result === 'removed') checkpoint();
+  if (out.result === 'removed') scrubWithRetry();
   return out;
 }
 

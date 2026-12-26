@@ -129,7 +129,7 @@ async function pure() {
   check('a key with spaces is refused without echoing it', r.result === 'invalid' && !r.error.includes('two words'));
   r = S.saveService(def, { api_key: 'k'.repeat(201), from: 'a@example.org' }, 0, 7, 'ip', {});
   check('an over-long key is refused', r.result === 'invalid' && /too long/.test(r.error));
-  for (const from of ['not an address', 'A <a@example.org>\r\nBcc: x@evil.invalid', 'a@example.org, b@example.org']) {
+  for (const from of ['not an address', 'A <a@example.org>\r\nBcc: x@evil.invalid', 'a@example.org, b@example.org', 'a@example.org, B <b@example.org>', 'boss@example.net <a@example.org>', 'undisclosed: <a@example.org>', 'Smith, J. <a@example.org>', 'A\\B <a@example.org>', 'A (B) <a@example.org>', 'A\ud800 <a@example.org>']) {
     check(`sender ${JSON.stringify(from)} is refused`, S.saveService(def, { api_key: KEY_A, from }, 0, 7, 'ip', {}).result === 'invalid');
   }
   r = S.saveService(def, { api_key: KEY_A, from: 'Synthetic <news@example.org>' }, 0, 7, 'ip', {});
@@ -173,27 +173,43 @@ async function pure() {
   w.prepare("UPDATE service_secrets SET secrets = json_set(secrets, '$.later_field', 'x'), config = json_set(config, '$.later_option', 'y') WHERE service = 'resend'").run();
   w.prepare("INSERT INTO service_secrets (service, config, secrets, version, updated_at) VALUES ('from-a-newer-release', '{}', ?, 1, 1)").run(JSON.stringify({ api_key: sealed }));
   check('unknown fields and services are ignored', view().status === 'saved' && S.serviceViews({}).length === S.SERVICES.length);
+  // A newer release may also have added a column; every row keeps it.
+  w.exec("ALTER TABLE service_secrets ADD COLUMN later_column TEXT NOT NULL DEFAULT ''");
+  w.exec("UPDATE service_secrets SET later_column = 'kept ' || service");
   const old = row().secrets;
   check('replace', S.saveService(def, { api_key: KEY_B }, 1, 7, 'ip', {}).result === 'saved' && S.serviceValue('resend', 'api_key', {}) === KEY_B);
   check('...keeping what a newer release saved', /later_field/.test(row().secrets) && /later_option/.test(row().config) && !!w.prepare("SELECT 1 x FROM service_secrets WHERE service = 'from-a-newer-release'").get());
+  check('...and every column it added', w.prepare('SELECT service, later_column c FROM service_secrets').all().every((x) => x.c === `kept ${x.service}`));
   check('...and the replaced ciphertext is gone from the files', !dbBytes(dir).includes(JSON.parse(old).api_key.split('.')[3]));
+
+  // A reader (the nightly backup) in the way: the clearing is remembered and finished later.
+  const D = await vite.ssrLoadModule('/src/lib/db-scrub.ts');
+  const reader = openDatabase(dir);
+  reader.exec('BEGIN');
+  reader.prepare('SELECT count(*) FROM service_secrets').get();
+  const held = JSON.parse(row().secrets).api_key.split('.')[3];
+  check('a replace while something is reading still saves', S.saveService(def, { api_key: KEY_A }, 2, 7, 'ip', {}).result === 'saved');
+  check('...and the clearing is still pending', D.scrubPending(['service_keys_scrub_pending']) && !D.scrubPending(['corrections_scrub_pending']));
+  reader.exec('COMMIT');
+  reader.close();
+  check('...then finished, and the old ciphertext is gone', D.scrubWithRetry() && !D.scrubPending() && !dbBytes(dir).includes(held));
 
   // error text
   const dirty = `request with ${KEY_B} failed; also ${encodeURIComponent(KEY_A)} ${Buffer.from(KEY_B).toString('base64')} Authorization: Bearer abcdefgh12345678 api_key=zzzz9999yyyy "password": "hunter2hunter2"\nnext`;
-  const clean = S.redactSecrets(new Error(dirty), [KEY_A], {});
+  const clean = S.redactSecrets(new Error(dirty), [KEY_B], {});
   check('redactSecrets removes saved, given and credential-looking values', !leaked(Buffer.from(clean), [KEY_A, KEY_B]).length && !/abcdefgh12345678|zzzz9999yyyy|hunter2/.test(clean) && !/\n/.test(clean) && /request with \[redacted\] failed/.test(clean), clean);
   check('...and the server’s own value', !S.redactSecrets(`x ${KEY_ENV}`, [], env).includes(KEY_ENV));
   check('...never throwing, at most 500 characters', S.redactSecrets(undefined) === '' && S.redactSecrets('a'.repeat(2000)).length === 500);
 
   // remove
   const cipher = JSON.parse(row().secrets).api_key.split('.')[3];
-  check('remove with a stale version is a conflict', S.removeService(def, 1, 7, 'ip').result === 'conflict');
-  check('removed', S.removeService(def, 2, 7, 'ip').result === 'removed' && view().status === 'not_set' && view().version === 3 && S.serviceValue('resend', 'api_key', {}) === undefined);
+  check('remove with a stale version is a conflict', S.removeService(def, 2, 7, 'ip').result === 'conflict');
+  check('removed', S.removeService(def, 3, 7, 'ip').result === 'removed' && view().status === 'not_set' && view().version === 4 && S.serviceValue('resend', 'api_key', {}) === undefined);
   check('...the ciphertext is gone from the files (secure_delete, checkpoint)', !dbBytes(dir).includes(cipher));
-  check('...removing again changes nothing', S.removeService(def, 3, 7, 'ip').result === 'unchanged');
+  check('...removing again changes nothing', S.removeService(def, 4, 7, 'ip').result === 'unchanged');
   check('a form opened before the removal cannot save over it', S.saveService(def, { api_key: KEY_A, from: 'a@example.org' }, 0, 7, 'ip', {}).result === 'conflict');
   const audits = w.prepare("SELECT action, target, detail FROM audit_log ORDER BY id").all();
-  check('audit entries: service and field names only', audits.map((a) => a.action).join() === 'service.update,service.update,service.remove' && audits.every((a) => a.target === 'service:resend' && Object.keys(JSON.parse(a.detail)).join() === 'service,fields') && !/example\.org/.test(JSON.stringify(audits)) && leaked(Buffer.from(JSON.stringify(audits))).length === 0, JSON.stringify(audits));
+  check('audit entries: service and field names only', audits.map((a) => a.action).join() === 'service.update,service.update,service.update,service.remove' && audits.every((a) => a.target === 'service:resend' && Object.keys(JSON.parse(a.detail)).join() === 'service,fields') && !/example\.org/.test(JSON.stringify(audits)) && leaked(Buffer.from(JSON.stringify(audits))).length === 0, JSON.stringify(audits));
   check('no key in the database files', leaked(dbBytes(dir)).length === 0);
   w.close();
 }
@@ -264,6 +280,13 @@ const version = () => String(row()?.version ?? 0);
 const save = (who, over = {}, opts) => req(who, 'POST', '/admin/services', { action: 'save', service: 'resend', version: version(), page_user: String(PEOPLE[who]?.id ?? ''), field_api_key: KEY_A, field_from: 'Synthetic News <news@example.org>', field_reply_to: '', ...over }, opts);
 const remove = (who, over = {}) => req(who, 'POST', '/admin/services', { action: 'remove', service: 'resend', version: version(), page_user: String(PEOPLE[who].id), confirm: 'yes', ...over });
 const stale = (name) => { PEOPLE[name].token = addSession(PEOPLE[name].id, Date.now() - 3600_000); run('UPDATE totp_credentials SET last_used_step = 0 WHERE user_id = ?', PEOPLE[name].id); run('DELETE FROM login_attempts'); };
+/** A post, then the page its redirect opens. `posted` is the status of the post itself. */
+const then = async (who, answer) => {
+  const first = await answer;
+  if (first.status !== 303) return { ...first, posted: first.status };
+  if (!/^\/admin\/services\?n=(saved|removed|unchanged)$/.test(first.loc)) return { ...first, posted: first.status, text: '' };
+  return { ...(await req(who, 'GET', first.loc)), posted: 303 };
+};
 const secretInputs = (html) => [...html.matchAll(/<input[^>]*type="password"[^>]*>/g)].map((m) => m[0]);
 const invite = async (email) => {
   const n = mails.length;
@@ -328,10 +351,10 @@ async function screen(encrypt) {
   check('a wrong code: refused, nothing saved', r.status === 401 && stored() === empty, String(r.status));
   r = await save('admin', { code: totp(), field_from: 'nonsense' });
   check('a form that would be refused says why before using the code', r.status === 400 && stored() === empty && one('SELECT last_used_step s FROM totp_credentials WHERE user_id = ?', PEOPLE.admin.id).s === 0 && !leaked(Buffer.from(r.text)).length, String(r.status));
-  r = await save('admin', { code: totp() });
-  check('with a fresh code: saved', r.status === 200 && r.text.includes('Saved.') && /data-status="saved"/.test(r.text), `${r.status}`);
+  r = await then('admin', save('admin', { code: totp() }));
+  check('with a fresh code: saved, answered with a redirect so a refresh posts nothing', r.posted === 303 && r.status === 200 && r.text.includes('Saved.') && /data-status="saved"/.test(r.text), `${r.status}`);
   check('...who and when', /data-changed[^>]*>Last changed by Synthetic admin on [A-Z][a-z]{2} \d/.test(r.text), /data-changed[^<]*<?[^<]*/.exec(r.text)?.[0]);
-  check('...the button now says Replace, and the field is still empty', />Replace<\/button>/.test(r.text) && !/\svalue=/.test(secretInputs(r.text)[0]));
+  check('...the button now says Save changes, the field is still empty and never cuts a pasted key short', />Save changes<\/button>/.test(r.text) && !/maxlength/.test(secretInputs(r.text)[0]) && !/\svalue=/.test(secretInputs(r.text)[0]));
   check('...stored encrypted', /"api_key":"v1\./.test(row().secrets) && !leaked(Buffer.from(stored())).length && row().updated_by === PEOPLE.admin.id);
 
   const saved = stored();
@@ -356,7 +379,7 @@ async function screen(encrypt) {
   // the saved key sends email
   let sent = await invite('invitee.one@synthetic.invalid');
   check('with nothing set on the server, email is sent with the saved key and sender', sent.length === 1 && sent[0].auth === `Bearer ${KEY_A}` && JSON.parse(sent[0].body).from === 'Synthetic News <news@example.org>', `${sent.length}`);
-  r = await save('admin', { field_api_key: KEY_B });
+  r = await then('admin', save('admin', { field_api_key: KEY_B }));
   check('replaced', r.status === 200 && r.text.includes('Saved.'));
   sent = await invite('invitee.two@synthetic.invalid');
   check('...and used at once', sent.length === 1 && sent[0].auth === `Bearer ${KEY_B}`);
@@ -397,7 +420,7 @@ async function screen(encrypt) {
   sent = await invite('invitee.four@synthetic.invalid');
   check('...nothing is sent with an unreadable key, and nothing breaks', sent.length === 0);
   check('...no log line holds stored data', !logs.slice(logged).join('').includes(JSON.parse(row().secrets).api_key.split('.')[3]) && stored() === before);
-  r = await save('admin', { field_api_key: KEY_C });
+  r = await then('admin', save('admin', { field_api_key: KEY_C }));
   check('entering it again fixes it', r.status === 200 && /data-status="saved"/.test(r.text), `${r.status}`);
 
   // remove
@@ -405,7 +428,7 @@ async function screen(encrypt) {
   check('server restarts', await start({ AUTH_SECRET: OTHER_SECRET }));
   const cipher = JSON.parse(row().secrets).api_key.split('.')[3];
   check('(the ciphertext is in the files before)', dbBytes().includes(cipher));
-  r = await remove('admin');
+  r = await then('admin', remove('admin'));
   check('removed: Not set', r.status === 200 && r.text.includes('The saved settings were removed.') && /data-status="not_set"/.test(r.text) && row().secrets === '{}' && row().config === '{}', `${r.status}`);
   check('...gone from the database files (secure_delete on)', !dbBytes().includes(cipher) && leaked(dbBytes()).length === 0);
   const gone = q("SELECT * FROM audit_log WHERE action = 'service.remove'");

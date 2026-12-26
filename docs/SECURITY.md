@@ -21,7 +21,7 @@
 - A saved key is write only. No page, API answer, log, audit entry or error message carries it; the form field is always empty. Audit entries name the service and the fields. The nightly backup holds the encrypted form only, and `AUTH_SECRET` is not in the backup.
 - A value set in the server's environment wins and is never stored.
 - If `AUTH_SECRET` changes, or a stored value is damaged, the screen says "Enter the key again"; nothing else breaks. Someone with both the database and `AUTH_SECRET` can read the keys, so keep the two apart and replace the keys at their services if either may have leaked together.
-- Replacing or removing a key rewrites the small table and empties the write-ahead log (`secure_delete` is on), so the old ciphertext does not stay in the database file. Backups made earlier still hold it, encrypted; revoke the old key at the service when that matters.
+- Replacing or removing a key rewrites the small table and empties the write-ahead log (`secure_delete` is on), so the old ciphertext does not stay in the database file. If a reader such as the nightly backup is in the way, the server keeps trying until it is done (`src/lib/db-scrub.ts`). Backups made earlier still hold it, encrypted; revoke the old key at the service when that matters.
 
 ## Roles and permissions
 
