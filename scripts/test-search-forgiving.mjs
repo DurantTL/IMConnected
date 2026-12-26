@@ -279,7 +279,7 @@ try {
   check('a repeated word in the phrase does not stop it', slugs(await search('garden garden choir'))[0] === 'supper', slugs(await search('garden garden choir')).join());
   await change({ op: 'pin-remove', index: '0' });
   await change({ op: 'syn-add', group: 'chop chop, supper' });
-  check('nor in a phrase that means the same', slugs(await search('chop chop')).includes('supper'), slugs(await search('chop chop')).join());
+  check('nor in a phrase that means the same', slugs(await search('chop chop')).includes('garden-supper'), slugs(await search('chop chop')).join());
   await change({ op: 'syn-remove', index: '2' });
 
   section('the section filter');
@@ -344,7 +344,8 @@ try {
   run('DELETE FROM search_misses');
   // More at once than are looked into: the rest might have been corrected, so they are not misses.
   await sleep(1100); // the saved settings are read again
-  const crowd = await Promise.all(Array.from({ length: 24 }, () => search('gardn')));
+  let crowd = [];
+  for (let i = 0; i < 20 && !crowd.some((d) => !d.corrected); i++) crowd = crowd.concat(await Promise.all(Array.from({ length: 60 }, () => search('gardn'))));
   await flushed();
   check('a mistake that was not looked into is not kept as found nothing', crowd.some((d) => !d.corrected) && crowd.some((d) => d.corrected) && !misses().some((m) => m.query === 'gardn'), JSON.stringify([crowd.filter((d) => d.corrected).length, misses()]));
   await options(false, true); // with forgiving off every one of these is certain

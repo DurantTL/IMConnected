@@ -11,7 +11,7 @@ import { anyStory, forgetOldText, indexIsComplete, reindexStale, searchIndex, st
 import { fold, matchRules, MAX_RESULTS, type SearchHit } from './search';
 import { searchPages, type PageHit } from './page-search';
 import { searchSettings } from './search-store';
-import { closest, vocabulary } from './search-vocabulary';
+import { closest, isFresh, vocabulary } from './search-vocabulary';
 import { expandedQuery, highlightWords, phraseKey, segments, wordsIn, type SearchSettings } from './search-words';
 
 export interface SearchOutcome {
@@ -144,10 +144,12 @@ async function forgive(db: DatabaseSync, terms: string[], section: string | unde
     if (!wrong.length || wrong.length > MAX_WRONG_WORDS) return undefined;
     const v = await vocabulary(db);
     if (!v) return UNTRIED;
+    // An older list (stories changed a moment ago) may lack the very word that was meant.
+    const nothing = isFresh(db, v) ? undefined : UNTRIED;
     const choices: string[][] = [];
     for (const w of wrong) {
       const near = await closest(v, w.t, listed);
-      if (!near.length) return undefined;
+      if (!near.length) return nothing;
       choices.push(near);
     }
     const best = choices.map((c) => c[0]);
@@ -159,7 +161,7 @@ async function forgive(db: DatabaseSync, terms: string[], section: string | unde
       const found = searchFor(db, fixed, section, settings);
       if (found.hits.length || found.pages.length) return { ...found, to: fixed.join(' ') };
     }
-    return undefined;
+    return nothing;
   } finally {
     correcting--;
   }

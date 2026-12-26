@@ -81,6 +81,9 @@ export async function vocabulary(db: DatabaseSync): Promise<Vocabulary | undefin
   return current;
 }
 
+/** Does this list have the words of every story as they are now? */
+export const isFresh = (db: DatabaseSync, v: Vocabulary): boolean => v.key === keyOf(db);
+
 /** The closest words, best first: fewest wrong letters, then in most stories. `extra` are words listed as meaning the same. */
 export async function closest(v: Vocabulary, folded: string, extra: string[], limit = 3): Promise<string[]> {
   if (!fixable(folded)) return [];
