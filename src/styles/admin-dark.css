@@ -18,7 +18,7 @@ html body.admin.nd {
   --adm-fill: #8ecbe8; --adm-fill-hover: #b6def1; --adm-on-fill: #05202c; --adm-on-gold: #05202c;
   --adm-danger: #ffab9b; --adm-danger-hover: #ffc6bb;
   --adm-side-bg: #05141e; --adm-on-side: #f2f7f9; --adm-on-side-muted: #c9dbe4;
-  --adm-dark-button: #1d4b5e;
+  --adm-dark-button: #8ecbe8;
   /* words and lines that have a shade of their own */
   --adm-bad: #ffab9b; --adm-bad-ink: #ffbcae; --adm-bad-line: #a8625a; --adm-bad-soft: #3f201b;
   --adm-ok-ink: #9be0c1; --adm-ok-line: #3d7d63; --adm-ok-soft: #10362a;
@@ -39,9 +39,13 @@ body.admin.nd :is(.rv-text, .rv-announced) {
 body.admin.nd :is(.rv-text, .rv-announced) :is(h1, h2, h3, h4, h5) { color: var(--ink); }
 body.admin.nd :is(.rv-text, .rv-announced) :focus-visible { outline-color: var(--focus); }
 /* Fields and outlined buttons: an edge that shows (3:1). Light keeps the hairlines it had. */
-body.admin.nd :is(input:not([type=checkbox], [type=radio]), select, textarea) { border-color: var(--adm-field); }
+/* The class is repeated to outrank each page's own field rules. */
+body.admin.nd.nd.nd :is(input:not([type=checkbox], [type=radio]), select, textarea) { border-color: var(--adm-field); }
 body.admin.nd :is(.ed-btn:not(.primary), .ed-icon-btn, .ed-toolbar button, .sb-controls button, .sb-start-writing button, .sb-library button, .sb-starters button, .sb-preview-tools button, .sb-focal-values button, .sb-zoom-controls button, .sb-properties button, .ph-replace button, .ed-photo .ops button) { border-color: var(--adm-field); }
 /* A field with no colors of its own, the hint inside it, and a button that waits. */
 :where(body.admin.nd) :where(input:not([type=checkbox], [type=radio], [type=color]), select, textarea) { background-color: var(--adm-card); color: var(--adm-ink); }
 body.admin.nd ::placeholder { color: var(--adm-muted); opacity: 1; }
 body.admin.nd :is(button, .cms-btn, .ed-btn):disabled { opacity: .7; }
+/* The little drawings of the photo layouts. */
+body.admin.nd .lay-mini i { background: var(--adm-field); opacity: .8; }
+body.admin.nd .ed-layout:has(input:checked) .lay-mini i { background: #4f93b5; opacity: 1; }

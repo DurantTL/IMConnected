@@ -80,6 +80,8 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Rolling back
 
+**Dark mode** (issue #298, migration `066_color_scheme.sql`, additive: `users.color_scheme`, `device` for everyone). The release before it ignores the column and is always light; each person's choice returns after updating again.
+
 **The new dashboard** (issue #250, migration `064_new_dashboard.sql`, additive: `users.new_dashboard`, 0 for everyone). The release before it ignores the column, so everyone sees the current dashboard there, and each person's choice returns after updating again.
 
 **Sign-in and security** (issue #246, migration `062_account_controls.sql`, additive: the `security_settings` table and `users.paused_until`). The release before it ignores both, so **while it runs a paused account can sign in again** (disable the account first if it must stay out), every sign-in method is allowed, the standard times (7 days, 12 hours, 10 minutes, 7-day invitations) apply and any email domain can be invited. Devices keep their short names. Everything returns after updating again. To go back to the standard settings without rolling back, a person with access to the server runs `node scripts/reset-security-settings.mjs` (add an email address to end that account's pause).

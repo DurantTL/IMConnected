@@ -296,7 +296,7 @@ async function walk() {
     await page.click('.adm-top [data-help]');
     await page.waitForTimeout(600);
     // Under 640px Help is a page of its own.
-    check(`${width}: help opens`, width === 1280 ? await page.locator('dialog[open]').count() === 1 : page.url().endsWith('/admin/help'));
+    check(`${width}: help opens`, width === 1280 ? await page.locator('dialog[open]').count() === 1 : new URL(page.url()).pathname === '/admin/help', page.url());
     await page.evaluate(() => { for (const d of document.querySelectorAll('dialog[open] details')) d.open = true; });
     await measure(page, `${width} help open`, { focus: width === 1280, hover: false });
     const tour = page.locator('[data-tour]:visible').first();
@@ -343,7 +343,7 @@ async function walk() {
   }
   await page.context().close();
   const writer = await open('writer', { os: 'dark' });
-  for (const url of ['/admin/home', '/admin/content', '/admin/my-work', '/admin/editors']) { await writer.go(url); await measure(writer, `writer ${url}`, { focus: false, hover: false }); }
+  for (const url of ['/admin/home', '/admin/content', '/admin/my-work', '/admin/find?q=editors']) { await writer.go(url); await measure(writer, `writer ${url}`, { focus: false, hover: false }); }
   await writer.context().close();
   section('error states and a writer');
 }

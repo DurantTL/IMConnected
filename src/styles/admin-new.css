@@ -192,3 +192,5 @@ body.nd .nd-tabs ul a[aria-current] { border-bottom-color: var(--adm-navy); back
   body.nd .nd-tool span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 @media print { body.nd .nd-bar, body.nd .nd-new, body.nd .nd-tool, body.nd .nd-tour, body.nd .nd-tabs { display: none !important; } }
+/* The Dark mode card on My account. */
+body.nd .look-choice { border: 0; padding: 0; margin: 0; }
