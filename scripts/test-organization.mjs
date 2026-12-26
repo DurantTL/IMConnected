@@ -339,6 +339,11 @@ try {
   check('(setup) a publish is scheduled for 9:30 in Chicago', row().publish_at === Date.parse('2027-03-20T14:30:00Z'), String(row().publish_at));
   const zoned = await post(`/api/admin/drafts/${id}/schedule`, { version: row().updated_at, publish_at: '2027-03-21T09:30', zone: 'Pacific/Auckland' });
   check('a time typed for another zone than today’s is refused, not moved', zoned.loc.includes('e=schedule_zone') && row().publish_at === Date.parse('2027-03-20T14:30:00Z'), zoned.loc);
+  run('UPDATE users SET new_dashboard = 1 WHERE id = ?', P.admin2.id);
+  run("UPDATE sessions SET created_at = ?, last_seen_at = ?, expires_at = ? WHERE user_id = ?", then, then, then + 30 * 86_400_000, P.admin2.id);
+  const reviewed = Number(run("INSERT INTO drafts (status, source, title, section, area, body, review_state, created_at, updated_at) VALUES ('new', 'form', 'Synthetic waiting', 'news', 'churches', 'Made-up words.', 'submitted', ?, ?)", then, then).lastInsertRowid);
+  check('so does the Review screen', (await get(`/admin/review?draft=${reviewed}`, 'admin2')).text.includes('name="zone" value="America/Chicago"'));
+  run('DELETE FROM drafts WHERE id = ?', reviewed);
   check('the editor posts the zone it shows', (await get(`/admin/drafts/${id}`, 'admin')).text.includes('name="zone" value="America/Chicago"'));
   run("UPDATE drafts SET due_date = '2027-03-09' WHERE id = ?", id);
   await save({ timeZone: 'Pacific/Auckland' });
