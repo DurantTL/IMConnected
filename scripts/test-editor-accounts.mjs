@@ -525,9 +525,10 @@ try {
   // invite link panel (mail fails so the link is shown) at phone width
   await fetch(MAIL + '/fail-on');
   await mp.goto(BASE + '/admin/editors');
+  await mp.click('#ec-invite > summary');
   await mp.fill('#inv-name', 'Hal Phone');
   await mp.fill('#inv-email', 'hal.phone@example.test');
-  await mp.click('main section form button[type=submit]');
+  await mp.click('#ec-invite form button[type=submit]');
   await mp.waitForSelector('#invite-link');
   await mp.screenshot({ path: path.join(SHOTS, 'editors-390-link.png'), fullPage: false });
   await noOverflow('invite link panel');

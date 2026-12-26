@@ -10,7 +10,7 @@ import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
 import { can, holdsAll, sectionKeys } from './permissions';
 import { roleIdSql } from './actor-sql';
-import { getRole, hasSectionExtra, lackingWords, listExtras, mayGiveRole, roleActor, roleUsesSections, storeUserRole, type Extra } from './roles';
+import { getRole, hasSectionExtra, MOVED, lackingWords, listExtras, rightsMark, mayGiveRole, roleActor, roleUsesSections, storeUserRole, type Extra } from './roles';
 import { LEGACY_SECTION_KEYS, canonicalSectionKey } from './site';
 import { retirements, sections } from './sections';
 import { SECTIONS_SQL, loadActor } from './draft-access';
@@ -50,7 +50,7 @@ export interface EditorRow {
 export interface PeopleFilter { q: string; role: string; status: Status | ''; section: string; twoStep: 'on' | 'off' | '' }
 export const PEOPLE_QUERY_MAX = 100;
 
-/** Every value is whitelisted; `q` searches names only, so no address ever holds an email someone typed to find a person. */
+/** Every value is whitelisted; `q` searches names only: an email address is never searched or put into a link (the box refuses one before it is sent). */
 export function normalizePeopleFilter(raw: Partial<Record<keyof PeopleFilter, string | null>>): PeopleFilter {
   const q = String(raw.q ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, PEOPLE_QUERY_MAX);
   return {
@@ -317,12 +317,13 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
   }
 }
 
-export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string, posted: string[] = []): ChangeResult {
+export function changeRole(actor: { id: number }, targetId: number, level: string, ip: string, posted: string[] = [], seen?: string): ChangeResult {
   if (!getRole(level)) return { ok: false, error: 'Choose a role.', status: 400 };
   const picked = checkSections(level, posted, targetId);
   if (!picked.ok) return { ok: false, error: picked.error, status: 400 };
   const sections = picked.sections;
   return change(actor, targetId, ip, (t) => {
+    if (seen !== undefined && seen !== rightsMark(targetId)) return { error: MOVED, status: 409 };
     const from = t.roleId;
     const held = storedUnknown(targetId);
     if (from === level) {

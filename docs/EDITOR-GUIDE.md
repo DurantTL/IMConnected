@@ -36,7 +36,7 @@ The four roles above come with the site. An administrator, or anyone given **Rol
 - Tick what the role may do. For drafts and stories, the menu chooses how far it reaches: **Everything**, **Their sections** or **Only their own**. **What their menu shows** and **What they can do** change as you choose (without JavaScript, press **Preview** or save).
 - Administrator always has every permission and can't be edited. **Connections** (keys for email and other services) is for administrators only.
 - You can only give or take away what you hold yourself. A refusal names the permissions you are missing.
-- **See the dashboard as this role** shows the menu and pages as that role would see them. It is read only: nothing can be saved there, and you never see anything you couldn't open yourself (so a role that does more than you do shows only the part you share). Pick sections for a role that works in sections. Every page says so and has **Stop seeing as**. It also ends after 30 minutes and when you sign out. Some screens, such as previews, the new editor and bulk actions, don't open in this view.
+- **See the dashboard as this role** shows the menu and pages as that role would see them. It is read only: nothing can be saved there, and you never see anything you couldn't open yourself (so a role that does more than you do shows only the part you share). Pick sections for a role that works in sections. Every page says so and has **Stop seeing as**. It also ends after 30 minutes and when you sign out. Some screens, such as previews, the page editor, the new story editor and bulk actions, don't open in this view. A tab left open from this view can't save anything after it ends: open the page again.
 
 On **People**:
 

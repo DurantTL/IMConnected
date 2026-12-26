@@ -9,10 +9,10 @@ import { field } from '../../lib/auth/form';
 import { loadActor } from '../../lib/draft-access';
 import { readFormLimited } from '../../lib/draft-http';
 import { OTHER_USER, otherUser } from '../../lib/page-user';
-import { PERMISSION_GROUPS, PERMISSIONS, SCOPES, type Grant } from '../../lib/permission-catalogue';
+import { PERMISSION_GROUPS, PERMISSIONS, SCOPES, permission, type Grant } from '../../lib/permission-catalogue';
 import { can, holdsAll, homePath, viewingAs } from '../../lib/permissions';
-import { SCOPE_LABEL, grantsFromForm, rolePreview } from '../../lib/role-preview';
-import { createRole, deleteRole, getRole, lackingWords, listRoles, renameRole, roleActor, roleUsesSections, setRolePermissions, type RoleResult } from '../../lib/roles';
+import { SCOPE_LABEL, grantsFromForm, rolePreview, switchable } from '../../lib/role-preview';
+import { createRole, deleteRole, getRole, holdersWords, lackingWords, listRoles, renameRole, roleActor, roleUsesSections, setRolePermissions, type RoleResult } from '../../lib/roles';
 import { startViewing } from '../../lib/view-as';
 import { listEditors } from '../../lib/editors';
 import { sections } from '../../lib/sections';
@@ -68,8 +68,8 @@ if (Astro.request.method === 'POST') {
         if (action === 'create') out = createRole(user.id, { name: field(form, 'name') }, ip);
         else if (action === 'copy') out = createRole(user.id, { name: field(form, 'name'), copyOf: roleId }, ip);
         else if (action === 'rename') out = renameRole(user.id, roleId, version!, field(form, 'name'), ip);
-        else if (action === 'save') out = setRolePermissions(user.id, roleId, version!, grantsFromForm(form), ip);
-        else out = deleteRole(user.id, roleId, version!, ip);
+        else if (action === 'save') out = setRolePermissions(user.id, roleId, version!, grantsFromForm(form), ip, form.has('shown') ? field(form, 'shown', 4000).split(',') : undefined);
+        else out = deleteRole(user.id, roleId, version!, ip, form.has('listed') ? field(form, 'listed', 20000).split(',').filter(Boolean).map(Number) : undefined);
         if (!out.ok) fail(out.status, out.error);
         else return Astro.redirect(action === 'delete' ? '/admin/roles?n=deleted' : `/admin/roles?role=${encodeURIComponent(out.id)}&n=${action === 'save' ? 'saved' : action === 'rename' ? 'renamed' : 'created'}`, 303);
       }
@@ -83,13 +83,20 @@ const notice = Astro.request.method === 'GET' && Object.hasOwn(NOTICES, n) ? NOT
 
 const roles = listRoles();
 const wanted = (posted ? String(posted.get('role') ?? '') : '') || q.get('role') || 'editor';
+// The role a form was about is gone (someone deleted it): another one is shown as it is stored, never with what was sent.
+if (posted && about !== 'create' && !roles.some((r) => r.id === wanted)) {
+  posted = null; about = '';
+  if (!error) { Astro.response.status = 404; error = 'That role was not found.'; }
+}
 const role = roles.find((r) => r.id === wanted) ?? roles.find((r) => r.id === 'editor')!;
 const isAdminRole = role.id === 'admin';
 const me = loadActor(user.id)!;
 // Why this person can't change the selected role, asked the way roles.ts asks before any change.
-const people = (getDb().prepare('SELECT id FROM users').all() as { id: number }[]).map((r) => loadActor(r.id)).filter((a) => a?.roleId === role.id);
+const people = (getDb().prepare('SELECT id FROM users').all() as { id: number }[]).filter((r) => loadActor(r.id)?.roleId === role.id).map((r) => r.id);
 const own = me.role !== 'admin' && me.roleId === role.id;
-const missing = isAdminRole || own ? '' : [roleActor(role.id, role.grants), ...people].every((a) => !a || holdsAll(me, a)) ? '' : lackingWords(me, roleActor(role.id, role.grants), ...people);
+const missing = isAdminRole || own ? '' : !holdsAll(me, roleActor(role.id, role.grants)) ? lackingWords(me, roleActor(role.id, role.grants)) : people.every((id) => holdsAll(me, loadActor(id)!)) ? '' : holdersWords(me, people);
+// Kept when the role is saved, and said, because no switch can show it.
+const unknown = role.grants.filter(([k]) => !permission(k)).length;
 const changeable = !isAdminRole && !own && !missing;
 const copyable = !isAdminRole && holdsAll(me, roleActor('r_copy', role.grants));
 
@@ -100,6 +107,7 @@ const preview = rolePreview(isAdminRole ? 'admin' : 'preview', staged);
 const typed = (action: string) => (posted && about === action ? String(posted.get('name') ?? '') : '');
 const version = posted && ['save', 'rename', 'delete'].includes(about) ? String(posted.get('version') ?? role.version) : String(role.version);
 const confirming = !isAdminRole && !role.builtin && (q.get('delete') === '1' || about === 'delete');
+const namesPeople = can(user, 'people.manage') || can(user, 'editors.view');
 const holders = confirming ? listEditors().filter((p) => p.role === role.id) : [];
 const needsSections = !isAdminRole && roleUsesSections(role.id);
 const pickedSections = posted ? posted.getAll('sections').map(String) : [];
@@ -137,12 +145,12 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
     <section class="admin-card rl-delete" aria-labelledby="rl-delete-title">
       <h2 id="rl-delete-title">Delete {role.name}?</h2>
       {holders.length
-        ? <><p>{count(holders.length)} will become a Contributor:</p><ul>{holders.map((p) => <li>{p.name}</li>)}</ul></>
+        ? <><p>{count(holders.length)} will become a Contributor{namesPeople ? ':' : '.'}</p>{namesPeople && <ul>{holders.map((p) => <li>{p.name}</li>)}</ul>}</>
         : <p>Nobody has this role.</p>}
       {changeable
         ? (
           <form method="post" action={`/admin/roles?role=${role.id}&delete=1`} {...freshAttrs}>
-            <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="delete" /><input type="hidden" name="role" value={role.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="assertion" value="" />
+            <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="delete" /><input type="hidden" name="listed" value={holders.map((p) => p.id).join(',')} /><input type="hidden" name="role" value={role.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="assertion" value="" />
             {needFresh && <FreshField id="rl-del-code" hasPasskeys={hasPk} />}
             <div class="rl-actions"><button type="submit" class="cms-btn danger">Delete role</button><a class="cms-btn secondary" href={`/admin/roles?role=${role.id}`}>Keep it</a></div>
           </form>
@@ -160,7 +168,7 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
       : (
         <>
           {own && <p class="admin-note">This is your own role, so you can’t change it.</p>}
-          {missing && <p class="admin-note">You can’t change this role, because it (or someone who has it) holds more than you do.{missing}</p>}
+          {missing && <p class="admin-note">You can’t change this role.{missing}</p>}
           <form method="post" action="/admin/roles" class="rl-view">
             <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="view" /><input type="hidden" name="role" value={role.id} />
             {needsSections && (
@@ -204,7 +212,9 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
         </>
       )}
 
-    <div class="rl-preview" aria-live="polite">
+    {unknown > 0 && <p class="admin-note" data-unknown>This role also has {unknown} {unknown === 1 ? 'permission' : 'permissions'} this version of the site doesn’t know. Saving keeps {unknown === 1 ? 'it' : 'them'}.</p>}
+    <div class="rl-preview">
+      <p class="visually-hidden" role="status" data-preview-said></p>
       <h3>What their menu shows</h3>
       <p data-preview-menu>{preview.menu.join(', ')}</p>
       <h3>What they can do</h3>
@@ -212,7 +222,7 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
     </div>
 
     <form method="post" action={`/admin/roles?role=${role.id}`} id="rl-form" {...freshAttrs}>
-      {changeable && <><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="save" /><input type="hidden" name="role" value={role.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="assertion" value="" /></>}
+      {changeable && <><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="action" value="save" /><input type="hidden" name="shown" value={switchable().join(',')} /><input type="hidden" name="role" value={role.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="assertion" value="" /></>}
       {PERMISSION_GROUPS.filter((g) => PERMISSIONS.some((p) => p.group === g)).map((g) => (
         <fieldset class="rl-group" disabled={!changeable}>
           <legend>{g}</legend>
@@ -222,9 +232,11 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
             const note = [p.hint, p.floor ? 'Every role has this' : '', notMine ? 'You don’t hold all of this' : ''].filter(Boolean).join('. ');
             return (
               <div class="rl-row">
-                <label for={id}>{p.label}{note && <small id={`${id}-note`}>{note}</small>}</label>
                 {p.adminOnly
-                  ? <span class="rl-fixed" id={id}>{isAdminRole ? 'On' : 'Administrators only'}</span>
+                  ? <p class="rl-name">{p.label}{note && <small>{note}</small>}</p>
+                  : <label for={id}>{p.label}{note && <small id={`${id}-note`}>{note}</small>}</label>}
+                {p.adminOnly
+                  ? <span class="rl-fixed">{isAdminRole ? 'On' : 'Administrators only'}</span>
                   : p.floor || isAdminRole
                     ? <input id={id} type="checkbox" checked disabled aria-describedby={note ? `${id}-note` : undefined} />
                     : p.scoped
@@ -255,6 +267,9 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
   .rl-chips a[aria-current] { background: var(--adm-navy-deep); border-color: var(--adm-navy-deep); color: #fff; }
   .rl-count { font-weight: 400; font-size: .8rem; }
   .admin-main .rl-add { margin-bottom: 24px; padding-block: 8px; }
+  :is(.rl-add > summary, .rl-tools summary)::before { content: ''; flex: none; width: 8px; height: 8px; margin: 0 12px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+  details[open] > :is(.rl-add > summary, .rl-tools summary)::before { transform: rotate(45deg); }
+  :is(.rl-add > summary, .rl-tools summary):hover { text-decoration: underline; }
   .rl-add summary, .rl-tools summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
   .rl-tools { display: grid; gap: 4px; margin: 8px 0; }
   .rl-tools p { margin: 0; }
@@ -269,7 +284,8 @@ const invalid = (action: string) => (error && about === action ? { 'aria-invalid
   .admin-card input[type=checkbox] { width: 24px; min-height: 44px; padding: 0; margin: 0; flex: none; }
   .rl-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 6px 0; border-top: 1px solid var(--adm-line); }
   .rl-group .rl-row:first-of-type { border-top: 0; }
-  .admin-card .rl-row label { display: grid; gap: 2px; align-content: center; flex: 1 1 200px; min-width: 0; min-height: 44px; margin: 0; }
+  .admin-card :is(.rl-row label, .rl-name) { display: grid; gap: 2px; align-content: center; flex: 1 1 200px; min-width: 0; min-height: 44px; margin: 0; }
+  .rl-name { font-weight: 700; }
   .rl-row small { font-weight: 400; color: var(--adm-muted); }
   .rl-row select { min-height: 44px; padding: 8px 10px; font: inherit; border: 1px solid var(--adm-field); border-radius: 10px; background: #fff; max-width: 100%; }
   .rl-fixed { font-size: .85rem; font-weight: 700; color: var(--adm-muted); }

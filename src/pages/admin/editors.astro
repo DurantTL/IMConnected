@@ -7,7 +7,7 @@ import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
 import { field, readForm } from '../../lib/auth/form';
 import { fmtTime } from '../../lib/admin-ui';
 import { can } from '../../lib/permissions';
-import { getRole, hasSectionExtra, listRoles, mayGiveRole, sectionBoundRights, setExtra } from '../../lib/roles';
+import { getRole, hasSectionExtra, listRoles, mayGiveRole, MOVED, rightsMark, sectionBoundRights, setExtra } from '../../lib/roles';
 import { loadActor } from '../../lib/draft-access';
 import { PERMISSIONS, SCOPES, grantable, permission, type Scope } from '../../lib/permission-catalogue';
 import { SCOPE_LABEL } from '../../lib/role-preview';
@@ -38,7 +38,7 @@ let extraTyped = { permission: '', effect: '', scope: '', ends: '' };
 
 // Server-side permission check (the middleware does it too): editors never reach the actions.
 if (Astro.request.method === 'POST' && !manages) {
-  return new Response('Administrators only.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
+  return new Response('You don’t have permission to do that.', { status: 403, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
 }
 
 const statusOf = (id: number) => listEditors().find((p) => p.id === id)?.status;
@@ -48,6 +48,10 @@ const filter = normalizePeopleFilter(Object.fromEntries(['q', 'role', 'status', 
 const listQuery = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
 const here = listQuery ? `/admin/editors?${listQuery}` : '/admin/editors';
 let bulk: { role: string; sections: string[]; people: EditorRow[] } | null = null;
+/** Sent again unchanged when only the second step was missing, so asking for it never hides a change made meanwhile. */
+const stillSeen = new Map<number, string>();
+const mark = (id: number) => stillSeen.get(id) ?? rightsMark(id);
+let picked: number[] = [];
 let results: { name: string; ok: boolean; text: string }[] | null = null;
 /** The role a bulk change gives one person ('' keeps theirs) and the sections that go with it. */
 const bulkFor = (id: number, role: string, picked: string[]) => {
@@ -82,8 +86,11 @@ if (Astro.request.method === 'POST') {
   const ACTIONS = ['invite', 'resend', 'role', 'disable', 'enable', 'reset2fa', 'revoke', 'oauth_unlink', 'extra', 'extra_remove', 'bulk_confirm', 'bulk_apply'];
   const bulkAction = action === 'bulk_confirm' || action === 'bulk_apply';
   const picks = [...new Set(form ? form.getAll('pick').filter((v): v is string => typeof v === 'string' && /^[1-9]\d{0,9}$/.test(v)).map(Number) : [])];
+  if (bulkAction) picked = picks;
   const bulkRole = typed('role');
   const extraKey = typed('permission');
+  // What the screen showed of each person when the form was made; judged again inside each change.
+  const seenOf = (id: number, name = `seen_${id}`) => (form?.has(name) ? typed(name) : undefined);
   const endsDay = typed('ends');
   extraTyped = { permission: extraKey, effect: typed('effect'), scope: typed('scope'), ends: endsDay };
   posted = { action, id: targetId, name: typed('name'), email: typed('email'), role: typed('role'), sections };
@@ -101,6 +108,7 @@ if (Astro.request.method === 'POST') {
     else if (picks.includes(user.id)) bad = 'Change your own role on its own, not with other people.';
     else if (!picks.every((id) => userExists(id))) bad = 'That person was not found.';
     else if (bulkRole && !getRole(bulkRole)) bad = 'Choose a role.';
+    else if (!bulkRole && !sections.length) { bad = 'Choose a role, or tick at least one section.'; errorField = 'sections'; }
     else {
       // A role that works in chosen sections needs them ticked; anyone's sections must be ones that exist.
       for (const id of picks) {
@@ -129,6 +137,8 @@ if (Astro.request.method === 'POST') {
       if (fresh.expired) return Astro.redirect('/admin/login', 303);
       error = fresh.error;
       Astro.response.status = fresh.status;
+      if (action === 'bulk_apply') for (const id of picks) { const seen = seenOf(id); if (seen !== undefined) stillSeen.set(id, seen); }
+      if (action === 'role' || action.startsWith('extra')) { const seen = seenOf(targetId, 'seen'); if (seen !== undefined) stillSeen.set(targetId, seen); }
       if (action === 'bulk_apply') bulk = { role: bulkRole, sections, people: listEditors().filter((p) => picks.includes(p.id)) };
     } else {
       session = fresh.session; // rotated when a factor was just proved; the old cookie no longer works
@@ -141,8 +151,8 @@ if (Astro.request.method === 'POST') {
         // Each person is judged, changed and recorded on their own, exactly as one change is.
         results = picks.map((id) => {
           const next = bulkFor(id, bulkRole, sections);
-          const r = changeRole(user, id, next.to, ip, next.sections);
-          return { name: names.get(id)!, ok: r.ok, text: r.ok ? 'Changed.' : r.error };
+          const r = changeRole(user, id, next.to, ip, next.sections, seenOf(id));
+          return { name: names.get(id)!, ok: r.ok, text: r.ok ? 'Changed.' : r.status === 409 && r.error === MOVED ? 'Not changed: someone else changed this person since you looked.' : r.error };
         });
       } else if (action === 'extra' || action === 'extra_remove') {
         const effect = typed('effect') as 'grant' | 'remove';
@@ -152,12 +162,12 @@ if (Astro.request.method === 'POST') {
           scope: scoped ? typed('scope') : 'all',
           // Until the end of that day in Central Time.
           endsAt: endsDay ? dayStartMs(addDays(endsDay, 1)) : null,
-        }, ip);
+        }, ip, seenOf(targetId, 'seen'));
         if (r.ok) message = action === 'extra' ? 'Saved for this person.' : 'Removed.';
         else { error = r.error; Astro.response.status = r.status; }
       } else {
         const r =
-          action === 'role' ? changeRole(user, targetId, field(form!, 'role', 40), ip, sections)
+          action === 'role' ? changeRole(user, targetId, field(form!, 'role', 40), ip, sections, seenOf(targetId, 'seen'))
           : action === 'disable' ? disableUser(user, targetId, ip)
           : action === 'enable' ? enableUser(user, targetId, ip)
           : action === 'revoke' ? revokeInvite(user, targetId, ip)
@@ -246,7 +256,7 @@ const twoFa = (p: (typeof people)[number]) => {
             <input type="hidden" name="action" value="bulk_apply" />
             <input type="hidden" name="role" value={bulk.role} />
             {bulk.sections.map((k) => <input type="hidden" name="sections" value={k} />)}
-            {bulk.people.map((p) => <input type="hidden" name="pick" value={p.id} />)}
+            {bulk.people.map((p) => <><input type="hidden" name="pick" value={p.id} /><input type="hidden" name={`seen_${p.id}`} value={mark(p.id)} /></>)}
             <input type="hidden" name="assertion" value="" />
             {needFresh && <FreshField id="bulk-code" hasPasskeys={hasPk} />}
             <button type="submit">Change them</button>
@@ -265,8 +275,8 @@ const twoFa = (p: (typeof people)[number]) => {
         </section>
       )}
 
-      <section class="admin-card" aria-labelledby="ec-invite">
-        <h2 id="ec-invite">Invite someone</h2>
+      <details class="admin-card ec-invite" id="ec-invite" open={!!invited || everyone.length <= 1}>
+        <summary><h2>Invite someone</h2></summary>
         <form method="post" action={here} {...freshAttrs}>
           <input type="hidden" name="page_user" value={user.id} />
           <input type="hidden" name="action" value="invite" />
@@ -284,10 +294,10 @@ const twoFa = (p: (typeof people)[number]) => {
           {!needFresh && <p class="admin-note">Your recent two-step sign-in covers this for 10 minutes.</p>}
           <button type="submit">Send invite</button>
         </form>
-      </section>
+      </details>
 
       <form method="get" action="/admin/editors" class="cms-filters ec-filters" role="search" aria-label="Find people">
-        <label>Name <input type="search" name="q" value={filter.q} maxlength="100" autocomplete="off" /></label>
+        <label>Name <input type="search" name="q" value={filter.q} maxlength="100" autocomplete="off" pattern="[^@]*" title="Search by name, not by email address" /></label>
         <label>Role <select name="role"><option value="">Any role</option>{roles.map((r) => <option value={r.id} selected={filter.role === r.id}>{r.name}</option>)}</select></label>
         <label>Account <select name="status"><option value="">Any</option><option value="active" selected={filter.status === 'active'}>Active</option><option value="invited" selected={filter.status === 'invited'}>Invited</option><option value="disabled" selected={filter.status === 'disabled'}>Disabled</option></select></label>
         <label>Section <select name="section"><option value="">Any section</option>{allSections().map((x) => <option value={x.key} selected={filter.section === x.key}>{x.label}</option>)}</select></label>
@@ -295,6 +305,7 @@ const twoFa = (p: (typeof people)[number]) => {
         <button type="submit" class="cms-btn secondary">Show</button>
         {filtered && <a class="cms-btn secondary" href="/admin/editors">Show everyone</a>}
       </form>
+      {(Astro.url.searchParams.get('q') ?? '').includes('@') && <p class="admin-note">Search by name, not by email address.</p>}
       <p class="admin-note" role="status">{filtered ? `${people.length} of ${everyone.length} people` : `${everyone.length} ${everyone.length === 1 ? 'person' : 'people'}`}</p>
 
       <details class="admin-card ec-bulk" open={errorField === 'sections' && posted?.action.startsWith('bulk')}>
@@ -321,7 +332,7 @@ const twoFa = (p: (typeof people)[number]) => {
           return (
           <li class="cms-item" data-person={p.id}>
             <div class="ec-head">
-              {p.id !== user.id && !why && <label class="ec-pick"><input type="checkbox" name="pick" value={p.id} form="bulk-people" checked={!!bulk?.people.some((x) => x.id === p.id)} /><span class="visually-hidden">Select {p.name}</span></label>}
+              {p.id !== user.id && !why && <label class="ec-pick"><input type="checkbox" name="pick" value={p.id} form="bulk-people" checked={!results && picked.includes(p.id)} /><span class="visually-hidden">Select {p.name}</span></label>}
               <strong class="title">{p.name}</strong>
               <span class={`cms-badge ${statusBadge(p.status)}`}>{statusLabel(p.status)}</span>
               <span class="cms-badge">{p.roleName}</span>
@@ -346,6 +357,7 @@ const twoFa = (p: (typeof people)[number]) => {
                 <form method="post" action={here} class="ec-form" {...freshAttrs}>
                     <input type="hidden" name="page_user" value={user.id} />
                   <input type="hidden" name="action" value="role" />
+                  <input type="hidden" name="seen" value={mark(p.id)} />
                   <input type="hidden" name="id" value={p.id} />
                   <input type="hidden" name="assertion" value="" />
                   <label for={`role-${p.id}`}>Role</label>
@@ -358,10 +370,11 @@ const twoFa = (p: (typeof people)[number]) => {
                 </form>
                 {p.id !== user.id && p.role !== 'admin' && (
                   <>
-                    {p.extras.map((e) => (
+                    {p.extras.filter((e) => permission(e.permission)).map((e) => (
                       <form method="post" action={here} class="ec-form" {...freshAttrs}>
                     <input type="hidden" name="page_user" value={user.id} />
                         <input type="hidden" name="action" value="extra_remove" />
+                        <input type="hidden" name="seen" value={mark(p.id)} />
                         <input type="hidden" name="id" value={p.id} />
                         <input type="hidden" name="permission" value={e.permission} />
                         <input type="hidden" name="assertion" value="" />
@@ -373,6 +386,7 @@ const twoFa = (p: (typeof people)[number]) => {
                     <form method="post" action={here} class="ec-form" {...freshAttrs}>
                     <input type="hidden" name="page_user" value={user.id} />
                       <input type="hidden" name="action" value="extra" />
+                      <input type="hidden" name="seen" value={mark(p.id)} />
                       <input type="hidden" name="id" value={p.id} />
                       <input type="hidden" name="assertion" value="" />
                       <p class="admin-note">Give {p.name} one permission more than their role, or take one away. Choosing a permission they already have an extra for changes it. Connections is for administrators only.</p>
@@ -381,7 +395,7 @@ const twoFa = (p: (typeof people)[number]) => {
                       <label for={`x-effect-${p.id}`}>Give or take away</label>
                       <select id={`x-effect-${p.id}`} name="effect"><option value="grant">Give</option><option value="remove" selected={posted?.id === p.id && extraTyped.effect === 'remove'}>Take away</option></select>
                       <label for={`x-scope-${p.id}`}>How far it reaches (for story and draft rights)</label>
-                      <select id={`x-scope-${p.id}`} name="scope">{SCOPES.map((x) => <option value={x} selected={posted?.id === p.id && extraTyped.scope === x}>{SCOPE_LABEL[x]}</option>)}</select>
+                      <select id={`x-scope-${p.id}`} name="scope"><option value="">Choose</option>{SCOPES.map((x) => <option value={x} selected={posted?.id === p.id && extraTyped.scope === x}>{SCOPE_LABEL[x]}</option>)}</select>
                       <label for={`x-ends-${p.id}`}>Last day (optional)</label>
                       <input id={`x-ends-${p.id}`} type="date" name="ends" min={today} value={posted?.id === p.id ? extraTyped.ends : ''} />
                       {needFresh && <FreshField id={`x-code-${p.id}`} hasPasskeys={hasPk} />}
@@ -484,7 +498,14 @@ const twoFa = (p: (typeof people)[number]) => {
   .ec-filters input, .ec-filters select { min-height: 44px; max-width: 100%; }
   .ec-filters input { font: inherit; padding: 9px 10px; border: 1px solid var(--adm-field); border-radius: 10px; }
   .admin-main .ec-bulk { padding-block: 8px; }
-  .ec-bulk summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
+  .ec-invite > summary h2 { margin: 0; font-size: inherit; }
+  .admin-main .ec-invite { padding-block: 8px; margin-bottom: 20px; }
+  .ec-list .cms-meta { column-gap: 20px; }
+  @media (max-width: 767px) { .admin-page-head { justify-content: flex-start; } }
+  :is(.ec-invite > summary, .ec-bulk > summary, .ec-manage > summary)::before { content: ''; flex: none; width: 8px; height: 8px; margin: 0 12px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+  details[open] > :is(.ec-invite > summary, .ec-bulk > summary, .ec-manage > summary)::before { transform: rotate(45deg); }
+  :is(.ec-invite > summary, .ec-bulk > summary, .ec-manage > summary):hover { text-decoration: underline; }
+  .ec-invite > summary, .ec-bulk summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; cursor: pointer; }
   .ec-bulk select { width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; }
   .ec-form input[type=date] { min-height: 44px; font: inherit; }
   .cms-meta span { overflow-wrap: anywhere; }

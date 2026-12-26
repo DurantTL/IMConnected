@@ -11,9 +11,11 @@ import { getRole } from './roles';
 
 export const VIEW_COOKIE = '__Host-imc_view';
 export const VIEW_STOP_PATH = '/api/admin/view-as/stop';
+/** Where every form on a page made in the view posts to: always refused, also from a tab left open after the view ended. */
+export const VIEW_DEAD_PATH = '/admin/view-as/closed';
 export const VIEW_MS = 30 * 60 * 1000;
 const PURPOSE = 'see-as-role v1';
-// The cookie outlasts the view on purpose: a button pressed on a page left open after it ended must still be refused once,
+// The cookie outlasts the view on purpose (deadForms() is the other half): a button pressed on a page left open after it ended must still be refused once,
 // not carried out with the viewer's own rights.
 const options = { httpOnly: true, secure: true, sameSite: 'lax', path: '/' } as const;
 const binding = (sessionId: string) => createHash('sha256').update(`see-as ${sessionId}`).digest('base64url');
@@ -23,6 +25,23 @@ export function startViewing(cookies: AstroCookies, user: SessionUser, session: 
   const token = signToken(PURPOSE, { u: user.id, s: binding(session.id), r: roleId, x: [...sections], e: Date.now() + VIEW_MS });
   cookies.set(VIEW_COOKIE, token, { ...options, maxAge: 7 * 24 * 60 * 60 });
   return true;
+}
+
+const TAG = /<(?:form|button|input)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+/**
+ * A page made in the view, with every form that changes something pointed at VIEW_DEAD_PATH (Stop and signing out
+ * excepted). The page says nothing can be changed, so that has to stay true for as long as it is open, whatever the cookie
+ * says by then.
+ */
+export function deadForms(html: string): string {
+  return html.replace(TAG, (tag) => {
+    const out = tag.replace(/(\s(?:formaction|data-save|data-save-then)=)(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, `$1"${VIEW_DEAD_PATH}"`);
+    if (!/^<form\b/i.test(tag) || !/\smethod=["']?post\b/i.test(tag)) return out;
+    const action = /\saction=(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+    const to = action ? action[1] ?? action[2] ?? action[3] : '';
+    if (to === VIEW_STOP_PATH || to === '/api/admin/logout') return out;
+    return action ? out.replace(/(\saction=)(?:"[^"]*"|'[^']*'|[^\s>]+)/i, `$1"${VIEW_DEAD_PATH}"`) : out.replace(/^<form/i, `<form action="${VIEW_DEAD_PATH}"`);
+  });
 }
 
 export function stopViewing(cookies: AstroCookies): void {

@@ -3,6 +3,7 @@
 const form = document.getElementById('rl-form') as HTMLFormElement | null;
 const menu = document.querySelector('[data-preview-menu]');
 const list = document.querySelector('[data-preview-can]');
+const said = document.querySelector('[data-preview-said]');
 let timer: number | undefined;
 let asked = 0;
 
@@ -18,6 +19,7 @@ async function refresh() {
     if (mine !== asked || !res.ok || !data.ok) return;
     menu!.textContent = (data.menu as string[]).join(', ');
     list!.replaceChildren(...(data.can as string[]).map((text) => Object.assign(document.createElement('li'), { textContent: text })));
+    if (said) said.textContent = `Updated. Their menu shows ${data.menu.length} ${data.menu.length === 1 ? 'item' : 'items'}.`;
   } catch { /* the Preview button still works */ }
 }
 

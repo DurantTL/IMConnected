@@ -391,17 +391,17 @@ export function viewingAs(viewer: Actor, role: { id: string; name: string; grant
 
 /**
  * The only addresses that open while seeing the dashboard as a role: pages that change nothing when they are read. Anything
- * not listed here is refused then, so a new page is closed in that view until someone has checked it.
+ * not listed here (the page editor, which saves by itself, among them) is refused then, so a new page is closed in that view until someone has checked it.
  */
 const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin(\/(announcements|events|my-work|drafts|calendar|published|account|profile|profile\/photo))?$/,
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
   /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
-  /^\/admin\/(authors|churches|topics|pages)(\/\d{1,12})?$/,
+  /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
   /^\/admin\/authors\/\d{1,12}\/photo$/,
   /^\/admin\/topics\/series\/\d{1,12}$/,
-  /^\/admin\/(issues|navigation|sections|appearance|homepage|header-footer|audit|backups|services|editors|roles)$/,
+  /^\/admin\/(issues|navigation|sections|appearance|homepage|header-footer|audit|backups|services|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
 

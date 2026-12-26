@@ -7,7 +7,7 @@ import { cachedPage, publicCacheKey, PUBLIC_CACHE_CONTROL } from './lib/public-c
 import { SESSION_COOKIE, readSession, touchSession, clearSessionCookie } from './lib/auth/session';
 import { rememberDestination } from './lib/sign-in-return';
 import { mayOpenInRoleView } from './lib/permissions';
-import { VIEW_STOP_PATH, readViewing, stopViewing } from './lib/view-as';
+import { VIEW_DEAD_PATH, VIEW_STOP_PATH, deadForms, readViewing } from './lib/view-as';
 import { whileViewing } from './lib/view-context';
 
 // Runs for every request, including while prerendering public pages at build time. For anything
@@ -110,14 +110,16 @@ const plainPage = (title: string, body: string) =>
  * A refusal while seeing the dashboard as a role (issue #245), with the way out. `fixable` keeps an editor tab that was
  * open before from treating this as the end of its draft: the typed text stays and can be saved after leaving the view.
  */
-function viewRefusal(kind: 'page' | 'api', roleName: string | null, userId: number): Response {
+function viewRefusal(kind: 'page' | 'api', roleName: string | null, userId: number, reading = false): Response {
   const ended = roleName === null;
-  const message = ended ? 'The read-only view had ended, so nothing was changed. Try again.' : 'You are only looking at the dashboard as another role, so nothing was changed. Stop that view first.';
+  const message = reading
+    ? 'This page can’t be opened while you are looking at the dashboard as another role.'
+    : ended ? 'That page was opened in the read-only view, which has ended, so nothing was changed. Open the page again to make the change.' : 'You are only looking at the dashboard as another role, so nothing was changed. Stop that view first.';
   if (kind === 'api') return json(403, message, { reason: 'view_only', fixable: 'true' });
   const way = ended
     ? '<p><a href="/admin">Back to the dashboard</a></p>'
     : `<form method="post" action="${VIEW_STOP_PATH}"><input type="hidden" name="page_user" value="${userId}"><button type="submit" style="min-height:44px;padding:10px 18px;font:inherit">Stop seeing as ${escapeHtml(roleName)}</button></form><p><a href="/admin">Back to the dashboard</a></p>`;
-  return plainPage('Read only', `<h1>${ended ? 'The read-only view ended' : 'Read only'}</h1><p>${message}</p>${way}`);
+  return plainPage('Read only', `<h1>${ended ? 'The read-only view ended' : reading ? 'Not open in this view' : 'Read only'}</h1><p>${message}</p>${way}`);
 }
 
 /** A cached or freshly rendered public page, with the headers that let Cloudflare keep it briefly. */
@@ -211,9 +213,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (found.session.mfaPassed && path !== '/api/admin/logout') {
     const view = readViewing(context.cookies, found.user, found.session);
     const reads = request.method === 'GET' || request.method === 'HEAD';
+    // A form of a page made in the view: refused whether or not the view is still on.
+    if (path === VIEW_DEAD_PATH && (!view || view === 'ended')) return viewRefusal(kind, null, user.id);
     if (view === 'ended' && !reads && path !== VIEW_STOP_PATH) return viewRefusal(kind, null, user.id);
     if (view && view !== 'ended' && path !== VIEW_STOP_PATH) {
-      if (!reads || !mayOpenInRoleView(path)) return viewRefusal(kind, view.roleName, user.id);
+      if (!reads || !mayOpenInRoleView(path)) return viewRefusal(kind, view.roleName, user.id, reads);
       user = view.user;
       context.locals.user = user;
       context.locals.viewAs = { roleName: view.roleName, sections: view.sections };
@@ -232,7 +236,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // The whole answer is made while the reduced person is in force, so nothing rendered later reads the viewer's own rights.
   return harden(await whileViewing(user, async () => {
     const res = await next();
-    const done = new Response(res.body ? await res.arrayBuffer() : null, res);
+    const html = (res.headers.get('Content-Type') ?? '').startsWith('text/html');
+    const done = new Response(!res.body ? null : html ? deadForms(await res.text()) : await res.arrayBuffer(), res);
+    if (html) done.headers.delete('Content-Length');
     // Astro carries a response's cookies beside it, not in its headers.
     const cookies = Symbol.for('astro.cookies');
     if (cookies in res) Reflect.set(done, cookies, Reflect.get(res, cookies));

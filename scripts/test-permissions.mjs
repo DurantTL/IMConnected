@@ -1514,7 +1514,8 @@ async function errorState() {
       check(`axe on ${name} at ${width}`, found.length === 0, found.join(' | '));
     };
     await page.goto(`${BASE}/admin/editors`, { waitUntil: 'networkidle' });
-    const invite = page.locator('section[aria-labelledby="ec-invite"] form');
+    await page.locator('#ec-invite > summary').click();
+    const invite = page.locator('#ec-invite form');
     await invite.locator('[name=name]').fill('Synthetic Typed Name');
     await invite.locator('[name=email]').fill('typed@synthetic.invalid');
     await invite.locator('[name=role]').selectOption('section');

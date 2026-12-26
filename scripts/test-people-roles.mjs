@@ -185,9 +185,13 @@ async function switches() {
     check(`${key}: the server says no without it and yes with it`, !seen[0].allowed && seen[1].allowed, `${seen[0].allowed} ${seen[1].allowed}`);
   }
   // The reach of a scoped right.
-  run("INSERT INTO user_sections (user_id, section) VALUES (?, 'youth')", P.probe.id);
   for (const [scope, youth, news] of [['sections', 200, 404], ['all', 200, 200], ['own', 404, 404]]) {
+    run("INSERT OR IGNORE INTO user_sections (user_id, section) VALUES (?, 'youth')", P.probe.id);
     await saveRole('admin', role.id, { ...BASE_GRANTS, 'stories.edit': scope });
+    if (scope === 'sections') {
+      check('sections left over from earlier don’t come back to life when a role starts to use them', sectionsOf(P.probe.id) === '');
+      run("INSERT INTO user_sections (user_id, section) VALUES (?, 'youth')", P.probe.id);
+    }
     const a = (await req('probe', 'GET', `/admin/drafts/${D.youth}`)).status, b = (await req('probe', 'GET', `/admin/drafts/${D.foreign}`)).status;
     check(`reach "${scope}": youth ${youth}, news ${news}`, a === youth && b === news, `${a} ${b}`);
     check(`...and the screen says it`, (await preview('admin', { 'stories.edit': scope })).can.some((c) => c.startsWith('Edit other people') && (scope === 'all' ? !c.includes('(') : c.includes(scope === 'own' ? 'only their own' : 'their sections'))));
@@ -214,6 +218,29 @@ async function switches() {
   // No JavaScript: "Preview" shows the lists and saves nothing.
   const shown = await req('admin', 'POST', `/admin/roles?role=${role.id}`, { action: 'save', preview: '1', role: role.id, version: String(roleByName('Probe role').version), 'perm_backups.manage': 'all' });
   check('Preview without JavaScript shows the menu and changes nothing', shown.status === 200 && /data-preview-menu>[^<]*Backups/.test(shown.text) && shown.text.includes('This is a preview') && snapshot() === before, `${shown.status} ${alertOf(shown)}`);
+  // A permission this version doesn't know, and one the form didn't show, stay.
+  run("INSERT INTO role_permissions (role_id, permission, scope) VALUES (?, 'later.permission', 'odd')", role.id);
+  run("INSERT OR IGNORE INTO role_permissions (role_id, permission, scope) VALUES (?, 'backups.manage', 'all')", role.id);
+  const told = await req('admin', 'GET', `/admin/roles?role=${role.id}`);
+  const switches = /name="shown" value="([^"]*)"/.exec(told.text)?.[1] ?? '';
+  check('the form says which switches it shows, and that something unknown is kept', switches.split(',').length > 15 && switches.includes('backups.manage') && !switches.includes('services.manage') && told.text.includes('data-unknown'));
+  const has = (key) => grantsOf(role.id).some((g) => g.permission === key);
+  await saveRole('admin', role.id, { ...BASE_GRANTS }, { shown: switches.split(',').filter((k) => k !== 'backups.manage').join(',') });
+  check('a permission the form never showed is kept, and so is an unknown one', has('later.permission') && has('backups.manage'));
+  await saveRole('admin', role.id, { ...BASE_GRANTS }, { shown: switches });
+  check('...one it showed and left off goes', has('later.permission') && !has('backups.manage'));
+  const copied = await req('admin', 'POST', '/admin/roles', { action: 'copy', role: role.id, name: 'Copy with unknown' });
+  check('a role with an unknown permission can be copied, without it', copied.status === 303 && roleByName('Copy with unknown') && !grantsOf(roleByName('Copy with unknown').id).some((g) => g.permission === 'later.permission'), alertOf(copied));
+  // A role someone else deleted: its form never turns into the Editor role's.
+  const lost = roleByName('Copy with unknown').id;
+  await req('admin', 'POST', '/admin/roles', { action: 'delete', role: lost, version: '1' });
+  const editorBefore = JSON.stringify(grantsOf('editor'));
+  for (const extra of [{}, { preview: '1' }]) {
+    const dead = await req('admin', 'POST', `/admin/roles?role=${lost}`, { action: 'save', role: lost, version: '1', shown: switches, 'perm_backups.manage': 'all', ...extra });
+    const fresh = await req('admin', 'GET', '/admin/roles?role=editor');
+    const form = (t) => /<form[^>]*id="rl-form"[\s\S]*?<\/form>/.exec(t)?.[0];
+    check(`a deleted role is not found${extra.preview ? ' (preview)' : ''}, and what is shown instead is as stored`, dead.status === 404 && alertOf(dead).includes('not found') && form(dead.text) === form(fresh.text) && JSON.stringify(grantsOf('editor')) === editorBefore, `${dead.status} ${alertOf(dead)}`);
+  }
   // Copy, rename, delete with its confirmation.
   await req('admin', 'POST', '/admin/roles', { action: 'copy', role: 'section', name: 'Copied section role' });
   const copy = roleByName('Copied section role');
@@ -225,7 +252,9 @@ async function switches() {
   check('a taken name is refused and what was typed is kept', taken.status === 400 && taken.text.includes('value="Probe role"') && /id="rl-new"[^>]*aria-describedby="rl-error"/.test(taken.text), `${taken.status}`);
   const confirm = await req('admin', 'GET', `/admin/roles?role=${role.id}&delete=1`);
   check('delete has a confirmation page naming who becomes a Contributor', confirm.text.includes('Delete Probe role?') && confirm.text.includes('1 person will become a Contributor') && confirm.text.includes('<li>Synthetic probe</li>') && !confirm.text.includes('probe@synthetic.invalid') && !!roleByName('Probe role'));
-  const gone = await req('admin', 'POST', '/admin/roles', { action: 'delete', role: role.id, version: String(roleByName('Probe role').version) });
+  const late = await req('admin', 'POST', '/admin/roles', { action: 'delete', role: role.id, listed: '', version: String(roleByName('Probe role').version) });
+  check('someone given the role after the confirmation opened stops the delete', late.status === 409 && !!roleByName('Probe role') && late.text.includes(`name="listed" value="${P.probe.id}"`), `${late.status} ${alertOf(late)}`);
+  const gone = await req('admin', 'POST', '/admin/roles', { action: 'delete', listed: String(P.probe.id), role: role.id, version: String(roleByName('Probe role').version) });
   check('...and deleting makes them a Contributor', gone.status === 303 && !roleByName('Probe role') && roleIdNow(P.probe.id) === 'contributor', `${gone.status} ${alertOf(gone)}`);
 }
 
@@ -270,10 +299,28 @@ async function seeAs() {
   }
   const editorPage = await req('admin', 'GET', `/admin/drafts/${D.own}`, undefined, { jar });
   check('the story editor is read only there and sends no heartbeat', editorPage.status === 200 && /<fieldset disabled[^>]*class="ed ed-canvas-fields"|<fieldset[^>]*disabled/.test(editorPage.text) && !editorPage.text.includes('data-presence="'), `${editorPage.status}`);
+  // Every form that changes something, on every page that opens, leads nowhere, whatever happens to the cookie later.
+  const live = [];
+  let dead = 0;
+  for (const u of ['/admin', '/admin/published', '/admin/announcements', '/admin/account', '/admin/profile', '/admin/calendar', '/admin/media', `/admin/media/${LIB}`, '/admin/issues', '/admin/navigation', '/admin/sections', '/admin/homepage', '/admin/appearance', '/admin/header-footer', '/admin/pages', '/admin/authors', `/admin/authors/${D.author}`, `/admin/churches/${D.church}`, '/admin/topics', '/admin/editors', '/admin/roles', '/admin/services', '/admin/backups', `/admin/drafts/${D.own}`, `/admin/drafts/${D.own}/notes`]) {
+    const { text } = await req('admin', 'GET', u, undefined, { jar });
+    for (const [tag] of text.matchAll(/<(?:form|button|input)\b[^>]*>/g)) {
+      const to = /^<form/.test(tag) ? (/method="post"/i.test(tag) ? /\saction="([^"]*)"/.exec(tag)?.[1] ?? '(none)' : null) : /formaction="([^"]*)"/.exec(tag)?.[1] ?? null;
+      if (to === '/admin/view-as/closed') dead++;
+      else if (to !== null && to !== '/api/admin/view-as/stop' && to !== '/api/admin/logout') live.push(`${u} ${to}`);
+      if (/data-save="(?!\/admin\/view-as\/closed)/.test(tag)) live.push(`${u} ${tag}`);
+    }
+  }
+  check(`no form in the view can change anything (${dead} forms)`, !live.length && dead > 25, live.slice(0, 5).join(' | '));
+  check('the page editor, which saves by itself, is closed in the view', (await req('admin', 'GET', '/admin/pages/1', undefined, { jar })).status === 403);
+  const inView = await req('admin', 'POST', '/admin/view-as/closed', { version: '5' }, { jar });
+  check('...such a form says it is read only', inView.status === 403 && inView.text.includes('Stop seeing as'));
   const stop = await req('admin', 'POST', '/api/admin/view-as/stop', {}, { jar });
   check('Stop ends it', stop.status === 303 && stop.loc === '/admin/roles' && !jar['__Host-imc_view']);
   check('...and the viewer has their own rights again', !(await req('admin', 'GET', '/admin', undefined, { jar })).text.includes('adm-viewas"'));
 
+  const left = await req('admin', 'POST', '/admin/view-as/closed', { version: '5' }, { jar });
+  check('a tab left open from the view is still refused after Stop, and says why', left.status === 403 && left.text.includes('read-only view') && snapshot() === before);
   // Nothing the viewer could not open: a viewer who holds less than the role.
   await req('admin', 'POST', '/admin/roles', { action: 'create', name: 'Role keeper' });
   const keeper = roleByName('Role keeper');
@@ -436,6 +483,36 @@ async function peopleScreen() {
   check('...and through a change for several people', roleIdNow(P.helper.id) === 'contributor' && sectionsOf(P.helper.id) === 'youth');
   await people('admin', [['action', 'extra_remove'], ['id', h], ['permission', 'stories.edit']]);
   check('...and go with the last thing that used them', sectionsOf(P.helper.id) === '');
+
+  // Sections an extra used until it ran out don't come back with the next one.
+  await extra([['permission', 'stories.edit'], ['effect', 'grant'], ['scope', 'sections']]);
+  await people('admin', [['action', 'role'], ['id', h], ['role', 'contributor'], ['sections', 'youth']]);
+  run('UPDATE user_permissions SET ends_at = 1 WHERE user_id = ?', P.helper.id);
+  await extra([['permission', 'contact.view'], ['effect', 'grant'], ['scope', 'sections']]);
+  check('a new extra starts with no sections when an old one ran out', sectionsOf(P.helper.id) === '');
+  r = await extra([['permission', 'stories.edit'], ['effect', 'grant'], ['scope', '']]);
+  check('how far a story right reaches has to be chosen', r.status === 400 && one("SELECT ends_at e FROM user_permissions WHERE user_id = ? AND permission = 'stories.edit'", P.helper.id).e === 1, `${r.status} ${alertOf(r)}`);
+  for (const p of ['contact.view', 'stories.edit']) await people('admin', [['action', 'extra_remove'], ['id', h], ['permission', p]]);
+
+  // Someone else changed the person meanwhile.
+  const markOf = (text, name) => new RegExp(`name="${name}" value="([^"]+)"`).exec(text)?.[1];
+  const asked = await people('admin', [['action', 'bulk_confirm'], ['role', 'editor'], ['pick', b1], ['pick', b2]]);
+  const m1 = markOf(asked.text, `seen_${b1}`), m2 = markOf(asked.text, `seen_${b2}`);
+  run("INSERT INTO user_sections (user_id, section) VALUES (?, 'news')", P.bulk1.id);
+  const part = await people('admin', [['action', 'bulk_apply'], ['role', 'editor'], ['pick', b1], [`seen_${b1}`, m1], ['pick', b2], [`seen_${b2}`, m2]]);
+  check('several at once: only the person changed meanwhile is left alone, and named', !!m1 && !!m2 && roleIdNow(P.bulk1.id) === 'section' && roleIdNow(P.bulk2.id) === 'editor' && /data-result="refused"[^>]*><strong>Bulk One/.test(part.text), part.text.match(/ec-results[\s\S]{0,500}/)?.[0]);
+  for (const [name, fields] of [['role', [['action', 'role'], ['role', 'contributor']]], ['extra', [['action', 'extra'], ['permission', 'backups.manage'], ['effect', 'grant']]]]) {
+    const snap = snapshot();
+    const old = await people('admin', [...fields, ['id', b1], ['seen', m1]]);
+    const now = markOf(old.text.slice(old.text.indexOf(`data-person="${b1}"`)), 'seen');
+    check(`${name}: a change made from an older view is refused (409)`, old.status === 409 && snapshot() === snap && !!now && now !== m1, `${old.status} ${alertOf(old)}`);
+  }
+  run('UPDATE sessions SET fresh_at = 0 WHERE user_id = ?', P.admin.id);
+  const held = await people('admin', [['action', 'bulk_apply'], ['role', 'editor'], ['pick', b1], [`seen_${b1}`, m1]]);
+  run('UPDATE sessions SET fresh_at = ? WHERE user_id = ?', Date.now(), P.admin.id);
+  check('asking for the second step again doesn’t hide that change', held.status === 401 && markOf(held.text, `seen_${b1}`) === m1);
+  r = await people('admin', [['action', 'bulk_confirm'], ['role', ''], ['pick', b1]]);
+  check('keeping roles with no section ticked is refused, and the ticks stay', r.status === 400 && new RegExp(`name="pick" value="${b1}"[^>]*checked`).test(r.text) && sectionsOf(P.bulk1.id).includes('news'), `${r.status} ${alertOf(r)}`);
 
   // Someone who may only look sees what they always did.
   const looks = await req('editor', 'GET', '/admin/editors?status=disabled');

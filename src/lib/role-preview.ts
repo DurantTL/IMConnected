@@ -22,6 +22,9 @@ export function rolePreview(roleId: string, grants: readonly Grant[]): RolePrevi
   };
 }
 
+/** The permissions the role form has a switch for. The form says so when it is sent, so one it never showed is left alone. */
+export const switchable = (): string[] => PERMISSIONS.filter((p) => !p.adminOnly && !p.floor).map((p) => p.key);
+
 /** The rows a posted role form asks for: every `perm_<key>` with a value. The lists are checked again where they are saved. */
 export function grantsFromForm(form: FormData): Grant[] {
   return PERMISSIONS.flatMap((p) => {
