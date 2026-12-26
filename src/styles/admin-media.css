@@ -47,7 +47,7 @@
 .lib-box li a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
 .lib-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 0; }
 .lib-buttons .cms-btn + .cms-btn { margin-left: 0; }
-.lib-warn { border-color: #e0b4ad; background: var(--adm-coral-soft, #f8e9e6); }
-.lib-flag { margin: 0 0 4px; font-weight: 700; font-size: .82rem; color: #8f3f34; }
+.lib-warn { border-color: var(--adm-bad-line, #e0b4ad); background: var(--adm-coral-soft, #f8e9e6); }
+.lib-flag { margin: 0 0 4px; font-weight: 700; font-size: .82rem; color: var(--adm-bad-ink, #8f3f34); }
 .lib-box li span { display: inline-flex; min-height: 44px; align-items: center; }
 .lib-back { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }

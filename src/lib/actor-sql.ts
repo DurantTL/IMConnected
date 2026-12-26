@@ -10,12 +10,17 @@ export const roleIdSql = (u: string): string =>
 export const SECTIONS_SQL = '(SELECT group_concat(us.section) FROM user_sections us WHERE us.user_id = u.id) AS sections';
 
 /** Select this from `users u`; give the row to actorFields(). Includes u.role, u.access and `sections`. */
-export const ACTOR_SQL = `u.role, u.access, u.new_dashboard, ${SECTIONS_SQL}, ${roleIdSql('u')} AS role_id_now,
+export const ACTOR_SQL = `u.role, u.access, u.new_dashboard, u.color_scheme, ${SECTIONS_SQL}, ${roleIdSql('u')} AS role_id_now,
   (SELECT ro.name FROM roles ro WHERE ro.id = ${roleIdSql('u')}) AS role_name,
   (SELECT json_group_array(json_array(rp.permission, rp.scope)) FROM role_permissions rp WHERE rp.role_id = ${roleIdSql('u')}) AS role_permissions,
   (SELECT json_group_array(json_array(up.permission, up.effect, up.scope, up.ends_at)) FROM user_permissions up WHERE up.user_id = u.id) AS extras`;
 
-export interface ActorRow { role: string; access: string | null; new_dashboard: number; sections: string | null; role_id_now: string; role_name: string | null; role_permissions: string | null; extras: string | null }
+export interface ActorRow { role: string; access: string | null; new_dashboard: number; color_scheme: string; sections: string | null; role_id_now: string; role_name: string | null; role_permissions: string | null; extras: string | null }
+
+/** The color choices of the new dashboard (issue #298). */
+export const SCHEMES = ['device', 'light', 'dark'] as const;
+export type Scheme = (typeof SCHEMES)[number];
+export const readScheme = (v: unknown): Scheme => (v === 'light' || v === 'dark' ? v : 'device');
 
 /** The role part of an Actor. A role that does not exist has no name and no permissions: it grants nothing. */
 export function actorFields(row: ActorRow) {
@@ -24,6 +29,8 @@ export function actorFields(row: ActorRow) {
     access: row.access,
     // Issue #250: which dashboard they see. It decides no permission.
     newDashboard: row.new_dashboard === 1,
+    // Issue #298: how it looks. Anything unknown is read as following the device.
+    colorScheme: readScheme(row.color_scheme),
     roleId: row.role_id_now,
     roleName: row.role_name,
     rolePermissions: row.role_name === null ? null : (JSON.parse(row.role_permissions ?? '[]') as [string, string][]),

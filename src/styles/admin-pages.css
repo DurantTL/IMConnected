@@ -11,7 +11,7 @@
 .pg-confirm dd { margin: 0; overflow-wrap: anywhere; }
 .pg-confirm .cms-actions { margin-top: 20px; align-items: center; }
 .pg-confirm .cms-actions .cms-btn { margin: 0; }
-.pg-confirm button.cms-btn.danger { background: var(--adm-coral); border-color: var(--adm-coral); }
+.pg-confirm button.cms-btn.danger { background: var(--adm-danger, var(--adm-coral)); border-color: var(--adm-coral); }
 @media (max-width: 640px) { .pg-confirm dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } .pg-confirm dd { margin-bottom: 8px; } }
 .pg-list td:first-child { min-width: 0; }
 .pg-list .adm-open { display: inline-flex; align-items: center; min-height: 44px; }

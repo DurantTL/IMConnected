@@ -80,6 +80,8 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Rolling back
 
+**Dark mode** (issue #298, migration `066_color_scheme.sql`, additive: `users.color_scheme`, `device` for everyone). The release before it ignores the column and is always light; each person's choice returns after updating again.
+
 **The new dashboard** (issue #250, migration `064_new_dashboard.sql`, additive: `users.new_dashboard`, 0 for everyone). The release before it ignores the column, so everyone sees the current dashboard there, and each person's choice returns after updating again.
 
 **Organization details** (issue #255, migration `065_organization.sql`, additive): `organization_settings`, one version-checked JSON row (no row means the built-in values), and `organization.manage` seeded for administrators. Fields: `name`, `tagline`, `description`, `publisher`, `publisherUrl`, `contactEmail`, `timeZone`, `placeOne`, `placeMany`, and since issue #301 (no migration) `areaServed` (may be `""`) and `orgWord`; a missing field reads as the default, and the release before #301 ignores the two new ones, shows its fixed words and keeps them when it saves. **Rolling back** to the release before it is safe: it ignores the table and the permission, so it shows the built-in name, publisher and words and uses America/Chicago again. Stored moments and days do not change; a scheduled publish keeps its moment. A new draft, note or correction made there takes its day by the old rules. Everything returns after updating again.

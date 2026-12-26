@@ -257,7 +257,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
               ) : draft.dek && <p class="rv-dek">{draft.dek}</p>}
               <p class="rv-by">{[draft.author, draft.authorTitle, draft.church, draft.date].filter(Boolean).join(' · ') || 'No author or date yet.'}</p>
               {draft.keyPoints?.length ? <div class="rv-points"><h3>Key points</h3><ul>{draft.keyPoints.map((k) => <li>{k}</li>)}</ul></div> : null}
-              {announcementHtml && <div set:html={announcementHtml} />}
+              {announcementHtml && <div class="rv-announced" set:html={announcementHtml} />}
               <div class="rv-text" set:html={bodyHtml || '<p><em>No text yet.</em></p>'} />
               {draft.photoCredit && <p class="admin-note">Photo credit: {draft.photoCredit}</p>}
               {editable && !modular && (
