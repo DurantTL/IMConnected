@@ -15,6 +15,8 @@ export interface CheckInput extends SearchDetails {
   blocks: unknown;
   /** The first photo's description; null when there is no photo. */
   photoAlt: string | null;
+  /** An announcement or event has a link button of its own. */
+  linkButton?: boolean;
 }
 export interface Check { key: string; ok: boolean; text: string }
 
@@ -32,20 +34,21 @@ function has(text: string, focus: string[]): boolean {
 
 const plain = (text: string) => text.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\{\{[^}]*\}\}/g, ' ').replace(/&lt;/g, '<');
 
+const firstParagraph = (text: string) => text.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !/^(#|>|[-*+] |\d+\. |\{\{)/.test(p)) ?? '';
+
 function storyText(body: string, blocks: unknown): { all: string; first: string; links: boolean } {
   const list = Array.isArray(blocks) ? (blocks as Record<string, unknown>[]) : [];
   const linked = (text: string) => /\]\(\s*(https?:|\/|mailto:)|\bhttps?:\/\//i.test(text);
   if (!list.length) {
-    const first = body.split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !/^(#|>|[-*+] |\d+\. |\{\{)/.test(p)) ?? '';
-    return { all: plain(body), first: plain(first), links: linked(body) };
+    return { all: plain(body), first: plain(firstParagraph(body)), links: linked(body) };
   }
   const walk = (items: Record<string, unknown>[]): Record<string, unknown>[] =>
-    items.flatMap((b) => [b, ...(Array.isArray(b.columns) ? (b.columns as Record<string, unknown>[][]).flatMap((c) => walk(c)) : [])]);
+    items.flatMap((b) => [b, ...(b.type === 'section' && Array.isArray(b.content) ? (b.content as Record<string, unknown>[][]).flatMap((c) => walk(c)) : [])]);
   const flat = walk(list);
-  const first = flat.find((b) => b.type === 'paragraph' && String(b.text ?? '').trim());
+  const first = flat.filter((b) => b.type === 'text').map((b) => firstParagraph(String(b.text ?? ''))).find(Boolean) ?? '';
   return {
     all: plain(moduleWords(list).join('\n\n')),
-    first: plain(String(first?.text ?? '')),
+    first: plain(first),
     links: flat.some((b) => (b.type === 'button' && !!b.url) || linked(String(b.text ?? '')) || (Array.isArray(b.items) && linked(JSON.stringify(b.items)))),
   };
 }
@@ -61,13 +64,13 @@ export function searchChecks(d: CheckInput): Check[] {
   const check = (key: string, ok: boolean, good: string, bad: string): Check => ({ key, ok, text: ok ? good : bad });
   return [
     check('focus', focus.length > 0, `Focus words chosen: “${d.focusWords.trim()}”`, 'Choose the words people would search for'),
-    check('headline', inTitle, 'Those words are in the headline', 'Put those words in the headline, if they fit'),
+    check('headline', inTitle, has(d.title, focus) ? 'Those words are in the headline' : 'Those words are in the search title', 'Put those words in the headline, if they fit'),
     check('start', inStart, 'Those words are in the summary or first paragraph', 'Use those words in the summary or first paragraph'),
     check('title', !!title && title.length <= 65, 'The search title is short enough', title ? `The search title is ${title.length} characters. Google often cuts titles after about 60` : 'Add a headline'),
     check('description', description.length >= 50 && description.length <= 165, 'The search summary is a good length',
       !description ? 'Add a summary. Aim for one or two sentences' : description.length < 50 ? 'The search summary is very short. Aim for one or two sentences' : 'The search summary is long and may be cut'),
     check('photo', !!d.photoAlt?.trim(), 'The main photo is described', d.photoAlt === null ? 'Add a main photo, if you have one' : 'Describe the main photo'),
-    check('links', text.links, 'There is a link in the story', 'Add a link to a related page or story, if there is one'),
+    check('links', text.links || !!d.linkButton, 'There is a link in the story', 'Add a link to a related page or story, if there is one'),
     check('length', count >= 60, 'There is enough to read', `Only ${count} ${count === 1 ? 'word' : 'words'}. Add more detail if you have it`),
   ];
 }

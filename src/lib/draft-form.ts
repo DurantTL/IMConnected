@@ -103,7 +103,7 @@ export function readDraftFields(form: FormData): { fields: DraftFields; photoAlt
   if (form.has('searchPresent')) {
     fields.searchTitle = line(form, 'searchTitle', SEARCH_DETAIL_LIMITS.title, 'The search title');
     fields.searchDescription = line(form, 'searchDescription', SEARCH_DETAIL_LIMITS.description, 'The search summary');
-    fields.focusWords = line(form, 'focusWords', SEARCH_DETAIL_LIMITS.focus, 'The focus words');
+    fields.focusWords = line(form, 'focusWords', SEARCH_DETAIL_LIMITS.focus, 'The list of search words');
   }
   // A type that is turned off can't be chosen, and posting it (an older tab) leaves what is stored (issue #296).
   if (form.has('announcementKind') && kindOn(String(form.get('announcementKind')))) {

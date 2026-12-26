@@ -13,7 +13,7 @@ import { CLIP_CSS } from '../../lib/video-render';
 import Admin from '../../layouts/Admin.astro';
 import '../../styles/admin-review.css';
 import { getDb } from '../../lib/db';
-import { FIELD_MAX, SOURCE_LABEL, getDraft, isEditable, listDraftsPage, listPhotos, type DraftListItem } from '../../lib/drafts';
+import { FIELD_MAX, SOURCE_LABEL, draftSearch, getDraft, isEditable, listDraftsPage, listPhotos, type DraftListItem } from '../../lib/drafts';
 import { loadDraftItem } from '../../lib/draft-access';
 import { can, draftScope, mayReview } from '../../lib/permissions';
 import { KIND_LABEL } from '../../lib/draft-list-ui';
@@ -73,6 +73,7 @@ const skipped = asked && at < 0 ? asked : null;
 if (at < 0) at = 0;
 const item = missing ? undefined : queue[at];
 const draft = item ? getDraft(item.id) : null;
+const search = draft ? draftSearch(draft.id) : { searchTitle: '', searchDescription: '', focusWords: '' };
 // Issue #260: the style guide's preferred wording, only while the guide is on.
 const guide = readGuide();
 const wording = guide.on && guide.words.length ? guide.words : null;
@@ -274,6 +275,12 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
                   <label class="rv-field">Summary<textarea class="rv-dek" id="rv-dek" name="dek" rows="3" maxlength={FIELD_MAX.dek} data-word>{draft.dek}</textarea></label>
                 </>
               ) : draft.dek && <p class="rv-dek">{draft.dek}</p>}
+              {(search.searchTitle || search.searchDescription) && (
+                <div class="rv-points"><h3>In search results and shared links</h3>
+                  {search.searchTitle && <p>Title: {search.searchTitle}</p>}
+                  {search.searchDescription && <p>Summary: {search.searchDescription}</p>}
+                </div>
+              )}
               <p class="rv-by">{[draft.author, draft.authorTitle, draft.church, draft.date].filter(Boolean).join(' · ') || 'No author or date yet.'}</p>
               {draft.keyPoints?.length ? <div class="rv-points"><h3>Key points</h3><ul>{draft.keyPoints.map((k) => <li>{k}</li>)}</ul></div> : null}
               {announcementHtml && <div class="rv-announced" set:html={announcementHtml} />}

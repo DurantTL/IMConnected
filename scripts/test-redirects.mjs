@@ -6,7 +6,7 @@
 // Throwaway DATA_DIR, synthetic data only, no network, no email.
 //   npm run build
 //   node scripts/test-redirects.mjs        # from the repo root; PORT (default 37100, also PORT+1)
-// BASE_REF (default origin/main) is the release compared with; BASE_ROOT uses an already built checkout.
+// BASE_REF (default c23c1da, the last commit before forwarding) is the release compared with; BASE_ROOT uses an already built checkout.
 // Browser parts need playwright (PLAYWRIGHT_ROOT, CHROMIUM_PATH); SHOTS=<folder> saves screenshots.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,6 +15,7 @@ import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { withoutSearchDetails } from './without-search-details.mjs';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 
 const ROOT = process.cwd();
@@ -53,7 +54,7 @@ async function stop(port) {
 }
 function release() {
   if (process.env.BASE_ROOT) return process.env.BASE_ROOT;
-  const ref = process.env.BASE_REF || 'origin/main';
+  const ref = process.env.BASE_REF || 'c23c1da';
   const dir = path.join(scratch, 'release'); fs.mkdirSync(dir);
   execFileSync('sh', ['-c', 'git archive "$1" -o "$2/r.tar" && tar -x -f "$2/r.tar" -C "$2"', 'sh', ref, dir], { cwd: ROOT, stdio: 'ignore' });
   let m = ROOT; while (!fs.existsSync(path.join(m, 'node_modules/astro')) && path.dirname(m) !== m) m = path.dirname(m);
@@ -182,7 +183,7 @@ function seed(dir, root) {
 }
 const MISSING = ['/no-such-page', '/no-such-page/', '/a/b/c/d/e/f', '/old-news/item?x=1', '/stories/nope/', '/pages/nope/', '/news/nope/', '/images/stories/nope/nope.jpg', '/.env', '/wp-login.php', '/_astro/nope.js', '/media/nope.jpg', '/api/nope', '/admin/nope', '/stories/synthetic-hidden/'];
 const FOUND = ['/', '/news/', '/stories/synthetic-story/', '/search/', '/submit/', '/stories.json', '/rss.xml', '/columns/', '/api/navigation'];
-const same = (s) => s.replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
 async function everything(port) {
   const out = new Map();
   for (const url of [...MISSING, ...FOUND]) for (const method of ['GET', 'HEAD']) {

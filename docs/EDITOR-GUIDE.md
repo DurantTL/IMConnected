@@ -132,7 +132,7 @@ On the public search page, readers can also choose one section.
 - The two previews show roughly how it may look. Google and other sites decide what they show.
 - **Search check** is advice only. It never stops you publishing and cannot promise a place in search results.
 
-**For the whole site (administrators), Settings, Google and sharing.**
+**For the whole site: Settings, Google and sharing.** Administrators have this screen, and can give it to another role.
 
 - Choose whether AI companies may use public pages to train their models, and whether AI search tools may find the site. Both are written into `robots.txt`, which is a request that well-behaved crawlers follow, not a lock.
 - The site keeps two lists of its pages for search engines: `/sitemap.xml` (everything public) and `/news-sitemap.xml` (stories first published in the last two days). Only what readers can see is listed.

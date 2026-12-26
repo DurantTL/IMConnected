@@ -152,6 +152,23 @@ function unit() {
   check('robots: Googlebot and Bingbot are never named', !/Googlebot|Bingbot/i.test(robotsTxt({ training: false, aiSearch: false }, [])));
 }
 
+// The advice reads what the editors store: a Markdown body, or modules (whose words are in 'text' modules).
+async function advice() {
+  section('search check');
+  const { createServer } = await import('vite');
+  const vite = await createServer({ root: ROOT, configFile: false, logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', optimizeDeps: { noDiscovery: true } });
+  const { searchChecks } = await vite.ssrLoadModule('/src/lib/search-details.ts').finally(() => vite.close());
+  const base = { title: 'Garden notice', dek: 'A synthetic summary', fallback: '', searchTitle: '', searchDescription: '', focusWords: 'zebra garden', photoAlt: null, body: '', blocks: null };
+  const line = (key, over) => searchChecks({ ...base, ...over }).find((c) => c.key === key);
+  const words = 'The zebra garden opened with a made-up picnic.';
+  check('the first paragraph counts in Markdown', line('start', { body: `# Heading\n\n${words}` }).ok);
+  const text = (id, t) => ({ id, type: 'text', text: t });
+  check('...and in a story made of modules', line('start', { blocks: [{ id: 'h', type: 'heading', level: 2, text: 'Heading' }, text('a', `## Another\n\n${words}`)] }).ok);
+  check('...inside a section too, but never the second paragraph', line('start', { blocks: [{ id: 's', type: 'section', content: [[text('a', words)], []] }] }).ok && !line('start', { blocks: [text('a', `First words.\n\n${words}`)] }).ok && !line('start', { body: `First words.\n\n${words}` }).ok);
+  check('it says which title has the words', line('headline', { focusWords: 'garden' }).text.includes('in the headline') && line('headline', { focusWords: 'bean', searchTitle: 'Garden bean' }).text.includes('in the search title'));
+  check('a link button on an announcement is a link', !line('links', {}).ok && line('links', { linkButton: true }).ok);
+}
+
 // ---------- sitemaps, robots, head ----------
 async function listings() {
   section('sitemaps list only what readers see');
@@ -161,6 +178,8 @@ async function listings() {
   story('backdated-story', { date: day(30) });
   story('supper-event', { announcement: event });
   story('online-event', { announcement: { ...event, location: 'Zoom' } });
+  for (const [i, place] of ['Via Zoom', 'Facebook Live', 'To be announced', 'TBA', 'Hall and online at example.org'].entries()) story(`noplace-${i}`, { announcement: { ...event, location: place } });
+  story('onlineton', { announcement: { ...event, location: 'Onlineton Community Hall' } });
   story('plain-notice', { announcement: { kind: 'announcement', links: [] } });
   story('gone-story', { status: 'unpublished' });
   story('draft-flag-story', { draft: 1 });
@@ -186,7 +205,7 @@ async function listings() {
   // (The synthetic simple page has no content to show; its row is gone again and only the cached list still names it.)
   const list = locs(r.text).filter((u) => u !== '/pages/live-page/');
   check('sitemap: 200, XML, well formed', r.status === 200 && /xml/.test(r.headers.get('content-type')) && wellFormed(r.text), `${r.status} ${r.text.slice(0, 200)}`);
-  for (const u of ['/', '/news/', '/stories/garden-story/', '/stories/supper-event/', '/authors/pat-example/', '/churches/', '/churches/synthetic-hill/', '/topics/shown-topic/', '/announcements/']) check(`sitemap lists ${u}`, list.includes(u), list.join(' '));
+  for (const u of ['/', '/news/', '/stories/garden-story/', '/stories/supper-event/', '/authors/pat-example/', '/churches/', '/churches/synthetic-hill/', '/topics/shown-topic/', '/announcements/', '/submit/']) check(`sitemap lists ${u}`, list.includes(u), list.join(' '));
   for (const u of ['/stories/gone-story/', '/stories/draft-flag-story/', '/churches/hidden-hill/', '/topics/unused-topic/']) check(`sitemap never lists ${u}`, !list.includes(u));
   for (const u of list) if (u !== '/sitemap.xml') { const page = await get(u); check(`every listed address answers 200: ${u}`, page.status === 200, String(page.status)); }
   check('sitemap: addresses once each, with lastmod', new Set(list).size === list.length && r.text.includes('<lastmod>'));
@@ -216,6 +235,16 @@ async function listings() {
   check('Event: stored date and place, and no NewsArticle too', e?.startDate === '2099-03-09' && e.location.name === 'Synthetic Hall' && !ev.some((d) => d['@type'] === 'NewsArticle'), JSON.stringify(ev));
   r = await get('/stories/online-event/');
   check('an online-only event is not called an Event', !ldOf(r.text).some((d) => d['@type'] === 'Event') && ldOf(r.text).some((d) => d['@type'] === 'NewsArticle'));
+  for (let i = 0; i < 5; i++) check(`no place is made up from words that are not one (${i})`, !ldOf((await get(`/stories/noplace-${i}/`)).text).some((d) => d['@type'] === 'Event'));
+  check('a hall is a place whatever its name', ldOf((await get('/stories/onlineton/')).text).some((d) => d['@type'] === 'Event' && d.location.name === 'Onlineton Community Hall'));
+  // An uploaded video at the top of a story, as the editor stores it.
+  const clip = `${'b'.repeat(64)}.mp4`;
+  story('clip-story', { title: 'Made-up clip' });
+  run("UPDATE stories SET story_blocks = ?, rev = rev + 1 WHERE slug = 'clip-story'", JSON.stringify([{ id: 'c', type: 'clip', file: clip, top: true, seconds: 75, label: 'A made-up </script> clip' }, { id: 't', type: 'text', text: 'Words.' }]));
+  const holder = draft('clip', 'Synthetic clip holder');
+  run('INSERT INTO draft_video (draft_id, file, bytes, created_at) VALUES (?, ?, 10, ?)', holder, clip, Date.UTC(2026, 0, 2));
+  const video = ldOf((await get('/stories/clip-story/')).text).find((d) => d['@type'] === 'VideoObject');
+  check('VideoObject: the stored picture, file, length and upload day', video?.name === 'A made-up </script> clip' && video.contentUrl === `${SITE}/media/stories/clip-story/${clip}` && video.duration === 'PT75S' && video.uploadDate.startsWith('2026-01-02') && video.thumbnailUrl.includes('/clip-story/'), JSON.stringify(video));
   r = await get('/');
   check('Organization on the home page', ldOf(r.text).some((d) => d['@type'] === 'Organization' && d.name && /^https?:/.test(d.url)));
 
@@ -248,6 +277,12 @@ async function fields() {
   for (const url of [`/stories/${slug}/`, '/stories.json', '/rss.xml', '/sitemap.xml', '/news-sitemap.xml', '/api/search?q=zebrafocus', '/', '/news/']) check(`focus words are not in ${url}`, !(await get(url)).text.includes('zebrafocus garden'));
   check('focus words are not in the Studio list', !(await get('/api/stories', null, { headers: { Authorization: `Bearer ${PUBLISH}` } })).text.includes('zebrafocus'));
   check('focus words are not searchable', !((await get('/api/search?q=zebrafocus')).text.includes(slug)));
+
+  const seen = draft('seen', 'Synthetic reviewed story');
+  await save(seen, {}, { searchTitle: 'Sneaky <b> search title', searchDescription: 'Sneaky search summary', focusWords: '' });
+  const review = (await get(`/admin/review?draft=${seen}`, 'admin')).text;
+  check('Review shows what search results and shared links will say', review.includes('Title: Sneaky &#60;b&#62; search title') || review.includes('Title: Sneaky &lt;b&gt; search title'), review.match(/Sneaky[^\n]*/)?.[0]);
+  check('...and nothing about it when both are empty', !(await get(`/admin/review?draft=${draft('plain', 'Synthetic plain story')}`, 'admin')).text.includes('In search results and shared links'));
 
   section('other writers keep them');
   r = await req(null, 'POST', '/api/publish', undefined, { headers: { Authorization: `Bearer ${PUBLISH}` }, json: { newsletter: { name: 'Synthetic', issueDate: storyRow(slug).date }, stories: [{ ref: 'a', title: 'Synthetic writer story', section: 'news', area: 'churches', author: 'Pat Example', body: 'Studio rewrote the body with synthetic words.', photos: [] }] } });
@@ -290,6 +325,27 @@ async function fields() {
 }
 
 // ---------- the settings screen ----------
+// A large site: one build of the list serves the index, the parts and unknown parts, and nothing waits long.
+async function large() {
+  section('a large site');
+  const save = async (skip) => { const v = one('SELECT version FROM feature_settings').version; await post('/admin/features', [['version', String(v)], ['page_user', String(P.admin.id)], ...(await import('../src/lib/features-rules.ts')).FEATURE_KEYS.filter((k) => k !== skip).map((k) => ['on', k])]); };
+  const touch = async () => { await save('events'); await save(''); }; // a real change, so everything kept is dropped
+  const add = db.prepare("INSERT INTO stories (slug, title, section, area, author, date, body, status, source, published_at, updated_at, draft, author_id, topics) VALUES (?, 'Synthetic bulk story', 'news', 'churches', 'Pat Example', '2020-01-01', 'Words.', 'live', 'editor', 1000, 1000, 0, 1, '[1]')");
+  db.exec('BEGIN');
+  for (let i = 0; i < 20_000; i++) add.run(`bulk-${i}`);
+  db.exec('COMMIT');
+  await touch();
+  const timed = async (url) => { const t = performance.now(); const r = await get(url); return { ...r, ms: performance.now() - t }; };
+  await timed('/news/'); // the list of stories itself is read once for every page
+  const first = await timed('/sitemap.xml');
+  check(`20,000 stories by one author and topic: listed once each (${first.ms.toFixed(0)} ms)`, first.status === 200 && first.text.split('/stories/bulk-').length === 20_001 && first.ms < 2000, String(first.ms));
+  const again = [await timed('/sitemap.xml'), await timed('/sitemaps/9999.xml'), await timed('/sitemaps/1.xml')];
+  check(`asked again, nothing is built again (${again.map((r) => r.ms.toFixed(0)).join(', ')} ms)`, again.every((r) => r.ms < 250) && again[0].text === first.text && again[1].status === 404 && again[2].status === 404);
+  run("DELETE FROM stories WHERE slug LIKE 'bulk-%'");
+  await touch();
+  check('a change on the site makes a new list at once', !(await get('/sitemap.xml')).text.includes('/stories/bulk-'));
+}
+
 async function settings() {
   section('Google and sharing');
   const version = () => one('SELECT version FROM google_settings WHERE id = 1')?.version ?? 0;
@@ -433,9 +489,11 @@ try {
   run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1');
   person('admin', 'admin'); person('editor');
   if (!(await start(ROOT, PORT, dataDir))) throw new Error('the server did not start: ' + logs.join(''));
+  await advice();
   await listings();
   await fields();
   await settings();
+  await large();
   await browserPart();
   await stop(PORT);
   await upgrade();
