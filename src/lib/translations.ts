@@ -120,29 +120,42 @@ export interface Version {
   draftId: number | null;
   /** The story at this address, when there is one. */
   slug: string | null;
+  /** For a live version, what readers see. A draft open on it may say something else, and that is not public. */
   language: string;
   title: string;
+  /** The title in the draft open on a live version: only for people who may open that draft. */
+  draftTitle?: string;
   state: 'live' | 'draft' | 'rejected' | 'offline';
   /** For permission decisions about a version with no draft. */
   section: string;
 }
 
-/** Every version in `set`: one per draft, plus stories that have no draft. Not filtered by permission. */
+/**
+ * Every version in `set`: the live stories, as readers see them, then the drafts and stories off the site. A live story is
+ * in the set its own row names, whatever a draft open on it says. Not filtered by permission: versionsFor() does that.
+ */
 export function versionsOf(set: string): Version[] {
   if (!set) return [];
   const main = mainLanguage();
   const db = getDb();
-  const drafts = db.prepare(`SELECT d.id, d.slug, d.title, d.status, d.section, ${DRAFT_LANG_SQL} AS language, s.status AS story, s.draft AS hidden
-    FROM drafts d ${DRAFT_STORY} WHERE ${DRAFT_SET_SQL} = ? ORDER BY d.id`).all(set) as
-    { id: number; slug: string | null; title: string; status: string; section: string; language: string; story: string | null; hidden: number | null }[];
-  const out: Version[] = drafts.map((d) => ({
-    draftId: Number(d.id), slug: d.slug, title: d.title, section: d.section, language: effective(d.language, main),
-    state: d.story === 'live' && !d.hidden ? 'live' : d.status === 'rejected' ? 'rejected' : d.status === 'published' ? 'offline' : 'draft',
+  const out: Version[] = (db.prepare(`SELECT s.slug, s.title, s.section, s.language, d.id AS draft_id, d.title AS draft_title, d.status AS draft_status
+    FROM stories s LEFT JOIN drafts d ON d.slug = s.slug WHERE s.status = 'live' AND s.draft = 0 AND ${storySetSql('s')} = ? ORDER BY s.id`).all(set) as
+    { slug: string; title: string; section: string; language: string; draft_id: number | null; draft_title: string | null; draft_status: string | null }[]).map((r) => ({
+    draftId: r.draft_id == null ? null : Number(r.draft_id), slug: r.slug, title: r.title, section: r.section, language: effective(r.language, main), state: 'live',
+    ...(r.draft_status === 'new' || r.draft_status === 'in_review' ? { draftTitle: r.draft_title ?? '' } : {}),
   }));
-  const stories = db.prepare(`SELECT s.slug, s.title, s.section, s.language, s.status, s.draft FROM stories s
-    WHERE ${storySetSql('s')} = ? AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.slug = s.slug) ORDER BY s.id`).all(set) as
-    { slug: string; title: string; section: string; language: string; status: string; draft: number }[];
-  for (const s of stories) out.push({ draftId: null, slug: s.slug, title: s.title, section: s.section, language: effective(s.language, main), state: s.status === 'live' && !s.draft ? 'live' : 'offline' });
+  const live = new Set(out.map((v) => v.slug));
+  const drafts = db.prepare(`SELECT d.id, d.slug, d.title, d.status, d.section, ${DRAFT_LANG_SQL} AS language
+    FROM drafts d ${DRAFT_STORY} WHERE ${DRAFT_SET_SQL} = ? ORDER BY d.id`).all(set) as
+    { id: number; slug: string | null; title: string; status: string; section: string; language: string }[];
+  for (const d of drafts) if (d.slug === null || !live.has(d.slug)) out.push({
+    draftId: Number(d.id), slug: d.slug, title: d.title, section: d.section, language: effective(d.language, main),
+    state: d.status === 'rejected' ? 'rejected' : d.status === 'published' ? 'offline' : 'draft',
+  });
+  const stories = db.prepare(`SELECT s.slug, s.title, s.section, s.language FROM stories s
+    WHERE ${storySetSql('s')} = ? AND NOT (s.status = 'live' AND s.draft = 0) AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.slug = s.slug) ORDER BY s.id`).all(set) as
+    { slug: string; title: string; section: string; language: string }[];
+  for (const s of stories) out.push({ draftId: null, slug: s.slug, title: s.title, section: s.section, language: effective(s.language, main), state: 'offline' });
   return out;
 }
 

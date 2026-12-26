@@ -39,7 +39,7 @@ const mayCheck = waiting && open && can(actor, 'translation.check');
         </>
       )}
       {waiting && <p class="admin-note" id="translation-waiting">This is a machine translation that nobody has checked, so it can’t be published or scheduled yet.{mayCheck ? ' Read it against the original, save your changes, then confirm below.' : ' Ask an editor to check it.'}</p>}
-      {state.machine && !waiting && state.checkedAt && <p class="admin-note" id="translation-checked">This machine translation has been checked.</p>}
+      {state.machine && !waiting && state.checkedAt && <p class="admin-note" id="translation-checked">This machine translation has been checked.{!can(actor, 'translation.check') && ' If you change it, an editor has to check it again.'}</p>}
       {versions.length > 0 && (
         <ul class="tr-versions" aria-label="Other versions">
           {versions.map((v) => (

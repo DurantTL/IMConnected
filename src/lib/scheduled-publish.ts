@@ -103,7 +103,7 @@ export function scheduleDraft(id: number, expected: number, userId: number, publ
     const missing = typeProblem(cur.contentType ?? '', { blocks: walkStoryBlocks(cur.storyBlocks ?? []), photos: listPhotos(id).length, live: cur.liveDetails ?? null, document: cur.document });
     if (missing) return fail('invalid', missing);
     if (translationBlocked(id)) return fail('invalid', 'translation_unchecked'); // issue #271
-    const v = takeVersion(id, expected, userId);
+    const v = takeVersion(id, expected, userId, '', true);
     if (v === null) return fail('conflict', 'conflict');
     getDb().prepare('UPDATE drafts SET publish_at = ?, publish_at_by = ?, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL WHERE id = ?').run(publishAt, userId, id);
     audit('draft.schedule', { userId, target: `draft:${id}`, detail: { publishAt: new Date(publishAt!).toISOString(), rescheduled: cur.publishAt !== null, from: source }, ip });
@@ -119,7 +119,7 @@ export function unscheduleDraft(id: number, expected: number, userId: number, ip
     if (!userMayDraft(userId, 'draft.unschedule', id)) return fail('forbidden', 'not_allowed');
     if (!isEditable(cur)) return fail('locked', 'closed');
     if (cur.publishAt === null) return { ok: true, updatedAt: cur.updatedAt, noop: true };
-    const v = takeVersion(id, expected, userId);
+    const v = takeVersion(id, expected, userId, '', true);
     if (v === null) return fail('conflict', 'conflict');
     getDb().prepare('UPDATE drafts SET publish_at = NULL, publish_at_by = NULL, publish_claimed_at = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL WHERE id = ?').run(id);
     audit('draft.unschedule', { userId, target: `draft:${id}`, detail: { was: new Date(cur.publishAt).toISOString() }, ip });

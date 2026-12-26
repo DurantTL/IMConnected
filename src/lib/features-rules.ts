@@ -52,7 +52,7 @@ export const FEATURES = [
     admin: [/^\/admin\/groups\/?$/], actions: ['groups.manage'] },
   { key: 'languages', group: 'Serving people', label: 'Stories in more than one language', hint: 'Versions of a story in other languages.', startsOff: true,
     hides: 'The language choice and versions in the editor, the “Read this in” links, the language pages and the Languages screen. What was chosen stays, and a machine translation still waits to be checked.',
-    admin: [/^\/admin\/languages\/?$/], actions: ['language.manage', 'translation.check'] },
+    admin: [/^\/admin\/languages\/?$/], actions: ['language.manage'] },
   { key: 'calendar', group: 'For your team', label: 'Editorial calendar', hint: 'What publishes, what is due and what is coming.',
     hides: 'The calendar screen, its menu item and “Coming up” on Home.',
     admin: [/^\/admin\/calendar\/?$/], actions: ['calendar.view'] },

@@ -5,26 +5,29 @@ import { audit } from './auth/audit';
 import { createDraft, draftGroup, getDraft, isEditable, listPhotos, takeVersion, tx, uploadFile, writeDraftTopics, writeUpload, removeUploadFiles, type Draft } from './drafts';
 import { loadActor, loadDraftItem, storyItem } from './draft-access';
 import { can } from './permissions';
+import { carryLinkRevs } from './section-tidy';
 import { resolveMediaFile } from './media';
 import { invalidateStories } from './public-cache';
 import { mapStoryPhotos, normalizeStoryBlocks, storyBlocksToMarkdown } from './story-blocks';
 import { tagIds } from './topic-rules';
 import { kindOn } from './features';
 import type { ErrorCode } from './messages';
-import { draftTranslation, effective, languageAllowed, languagesOn, markChecked, newSetKey, storedCode, versionsOf, writeDraftSet, type Version } from './translations';
+import { draftTranslation, effective, languageAllowed, languagesOn, markChecked, markMachine, newSetKey, storedCode, versionsOf, writeDraftSet, type Version } from './translations';
 import { isLanguageCode } from './languages';
 
-/** May this person know the version exists? A live story is public; anything else follows the rights over it. */
-function visible(userId: number, v: Version): boolean {
-  if (v.state === 'live') return true;
-  const actor = loadActor(userId);
-  return v.draftId !== null ? can(actor, 'draft.view', loadDraftItem(v.draftId)) : can(actor, 'story.edit', storyItem(v.slug, v.section));
-}
-
-/** The other versions of a draft that this person may be told about. */
+/**
+ * The other versions of a draft, as this person may be told about them: a live story as readers see it, with its draft (and
+ * that draft's title) only for someone who may open it; anything else only for someone with rights over it.
+ */
 export function versionsFor(userId: number, draft: Draft): Version[] {
-  const set = draftTranslation(draft.id).set;
-  return versionsOf(set).filter((v) => v.draftId !== draft.id && !(v.draftId === null && v.slug === draft.slug) && visible(userId, v));
+  const actor = loadActor(userId);
+  return versionsOf(draftTranslation(draft.id).set)
+    .filter((v) => v.draftId !== draft.id && !(v.slug !== null && v.slug === draft.slug))
+    .flatMap((v): Version[] => {
+      const opens = v.draftId !== null && can(actor, 'draft.view', loadDraftItem(v.draftId));
+      if (v.state === 'live') return [opens ? { ...v, title: v.draftTitle ?? v.title } : { ...v, draftId: null, draftTitle: undefined }];
+      return opens || (v.draftId === null && can(actor, 'story.edit', storyItem(v.slug, v.section))) ? [v] : [];
+    });
 }
 
 export type VersionResult = { ok: true; id: number } | { ok: false; code: ErrorCode };
@@ -77,6 +80,8 @@ export function makeVersion(sourceId: number, code: string, userId: number, ip: 
           document: source.document, groupKey: draftGroup(sourceId), language: storedCode(code), translationSet: set,
         },
       });
+      // Words a machine wrote and nobody has checked stay that in a copy, whatever its language is set to later.
+      if (from.machine && !from.checked && source.status !== 'published') markMachine(id);
       // Topics in effect: the draft's choice, else its story's.
       const tags = db.prepare('SELECT COALESCE(d.topics, s.topics) AS t FROM drafts d LEFT JOIN stories s ON s.slug = d.slug WHERE d.id = ?').get(sourceId) as { t: string | null } | undefined;
       writeDraftTopics(id, tagIds(tags?.t));
@@ -139,12 +144,13 @@ export function unlinkVersion(id: number, version: number, userId: number, ip: s
     // Only a version this person may be told about makes it unlinkable: a hidden one is not hinted at.
     const others = versionsFor(userId, draft);
     if (!others.length) return { ok: false as const, code: 'draft_gone' as const };
-    const story = draft.slug ? (db.prepare("SELECT status, draft FROM stories WHERE slug = ?").get(draft.slug) as { status: string; draft: number } | undefined) : undefined;
+    const story = draft.slug ? (db.prepare('SELECT status, draft, rev FROM stories WHERE slug = ?').get(draft.slug) as { status: string; draft: number; rev: number } | undefined) : undefined;
     const live = story?.status === 'live' && !story.draft && others.some((v) => v.state === 'live');
     if (!can(actor, live ? 'draft.publish' : 'draft.edit', item)) return { ok: false as const, code: 'not_allowed' as const };
-    if (takeVersion(id, version, userId) === null) return { ok: false as const, code: 'conflict' as const };
+    if (takeVersion(id, version, userId, '', true) === null) return { ok: false as const, code: 'conflict' as const };
     if (story) {
       db.prepare('UPDATE stories SET translation_set = ?, rev = rev + 1 WHERE slug = ?').run(newSetKey(), draft.slug);
+      carryLinkRevs(db, draft.slug!, Number(story.rev)); // an Undo of "link existing stories" still works afterwards
       writeDraftSet(id, null);
     } else writeDraftSet(id, '');
     audit('draft.translation_unlink', { userId, target: `draft:${id}`, ip });

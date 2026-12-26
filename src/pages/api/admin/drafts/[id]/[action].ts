@@ -1,6 +1,6 @@
 import { renderDocument, renderLive } from '../../../../../lib/type-render';
 import { checkTranslation, makeVersion, unlinkVersion } from '../../../../../lib/translation-actions';
-import { languageLost } from '../../../../../lib/translations';
+import { languageLost, languagesOn, translationBlocked } from '../../../../../lib/translations';
 import { adminDocumentSrc } from '../../../../../lib/document-files';
 import { audioFirst, mainFirst, storyBlockPhotos, walkStoryBlocks } from '../../../../../lib/story-blocks';
 import { publishingRules } from '../../../../../lib/publishing';
@@ -46,7 +46,6 @@ import { clientIp } from '../../../../../lib/request';
 import { jsonResponse, readFormLimited, redirectTo, siteUrl } from '../../../../../lib/draft-http';
 import { groupFilter } from '../../../../../lib/groups';
 import { forgetWords, keepWords } from '../../../../../lib/review-kept';
-import { languagesOn } from '../../../../../lib/translations';
 
 export const prerender = false;
 
@@ -86,8 +85,8 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   if (otherUser(request.headers.get('x-page-user'), user.id)) return mixedUp();
   const draft = id === null ? null : getDraft(id);
   // A draft this person may not open answers exactly like a missing one, before anything else is read.
-  // Issue #271: with languages off there is no such action, as before.
-  const allowed = draft && Object.hasOwn(ACTIONS, action) && (action !== 'translation' || languagesOn()) ? decideDraft(user, ACTIONS[action], loadDraftItem(draft.id)) : 'hidden';
+  // Issue #271: with languages off there is no such action, except to check a machine translation that is still waiting.
+  const allowed = draft && Object.hasOwn(ACTIONS, action) && (action !== 'translation' || languagesOn() || translationBlocked(draft.id)) ? decideDraft(user, ACTIONS[action], loadDraftItem(draft.id)) : 'hidden';
   if (!draft || allowed === 'hidden') return jsonResponse(404, { ok: false, error: 'Not found.' });
   // Issue #179: a form page left open while the draft went to review gets a plain explanation, not a JSON error.
   // Issue #296: its type is turned off. Said plainly, to someone who may open it.
@@ -287,6 +286,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   // ---- versions in other languages (issue #271) ----
   if (action === 'translation') {
     const op = String(form.get('op') ?? '');
+    if (op !== 'check' && !languagesOn()) return jsonResponse(404, { ok: false, error: 'Not found.' });
     if (op === 'check' && !can(user, 'translation.check')) return jsonResponse(403, { ok: false, error: ERRORS.not_allowed });
     if (op === 'make') {
       const r = makeVersion(draft.id, String(form.get('new_language') ?? ''), user.id, ip);

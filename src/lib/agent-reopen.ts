@@ -110,7 +110,7 @@ export function reopenAgentStory(input: ReopenRequest, ip: string): { id: number
         written.push(rel);
         insert.run(id, rel, photo.ext, photo.alt, photo.caption ?? '', story.photos.length + i, Date.now(), photo.focalX ?? 50, photo.focalY ?? 50, photo.zoom ?? 1, photo.fit ?? 'cover', photo.fitFill ?? 'blur');
       }
-      if (featureOn('languages')) agentTranslation(id, parsed, input.slug);
+      agentTranslation(id, parsed, [...Object.keys(input.changes), ...(input.photos?.length ? ['photos'] : [])], input.slug);
       db.prepare('INSERT INTO agent_reopens(request_hash,payload_hash,draft_id,created_at) VALUES(?,?,?,?)').run(input.requestHash, input.payloadHash, id, Date.now());
       audit('agent.reopen', { target: `draft:${id}`, detail: { result: 'reopened' }, ip });
       return { id, status: 'reopened' };

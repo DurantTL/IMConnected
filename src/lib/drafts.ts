@@ -858,14 +858,17 @@ export const isEditable = (d: Pick<Draft, 'status'>) => d.status === 'new' || d.
 /**
  * Take the optimistic lock: succeeds only when the draft's updated_at is still `expected`, and moves it
  * forward (always strictly, even within one millisecond). Call inside tx().
+ * The check of a machine translation (issue #271) counts for the words checked: it moves to the new version when the
+ * person writing may check translations, or when `keepsWords` says that this step changes nothing a reader would see.
  */
-export function takeVersion(id: number, expected: number, userId: number, extra = ''): number | null {
+export function takeVersion(id: number, expected: number, userId: number, extra = '', keepsWords = false): number | null {
   // `extra` is a fixed SQL fragment with no bound values.
   const next = Math.max(Date.now(), expected + 1);
   const before = getDb().prepare('SELECT review_state, review_version FROM drafts WHERE id = ?').get(id) as { review_state: string; review_version: number | null } | undefined;
+  const carries = keepsWords || userMay(userId, 'translation.check');
   const r = getDb()
-    .prepare(`UPDATE drafts SET translation_checked_version = CASE WHEN translation_checked_version = updated_at THEN ? ELSE translation_checked_version END, updated_at = ?, updated_by = ?${extra ? ', ' + extra : ''} WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')`)
-    .run(next, next, userId, id, expected);
+    .prepare(`UPDATE drafts SET translation_checked_version = CASE WHEN translation_checked_version = updated_at THEN ? END, updated_at = ?, updated_by = ?${extra ? ', ' + extra : ''} WHERE id = ? AND updated_at = ? AND status IN ('new', 'in_review')`)
+    .run(carries ? next : null, next, userId, id, expected);
   if (Number(r.changes) !== 1) return null;
   // Issue #179: an approval moves to the new version only when the person making the change may publish the draft where it
   // is; anyone else's change sends it back to review. (Without this the version mismatch would end it anyway.)
@@ -1125,7 +1128,7 @@ export function churchPickerState(actor: Actor | null | undefined, draft: Pick<D
 
 // ---- topics and series (issue #190) ----
 
-type TaggedDraft = Pick<Draft, 'topics' | 'seriesId' | 'seriesPart' | 'slug'>;
+type TaggedDraft = Pick<Draft, 'id' | 'topics' | 'seriesId' | 'seriesPart' | 'slug'>;
 const storyTags = (slug: string | null) => (slug ? (getDb().prepare('SELECT topics, series_id, series_part FROM stories WHERE slug = ?').get(slug) as { topics: string; series_id: number | null; series_part: number | null } | undefined) : undefined);
 
 /** The topics a draft has as its editor sees it: its own choice, else the story's. */
@@ -1185,7 +1188,7 @@ export function tagPickerState(actor: Actor | null | undefined, draft: TaggedDra
   if (!series.id || !mayPickTag(actor, 'series', series.id)) return { topics, series: '', part: '', topicsNote, seriesNote: '' };
   const seriesNote = [
     getTag('series', series.id)!.hidden ? 'This series is hidden, so readers don’t see it until it is shown.' : '',
-    series.part && partTaken(series.id, series.part, draft.slug) ? `Another live story is also part ${series.part} of this series. The two are ordered by date, earlier first.` : '',
+    series.part && partTaken(series.id, series.part, draft.slug, draftTranslation(draft.id).set) ? `Another live story is also part ${series.part} of this series. The two are ordered by date, earlier first.` : '',
   ].filter(Boolean).join(' ');
   return { topics, series: String(series.id), part: series.part ? String(series.part) : '', topicsNote, seriesNote };
 }
@@ -1243,8 +1246,6 @@ export function restoreDraftRevision(id: number, expected: number, revisionId: n
     if (keptGroup) delete rest.groupKey;
     const saved = saveDraftInTransaction(id, expected, rest, alts, userId, fields.photoLayout, focus, true, captions);
     if (!saved.ok) return saved;
-    // Issue #271: an earlier state is not what was checked, so the check ends.
-    getDb().prepare('UPDATE drafts SET translation_checked_version = NULL WHERE id = ?').run(id);
     // The snapshot holds the effective choice. Writing it only when it differs leaves a draft that follows its story alone.
     if (was !== undefined) {
       const want = was && getAuthor(was) ? was : 0;
@@ -1381,7 +1382,7 @@ function lockFailure(draftId: number): OpResult {
  * save, so the agent treats the draft as touched. Null when the draft has changed or may not be.
  */
 export function giveUpUpload(draftId: number, expected: number, userId: number): number | null {
-  return tx(() => (refused(userId, 'draft.edit', draftId) ? null : takeVersion(draftId, expected, userId)));
+  return tx(() => (refused(userId, 'draft.edit', draftId) ? null : takeVersion(draftId, expected, userId, '', true)));
 }
 
 /** Reorder, set the lead image, or delete one photo, under the same version check as a save. `ctx.ip` is for the audit entry written in the same transaction. */
@@ -1663,7 +1664,7 @@ export function reloadDraftFromStory(id: number, userId: number, f: DraftFields,
 export function resetDraftFromStory(id: number, userId: number | null, f: DraftFields, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): string[] {
     if (hasUnreadableModules(id)) throw new EditorError('modules_newer');
     const now = Date.now();
-    const wasChecked = userId !== null && draftTranslation(id).checked;
+    const wasChecked = userId !== null && userMay(userId, 'translation.check') && draftTranslation(id).checked; // issue #271: as in takeVersion
     getDb()
       .prepare(
         "UPDATE drafts SET status = 'in_review', rejected_at = NULL, studio_overwrote_at = NULL, title = ?, dek = ?, section = ?, area = ?, story_column = ?, author = ?, author_title = ?, church = ?, date = ?, photo_credit = ?, photo_layout = ?, featured = ?, body = ?, updated_at = MAX(?, updated_at + 1), updated_by = ? WHERE id = ?",
@@ -1867,6 +1868,7 @@ export function recordStudioPublish(stories: StudioStory[], commit: string = DB_
         const liveKeyPoints = keyPointsJson((getDb().prepare('SELECT key_points FROM stories WHERE slug = ?').get(st.slug) as { key_points: string } | undefined)?.key_points);
         if (cur) {
           id = cur.id;
+          dropMachine(id); // issue #271: on its own, before the status: the database refuses to publish an unchecked machine draft
           // Studio sends plain text, which takes the place of a story built from modules. What it was (its recordings and
           // clips too, whose files the history keeps) stays in the draft's history (issue #258).
           if (cur.storyBlocks?.length) recordDraftRevision(id, null, editorialSnapshot(id, cur));
@@ -2086,7 +2088,7 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
           ins.run(id, rel, p.ext, p.alt, p.caption ?? '', i, Date.now(), p.focalX ?? 50, p.focalY ?? 50, p.zoom ?? 1, p.fit ?? 'cover', p.fitFill ?? 'blur');
         });
       }
-      if (featureOn('languages')) agentTranslation(id, input);
+      agentTranslation(id, input, input.present ?? ['body']);
       if (requestHash) db.prepare('INSERT INTO agent_requests (request_hash, payload_hash, draft_id, result, created_at) VALUES (?, ?, ?, ?, ?)').run(requestHash, payloadHash, id, status, Date.now());
       return { ok: true, id, status };
     });
@@ -2099,10 +2101,13 @@ export function upsertAgentDraft(input: AgentDraftInput): AgentUpsertResult {
   }
 }
 
-/** The newest drafts still waiting for an editor (new or in review), for the Studio story list. */
+/**
+ * The newest drafts still waiting for an editor (new or in review), for the Studio story list. A machine translation nobody
+ * has checked is left out (issue #271): Studio publishes at once, and its words would go live without the check.
+ */
 export function listOpenDraftsNewestFirst(limit: number, section?: string): { draft: Draft; photos: DraftPhoto[] }[] {
   const rows = getDb()
-    .prepare(`SELECT id FROM drafts WHERE status IN ('new', 'in_review')${section ? ' AND ' + sectionMembershipSql('drafts.', draftExtraSql('drafts')) : ''} ORDER BY created_at DESC, id DESC LIMIT ?`)
+    .prepare(`SELECT id FROM drafts WHERE status IN ('new', 'in_review') AND NOT (machine_translated = 1 AND translation_checked_version IS NOT updated_at)${section ? ' AND ' + sectionMembershipSql('drafts.', draftExtraSql('drafts')) : ''} ORDER BY created_at DESC, id DESC LIMIT ?`)
     .all(...(section ? [section, section, limit] : [limit])) as { id: number }[];
   const out: { draft: Draft; photos: DraftPhoto[] }[] = [];
   for (const r of rows) {

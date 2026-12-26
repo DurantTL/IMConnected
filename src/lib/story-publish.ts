@@ -389,6 +389,9 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
       if (scheduled) requireLastChangeAllowed(draft.id);
       // Issue #271: asked again under the write lock, whatever was true when the problems were listed.
       if (translationBlocked(draft.id)) throw new EditorError('translation_unchecked');
+      // Making a version names this draft's set without moving its version, so the set is read again here too.
+      const { translation_set: set } = db.prepare('SELECT translation_set FROM drafts WHERE id = ?').get(draft.id) as { translation_set: string | null };
+      if (set !== null) story.translationSet = set;
       // Issue #304: the publishing rules as they are at this moment, before publishing starts the count of authors again.
       const [held] = draftRuleCodes(draft, photos, userId, !!scheduled);
       if (held) throw new EditorError(held);
@@ -646,12 +649,14 @@ export async function publishStudioStories(prepared: PreparedStudioStory[]): Pro
           row.fitFill = p.photos[i].fitFill ?? previous?.fitFill ?? 'blur';
           row.caption = p.photos[i].shownCaption ?? previous?.caption ?? '';
         });
-        writeStory({
+        // Issue #271: a story put back on the site beside a live version in its language is refused by name, like the rest.
+        const named = (err: unknown) => (err instanceof EditorError && err.code === 'translation_live' ? new PublishError(`“${p.title}” was not published. ${ERRORS.translation_live}`, p.ref) : err);
+        try { writeStory({
           slug: p.slug, title: p.title, dek: p.dek || undefined, section: p.section, additionalSections: p.additionalSections, area: p.area, author: p.author, date: p.date,
           photoCredit: stored.sources.length && p.photoCredit ? p.photoCredit : undefined,
           ...photoFields(stored, [p.leadAlt, ...p.photos.slice(1).map((ph) => ph.alt)], p.title),
           photoLayout: p.photoLayout, featured: false, draft: false, body: p.body, status: 'live', source: 'studio', publishedAt: now, editedAt: now, photoRows: stored.rows,
-        }, now);
+        }, now); } catch (err) { throw named(err); }
       }
       const rec = recordStudioPublish(planned.map(({ p, stored }) => ({
         slug: p.slug, title: p.title, dek: p.dek, section: p.section, additionalSections: getStoryBySlug(p.slug, { includeUnpublished: true })?.additionalSections, area: p.area, author: p.author, date: p.date, photoCredit: p.photoCredit, photoLayout: p.photoLayout, body: p.body, announcement: getStoryBySlug(p.slug, { includeUnpublished: true })?.announcement ?? null, newsletterIssue: getStoryBySlug(p.slug, { includeUnpublished: true })?.newsletterIssue ?? null,

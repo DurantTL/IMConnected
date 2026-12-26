@@ -30,7 +30,7 @@ export const ERRORS = {
   draft_gone: 'That draft no longer exists.',
   not_allowed: 'You don’t have permission to do that.',
   section_not_yours: 'You can only move this between the sections you look after. Nothing was changed.',
-  translation_unchecked: 'This was translated by a machine and nobody has checked it yet. Someone who may check translations has to read it and press “I have checked this translation” before it can be published.',
+  translation_unchecked: 'This was translated by a machine and nobody has checked this version yet. Someone who may check translations has to read it and press “I have checked this translation” before it can be published.',
   translation_live: 'Another version of this story in the same language is already live. Unpublish that one, or change the language of this one.',
   translation_exists: 'There is already a version in that language.',
   translation_copy: 'A photo of this story could not be copied, so no new version was made.',
