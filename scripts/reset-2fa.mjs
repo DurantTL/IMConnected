@@ -47,6 +47,7 @@ try {
     db.exec('ROLLBACK');
     console.error('WARNING: this is the only active administrator and they have no password that works (they sign in with Google, Microsoft or a passkey, or passwords are turned off).');
     console.error('Resetting would remove those, put the account back to Invited and leave NO active administrator able to sign in.');
+    if (passwordOff) console.error('Signing in with a password is turned off. Run node scripts/reset-security-settings.mjs first: it turns every way of signing in on again and may be all you need.');
     console.error('Nothing changed. If you really mean it, run again with --yes-last-admin, then run: node scripts/create-admin.mjs <email> "<name>" to get a new invite.');
     process.exit(2);
   }
@@ -56,7 +57,7 @@ try {
   );
   db.exec('COMMIT');
   console.log(`Reset two-factor for user ${user.id}: removed ${n.authenticators} authenticator, ${n.passkeys} passkeys, ${n.recoveryCodes} recovery codes, ${n.oauthLinks} linked Google/Microsoft accounts, ${n.sessions} sessions. ` + (strandsLastAdmin
-    ? 'They were the only active administrator and have no password that works, so they are back to Invited and NOBODY can sign in now: run node scripts/create-admin.mjs <email> "<name>" and open the new invite link.'
+    ? 'They were the only active administrator and have no password that works, so they are back to Invited and NOBODY can sign in now: run node scripts/create-admin.mjs <email> "<name>" and open the new invite link. If that link does not open, run node scripts/reset-security-settings.mjs (it also lifts a limit on email domains).'
     : n.reinvite ? 'They have no password that works, so they are back to Invited: an administrator sends them a new invite from the Editors page (Send a new invite).' : 'They enroll a new authenticator or passkey at their next sign-in.'));
 } catch (err) {
   db.exec('ROLLBACK');

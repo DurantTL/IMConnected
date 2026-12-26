@@ -106,6 +106,8 @@ const shown = typed ?? view.settings;
 const configured = configuredMethods();
 const needsFresh = !isFresh(session);
 const hasPk = hasPasskey(user.id) && passkeysEnabled();
+// Only while the second step is needed: with these on a form, the script asks for a passkey before it is sent.
+const freshAttrs: Record<string, string> = needsFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
 const LABEL: Record<ChoiceKey, [string, string]> = {
   lifetimeDays: ['Sign in again after', 'The longest a sign-in lasts, however much it is used.'],
   idleHours: ['Sign out when not used for', 'An open page that only sits there does not count as use.'],
@@ -122,7 +124,7 @@ const unused = METHODS.filter((m) => !configured[m]);
   {success && <p class="admin-ok" role="status">{success}</p>}
   {error && <p class="admin-error" role="alert">{error}</p>}
 
-  <form class="admin-card sec-form" method="post" action="/admin/security" data-fresh-form data-has-passkeys={hasPk ? '' : undefined} autocomplete="off">
+  <form class="admin-card sec-form" method="post" action="/admin/security" {...freshAttrs} autocomplete="off">
     <input type="hidden" name="action" value="save" />
     <input type="hidden" name="version" value={view.version} />
     <input type="hidden" name="page_user" value={user.id} />
@@ -176,7 +178,7 @@ const unused = METHODS.filter((m) => !configured[m]);
     <button type="submit">Save</button>
   </form>
 
-  <form class="admin-card sec-form" method="post" action="/admin/security" data-fresh-form data-has-passkeys={hasPk ? '' : undefined} autocomplete="off">
+  <form class="admin-card sec-form" method="post" action="/admin/security" {...freshAttrs} autocomplete="off">
     <h2>Sign everyone out</h2>
     <p class="admin-note">For a lost computer or a worry about an account. Everyone has to sign in again; nothing else changes. To sign out one person, use People.</p>
     <input type="hidden" name="action" value="signout_everyone" />

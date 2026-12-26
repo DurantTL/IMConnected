@@ -303,7 +303,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
       if (otherActiveAdmins(targetId) === 0 || leavesNoAdminWhoCanSignIn(targetId)) {
         audit('admin.last_admin_refused', { userId: actor.id, target: `user:${targetId}`, ip, detail: { attempted: next.action } });
         db.exec('COMMIT'); // keep the audit entry
-        return { ok: false, error: 'You can’t do that: this is the last active administrator. Make someone else an administrator first.', status: 409 };
+        return { ok: false, error: otherActiveAdmins(targetId) > 0 ? LAST_WAY_IN : 'You can’t do that: this is the last active administrator. Make someone else an administrator first.', status: 409 };
       }
     }
     // activated_at is never cleared and is set whenever an account becomes active, so Revoke invite can never delete someone who worked here.
@@ -368,8 +368,8 @@ export function enableUser(actor: { id: number }, targetId: number, ip: string):
     // With a sign-in method turned off, only a way in that works counts. A link that doesn't is removed, so the new invite can
     // be accepted with that provider later.
     const works = hasWayIn(targetId);
-    if (works === false) db.prepare('DELETE FROM oauth_accounts WHERE user_id = ?').run(targetId);
-    return works ?? hasFirstFactor ? { status: 'active', action: 'admin.enabled' } : { status: 'invited', action: 'admin.enabled', detail: { reinvite: true } };
+    const linksRemoved = works === false ? Number(db.prepare('DELETE FROM oauth_accounts WHERE user_id = ?').run(targetId).changes) : 0;
+    return works ?? hasFirstFactor ? { status: 'active', action: 'admin.enabled' } : { status: 'invited', action: 'admin.enabled', detail: { reinvite: true, ...(linksRemoved ? { linksRemoved } : {}) } };
   });
 }
 
@@ -470,7 +470,7 @@ export function accountControl(actor: { id: number }, targetId: number, what: { 
       const today = chicagoDay(Date.now());
       if (!validDay(day) || day < today || day > addDays(today, PAUSE_MAX_DAYS)) return stop('Choose the last day of the pause: today or later, and within a year.', 400);
       if (t.status !== 'active') return stop('Only an active account can be paused.', 409);
-      if (t.role === 'admin' && !t.paused && (otherActiveAdmins(targetId) === 0 || leavesNoAdminWhoCanSignIn(targetId))) return stop('You can’t pause the last active administrator.', 409);
+      if (t.role === 'admin' && !t.paused && (otherActiveAdmins(targetId) === 0 || leavesNoAdminWhoCanSignIn(targetId))) return stop(otherActiveAdmins(targetId) > 0 ? LAST_WAY_IN : 'You can’t pause the last active administrator.', 409);
       db.prepare('UPDATE users SET paused_until = ?, updated_at = ? WHERE id = ?').run(dayStartMs(addDays(day, 1)), Date.now(), targetId);
       audit('admin.paused', { userId: actor.id, target: `user:${targetId}`, ip, detail: { lastDay: day, sessions: out() } });
     }

@@ -55,8 +55,8 @@ function acceptedNow(methods: Methods, list?: Person[]): Methods {
 export const methodAllowed = (method: Method): boolean => acceptedNow(securitySettings().methods)[method];
 /** Turned on and set up. */
 export const methodWorks = (method: Method): boolean => methodAllowed(method) && configuredMethods()[method];
-/** Is any method turned off? Only then do the stricter "can an administrator still sign in" checks matter. */
-export const methodsRestricted = (): boolean => restricted(securitySettings().methods);
+/** Is this method turned on in the settings, whatever is accepted for the moment? For judging what someone keeps. */
+export const methodTurnedOn = (method: Method): boolean => securitySettings().methods[method];
 
 interface Person extends Factors { id: number; name: string; admin: boolean; status: string; paused: boolean }
 function people(): Person[] {
@@ -96,13 +96,15 @@ export function leavesNoAdminWhoCanSignIn(userId: number, loss: Loss = 'everythi
   return adminsWhoCanSignIn(list, accepted) > 0 && adminsWhoCanSignIn(list.flatMap((p) => (p.id === userId ? without(p, loss) : [p])), accepted) === 0;
 }
 
-/** With a method turned off: does this take away the account's last way of signing in that works? */
+/**
+ * With a method turned off: does this take away the account's last way of signing in that works? Judged by the settings
+ * themselves: a password accepted only while no administrator can sign in is not a way in that lasts.
+ */
 export function losesLastWayIn(userId: number, loss: Loss): boolean {
   const { methods } = securitySettings();
   if (!restricted(methods)) return false;
-  const list = people();
-  const usable = usableMethods(acceptedNow(methods, list), configuredMethods());
-  const p = list.find((x) => x.id === userId);
+  const usable = usableMethods(methods, configuredMethods());
+  const p = people().find((x) => x.id === userId);
   return !!p && hasFirstFactor(p, usable) && !without(p, loss).some((x) => hasFirstFactor(x, usable));
 }
 

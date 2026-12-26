@@ -301,6 +301,8 @@ async function waysIn() {
   let r = await req({ token: newSession('admin', { fresh: HOUR }) }, 'GET', '/admin/security');
   const forms = [...r.text.matchAll(/<form class="admin-card sec-form"[\s\S]*?<\/form>/g)].map((m) => m[0]);
   check('both forms on the screen can be confirmed with a passkey', forms.length === 2 && forms.every((f) => f.includes('data-has-passkeys') && /name="assertion"/.test(f) && f.includes('leave empty to confirm with a passkey') && !/name="code"[^>]*required/.test(f)));
+  r = await req({ token: newSession('admin') }, 'GET', '/admin/security');
+  check('with a recent second step, neither form asks for a passkey first', r.text.includes('sec-form') && !r.text.includes('data-fresh-form') && !r.text.includes('data-has-passkeys'));
 
   // My account: a passkey that is the last way in.
   link('admin'); // so that turning passwords off is allowed
@@ -317,7 +319,7 @@ async function waysIn() {
   resession('second');
   for (const [action, extra] of [['reset2fa', {}], ['disable', {}], ['role', { role: 'editor' }], ['pause', { until: chicago(Date.now()) }]]) {
     r = await act('second', 'admin', action, extra);
-    check(`...nor can another administrator: ${action}`, r.status === 409 && status('admin') === 'active' && has('admin', 'passkeys') && !one('SELECT paused_until p FROM users WHERE id = ?', P.admin.id).p, `${r.status} ${alertOf(r)}`);
+    check(`...nor can another administrator: ${action}`, r.status === 409 && /only administrator who can sign in/.test(alertOf(r)) && status('admin') === 'active' && has('admin', 'passkeys') && !one('SELECT paused_until p FROM users WHERE id = ?', P.admin.id).p, `${r.status} ${alertOf(r)}`);
   }
   run('DELETE FROM passkeys WHERE user_id = ?', P.admin.id);
   link('admin');
@@ -339,6 +341,20 @@ async function waysIn() {
   r = await act('admin', 'back', 'enable');
   check('enabling someone whose only way in is turned off puts them back to Invited', r.status === 200 && status('back') === 'invited', `${r.status} ${alertOf(r)}`);
 
+  await act('admin', 'back', 'resend');
+  g = await google({ sub: 'sub-back', email: P.back.email });
+  check('...and after accepting they prove the second step they still have', g.end?.loc === '/admin/2fa' && status('back') === 'active' && (await req(g.who, 'GET', '/admin/2fa')).status === 200, g.end?.loc);
+
+  // The server script judges a password that is turned off as none.
+  const script = (who, ...args) => spawnSync(process.execPath, ['scripts/reset-2fa.mjs', P[who].email, ...args], { cwd: ROOT, env: { ...process.env, DATA_DIR: dataDir }, encoding: 'utf8' });
+  person('phone');
+  let s = script('phone');
+  check('reset-2fa: with passwords off, someone with a saved password goes back to Invited', s.status === 0 && status('phone') === 'invited' && has('phone', 'password_credentials'), `${s.status} ${s.stderr.slice(0, 200)}`);
+  run("UPDATE users SET paused_until = ? WHERE role = 'admin' AND id <> ?", Date.now() + DAY, P.admin.id);
+  s = script('admin');
+  check('reset-2fa: ...and the only administrator is refused, with what to run first', s.status === 2 && s.stderr.includes('reset-security-settings.mjs') && status('admin') === 'active' && has('admin', 'totp_credentials'), `${s.status} ${s.stderr.slice(0, 200)}`);
+  run('UPDATE users SET paused_until = NULL');
+
   // Nobody left who could sign in: the password is accepted again, and only then.
   check('passwords stay off while an administrator can sign in', (await login('editor')).status === 403);
   run('DELETE FROM oauth_accounts WHERE user_id = ?', P.admin.id);
@@ -348,8 +364,10 @@ async function waysIn() {
   r = await act('admin', 'second', 'disable');
   check('...and administrators can still be managed', r.status === 200 && status('second') === 'disabled', `${r.status} ${alertOf(r)}`);
   run("UPDATE users SET status = 'active' WHERE id = ?", P.second.id);
-  const s = spawnSync(process.execPath, ['scripts/reset-2fa.mjs', P.back.email], { cwd: ROOT, env: { ...process.env, DATA_DIR: dataDir }, encoding: 'utf8' });
-  check('the server script still works beside the settings', s.status === 0, s.stderr.slice(0, 200));
+  link('editor');
+  resession('editor');
+  r = await req('editor', 'POST', '/admin/account', { action: 'oauth_unlink', provider: 'google' });
+  check('...a password accepted only for now does not count as the other way in', r.status === 409 && has('editor', 'oauth_accounts'), `${r.status} ${alertOf(r)}`);
 
   // A first step begun before a method is turned off can't be finished; ended sessions stay ended.
   await reset();
@@ -594,9 +612,11 @@ async function recovery() {
   resession('admin');
   await save({ idleHours: '1' });
   run('UPDATE users SET paused_until = ? WHERE id = ?', Date.now() + DAY, P.editor.id);
+  const ended = newSession('second', { idle: 5 * HOUR }), still = newSession('second', { idle: 60000 });
   const v = version();
   const s = spawnSync(process.execPath, ['scripts/reset-security-settings.mjs', P.editor.email], { cwd: ROOT, env: { ...process.env, DATA_DIR: dataDir }, encoding: 'utf8' });
   check('the server script restores the standard settings and ends the named pause', s.status === 0 && version() === v + 1 && Object.keys(config()).length === 0 && !one('SELECT paused_until p FROM users WHERE id = ?', P.editor.id).p, s.stderr.slice(0, 200));
+  check('...without bringing back a sign-in that had ended, or signing anyone else out', !alive(ended) && alive(still));
 }
 
 async function browser() {
