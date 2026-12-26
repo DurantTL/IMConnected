@@ -1,0 +1,14 @@
+---
+// "New" (issue #250): the existing ways to start something. Plain forms and links inside a native <details>, so it works
+// without JavaScript.
+import { can } from '../lib/permissions';
+
+const user = Astro.locals.user;
+---
+<ul class="nd-start">
+  {can(user, 'draft.create') && [['story', 'Story', 'Write one yourself'], ['announcement', 'Announcement', 'A short notice with a flyer'], ['event', 'Event', 'Something with a date']].map(([kind, label, hint]) => (
+    <li><form method="post" action="/api/admin/drafts/new"><input type="hidden" name="kind" value={kind} /><button type="submit"><strong>{label}</strong><span>{hint}</span></button></form></li>
+  ))}
+  {can(user, 'page.manage') && <li><a href="/admin/pages"><strong>Page</strong><span>Such as About or Contact</span></a></li>}
+  {can(user, 'media.use') && <li><a href="/admin/media#upload"><strong>Photo</strong><span>Add to the photo library</span></a></li>}
+</ul>

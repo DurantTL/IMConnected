@@ -1,0 +1,6 @@
+---
+// A menu badge (issue #250), worded for screen readers.
+const { name, count } = Astro.props as { name: string; count?: number };
+const what = count === 1 ? (name === 'authors' ? 'profile change waiting' : name === 'review' ? 'draft to check' : 'draft waiting') : name === 'authors' ? 'profile changes waiting' : name === 'review' ? 'drafts to check' : 'drafts waiting';
+---
+{(count ?? 0) > 0 && <span class="nav-count"><span aria-hidden="true">{count}</span><span class="visually-hidden"> {count} {what}</span></span>}

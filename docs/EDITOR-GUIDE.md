@@ -86,6 +86,15 @@ Pages cross-fade, a story card's photo can grow into the story, sections rise ge
 
 On a story page: a thin line at the top of the window shows how far through the text the reader is (longer stories only); a photo grows from its place when opened and goes back when closed; the carousel shows the reader's place with a mark beside "2 of 6" and never moves by itself; pull quotes, fact boxes and timeline entries rise into place the first time they are scrolled to; and the Feature design's opening photo settles once. There is nothing to set for any of these, and none of them shows in the dashboard's previews, with "reduce motion", or on paper.
 
+## The new dashboard (you can try it)
+
+At the bottom of the menu, choose **Try the new dashboard**. It is your own choice: nobody else's screen changes, and it follows your account to your phone. **Back to the current dashboard** is in the same place. Nothing about your drafts or what you may do changes either way.
+
+- **Home** shows what needs you first (a scheduled publish that failed, changes asked for), the next draft to check (the one waiting longest), what is scheduled in the next 7 days, upcoming events, your unfinished drafts and My work.
+- **The menu** is Home, Review, Content, Calendar, Photos, Newsletter and Settings. You see only what you can open. **Review** is the drafts list showing what is waiting for you; **Content** is the lists you know. **Settings** is one page listing the settings screens you may open.
+- **New** starts a story, announcement or event, and leads to Pages and the photo library if you may use them.
+- **On a phone or tablet**, or in a zoomed-in window, there is a bar along the bottom: Home, Review, New, Content and More. More holds the whole menu. If you don't review, Photos or Calendar takes Review's place. In the story editor the bar is a small row at the top, so it never covers your text.
+
 ## How review works
 
 Each open draft has a review step, shown at the top of the editor and in the lists:

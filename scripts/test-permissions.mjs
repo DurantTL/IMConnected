@@ -402,6 +402,10 @@ async function routeMatrix() {
     'admin/drafts/[id].astro': [`/admin/drafts/${own.id}`, all('login', 200)],
     'admin/account.astro': ['/admin/account', all('login', 200)],
     'admin/my-work.astro': ['/admin/my-work', all('login', 200)],
+    // The new dashboard (issue #250): these send someone who has not switched to their usual start. The rest of the
+    // behaviour is in test-new-dashboard.mjs.
+    'admin/home.astro': ['/admin/home', all('login', 302)],
+    'admin/settings.astro': ['/admin/settings', all('login', 302)],
     'admin/calendar.astro': ['/admin/calendar', all('login', 200)],
     'admin/drafts/[id]/notes.astro': [`/admin/drafts/${own.id}/notes`, all('login', 200)],
     // The new editor's canvas (issue #221): a GET goes back to the editor; what it renders is tested in test-canvas-editor.mjs.
@@ -532,6 +536,7 @@ async function routeMatrix() {
     'api/admin/passkeys/register/options.ts': [['POST', '/api/admin/passkeys/register/options', {}, null]],
     // Leaving "See the dashboard as this role" (issue #245): anyone signed in, and it writes nothing.
     'api/admin/view-as/stop.ts': [['POST', '/api/admin/view-as/stop', {}, s(401, 303, 303, 303)]],
+    'api/admin/dashboard.ts': [['POST', '/api/admin/dashboard', { to: 'current' }, s(401, 303, 303, 303)]],
     'api/admin/logout.ts': [],
   };
   for (const [file, cases] of Object.entries(API)) {
@@ -649,7 +654,7 @@ function guard(covered) {
   // A new HTTP method in a listed file must be added here with its cases. ALL is only allowed as a fixed refusal.
   const METHODS = {
     'api/admin/[...path].ts': 'ALL', 'api/admin/drafts/new.ts': 'POST', 'api/admin/drafts/[id]/[action].ts': 'POST', 'api/admin/drafts/[id]/revisions.ts': 'ALL,GET,POST', 'api/admin/drafts/[id]/presence.ts': 'POST',
-    'api/admin/photos/[id].ts': 'GET', 'admin/authors/[id]/photo.ts': 'GET', 'admin/profile/photo.ts': 'GET', 'api/admin/profile/check.ts': 'POST', 'admin/authors/changes/[user]/photo.ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST', 'api/admin/view-as/stop.ts': 'POST', 'api/admin/pages/[id]/[action].ts': 'GET,POST', 'api/admin/pages/[id]/presence.ts': 'POST', 'api/admin/pages/[id]/photos/[sha].ts': 'GET',
+    'api/admin/photos/[id].ts': 'GET', 'admin/authors/[id]/photo.ts': 'GET', 'admin/profile/photo.ts': 'GET', 'api/admin/profile/check.ts': 'POST', 'admin/authors/changes/[user]/photo.ts': 'GET', 'api/admin/media/[sha].ts': 'GET,HEAD', 'api/admin/layouts.ts': 'ALL,GET,POST', 'api/admin/stories/edit.ts': 'POST', 'api/admin/stories/unpublish.ts': 'POST', 'api/admin/logout.ts': 'POST', 'api/admin/dashboard.ts': 'ALL,POST', 'api/admin/view-as/stop.ts': 'POST', 'api/admin/pages/[id]/[action].ts': 'GET,POST', 'api/admin/pages/[id]/presence.ts': 'POST', 'api/admin/pages/[id]/photos/[sha].ts': 'GET',
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
   };

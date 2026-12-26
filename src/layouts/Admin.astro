@@ -2,16 +2,20 @@
 import '../styles/global.css';
 import { SITE } from '../lib/site';
 import { countOpenDrafts } from '../lib/drafts';
-import { countMyWork } from '../lib/my-work';
+import { countMyWork, countToCheck } from '../lib/my-work';
 import { waitingCount } from '../lib/my-profile';
-import { can, draftScope, levelLabel, sectionsOf } from '../lib/permissions';
-import { adminMenu } from '../lib/admin-menu';
-import { VIEW_STOP_PATH } from '../lib/view-as';
+import { can, draftScope, levelLabel, mayReview, sectionsOf } from '../lib/permissions';
+import { adminMenu, newGroupOf, newMenu } from '../lib/admin-menu';
+// Issue #250: the new dashboard's frame. Its stylesheet is imported as text, so the current dashboard is sent none of it.
+import NewShell from '../components/NewShell.astro';
+import ViewAsBanner from '../components/ViewAsBanner.astro';
+import AdminSignOutForget from '../components/AdminSignOutForget.astro';
+import newCss from '../styles/admin-new.css?inline';
 import { getSection, inSectionOrder } from '../lib/sections';
 
 interface Props {
   title: string;
-  current?: 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'notices' | 'audit';
+  current?: 'notices' | 'home' | 'settings' | 'my-work' | 'calendar' | 'dashboard' | 'drafts' | 'announcements' | 'events' | 'navigation' | 'sections' | 'homepage' | 'header-footer' | 'appearance' | 'issues' | 'pages' | 'published' | 'authors' | 'churches' | 'topics' | 'media' | 'editors' | 'roles' | 'account' | 'profile' | 'backups' | 'services' | 'security' | 'audit';
   /** Wider main column (the story editor). */
   wide?: boolean;
   /** Icon rail instead of the full sidebar from 1024px (the story editor). */
@@ -22,6 +26,8 @@ interface Props {
 const { title, current, wide, compact, trail } = Astro.props;
 const user = Astro.locals.user;
 const signedIn = !!(user && Astro.locals.session?.mfaPassed);
+// Issue #250: the person's own choice. Sign-in pages always look the same.
+const isNew = signedIn && !!user!.newDashboard;
 const waiting: Record<string, number> = {};
 if (signedIn) {
   try {
@@ -31,6 +37,7 @@ if (signedIn) {
     waiting['my-work'] = countMyWork(user!);
     // Issue #219: profile changes waiting for approval, for those who can answer them.
     if (can(user, 'author.manage')) waiting.authors = waitingCount();
+    if (isNew && mayReview(user)) waiting.review = countToCheck(user!);
   } catch {
     /* the badge is a convenience */
   }
@@ -63,8 +70,7 @@ const ICONS: Record<string, string> = {
   account: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
 };
 const groups = adminMenu(user);
-// Issue #245: seeing the dashboard as a role. The middleware has already made `user` the reduced person.
-const viewAs = Astro.locals.viewAs;
+const active = isNew ? newGroupOf(current, Astro.url.pathname === '/admin' && Astro.url.searchParams.get('check') === 'yes') : undefined;
 const initials = (user?.name || user?.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
 const crumb = trail || title;
 // Issue #178: a section editor's sections, as the tooltip of their name (the lists say it in words too).
@@ -74,12 +80,19 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content={isNew ? 'width=device-width, initial-scale=1, viewport-fit=cover' : 'width=device-width, initial-scale=1'} />
     <meta name="robots" content="noindex, nofollow" />
     <title>{title} | {SITE.name} editors</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    {isNew && <style is:inline set:html={newCss} />}
   </head>
-  <body class:list={['admin', { 'adm-compact': compact, 'adm-plain': !signedIn }]}>
+  <body class:list={['admin', { 'adm-compact': compact, 'adm-plain': !signedIn, nd: isNew }]}>
+    {isNew ? (
+      <NewShell groups={newMenu(user)} active={active} current={current} waiting={waiting} initials={initials} crumb={crumb} role={levelLabel(user)} wide={wide} compact={compact}>
+        <slot />
+      </NewShell>
+    ) : (
+    <>
     <a class="skip" href="#main">Skip to content</a>
     <div class="adm-shell">
       <aside class="adm-side" aria-label="IMConnected editor dashboard">
@@ -109,21 +122,11 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
                 <p class="adm-who" title={held ? `Section editor: ${held}` : undefined}><span class="adm-avatar" aria-hidden="true">{initials}</span><span class="adm-who-text">{user.name || user.email}</span></p>
                 <a class="adm-profile-link" href="/admin/profile" aria-current={current === 'profile' ? 'page' : undefined}>My profile</a>
                 <form method="post" action="/api/admin/logout"><button type="submit" title="Sign out"><span class="adm-label">Sign out</span></button></form>
+                {!Astro.locals.viewAs && <form method="post" action="/api/admin/dashboard"><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="to" value="new" /><button type="submit" title="Try the new dashboard"><span class="adm-label">Try the new dashboard</span></button></form>}
               </div>
             </div>
           </details>
-    <script is:inline data-user={user ? user.id : ''}>
-      // Signing out forgets anything kept in this tab (issue #179: a reviewer's unsent note; issue #191: the unsent
-      // corrections of the person signing out, so someone else's stay for them).
-      (function () {
-        var user = document.currentScript.getAttribute('data-user');
-        var mine = 'imc.correction.' + user + '.', profile = 'imc.profile.' + user + '.';
-        document.addEventListener('submit', function (e) {
-          if (!e.target || !/\/api\/admin\/logout$/.test(e.target.getAttribute('action') || '')) return;
-          try { Object.keys(sessionStorage).forEach(function (k) { if (k.indexOf('imc.reviewNote.') === 0 || k.indexOf(mine) === 0 || k.indexOf(profile) === 0) sessionStorage.removeItem(k); }); } catch (err) { /* storage off */ }
-        });
-      })();
-    </script>
+    <AdminSignOutForget userId={user ? user.id : ''} />
     <script is:inline>
       (function () {
         var d = document.getElementById('adm-menu');
@@ -149,17 +152,14 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
           {user && <span class="adm-role">{levelLabel(user)}</span>}
           {user && <span class="adm-avatar" aria-hidden="true">{initials}</span>}
         </header>
-        {viewAs && (
-          <div class="adm-viewas" role="region" aria-label="Read-only view">
-            <p>You’re seeing the dashboard as <strong>{viewAs.roleName}</strong>{viewAs.sections.length > 0 && <> for {inSectionOrder(viewAs.sections).map((k) => getSection(k)!.label).join(', ')}</>}. Read only: nothing can be changed, and you see nothing you couldn’t open yourself.</p>
-            <form method="post" action={VIEW_STOP_PATH}><input type="hidden" name="page_user" value={user!.id} /><button type="submit">Stop seeing as {viewAs.roleName}</button></form>
-          </div>
-        )}
+        <ViewAsBanner />
         <main id="main" class:list={['admin-main', { wide }]}>
           <slot />
         </main>
       </div>
     </div>
+    </>
+    )}
   </body>
 </html>
 <style is:global>

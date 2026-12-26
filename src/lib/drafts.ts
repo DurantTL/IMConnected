@@ -433,6 +433,8 @@ export interface DraftListFilter {
   overdue: 'yes' | '';
   /** One of the My work groups (src/lib/my-work.ts), or ''. */
   work: WorkGroup | '';
+  /** 'yes' = only what is waiting for this person's review (issue #250), assigned to them or not. */
+  check: 'yes' | '';
   /** Page of the "Live on the site" section on /admin/announcements and /admin/events (issue #168); the drafts query ignores it. */
   livePage: number;
 }
@@ -470,7 +472,8 @@ export function normalizeDraftFilter(raw: { [K in keyof DraftListFilter]?: unkno
   const assigned = assignedRaw === 'me' || assignedRaw === 'nobody' || assignedRaw === 'needs_owner' || /^[1-9]\d{0,11}$/.test(assignedRaw) ? assignedRaw : '';
   const overdue = raw.overdue === 'yes' ? 'yes' : '';
   const work = WORK_GROUPS.includes(raw.work as WorkGroup) ? (raw.work as WorkGroup) : '';
-  return { q, status, kind, section, source, review, assigned, overdue, work, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
+  const check = raw.check === 'yes' ? 'yes' : '';
+  return { q, status, kind, section, source, review, assigned, overdue, work, check, issue, from: date(raw.from), to: date(raw.to), sort, perPage, page, livePage };
 }
 
 const KIND_SQL = "CASE WHEN json_valid(d.announcement) THEN COALESCE(json_extract(d.announcement,'$.kind'),'story') ELSE 'story' END";
@@ -497,10 +500,7 @@ export function workWhere(group: WorkGroup, actor: Actor): { sql: string; args: 
   const mineSql = "(d.created_by = ? AND d.source = 'editor')";
   const changes = { sql: `(+${OPEN_SQL} AND ${REVIEW_SQL} = 'changes' AND (d.assignee_id = ? OR ${mineSql}))`, args: [me, me] };
   const assigned = { sql: `(d.assignee_id = ? AND ${OPEN_SQL})`, args: [me] };
-  const mine = publishSections(actor);
-  // What they may publish: everything, their sections, or nothing. Their own drafts are not "waiting for me".
-  const publishes = mine === null ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
-  const review = { sql: `(${OPEN_SQL} AND ${NOT_SCHEDULED_SQL} AND ${REVIEW_SQL} = 'submitted' AND d.created_by IS NOT ? AND ${publishes.sql})`, args: [me, ...publishes.args] };
+  const review = toCheckWhere(actor);
   const own = { sql: `(${OPEN_SQL} AND ${mineSql})`, args: [me] };
   const order = { changes, assigned, review, mine: own };
   const earlier = WORK_GROUPS.slice(0, WORK_GROUPS.indexOf(group)).map((g) => order[g]);
@@ -508,6 +508,16 @@ export function workWhere(group: WorkGroup, actor: Actor): { sql: string; args: 
     sql: [order[group].sql, ...earlier.map((e) => `${e.sql} IS NOT TRUE`)].join(' AND '),
     args: [...order[group].args, ...earlier.flatMap((e) => e.args)],
   };
+}
+
+/**
+ * What is waiting for this person's review: open, submitted, not scheduled, in a section they may publish in. Their own
+ * drafts are not "waiting for me". Used by the My work group and by the new dashboard's Review (issue #250).
+ */
+export function toCheckWhere(actor: Actor): { sql: string; args: (string | number)[] } {
+  const mine = publishSections(actor);
+  const publishes = mine === null ? { sql: '1', args: [] as string[] } : mine.length ? { sql: `d.section IN (${mine.map(() => '?').join(', ')})`, args: mine } : { sql: '0', args: [] as string[] };
+  return { sql: `(${OPEN_SQL} AND ${NOT_SCHEDULED_SQL} AND ${REVIEW_SQL} = 'submitted' AND d.created_by IS NOT ? AND ${publishes.sql})`, args: [actor.id, ...publishes.args] };
 }
 
 /**
@@ -592,6 +602,11 @@ function draftWhere(f: DraftListFilter, scope: DraftScope, viewer: Actor | null 
     const w = viewer ? workWhere(f.work, viewer) : { sql: '0', args: [] };
     where.push(w.sql);
     args.push(...w.args);
+  }
+  if (f.check) {
+    const c = viewer ? toCheckWhere(viewer) : { sql: '0', args: [] };
+    where.push(c.sql);
+    args.push(...c.args);
   }
   if (f.issue === 'none') where.push('d.newsletter_issue IS NULL');
   else if (f.issue) {

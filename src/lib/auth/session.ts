@@ -20,6 +20,8 @@ export interface SessionUser {
   role: Role;
   /** 'full', 'section' or 'contributor' (issues #177, #178); decisions go through src/lib/permissions.ts. Read on every request. */
   access: string;
+  /** Issue #250: they chose the new dashboard. */
+  newDashboard?: boolean;
   /** A section editor's sections, read on every request. */
   sections?: string[];
   /** The role, its permissions and this person's extras (issue #244), read on every request. */

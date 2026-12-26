@@ -1,0 +1,131 @@
+/*
+ * The new dashboard (issue #250). Sent only to someone who has switched (layouts/Admin.astro puts it in the page as text),
+ * on top of the dashboard's own styles, so every rule starts with body.nd. Light only for now: colors come from tokens so
+ * a dark set (#253) can replace them. No motion, so nothing to turn off for reduced motion.
+ */
+body.nd { --nd-surface: var(--adm-card); --nd-tint: var(--adm-navy-soft); --nd-side: var(--adm-navy); --nd-on-side: #fff; --nd-bar-h: 64px; --nd-safe-b: env(safe-area-inset-bottom, 0px); }
+body.nd { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+
+/* ---------- menu ---------- */
+body.nd .nd-nav, body.nd .nd-sub, body.nd .nd-start, body.nd .nd-bar ul { list-style: none; margin: 0; padding: 0; }
+body.nd .nd-nav { display: grid; gap: 4px; }
+body.nd .nd-group { margin: 0; padding: 0; border: 0; }
+body.nd .nd-sub { display: grid; gap: 2px; padding-left: 32px; }
+body.nd .nd-sub a { font-weight: 400; font-size: .92rem; }
+body.nd .nd-nav a { display: flex; align-items: center; gap: 12px; }
+body.nd .nd-nav .nav-count { margin-left: auto; }
+body.nd .adm-group a[aria-current='true'] { background: rgb(255 255 255 / .1); }
+body.nd .adm-user button { padding: 8px 12px; }
+body.nd .adm-user .adm-site-link { display: flex; }
+
+/* ---------- top bar and "New" ---------- */
+body.nd .adm-top { position: relative; }
+body.nd .nd-top-brand { display: none; min-width: 44px; min-height: 44px; place-items: center; flex: none; }
+body.nd .nd-pop > summary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 44px; cursor: pointer; list-style: none; font-weight: 700; }
+body.nd .nd-pop > summary::-webkit-details-marker { display: none; }
+body.nd .nd-new { position: relative; flex: none; }
+body.nd .nd-new > summary { padding: 8px 16px; border-radius: var(--adm-field-radius); background: var(--adm-navy-deep); color: #fff; }
+body.nd .nd-new .nd-sheet { position: absolute; z-index: 60; top: calc(100% + 6px); right: 0; width: min(300px, 86vw); }
+body.nd .nd-sheet { background: var(--nd-surface); border: 1px solid var(--adm-line); border-radius: var(--adm-radius); padding: 8px; box-shadow: 0 14px 40px rgb(0 44 69 / .22); }
+body.nd .nd-start { display: grid; gap: 2px; }
+body.nd .nd-start form { margin: 0; }
+body.nd .nd-start button, body.nd .nd-start a { display: grid; width: 100%; min-height: 44px; margin: 0; padding: 8px 12px; border: 0; border-radius: 10px; background: none; color: var(--adm-ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+body.nd .nd-start button:hover, body.nd .nd-start a:hover { background: var(--nd-tint); }
+body.nd .nd-start span { font-size: .85rem; color: var(--adm-muted); }
+
+/* ---------- bar for small windows ---------- */
+body.nd .nd-bar { display: none; }
+
+@media (min-width: 1024px) {
+  body.nd .adm-shell { display: grid; grid-template-columns: 224px minmax(0, 1fr); }
+  body.nd .adm-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; overflow-y: auto; }
+  body.nd .admin-brand { min-height: 72px; padding: 16px 16px; }
+  body.nd .adm-panel { flex: 1; display: flex; flex-direction: column; gap: 0; padding: 4px 12px 16px; }
+  body.nd .adm-user { margin-top: auto; }
+  /* Only the group you are in shows what is under it. */
+  body.nd .adm-side .nd-group:not(.is-current) .nd-sub { display: none; }
+  body.nd.adm-compact .adm-shell { grid-template-columns: 72px minmax(0, 1fr); }
+  body.nd.adm-compact .adm-side .nd-sub { display: none; }
+  body.nd.adm-compact .adm-side .adm-brand-text, body.nd.adm-compact .adm-side .adm-label, body.nd.adm-compact .adm-side .adm-who-text { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  body.nd.adm-compact .adm-side .admin-brand { justify-content: center; padding: 16px 0; }
+  body.nd.adm-compact .adm-side .adm-panel { padding: 4px 10px 16px; }
+  body.nd.adm-compact .adm-side .adm-group a, body.nd.adm-compact .adm-side .adm-site-link { justify-content: center; padding: 8px 0; }
+  body.nd.adm-compact .adm-side .nav-count { position: absolute; top: 2px; right: 2px; min-width: 1.4em; padding: 0 5px; font-size: .68rem; margin: 0; }
+  body.nd.adm-compact .adm-side .adm-who { justify-content: center; padding: 0; }
+  /* The rail has no room for these words: a letter-sized arrow button, named by its title and hidden text. */
+  body.nd.adm-compact .adm-side .adm-user button { width: 100%; min-width: 0; padding: 8px 0; min-height: 44px; font-size: 1.1rem; }
+  body.nd.adm-compact .adm-side .adm-user button::after { content: '⇄'; }
+  body.nd.adm-compact .adm-side .adm-user form[action$='logout'] button::after { content: '↩'; }
+  body.nd.adm-compact .adm-side .adm-user .adm-site-link { font-size: 0; min-height: 44px; }
+  body.nd.adm-compact .adm-side .adm-user .adm-site-link span { font-size: 1.1rem; }
+}
+
+/* Under 1024px (tablets and zoomed-in windows too): the bar, whose More holds the whole menu. */
+@media (width < 1024px) {
+  body.nd .adm-side { display: none; }
+  body.nd .nd-new { display: none; }
+  body.nd:not(.adm-compact) .nd-top-brand { display: grid; }
+  body.nd .adm-trail-root, body.nd .adm-trail-sep { display: none; }
+  body.nd .nd-bar { display: block; position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; background: var(--nd-side); color: var(--nd-on-side); padding: 0 env(safe-area-inset-right, 0px) var(--nd-safe-b) env(safe-area-inset-left, 0px); }
+  body.nd .nd-bar > ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  body.nd .nd-bar > ul > li { display: grid; min-width: 0; }
+  body.nd .nd-bar > ul > li > a, body.nd .nd-bar > ul > li > details > summary { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-height: var(--nd-bar-h); padding: 6px 2px; color: var(--nd-on-side); font-size: .75rem; font-weight: 700; text-align: center; text-decoration: none; }
+  body.nd .nd-bar > ul > li > a[aria-current], body.nd .nd-bar summary.is-current, body.nd .nd-bar details[open] > summary { background: rgb(255 255 255 / .14); box-shadow: inset 0 3px 0 var(--adm-gold); }
+  body.nd .nd-bar > ul > li > a .nav-count { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; }
+  body.nd .nd-bar :focus-visible { outline: 3px solid var(--adm-gold); outline-offset: -3px; }
+  body.nd .nd-bar .nd-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--nd-bar-h) + var(--nd-safe-b) + 8px); max-width: 560px; max-height: calc(100dvh - var(--nd-bar-h) - var(--nd-safe-b) - 16px); margin-inline: auto; overflow-y: auto; overscroll-behavior: contain; color: var(--adm-ink); }
+  body.nd .nd-bar .nd-sheet :focus-visible { outline-color: var(--adm-navy); }
+  body.nd .nd-bar .nd-sheet-more { top: 8px; background: var(--nd-side); color: var(--nd-on-side); }
+  body.nd .nd-bar .nd-sheet-more :focus-visible { outline-color: var(--adm-gold); }
+  body.nd .nd-bar .nd-sheet-more .adm-user { margin-top: 12px; }
+  /* Room for the bar, so it never covers the end of a page or a focused field. */
+  body.nd:not(.adm-compact) .adm-col { padding-bottom: calc(var(--nd-bar-h) + var(--nd-safe-b)); }
+  html:has(body.nd:not(.adm-compact)) { scroll-padding-bottom: calc(var(--nd-bar-h) + var(--nd-safe-b) + 12px); }
+  /* The editors: an ordinary row above the page with Home and More, nothing fixed. */
+  body.nd.adm-compact .nd-bar { position: relative; }
+  body.nd.adm-compact .nd-bar > ul { display: flex; justify-content: space-between; }
+  body.nd.adm-compact .nd-bar > ul > li > a, body.nd.adm-compact .nd-bar > ul > li > details > summary { flex-direction: row; gap: 8px; min-height: 48px; min-width: 88px; }
+  body.nd.adm-compact .nd-bar-second, body.nd.adm-compact .nd-bar-new, body.nd.adm-compact .nd-bar-content { display: none; }
+  body.nd.adm-compact .nd-bar .nd-sheet-more { bottom: 8px; top: 56px; max-height: none; }
+}
+
+/* ---------- Home ---------- */
+body.nd .admin-main .nd-home h1 { font-size: clamp(1.7rem, 4vw, 2.3rem); margin: 0 0 20px; }
+body.nd .nd-problems { border: 2px solid var(--adm-coral); border-radius: var(--adm-radius); background: var(--adm-coral-soft); padding: 16px 20px; margin: 0 0 24px; }
+body.nd .nd-problems h2 { margin: 0 0 4px; }
+body.nd .nd-lead { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; margin-bottom: 32px; }
+body.nd .nd-next { background: var(--nd-tint); border-radius: var(--adm-radius); overflow: hidden; }
+body.nd .nd-next img { display: block; width: 100%; height: auto; max-height: 340px; object-fit: cover; }
+body.nd .nd-next img.is-flyer { object-fit: contain; }
+body.nd .nd-next-body { display: grid; gap: 10px; padding: 22px; overflow-wrap: anywhere; }
+body.nd .nd-next-body h2 { font-size: 1.45rem; margin: 0; }
+body.nd .nd-next-body p { margin: 0; }
+body.nd .nd-meta { font-size: .88rem; color: var(--adm-muted); }
+body.nd .nd-acts { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+body.nd .nd-acts form { margin: 0; }
+body.nd .nd-acts .cms-btn + .cms-btn { margin-left: 0; }
+body.nd .nd-rows { list-style: none; margin: 8px 0 0; padding: 0; }
+body.nd .nd-rows li { border-top: 1px solid var(--adm-line); }
+body.nd .nd-rows a { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 10px 4px; text-decoration: none; color: var(--adm-ink); overflow-wrap: anywhere; }
+body.nd .nd-rows a:hover { background: var(--nd-tint); }
+body.nd .nd-rows strong { display: block; line-height: 1.3; color: var(--adm-navy); }
+body.nd .nd-rows small { color: var(--adm-muted); font-size: .85rem; }
+body.nd .nd-row-text { min-width: 0; flex: 1; }
+body.nd .nd-date { flex: none; width: 52px; text-align: center; line-height: 1.1; font-size: .85rem; }
+body.nd .nd-date b { display: block; font-size: 1.5rem; color: var(--adm-navy); }
+body.nd .nd-num { flex: none; min-width: 2.2em; font-size: 1.2rem; font-weight: 800; text-align: right; color: var(--adm-navy); }
+body.nd .nd-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+body.nd .nd-cols > section, body.nd .nd-lead > section { min-width: 0; }
+body.nd .nd-cols h2, body.nd .nd-lead > section > h2 { margin: 0; }
+body.nd .nd-more { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--adm-navy); }
+
+/* ---------- Settings ---------- */
+body.nd .nd-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+body.nd .nd-settings h2 { margin: 0; }
+
+@media (min-width: 900px) {
+  body.nd .nd-lead { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  body.nd .nd-cols, body.nd .nd-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) { body.nd .adm-top { padding-block: 6px; } }
+@media print { body.nd .nd-bar, body.nd .nd-new { display: none !important; } }
