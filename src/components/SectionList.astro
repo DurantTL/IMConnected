@@ -44,9 +44,9 @@ const query = selected ? `?group=${selected}` : '';
       <p>{sectionBlurb(section)}</p>
       {(chips.length > 0 || visibleAreas(section).length > 0) && (
         <nav class="chips" aria-label={`${section.label} areas`}>
-          <a class="chip" href={`/${section.key}/${query}`} aria-current={!area ? (page > 1 ? 'true' : 'page') : undefined}>All</a>
+          <a class="chip" href={`/${section.key}/`} aria-current={!area ? (page > 1 ? 'true' : 'page') : undefined}>All</a>
           {chips.map((a) => (
-            <a class="chip" href={`/${section.key}/${a.key}/${query}`} aria-current={area?.key === a.key ? (page > 1 ? 'true' : 'page') : undefined}>{a.label}</a>
+            <a class="chip" href={`/${section.key}/${a.key}/`} aria-current={area?.key === a.key ? (page > 1 ? 'true' : 'page') : undefined}>{a.label}</a>
           ))}
         </nav>
       )}{filter && (

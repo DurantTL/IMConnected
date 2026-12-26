@@ -230,7 +230,7 @@ async function filter() {
     const x = await get(`/news/?group=${bad}`);
     check(`?group=${bad} is not a choice: the whole list, not kept, no echo`, x.status === 200 && cardSlugs(x.text).length === 20 && !x.headers.get('x-page-cache') && !x.text.includes('"><x>') && !meta(x.text, 'robots'));
   }
-  check('the category links keep the choice', f.text.includes('href="/news/churches/?group=south"') && r.text.includes('href="/news/churches/"'));
+  check('the category links lead to the whole category, so no choice is dropped unsaid', f.text.includes('href="/news/churches/"') && !f.text.includes('href="/news/churches/?group='));
   for (const u of ['/', '/stories/south-one/', '/groups/south/', '/stories.json']) {
     await get(u);
     const x = await get(`${u}?group=south`);
@@ -242,6 +242,10 @@ async function filter() {
   const broken = [await get('/news/?group=south'), await get('/groups/south/page/2/')];
   run('ALTER TABLE site_groups_away RENAME TO site_groups');
   check('groups that cannot be read: 503, not kept', broken.every((x) => x.status === 503 && x.headers.get('cache-control') === 'no-store'), broken.map((x) => x.status).join());
+  run('ALTER TABLE group_settings RENAME TO group_settings_away');
+  const wordless = await get('/groups/north/page/2/');
+  run('ALTER TABLE group_settings_away RENAME TO group_settings');
+  check('...nor their word', wordless.status === 503 && wordless.headers.get('cache-control') === 'no-store', `${wordless.status}`);
   const p1 = await get('/news/?group=north');
   const p2 = await get('/news/page/2/?group=north');
   check('paging keeps the filter', p1.text.includes('href="/news/page/2/?group=north"') && p2.status === 200 && p2.text.includes('href="/news/?group=north"') && cardSlugs(p1.text).length === 20 && cardSlugs(p2.text).length === 4, `${p2.status} ${cardSlugs(p2.text).length}`);
@@ -411,7 +415,7 @@ try {
   await screens();
   await sectionWithTheAddress();
   await big();
-  check('the server logged no error', !/\[stories\]|TypeError|ReferenceError/.test(logs.join('').replace(/\[stories\] could not read the stories table: no such table: site_groups/g, '')), logs.join('').slice(-1500));
+  check('the server logged no error', !/\[stories\]|TypeError|ReferenceError/.test(logs.join('').replace(/\[stories\] could not read the stories table: no such table: (site_groups|group_settings)/g, '')), logs.join('').slice(-1500));
 } finally {
   await browser?.close();
   await stop();
