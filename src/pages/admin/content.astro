@@ -79,7 +79,7 @@ const sec = f.section ? getSection(f.section) : undefined;
 const issues = seesBulk && featureOn('newsletter') ? listIssues() : [];
 const assignees = assigns ? assignedPeople(user) : [];
 const inGroup = groupPrefixes();
-const months = seesMagazine ? [...new Set([...comingMonths(6), ...usedMonths(), ...(f.mag && f.mag !== 'none' ? [f.mag] : [])])].sort() : [];
+const months = seesMagazine ? [...new Set([...comingMonths(6), ...usedMonths(user), ...(f.mag && f.mag !== 'none' ? [f.mag] : [])])].sort() : [];
 const inFilters = [f.section, f.area, f.group, f.issue, f.year, f.mag, f.source, f.featured, f.assigned, f.overdue, f.work, f.sort, f.perPage !== 25].filter(Boolean).length;
 const narrowed = !!f.q || inFilters > 0;
 

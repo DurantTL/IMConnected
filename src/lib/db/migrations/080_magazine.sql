@@ -43,3 +43,13 @@ INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('editor', 'magazine.view', 'all'),
   ('editor', 'magazine.manage', 'all');
 -- Section editors and Communicators see the magazine because they edit other people's items (permissions.ts).
+
+-- Nobody can give or take away a role that holds more than they do. A custom role that until now held everything the
+-- Editor role holds must go on being able to, so it gets what the Editor role has gained here and in 078.
+INSERT OR IGNORE INTO role_permissions (role_id, permission, scope)
+SELECT r.id, gained.permission, 'all'
+FROM roles r CROSS JOIN (SELECT 'magazine.view' AS permission UNION ALL SELECT 'magazine.manage' UNION ALL SELECT 'sitecheck.view') gained
+WHERE r.builtin = 0 AND NOT EXISTS (
+  SELECT 1 FROM role_permissions e
+  WHERE e.role_id = 'editor' AND e.permission NOT IN ('magazine.view', 'magazine.manage', 'sitecheck.view')
+    AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = r.id AND h.permission = e.permission AND h.scope IN ('all', e.scope)));

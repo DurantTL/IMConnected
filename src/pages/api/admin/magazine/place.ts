@@ -4,7 +4,7 @@
 // two-step sign-in, Origin and the permission to see the magazine.
 import type { APIRoute } from 'astro';
 import { can } from '../../../../lib/permissions';
-import { monthFilter, move, nextMonth, place, workKey, type Placed } from '../../../../lib/magazine';
+import { MAGAZINE_PATH, monthFilter, move, nextMonth, place, placementToken, placing, workKey, type Placed } from '../../../../lib/magazine';
 import { magazinePlaceBack } from '../../../../lib/admin-back';
 import { readFormLimited, redirectTo } from '../../../../lib/draft-http';
 import { ERRORS, type ErrorCode } from '../../../../lib/messages';
@@ -32,20 +32,31 @@ export const POST: APIRoute = async ({ request, locals, clientAddress }) => {
   if (doing === 'bulk') {
     const month = read('month') || nextMonth();
     const picks = [...new Set(form.getAll('pick').filter((v): v is string => typeof v === 'string'))];
-    if (!picks.length || picks.length > BULK_MAX || !monthFilter(month)) return redirectTo(back, { e: 'magazine_bad' });
-    let missed = 0;
+    if (!picks.length) return redirectTo(back, { e: 'magazine_none' });
+    if (picks.length > BULK_MAX || !monthFilter(month)) return redirectTo(back, { e: 'magazine_bad' });
+    let missed = 0, elsewhere = 0;
     for (const pick of picks) {
       const m = /^(?:(\d{1,12})\.\d{1,16})?:([a-z0-9-]*)$/.exec(pick);
-      const done = m && (m[1] || m[2]) ? place(user.id, workKey(m[1] ? Number(m[1]) : null, m[2] || null), { month }, ip) : 'bad';
-      if (done !== 'saved' && done !== 'unchanged') missed++;
+      const done = m && (m[1] || m[2]) ? place(user.id, workKey(m[1] ? Number(m[1]) : null, m[2] || null), { month }, ip, undefined, true) : 'bad';
+      if (done === 'elsewhere') elsewhere++;
+      else if (done !== 'saved' && done !== 'unchanged') missed++;
     }
-    return redirectTo(back, missed ? { e: 'magazine_some' } : { n: 'magazine_added' });
+    return redirectTo(back, missed ? { e: 'magazine_some' } : elsewhere ? { e: 'magazine_elsewhere' } : { n: 'magazine_added' });
   }
 
-  const work = read('work');
-  const done: Placed = doing === 'up' || doing === 'down' ? move(user.id, work, doing, ip)
-    : place(user.id, work, { month: doing === 'remove' ? '' : read('month'), ...(form.has('section') && doing !== 'remove' ? { section: read('section') } : {}) }, ip, form.has('was') ? read('was') : undefined);
+  const work = read('work'), was = form.has('was') ? read('was') : undefined;
+  const done: Placed = doing === 'up' || doing === 'down' ? move(user.id, work, doing, ip, was)
+    : place(user.id, work, { month: doing === 'remove' ? '' : read('month'), ...(form.has('section') && doing !== 'remove' ? { section: read('section') } : {}) }, ip, was);
+  // The editor and Review save a changed choice before another button leaves the page (magazine-choice.ts).
+  if ((request.headers.get('accept') ?? '').startsWith('application/json')) {
+    const now = placing(user, work);
+    const ok = done === 'saved' || done === 'unchanged';
+    return Response.json({ ok, was: now ? placementToken(now.placement) : '', error: ok ? '' : done === 'hidden' ? 'Not found.' : done === 'conflict' ? 'Someone else changed the magazine choice since you opened this page. Press the button again to save yours, or reload to see theirs.' : ERRORS[PROBLEM[done]!] },
+      { status: ok ? 200 : done === 'hidden' ? 404 : done === 'conflict' ? 409 : done === 'refused' ? 403 : 400, headers: { 'Cache-Control': 'no-store' } });
+  }
   if (done === 'hidden') return say(404, 'Not found.');
   const error = PROBLEM[done];
-  return redirectTo(back, error ? { e: error } : { n: 'magazine_saved' });
+  // After a step in the list the page comes back to that row, not to its top.
+  const row = back.startsWith(MAGAZINE_PATH) && (doing === 'up' || doing === 'down' || (doing === 'set' && was !== '|')) ? work.replace(':', '-') : undefined;
+  return redirectTo(back, error ? { e: error, row } : { n: 'magazine_saved', row });
 };

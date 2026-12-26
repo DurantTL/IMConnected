@@ -3,7 +3,7 @@
 // change is a plain form post; the only script is the Copy button's. Planning information only: nothing here changes a
 // story or draft, and readers see none of it. Items are listed by magazine.ts from what this person may open.
 import Admin from '../../../layouts/Admin.astro';
-import { can, draftScope } from '../../../lib/permissions';
+import { can, draftScope, storyScope } from '../../../lib/permissions';
 import {
   MAGAZINE_LIMITS, comingMonths, getMonth, listMonths, listSections, magazineHref, monthItems, monthName, parseMagazineView,
   placementToken, saveMonths, sectionOptions, unplaced, usedMonths, validIssueMonth, version,
@@ -51,7 +51,7 @@ if (!success && Astro.request.method === 'GET') success = noted === 'saved' ? 'S
 
 const today = chicagoDay();
 const chips = [...new Set([...comingMonths(4), month])].sort();
-const others = [...new Set([...comingMonths(12), ...usedMonths()])].filter((m) => !chips.includes(m) && validIssueMonth(m)).sort();
+const others = [...new Set([...comingMonths(12), ...usedMonths(user)])].filter((m) => !chips.includes(m) && validIssueMonth(m)).sort();
 const current = getMonth(month);
 const days = (due: string) => Math.round((Date.parse(due) - Date.parse(today)) / 86_400_000);
 const dueLine = (what: string, due: string) => {
@@ -73,8 +73,10 @@ const waiting = tab === 'items' ? unplaced(user, view.q, view.page) : null;
 const groups = groupsOn() ? listGroups() : [];
 const groupName = new Map(groups.map((g) => [g.key, g.name]));
 // The board counts only what this person may open, so it is shown only where that is the whole of each group listed.
-const scope = draftScope(user);
-const mine = scope === 'all' ? null : typeof scope === 'object' && scope.groups && !scope.sections && !scope.ownAll ? scope.groups : [];
+// Drafts and live stories can reach differently, and a group is whole only where both do.
+const wholeOf = (scope: ReturnType<typeof draftScope> | ReturnType<typeof storyScope>): string[] | null => (scope === 'all' ? null : typeof scope === 'object' ? scope.groups ?? [] : []);
+const reach = [wholeOf(draftScope(user)), wholeOf(can(user, 'story.list') ? storyScope(user) : 'none')];
+const mine = reach[0] && reach[1] ? reach[0].filter((g) => reach[1]!.includes(g)) : reach[0] ?? reach[1];
 const board = tab === 'items' && groupsOn()
   ? groups.filter((g) => (mine === null || mine.includes(g.key)) && (!g.retired || items.some((i) => i.group === g.key)))
       .map((g) => ({ name: g.name, n: items.filter((i) => i.group === g.key).length }))
@@ -184,7 +186,7 @@ const datesVersion = form ? sentVersion : version('months');
             {s.items.length === 0 ? <p class="mag-small">Nothing here yet</p> : (
               <ul class="mag-list">
                 {s.items.map(({ item, w }, i) => (
-                  <li data-work={item.work}>
+                  <li data-work={item.work} id={`mag-${item.work.replace(':', '-')}`} tabindex="-1">
                     {w?.thumb ? <img src={w.thumb} alt="" width="64" height="48" loading="lazy" /> : <span class="mag-nothumb" aria-hidden="true"></span>}
                     <div class="mag-what">
                       <a class="mag-title" href={storyOrDraft(item)}>{item.title}</a>
@@ -303,7 +305,7 @@ const datesVersion = form ? sentVersion : version('months');
   .mag-board strong { font-size: 1.5rem; }
   .mag-board .mag-none { border-style: dashed; border-color: var(--adm-field); }
   .mag-list { list-style: none; margin: 0; padding: 0; }
-  .mag-list li { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--adm-line, #dce6ea); }
+  .mag-list li { scroll-margin-top: 96px; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--adm-line, #dce6ea); }
   .mag-list img, .mag-nothumb { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; flex: none; }
   .mag-nothumb { background: var(--adm-line, #dce6ea); }
   .mag-what { flex: 1 1 14rem; min-width: 0; }

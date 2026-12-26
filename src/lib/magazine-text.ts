@@ -7,26 +7,43 @@ import { adminPhotoSrc } from './admin-photo';
 import { decodeEntities } from './excerpt';
 import { putBackEscapes, setAsideEscapes } from './markdown-escapes';
 import { stripMediaMarkers } from './story-media';
-import { cleanField } from './search';
+import { cleanField as clean } from './search';
 import { groupNames, groupsOn } from './groups';
 import { fullDay } from './calendar-dates';
 import { getMonth, listSections, monthName, type Item } from './magazine';
 
+// Marks that turn the direction of a line round or can't be seen; nothing a layout program should be handed.
+const UNSEEN = /[\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const cleanField = (s: string | undefined | null): string => clean((s ?? '').replace(UNSEEN, ' '));
+
+// A web address is printed exactly as it is, so it is set aside while the marks around it are taken away.
+const HELD = /\uf8fe(\d+)\uf8ff/g;
+
 /** A story's Markdown as the words a layout program wants: paragraphs, lists and line breaks kept, markup gone. */
 export function readableText(markdown: string): string {
+  const held: string[] = [];
+  const hold = (address: string) => `\uf8fe${held.push(address) - 1}\uf8ff`;
   const text = stripMediaMarkers(setAsideEscapes(markdown.replace(/\r\n?/g, '\n')))
     .replace(/^\s{0,3}(```|~~~).*$/gm, '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!\[[^[\]]*\]\((?:[^()\n]|\([^()\n]*\))*\)/g, '')
+    // Nobody can press a link on paper: its address follows its words, unless they are the address.
+    .replace(/\[([^[\]]*)\]\(((?:[^()\s]|\([^()\s]*\))*)(?:[ \t][^()\n]*)?\)/g, (_, words: string, to: string) => {
+      const address = to.replace(/^mailto:/i, '');
+      return !/^(https?:|mailto:)/i.test(to) || words.trim() === address ? words : `${words} (${hold(address)})`;
+    })
+    .replace(/\bhttps?:\/\/[^\s<>\uf8fe\uf8ff]+/gi, (address) => {
+      const end = /[*_~`]*$/.exec(address.slice(-20))![0];
+      return hold(address.slice(0, address.length - end.length)) + end;
+    })
     .replace(/^[ \t]{0,3}([-*_][ \t]*){3,}$/gm, '* * *')
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
     .replace(/^[ \t]{0,3}(>[ \t]?)+/gm, '')
     .replace(/^([ \t]*)[*+][ \t]+/gm, '$1- ')
     .replace(/(\*\*|__|~~|`)/g, '')
     .replace(/(^|[^\p{L}\p{N}*])[*_](?=\S)([^*_\n]*[^\s*_])[*_](?![\p{L}\p{N}])/gmu, '$1$2');
-  return putBackEscapes(decodeEntities(text))
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ue000-\uf8ff\u202a-\u202e\u2066-\u2069]/g, ' ')
-    .replace(/[ \t]+$/gm, '')
+  return putBackEscapes(decodeEntities(text.replace(HELD, (_, n: string) => held[Number(n)] ?? '')))
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ue000-\uf8ff\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ' ')
+    .split('\n').map((line) => line.trimEnd()).join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -60,7 +77,7 @@ export function wordsOfItem(item: Item): Words | null {
   const when = a?.eventDate ? `When: ${fullDay(a.eventDate)}` : '';
   return {
     dek: cleanField(from.dek), author: cleanField(from.author), authorTitle: cleanField(from.authorTitle), church: cleanField(from.church),
-    event: [when, a?.location ? `Where: ${cleanField(a.location)}` : ''].filter(Boolean).join('\n'),
+    event: [when, a?.location ? `Where: ${cleanField(a.location)}` : '', ...(a?.links ?? []).map((l) => `${cleanField(l.label)}: ${cleanField(l.url)}`)].filter(Boolean).join('\n'),
     keyPoints: (from.keyPoints ?? []).map(cleanField).filter(Boolean),
     body, words: body ? body.split(/\s+/).length : 0, credit: cleanField(from.photoCredit),
     photos: rows.filter((p) => p.address).map((p) => ({ file: fileName(p.address), caption: cleanField(p.caption) })),

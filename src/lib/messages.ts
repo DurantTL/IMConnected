@@ -33,6 +33,8 @@ export const ERRORS = {
   magazine_conflict: 'Someone else changed the magazine choice, so nothing was saved. What is saved now is shown.',
   magazine_bad: 'That month or magazine section isn’t one of the choices.',
   magazine_some: 'Some ticked items could not be added to the magazine. The others were.',
+  magazine_elsewhere: 'Items already in another issue stayed where they are. To move one, open it and change its issue. The others were added.',
+  magazine_none: 'Tick the items you want first.',
   bad_group: 'That choice can’t be used: it is not in the list, or it has been retired.',
   group_not_yours: 'You can only move your stories within your own groups.',
   feature_off: 'Its type (such as announcement, event, video or document) is turned off on this site, so it can’t be changed or published. An administrator can turn it on in Settings, under Features.',
