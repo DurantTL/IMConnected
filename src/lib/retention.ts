@@ -1,5 +1,5 @@
 import { getDb } from './db';
-import { IDLE_MS } from './auth/session';
+import { idleMs, lifetimeMs } from './security-settings';
 import { sweepCovers } from './issue-covers';
 import { sweepLibrary } from './library-sweep';
 import { sweepAuthorPhotos } from './authors';
@@ -15,7 +15,7 @@ export const AUDIT_RETENTION_MS = 2 * 365 * DAY_MS;
 export function runRetention(now = Date.now()) {
   const db = getDb();
   const audit = db.prepare('DELETE FROM audit_log WHERE at < ?').run(now - AUDIT_RETENTION_MS);
-  const sessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ? OR last_seen_at <= ?').run(now, now - IDLE_MS);
+  const sessions = db.prepare('DELETE FROM sessions WHERE expires_at <= ? OR created_at <= ? OR last_seen_at <= ?').run(now, now - lifetimeMs(), now - idleMs());
   const challenges = db.prepare('DELETE FROM webauthn_challenges WHERE expires_at <= ?').run(now);
   const invites = db.prepare('DELETE FROM invites WHERE expires_at <= ?').run(now);
   return { audit: Number(audit.changes), sessions: Number(sessions.changes), challenges: Number(challenges.changes), invites: Number(invites.changes) };

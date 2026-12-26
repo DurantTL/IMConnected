@@ -9,7 +9,7 @@
 // a restart does not repeat a finished backup and only one process works at a time. The snapshot is synchronous and
 // quick; the archive and uploads are streams, so requests are never held up for long.
 import { getDb } from './db';
-import { loadActors } from './draft-access';
+import { ACTIVE_USERS, loadActors } from './draft-access';
 import { can } from './permissions';
 import { dataDir } from './db/db-core.mjs';
 import { driveConfig, createDriveClient, settingsFingerprint, type DriveClient } from './db/gdrive.mjs';
@@ -120,7 +120,7 @@ async function runClaimed(id: number, now: number, env = process.env): Promise<v
 // ---------- the alert ----------
 
 export function adminAddresses(): string[] {
-  return loadActors<{ email: string }>("u.status = 'active'", 'u.email').filter((u) => can(u, 'backups.manage')).map((u) => u.email);
+  return loadActors<{ email: string }>(ACTIVE_USERS, 'u.email').filter((u) => can(u, 'backups.manage')).map((u) => u.email);
 }
 
 /** Email the active admins when no backup succeeded for 48 hours (counted from the first configured start when none ever has), at most once a day. */

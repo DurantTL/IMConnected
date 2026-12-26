@@ -6,6 +6,8 @@ import { clearFlowCookie, exchangeCode, isProvider, providerConfig, readFlow, se
 import { isAccountLocked, isIpLocked, releaseAttempt, reserveIpAttempt } from '../../../../lib/auth/ratelimit';
 import { clientIp } from '../../../../lib/request';
 import { getDb } from '../../../../lib/db';
+import { statusSql } from '../../../../lib/actor-sql';
+import { invitationAllowed, methodAllowed } from '../../../../lib/security-settings';
 
 export const prerender = false;
 
@@ -45,7 +47,7 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
   const linking = flow.intent === 'link';
   const dest = linking ? '/admin/account' : '/admin/login';
   const fail = (shown: string) => go(`${dest}?oauth=${shown}`);
-  if (!cfg) return fail('unavailable');
+  if (!cfg || !methodAllowed(provider)) return fail('unavailable');
   if (!linking && me) return go(takeDestination(cookies, me)); // already signed in: nothing to do (a sign-in never replaces a full session)
   if (linking && (!me || me.id !== flow.uid || !locals.session || sessionBinding(locals.session.id) !== flow.sid)) {
     // A link cookie used by another session (even of the same editor, e.g. after signing out and in), another editor or nobody: refused, nothing linked.
@@ -100,7 +102,7 @@ export const GET: APIRoute = async ({ params, url, cookies, request, clientAddre
 
   // 1. An existing link.
   const linked = db
-    .prepare('SELECT o.user_id, u.status, u.email FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.provider_user_id = ?')
+    .prepare(`SELECT o.user_id, ${statusSql('u')} AS status, u.email FROM oauth_accounts o JOIN users u ON u.id = o.user_id WHERE o.provider = ? AND o.provider_user_id = ?`)
     .get(provider, result.subject) as { user_id: number; status: string; email: string } | undefined;
   if (linked) {
     if (linked.status !== 'active') return failed('link_inactive', linked.user_id, 'no_account');
@@ -126,7 +128,7 @@ function acceptInvite(provider: Provider, subject: string, email: string): numbe
     const user = db.prepare("SELECT id, status FROM users WHERE email = ? AND status = 'invited'").get(email) as UserRow | undefined;
     // An unused, unexpired invite must exist: an expired or revoked invite is not accepted here either.
     const open = user ? db.prepare('SELECT 1 FROM invites WHERE user_id = ? AND used_at IS NULL AND expires_at > ?').get(user.id, now) : undefined;
-    if (!user || !open) {
+    if (!user || !open || !invitationAllowed(email)) {
       db.exec('ROLLBACK');
       return null;
     }

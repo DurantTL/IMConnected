@@ -1,7 +1,7 @@
 // Loads what src/lib/permissions.ts needs to decide (issue #177). Separate from the rules, so they stay pure.
 import { getDb } from './db';
 import { MAX_FAILURES } from './work-sql';
-import { ACTOR_SQL, SECTIONS_SQL, actorFields, type ActorRow } from './actor-sql';
+import { ACTOR_SQL, SECTIONS_SQL, activeSql, actorFields, statusSql, type ActorRow } from './actor-sql';
 import { can, type Actor, type DraftItem, type StoryItem } from './permissions';
 import { readReviewState } from './review-state';
 import { viewingNow } from './view-context';
@@ -19,13 +19,16 @@ export function loadActor(userId: number): Actor | null {
   // While someone sees the dashboard as a role (issue #245), a page that reads them again gets the same reduced person.
   const viewing = viewingNow();
   if (viewing && viewing.id === userId) return viewing;
-  const r = getDb().prepare(`SELECT u.id, u.status, ${ACTOR_SQL} FROM users u WHERE u.id = ?`).get(userId) as Row | undefined;
+  const r = getDb().prepare(`SELECT u.id, ${statusSql('u')} AS status, ${ACTOR_SQL} FROM users u WHERE u.id = ?`).get(userId) as Row | undefined;
   return r ? toActor(r) : null;
 }
 
-/** Every account (or only the active ones), each as loadActor() gives it, plus the columns asked for. */
-export function loadActors<T extends Record<string, unknown> = Record<never, never>>(where = "u.status = 'active'", columns = '', order = 'u.id'): (Actor & T)[] {
-  const rows = getDb().prepare(`SELECT u.id, u.status, ${ACTOR_SQL}${columns ? `, ${columns}` : ''} FROM users u WHERE ${where} ORDER BY ${order}`).all() as (Row & T)[];
+/** "Active and not paused", for loadActors(). */
+export const ACTIVE_USERS = activeSql('u');
+
+/** Every account (or only the active, unpaused ones), each as loadActor() gives it, plus the columns asked for. */
+export function loadActors<T extends Record<string, unknown> = Record<never, never>>(where = ACTIVE_USERS, columns = '', order = 'u.id'): (Actor & T)[] {
+  const rows = getDb().prepare(`SELECT u.id, ${statusSql('u')} AS status, ${ACTOR_SQL}${columns ? `, ${columns}` : ''} FROM users u WHERE ${where} ORDER BY ${order}`).all() as (Row & T)[];
   return rows.map((r) => ({ ...r, ...toActor(r) }) as unknown as Actor & T);
 }
 

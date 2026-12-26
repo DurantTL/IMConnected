@@ -1,7 +1,7 @@
 // The pieces of issue #180 that the drafts lists and the assignment code both need: the America/Chicago day and the SQL
 // for "Needs a new owner". No database here, so drafts.ts can use it without a cycle. Every string is constant SQL over
 // the drafts table aliased `d`; nothing from a request is ever put into it.
-import { roleIdSql } from './actor-sql.ts';
+import { activeSql, roleIdSql } from './actor-sql.ts';
 import { SECTION_KEYS } from './site.ts';
 
 /** As permissions.ts: an assignment to a section this version does not know gives no right to publish there. */
@@ -42,7 +42,7 @@ const FREE_OWN_SQL = `(${MINE_SQL} AND d.slug IS NULL AND d.published_commit IS 
         AND d.unpublished_at IS NULL AND d.submitter_notified_at IS NULL AND ${NOT_SCHEDULED_SQL})`;
 
 /** permissions.canBeAssigned() for the current assignee, in SQL (test-my-work.mjs and test-roles.mjs check they agree). */
-const ASSIGNEE_FITS_SQL = `EXISTS (SELECT 1 FROM users au WHERE au.id = d.assignee_id AND au.status = 'active' AND (
+const ASSIGNEE_FITS_SQL = `EXISTS (SELECT 1 FROM users au WHERE au.id = d.assignee_id AND ${activeSql('au')} AND (
     au.role = 'admin'
     OR (au.role = 'editor' AND ${roleIdSql('au')} <> 'admin' AND EXISTS (SELECT 1 FROM roles ro WHERE ro.id = ${roleIdSql('au')})
       AND ((${coversSql('stories.edit')} AND (${coversSql('stories.publish')} OR ${NOT_SCHEDULED_SQL})) OR ${FREE_OWN_SQL}))))`;

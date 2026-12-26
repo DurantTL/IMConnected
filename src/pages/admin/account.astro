@@ -10,12 +10,16 @@ import { generateRecoveryCodes, remainingRecoveryCodes } from '../../lib/auth/re
 import { audit } from '../../lib/auth/audit';
 import { field, readForm } from '../../lib/auth/form';
 import { clientIp } from '../../lib/request';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { deviceLabel } from '../../lib/security-rules';
+import { RESULT_TEXT, recentSignIns, sessionRef } from '../../lib/sign-ins';
 import { can, levelLabel, mayReview } from '../../lib/permissions';
 import { WORKFLOW_COLUMN, type WorkflowKind } from '../../lib/workflow-mail';
 import { WORKFLOW_LABEL } from '../../lib/email';
 import SectionNote from '../../components/SectionNote.astro';
 import { getDb } from '../../lib/db';
 import { PROVIDER_LABEL, beginFlow, enabledProviders, isProvider, listLinks, otherFirstFactors, providerConfig, sessionBinding } from '../../lib/auth/oauth';
+import { idleMs, lifetimeMs, methodAllowed } from '../../lib/security-settings';
 export const prerender = false;
 
 const user = Astro.locals.user!;
@@ -67,6 +71,18 @@ if (Astro.request.method === 'POST') {
   const action = form ? field(form, 'action', 40) : '';
   if (!form) {
     error = 'The form could not be read.';
+  } else if (otherUser(form.get('page_user'), user.id)) {
+    error = OTHER_USER;
+    Astro.response.status = 409;
+  } else if ((action === 'password' || action === 'password_set') && !methodAllowed('password')) {
+    error = 'Sign-in with a password is turned off on this site. Your saved password is kept.';
+    Astro.response.status = 403;
+  } else if (action === 'passkey_add' && !methodAllowed('passkey')) {
+    error = 'New passkeys are turned off on this site.';
+    Astro.response.status = 403;
+  } else if (action === 'oauth_link' && isProvider(field(form, 'provider', 20)) && !methodAllowed(field(form, 'provider', 20) as 'google' | 'microsoft')) {
+    error = OAUTH_NOTICE.unavailable;
+    Astro.response.status = 403;
   } else if (action === 'password') {
     const current = field(form, 'current', 1024);
     const next = field(form, 'next', 1024);
@@ -194,7 +210,7 @@ if (Astro.request.method === 'POST') {
     if (!isProvider(provider) || !link) {
       error = 'That linked account was not found.';
       Astro.response.status = 404;
-    } else if (otherFirstFactors(user.id, provider, passkeysEnabled()) < 1) {
+    } else if (otherFirstFactors(user.id, provider, passkeysEnabled(), methodAllowed) < 1) {
       audit('auth.oauth_unlink_refused', { userId: user.id, ip, detail: { provider, reason: 'last_first_factor' } });
       error = `You can’t unlink ${PROVIDER_LABEL[provider]}: it is your only way to sign in. Set a password or add a passkey first.`;
       Astro.response.status = 409;
@@ -203,7 +219,7 @@ if (Astro.request.method === 'POST') {
       db.exec('BEGIN IMMEDIATE');
       let removed = false;
       try {
-        if (otherFirstFactors(user.id, provider, passkeysEnabled()) >= 1) removed = Number(db.prepare('DELETE FROM oauth_accounts WHERE id = ? AND user_id = ?').run(link.id, user.id).changes) === 1;
+        if (otherFirstFactors(user.id, provider, passkeysEnabled(), methodAllowed) >= 1) removed = Number(db.prepare('DELETE FROM oauth_accounts WHERE id = ? AND user_id = ?').run(link.id, user.id).changes) === 1;
         db.exec('COMMIT');
       } catch (err) {
         db.exec('ROLLBACK');
@@ -219,9 +235,9 @@ if (Astro.request.method === 'POST') {
       }
     }
   } else if (action === 'revoke') {
-    // Sessions are named by the first 16 characters of their id, and only the user's own can match.
+    // A session is named by a one-way reference (its id is never put in a page), and only the user's own can match.
     const ref = field(form, 'ref', 40);
-    const target = db.prepare('SELECT id FROM sessions WHERE user_id = ? AND substr(id, 1, 16) = ?').get(user.id, ref) as { id: string } | undefined;
+    const target = (db.prepare('SELECT id FROM sessions WHERE user_id = ?').all(user.id) as { id: string }[]).find((s) => sessionRef(s.id) === ref);
     if (target && target.id !== session.id) {
       revokeSession(target.id);
       audit('auth.session_revoked', { userId: user.id, ip });
@@ -257,17 +273,23 @@ if (Astro.request.method === 'POST') {
   }
 }
 
-const sessions = db
-  .prepare('SELECT id, created_at, last_seen_at, ip, user_agent FROM sessions WHERE user_id = ? ORDER BY last_seen_at DESC')
-  .all(user.id) as { id: string; created_at: number; last_seen_at: number; ip: string | null; user_agent: string | null }[];
+// Only sessions that still work under the current times.
+const now = Date.now();
+const sessions = (db
+  .prepare('SELECT id, created_at, last_seen_at, expires_at, ip, user_agent FROM sessions WHERE user_id = ? ORDER BY last_seen_at DESC')
+  .all(user.id) as { id: string; created_at: number; last_seen_at: number; expires_at: number; ip: string | null; user_agent: string | null }[])
+  .filter((s) => s.id === session.id || (s.expires_at > now && s.created_at + lifetimeMs() > now && s.last_seen_at + idleMs() > now));
+const signIns = recentSignIns(user.id);
 const settings = db.prepare('SELECT notify_submissions, notify_review, notify_changes, notify_approved, notify_assigned FROM users WHERE id = ?').get(user.id) as Record<string, number> | undefined;
 const notifyOn = settings?.notify_submissions !== 0;
 const remaining = remainingRecoveryCodes(user.id);
 const passkeyList = listPasskeys(user.id);
 const passkeysOn = passkeysEnabled();
+const passkeyAdds = passkeysOn && methodAllowed('passkey');
+const passwordsOn = methodAllowed('password');
 const hasPk = passkeyList.length > 0 && passkeysOn;
 const links = listLinks(user.id);
-const linkable = enabledProviders().filter((p) => !links.some((l) => l.provider === p));
+const linkable = enabledProviders().filter((p) => methodAllowed(p) && !links.some((l) => l.provider === p));
 const hasPassword = !!db.prepare('SELECT 1 FROM password_credentials WHERE user_id = ?').get(user.id);
 const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
 ---
@@ -306,7 +328,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
     </form>
   </section>
 
-  {!hasPassword && (
+  {passwordsOn && !hasPassword && (
     <section class="admin-card" aria-labelledby="pws">
       <h2 id="pws">Set a password</h2>
       <p class="admin-note">You sign in with a linked Google or Microsoft account and have no password. You can add one as another way in (you still need your second step). It needs a fresh authenticator or recovery code{hasPk ? ', or a passkey' : ''}.</p>
@@ -324,7 +346,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
     </section>
   )}
 
-  {hasPassword && (
+  {passwordsOn && hasPassword && (
   <section class="admin-card" aria-labelledby="pw">
     <h2 id="pw">Change password</h2>
     <form method="post" action="/admin/account" data-fresh-form data-has-passkeys={hasPk ? '' : undefined}>
@@ -356,7 +378,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
     </form>
   </section>
 
-  {(passkeysOn || passkeyList.length > 0) && (
+  {(passkeyAdds || passkeyList.length > 0) && (
     <section class="admin-card" aria-labelledby="pk">
       <h2 id="pk">Passkeys</h2>
       <p class="admin-note">A passkey signs you in without a password and also works as your second factor. Adding or removing one needs a fresh code or passkey.</p>
@@ -388,7 +410,7 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
           ))}
         </ul>
       )}
-      {passkeysOn && (
+      {passkeyAdds && (
         <form method="post" action="/admin/account" data-has-passkeys={hasPk ? '' : undefined}>
           <input type="hidden" name="action" value="passkey_add" />
           <input type="hidden" name="passkey" value="" />
@@ -445,20 +467,21 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
   )}
 
   <section class="admin-card" aria-labelledby="sess">
-    <h2 id="sess">Active sessions</h2>
+    <h2 id="sess">Your devices</h2>
+    <p class="admin-note">Where you are signed in now. Sign out any you don’t recognize, then change your password.</p>
     <ul class="session-list">
       {sessions.map((s) => (
         <li>
           <div>
-            <strong>{s.id === session.id ? 'This session' : 'Signed in'}</strong>
-            <span class="admin-note"> · {when(s.created_at)} · last active {when(s.last_seen_at)}</span>
-            <div class="admin-note">{s.ip ?? 'unknown address'} · {(s.user_agent ?? 'unknown browser').slice(0, 80)}</div>
+            <strong>{deviceLabel(s.user_agent)}</strong>{s.id === session.id && <span class="admin-badge">This device</span>}
+            <div class="admin-note">Signed in {when(s.created_at)} · last used {when(s.last_seen_at)}{s.ip ? ` · ${s.ip}` : ''}</div>
           </div>
           {s.id !== session.id && (
             <form method="post" action="/admin/account">
               <input type="hidden" name="action" value="revoke" />
-              <input type="hidden" name="ref" value={s.id.slice(0, 16)} />
-              <button type="submit">Sign out</button>
+              <input type="hidden" name="ref" value={sessionRef(s.id)} />
+              <input type="hidden" name="page_user" value={user.id} />
+              <button type="submit">Sign out<span class="visually-hidden"> {deviceLabel(s.user_agent)}, signed in {when(s.created_at)}</span></button>
             </form>
           )}
         </li>
@@ -467,8 +490,24 @@ const when = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(
     {sessions.length > 1 && (
       <form method="post" action="/admin/account">
         <input type="hidden" name="action" value="revoke-others" />
-        <button type="submit">Sign out all other sessions</button>
+        <input type="hidden" name="page_user" value={user.id} />
+        <button type="submit">Sign out all other devices</button>
       </form>
+    )}
+  </section>
+
+  <section class="admin-card" aria-labelledby="recent">
+    <h2 id="recent">Recent sign-ins</h2>
+    <p class="admin-note">The last 20 sign-ins and refused attempts for your account.</p>
+    {signIns.length === 0 ? <p>None recorded yet.</p> : (
+      <ul class="session-list">
+        {signIns.map((r) => (
+          <li>
+            <div><strong>{r.method}</strong><div class="admin-note">{when(r.at)}</div></div>
+            <span class="admin-badge">{RESULT_TEXT[r.result]}</span>
+          </li>
+        ))}
+      </ul>
     )}
   </section>
 

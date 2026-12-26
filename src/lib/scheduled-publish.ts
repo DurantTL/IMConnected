@@ -18,6 +18,7 @@ import { ERRORS, type ErrorCode } from './messages';
 import { getDraft, isEditable, takeVersion, tx, fail, type OpResult } from './drafts';
 import { publishDraftItem } from './bulk-actions';
 import { MAX_FAILURES, userMayDraft } from './draft-access';
+import { statusSql } from './actor-sql';
 
 export const SCHEDULE_ZONE = 'America/Chicago';
 export { MAX_FAILURES };
@@ -174,7 +175,7 @@ export async function runDueScheduledPublishes(now = Date.now()): Promise<DueRes
         by = draft.publishAtBy;
         if (draft.studioOverwroteAt !== null) { code = 'schedule_studio_overwrote'; break; } // belt and braces: Studio's live version must never be overwritten
         // A schedule runs only while the person who set it can still sign in.
-        const owner = by === null ? undefined : (db.prepare('SELECT status FROM users WHERE id = ?').get(by) as { status: string } | undefined);
+        const owner = by === null ? undefined : (db.prepare(`SELECT ${statusSql('u')} AS status FROM users u WHERE u.id = ?`).get(by) as { status: string } | undefined);
         if (!owner || owner.status !== 'active') { code = 'schedule_owner_inactive'; break; }
         // Issue #177: and still may publish this draft (publishDraftRow checks again inside the publish transaction).
         if (!userMayDraft(by!, 'draft.publish', id)) { code = 'schedule_owner_not_allowed'; break; }

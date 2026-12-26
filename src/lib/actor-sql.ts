@@ -28,3 +28,15 @@ export function actorFields(row: ActorRow) {
     extras: JSON.parse(row.extras ?? '[]') as [string, string, string, number | null][],
   };
 }
+
+// ---- paused accounts (issue #246) ----
+// A paused account is not active until the stored moment has passed; nothing has to run for it to work again. Every query
+// that asks "is this account active?" uses these, never `status = 'active'` alone (scripts/test-account-controls.mjs
+// fails on a new one).
+
+/** Is the pause of the `users` row `u` still running? */
+export const pausedSql = (u: string): string => `(COALESCE(${u}.paused_until, 0) > CAST(unixepoch('subsec') * 1000 AS INTEGER))`;
+/** Active and not paused. */
+export const activeSql = (u: string): string => `(${u}.status = 'active' AND NOT ${pausedSql(u)})`;
+/** The status for deciding: 'paused' in place of 'active' while a pause runs, so every `=== 'active'` test refuses. */
+export const statusSql = (u: string): string => `(CASE WHEN ${u}.status = 'active' AND ${pausedSql(u)} THEN 'paused' ELSE ${u}.status END)`;

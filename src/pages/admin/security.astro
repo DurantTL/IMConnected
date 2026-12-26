@@ -1,0 +1,197 @@
+---
+// Sign-in and security (issue #246): how people sign in, how long they stay signed in, who may be invited, and signing
+// everyone out. Plain form posts, no JavaScript needed; saving needs a fresh second factor. Two-step sign-in is not a
+// setting. All reading and writing is in security-settings.ts.
+import Admin from '../../layouts/Admin.astro';
+import FreshField from '../../components/FreshField.astro';
+import { can } from '../../lib/permissions';
+import { checkSecuritySave, configuredMethods, parseSecurityForm, saveSecurity, settingsView, signOutEveryone, type LockoutList, type SaveResult } from '../../lib/security-settings';
+import { CHOICES, CHOICE_KEYS, METHODS, METHOD_LABEL, choiceText, type ChoiceKey, type SecuritySettings } from '../../lib/security-rules';
+import { isFresh, requireFresh } from '../../lib/auth/fresh';
+import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
+import { clearSessionCookie } from '../../lib/auth/session';
+import { OTHER_USER, otherUser } from '../../lib/page-user';
+import { readFormLimited } from '../../lib/draft-http';
+import { centralTime } from '../../lib/central-time';
+import { clientIp } from '../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'security.manage')) return new Response('Administrators only.', { status: 403 });
+let session = Astro.locals.session!;
+const ip = clientIp(Astro.request, Astro.clientAddress);
+
+const DONE: Record<string, string> = { saved: 'Saved.', unchanged: 'No changes to save.', signedout: 'Everyone else was signed out.' };
+const n = Astro.url.searchParams.get('n') ?? '';
+let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
+let typed: SecuritySettings | null = null;
+let typedDomains: string | null = null;
+let lockout: LockoutList | undefined;
+let about: 'settings' | 'everyone' | '' = '';
+
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  const action = String(form?.get('action') ?? '');
+  if (!form || (action !== 'save' && action !== 'signout_everyone')) fail(400, 'The form could not be read.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    // The fresh second factor is asked for only after everything that can be refused without it.
+    const fresh = async (): Promise<Response | boolean> => {
+      const r = await requireFresh(user, session, form, ip, Astro.cookies);
+      if (!r.ok) {
+        if (r.expired) return Astro.redirect('/admin/login', 303);
+        fail(r.status, r.error);
+        return false;
+      }
+      session = r.session;
+      return true;
+    };
+    if (action === 'signout_everyone') {
+      about = 'everyone';
+      const keep = form.get('keep') === '1';
+      if (form.get('confirm') !== '1') fail(400, 'Tick the box to confirm that everyone should be signed out. Nobody was signed out.');
+      else {
+        const ok = await fresh();
+        if (ok instanceof Response) return ok;
+        if (ok) {
+          const r = signOutEveryone(user.id, keep ? session.id : null, ip);
+          if (!r.ok) fail(r.status, r.error);
+          else if (keep) return Astro.redirect('/admin/security?n=signedout', 303);
+          else {
+            clearSessionCookie(Astro.cookies);
+            return Astro.redirect('/admin/login', 303);
+          }
+        }
+      }
+    } else {
+      about = 'settings';
+      typedDomains = String(form.get('domains') ?? '').slice(0, 4000);
+      const parsed = parseSecurityForm(form);
+      if (!parsed.ok) fail(400, parsed.error);
+      else {
+        typed = parsed.settings;
+        const version = Number(form.get('version'));
+        const confirmed = form.get('confirm') === '1' ? String(form.get('mark') ?? '') : '';
+        const refuse = (r: SaveResult) => {
+          if (r.ok) return;
+          fail(r.status, r.error);
+          lockout = r.lockout;
+          if (r.status === 409 && !r.lockout && r.error.startsWith('Someone else')) { typed = null; typedDomains = null; }
+        };
+        const first = checkSecuritySave(user.id, parsed.settings, version, confirmed);
+        if (!first.ok) refuse(first);
+        else if (!first.changed) return Astro.redirect('/admin/security?n=unchanged', 303);
+        else {
+          const ok = await fresh();
+          if (ok instanceof Response) return ok;
+          if (ok) {
+            const saved = saveSecurity(user.id, parsed.settings, version, confirmed, ip);
+            if (saved.ok) return Astro.redirect(`/admin/security?n=${saved.changed ? 'saved' : 'unchanged'}`, 303);
+            refuse(saved);
+          }
+        }
+      }
+    }
+  }
+  // Keep the confirmation for a second try (a refused code): its mark is checked again against who it would be.
+  if (error && !lockout && about === 'settings' && typed && form?.get('confirm') === '1') {
+    const again = checkSecuritySave(user.id, typed, Number(form.get('version')), '');
+    if (!again.ok) lockout = again.lockout;
+  }
+}
+
+const view = settingsView();
+const shown = typed ?? view.settings;
+const configured = configuredMethods();
+const needsFresh = !isFresh(session);
+const hasPk = hasPasskey(user.id) && passkeysEnabled();
+const LABEL: Record<ChoiceKey, [string, string]> = {
+  lifetimeDays: ['Sign in again after', 'The longest a sign-in lasts, however much it is used.'],
+  idleHours: ['Sign out when not used for', 'An open page that only sits there does not count as use.'],
+  freshMinutes: ['Ask for the second step again before sensitive changes after', 'For changes like these, and on People, Roles and Connections.'],
+  inviteDays: ['An invitation link works for', 'Invitations already sent keep the date they were given.'],
+};
+const unused = METHODS.filter((m) => !configured[m]);
+---
+<Admin title="Sign-in and security" current="security">
+  <p class="admin-eyebrow">Site</p>
+  <h1>Sign-in and security</h1>
+  <p>Who can get in, and for how long. Two-step sign-in is always required for everyone; it can’t be turned off.</p>
+  {view.changedAt && <p class="admin-note">{view.changedBy ? `Last changed by ${view.changedBy}` : 'Last changed'}, {centralTime(view.changedAt)}.</p>}
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+
+  <form class="admin-card sec-form" method="post" action="/admin/security" data-fresh-form data-has-passkeys={hasPk ? '' : undefined} autocomplete="off">
+    <input type="hidden" name="action" value="save" />
+    <input type="hidden" name="version" value={view.version} />
+    <input type="hidden" name="page_user" value={user.id} />
+
+    <fieldset>
+      <legend>Ways to sign in</legend>
+      <p class="admin-note">The first step. A method you turn off stays saved on each account and works again when you turn it on. People already signed in stay signed in.</p>
+      {METHODS.map((m) => (
+        <label class="notify-check"><input type="checkbox" name={`method_${m}`} value="1" checked={shown.methods[m]} /> {METHOD_LABEL[m]}{!configured[m] && <span class="admin-note"> (not set up on this server)</span>}</label>
+      ))}
+      {unused.length > 0 && <p class="admin-note">A method that isn’t set up on this server can’t be used, whether it is ticked or not.</p>}
+      <p class="admin-note">Turning passkeys off also stops new passkeys being added. Passkeys people already have still confirm the second step.</p>
+    </fieldset>
+
+    {lockout && (
+      <div class="sec-lockout" role="group" aria-labelledby="sec-lockout-h">
+        <h2 id="sec-lockout-h">These people would have no way to sign in</h2>
+        <ul>
+          {lockout.names.map((name) => <li>{name}</li>)}
+          {lockout.others > 0 && <li>{lockout.others} more you may not manage</li>}
+        </ul>
+        <input type="hidden" name="mark" value={lockout.mark} />
+        <label class="notify-check"><input type="checkbox" name="confirm" value="1" /> Save anyway</label>
+      </div>
+    )}
+
+    <fieldset>
+      <legend>How long</legend>
+      {CHOICE_KEYS.map((k) => (
+        <div class="sec-field">
+          <label for={`sec-${k}`}>{LABEL[k][0]}</label>
+          <select id={`sec-${k}`} name={k} aria-describedby={`sec-${k}-note`}>
+            {CHOICES[k].options.map((o) => <option value={o} selected={shown[k] === o}>{choiceText(k, o)}{o === CHOICES[k].fallback ? ' (standard)' : ''}</option>)}
+          </select>
+          <p class="admin-note" id={`sec-${k}-note`}>{LABEL[k][1]}</p>
+        </div>
+      ))}
+      <p class="admin-note">A shorter time applies to people already signed in, at their next click. A longer one starts at their next sign-in.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend>Who may be invited</legend>
+      <label for="sec-domains">Email domains, one per line</label>
+      <textarea id="sec-domains" name="domains" rows="4" aria-describedby="sec-domains-note" placeholder="example.org">{typedDomains ?? view.settings.domains.join('\n')}</textarea>
+      <p class="admin-note" id="sec-domains-note">Leave empty to allow any address. Only these exact domains are allowed when an invitation is sent, sent again or accepted. Accounts that already work are not affected.</p>
+    </fieldset>
+
+    {needsFresh && <FreshField id="sec-code" hasPk={hasPk} />}
+    <button type="submit">Save</button>
+  </form>
+
+  <form class="admin-card sec-form" method="post" action="/admin/security" data-fresh-form data-has-passkeys={hasPk ? '' : undefined} autocomplete="off">
+    <h2>Sign everyone out</h2>
+    <p class="admin-note">For a lost computer or a worry about an account. Everyone has to sign in again; nothing else changes. To sign out one person, use People.</p>
+    <input type="hidden" name="action" value="signout_everyone" />
+    <input type="hidden" name="page_user" value={user.id} />
+    <label class="notify-check"><input type="checkbox" name="keep" value="1" checked /> Keep me signed in on this device</label>
+    <label class="notify-check"><input type="checkbox" name="confirm" value="1" required /> Yes, sign everyone out</label>
+    {needsFresh && <FreshField id="sec-all-code" hasPk={hasPk} />}
+    <button type="submit">Sign everyone out</button>
+  </form>
+</Admin>
+<script>import '../../scripts/passkeys';</script>
+<style is:global>
+  .sec-form { max-width: 40rem; margin-bottom: 16px; }
+  .sec-form fieldset { border: 0; border-top: 1px solid var(--line); margin: 0 0 16px; padding: 12px 0 0; min-width: 0; }
+  .sec-form legend { font-weight: 700; font-size: 1.1rem; padding: 0; }
+  .sec-form .notify-check { min-height: 44px; }
+  .sec-field { margin-bottom: 12px; }
+  .sec-form select, .sec-form textarea { width: 100%; max-width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: #fff; color: var(--adm-ink); }
+  .sec-lockout { border: 2px solid var(--line); border-left-width: 6px; border-radius: 8px; padding: 0 14px 8px; margin-bottom: 16px; }
+</style>

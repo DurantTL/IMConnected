@@ -4,6 +4,7 @@ import { audit } from '../../../../lib/auth/audit';
 import { beginFlow, isProvider, providerConfig, warnIfOverridden } from '../../../../lib/auth/oauth';
 import { isIpLocked, reserveOauthStart } from '../../../../lib/auth/ratelimit';
 import { clientIp } from '../../../../lib/request';
+import { methodAllowed } from '../../../../lib/security-settings';
 
 export const prerender = false;
 
@@ -20,7 +21,7 @@ export const GET: APIRoute = ({ params, cookies, request, clientAddress, locals 
   // Linking a provider is a separate, fresh-factor POST from My account.
   if (locals.session?.mfaPassed) return new Response(null, { status: 303, headers: { Location: takeDestination(cookies, locals.user), 'Cache-Control': 'no-store' } });
   const cfg = providerConfig(provider);
-  if (!cfg) return back('unavailable');
+  if (!cfg || !methodAllowed(provider)) return back('unavailable');
   const ip = clientIp(request, clientAddress);
   // No audit row for a locked IP, and starts are counted per IP, so a flood can neither fill the audit log nor lock anyone out.
   if (isIpLocked(ip) || !reserveOauthStart(ip)) return back('locked');

@@ -34,8 +34,9 @@ try {
   // A reset also removes a password-less editor's linked Google/Microsoft accounts and passkeys and puts them back to Invited. For the ONLY
   // active administrator that would leave nobody who can sign in, so it needs an explicit flag (and then create-admin.mjs to get back in).
   const me = db.prepare('SELECT role, status FROM users WHERE id = ?').get(user.id);
+  // A paused administrator (issue #246) can't sign in either.
   const noPassword = !db.prepare('SELECT 1 FROM password_credentials WHERE user_id = ?').get(user.id);
-  const otherAdmins = Number(db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND id <> ?").get(user.id).n);
+  const otherAdmins = Number(db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND (paused_until IS NULL OR paused_until <= ?) AND id <> ?").get(Date.now(), user.id).n);
   const strandsLastAdmin = me.role === 'admin' && me.status === 'active' && noPassword && otherAdmins === 0;
   if (strandsLastAdmin && !yesLastAdmin) {
     db.exec('ROLLBACK');

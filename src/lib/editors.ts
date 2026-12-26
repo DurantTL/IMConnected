@@ -9,13 +9,15 @@ import { allocateUserId, resetTwoFactor } from './db/db-core.mjs';
 import { buildInviteEmail, postEmail } from './email';
 import { siteUrl } from './draft-http';
 import { can, holdsAll, sectionKeys } from './permissions';
-import { roleIdSql } from './actor-sql';
+import { activeSql, pausedSql, roleIdSql } from './actor-sql';
+import { NOT_THIS_DOMAIN, inviteMs, invitationAllowed, leavesNoAdminWhoCanSignIn, methodAllowed, securitySettings } from './security-settings';
+import { addDays, dayStartMs, validDay } from './calendar-dates';
+import { chicagoDay } from './work-sql';
 import { getRole, hasSectionExtra, keepsSections, MOVED, lackingWords, listExtras, rightsMark, mayGiveRole, roleActor, roleUsesSections, storeUserRole, type Extra } from './roles';
 import { LEGACY_SECTION_KEYS, canonicalSectionKey } from './site';
 import { retirements, sections } from './sections';
 import { SECTIONS_SQL, loadActor } from './draft-access';
 
-export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export type Status = 'invited' | 'active' | 'disabled';
 
 export interface EditorRow {
@@ -40,6 +42,8 @@ export interface EditorRow {
   recoveryCodes: number;
   lastSignIn: number | null;
   inviteExpiresAt: number | null;
+  /** When a running pause ends (ms), else null (issue #246). */
+  pausedUntil: number | null;
   /** The account was active at some point (it is only 'invited' again after a reset): revoking its invite disables it instead of deleting it. */
   everActive: boolean;
   /** Linked Google / Microsoft accounts (issue #11): provider, date and the address the editor linked; no tokens. */
@@ -82,25 +86,26 @@ export function listEditors(filter?: PeopleFilter): EditorRow[] {
               (SELECT COUNT(*) FROM recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS recovery,
               EXISTS (SELECT 1 FROM password_credentials pc WHERE pc.user_id = u.id) AS password,
               u.last_login_at AS last_sign_in, u.activated_at AS activated_at,
+              CASE WHEN ${pausedSql('u')} THEN u.paused_until END AS paused_until,
               (SELECT MAX(i.expires_at) FROM invites i WHERE i.user_id = u.id AND i.used_at IS NULL AND i.expires_at > ?) AS invite_expires
          FROM users u${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY (u.status = 'disabled'), u.role, lower(u.name)`,
     )
-    .all(Date.now(), ...bound) as { id: number; name: string; email: string; role_id_now: string; role_name: string | null; sections: string | null; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null; password: number }[];
+    .all(Date.now(), ...bound) as { id: number; name: string; email: string; role_id_now: string; role_name: string | null; sections: string | null; status: Status; totp: number; passkeys: number; recovery: number; last_sign_in: number | null; activated_at: number | null; invite_expires: number | null; password: number; paused_until: number | null }[];
   const links = getDb().prepare('SELECT user_id, provider, email_at_link, created_at FROM oauth_accounts ORDER BY created_at').all() as { user_id: number; provider: 'google' | 'microsoft'; email_at_link: string; created_at: number }[];
   return rows.map((r) => ({
     links: links.filter((l) => l.user_id === r.id).map((l) => ({ provider: l.provider, createdAt: l.created_at, email: l.email_at_link })),
     id: r.id, name: r.name, email: r.email, role: r.role_id_now, roleName: r.role_name ?? 'Unknown role', usesSections: roleUsesSections(r.role_id_now) || hasSectionExtra(r.id), sections: sectionKeys(r.sections), unknownSections: unknownOf(r.sections ? r.sections.split(',') : []), status: r.status,
     totp: r.totp === 1, password: r.password === 1, extras: listExtras(r.id), passkeys: Number(r.passkeys), recoveryCodes: Number(r.recovery),
-    lastSignIn: r.last_sign_in, inviteExpiresAt: r.invite_expires, everActive: r.activated_at !== null,
+    lastSignIn: r.last_sign_in, inviteExpiresAt: r.invite_expires, everActive: r.activated_at !== null, pausedUntil: r.paused_until,
   }));
 }
 
-/** Replace any unused invites of a user with one new 7-day invite. Returns the raw token (only its hash is stored). */
+/** Replace any unused invites of a user with one new invite, for as long as the settings say (7 days unless changed). Returns the raw token (only its hash is stored). */
 function replaceInvite(userId: number): string {
   const db = getDb();
   const token = randomBytes(32).toString('base64url');
   db.prepare('DELETE FROM invites WHERE user_id = ? AND used_at IS NULL').run(userId);
-  db.prepare('INSERT INTO invites (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + INVITE_TTL_MS);
+  db.prepare('INSERT INTO invites (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + inviteMs());
   return token;
 }
 
@@ -116,7 +121,7 @@ const EMAIL_RE = /^[^\s@<>"',;:]+@[^\s@<>"',;:]+\.[^\s@<>"',;:]+$/;
 
 async function deliver(actorName: string, to: string, token: string): Promise<{ link: string; emailed: boolean; emailError?: string }> {
   const link = inviteLink(token);
-  const res = await postEmail({ to, purpose: 'security', ...buildInviteEmail(actorName, link) });
+  const res = await postEmail({ to, purpose: 'security', ...buildInviteEmail(actorName, link, { days: securitySettings().inviteDays, password: methodAllowed('password') }) });
   return res.sent ? { link, emailed: true } : { link, emailed: false, emailError: res.reason };
 }
 
@@ -193,6 +198,7 @@ export function checkInviteInput(input: { email: string; name: string; role: str
   const email = input.email.trim().toLowerCase();
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!EMAIL_RE.test(email) || email.length > 254) return { ok: false, error: 'Enter a valid email address.', field: 'email' };
+  if (!invitationAllowed(email)) return { ok: false, error: NOT_THIS_DOMAIN, field: 'email' };
   if (!name) return { ok: false, error: 'Enter the person’s name.', field: 'name' };
   if (!getRole(input.role)) return { ok: false, error: 'Choose a role.', field: 'role' };
   const picked = checkSections(input.role, input.sections);
@@ -222,6 +228,7 @@ export async function inviteEditor(actor: { id: number; name: string }, input: {
     const may = refusal(actor.id, null);
     if (may) return stop(may, 'role');
     if (existing && existing.status !== 'invited') return stop('That email already has an account.', 'email');
+    if (!invitationAllowed(email)) return stop(NOT_THIS_DOMAIN, 'email');
     const refused = (existing ? refusal(actor.id, existing.id) : null) ?? (mayGiveRole(loadActor(actor.id), role, sections) ? null : notHeld(actor.id, roleAsActor(role, sections)));
     if (refused) return stop(refused, 'role');
     if (existing) {
@@ -253,6 +260,7 @@ export async function resendInvite(actor: { id: number; name: string }, targetId
   if (!u) return { ok: false, error: 'That person has already accepted, or does not exist.' };
   const refused = refusal(actor.id, targetId);
   if (refused) return { ok: false, error: refused };
+  if (!invitationAllowed(u.email)) return { ok: false, error: NOT_THIS_DOMAIN };
   const token = replaceInvite(targetId);
   const sent = await deliver(actor.name, u.email, token);
   audit('admin.invite_resent', { userId: actor.id, target: `user:${targetId}`, ip, detail: { role: roleIdOf(targetId), emailed: sent.emailed } });
@@ -260,6 +268,10 @@ export async function resendInvite(actor: { id: number; name: string }, targetId
 }
 
 export type ChangeResult = { ok: true; reinvite?: boolean; disabled?: boolean } | { ok: false; error: string; status: number };
+
+/** Active, unpaused administrators other than this one. */
+const otherActiveAdmins = (userId: number): number =>
+  Number((getDb().prepare(`SELECT COUNT(*) AS n FROM users u WHERE u.role = 'admin' AND ${activeSql('u')} AND u.id <> ?`).get(userId) as { n: number }).n);
 
 /**
  * Change a role, or disable/enable, in ONE transaction that also protects the last active admin:
@@ -288,8 +300,7 @@ function change(actor: { id: number }, targetId: number, ip: string, apply: (t: 
     const status = next.status ?? t.status;
     const losesAdmin = t.role === 'admin' && t.status === 'active' && !(role === 'admin' && status === 'active');
     if (losesAdmin) {
-      const others = Number((db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND id <> ?").get(targetId) as { n: number }).n);
-      if (others === 0) {
+      if (otherActiveAdmins(targetId) === 0 || leavesNoAdminWhoCanSignIn(targetId)) {
         audit('admin.last_admin_refused', { userId: actor.id, target: `user:${targetId}`, ip, detail: { attempted: next.action } });
         db.exec('COMMIT'); // keep the audit entry
         return { ok: false, error: 'You can’t do that: this is the last active administrator. Make someone else an administrator first.', status: 409 };
@@ -402,6 +413,52 @@ export function unlinkOauth(actor: { id: number }, targetId: number, provider: s
     }
     const out = db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId);
     audit('auth.oauth_unlinked', { userId: actor.id, target: `user:${targetId}`, ip, detail: { provider, by: 'admin', sessionsRevoked: Number(out.changes) } });
+    db.exec('COMMIT');
+    return { ok: true };
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* already closed */ }
+    throw err;
+  }
+}
+
+/** How far ahead a pause may run. */
+export const PAUSE_MAX_DAYS = 366;
+
+/**
+ * Pause an account until the end of `lastDay` (America/Chicago), end a pause (`lastDay` null), or sign the person out
+ * everywhere ('signout'), in one transaction. Nothing has to run for a pause to end. Never your own account, and never the
+ * last active administrator.
+ */
+export function accountControl(actor: { id: number }, targetId: number, what: { pause: string | null } | 'signout', ip: string, seen?: string): ChangeResult {
+  if (actor.id === targetId) return { ok: false, error: what === 'signout' ? 'Use My account to sign out your own devices.' : 'You can’t pause your own account.', status: 400 };
+  const db = getDb();
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const stop = (error: string, status: number): ChangeResult => {
+      db.exec('ROLLBACK');
+      return { ok: false, error, status };
+    };
+    const t = db.prepare(`SELECT u.role, u.status, ${pausedSql('u')} AS paused FROM users u WHERE u.id = ?`).get(targetId) as { role: string; status: Status; paused: number } | undefined;
+    const refused = refusal(actor.id, t ? targetId : null);
+    if (refused) return stop(refused, 403);
+    if (!t) return stop('That person was not found.', 404);
+    if (seen !== undefined && seen !== rightsMark(targetId)) return stop(MOVED, 409);
+    const out = () => Number(db.prepare('DELETE FROM sessions WHERE user_id = ?').run(targetId).changes);
+    if (what === 'signout') {
+      audit('admin.signed_out', { userId: actor.id, target: `user:${targetId}`, ip, detail: { sessions: out() } });
+    } else if (what.pause === null) {
+      if (!t.paused) return stop('That account is not paused.', 409);
+      db.prepare('UPDATE users SET paused_until = NULL, updated_at = ? WHERE id = ?').run(Date.now(), targetId);
+      audit('admin.pause_ended', { userId: actor.id, target: `user:${targetId}`, ip });
+    } else {
+      const day = what.pause;
+      const today = chicagoDay(Date.now());
+      if (!validDay(day) || day < today || day > addDays(today, PAUSE_MAX_DAYS)) return stop('Choose the last day of the pause: today or later, and within a year.', 400);
+      if (t.status !== 'active') return stop('Only an active account can be paused.', 409);
+      if (t.role === 'admin' && !t.paused && (otherActiveAdmins(targetId) === 0 || leavesNoAdminWhoCanSignIn(targetId))) return stop('You can’t pause the last active administrator.', 409);
+      db.prepare('UPDATE users SET paused_until = ?, updated_at = ? WHERE id = ?').run(dayStartMs(addDays(day, 1)), Date.now(), targetId);
+      audit('admin.paused', { userId: actor.id, target: `user:${targetId}`, ip, detail: { lastDay: day, sessions: out() } });
+    }
     db.exec('COMMIT');
     return { ok: true };
   } catch (err) {

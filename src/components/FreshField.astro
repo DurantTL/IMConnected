@@ -1,6 +1,6 @@
 ---
 // The "prove a second factor" field for sensitive admin forms. Shown only when the session has no
-// second factor from the last 10 minutes; the server checks again either way. The form needs
+// second factor from the last few minutes (the time chosen under Sign-in and security); the server checks again either way. The form needs
 // data-fresh-form (and data-has-passkeys when the user has a passkey) plus a hidden name="assertion".
 interface Props { id: string; hasPasskeys: boolean }
 const { id, hasPasskeys } = Astro.props;

@@ -8,6 +8,7 @@ import {
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { getDb } from '../db';
+import { statusSql } from '../actor-sql';
 import type { SessionUser } from './session';
 import { hasConfirmedTotp } from './totp';
 
@@ -205,7 +206,7 @@ export async function finishAuthentication(
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT p.id, p.user_id, p.public_key, p.counter, p.transports, u.email, u.status
+      `SELECT p.id, p.user_id, p.public_key, p.counter, p.transports, u.email, ${statusSql('u')} AS status
          FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.id = ?`,
     )
     .get(credId) as { id: string; user_id: number; public_key: string; counter: number; transports: string | null; email: string; status: string } | undefined;

@@ -1,7 +1,8 @@
 ---
+import { freshWindowMs } from '../../lib/security-settings';
 import Admin from '../../layouts/Admin.astro';
 import FreshField from '../../components/FreshField.astro';
-import { listEditors, checkSections, needsSections, normalizePeopleFilter, storedSections, whyNotManage, inviteEditor, resendInvite, changeRole, checkInviteInput, disableUser, enableUser, resetUserTwoFactor, revokeInvite, unlinkOauth, userExists, type InviteResult, type InviteField, type EditorRow } from '../../lib/editors';
+import { listEditors, checkSections, needsSections, normalizePeopleFilter, storedSections, whyNotManage, inviteEditor, resendInvite, changeRole, checkInviteInput, disableUser, enableUser, resetUserTwoFactor, revokeInvite, unlinkOauth, userExists, accountControl, PAUSE_MAX_DAYS, type InviteResult, type InviteField, type EditorRow } from '../../lib/editors';
 import { isFresh, requireFresh } from '../../lib/auth/fresh';
 import { hasPasskey, passkeysEnabled } from '../../lib/auth/passkeys';
 import { field, readForm } from '../../lib/auth/form';
@@ -9,6 +10,7 @@ import { fmtTime } from '../../lib/admin-ui';
 import { can } from '../../lib/permissions';
 import { getRole, hasSectionExtra, listRoles, mayGiveRole, MOVED, rightsMark, sectionBoundRights, setExtra } from '../../lib/roles';
 import { loadActor } from '../../lib/draft-access';
+import { securitySettings } from '../../lib/security-settings';
 import { PERMISSIONS, SCOPES, grantable, permission, type Scope } from '../../lib/permission-catalogue';
 import { SCOPE_LABEL } from '../../lib/role-preview';
 import { addDays, dayStartMs, fullDay, validDay } from '../../lib/calendar-dates';
@@ -83,7 +85,7 @@ if (Astro.request.method === 'POST') {
   const action = form ? field(form, 'action', 40) : '';
   const targetId = form ? Number(field(form, 'id', 12)) : 0;
   const sections = form ? form.getAll('sections').filter((v): v is string => typeof v === 'string').slice(0, 20) : [];
-  const ACTIONS = ['invite', 'resend', 'role', 'disable', 'enable', 'reset2fa', 'revoke', 'oauth_unlink', 'extra', 'extra_remove', 'bulk_confirm', 'bulk_apply'];
+  const ACTIONS = ['invite', 'resend', 'role', 'disable', 'enable', 'reset2fa', 'revoke', 'oauth_unlink', 'extra', 'extra_remove', 'signout', 'pause', 'unpause', 'bulk_confirm', 'bulk_apply'];
   const bulkAction = action === 'bulk_confirm' || action === 'bulk_apply';
   const picks = [...new Set(form ? form.getAll('pick').filter((v): v is string => typeof v === 'string' && /^[1-9]\d{0,9}$/.test(v)).map(Number) : [])];
   if (bulkAction) picked = picks;
@@ -125,6 +127,7 @@ if (Astro.request.method === 'POST') {
   }
   else if (action === 'oauth_unlink' && !['google', 'microsoft'].includes(field(form, 'provider', 20))) bad = 'Choose a provider.';
   else if ((action === 'extra' || action === 'extra_remove') && !permission(extraKey)) bad = 'Choose a permission from the list.';
+  else if (action === 'pause' && !validDay(typed('until'))) bad = 'Choose the last day of the pause.';
   else if (action === 'extra' && endsDay && !validDay(endsDay)) bad = 'Choose a date for the end, or leave it empty.';
   const keepSeen = () => { const seen = seenOf(targetId, 'seen'); if (seen !== undefined && (action === 'role' || action === 'extra' || action === 'extra_remove')) stillSeen.set(targetId, seen); };
   if (bad) {
@@ -174,12 +177,14 @@ if (Astro.request.method === 'POST') {
           : action === 'enable' ? enableUser(user, targetId, ip)
           : action === 'revoke' ? revokeInvite(user, targetId, ip)
           : action === 'oauth_unlink' ? unlinkOauth(user, targetId, field(form!, 'provider', 20), ip)
+          : action === 'signout' ? accountControl(user, targetId, 'signout', ip, seenOf(targetId, 'seen'))
+          : action === 'pause' || action === 'unpause' ? accountControl(user, targetId, { pause: action === 'pause' ? typed('until') : null }, ip, seenOf(targetId, 'seen'))
           : resetUserTwoFactor(user, targetId, ip);
         if (r.ok) {
           // Own account: don't render the admin view for someone who may no longer be an admin or signed in.
           if (targetId === user.id && action === 'disable') return Astro.redirect('/admin/login', 303);
           if (targetId === user.id && action === 'role' && field(form!, 'role', 40) !== 'admin') return Astro.redirect(can(loadActor(user.id), 'editors.view') ? '/admin/editors' : '/admin', 303);
-          message = action === 'role' ? (needsSections(field(form!, 'role', 40)) || hasSectionExtra(targetId) ? 'Role and sections saved.' : 'Role changed.') : action === 'disable' ? 'Account disabled and signed out everywhere.' : action === 'enable' ? (statusOf(targetId) === 'invited' ? 'Account re-enabled, but they have no way to sign in yet: they are back to Invited, so send them a new invite (Manage, then Send a new invite). If they still have an authenticator app set up, they will be asked for its code; if they lost it, use Reset two-step sign-in.' : 'Account re-enabled.') : action === 'revoke' ? (r.disabled ? 'Invite revoked. This person has worked here before, so the account was disabled, not deleted.' : 'Invite revoked. The link no longer works.') : action === 'oauth_unlink' ? 'Linked account removed. They were signed out everywhere.' : r.reinvite ? 'Two-step sign-in reset. They have no password, so they are back to Invited: send them a new invite (Manage, then Send a new invite).' : 'Two-step sign-in reset. They set it up again at their next sign-in.';
+          message = action === 'signout' ? 'Signed out everywhere.' : action === 'pause' ? 'Account paused and signed out everywhere.' : action === 'unpause' ? 'The pause has ended.' : action === 'role' ? (needsSections(field(form!, 'role', 40)) || hasSectionExtra(targetId) ? 'Role and sections saved.' : 'Role changed.') : action === 'disable' ? 'Account disabled and signed out everywhere.' : action === 'enable' ? (statusOf(targetId) === 'invited' ? 'Account re-enabled, but they have no way to sign in yet: they are back to Invited, so send them a new invite (Manage, then Send a new invite). If they still have an authenticator app set up, they will be asked for its code; if they lost it, use Reset two-step sign-in.' : 'Account re-enabled.') : action === 'revoke' ? (r.disabled ? 'Invite revoked. This person has worked here before, so the account was disabled, not deleted.' : 'Invite revoked. The link no longer works.') : action === 'oauth_unlink' ? 'Linked account removed. They were signed out everywhere.' : r.reinvite ? 'Two-step sign-in reset. They have no password, so they are back to Invited: send them a new invite (Manage, then Send a new invite).' : 'Two-step sign-in reset. They set it up again at their next sign-in.';
         } else {
           error = r.error;
           Astro.response.status = r.status;
@@ -269,7 +274,7 @@ const twoFa = (p: (typeof people)[number]) => {
       {shownLink && (
         <section class="admin-card ec-link" aria-labelledby="ec-link-h">
           <h2 id="ec-link-h">Invite link</h2>
-          <p class="admin-note">Valid for 7 days. Anyone with this link can set up that account, so send it only to the person invited. It will not be shown again.</p>
+          <p class="admin-note">Valid for {securitySettings().inviteDays === 1 ? '1 day' : `${securitySettings().inviteDays} days`}. Anyone with this link can set up that account, so send it only to the person invited. It will not be shown again.</p>
           <label for="invite-link">Invite link</label>
           <input id="invite-link" type="text" readonly value={shownLink} />
           <button type="button" data-copy="invite-link">Copy link</button>
@@ -293,7 +298,7 @@ const twoFa = (p: (typeof people)[number]) => {
           </select>
           <SectionChecks id="inv-sections" checked={invited?.sections} error={invited && fieldError('sections') ? error : undefined} />
           {needFresh && <FreshField id="inv-code" hasPasskeys={hasPk} />}
-          {!needFresh && <p class="admin-note">Your recent two-step sign-in covers this for 10 minutes.</p>}
+          {!needFresh && <p class="admin-note">Your recent two-step sign-in covers this for {freshWindowMs() / 60000} minutes.</p>}
           <button type="submit">Send invite</button>
         </form>
       </details>
@@ -338,6 +343,7 @@ const twoFa = (p: (typeof people)[number]) => {
               <strong class="title">{p.name}</strong>
               <span class={`cms-badge ${statusBadge(p.status)}`}>{statusLabel(p.status)}</span>
               <span class="cms-badge">{p.roleName}</span>
+              {p.pausedUntil && <span class="cms-badge" data-paused>Paused until {fullDay(chicagoDay(p.pausedUntil - 1))}</span>}
               {p.id === user.id && <span class="cms-badge">You</span>}
             </div>
             <div class="cms-meta">
@@ -427,6 +433,42 @@ const twoFa = (p: (typeof people)[number]) => {
                     {needFresh && <FreshField id={`rev-code-${p.id}`} hasPasskeys={hasPk} />}
                     <button type="submit" class="cms-btn danger">Revoke invite</button>
                   </form>
+                )}
+                {p.status === 'active' && p.id !== user.id && (
+                  <>
+                    <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                      <input type="hidden" name="page_user" value={user.id} />
+                      <input type="hidden" name="action" value="signout" />
+                      <input type="hidden" name="seen" value={mark(p.id)} />
+                      <input type="hidden" name="id" value={p.id} />
+                      <input type="hidden" name="assertion" value="" />
+                      {needFresh && <FreshField id={`so-code-${p.id}`} hasPasskeys={hasPk} />}
+                      <button type="submit" class="cms-btn secondary">Sign out everywhere</button>
+                    </form>
+                    {p.pausedUntil ? (
+                      <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                        <input type="hidden" name="page_user" value={user.id} />
+                        <input type="hidden" name="action" value="unpause" />
+                        <input type="hidden" name="seen" value={mark(p.id)} />
+                        <input type="hidden" name="id" value={p.id} />
+                        <input type="hidden" name="assertion" value="" />
+                        {needFresh && <FreshField id={`up-code-${p.id}`} hasPasskeys={hasPk} />}
+                        <button type="submit" class="cms-btn secondary">End the pause now</button>
+                      </form>
+                    ) : null}
+                    <form method="post" action={here} class="ec-form" {...freshAttrs}>
+                      <input type="hidden" name="page_user" value={user.id} />
+                      <input type="hidden" name="action" value="pause" />
+                      <input type="hidden" name="seen" value={mark(p.id)} />
+                      <input type="hidden" name="id" value={p.id} />
+                      <input type="hidden" name="assertion" value="" />
+                      <p class="admin-note">A pause signs {p.name} out now. They can’t sign in until the day after the last day (Central Time), and then it works again by itself.</p>
+                      <label for={`pause-${p.id}`}>Last day of the pause</label>
+                      <input id={`pause-${p.id}`} type="date" name="until" min={today} max={addDays(today, PAUSE_MAX_DAYS)} required />
+                      {needFresh && <FreshField id={`pa-code-${p.id}`} hasPasskeys={hasPk} />}
+                      <button type="submit" class="cms-btn danger">{p.pausedUntil ? 'Change the pause' : 'Pause account'}</button>
+                    </form>
+                  </>
                 )}
                 {p.status === 'active' && (
                   <form method="post" action={here} class="ec-form" {...freshAttrs}>

@@ -47,6 +47,12 @@ On **People**:
 - You can manage only people who hold nothing you don't hold yourself. Note that a Contributor holds Calendar and Photo library.
 - Changes need your second step, as before.
 
+## Signing in and your devices
+
+**My account** shows where you are signed in ("Your devices") and your last 20 sign-ins. Sign out any device you don't recognize, then change your password.
+
+Administrators have two more tools. **Sign-in and security** chooses the ways to sign in, how long a sign-in lasts, which email domains may be invited, and can sign everyone out; [SIGN-IN.md](SIGN-IN.md) explains each. On **People**, "Sign out everywhere" signs one person out, and "Pause account" stops someone signing in until a date (for leave, say). A pause ends by itself. If a paused person had work assigned or a publish scheduled, give it to someone else: the schedule will not run.
+
 ## Sections and categories
 
 Administrators change these at **Site, Sections** (`/admin/sections`). Nothing changes on the website until you choose **Review changes**, read the list, and choose **Save these changes**.

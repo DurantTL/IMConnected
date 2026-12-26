@@ -4,7 +4,7 @@
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { tx, fail, isEditable, assignSections, type DraftStatus, type Failure } from './drafts';
-import { loadActor, loadActors, loadDraftItem } from './draft-access';
+import { ACTIVE_USERS, loadActor, loadActors, loadDraftItem } from './draft-access';
 import { can, canBeAssigned, levelLabel, type Actor, type DraftItem } from './permissions';
 import { NEEDS_OWNER_SQL, isOverdue } from './work-sql';
 import { validDate } from './storyfile';
@@ -45,7 +45,7 @@ export function getWork(draftId: number, now = Date.now()): DraftWork | null {
 }
 
 const activePeople = (): (Actor & { name: string })[] =>
-  loadActors<{ name: string }>("u.status = 'active'", 'u.name', 'lower(u.name), u.id');
+  loadActors<{ name: string }>(ACTIVE_USERS, 'u.name', 'lower(u.name), u.id');
 
 /** Who the picker offers: names and roles (never addresses), only to someone who may assign this draft. */
 export function assignablePeople(viewer: Actor, draftId: number): { id: number; name: string; role: string }[] {

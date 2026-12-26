@@ -3,20 +3,19 @@ import { rotateSession, type Session, type SessionUser } from './session';
 import { checkFreshFactor } from './factor';
 import { LOCKED_MESSAGE } from './ratelimit';
 import { audit } from './audit';
+import { freshWindowMs } from '../security-settings';
 
-/** A sensitive admin action needs a second factor proved within this long. */
-export const FRESH_MS = 10 * 60 * 1000;
-
-export const isFresh = (session: Session): boolean => Date.now() - session.freshAt < FRESH_MS;
+/** A sensitive admin action needs a second factor proved within this long: a setting (issue #246), 10 minutes by default. */
+export const isFresh = (session: Session): boolean => Date.now() - session.freshAt < freshWindowMs();
 
 /** On success `session` is the session to use for the rest of the request (rotated when a factor was just proved). `expired` means the session vanished: send the user to sign in. */
 export type FreshOutcome = { ok: true; session: Session } | { ok: false; status: 401 | 429; error: string; expired?: boolean };
 
 /**
- * Fresh second factor for a sensitive change. Passes when the session proved a factor in the last
- * 10 minutes (2FA at sign-in counts). Otherwise the form must carry an authenticator or recovery code,
+ * Fresh second factor for a sensitive change. Passes when the session proved a factor within that window
+ * (2FA at sign-in counts). Otherwise the form must carry an authenticator or recovery code,
  * or a passkey assertion (the same helper My account uses), under the sign-in rate limits. A successful
- * check rotates the session id (the cookie is replaced) and restarts the 10-minute window, so a copied
+ * check rotates the session id (the cookie is replaced) and restarts the window, so a copied
  * cookie does not share it.
  */
 export async function requireFresh(user: SessionUser, session: Session, form: FormData, ip: string, cookies: AstroCookies): Promise<FreshOutcome> {
