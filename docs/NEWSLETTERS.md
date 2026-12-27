@@ -98,6 +98,11 @@ wins over the screen (the names are in brackets).
 
 Then choose "Check the connection".
 
+A new key, or a new sign-in, for the **same** account changes nothing else. If it opens **another** account, or a service
+is disconnected, the choices made for it are marked "Choose again" and its drafts can no longer be updated from here:
+another account may use the same numbers for other people's lists and emails. Resend gives no way to tell two accounts
+apart, so after any new Resend key you choose again.
+
 **Amazon SES, Microsoft 365 and Google** can send the site's own notices, but not a newsletter from here: they have no
 draft to hand over and no unsubscribe handling for one, and their rules are against bulk mail sent this way. Use "Copy the
 HTML" with a newsletter service instead.
@@ -106,15 +111,20 @@ HTML" with a newsletter service instead.
 
 Under "Choose", pick the service, the audience and the sender by name, as the default for every edition and, with
 conferences on, for a conference that uses something else. An audience or sender that is later removed in the service is
-said, and nothing is changed until you choose another.
+said, and nothing is changed until you choose another. The same goes for one that has another name now: no draft is made
+until an administrator has looked and chosen again.
 
 ### Making a draft
 
 Under Send, "Create a draft in <service>" saves the edition, checks it (a subject line, at least one block, working
 links), shows the audience and sender and asks once. After that the page shows who made the draft, when, and a link to
 open it. "Update the draft" replaces the same draft with the saved edition (changes made to it in the service are lost);
-"Make a new one" makes another. A draft already sent or scheduled is never changed. The unsubscribe link and postal
-address become that service's own fields; Constant Contact adds its own footer with both.
+"Make a new one" makes another. A draft already sent or scheduled is never changed, nor one whose name in the service no longer ends with the edition's
+reference, so leave that part of the name there. If the choice, the edition or your rights change after you were asked,
+nothing is made and the page says why. An update that stops half way is called "partly updated": press "Update the draft"
+again. The unsubscribe link and postal
+address become that service's own fields; Constant Contact adds its own footer with both, so look for its unsubscribe link before
+you send. Constant Contact may not take an email over about 150 KB; the page warns you before.
 
 If the service does not answer clearly, the draft may or may not exist. The site never tries again by itself: it looks for
 the draft by the edition's reference (`IMC-` and eight characters, at the end of the draft's name), or asks you to look in
@@ -128,8 +138,14 @@ group's.
 ### Not checked against the real services
 
 The connections follow each service's published documentation and are tested against a stand-in. Nobody has yet made a
-draft in a real account. The first time, check the draft carefully in the service, above all the footer and unsubscribe
-link, the sender and the audience (in Kit, "everyone" sends to all subscribers).
+draft in a real account. The first time, with each service:
+
+1. Open the draft in the service and check the sender and the audience (in Kit, "everyone" sends to all subscribers).
+2. Check that the postal address and the unsubscribe link show. **An email without an unsubscribe link must never go
+   out.** For Constant Contact do this every time: its documentation does not say for certain that it adds its own link to
+   an email made this way.
+3. In Kit, check that there are not two footers, the edition's and Kit's own. If there are, remove one there.
+4. Send yourself a test from the service, and open the unsubscribe link in it, before you send to everyone.
 
 ## Not yet
 
