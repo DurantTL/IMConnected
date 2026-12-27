@@ -9,7 +9,7 @@ export const DESIGN_CSS_VERSION = 'c8d99863';
 
 /** Raise when public/site-design/motion.css or motion.js changes (the test holds them together). */
 export const MOTION_CSS_VERSION = 'f56abae6';
-export const MOTION_JS_VERSION = '945403bd';
+export const MOTION_JS_VERSION = 'bcb750fe';
 
 export interface DesignField {
   key: DesignKey;

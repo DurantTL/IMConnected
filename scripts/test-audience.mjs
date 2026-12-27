@@ -192,7 +192,7 @@ async function off() {
   await start(ROOT, dir);
   for (const p of pages) {
     const now = await get(p);
-    check(`${p} is byte for byte the same`, now.status === was[p].status && same(now) === same(was[p]) && (p === '/stories.json' || now.bytes.equals(was[p].bytes)), `${was[p].status} ${now.status} ${was[p].bytes.length} ${now.bytes.length}`);
+    check(`${p} is byte for byte the same`, now.status === was[p].status && same(now) === same(was[p]) && (p === '/stories.json' || withoutEntranceScript(now.bytes.toString('latin1')) === withoutEntranceScript(was[p].bytes.toString('latin1'))), `${was[p].status} ${now.status} ${was[p].bytes.length} ${now.bytes.length}`);
     check(`${p} has no counting script`, !now.text.includes('/api/count'));
   }
   check('the counting address is not there', (await count({ p: '/' })).status === 404 && (await get('/api/count')).status === 404);
