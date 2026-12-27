@@ -40,15 +40,21 @@ An edition uses its own copies of pictures (JPEG or PNG, at most 1200 pixels wid
 `DATA_DIR/media/newsletters/`. They stay public while any edition mentions them, so an email already sent keeps its
 pictures even when the story is later unpublished. Deleting the edition (or removing the block) closes the address, and an
 unused copy is removed about a day later. A picture that was in an edition when it was marked done, copied or downloaded
-stays even if the edition is changed later; only deleting the edition closes it. For the next newsletter, duplicate the
-edition. They are part of the backup. One person can keep 2 GB of them and everyone together 10 GB.
+stays even if the edition is changed later. To close one on purpose (someone asks for a photo to come down), remove its story
+from the edition, then choose "Take down" beside it under Send, Photos kept for sent emails: its address closes within about
+5 minutes and emails already sent show an empty space there. Deleting the edition closes all of them. For the next newsletter,
+duplicate the edition. They are part of the backup. One person can keep 2 GB of them and everyone together 10 GB.
 
 Without JavaScript only a JPG or PNG can be used, and it is kept at full size, as it also is after "Copy to newsletter". The
 checklist says so until the edition is opened with JavaScript, which makes the proper copies; then save.
 
 Each photo keeps its own description. For an uploaded picture, write one; the checklist asks.
 
-When a story is unpublished, the page names the newsletter editions you may open that keep a copy of its photo.
+When a story is unpublished, the page names the newsletter editions you may open that keep a copy of its photo, and says
+when others do.
+
+Gmail cuts an email off after 102 KB. An ordinary edition is 15 to 25 KB; about 40 stories in one edition can pass the limit in
+some looks, and the checklist warns from 100 KB.
 
 ## Words from the email service
 

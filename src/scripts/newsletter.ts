@@ -411,7 +411,9 @@ function start(form: HTMLFormElement, page: PageData): void {
     return true;
   }
   async function saveNow(to?: string): Promise<boolean> {
-    if (busy) { note('Saving when the picture is ready…'); await new Promise<void>((done) => idle.push(done)); }
+    // Every picture that is on its way, not only the one being made now: one Save should be enough.
+    if (busy || ensuring) note('Saving when the picture is ready…');
+    for (let i = 0; (busy || ensuring) && i < 200; i++) await (busy ? new Promise<void>((done) => idle.push(done)) : new Promise((done) => setTimeout(done, 20)));
     if (stopped('save')) return false;
     flush();
     read();
@@ -437,7 +439,7 @@ function start(form: HTMLFormElement, page: PageData): void {
   }
   /** Save, then let the page post itself for what only the server does. */
   async function thenPost(action: string): Promise<void> {
-    if ((dirty() || busy || running) && !(await save())) return;
+    if ((dirty() || busy || ensuring || running) && !(await save())) return;
     leaving = true;
     const hidden = Object.assign(document.createElement('input'), { type: 'hidden', name: 'do', value: action });
     form.append(hidden);

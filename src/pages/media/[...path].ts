@@ -17,8 +17,8 @@ import { documentVisible, mediaPhotoVisible, PHOTO_CACHE_CONTROL } from '../../l
 // GET /media/<path>: photos from DATA_DIR/media. Not under /admin, so the middleware returns immediately.
 //   stories/<slug>/<file>  only while that story is on the site (photo-visibility.ts); kept for minutes, then revalidated
 //   issues/<number>/<file> newsletter covers; a new cover is a new address, so these are kept for a year
-//   newsletters/<file>     pictures copied for email (issue #275), while an edition mentions them; a year, because a
-//                          sent email goes on asking for them whatever happens to the story they came from
+//   newsletters/<file>     pictures copied for email (issue #275), while an edition mentions them, whatever happens to the
+//                          story they came from; kept for minutes, so one taken down on purpose is soon gone
 // Nothing else is served. Hidden, unknown and malformed addresses answer the same 404. Photos are sent without hidden
 // information (clean-send.ts); signed-in people see photos of unpublished stories through /api/admin/photos.
 export const prerender = false;
@@ -53,7 +53,7 @@ async function serve(request: Request, head: boolean): Promise<Response> {
     let used: boolean;
     try { used = pictureMentioned(parts[1]); } catch { return plain(503, 'Temporarily unavailable'); }
     const found = used && resolveMediaFile(pathname.slice('/media/'.length));
-    return found ? photoResponse(request, head, found, parts[1], 'public, max-age=31536000, immutable') : notFound();
+    return found ? photoResponse(request, head, found, parts[1], PHOTO_CACHE_CONTROL) : notFound();
   }
   const story = parts.length === 3 && parts[0] === 'stories';
   if (!story && !(parts.length === 3 && parts[0] === 'issues')) return notFound();

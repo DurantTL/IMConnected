@@ -43,7 +43,7 @@ if (form?.get('do') === 'add') {
     else if (!getEdition(user, id)) { Astro.response.status = 400; error = 'Choose an edition.'; }
     else {
       const added = await addStories(user.id, id, live, ip);
-      if (added.ok) return Astro.redirect(`/admin/newsletters/${id}?n=added`, 303);
+      if (added.ok) return Astro.redirect(`/admin/newsletters/${id}?n=added${added.value.problems.length ? `&nophoto=${added.value.problems.length}` : ''}`, 303);
       if (fresh) deleteEdition(user.id, id, getEdition(user, id)!.version, ip); // nothing went in, so no empty edition is left
       Astro.response.status = added.error === 'hidden' ? 404 : 400;
       error = added.message;

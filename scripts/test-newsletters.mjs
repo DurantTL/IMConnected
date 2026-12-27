@@ -494,7 +494,7 @@ async function serverChecks() {
   section('pictures');
   const publicUrl = `/media/newsletters/${storyPic.file}`;
   const shown = await get(publicUrl);
-  check('a mentioned picture has a public address with a long cache', shown.status === 200 && /immutable/.test(shown.headers.get('cache-control') ?? ''), `${shown.status}`);
+  check('a mentioned picture has a public address, kept for minutes so one taken down is soon gone', shown.status === 200 && shown.headers.get('cache-control') === 'public, max-age=300, must-revalidate', `${shown.status} ${shown.headers.get('cache-control')}`);
   check('the email uses it, absolute', exported.text.includes(`${BASE}${publicUrl}`));
   unpublish('synthetic-one');
   await sleep(1200);
@@ -722,6 +722,51 @@ async function findings() {
   delete process.env.NEWSLETTER_TOTAL_BYTES;
   await start();
 
+  // A photo kept for an email already sent can be taken down on purpose.
+  {
+    const k = await create('editor', 'Sent once'), other = await create('editor', 'Other one');
+    await post('editor', k.id, 'add-story:synthetic-two');
+    await post('editor', other.id, 'add-story:synthetic-two');
+    const file = blocksOf(k.id)[0].pic.file, address = `/media/newsletters/${file}`, key = 'story:synthetic-two';
+    const down = (id, who = 'editor', photo = key) => req(who, 'POST', `/admin/newsletters/${id}`, { do: 'takedown', photo, page_user: String(PEOPLE[who].id) });
+    await post('editor', k.id, 'done');
+    check('taking down a photo that is still in the edition is refused', (await down(k.id)).status === 400 && (await get(address)).status === 200);
+    await post('editor', k.id, `remove:${blocksOf(k.id)[0].id}`);
+    check('a finished edition keeps a removed photo', blocksOf(k.id).length === 0 && (await get(address)).status === 200);
+    const there = (await get(`/admin/newsletters/${k.id}`, 'editor')).text;
+    check('the edition lists it with a way to take it down', there.includes('Photos kept for sent emails') && there.includes(`confirm=${encodeURIComponent(`photo:${key}`)}`));
+    const ask = (await get(`/admin/newsletters/${k.id}?confirm=${encodeURIComponent(`photo:${key}`)}`, 'editor')).text;
+    check('it asks first, and says what happens to sent emails', ask.includes('id="nl-takedown"') && ask.includes('Emails already sent will show an empty space'));
+    check('the note before unpublishing says how', /then use “Take down” under Send/.test((await get('/admin/published?q=two+photos', 'editor')).text));
+    r = await down(k.id);
+    check('while another edition has it, that is said and it stays', r.loc.endsWith('n=downhere') && (await get(address)).status === 200, `${r.status} ${r.loc}`);
+    check('a second time is refused', (await down(k.id)).status === 400);
+    check('a made-up one too', (await down(other.id, 'editor', "file:' OR 1=1")).status === 400);
+    await req('editor', 'POST', `/admin/newsletters/${other.id}`, { do: 'takedown', photo: key, page_user: String(PEOPLE.admin.id) }).then((x) => check('another person’s page is refused', x.status === 409));
+    await get(`/api/admin/newsletters/${other.id}/export?as=html`, 'editor');
+    await post('editor', other.id, `remove:${blocksOf(other.id)[0].id}`);
+    check('an exported edition keeps it as well', (await get(address)).status === 200);
+    for (const id of q('SELECT DISTINCT edition_id AS id FROM newsletter_edition_pictures WHERE file = ? AND edition_id <> ?', file, other.id)) run('DELETE FROM newsletter_editions WHERE id = ?', id.id);
+    r = await down(other.id);
+    check('taken down from the last one, its address closes', r.loc.endsWith('n=down') && (await get(address)).status === 404, `${r.status} ${r.loc}`);
+    const entry = one("SELECT detail FROM audit_log WHERE action = 'newsletter.photo_down' ORDER BY id DESC");
+    check('the audit entry holds no name or file', !!entry && !/synthetic|jpg|png/.test(String(entry.detail)), JSON.stringify(entry));
+    // A photo that could not be copied is said after "Copy to newsletter" as well.
+    await stop();
+    process.env.NEWSLETTER_PERSON_BYTES = '1000';
+    await start();
+    const full = await create('editor', 'No room');
+    const f = new FormData();
+    for (const [a, b] of [['do', 'add'], ['edition', String(full.id)], ['page_user', String(PEOPLE.editor.id)], ['story', 'synthetic-three']]) f.append(a, b);
+    story('synthetic-three', 'A made-up third day', { photo: png(640, 480, '', 77, 0) });
+    await sleep(1200);
+    r = await req('editor', 'POST', '/admin/newsletters/add', f);
+    check('a story added without its photo is said', r.status === 303 && blocksOf(full.id).length === 1 && !blocksOf(full.id)[0].pic.file && (await get(r.loc, 'editor')).text.includes('One story was added without a photo.'), `${r.status} ${r.loc}`);
+    await stop();
+    delete process.env.NEWSLETTER_PERSON_BYTES;
+    await start();
+  }
+
   // L8
   feature('newsletters', 'groups', 'languages');
   run("INSERT INTO language_settings (id, version, main, offered, updated_at) VALUES (1, 1, 'en', '[\"es\"]', 1)");
@@ -759,7 +804,7 @@ async function findings() {
   check('in bulk too', note.test(r.text), `${r.status} ${r.text.slice(0, 200)}`);
   feature('groups');
   await sleep(1200);
-  check('not while newsletters are off', !note.test(await published('editor')));
+  check('while newsletters are off no edition is named, but the copy is still pointed out', !(await published('editor')).includes('“Older edition 0”') && /A copy of its photo stays in (a newsletter edition|\d+ newsletter editions) you can’t open here/.test(await published('editor')));
   feature('newsletters', 'groups');
   await sleep(1200);
 }
@@ -1166,6 +1211,72 @@ async function browserChecks() {
     await p.goto(`${BASE}/admin/newsletters/${e.id}`);
     check('no JS: all three parts are on the page', await p.isVisible('#s_style') && await p.isVisible('#nl-subject') && await p.isVisible('button[value="add:text"]'));
     await shot(p, 'builder-390-nojs', { fullPage: true });
+    await context.close();
+  }
+  // Long words and pasted links, in every look: the email never gets wider than the window, and ordinary words stay whole.
+  {
+    const LINK = 'https://docs.example.invalid/forms/d/e/1FAIpQLSdMadeUpMadeUpMadeUpMadeUpMadeUpMadeUpMadeUpMadeUp12345/viewform?usp=sf_link_made_up';
+    const cases = {
+      'an ordinary edition': [null, null],
+      'a pasted link': ['Sign up for the made-up picnic', `Sign up here: ${LINK} before Friday, or write to communications.office@longname.example.invalid today.`],
+      'long words': ['Communications team news', 'Intergenerational responsibilities at the made-up school.'],
+      'a longer word': ['Intergenerational responsibilities', 'Short.'],
+      'a very long word': ['Donaudampfschifffahrtsgesellschaft', 'Short.'],
+    };
+    const view = await browser.newPage();
+    for (const look of D.LOOKS) for (const [name, [title, dek]] of Object.entries(cases)) {
+      const data = sampleData(look.key), ctx = calmContext();
+      if (title) {
+        for (const k of Object.keys(ctx.stories)) ctx.stories[k] = { ...ctx.stories[k], title, summary: dek };
+        data.blocks = data.blocks.map((b) => (['heading', 'quote'].includes(b.type) ? { ...b, text: title } : b.type === 'text' ? { ...b, text: `See ${LINK} please.` } : b));
+      }
+      const html = E.emailHtml({ subject: 'x', preview: 'y', data }, ctx);
+      const wide = [], split = [];
+      for (const width of [320, 390, 600]) {
+        await view.setViewportSize({ width, height: 900 });
+        await view.setContent(html);
+        const w = await view.evaluate(() => document.documentElement.scrollWidth);
+        if (w > width) wide.push(`${width}: ${w}`);
+        split.push(...await view.evaluate((at) => {
+          const out = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let n; (n = walk.nextNode());) for (const m of n.data.matchAll(/[A-Za-z’]{2,}/g)) {
+            if (/https?:|@/.test(n.data.slice(0, m.index + 60).split(/\s/).find((x, i, all) => all.slice(0, i + 1).join(' ').length >= m.index + 1) ?? '')) continue;
+            const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+            if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(`${at}: ${m[0]}`);
+          }
+          return out;
+        }, width));
+      }
+      check(`${look.key}, ${name}: no wider than the window`, wide.length === 0, wide.join());
+      if (name !== 'a very long word' && name !== 'a pasted link') check(`${look.key}, ${name}: no word is broken in two`, split.length === 0, [...new Set(split)].slice(0, 8).join());
+    }
+    // A sponsor's narrow picture stands in the middle of its box.
+    await view.setViewportSize({ width: 600, height: 900 });
+    for (const look of D.LOOKS) {
+      const data = { ...sampleData(look.key), blocks: [{ ...D.newBlock('sponsor', 1), label: 'Synthetic Bakery', pic: { ...D.NO_PIC, file: `${'a'.repeat(64)}.png`, full: `${'a'.repeat(64)}.png`, w: 600, h: 200, alt: 'A made-up sign' } }] };
+      await view.setContent(E.emailHtml({ subject: 'x', preview: 'y', data }, calmContext()));
+      const off = await view.$eval('td img', (img) => { const a = img.getBoundingClientRect(); let p = img.closest('td'); while (!/border:/.test(p.getAttribute('style') ?? '') || p.getBoundingClientRect().width < 400) p = p.parentElement.closest('td'); const b = p.getBoundingClientRect(); return Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2); });
+      check(`${look.key}: the sponsor’s picture is centered`, off <= 3, String(off));
+    }
+    await view.close();
+  }
+  // Two photos on their way: one Save waits for both.
+  {
+    const s2 = await create('editor', 'One save');
+    const { context, page: p } = await open('editor');
+    await p.route('**/api/admin/newsletters/pictures', async (route) => { await sleep(500); await route.continue(); });
+    await p.goto(`${BASE}/admin/newsletters/${s2.id}`);
+    await ready(p);
+    // Both are in the list before the first is added, so the second is pressed while the first photo is still being made.
+    story('synthetic-second-webp', 'Another made-up harvest', { photo: png(1700, 900, '', 91), date: '2026-12-02' });
+    await sleep(1200);
+    await p.fill('#nl-find', 'harvest');
+    await p.click('[data-find]');
+    await p.waitForSelector('[data-story="synthetic-second-webp"]');
+    await p.click('button[value="add-story:synthetic-bigwebp"]');
+    await p.click('button[value="add-story:synthetic-second-webp"]');
+    await p.click('[data-save]');
+    check('one Save waits for every picture', await until(p, async () => (await p.textContent('[data-status]')) === 'Saved.') && blocksOf(s2.id).length === 2 && blocksOf(s2.id).every((b) => b.pic.file), `${await p.textContent('[data-status]')} ${JSON.stringify(blocksOf(s2.id).map((b) => !!b.pic.file))}`);
     await context.close();
   }
   check('no errors in the browser', errors.length === 0, errors.join(' | ').slice(0, 600));

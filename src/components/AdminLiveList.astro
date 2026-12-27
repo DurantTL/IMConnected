@@ -2,7 +2,7 @@
 // "Live on the site" on /admin/announcements and /admin/events (issue #168): every live, non-draft item of the page's type,
 // straight from the stories table through listStoriesPage() (the same type rule and rows as /admin/published). It has its
 // own page parameter, `livePage`, so it never disturbs the drafts table's `page`.
-import { editionsWithPhotosOf, photoCopyNote } from '../lib/newsletter-store';
+import { editionsWithPhotosOf, photoCopyNote, type PhotoCopies } from '../lib/newsletter-store';
 import '../styles/admin-lists.css';
 import { listStoriesPage, parsePublishedFilter, type PublishedRow } from '../lib/story-store';
 import { listHref, pageWindow, type ListView } from '../lib/draft-list-ui';
@@ -24,12 +24,14 @@ const f = parsePublishedFilter(new URLSearchParams({ kind, perPage: '25', page: 
 let items: PublishedRow[] = [];
 let total = 0, page = 1, pages = 1;
 let failed = false;
-try { ({ items, total, page, pages } = listStoriesPage(f, storyScope(Astro.locals.user))); } catch (err) {
+let copies = new Map<string, PhotoCopies>(); // newsletter editions that keep a copy of a photo (issue #275)
+try {
+  ({ items, total, page, pages } = listStoriesPage(f, storyScope(Astro.locals.user)));
+  copies = editionsWithPhotosOf(Astro.locals.user!, items.map((r) => r.slug));
+} catch (err) {
   failed = true;
   console.error('[admin] could not read the live list', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
 }
-// Newsletter editions that keep a copy of a photo (issue #275).
-const copies = editionsWithPhotosOf(Astro.locals.user!, items.map((r) => r.slug));
 const live = (p: number) => `${listHref(view, { livePage: p })}#live`;
 const first = total === 0 ? 0 : (page - 1) * f.perPage + 1;
 const last = Math.min(total, page * f.perPage);

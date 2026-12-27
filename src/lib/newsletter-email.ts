@@ -133,11 +133,22 @@ const HEADLINES: Record<string, { lead: number; next: number; heading: number; q
 };
 const TILES = ['#d6f0ea', '#ffe58a', '#ffd9cc', '#d9e8ff'];
 
-// The name line's size: its longest word must fit on one line also where the look's own font is missing and a wider one
-// stands in (no phone has Impact, for one), so capitals are counted wide.
-function nameSize(look: string, name: string, size: number, line: number): number {
-  const longest = Math.max(1, ...name.split(/[\s-]+/).map((w) => w.length));
-  return Math.min(size, Math.floor(line / (longest * (look === 'poster' ? 0.78 : look === 'calm' ? 1.1 : 0.66))));
+// The longest word must fit on one line, also where the look's own font is missing and a wider one stands in (no phone has
+// Impact, for one), so letters are counted wide. Outlook for Windows widens the whole email instead of breaking a word.
+const WIDE: Record<string, number> = { poster: 0.78, bold: 0.74, letter: 0.62 };
+function wordFit(text: string, size: number, room: number, wide: number): number {
+  const longest = Math.max(1, ...text.split(/[\s-]+/).map((w) => w.length));
+  return Math.max(12, Math.min(size, Math.floor(room / (longest * wide))));
+}
+const nameSize = (look: string, name: string, size: number, line: number): number => wordFit(name, size, line, look === 'calm' ? 1.1 : WIDE[look] ?? 0.66);
+/** `caps`: set in capitals, and in some looks spaced out. */
+const headSize = (look: string, text: string, size: number, room: number, caps = false): number => wordFit(text, size, room, look === 'poster' ? WIDE.poster : caps ? 0.94 : WIDE[look] ?? 0.6);
+/** Large words get a phone size of their own, in four steps. */
+const PHONE = [36, 30, 24, 20, 17, 14];
+function phoneClass(look: string, text: string, size: number, caps = false): string {
+  const fits = headSize(look, text, 36, look === 'hand' || look === 'bright' || look === 'poster' ? 236 : 264, caps);
+  const step = PHONE.find((x) => x <= fits) ?? 14;
+  return size > step ? ` class="b${step}"` : '';
 }
 
 function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; foot: string; pairs: Pair[] } {
@@ -154,7 +165,7 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
   const on = (color: string, bg: string, or: string = L.ink): string => (contrast(color, bg) >= 4.5 ? color : contrast(or, bg) >= 4.5 ? or : textOn(bg));
   const say = (color: string, bg: string, what = 'words'): string => { pairs.push({ block: at, what, fg: color, bg }); return `color:${color};`; };
   const letters = (stack: string, size: number, line: number, align: Side | '' = '', more = '') => `font-family:${stack};font-size:${size}px;line-height:${line}px;${align ? `text-align:${align};` : ''}${more}`;
-  const p = (html: string, style: string, below = 12) => `<p style="margin:0 0 ${below}px;${style}">${html}</p>`;
+  const p = (html: string, style: string, below = 12, attr = '') => `<p${attr} style="margin:0 0 ${below}px;${style}">${html}</p>`;
   const side = (b: Block, usual: Side = middle ? 'center' : 'left'): Side => (b.align === 'auto' ? usual : b.align);
   const cell = (html: string, style: string, bg = '', more = '') => `<td${bg ? ` bgcolor="${bg}"` : ''}${more} style="${bg ? `background-color:${bg};` : ''}${style}">${html}</td>`;
   const box = (html: string, style: string, bg = '') => `${TABLE}<tr>${cell(html, style, bg)}</tr></table>`;
@@ -162,10 +173,11 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
   const row = (html: string, o: { bg?: string; pad?: number; top?: number; bottom?: number; align?: Side; lang?: string; style?: string } = {}) =>
     `<tr>${cell(html, `padding:${o.top ?? 0}px ${o.pad ?? L.pad}px ${o.bottom ?? 0}px;${o.align ? `text-align:${o.align};` : ''}${o.style ?? ''}`, o.bg ?? '', `${(o.pad ?? L.pad) ? ' class="px"' : ''}${o.align ? ` align="${o.align}"` : ''}${o.lang ? ` lang="${esc(o.lang)}"` : ''}`)}</tr>\n`;
 
-  function picture(pic: Pic, alt: string, room: number, link = '', align: Side = 'left'): string {
+  /** `most`: a smaller limit than the room it stands in. */
+  function picture(pic: Pic, alt: string, room: number, link = '', align: Side = 'left', most = room): string {
     if (!pic.file) return '';
     const mat = key === 'hand' ? 11 : key === 'letter' ? 7 : 0;
-    const w = Math.max(1, Math.min(room - 2 * mat, pic.w || room));
+    const w = Math.max(1, Math.min(room - 2 * mat, most, pic.w || room));
     const h = Math.max(1, Math.round((pic.h / (pic.w || 1)) * w));
     const img = `<img src="${esc(ctx.pictures + pic.file)}" width="${w}" height="${h}" alt="${words(alt)}" border="0" style="display:block;width:100%;max-width:${w}px;height:auto;border:0;">`;
     const shown = link ? `<a href="${esc(link)}">${img}</a>` : img;
@@ -210,18 +222,18 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
 
   // ---------- stories ----------
   interface Copy { head: string; rest: string }
-  function copy(b: Block, story: StoryInfo, bg: string, lead: boolean, align: Side): Copy {
+  function copy(b: Block, story: StoryInfo, bg: string, lead: boolean, align: Side, room: number): Copy {
     const w = storyWords(b, story, s.button);
     const url = safeLink(story.url);
     const ink = b.color || on(L.ink, bg);
     const quiet = b.color || on(L.muted, bg, ink);
-    const size = b.size || (lead ? H.lead : H.next);
+    const size = headSize(key, w.title, b.size || (lead ? H.lead : H.next), room);
     const titleInk = b.color || (key === 'hand' || key === 'letter' || (key === 'classic' && lead) || (key === 'poster' && lead) ? on(s.color, bg) : ink);
     const under = key === 'letter' ? 'underline' : 'none';
     const when = story.eventDate ? eventLine(story.eventDate, story.lang || lang) : '';
     return {
       head: (story.groupName ? p(words(story.groupName), `${letters(body, 14, 20, align, `font-weight:bold;${key === 'classic' || key === 'calm' ? 'text-transform:uppercase;letter-spacing:2px;' : ''}`)}${say(key === 'classic' && !b.color ? on(s.accent, bg, quiet) : quiet, bg)}`, 8) : '')
-        + `<h2${size > 34 ? ' class="big"' : ''} style="margin:0 0 ${lead ? 14 : 8}px;${letters(font, size, Math.round(size * H.line), align, H.more)}"><a href="${esc(url)}" style="${say(titleInk, bg, 'the title')}text-decoration:${under};">${words(w.title)}</a></h2>`,
+        + `<h2${phoneClass(key, w.title, size)} style="margin:0 0 ${lead ? 14 : 8}px;${letters(font, size, Math.round(size * H.line), align, H.more)}"><a href="${esc(url)}" style="${say(titleInk, bg, 'the title')}text-decoration:${under};">${words(w.title)}</a></h2>`,
       rest: (when ? p(words(when), `${letters(body, 16, 24, align, 'font-weight:bold;')}${say(b.color || on(key === 'poster' ? s.color : L.ink, bg), bg)}`, 8) : '')
         + (w.summary ? p(words(w.summary), `${letters(body, lead && key !== 'letter' ? L.size + 1 : L.size, L.line, align)}${say(ink, bg)}`, 14) : '')
         + storyLink(w.button, url, bg, align, b.color),
@@ -238,13 +250,15 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
     const room = bleed ? WIDTH : WIDTH - 2 * L.pad;
     const inside = bleed ? L.pad : tile ? 22 : 0;
     const align = side(b);
-    const { head, rest } = copy(b, story, bg, lead, align);
     const photo = photoOf(b);
     const url = safeLink(story.url), alt = altOf(b) || storyWords(b, story, '').title;
     const auto = lead ? (s.style === 'headline' ? 'below' : 'top') : ({ rows: 'left', columns: 'left', headline: 'below', zigzag: n % 2 ? 'right' : 'left', numbered: 'right', stacked: 'top', letter: 'right' } as const)[s.style];
     const place = b.place === 'auto' || b.place === 'none' ? auto : b.place;
     // The number stands beside the words, in the headline lettering.
     const counted = s.style === 'numbered';
+    const beside = !!photo && place !== 'top' && place !== 'below';
+    const across = room - 2 * inside, wide = Math.round(across * (key === 'letter' ? 0.34 : key === 'hand' ? 0.44 : counted ? 0.32 : 0.4));
+    const { head, rest } = copy(b, story, bg, lead, align, across - (beside ? wide + 22 : 0) - (counted ? 76 : 0));
     const withNumber = (html: string, width: number) => (counted
       ? `${TABLE}<tr><td class="stack num" valign="top" width="76" style="width:76px;${letters(font, 72, 72)}${say(b.color || on(s.color, bg), bg, 'the number')}">${n + 1}</td><td class="stack" valign="top" width="${width - 76}">${html}</td></tr></table>` : html);
     let html: string;
@@ -255,10 +269,9 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
     } else if (place === 'below') {
       html = `${TABLE}<tr>${cell(withNumber(head, room - 2 * inside), `padding:${tile ? 24 : 0}px ${inside}px 6px;`)}</tr><tr>${cell(picture(photo, alt, room, url), 'padding:0 0 16px;')}</tr><tr>${cell(rest, `padding:0 ${inside}px ${tile ? 26 : 0}px;`)}</tr></table>`;
     } else {
-      const inner = room - 2 * inside, wide = Math.round(inner * (key === 'letter' ? 0.34 : key === 'hand' ? 0.44 : counted ? 0.32 : 0.4));
       const pic = `<td class="stack side${place === 'right' ? ' after' : ''}" valign="top" width="${wide}" style="width:${wide}px;padding:4px 0 14px;">${picture(photo, alt, wide, url)}</td>`;
       const gap = `<td class="gap" width="22" style="width:22px;${EMPTY}">&nbsp;</td>`;
-      const text = `<td class="stack" valign="top">${withNumber(head + rest, inner - wide - 22)}</td>`;
+      const text = `<td class="stack" valign="top">${withNumber(head + rest, across - wide - 22)}</td>`;
       html = box(`${TABLE}<tr>${place === 'right' ? text + gap + pic : pic + gap + text}</tr></table>`, `padding:${tile || bleed ? 26 : 0}px ${inside}px ${tile || bleed ? 26 : 0}px;`);
     }
     const air = Math.round((b.space / 2) * (key === 'calm' ? 2.6 : 1.6));
@@ -273,7 +286,7 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
     const cells = list.map(({ b, story, n }) => {
       at = b.id;
       const tile = b.bg || tileOf(n, false), bg = tile || L.paper;
-      const { head, rest } = copy(b, story, bg, false, side(b));
+      const { head, rest } = copy(b, story, bg, false, side(b), wide - (tile ? 40 : 0));
       const photo = photoOf(b);
       const inner = (photo ? `<tr>${cell(picture(photo, altOf(b) || storyWords(b, story, '').title, wide, safeLink(story.url), 'center'), tile ? '' : 'padding:0 0 14px;', '', ' class="side"')}</tr>` : '')
         + `<tr>${cell(head + rest, tile ? 'padding:20px 20px 24px;' : '')}</tr>`;
@@ -304,8 +317,9 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
     }
     if (b.type === 'heading') {
       if (!b.text) return '';
-      const size = b.size || H.heading;
-      const h2 = (color: string, back: string, where: Side, more = '') => `<h2${size > 34 ? ' class="big"' : ''} style="margin:0;${letters(font, size, Math.round(size * (key === 'calm' ? 1.3 : H.line + 0.06)), where, H.more + more)}${say(b.color || color, back)}">${words(b.text)}</h2>`;
+      const caps = !b.bg && (key === 'classic' || key === 'bold' || key === 'letter');
+      const size = headSize(key, b.text, b.size || H.heading, room - (key === 'bright' || key === 'hand' ? 70 : 0), caps);
+      const h2 = (color: string, back: string, where: Side, more = '') => `<h2${phoneClass(key, b.text, size, caps)} style="margin:0;${letters(font, size, Math.round(size * (key === 'calm' ? 1.3 : H.line + 0.06)), where, H.more + more)}${say(b.color || color, back)}">${words(b.text)}</h2>`;
       if (b.bg) return put(h2(ink, bg, align));
       if (key === 'classic') return put(box(h2(on(s.color, bg), bg, side(b, 'center'), 'text-transform:uppercase;letter-spacing:3px;'), `border-top:1px solid ${s.color};border-bottom:1px solid ${s.color};padding:9px 0;`));
       if (key === 'bright') return put(`<table ${OPEN} align="${align}"><tr>${cell(h2(textOn(s.accent), s.accent, align), 'padding:9px 20px 10px;border-radius:0 22px 22px 0;', s.accent)}</tr></table>`);
@@ -318,8 +332,8 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
     if (b.type === 'button') return b.label ? put(button(b.label, safeLink(b.url), bg, side(b, key === 'letter' || key === 'bold' ? 'left' : 'center'), b.color)) : '';
     if (b.type === 'quote') {
       if (!b.text) return '';
-      const size = b.size || H.quote;
-      const said = (color: string, back: string, where: Side, more = '') => p(words(b.text).replace(/\n/g, '<br>'), `${letters(font, size, Math.round(size * (H.line + 0.16)), where, more)}${say(b.color || color, back)}`, b.who ? 10 : 0)
+      const size = headSize(key, b.text, b.size || H.quote, room - 60);
+      const said = (color: string, back: string, where: Side, more = '') => p(words(b.text).replace(/\n/g, '<br>'), `${letters(font, size, Math.round(size * (H.line + 0.16)), where, more)}${say(b.color || color, back)}`, b.who ? 10 : 0, phoneClass(key, b.text, size))
         + (b.who ? p(`&#8212;&nbsp;${words(b.who)}`, `${letters(body, 16, 24, where)}${say(b.color || on(L.muted, back, color), back)}`, 0) : '');
       if (b.bg) return put(said(ink, bg, align));
       if (key === 'classic') return put(box(said(on(s.accent, bg), bg, side(b, 'center'), 'font-style:italic;'), `border-top:3px double ${s.accent};border-bottom:3px double ${s.accent};padding:20px 24px;`));
@@ -340,7 +354,7 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
       if (!b.label && !b.pic.file) return '';
       const url = safeLink(b.url);
       const name = b.label ? (url ? `<a href="${esc(url)}" style="${say(link, bg, 'the link')}text-decoration:underline;">${words(b.label)}</a>` : words(b.label)) : '';
-      const shown = picture(b.pic, altOf(b) || b.label, Math.min(320, room - 40), url, 'center');
+      const shown = picture(b.pic, altOf(b) || b.label, room - 40, url, 'center', 320);
       const edge = key === 'hand' ? '2px dashed #b99a6b' : key === 'bold' ? `2px solid ${L.ink}` : `1px solid ${on(L.muted, bg, ink)}`;
       return put(`${TABLE}<tr>${cell(p(english ? '<span lang="en">Sponsor</span>' : 'Sponsor', `${letters(body, 14, 20, 'center', 'letter-spacing:1px;')}${say(quiet, bg)}`, 10)
         + (shown ? box(shown, 'padding:0 0 10px;') : '') + (name ? p(name, `${letters(body, 18, 26, 'center', 'font-weight:bold;')}${say(ink, bg)}`, 0) : ''), `border:${edge};padding:18px 20px;`, '', ' align="center"')}</tr></table>`);
@@ -433,12 +447,12 @@ export function emailHtml(doc: EmailDoc, ctx: EmailContext): string {
 <meta name="supported-color-schemes" content="light">
 <title>${words(doc.subject || ctx.orgName)}</title>
 <!--[if mso]><style>table{border-collapse:collapse}h2,p,a,td{mso-line-height-rule:exactly}</style><![endif]-->
-<style>@media only screen and (max-width:599px){.wrap{width:100%!important}.stack{display:block!important;width:100%!important;box-sizing:border-box!important}.stack table{float:none!important}.gap{display:none!important}.between{display:block!important;width:100%!important;height:18px!important}.side img,.side table{width:100%!important;max-width:100%!important;height:auto!important}.px{padding-left:20px!important;padding-right:20px!important}.mast{font-size:${nameSize(L.key, noMergeTags(ctx.orgName), L.key === 'poster' ? 52 : L.key === 'calm' ? 18 : L.key === 'letter' || L.key === 'bold' ? 24 : 36, L.key === 'hand' ? 240 : 300)}px!important;line-height:1.2!important}.mast,.big{word-break:break-word!important}.big{font-size:36px!important;line-height:1.16!important}.num{padding:0 0 10px!important}.after{padding-top:20px!important}}</style>
+<style>@media only screen and (max-width:599px){.wrap{width:100%!important}.stack{display:block!important;width:100%!important;box-sizing:border-box!important}.stack table{float:none!important}.gap{display:none!important}.between{display:block!important;width:100%!important;height:18px!important}.side img,.side table{width:100%!important;max-width:100%!important;height:auto!important}.px{padding-left:20px!important;padding-right:20px!important}.mast{font-size:${nameSize(L.key, noMergeTags(ctx.orgName), L.key === 'poster' ? 52 : L.key === 'calm' ? 18 : L.key === 'letter' || L.key === 'bold' ? 24 : 36, L.key === 'hand' ? 240 : 300)}px!important;line-height:1.2!important}${PHONE.map((x) => `.b${x}{font-size:${x}px!important;line-height:1.2!important}`).join('')}.num{padding:0 0 10px!important}.after{padding-top:20px!important}}</style>
 </head>
 <body style="margin:0;padding:0;background-color:${L.page};">
 ${pre}${TABLE}<tr><td align="center" bgcolor="${L.page}" style="background-color:${L.page};padding:${around}px 0;">
 <!--[if mso]><table ${OPEN} width="600" align="center"><tr><td><![endif]-->
-<table ${OPEN} class="wrap" width="100%" bgcolor="${L.paper}" style="border-collapse:collapse;max-width:600px;margin:0 auto;background-color:${L.paper};color:${L.ink};">
+<table ${OPEN} class="wrap" width="100%" bgcolor="${L.paper}" style="border-collapse:collapse;max-width:600px;margin:0 auto;word-break:break-word;overflow-wrap:anywhere;background-color:${L.paper};color:${L.ink};">
 ${head}${rows}${foot}</table>
 <!--[if mso]></td></tr></table><![endif]-->
 </td></tr></table>

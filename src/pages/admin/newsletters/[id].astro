@@ -4,7 +4,7 @@
 // sent, and no story or draft is changed.
 import Admin from '../../../layouts/Admin.astro';
 import { can } from '../../../lib/permissions';
-import { MESSAGES, copyPicture, deleteEdition, duplicateEdition, emailContext, exportedBefore, getEdition, groupChoices, offeredStories, picOf, saveEdition, slugFrom, slugsOf, storePicture, storyBlock, storyCards, trayFilter, TRAY_SIZE, type StoryCard } from '../../../lib/newsletter-store';
+import { MESSAGES, copyPicture, deleteEdition, duplicateEdition, emailContext, exportedBefore, getEdition, groupChoices, keptPhotos, offeredStories, takeDownPhoto, picOf, saveEdition, slugFrom, slugsOf, storePicture, storyBlock, storyCards, trayFilter, TRAY_SIZE, type StoryCard } from '../../../lib/newsletter-store';
 import { BACKGROUNDS, FONTS, LIMITS, LOOKS, OFFERED, SHAPES, STYLES, TYPE_NAMES, applyOp, checkData, dataFromForm, nextId, readData, withBlock, type EditionData } from '../../../lib/newsletter-data';
 import { byteSize, checklist, emailHtml, lookSamples, POSTAL_MARKER, UNSUBSCRIBE_MARKER } from '../../../lib/newsletter-email';
 import { blocksHtml, trayCount, trayHtml, type PictureChoice } from '../../../lib/newsletter-fields';
@@ -52,6 +52,10 @@ if (Astro.request.method === 'POST') {
     if (action === 'delete') {
       const done = deleteEdition(user.id, id, version, ip);
       if (done.ok) return Astro.redirect('/admin/newsletters?n=deleted', 303);
+      Astro.response.status = status(done.error); error = done.message;
+    } else if (action === 'takedown') {
+      const done = takeDownPhoto(user.id, id, String(form.get('photo') ?? ''), ip);
+      if (done.ok) return Astro.redirect(`/admin/newsletters/${id}?n=${done.value ? 'downhere' : 'down'}`, 303);
       Astro.response.status = status(done.error); error = done.message;
     } else if (action === 'duplicate' && edition.newer) {
       const made = duplicateEdition(user.id, id, ip);
@@ -156,8 +160,16 @@ const allGroups = groupsOn() ? currentGroups().map((g) => ({ key: g.key, name: g
 const tokens = themeTokens(globalCss, readAppearance().theme, false);
 const colors = [...new Map([['#13294b', 'Navy'], [tokens['--brand'], 'Site color'], [tokens['--accent'], 'Accent']].flatMap(([value, name]) => (/^#[0-9a-f]{6}$/i.test(value ?? '') ? [[value!.toLowerCase(), name!] as const] : []))).entries()];
 const n = Astro.url.searchParams.get('n');
-const notice = n === 'saved' ? 'Saved.' : n === 'added' ? 'Added to the edition.' : n === 'copied' ? 'This is the copy.' : '';
-const confirm = Astro.url.searchParams.get('confirm') === 'delete';
+const notice = n === 'saved' ? 'Saved.' : n === 'added' ? 'Added to the edition.' : n === 'copied' ? 'This is the copy.'
+  : n === 'down' ? 'The photo was taken down. Its address closes within about 5 minutes. Email apps may keep a copy of their own.'
+  : n === 'downhere' ? 'The photo was taken down from this edition. Another edition still has it, so its address stays open until it goes there too.' : '';
+const without = Number(/^\d{1,3}$/.exec(Astro.url.searchParams.get('nophoto') ?? '')?.[0] ?? 0);
+if (n === 'added' && without && !error) warnings.push(`${without === 1 ? 'One story was' : `${without} stories were`} added without a photo. Open the story’s block to choose one, or to see why it can’t be used.`);
+const asked = Astro.url.searchParams.get('confirm') ?? '';
+const kept = readOnly ? [] : keptPhotos(id, edition.data);
+const goes = asked.startsWith('photo:') ? kept.find((k) => k.key === asked.slice('photo:'.length)) : undefined;
+const confirm = asked === 'delete';
+const keptName = (k: { story: string }) => (k.story ? cards[k.story]?.title ?? storyCards([k.story])[k.story]?.title ?? `a story that is off the site (${k.story})` : 'an uploaded or library photo');
 const json = JSON.stringify({
   id, user: user.id, readOnly, data: model.data, cards, choices, social, pictures: PICTURES,
   site: context.site, orgName: context.orgName, publisher: context.publisher, email: context.email, lang: context.lang, tray: { page: found.page, pages: found.pages },
@@ -182,6 +194,16 @@ const sent = edition.status === 'done' || exportedBefore(id);
         <h2>Delete “{edition.name}”?</h2>
         <p>This cannot be undone. Emails already sent from it will lose their pictures.</p>
         <button type="submit" name="do" value="delete" class="danger">Delete the edition</button>
+        <a class="nl-link" href={`/admin/newsletters/${id}`}>Keep it</a>
+      </form>
+    )}
+    {goes && (
+      <form method="post" action={`/admin/newsletters/${id}`} class="nl-confirm" id="nl-takedown">
+        <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="photo" value={goes.key} />
+        <h2>Take this photo down?</h2>
+        <img class="nl-kept" src={`${PICTURES}${goes.files[0]}`} alt={`Photo from ${keptName(goes)}`} />
+        <p>From {keptName(goes)}. Emails already sent will show an empty space where it was. This cannot be undone.</p>
+        <button type="submit" name="do" value="takedown" class="danger">Take it down</button>
         <a class="nl-link" href={`/admin/newsletters/${id}`}>Keep it</a>
       </form>
     )}
@@ -274,6 +296,15 @@ const sent = edition.status === 'done' || exportedBefore(id);
               <button type="submit" name="do" value="duplicate" class="cms-btn secondary">Duplicate edition</button>
               <a class="nl-link" href={`/admin/newsletters/${id}?confirm=delete`}>Delete edition…</a>
             </div>
+            {kept.length > 0 && (
+              <div id="nl-kept-list">
+                <h3>Photos kept for sent emails</h3>
+                <p class="nl-hint">These are not in the edition any more, but an email already sent may show them.</p>
+                <ul class="nl-kept-photos">
+                  {kept.map((k) => <li><img class="nl-kept" src={`${PICTURES}${k.files[0]}`} alt="" loading="lazy" /><span>From {keptName(k)}</span> <a class="nl-link" href={`/admin/newsletters/${id}?confirm=${encodeURIComponent(`photo:${k.key}`)}`}>Take down<span class="nl-sr"> the photo from {keptName(k)}</span>…</a></li>)}
+                </ul>
+              </div>
+            )}
           </section>
         </div>
         <section class="nl-mid" aria-labelledby="nl-in">

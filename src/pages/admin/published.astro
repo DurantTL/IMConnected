@@ -1,5 +1,5 @@
 ---
-import { editionsWithPhotosOf, photoCopyNote } from '../../lib/newsletter-store';
+import { editionsWithPhotosOf, photoCopyNote, type PhotoCopies } from '../../lib/newsletter-store';
 import GroupFilter from '../../components/GroupFilter.astro';
 import { groupChip, groupPrefixes } from '../../lib/groups';
 import { CONTENT_TYPES, TYPE_BADGE, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../../lib/content-types';
@@ -37,7 +37,7 @@ let kindCounts = { all: 0, story: 0, announcement: 0, event: 0 };
 let sectionCounts: Record<string, number> = {};
 let loadFailed = false;
 // Issue #191: administrators get a link to a story's public corrections.
-let copies = new Map<string, string[]>(); // newsletter editions that keep a copy of a photo (issue #275)
+let copies = new Map<string, PhotoCopies>(); // newsletter editions that keep a copy of a photo (issue #275)
 let corrections = new Map<string, { storyId: number; n: number }>();
 try {
   const res = listStoriesPage(f, scope);

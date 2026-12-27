@@ -1,5 +1,5 @@
 ---
-import { editionsWithPhotosOf, photoCopyNote } from '../../lib/newsletter-store';
+import { editionsWithPhotosOf, photoCopyNote, type PhotoCopies } from '../../lib/newsletter-store';
 import { groupOptions, groupsOn, groupWord } from '../../lib/groups';
 import { kindOn, offKinds } from '../../lib/features';
 import { typeProblem } from '../../lib/content-types';
@@ -127,7 +127,7 @@ const titleOf = (item: Item) => {
 };
 
 // Issue #275: newsletter editions that keep a copy of a story's photo after it leaves the site.
-const photoCopies = action === 'unpublish' ? editionsWithPhotosOf(user, items.filter((i) => !i.missing && mayOpen(i.key)).map((i) => i.key)) : new Map<string, string[]>();
+const photoCopies = action === 'unpublish' ? editionsWithPhotosOf(user, items.filter((i) => !i.missing && mayOpen(i.key)).map((i) => i.key)) : new Map<string, PhotoCopies>();
 // Issue #304: before publishing, say which of them a publishing rule will hold back, in the publish checks' words.
 const rules = publishingRules();
 const heldBy = (item: Item): string[] => {

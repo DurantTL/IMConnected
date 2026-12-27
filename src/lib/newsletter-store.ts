@@ -88,21 +88,27 @@ export function openEditions(actor: Actor | null): { id: number; name: string }[
     .map((r) => ({ id: Number(r.id), name: String(r.name) }));
 }
 
-/** For each of these stories, the editions this person may see that keep a copy of one of its photos. */
-export function editionsWithPhotosOf(actor: Actor | null, slugs: readonly string[]): Map<string, string[]> {
-  const out = new Map<string, string[]>();
-  const reach = newsletterReach(actor);
-  if (!slugs.length || (reach !== null && !reach.length)) return out;
-  const rows = getDb().prepare(`SELECT DISTINCT p.story, e.id, e.name FROM newsletter_edition_pictures p JOIN newsletter_editions e ON e.id = p.edition_id
-    WHERE p.story IN (${slugs.map(() => '?').join(',')})${reach === null ? '' : ` AND e.group_key IN (${reach.map(() => '?').join(',')})`} ORDER BY e.updated_at DESC, e.id DESC`).all(...slugs, ...(reach ?? [])) as Row[];
-  for (const r of rows) out.set(String(r.story), [...(out.get(String(r.story)) ?? []), String(r.name)]);
+/** The newsletter editions that hold a copy of a story's photo: by name where the person may open them, else only counted. */
+export interface PhotoCopies { names: string[]; kept: boolean; others: number }
+export function editionsWithPhotosOf(actor: Actor | null, slugs: readonly string[]): Map<string, PhotoCopies> {
+  const out = new Map<string, PhotoCopies>();
+  if (!slugs.length) return out;
+  const rows = getDb().prepare(`SELECT p.story, e.id, e.name, e.group_key, MAX(p.kept) AS kept FROM newsletter_edition_pictures p JOIN newsletter_editions e ON e.id = p.edition_id
+    WHERE p.story IN (${slugs.map(() => '?').join(',')}) GROUP BY p.story, e.id ORDER BY e.updated_at DESC, e.id DESC`).all(...slugs) as Row[];
+  for (const r of rows) {
+    const copies = out.get(String(r.story)) ?? { names: [], kept: false, others: 0 };
+    if (visible(actor, String(r.group_key))) { copies.names.push(String(r.name)); copies.kept ||= r.kept === 1; } else copies.others++;
+    out.set(String(r.story), copies);
+  }
   return out;
 }
-/** A sentence for people about to unpublish a story, or '' when no edition keeps a copy. */
-export function photoCopyNote(names: readonly string[] | undefined): string {
-  if (!names?.length) return '';
-  const more = names.length - 3;
-  return `A copy of its photo stays in the newsletter ${names.length === 1 ? 'edition' : 'editions'} ${names.slice(0, 3).map((n) => `“${n}”`).join(', ')}${more > 0 ? ` and ${more} more` : ''}. Remove the story there too if the photo should go.`;
+/** What someone about to unpublish a story should know about its photo in newsletters, or ''. */
+export function photoCopyNote(copies: PhotoCopies | undefined): string {
+  if (!copies) return '';
+  const { names, kept, others } = copies, more = names.length - 3;
+  const mine = !names.length ? '' : `A copy of its photo stays in the newsletter ${names.length === 1 ? 'edition' : 'editions'} ${names.slice(0, 3).map((n) => `“${n}”`).join(', ')}${more > 0 ? ` and ${more} more` : ''}. If the photo should go, remove the story there too${kept ? ', then use “Take down” under Send, because a finished newsletter keeps its photos' : ''}.`;
+  const theirs = !others ? '' : `${names.length ? 'So does' : 'A copy of its photo stays in'} ${others === 1 ? 'a newsletter edition' : `${others} newsletter editions`} you can’t open here. Ask an administrator if the photo should go.`;
+  return [mine, theirs].filter(Boolean).join(' ');
 }
 
 /** The groups a new or saved edition may have: '' (no group) only for someone who reaches every edition. */
@@ -295,6 +301,34 @@ export function keepPictures(id: number): void {
 }
 export const exportedBefore = (id: number): boolean => !!getDb().prepare('SELECT 1 FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 1 LIMIT 1').get(id);
 
+/** Photos an edition no longer shows but keeps for an email that may have been sent. One entry is a story's photos, or a file. */
+export interface KeptPhoto { key: string; story: string; files: string[] }
+export function keptPhotos(id: number, data: EditionData): KeptPhoto[] {
+  const now = new Set(picturesOf(data)), out = new Map<string, KeptPhoto>();
+  for (const r of getDb().prepare('SELECT file, story FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 1 ORDER BY story, file').all(id) as Row[]) {
+    const file = String(r.file), story = String(r.story), key = story ? `story:${story}` : `file:${file}`;
+    if (now.has(file)) continue;
+    const held = out.get(key) ?? { key, story, files: [] };
+    held.files.push(file);
+    out.set(key, held);
+  }
+  return [...out.values()];
+}
+/** On purpose, after a confirmation: the photo's address closes, also for emails already sent. `value`: another edition still has it. */
+export function takeDownPhoto(userId: number, id: number, key: string, ip?: string): Result<boolean> {
+  return tx(() => {
+    const held = getEdition(loadActor(userId), id);
+    if (!held) return fail('hidden');
+    if (held.newer) return fail('newer');
+    const photo = keptPhotos(id, held.data).find((x) => x.key === key);
+    if (!photo) return fail('invalid', 'That photo was taken down already, or is still in the edition. Remove it from the edition first.');
+    const drop = getDb().prepare('DELETE FROM newsletter_edition_pictures WHERE edition_id = ? AND file = ? AND story = ?');
+    for (const file of photo.files) drop.run(id, file, photo.story);
+    audit('newsletter.photo_down', { userId, target: String(id), detail: { files: photo.files.length }, ip });
+    return { ok: true, value: photo.files.some(pictureMentioned) };
+  });
+}
+
 // ---------- writes ----------
 const monthNow = () => inZone(Date.now(), { month: 'long', year: 'numeric' });
 const named = (value: unknown): string => oneLine(value).replace(/\s+/g, ' ');
@@ -406,10 +440,10 @@ export function storyBlock(userId: number, actor: Actor | null, slug: string, id
 
 const breathe = () => new Promise<void>((done) => setImmediate(done));
 /** "Copy to newsletter": the live stories among `slugs` are added at the end of an edition. */
-export async function addStories(userId: number, id: number, slugs: readonly string[], ip?: string): Promise<Result<number>> {
+export async function addStories(userId: number, id: number, slugs: readonly string[], ip?: string): Promise<Result<{ added: number; problems: string[] }>> {
   const actor = loadActor(userId);
   const wanted = (held: Edition) => [...new Set(slugs)].filter((slug) => !slugsOf(held.data).includes(slug) && liveSlug(slug));
-  const refused = (held: Edition | null): Result<number> | null => {
+  const refused = (held: Edition | null): Result<never> | null => {
     if (!held) return fail('hidden');
     if (held.newer) return fail('newer');
     const n = wanted(held).length;
@@ -421,13 +455,14 @@ export async function addStories(userId: number, id: number, slugs: readonly str
   if (no) return no;
   // One picture at a time, with other requests let through in between; each copy is its own transaction. The edition is then
   // read again and saved in one step, so what someone saved meanwhile is kept.
-  const made = new Map<string, Block>();
-  for (const slug of wanted(first!)) { made.set(slug, storyBlock(userId, actor, slug, 1).block); await breathe(); }
+  const made = new Map<string, ReturnType<typeof storyBlock>>();
+  for (const slug of wanted(first!)) { made.set(slug, storyBlock(userId, actor, slug, 1)); await breathe(); }
   const held = getEdition(loadActor(userId), id);
   const late = refused(held);
   if (late) return late;
   let data = held!.data, added = 0;
-  for (const slug of wanted(held!)) { const block = made.get(slug); if (block) { data = withBlock(data, { ...block, id: nextId(data) }); added++; } }
+  const problems: string[] = [];
+  for (const slug of wanted(held!)) { const it = made.get(slug); if (it) { data = withBlock(data, { ...it.block, id: nextId(data) }); added++; if (it.problem) problems.push(it.problem); } }
   const saved = saveEdition(userId, id, held!.version, { ...held!, data }, ip);
-  return saved.ok ? { ok: true, value: added } : saved;
+  return saved.ok ? { ok: true, value: { added, problems } } : saved;
 }
