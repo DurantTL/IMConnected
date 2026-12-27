@@ -30,6 +30,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('topic.manage'), 'topics', '/admin/topics', 'Topics & series'),
       ...when(may('media.use'), 'media', '/admin/media', 'Photo library'),
       ...when(may('design.use'), 'designs', '/admin/designs', 'Studio'),
+      ...when(may('audience.view'), 'audience', '/admin/audience', 'Audience'),
     ] },
     { label: may('newsletter.edit') ? 'Newsletter and social' : 'Newsletter', items: [
       ...when(may('magazine.view'), 'magazine', '/admin/magazine', 'Magazine'),
@@ -55,6 +56,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('backups.manage'), 'backups', '/admin/backups', 'Backups'),
       ...when(may('podcast.manage') && featureOn('podcastfeed'), 'podcast', '/admin/podcast', 'Podcast feed'),
       ...when(may('storage.view'), 'storage', '/admin/storage', 'Media storage'),
+      ...when(may('audience.manage'), 'audience-settings', '/admin/audience/settings', 'Visitor numbers'),
       ...when(may('chrome.manage'), 'header-footer', '/admin/header-footer', 'Header and footer'),
       ...when(may('appearance.manage'), 'appearance', '/admin/appearance', 'Appearance'),
       ...when(!!guide, 'style-guide', guide, 'Style guide'),
@@ -73,7 +75,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
 // The same destinations, grouped. Every permission question is answered by adminMenu() above, so the two menus and what
 // "See the dashboard as this role" shows can't disagree; only Review is added, for people who can review.
 
-export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'designs' | 'magazine' | 'newsletter' | 'settings';
+export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'designs' | 'magazine' | 'newsletter' | 'audience' | 'settings';
 export interface NewGroup { key: NewKey; label: string; href: string; items: MenuItem[] }
 
 /** The Review screen (issue #252): what is waiting for this person, oldest first. */
@@ -102,6 +104,7 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
     ...single('designs', 'Studio', 'designs'),
     ...single('magazine', 'Magazine', 'magazine'),
     ...(mail.length ? [{ key: 'newsletter' as const, label: 'Newsletter', href: mail[0].href, items: mail.length > 1 ? mail : [] }] : []),
+    ...single('audience', 'Audience', 'audience'),
     ...(settings.length ? [{ key: 'settings' as const, label: 'Settings', href: '/admin/settings', items: settings }] : []),
   ];
 }
@@ -118,5 +121,6 @@ export function newGroupOf(current: string | undefined, reviewing: boolean): New
   if (current === 'issues' || current === 'newsletters') return 'newsletter';
   if (current === 'magazine') return 'magazine';
   if (current === 'calendar') return 'calendar';
+  if (current === 'audience') return 'audience';
   return 'settings';
 }

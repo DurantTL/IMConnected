@@ -17,7 +17,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'features', label: 'Features', keys: ['features', 'magazine-sections', 'family-settings'] },
   { id: 'search', label: 'Google and search', keys: ['google', 'search', 'redirects'] },
   { id: 'connections', label: 'Connections', keys: ['services'] },
-  { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'storage', 'site-check', 'audit'] },
+  { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'storage', 'audience-settings', 'site-check', 'audit'] },
   // A person's own things, apart from the organization's.
   { id: 'you', label: 'Just for you', keys: ['account', 'profile'], personal: true },
 ];
@@ -45,6 +45,7 @@ export const SCREENS: Record<string, { hint: string; words: string }> = {
   services: { hint: 'Keys for email and other services', words: 'api key secret resend amazon ses smtp microsoft gmail integration' },
   podcast: { hint: 'The feed for Apple Podcasts and Spotify', words: 'rss itunes spotify apple episodes show audio subscribe' },
   storage: { hint: 'How much room photos, audio and video take', words: 'media storage disk space full limit uploads files size' },
+  'audience-settings': { hint: 'How long page view totals are kept, and deleting them', words: 'audience visitors visitor numbers views statistics analytics privacy retention months delete cookies' },
   redirects: { hint: 'Send old links to the right page', words: 'redirect redirects forward forwarding old address addresses url broken link 404 not found moved website import google search' },
   'site-check': { hint: 'Things that could trip up a reader, with a button to fix each one', words: 'problems broken links missing photo description author large photos old featured events health' },
   backups: { hint: 'Copies kept in case something is lost', words: 'backup restore google drive' },
@@ -111,6 +112,8 @@ export const SETTINGS: Setting[] = [
   s('services', 'Which email service sends', '/admin/services/email#mail-service', 'provider backup email resend smtp'),
   s('services', 'Most messages an hour', '/admin/services/email#mail-limit', 'email limit hourly rate'),
   s('services', 'Send a test email', '/admin/services/email#mail-test', 'try check email'),
+  s('audience-settings', 'How long visitor numbers are kept', '/admin/audience/settings#au-keep', 'retention months remove old'),
+  s('audience-settings', 'Delete all visitor numbers', '/admin/audience/settings#au-delete', 'erase clear remove statistics'),
   s('redirects', 'Add a forward', '/admin/redirects#add', 'redirect old address new page'),
   s('redirects', 'Import forwards from a file', '/admin/redirects#import', 'csv upload wordpress old website redirect'),
   s('redirects', 'Missed addresses', '/admin/redirects#missed', 'not found 404 broken links people followed'),

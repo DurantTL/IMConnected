@@ -133,6 +133,11 @@ export const GUIDES: Guide[] = [
     'Choose another size at the top to arrange it for phones or social posts. Each size keeps its own places.',
     'Press “Save design”. A design never changes the story.',
   ]),
+  g('audience', 'audience', 'See how many people read the site', 'visitor numbers views statistics traffic analytics readers most read campaigns spreadsheet cookies privacy', '/admin/audience', [
+    'Choose 7, 28 or 90 days, or 12 months. Each number is set beside the same length of time before it.',
+    'The numbers count page views, not people, and some visitors are not counted at all.',
+    'Press “Save as a spreadsheet” to take the numbers with you.',
+  ], 'audience.view'),
   g('calendar', 'calendar', 'See what is coming up', 'calendar dates schedule due events month', '/admin/calendar', [
     'The calendar shows one month: what will publish, what is due, events and published stories.',
     'The links beside “Show” turn each kind on and off.',

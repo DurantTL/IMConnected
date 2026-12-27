@@ -4,7 +4,8 @@
 // does nothing and the file is served exactly as built. astro.config.mjs hooks it into the Node adapter.
 // The setting is read on its own read-only connection: a request for a built page must never create, migrate or adopt
 // anything (getDb() would), so on a brand new or not yet upgraded database these pages are simply Current.
-import { featuresOff, sitePathOff } from './features';
+import { featureOn, featuresOff, sitePathOff } from './features';
+import { stampCounting } from './audience-script';
 import { stampFeatures } from './features-static';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,8 +38,11 @@ export function themedHtmlFile(file: string): string | null {
     const appearance = peekAppearance(), org = organization(); // the organization details (issue #255) too
     const themed = appearance.theme !== 'current' || appearance.sectionAccents;
     const off = featuresOff(); // and what is turned off (issue #296)
-    if (!themed && isDefaultOrganization(org) && !off.length) return null;
-    const html = stampFeatures(stampOrganization(fs.readFileSync(file, 'utf8'), org), off);
+    // Visitor numbers (issue #279). Not the "not found" page, nor the page an emailed link with a secret opens.
+    const counted = featureOn('visitors') && !/[\\/](?:404\.html|confirm[\\/]index\.html)$/.test(file);
+    if (!themed && isDefaultOrganization(org) && !off.length && !counted) return null;
+    let html = stampFeatures(stampOrganization(fs.readFileSync(file, 'utf8'), org), off);
+    if (counted) html = stampCounting(html);
     return themed ? stampHtml(html, appearance) : html;
   } catch {
     return null;
