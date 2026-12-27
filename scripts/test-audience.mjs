@@ -15,9 +15,13 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { openDatabase } from '../src/lib/db/db-core.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import { openDatabase, readMigrationsFromDir, runMigrations } from '../src/lib/db/db-core.mjs';
 import * as R from '../src/lib/audience-rules.ts';
 import { COUNT_SCRIPT, stampCounting } from '../src/lib/audience-script.ts';
+import { FEATURE_KEYS, STARTS_OFF } from '../src/lib/features-rules.ts';
+import { featureOn, featuresOff, forgetFeatures } from '../src/lib/features.ts';
+import * as P7 from '../src/lib/permissions.ts';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 28450), BASE = `http://localhost:${PORT}`;
@@ -36,6 +40,9 @@ const q = (sql, ...a) => db.prepare(sql).all(...a);
 const one = (sql, ...a) => db.prepare(sql).get(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
 const total = (table = 'audience_pages') => Number(one(`SELECT COALESCE(SUM(views), 0) n FROM ${table}`).n);
+const clear = () => { for (const t of ['pages', 'sources', 'campaigns', 'days']) run(`DELETE FROM audience_${t}`); };
+const localDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
+const plain = (html) => html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
 const views = (p) => Number(one('SELECT COALESCE(SUM(views), 0) n FROM audience_pages WHERE path = ?', p).n);
 
 async function start(root, dir, extra = {}) {
@@ -121,17 +128,43 @@ function rules() {
   check('a page address is tidied', R.readPagePath('/news/') === '/news' && R.readPagePath('/') === '/' && R.readPagePath('/news/conference/page/3/') === '/news/conference' && R.readPagePath('/stories/a-b') === '/stories/a-b');
   for (const bad of ['', 'news', '/a?x=1', '/a#b', '//evil', '/a/../b', '/a/%2e', '/<script>', 'http://example.org/', '/' + 'a'.repeat(300), 5, null, {}]) check(`not a page address: ${JSON.stringify(bad)?.slice(0, 30)}`, R.readPagePath(bad) === null);
   check('a host is lower case without www', R.cleanHost('WWW.Google.COM.') === 'google.com' && R.cleanHost('a.b.example.org') === 'a.b.example.org');
-  for (const bad of ['', 'localhost', '127.0.0.1', '10.0.0.5', '[::1]', 'user@example.org', 'example.org:80', 'example.org/path', 'a b.com', 'x'.repeat(130) + '.com', 7]) check(`not a host: ${String(bad).slice(0, 30)}`, R.cleanHost(bad) === null);
+  for (const bad of ['', 'localhost', '127.0.0.1', '10.0.0.5', '[::1]', 'user@example.org', 'example.org:80', 'example.org/path', 'janes-laptop.local', 'jane-doe.home', 'desk.lan', 'intranet.corp.internal', 'files.corp', 'nas.home.arpa', 'adsl-203-0-113-7.dyn.example.net', '203-0-113-7.example.net', 'a b.com', 'x'.repeat(130) + '.com', 7]) check(`not a host: ${String(bad).slice(0, 30)}`, R.cleanHost(bad) === null);
   const groups = { 'google.com': 'search', 'google.co.uk': 'search', 'bing.com': 'search', 'duckduckgo.com': 'search', 'news.google.com': 'search', 'facebook.com': 'social', 'm.facebook.com': 'social', 'instagram.com': 'social', 'x.com': 'social', 'youtube.com': 'social', 't.co': 'social', 'mail.google.com': 'email', 'outlook.office365.com': 'email', 'example.org': 'sites', 'notfacebook.com': 'sites', 'google.evil.example': 'sites', '': 'direct', other: 'other' };
   for (const [host, group] of Object.entries(groups)) check(`${host || '(none)'} is ${group}`, R.sourceGroup(host) === group, R.sourceGroup(host));
   check('tags are tidied', R.cleanTag(' Spring Camp ') === 'spring-camp' && R.cleanTag('News_Letter.2') === 'news_letter.2' && R.cleanTag('spring-2027-03-14') === 'spring-2027-03-14' && R.cleanTag('bulletin-20270314') === 'bulletin-20270314');
   for (const bad of ['pat@example.org', 'pat.at.example.com', '515-555-0123', '5155550123', 'call-515.555.0123', 'a b<script>', 'é', 'x'.repeat(41), '', 9, null]) check(`dropped tag: ${String(bad).slice(0, 30)}`, R.cleanTag(bad) === '', R.cleanTag(bad));
+  for (const bad of ['jane.doe.gmail.com', 'jane_doe_gmail.com', 'jane-doe-gmail-com', 'janedoegmail.com', 'janedoe_at_gmail', 'jane.at.example.co.uk', 'jane-at-example-org', 'jane_doe.att.net', '816-555', '20261201-816555', '2026-12-01816555', '515-555-2026']) check(`dropped as someone’s: ${bad}`, R.cleanTag(bad) === '', R.cleanTag(bad));
+  for (const good of ['2026-12', '20261201', '202612', '2026-12-01', '12-01-2026', 'news-12-2026', '2026-2027', 'fall-2026', 'camp-at-lake-west', 'look-at-us', 'gmail', 'yahoo.com', 'mail.yahoo.com', 'issue-1234', 'watch-live']) check(`kept: ${good}`, R.cleanTag(good) === good, R.cleanTag(good));
+  check('a number split over the three tags is dropped with them', [['816', '555', '0142'], ['816', '', '5550142'], ['81655', 'email', '50142']].every((t) => R.cleanTags(...t).join('') === '' || (t[2] === '5550142' && R.cleanTags(...t)[2] === '')), JSON.stringify(R.cleanTags('816', '555', '0142')));
+  check('dates in more than one tag are kept', R.cleanTags('newsletter-2026', 'email', '2026-12-01').join() === 'newsletter-2026,email,2026-12-01' && R.cleanTags('2026-12', '', '20261201').join() === '2026-12,,20261201');
   check('spreadsheet cells can’t be formulas', ['=1+1', '+1', '-1', '@x', '\tx', '\rx'].every((v) => R.csvCell(v).replace(/^"/, '').startsWith("'")) && R.csvCell('a,"b"') === '"a,""b"""' && R.csvCell(12) === '12');
   check('a spreadsheet file starts with the UTF-8 mark', Buffer.from(R.csvFile([['a']]), 'utf8').subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])));
   check('months kept are counted back safely', R.keptFrom('2027-05-31', 3) === '2027-02-28' && R.keptFrom('2027-03-15', 25) === '2025-02-15' && R.keptFrom('2027-01-01', 13) === '2025-12-01');
   check('periods are a short list', R.readPeriod('7') === 7 && R.readPeriod('365') === 365 && R.readPeriod('8') === 28 && R.readPeriod(null) === 28);
   check('the script is under 1 KB, parses, has no lookbehind and keeps nothing', Buffer.byteLength(COUNT_SCRIPT) < 1024 && !/\(\?<[=!]|cookie|localStorage|sessionStorage|indexedDB/.test(COUNT_SCRIPT) && !!new Function(COUNT_SCRIPT), Buffer.byteLength(COUNT_SCRIPT));
   check('the script is put before the end of a built page', stampCounting('<body>x</body></html>') === `<body>x<script>${COUNT_SCRIPT}</script></body></html>` && stampCounting('no body') === 'no body');
+}
+
+/** Parts that load straight from the source: the limits' memory, and features with an unreadable database. */
+async function alone() {
+  section('the limits forget, and an unreadable database');
+  process.env.AUDIENCE_LIMIT_MS = '400';
+  const L = await import('../src/lib/audience-limit.ts');
+  check('an address is held for the limit', L.allowed('192.0.2.1') && L.addressesHeld() === 1);
+  await sleep(700);
+  check('and forgotten by itself, with no other report', L.addressesHeld() === 0, L.addressesHeld());
+  let ok = 0; for (let i = 0; i < 200; i++) if (L.allowed('192.0.2.2')) ok++;
+  check('120 in a stretch', ok === 120, ok);
+  L.noteLeftOut('2027-01-01');
+  check('reports past the limit are remembered for their day only', L.countingTrouble('2027-01-01').leftOut && !L.countingTrouble('2027-01-02').leftOut);
+  delete process.env.AUDIENCE_LIMIT_MS;
+
+  const bad = path.join(scratch, 'unreadable'); fs.mkdirSync(bad);
+  fs.writeFileSync(path.join(bad, 'imconnected.db'), 'this is not a database, only made-up words'.repeat(50));
+  const was = process.env.DATA_DIR; process.env.DATA_DIR = bad;
+  check('unreadable at the first look: every feature that starts off is off, and no other', JSON.stringify([...featuresOff()].sort()) === JSON.stringify([...STARTS_OFF].sort()) && ['visitors', 'designs', 'newsletters', 'familynotices', 'groups', 'languages', 'magazine'].every((k) => !featureOn(k)) && FEATURE_KEYS.filter((k) => !STARTS_OFF.includes(k)).every((k) => featureOn(k)), featuresOff().join());
+  if (was === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = was;
+  forgetFeatures();
 }
 
 // ================= off =================
@@ -163,6 +196,18 @@ async function off() {
   check('nor the screens', (await get('/admin/audience', 'admin')).status === 404 && (await get('/admin/audience/settings', 'admin')).status === 404 && !(await get('/admin', 'admin')).text.includes('/admin/audience'));
   await settle();
   check('and nothing is stored', total() === 0 && total('audience_sources') === 0 && total('audience_campaigns') === 0);
+  await stop();
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); db.close();
+  const lock = new DatabaseSync(path.join(dir, 'imconnected.db'));
+  lock.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE;');
+  server = undefined;
+  const starting = start(ROOT, dir);
+  await starting;
+  const locked = await get('/submit/');
+  check('off, and the database locked at the first look: still no script', locked.status === 200 && !locked.text.includes('/api/count'), locked.status);
+  lock.exec('COMMIT'); lock.close();
+  await start(ROOT, dir);
+  db = openDatabase(dir);
   return { dir, pages };
 }
 
@@ -184,7 +229,7 @@ async function calls(dir, pages) {
   check('nor does the home page preview', !home.text.includes('/api/count'), home.status);
 
   section('counting and what is refused');
-  run('DELETE FROM audience_pages'); run('DELETE FROM audience_sources'); run('DELETE FROM audience_campaigns');
+  clear();
   const [story] = slugs();
   const good = ['/', '/news/', '/news/conference/', '/news/page/2/', `/stories/${story}/`, '/search/', '/submit/', '/issues/', '/churches/', '/announcements/'];
   for (const p of good) check(`${p} is counted`, (await count({ p })).status === 204);
@@ -211,12 +256,63 @@ async function calls(dir, pages) {
   const r = await count({ p: '/' });
   check('the address opens no session and sets no cookie', one('SELECT last_seen_at FROM sessions WHERE user_id = ?', P.admin.id).last_seen_at === seen && !r.headers.get('set-cookie') && r.headers.get('cache-control') === 'no-store');
 
+  section('pages that carry the script are counted, pages nobody can open are not');
+  features(['visitors', 'groups', 'familynotices']);
+  const stamp = Date.now();
+  for (const [table, extra] of [['authors', "'[]', 1"], ['churches', "'[]', 1"]]) run(`INSERT INTO ${table} (slug, name, other_names, visible, created_at, updated_at) VALUES ('synthetic-nobody', 'Synthetic Nobody', ${extra}, ?, ?), ('synthetic-shown', 'Synthetic Shown', ${extra}, ?, ?)`, stamp, stamp, stamp, stamp);
+  for (const table of ['topics', 'series']) run(`INSERT INTO ${table} (slug, name, name_key, created_at, updated_at) VALUES ('synthetic-nobody', 'Synthetic Nobody', 'synthetic nobody', ?, ?), ('synthetic-shown', 'Synthetic Shown', 'synthetic shown', ?, ?)`, stamp, stamp, stamp, stamp);
+  const id = (table) => one(`SELECT id FROM ${table} WHERE slug = 'synthetic-shown'`).id;
+  run("UPDATE stories SET author = 'Synthetic Shown', author_id = ?, church = 'Synthetic Shown', church_id = ?, topics = ?, series_id = ?, series_part = 1, rev = rev + 1 WHERE slug = ?", id('authors'), id('churches'), JSON.stringify([id('topics')]), id('series'), story);
+  await start(ROOT, dir);
+  for (const p of ['/submit/thanks/', '/family-notices/send/']) {
+    const r = await get(p);
+    await count({ p }); await settle();
+    check(`${p} has the script and is counted`, r.status === 200 && r.text.includes('/api/count') && views(p.replace(/\/$/, '')) === 1, `${r.status} ${views(p.replace(/\/$/, ''))}`);
+  }
+  for (const kind of ['authors', 'churches', 'topics', 'series']) {
+    const open = await get(`/${kind}/synthetic-shown/`), none = await get(`/${kind}/synthetic-nobody/`);
+    await count({ p: `/${kind}/synthetic-shown/` }); await count({ p: `/${kind}/synthetic-nobody/` }); await settle();
+    check(`${kind}: counted with a live story, not without one`, open.status === 200 && none.status === 404 && views(`/${kind}/synthetic-shown`) === 1 && views(`/${kind}/synthetic-nobody`) === 0, `${open.status} ${none.status} ${views(`/${kind}/synthetic-shown`)} ${views(`/${kind}/synthetic-nobody`)}`);
+  }
+  await count({ p: '/style-guide' }); await count({ p: '/family-notices' }); await settle();
+  check('nor the style guide or family notices while they have no public page', views('/style-guide') === 0 && views('/family-notices') === 0);
+
   section('one address is limited');
   await settle();
   const at = views('/news');
   for (let i = 0; i < 200; i++) await count({ p: '/news/' }, {}, { ip: '198.51.100.77' });
   await settle();
   check('at most 120 a minute from one address', views('/news') - at === 120, views('/news') - at);
+  for (const url of ['/admin/audience', '/admin/audience/settings']) {
+    const text = plain((await get(url, 'admin')).text);
+    check(`${url} says some were left out, and nothing about a proxy`, text.includes('Some views were not counted today') && !text.includes('TRUST_PROXY'));
+  }
+  await start(ROOT, dir, { TRUST_PROXY: '' });
+  check('without a proxy nothing is said', !/TRUST_PROXY|not counted today/.test(plain((await get('/admin/audience', 'admin')).text)));
+  person('reader');
+  await count({ p: '/news/' }, { 'X-Forwarded-For': null });
+  check('nor for a direct visit', !(await get('/admin/audience', 'admin')).text.includes('TRUST_PROXY'));
+  for (let i = 0; i < 130; i++) await count({ p: '/news/' }, {}, { ip: `198.51.100.${i}` });
+  for (const url of ['/admin/audience', '/admin/audience/settings']) {
+    const text = plain((await get(url, 'admin')).text);
+    check(`${url}: a proxy the server was not told about is said, with what to do`, text.includes('set TRUST_PROXY') && text.includes('Some views were not counted today') && !text.includes('198.51.100'));
+  }
+  const reader = plain((await get('/admin/audience', 'reader')).text);
+  check('someone who can’t change it only learns that views were left out', reader.includes('Some views were not counted today') && !reader.includes('TRUST_PROXY'));
+  const cold = path.join(scratch, 'heap'); fs.mkdirSync(cold);
+  await start(ROOT, dir, { AUDIENCE_LIMIT_MS: '1000', NODE_OPTIONS: `--require ${path.join(ROOT, 'scripts/test-dns-preload.cjs')} --heapsnapshot-signal=SIGUSR2 --diagnostic-dir=${cold}` });
+  await count({ p: '/' }, {}, { ip: '198.51.100.231' });
+  await sleep(2500);
+  await count({ p: '/' }, {}, { ip: '198.51.100.232' });
+  server.kill('SIGUSR2');
+  const heap = () => fs.readdirSync(cold).find((f) => f.endsWith('.heapsnapshot'));
+  let size = -1;
+  await until(() => { const f = heap(); if (!f) return false; const now = fs.statSync(path.join(cold, f)).size; const same = now > 1e6 && now === size; size = now; return same; }, 60000);
+  const snapshot = fs.readFileSync(path.join(cold, heap()));
+  check('an address is in the server’s memory just after its report', snapshot.includes('198.51.100.232'));
+  check('and nowhere in it a while later', !snapshot.includes('198.51.100.231'));
+  fs.rmSync(cold, { recursive: true });
+  await start(ROOT, dir);
 
   section('where from, and campaigns');
   run('DELETE FROM audience_sources'); run('DELETE FROM audience_campaigns');
@@ -247,12 +343,12 @@ async function calls(dir, pages) {
   await count({ p: `/stories/${story}/`, r: 'referrer.example.org', q: SECRET_QUERY, source: 'ok' }, { 'User-Agent': 'Mozilla/5.0 SyntheticAgentMarker/7', 'X-Forwarded-For': '192.0.2.199' }, { ip: '192.0.2.199' });
   await settle();
   const file = raw(dir), log = logs.join('');
-  for (const [name, needle] of [['an address', '192.0.2.199'], ['a limited address', '198.51.100.77'], ['a user agent', 'SyntheticAgentMarker'], ['a referrer path', '/secret/path'], ['a referrer query', 'token=abc123'], ['an email in a tag', 'pat@example.org'], ['a telephone number', '515-555-0123'], ['other words sent along', SECRET_QUERY]]) {
+  for (const [name, needle] of [['an address', '192.0.2.199'], ['a limited address', '198.51.100.77'], ['a proxied address', '198.51.100.12'], ['a user agent', 'SyntheticAgentMarker'], ['a referrer path', '/secret/path'], ['a referrer query', 'token=abc123'], ['an email in a tag', 'pat@example.org'], ['a telephone number', '515-555-0123'], ['other words sent along', SECRET_QUERY]]) {
     check(`${name} is not in the database`, !file.includes(needle));
     check(`${name} is not in the log`, !log.includes(needle));
   }
-  const columns = q("SELECT m.name t, p.name c FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.name LIKE 'audience_%' AND m.type = 'table' AND m.name <> 'audience_settings'").map((x) => `${x.t.slice(9)}.${x.c}`).sort().join();
-  check('the tables hold days, names and totals only', columns === 'campaigns.campaign,campaigns.day,campaigns.medium,campaigns.source,campaigns.views,pages.day,pages.path,pages.views,sources.day,sources.host,sources.views', columns);
+  const columns = q("SELECT m.name t, p.name c FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.name LIKE 'audience_%' AND m.type = 'table' AND m.name NOT IN ('audience_settings', 'audience_days')").map((x) => `${x.t.slice(9)}.${x.c}`).sort().join();
+  check('the tables hold days, names and totals only', q('PRAGMA table_info(audience_days)').map((x) => x.name).join() === 'day,kept' && columns === 'campaigns.campaign,campaigns.day,campaigns.medium,campaigns.source,campaigns.views,pages.day,pages.path,pages.views,sources.day,sources.host,sources.views', columns);
 }
 
 // ================= the browser =================
@@ -273,7 +369,7 @@ async function inBrowser() {
   section('counting from the page in a browser');
   const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/')('playwright');
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
-  run('DELETE FROM audience_pages'); run('DELETE FROM audience_sources'); run('DELETE FROM audience_campaigns');
+  clear();
   const [story] = slugs();
   let context = await visitor();
   const errors = [];
@@ -282,11 +378,17 @@ async function inBrowser() {
   await tab.goto(`${BASE}/stories/${story}/?utm_source=Bulletin&utm_medium=email&utm_campaign=spring&private=${SECRET_QUERY}`, { referer: 'https://www.facebook.com/some/private/post?id=12345' });
   check('a page open for a moment is counted', await until(() => views(`/stories/${story}`) === 1), total());
   check('with where from and the campaign', await until(() => one("SELECT views v FROM audience_sources WHERE host = 'facebook.com'")?.v === 1 && one('SELECT 1 FROM audience_campaigns WHERE source = ? AND campaign = ?', 'bulletin', 'spring') !== undefined), JSON.stringify(q('SELECT * FROM audience_sources')));
+  const arrived = () => `${total('audience_sources')} ${total('audience_campaigns')}`;
   await tab.reload();
-  check('the same page from the memory cache counts again', await until(() => views(`/stories/${story}`) === 2));
+  check('a reload counts again, but not as a second arrival', await until(() => views(`/stories/${story}`) === 2) && arrived() === '1 1', arrived());
+  await tab.goto(BASE + '/issues/');
+  await until(() => views('/issues') === 1);
+  const came = arrived();
+  await tab.goBack();
+  check('nor does Back to a page that is loaded again', await tab.evaluate(() => performance.getEntriesByType('navigation')[0].type) === 'back_forward' && await until(() => views(`/stories/${story}`) === 3) && arrived() === came, `${came} ${arrived()}`);
   await tab.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   const arrivals = total('audience_sources');
-  check('a page brought back with Back counts again, without a second arrival', await until(() => views(`/stories/${story}`) === 3) && total('audience_sources') === arrivals, `${views(`/stories/${story}`)} ${total('audience_sources')}`);
+  check('a page brought back with Back counts again, without a second arrival', await until(() => views(`/stories/${story}`) === 4) && total('audience_sources') === arrivals, `${views(`/stories/${story}`)} ${total('audience_sources')}`);
   for (const [url, at] of [['/', '/'], ['/submit/', '/submit'], ['/search/?q=' + SECRET_QUERY, '/search']]) {
     const was = views(at);
     await tab.goto(BASE + url);
@@ -330,7 +432,7 @@ async function inBrowser() {
 // ================= days and restarts =================
 async function days(dir) {
   section('the organization’s day, and restarts');
-  run('DELETE FROM audience_pages'); run('DELETE FROM audience_sources'); run('DELETE FROM audience_campaigns');
+  clear();
   await start(ROOT, dir, { NODE_OPTIONS: `--require ${path.join(ROOT, 'scripts/test-dns-preload.cjs')} --require ${path.join(ROOT, 'scripts/test-clock-preload.cjs')}`, TEST_NOW: '2027-03-01T05:59:55Z' });
   await count({ p: '/' });
   await sleep(6500);
@@ -338,16 +440,24 @@ async function days(dir) {
   await settle();
   const rows = q('SELECT day, views FROM audience_pages ORDER BY day');
   check('midnight in Chicago starts a new day', JSON.stringify(rows) === JSON.stringify([{ day: '2027-02-28', views: 1 }, { day: '2027-03-01', views: 1 }]), JSON.stringify(rows));
-  run('DELETE FROM audience_pages');
+  clear();
   await start(ROOT, dir, { AUDIENCE_FLUSH_MS: '3600000' });
   for (let i = 0; i < 5; i++) await count({ p: '/', r: 'example.org' });
   check('a view is not a write: nothing is stored yet', total() === 0);
   const how = await stop('SIGTERM');
+  check('the day is noted as one of counting', q('SELECT day, kept FROM audience_days').map((x) => `${x.day} ${x.kept}`).join() === `${localDay()} 1`);
   check('stopping writes what was waiting, and the server still ends', total() === 5 && total('audience_sources') === 5 && (how === 'SIGTERM' || how === 0), `${total()} ${how}`);
   await start(ROOT, dir, { AUDIENCE_FLUSH_MS: '3600000' });
   await count({ p: '/' });
   await stop('SIGINT');
   check('and Ctrl-C does the same, adding to the day', total() === 6, total());
+  run('DELETE FROM audience_days');
+  features([]);
+  await start(ROOT, dir, { AUDIENCE_DAY_MS: '100' });
+  await sleep(1500);
+  check('off: no day is noted', q('SELECT * FROM audience_days').length === 0);
+  features(['visitors', 'groups', 'familynotices']);
+  check('on: the day is noted without a single reader', await until(() => q('SELECT day FROM audience_days').map((x) => x.day).join() === localDay()) && total() === 6);
   await start(ROOT, dir);
   await count({ p: '/' });
   await settle();
@@ -364,12 +474,12 @@ async function days(dir) {
 // ================= the screen =================
 const D = {};
 function fill(dir) {
-  run('DELETE FROM audience_pages'); run('DELETE FROM audience_sources'); run('DELETE FROM audience_campaigns');
+  clear();
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
   const [a, b, c] = slugs();
   const page = db.prepare('INSERT INTO audience_pages (day, path, views) VALUES (?, ?, ?)');
-  // Two weeks of round numbers: this week's story views are 70, the week before's 35.
-  for (let i = 0; i < 14; i++) {
+  // Sixteen days of round numbers: story views are 10 a day this week and 5 a day before that.
+  for (let i = 0; i < 16; i++) {
     const day = R.addDays(today, -i);
     page.run(day, `/stories/${a}`, i < 7 ? 6 : 3);
     page.run(day, `/stories/${b}`, i < 7 ? 3 : 1);
@@ -377,7 +487,7 @@ function fill(dir) {
   }
   page.run(today, '/', 5);
   run("INSERT INTO audience_sources (day, host, views) VALUES (?, 'google.com', 9), (?, 'facebook.com', 4), (?, '', 3), (?, 'example.org', 2)", today, today, today, today);
-  run("INSERT INTO audience_campaigns (day, source, medium, campaign, views) VALUES (?, 'bulletin', 'email', 'spring', 4)", today);
+  run("INSERT INTO audience_campaigns (day, source, medium, campaign, views) VALUES (?, 'bulletin', 'email', 'spring', 4), (?, 'bulletin', 'email', 'needle-small', 2), (?, 'x', '', 'needle-one', 1)", today, today, today);
   D.today = today; D.a = a; D.b = b; D.c = c;
 }
 async function screen(dir) {
@@ -395,10 +505,13 @@ async function screen(dir) {
   run("UPDATE stories SET group_key = 'synthetic-north', rev = rev + 1 WHERE slug = ?", D.c);
   await sleep(1200);
   r = await get('/admin/audience?days=7', 'admin');
-  check('seven days: the total and the comparison', r.status === 200 && r.text.includes('class="au-number">75<') && r.text.includes('Up 114% from 35 in the 7 days before'), (r.text.match(/au-number[\s\S]{0,200}/) || [''])[0]);
+  check('seven days: the total, and finished days compared with the same days before', r.status === 200 && r.text.includes('class="au-number">75<') && r.text.includes('Up 100%: 60 on 6 finished days, 30 on the same days of the 7 days before.') && r.text.includes('Today so far is not in the comparison.'), (r.text.match(/au-number[\s\S]{0,200}/) || [''])[0]);
   check('a chart with a title and a description, and a table of every day', r.text.includes('role="img"') && r.text.includes('<title id="au-svg-t">') && r.text.includes('<desc id="au-svg-d">') && r.text.includes('See the numbers in a table') && (r.text.match(/<th scope="row">[A-Z][a-z]+ \d+, \d{4}<\/th>/g) || []).length === 7);
+  check('today is drawn and named as not over', r.text.includes('class="au-today"') && r.text.includes('Today is not over yet') && r.text.includes('so far'));
+  check('each page says how it changed on the same days', new RegExp(`${D.a}/"[\\s\\S]{0,300}>42<[\\s\\S]{0,120}>\\+18<`).test(r.text));
   check('top pages and stories with titles and links', r.text.includes(`href="/stories/${D.a}/"`) && r.text.includes('synthetic harvest') && r.text.includes('Home page'));
   check('where from, in groups, and campaigns', ['Search engines', 'Social media', 'Direct or unknown', 'Other websites', 'google.com', 'spring', 'bulletin'].every((t) => r.text.includes(t)));
+  check('small campaigns are counted, not named', r.text.includes('Small campaigns: 2') && !r.text.includes('needle-') && r.text.includes('never put a person’s name'));
   check('it says what the numbers are', r.text.includes('page views, not people') && r.text.includes('some visitors are not counted'));
   r = await get('/admin/audience?days=28', 'admin');
   check('a period that reaches before counting began is not compared', r.text.includes('Nothing earlier to compare with yet.') && r.text.includes('Counting started on'));
@@ -414,15 +527,21 @@ async function screen(dir) {
   r = await get('/admin/audience?days=7&download=pages', 'youth');
   check('their spreadsheet holds only theirs', r.status === 200 && r.text.includes(D.b) && !r.text.includes(D.a));
 
+  await comparisons();
+  await names(dir);
+  fill(dir);
+
   section('spreadsheets');
   run('UPDATE stories SET title = ?, rev = rev + 1 WHERE slug = ?', '=HYPERLINK("http://evil.example","x"), made up', D.a);
-  run("INSERT INTO audience_campaigns (day, source, medium, campaign, views) VALUES (?, '-cmd', '', '-2', 1)", D.today);
+  run("INSERT INTO audience_campaigns (day, source, medium, campaign, views) VALUES (?, '-cmd', '', '-2', 5), (?, '=x', '', '', 1)", D.today, D.today);
   await sleep(1200);
   r = await get('/admin/audience?days=7&download=pages', 'admin');
   check('CSV: UTF-8 with its mark, as a file', r.bytes.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])) && /text\/csv; charset=utf-8/.test(r.headers.get('content-type')) && /attachment; filename="audience-pages-[\d-]+-to-[\d-]+\.csv"/.test(r.headers.get('content-disposition')));
   check('CSV: a title that looks like a formula is made harmless', r.text.includes(`"'=HYPERLINK(""http://evil.example"",""x""), made up"`), r.text.slice(0, 300));
-  check('CSV: so are tags', (await get('/admin/audience?days=7&download=campaigns', 'admin')).text.includes("'-cmd,,'-2,1"));
+  check('CSV: so are tags', (await get('/admin/audience?days=7&download=campaigns', 'admin')).text.includes("'-cmd,,'-2,5"));
   check('CSV: days and sources', (await get('/admin/audience?days=7&download=days', 'admin')).text.includes(`${D.today},`) && (await get('/admin/audience?days=7&download=sources', 'admin')).text.includes('Search engines,google.com,9'));
+  r = await get('/admin/audience?days=7&download=campaigns', 'admin');
+  check('CSV: small campaigns are not named there either', r.text.includes('Small campaigns: 3') && !r.text.includes('needle-'), r.text);
   check('CSV: an unknown file is not found', (await get('/admin/audience?download=__proto__', 'admin')).status === 404);
   r = await get('/admin/audience?days=7', 'admin');
   check('a title with markup stays text', !r.text.includes('="http://evil.example"') && r.text.includes('=HYPERLINK(&quot;'));
@@ -433,9 +552,11 @@ async function screen(dir) {
   r = await get('/admin/audience/settings', 'admin');
   check('25 months to begin with', r.status === 200 && /<option value="25" selected/.test(r.text) && r.text.includes('name="page_user"'));
   run("INSERT INTO audience_pages (day, path, views) VALUES ('2020-01-01', '/', 3), (?, '/news', 3)", R.addDays(D.today, -200));
+  run("INSERT INTO audience_campaigns (day, source, medium, campaign, views) SELECT ?, 'needle-old-' || value, 'email', 'needle-old-tag', 1 FROM json_each(?)", R.addDays(D.today, -200), JSON.stringify(Array.from({ length: 300 }, (_, i) => i)));
   const save = (months, ver = version(), who = 'admin', pageUser = P[who].id) => post('/admin/audience/settings', { months: String(months), version: String(ver), page_user: String(pageUser) }, who);
   r = await save(3);
   check('a shorter time is saved and older numbers go at once', r.status === 303 && version() === 1 && !one("SELECT 1 FROM audience_pages WHERE day < ?", R.keptFrom(D.today, 3)) && total() > 0, `${r.status} ${r.loc}`);
+  check('and are in no database file any more', await until(() => !raw(dir).includes('needle-old')) && !one("SELECT 1 FROM app_state WHERE key = 'audience_scrub_pending'"));
   check('a stale version is a conflict', (await save(13, 0)).status === 409 && one('SELECT months m FROM audience_settings').m === 3);
   check('another person’s page is refused', (await save(13, 1, 'admin', P.editor.id)).status === 409 && version() === 1);
   check('a time that is not on the list is refused', (await save(999)).status === 400 && version() === 1);
@@ -446,16 +567,115 @@ async function screen(dir) {
   check('the daily cleanup removes what is past its time', await until(() => !one("SELECT 1 FROM audience_pages WHERE day = '2020-01-01'")));
   r = await get('/admin/audience/settings?confirm=delete', 'admin');
   check('deleting asks first, and asking deletes nothing', r.status === 200 && r.text.includes('Delete all visitor numbers?') && total() > 0);
+  run("INSERT INTO audience_campaigns (day, source, medium, campaign, views) SELECT ?, 'needle-new-' || value, 'email', 'needle-new-tag', 1 FROM json_each(?)", D.today, JSON.stringify(Array.from({ length: 300 }, (_, i) => i)));
+  await start(ROOT, dir, { AUDIENCE_FLUSH_MS: '3600000' });
+  // A deletion that fails takes nothing with it, also not what waits in memory.
+  await count({ p: '/news/' });
+  const [waitingFor, rowsBefore] = [views('/news'), total()];
+  run("CREATE TRIGGER synthetic_stop BEFORE DELETE ON audience_campaigns BEGIN SELECT RAISE(ABORT, 'synthetic'); END");
+  r = await post('/admin/audience/settings', { action: 'delete', page_user: String(P.admin.id) });
+  check('a deletion that fails deletes nothing and says so', r.status === 503 && r.text.includes('Nothing was deleted') && total() === rowsBefore, r.status);
+  run('DROP TRIGGER synthetic_stop');
+  await get('/admin/audience', 'admin');
+  check('and what was waiting is still written', views('/news') === waitingFor + 1, `${waitingFor} ${views('/news')}`);
+  await count({ p: '/news/' });
   r = await post('/admin/audience/settings', { action: 'delete', page_user: String(P.admin.id) });
   check('then deletes everything', r.status === 303 && total() === 0 && total('audience_sources') === 0 && total('audience_campaigns') === 0 && !!one("SELECT 1 FROM audit_log WHERE action = 'audience.delete_all'"));
+  check('no deleted number is in a database file', await until(() => !raw(dir).includes('needle-')), 'found');
+  await get('/admin/audience', 'admin');
+  check('what waited in memory does not come back', total() === 0);
+  await count({ p: '/youth/' });
+  await get('/admin/audience', 'admin');
+  check('and counting goes on', total() === 1 && views('/youth') === 1);
+  const reading = openDatabase(dir);
+  reading.exec('BEGIN'); reading.prepare('SELECT COUNT(*) FROM audience_pages').get();
+  await post('/admin/audience/settings', { action: 'delete', page_user: String(P.admin.id) });
+  r = await get('/admin/audience/settings', 'admin');
+  check('while something else reads the database the screen says a copy is left', r.text.includes('a copy is still in the database files') && !!one("SELECT 1 FROM app_state WHERE key = 'audience_scrub_pending'"));
+  reading.exec('COMMIT'); reading.close();
+  check('and it is cleared later', await until(() => !one("SELECT 1 FROM app_state WHERE key = 'audience_scrub_pending'"), 8000) && !(await get('/admin/audience/settings', 'admin')).text.includes('a copy is still'));
+  await start(ROOT, dir);
   const cross = await post('/admin/audience/settings', { action: 'delete', page_user: String(P.admin.id) }, 'admin', { origin: 'https://elsewhere.example' });
   check('another site cannot post it', cross.status === 403);
+}
+
+// ================= fair comparisons =================
+async function comparisons() {
+  section('fair comparisons, gaps, and how long numbers are kept');
+  const put = (days, n = 10) => { for (const i of days) run('INSERT INTO audience_pages (day, path, views) VALUES (?, ?, ?)', R.addDays(D.today, -i), '/', n); };
+  const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  const text = async (days) => plain((await get(`/admin/audience?days=${days}`, 'admin')).text);
+  const months = (m) => run('INSERT INTO audience_settings (id, months, version, updated_at) VALUES (1, ?1, 1, 1) ON CONFLICT (id) DO UPDATE SET months = ?1', m);
+  clear(); put(range(1, 20));
+  let t = await text(7);
+  check('steady readers with today just begun: the same', t.includes('About the same: 60 on 6 finished days, 60 on the same days'), t.slice(0, 900));
+  clear(); put(range(0, 6)); put([12, 13, 14, 15]);
+  t = await text(7);
+  check('off for most of the week before: not compared, and it says why', t.includes('Counting was off on too many days') && !/Up \d/.test(t), t.slice(0, 900));
+  clear(); put(range(0, 60).filter((i) => i < 33 || i > 35));
+  t = await text(28);
+  check('off for three days in the month before: those days and the parts beside them are left out on both sides', t.includes('About the same: 220 on 22 finished days, 220 on the same days') && t.includes('left out'), t.slice(0, 900));
+  clear(); put([...range(0, 4), ...range(9, 30)]);
+  let r = await get('/admin/audience?days=28', 'admin');
+  const points = JSON.parse(r.text.match(/data-points="([^"]*)"/)[1].replaceAll('&quot;', '"').replaceAll('&#34;', '"'));
+  check('days counting was off are a gap in the chart, not zeros', points.filter(([, v]) => v === null).length === 4 && (r.text.match(/class="au-gap"/g) || []).length === 1 && (r.text.match(/class="au-line" d="([^"]*)"/)[1].match(/M/g) || []).length === 2 && r.text.includes('counting was off') && r.text.includes('Not counted'), JSON.stringify(points.slice(-12)));
+  r = await get('/admin/audience?days=28&download=days', 'admin');
+  check('and blank in the spreadsheet', (r.text.match(/,,Not counted/g) || []).length === 4 && r.text.includes(`${D.today},10,Not over yet`), r.text.slice(-300));
+  clear(); put([...range(0, 4), ...range(6, 30)]);
+  run('INSERT INTO audience_days (day) VALUES (?)', R.addDays(D.today, -5));
+  t = (await get('/admin/audience?days=7&download=days', 'admin')).text;
+  check('a day of counting without a reader is a zero', t.includes(`${R.addDays(D.today, -5)},0,`), t);
+  // Retention.
+  clear(); put(range(0, 400)); months(3);
+  await stop(); await start(ROOT, path.join(scratch, 'data')); await get('/admin', 'admin');
+  await until(() => !one('SELECT 1 FROM audience_pages WHERE day < ?', R.keptFrom(D.today, 3)));
+  const twelve = (await get('/admin/audience?days=365', 'admin')).text;
+  t = plain(twelve);
+  check('the first day left by the time they are kept is not called the start', t.includes('Numbers are kept from') && !t.includes('Counting started on'), t.slice(0, 900));
+  t = await text(90);
+  check('a period longer than half of what is kept says so', t.includes('Numbers are kept for 3 months, which is too short to compare these 90 days with the 90 days before.') && !t.includes('Nothing earlier'), t.slice(0, 900));
+  check('a shorter one is compared', (await text(28)).includes('27 finished days'));
+  months(25);
+  check('also after a longer time is chosen', (await text(365)).includes('Numbers are kept from'));
+  run('DELETE FROM audience_settings');
+  check('12 months: the days under the chart carry their year', (() => { const m = /class="au-x"[^>]*>([\s\S]*?)<\/div>/.exec(twelve); return m && (m[1].match(/, \d{4}</g) || []).length === 3; })());
+  // A page without a view in the period.
+  clear(); put(range(0, 20));
+  run('INSERT INTO audience_pages (day, path, views) VALUES (?, ?, 9)', R.addDays(D.today, -10), `/stories/${D.a}`);
+  t = (await get('/admin/audience?days=7&download=pages', 'admin')).text;
+  check('a page nobody opened in the period is not listed', !t.includes(D.a) && (await text(7)).includes('No story was read'), t);
+}
+
+async function names(dir) {
+  section('names of hidden things, and looking as another role');
+  clear();
+  run("INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES ('r_numbers', 'Synthetic numbers', 0, 1, 1, 1)");
+  run("INSERT INTO role_permissions (role_id, permission, scope) VALUES ('r_numbers', 'audience.view', 'all')");
+  person('numbers', 'editor', { access: 'contributor', roleId: 'r_numbers' });
+  for (const [table, on] of [['authors', 'visible = 0'], ['churches', 'visible = 0'], ['topics', 'hidden = 1'], ['series', 'hidden = 1']]) {
+    run(`UPDATE ${table} SET name = 'Hidden ${table} name', ${on} WHERE slug = 'synthetic-nobody'`);
+    run('INSERT INTO audience_pages (day, path, views) VALUES (?, ?, 5)', D.today, `/${table}/synthetic-nobody`);
+  }
+  for (const url of ['/admin/audience?days=7', '/admin/audience?days=7&download=pages']) {
+    const theirs = (await get(url, 'numbers')).text, mine = (await get(url, 'admin')).text;
+    for (const table of ['authors', 'churches', 'topics', 'series']) check(`${url}: a hidden name in ${table} is for people who manage them; others see the address`, !theirs.includes(`Hidden ${table} name`) && theirs.includes(`/${table}/synthetic-nobody/`) && mine.includes(`Hidden ${table} name`));
+  }
+  await start(ROOT, dir, { AUDIENCE_FLUSH_MS: '3600000' });
+  await count({ p: '/news/' });
+  const look = await post('/admin/roles', { action: 'view', role: 'editor', page_user: String(P.admin.id) });
+  const view = /__Host-imc_view=[^;]*/.exec(look.headers.getSetCookie().join('\n'))?.[0];
+  const before = total();
+  const r = await get('/admin/audience?days=7', null, { headers: { Cookie: `__Host-imc_session=${P.admin.token}; ${view}` } });
+  check('looking as another role opens the screen and writes nothing', !!view && r.status === 200 && r.text.includes('Stop seeing as') && total() === before, `${look.status} ${view} ${r.status} ${total() - before}`);
+  await get('/admin/audience?days=7', 'admin');
+  check('opening it oneself writes what waited', total() === before + 1);
+  await start(ROOT, dir);
 }
 
 // ================= how it looks =================
 /** Ninety days of believable made-up numbers. */
 function believable() {
-  run('DELETE FROM audience_pages'); run('DELETE FROM audience_sources'); run('DELETE FROM audience_campaigns');
+  clear();
   run("UPDATE stories SET title = 'Made-up harvest supper fills the fellowship hall', rev = rev + 1 WHERE slug = ?", D.a);
   run("UPDATE stories SET title = 'Pathfinders plan a sample spring campout', rev = rev + 1 WHERE slug = ?", D.b);
   run("UPDATE stories SET title = 'A sample hike and a short devotional', rev = rev + 1 WHERE slug = ?", D.c);
@@ -519,6 +739,18 @@ async function looks(dir) {
     await shot(tab, `audience-${width}`);
     await context.close();
   }
+  if (SHOTS) {
+    run('CREATE TEMP TABLE kept_pages AS SELECT * FROM audience_pages'); run('CREATE TEMP TABLE kept_days AS SELECT * FROM audience_days');
+    run('DELETE FROM audience_pages WHERE day BETWEEN ? AND ?', R.addDays(D.today, -14), R.addDays(D.today, -10));
+    run('DELETE FROM audience_days WHERE day BETWEEN ? AND ?', R.addDays(D.today, -14), R.addDays(D.today, -10));
+    for (const [width, dark] of [[1280, false], [1280, true], [390, false]]) {
+      const c = await open(width, { dark }), t = await c.newPage();
+      await t.goto(BASE + '/admin/audience?days=28');
+      await shot(t, `audience-gap-${width}${dark ? '-dark' : ''}`);
+      await c.close();
+    }
+    clear(); run('INSERT INTO audience_pages SELECT * FROM kept_pages'); run('INSERT OR IGNORE INTO audience_days SELECT * FROM kept_days');
+  }
   let context = await open(1280), tab = await context.newPage();
   const errors = [];
   tab.on('pageerror', (e) => errors.push(e.message));
@@ -529,7 +761,7 @@ async function looks(dir) {
   const before = await tab.textContent('.au-read');
   await tab.keyboard.press('Home');
   const first = await tab.textContent('.au-read');
-  check('the chart is read with the keyboard', /: [\d,]+ page views/.test(last) && before !== last && first !== before && (await tab.isVisible('.au-cross')), `${last} / ${before} / ${first}`);
+  check('the chart is read with the keyboard', /: [\d,]+ page views so far/.test(last) && before !== last && first !== before && (await tab.isVisible('.au-cross')), `${last} / ${before} / ${first}`);
   const box = await tab.locator('.au-plot').boundingBox();
   await tab.mouse.move(box.x + box.width - 1, box.y + 100);
   check('and with a pointer', (await tab.textContent('.au-read')) === last);
@@ -548,7 +780,7 @@ async function looks(dir) {
   check('and settings save', one('SELECT months m FROM audience_settings').m === 13);
   await context.close();
   run('UPDATE users SET new_dashboard = 1 WHERE id = ?', P.admin.id);
-  run('DELETE FROM audience_pages'); run('DELETE FROM audience_sources'); run('DELETE FROM audience_campaigns');
+  clear();
   await sleep(1200);
   context = await open(1280); tab = await context.newPage();
   await tab.goto(BASE + '/admin/audience');
@@ -561,6 +793,48 @@ async function looks(dir) {
 }
 
 // ================= an earlier release =================
+/** The migration by itself: nobody loses or gains the right to give someone a built-in role. */
+function seeding() {
+  section('who may give which role, before and after the migration');
+  db?.close();
+  const dir = path.join(scratch, 'data-roles');
+  db = openDatabase(dir);
+  const all = readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations'));
+  runMigrations(db, all.filter((m) => m.name < '087'));
+  // Managers with every mix of scopes of a built-in role's rights, and with one right missing.
+  const own = (role) => q('SELECT permission p, scope s FROM role_permissions WHERE role_id = ?', role);
+  const made = [];
+  const make = (name, rights) => {
+    const role = `r_m_${made.length}`; made.push([role, name]);
+    run('INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES (?, ?, 0, 1, 1, 1)', role, `Synthetic ${name}`);
+    for (const [p, sc] of new Map([...rights, ['people.manage', 'all']])) run('INSERT INTO role_permissions (role_id, permission, scope) VALUES (?, ?, ?)', role, p, sc);
+  };
+  for (const from of ['editor', 'section', 'communicator', 'contributor']) {
+    const rights = own(from), scoped = rights.filter((x) => x.s !== 'all').map((x) => x.p);
+    make(`${from} as it is`, rights.map((x) => [x.p, x.s]));
+    make(`${from} for all`, rights.map((x) => [x.p, 'all']));
+    make(`${from} less one`, rights.filter((x) => x.p !== 'stories.reject').map((x) => [x.p, 'all']));
+    if (!scoped.length) continue;
+    make(`${from}, one of them for all`, rights.map((x) => [x.p, x.p === scoped[0] ? 'all' : x.s]));
+    make(`${from}, all but one for all`, rights.map((x) => [x.p, x.p === scoped.at(-1) ? x.s : 'all']));
+    if (from === 'communicator') make('stories for all, email for a group', rights.map((x) => [x.p, x.p === 'newsletter.edit' ? 'group' : 'all']));
+  }
+  const was = process.env.DATA_DIR; process.env.DATA_DIR = dir;
+  const LEVEL = { editor: 'full', section: 'section', contributor: 'contributor', communicator: 'contributor' };
+  const reaches = [{ sections: [], groups: [] }, { sections: ['news'], groups: ['north'] }, { sections: ['news', 'youth'], groups: ['north', 'south'] }];
+  const judge = () => {
+    const who = (id, role, at) => ({ id, role: 'editor', status: 'active', access: LEVEL[role] ?? 'contributor', roleId: role, rolePermissions: own(role).map((x) => [x.p, x.s]), extras: [], sections: at.sections, groups: at.groups, groupsStored: at.groups });
+    return new Map(made.flatMap(([role, name]) => reaches.flatMap((mine, i) => Object.keys(LEVEL).flatMap((target) => reaches.map((theirs, j) => [`${name} (${i}) may give ${target} (${j})`, P7.holdsAll(who(9, role, mine), who(10, target, theirs))])))));
+  };
+  const could = judge();
+  runMigrations(db, all.filter((m) => m.name.startsWith('087')));
+  const can = judge(), changed = [...could].filter(([k, v]) => can.get(k) !== v).map(([k, v]) => `${k}: was ${v}`);
+  check(`who may give which built-in role is as before for ${made.length} kinds of manager (${could.size} cases, ${[...could.values()].filter(Boolean).length} allowed)`, changed.length === 0 && [...could.values()].filter(Boolean).length > 50, changed.join(' ; '));
+  const got = Object.fromEntries(q("SELECT r.name n, p.scope s FROM role_permissions p JOIN roles r ON r.id = p.role_id WHERE p.permission = 'audience.view' AND r.builtin = 0").map((x) => [x.n.replace('Synthetic ', ''), x.s]));
+  check('nobody is given a wider reach than their other rights', got['section as it is'] === 'sections' && got['communicator as it is'] === 'group' && got['section for all'] === 'all' && got['communicator for all'] === 'all' && !Object.keys(got).some((n) => n.startsWith('contributor') || n === 'editor less one'), JSON.stringify(got));
+  if (was === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = was;
+}
+
 async function upgrade(pages) {
   const old = process.env.OLD_ROOT;
   if (!old) return console.log('-- upgrade: OLD_ROOT not set, skipped');
@@ -592,17 +866,20 @@ async function upgrade(pages) {
 // ================= run =================
 try {
   rules();
+  await alone();
   const { dir, pages } = await off();
   await calls(dir, pages);
   await inBrowser();
   await days(dir);
   await screen(dir);
   await looks(dir);
+  await stop();
+  seeding();
   await upgrade(pages);
   const log = logs.join('');
   check('no address of any caller was ever logged', !/203\.0\.\d+\.\d+|198\.51\.100|192\.0\.2\./.test(log), log.slice(0, 500));
   check('the busy database was mentioned once, without details', log.split('[audience] could not write the totals: database is locked').length === 2);
-  check('and nothing else went wrong', !/Unhandled|TypeError|ReferenceError/.test(log) && log.split('[audience]').length === 2, (log.match(/.*(\[audience\]|Unhandled|TypeError|ReferenceError).*/) || [''])[0]);
+  check('and nothing else went wrong', !/Unhandled|TypeError|ReferenceError/.test(log) && log.split('[audience]').length === 3 && log.includes('[audience] could not delete the totals: synthetic'), (log.match(/.*(\[audience\]|Unhandled|TypeError|ReferenceError).*/) || [''])[0]);
 } catch (err) {
   fails++;
   console.log('FAIL  the suite stopped', err?.stack ?? err);
