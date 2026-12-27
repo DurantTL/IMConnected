@@ -222,6 +222,8 @@ As before, disable Contributor, Section editor **and custom-role** accounts befo
 
 **Story openings and scroll scenes** (issue #274, migration `085_story_openings.sql`, additive): `drafts.opening_design` (NULL keeps what the story has, 0 none), `stories.opening` (the published snapshot, JSON) and `design_thumbs` (small copies of designs). Neither is part of the story file format. **Rolling back** to the release before it is safe: it ignores them, so stories show their ordinary opening, and `scrollScenes` reads as Standard. A story that is not changed there has both again after updating. A story published there (or a draft opened or saved there) keeps its stored opening, but its **Scroll scenes become Standard for good**: that release writes the design it read. Choose Scroll scenes again after updating. Small copies of a changed or deleted photo go even while that release runs: two triggers in the migration remove them.
 
+**Motion choices** (issue #283, no migration): `moStill`, `moEnter`, `moWords`, `moSettle`, `moDrift`, `moHover` and `moGrow` inside `site_appearance.design`. **Rolling back** to a release without them is safe: the public site moves as it used to and nothing is lost. A release that has site designs (#282) but not these keeps the values when it saves and names them as newer choices; an earlier one ignores the column. The choices return after updating again.
+
 ## Writing stories directly
 
 Write stories in the dashboard (**New story** in `/admin`). The Markdown format below is the archive format in `src/content/stories/` (frozen: the site does not read it, except once when adopting) and the format `scripts/import-git-stories.mjs` reads for a story committed by hand:

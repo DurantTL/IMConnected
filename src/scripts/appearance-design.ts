@@ -1,7 +1,7 @@
 // The appearance screen with JavaScript (issue #282): style sets fill the choices in place, and a preview beside them
 // (on a phone, on demand) follows every change. It posts the form to the ordinary preview route, which saves nothing, and
 // shows the answer in a frame that runs no scripts. Without this file the same buttons post the page and open a tab.
-import { DESIGN_FIELDS, STYLE_SETS, setOf, type Design } from '../lib/site-design';
+import { DESIGN_FIELDS, MOTION_SETS, STYLE_SETS, mergeGroup, motionSetOf, setOf, type Design } from '../lib/site-design';
 
 const form = document.querySelector<HTMLFormElement>('#appearance-form');
 const panel = document.querySelector<HTMLElement>('[data-preview]');
@@ -28,7 +28,8 @@ function start(form: HTMLFormElement, panel: HTMLElement) {
       form.querySelector<HTMLElement>(`[data-sample="${name}"]`)!.style.fontFamily = key ? `'sd-${key}', 'sd-${key}-fb', ${generic}` : generic;
     }
     const chosen = setOf(current());
-    for (const b of form.querySelectorAll<HTMLButtonElement>('.sd-set')) b.setAttribute('aria-pressed', String(b.value === chosen));
+    const motion = motionSetOf(current());
+    for (const b of form.querySelectorAll<HTMLButtonElement>('.sd-set')) b.setAttribute('aria-pressed', String(b.value === (b.name === 'motion' ? motion : chosen)));
   };
 
   const scale = () => {
@@ -65,11 +66,14 @@ function start(form: HTMLFormElement, panel: HTMLElement) {
     changed();
   });
   form.addEventListener('click', (e) => {
-    const button = (e.target as Element).closest<HTMLButtonElement>('button[name="set"]');
+    const button = (e.target as Element).closest<HTMLButtonElement>('button[name="set"], button[name="motion"]');
     if (!button) return;
     e.preventDefault();
-    const found = button.value === 'today' ? { label: 'Today’s look', design: {} as Design } : STYLE_SETS.find((s) => s.key === button.value)!;
-    for (const f of DESIGN_FIELDS) select(f.key).value = found.design[f.key] ?? '';
+    const motion = button.name === 'motion';
+    const found = button.value === 'today' ? { label: motion ? 'Today’s movement' : 'Today’s look', design: {} as Design }
+      : (motion ? MOTION_SETS : STYLE_SETS).find((s) => s.key === button.value)!;
+    const next = mergeGroup(current(), found.design, motion);
+    for (const f of DESIGN_FIELDS) select(f.key).value = next[f.key] ?? '';
     changed(`${found.label} is filled in below. It is not saved yet.`);
   });
   pick.addEventListener('change', () => { frame.contentWindow?.scrollTo(0, 0); void show(); });

@@ -85,6 +85,15 @@ libraries, new autoplay, animating anything but transform and opacity, layout sh
 unreadable while waiting for a script, anything on the first screen waiting to appear, animated focus
 rings, anything available only on hover, motion in print or in `/admin`, and `will-change` left on.
 
+**Optional motion choices (owner decision, issues #199 and #283).** An organization may choose more on
+`/admin/appearance`; every choice is off by default and the list above is what a site has until then. A chosen
+effect may only be one of these: parts fading, rising, sliding, growing or wiping in once as they come into view;
+the headline arriving word by word; the main photo settling once; photos drifting inside their frames as the page is
+scrolled; a story underlined, lifted (its contents, never the card) or zoomed when pointed at. A choice can also turn
+all movement off. The same rules hold: transform, translate, scale and opacity only, never on the element that takes
+the click, nothing hidden while waiting, and still under reduced motion and in print. Details:
+`docs/MOTION-AND-PARTS.md`.
+
 ## Identity that stays
 
 - Navy and the existing colour tokens in `src/styles/global.css` `:root` (the **Current** theme); the current type system

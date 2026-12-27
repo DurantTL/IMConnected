@@ -354,6 +354,11 @@ export const GUIDES: Guide[] = [
     'Check the live preview (on a phone, press “Show preview”).',
     'Press “Save appearance”. “Back to today’s look” puts the fonts and styles back.',
   ]),
+  g('motion', 'appearance', 'Choose how the public site moves', 'motion animation movement still calm cinematic lively gentle', '/admin/appearance', [
+    'Under “Motion”, press None, Gentle, Lively or Cinematic, or set each effect on its own.',
+    'Use a Preview button to watch it (the side preview holds still).',
+    'Press “Save appearance”. “As it is today” brings back the movement the site started with.',
+  ]),
   g('backups', 'backups', 'Check that backups are on', 'backup copy google drive safe restore', '/admin/backups', [
     'This page says whether backups are on, and when the last one worked.',
     'If they are off, the page says what is missing.',

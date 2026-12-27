@@ -4,7 +4,7 @@ import { can } from '../../lib/permissions';
 // data-theme themselves, so they show each theme's real tokens; the dashboard's own colors never change.
 import Admin from '../../layouts/Admin.astro';
 import { readAppearance, saveAppearance, unknownDesign } from '../../lib/appearance-store';
-import { DESIGN_FIELDS, STYLE_SETS, setOf, type Design } from '../../lib/site-design';
+import { DESIGN_FIELDS, MOTION_SETS, STYLE_SETS, mergeGroup, motionSetOf, setOf, type Design } from '../../lib/site-design';
 import { HEAD_FONTS, TEXT_FONTS } from '../../lib/site-fonts';
 import { designFromForm } from '../../lib/design-form';
 import { otherUser, OTHER_USER } from '../../lib/page-user';
@@ -30,11 +30,18 @@ if (Astro.request.method === 'POST') {
       const posted = designFromForm(form);
       theme = readableTheme(form.get('theme')); accents = form.has('section_accents'); design = posted ?? design;
       const set = String(form.get('set') ?? '');
-      if (set) {
+      const motion = String(form.get('motion') ?? '');
+      if (motion) {
+        // A motion choice fills in the movement fields only; nothing is saved until Save.
+        const found = MOTION_SETS.find((x) => x.key === motion);
+        if (!found) throw new Error('Choose one of the listed motion choices.');
+        design = mergeGroup(design, found.design, true); version = Number(sent);
+        staged = `${motion === 'today' ? 'Today’s movement' : found.label} is filled in below. It is not saved yet.`;
+      } else if (set) {
         // A style set or "Back to today's look" only fills in the choices; nothing is saved until Save.
         const found = set === 'today' ? { label: 'Today’s look', design: {} } : STYLE_SETS.find((x) => x.key === set);
         if (!found) throw new Error('Choose one of the listed style sets.');
-        design = found.design; version = Number(sent);
+        design = mergeGroup(design, found.design, false); version = Number(sent);
         staged = `${found.label} is filled in below. It is not saved yet.`;
       } else {
         const result = saveAppearance(form.get('theme'), accents, Number(sent), user.id, clientIp(Astro.request, Astro.clientAddress),
@@ -50,6 +57,7 @@ if (Astro.request.method === 'POST') {
 }
 const unknown = unknownDesign();
 const chosenSet = setOf(design);
+const chosenMotion = motionSetOf(design);
 const fontSheets = [...new Set([...STYLE_SETS.map((x) => x.design.headFont), design.headFont].filter(Boolean))].map((k) => `/site-design/fonts/${k}/head.css`)
   .concat(design.textFont ? [`/site-design/fonts/${design.textFont}/text.css`] : []);
 const family = (key: string | undefined, fallback: string) => (key ? `'sd-${key}', 'sd-${key}-fb', ${fallback}` : fallback);
@@ -59,7 +67,7 @@ try { stories = (await getPublicStories()).slice(0, 50).map((s) => ({ id: s.id, 
 ---
 <Admin title="Appearance" current="appearance" wide>
   {fontSheets.map((href) => <link rel="stylesheet" href={href} />)}
-  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Appearance</h1><p class="admin-note">Choose the fonts, styles and accent colors of the public site. The logo stays, and the dashboard and emails do not change. Nothing changes on the site until you save.</p></div></div>
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Appearance</h1><p class="admin-note">Choose the fonts, styles, movement and accent colors of the public site. The logo stays, and the dashboard and emails do not change. Nothing changes on the site until you save.</p></div></div>
   {error && <p class="admin-error" role="alert">{error}</p>}
   {success && <p class="admin-ok" role="status">{success}</p>}
   {unknown.length > 0 && <p class="admin-error">A newer version of this site saved a choice this version does not know ({unknown.join(', ')}). The site shows today’s look for it, and saving keeps it unless you choose something else there or tick “Remove it” below.</p>}
@@ -113,6 +121,25 @@ try { stories = (await getPublicStories()).slice(0, 50).map((s) => ({ id: s.id, 
           </label>
         ))}
       </div>
+    </fieldset>
+    <fieldset>
+      <legend>Motion</legend>
+      <p class="admin-note">How the public site moves. Choose one, then change any part of it below. People who ask their device for less motion never see any of it.</p>
+      <div class="sd-sets">
+        {MOTION_SETS.map((x) => (
+          <button class="sd-set sd-motion" type="submit" name="motion" value={x.key} aria-pressed={x.key === chosenMotion ? 'true' : 'false'}>
+            <span class="sd-set-words"><strong>{x.label}</strong><span class="admin-note">{x.hint}</span></span>
+          </button>
+        ))}
+      </div>
+      <div class="sd-fields">
+        {DESIGN_FIELDS.filter((f) => f.group === 'motion').map((f) => (
+          <label class="sd-field"><span>{f.label}</span>
+            <select name={`sd_${f.key}`} data-field={f.key}>{f.options.map(([v, words]) => <option value={v} selected={(design[f.key] ?? '') === v}>{words}</option>)}</select>
+          </label>
+        ))}
+      </div>
+      <p class="admin-note">The live preview beside this page holds still. To watch the movement, use a Preview button below, which opens the real page.</p>
     </fieldset>
     <fieldset>
       <legend>Color theme</legend>

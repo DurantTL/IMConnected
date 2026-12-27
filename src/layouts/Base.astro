@@ -6,7 +6,7 @@ import viewTransitionCss from '../styles/view-transitions.css?inline';
 import viewTransitionScript from '../scripts/view-transition.js?raw';
 import { readAppearance } from '../lib/appearance-store';
 import { appearanceAttrs, THEME_INFO } from '../lib/themes';
-import { designStylesheets, ownFonts } from '../lib/site-design';
+import { designStylesheets, motionReplaces, motionScript, ownFonts } from '../lib/site-design';
 import { organizationFor } from '../lib/organization';
 import { mediaPhotoSize } from '../lib/story-design-photo';
 import { findLanguage } from '../lib/languages';
@@ -49,6 +49,9 @@ const appearance = Astro.isPrerendered ? undefined : (Astro.locals.appearance ??
 const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
 // A chosen font (issue #282) means every font comes from this server; without one the head is as it always was.
 const fonts = ownFonts(appearance?.design);
+// Motion choices (issue #283): which of the site's own movements they replace. Nothing for today's look.
+const replaced = motionReplaces(appearance?.design);
+const motion = motionScript(appearance?.design);
 // Visitor numbers (issue #279): public pages only, while the feature is on. Pages built ahead of time get the script
 // while being sent (theme-static.ts).
 const counting = !Astro.isPrerendered && !preview && transitions && featureOn('visitors');
@@ -83,9 +86,9 @@ const counting = !Astro.isPrerendered && !preview && transitions && featureOn('v
     {!fonts && <link
       href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
       rel="stylesheet"
-    />}{designStylesheets(appearance?.design).map((href) => <link rel="stylesheet" href={href} />)}
-    {transitions && <style is:inline set:html={viewTransitionCss}></style>}
-    {transitions && <script is:inline set:html={viewTransitionScript}></script>}
+    />}{designStylesheets(appearance?.design).map((href) => <link rel="stylesheet" href={href} />)}{motion && <script is:inline src={motion}></script>}
+    {transitions && !replaced.transitions && <style is:inline set:html={viewTransitionCss}></style>}
+    {transitions && !replaced.photoGrow && <script is:inline set:html={viewTransitionScript}></script>}
     {/* Hold the first paint until <main> has started (painting resumes then, not when it ends), so a transition
         has some of the page it is fading to. Only where transitions run. */}
     {transitions && <link rel="expect" href="#main" blocking="render" media="(prefers-reduced-motion: no-preference)" />}
@@ -101,6 +104,6 @@ const counting = !Astro.isPrerendered && !preview && transitions && featureOn('v
     <Footer />{counting && <script is:inline set:html={COUNT_SCRIPT}></script>}
   </body>
 </html>
-<script>
+{!replaced.entrances && <script>
   import '../scripts/site-motion';
-</script>
+</script>}
