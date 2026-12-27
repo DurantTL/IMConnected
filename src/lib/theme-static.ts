@@ -12,7 +12,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './db/db-core.mjs';
-import { defaultAppearance, readableTheme, stampHtml, type Appearance } from './themes';
+import { appearanceOf, defaultAppearance, stampHtml, type Appearance } from './themes';
 import { organization } from './organization';
 import { isDefaultOrganization } from './organization-rules';
 import { stampOrganization } from './organization-static';
@@ -23,8 +23,8 @@ function peekAppearance(): Appearance {
   try {
     db = new DatabaseSync(path.join(dataDir(), 'imconnected.db'), { readOnly: true });
     db.exec('PRAGMA busy_timeout = 50;'); // this read blocks the whole server, so a locked database is not waited for
-    const r = db.prepare('SELECT version,theme,section_accents FROM site_appearance WHERE id=1').get() as { version: number; theme: string; section_accents: number } | undefined;
-    return r ? { version: r.version, theme: readableTheme(r.theme), sectionAccents: r.section_accents === 1 } : defaultAppearance();
+    const r = db.prepare('SELECT * FROM site_appearance WHERE id=1').get() as Parameters<typeof appearanceOf>[0] | undefined; // * : before migration 091 there is no design column
+    return r ? appearanceOf(r) : defaultAppearance();
   } catch {
     return defaultAppearance(); // no database or no table yet, or unreadable: the file as built
   } finally {
@@ -36,7 +36,7 @@ function peekAppearance(): Appearance {
 export function themedHtmlFile(file: string): string | null {
   try {
     const appearance = peekAppearance(), org = organization(); // the organization details (issue #255) too
-    const themed = appearance.theme !== 'current' || appearance.sectionAccents;
+    const themed = appearance.theme !== 'current' || appearance.sectionAccents || !!appearance.design; // and fonts and styles (issue #282)
     const off = featuresOff(); // and what is turned off (issue #296)
     // Visitor numbers (issue #279). Not the "not found" page, nor the page an emailed link with a secret opens.
     const counted = featureOn('visitors') && !/[\\/](?:404\.html|confirm[\\/]index\.html)$/.test(file);

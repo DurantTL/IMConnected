@@ -3,7 +3,11 @@ import { can } from '../../lib/permissions';
 // Color theme and section accents (issue #196). Plain form posts, no JavaScript needed. The theme samples carry
 // data-theme themselves, so they show each theme's real tokens; the dashboard's own colors never change.
 import Admin from '../../layouts/Admin.astro';
-import { readAppearance, saveAppearance } from '../../lib/appearance-store';
+import { readAppearance, saveAppearance, unknownDesign } from '../../lib/appearance-store';
+import { DESIGN_FIELDS, STYLE_SETS, setOf, type Design } from '../../lib/site-design';
+import { HEAD_FONTS, TEXT_FONTS } from '../../lib/site-fonts';
+import { designFromForm } from '../../lib/design-form';
+import { otherUser, OTHER_USER } from '../../lib/page-user';
 import { THEME_KEYS, THEME_INFO, DEFAULT_THEME, readableTheme } from '../../lib/themes';
 import { getPublicStories } from '../../lib/public-stories';
 import { sections } from '../../lib/sections';
@@ -13,31 +17,103 @@ export const prerender = false;
 const user = Astro.locals.user!;
 if (!can(user, 'appearance.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
-let saved = readAppearance(), theme = saved.theme, accents = saved.sectionAccents;
-let error = '', success = '';
+let saved = readAppearance(), theme = saved.theme, accents = saved.sectionAccents, design: Design = saved.design ?? {};
+let error = '', success = '', staged = '', version = saved.version;
 if (Astro.request.method === 'POST') {
   try {
     const form = await readFormLimited(Astro.request, 8 * 1024);
     if (!form || form === 'too_big') throw new Error('The form is unreadable or too large.');
-    const version = String(form.get('version') ?? '');
-    if (!/^\d{1,12}$/.test(version)) throw new Error('Reload the page before saving.');
-    theme = readableTheme(form.get('theme')); accents = form.has('section_accents');
-    const result = saveAppearance(form.get('theme'), accents, Number(version), user.id, clientIp(Astro.request, Astro.clientAddress));
-    saved = readAppearance();
-    theme = saved.theme; accents = saved.sectionAccents;
-    if (result === 'conflict') { Astro.response.status = 409; error = 'Someone else changed the appearance, so nothing was saved. The saved choice is shown below; make your change again.'; }
-    else success = result === 'unchanged' ? 'No changes to save.' : 'Appearance saved. The public site uses it from the next page view.';
-  } catch (e) { Astro.response.status = 400; error = e instanceof Error ? e.message : 'The appearance could not be saved.'; theme = saved.theme; accents = saved.sectionAccents; }
+    const sent = String(form.get('version') ?? '');
+    if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+    else {
+      if (!/^\d{1,12}$/.test(sent)) throw new Error('Reload the page before saving.');
+      const posted = designFromForm(form);
+      theme = readableTheme(form.get('theme')); accents = form.has('section_accents'); design = posted ?? design;
+      const set = String(form.get('set') ?? '');
+      if (set) {
+        // A style set or "Back to today's look" only fills in the choices; nothing is saved until Save.
+        const found = set === 'today' ? { label: 'Today’s look', design: {} } : STYLE_SETS.find((x) => x.key === set);
+        if (!found) throw new Error('Choose one of the listed style sets.');
+        design = found.design; version = Number(sent);
+        staged = `${found.label} is filled in below. It is not saved yet.`;
+      } else {
+        const result = saveAppearance(form.get('theme'), accents, Number(sent), user.id, clientIp(Astro.request, Astro.clientAddress),
+          posted && { design: posted, replaceUnknown: form.has('replace_unknown') });
+        saved = readAppearance();
+        version = saved.version;
+        // On a conflict the posted choices stay in the form, so nothing has to be picked again.
+        if (result === 'conflict') { Astro.response.status = 409; error = 'Someone else changed the appearance, so nothing was saved. Your choices are still filled in below; save again to use them.'; }
+        else { theme = saved.theme; accents = saved.sectionAccents; design = saved.design ?? {}; success = result === 'unchanged' ? 'No changes to save.' : 'Appearance saved. The public site uses it from the next page view.'; }
+      }
+    }
+  } catch (e) { Astro.response.status = 400; error = e instanceof Error ? e.message : 'The appearance could not be saved.'; theme = saved.theme; accents = saved.sectionAccents; design = saved.design ?? {}; version = saved.version; }
 }
+const unknown = unknownDesign();
+const chosenSet = setOf(design);
+const fontSheets = [...new Set([...STYLE_SETS.map((x) => x.design.headFont), design.headFont].filter(Boolean))].map((k) => `/site-design/fonts/${k}/head.css`)
+  .concat(design.textFont ? [`/site-design/fonts/${design.textFont}/text.css`] : []);
+const family = (key: string | undefined, fallback: string) => (key ? `'sd-${key}', 'sd-${key}-fb', ${fallback}` : fallback);
+const shown = sections().filter((x) => x.key);
 let stories: { id: string; title: string }[] = [];
 try { stories = (await getPublicStories()).slice(0, 50).map((s) => ({ id: s.id, title: s.data.title })); } catch { /* the story preview is then not offered */ }
 ---
 <Admin title="Appearance" current="appearance" wide>
-  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Appearance</h1><p class="admin-note">Choose the accent colors of the public site: links, buttons, labels, soft backgrounds and lines. Navy, the logo and the typefaces stay, and the dashboard does not change. Preview before saving.</p></div></div>
+  {fontSheets.map((href) => <link rel="stylesheet" href={href} />)}
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Appearance</h1><p class="admin-note">Choose the fonts, styles and accent colors of the public site. The logo stays, and the dashboard and emails do not change. Nothing changes on the site until you save.</p></div></div>
   {error && <p class="admin-error" role="alert">{error}</p>}
   {success && <p class="admin-ok" role="status">{success}</p>}
-  <form method="post" class="appearance-editor" action="/admin/appearance">
-    <input type="hidden" name="version" value={saved.version} />
+  {unknown.length > 0 && <p class="admin-error">A newer version of this site saved a choice this version does not know ({unknown.join(', ')}). The site shows today’s look for it, and saving keeps it unless you choose something else there or tick “Remove it” below.</p>}
+  <div class="sd-layout">
+  <form method="post" class="appearance-editor" action="/admin/appearance" id="appearance-form">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <input type="hidden" name="design_present" value="1" />
+    <button class="sd-default" type="submit" tabindex="-1" aria-hidden="true">Save appearance</button>
+    <p class="admin-ok sd-staged" role="status" data-staged hidden={!staged}>{staged}</p>
+    <fieldset>
+      <legend>Style sets</legend>
+      <p class="admin-note">Fonts and details that go together. Choose one, then change anything you like. The color theme is chosen separately.</p>
+      <div class="sd-sets">
+        {STYLE_SETS.map((x) => (
+          <button class="sd-set" type="submit" name="set" value={x.key} aria-pressed={x.key === chosenSet ? 'true' : 'false'}>
+            <span class="sd-set-sample" style={`font-family: ${family(x.design.headFont, 'Georgia, serif')}`} aria-hidden="true">Aa</span>
+            <span class="sd-set-words"><strong>{x.label}</strong><span class="admin-note">{x.hint}</span></span>
+          </button>
+        ))}
+      </div>
+      <button class="cms-btn secondary" type="submit" name="set" value="today">Back to today’s look</button>
+      <p class="admin-note">Fonts and styles go back to the way the site first looked. The color theme stays as chosen below.</p>
+    </fieldset>
+    <fieldset>
+      <legend>Fonts</legend>
+      <p class="admin-note">Every font comes from this site’s own server. They cover English, Spanish, French, Portuguese, Polish and other Latin alphabets; other scripts, such as Korean or Arabic, use the reader’s own font.</p>
+      <div class="sd-fields">
+        {DESIGN_FIELDS.filter((f) => f.group === 'fonts').map((f) => (
+          <label class="sd-field"><span>{f.label}</span>
+            <select name={`sd_${f.key}`} data-field={f.key}>{f.key === 'headFont' || f.key === 'textFont'
+              ? [<option value="" selected={!design[f.key]}>Today’s lettering</option>, ...[...new Set((f.key === 'headFont' ? HEAD_FONTS : TEXT_FONTS).map((x) => x.kind))].map((kind) => (
+                  <optgroup label={({ serif: 'Serif', sans: 'Sans serif', slab: 'Slab serif', display: 'Display', handwriting: 'Handwriting' })[kind]}>
+                    {(f.key === 'headFont' ? HEAD_FONTS : TEXT_FONTS).filter((x) => x.kind === kind).map((x) => <option value={x.key} selected={design[f.key] === x.key}>{x.label}</option>)}
+                  </optgroup>))]
+              : f.options.map(([v, words]) => <option value={v} selected={(design[f.key] ?? '') === v}>{words}</option>)}</select>
+          </label>
+        ))}
+      </div>
+      <div class="sd-type-sample" aria-hidden="true">
+        <p class="sd-type-head" data-sample="head" style={`font-family: ${family(design.headFont, 'Georgia, serif')}`}>Neighbors gather for a day of service</p>
+        <p class="sd-type-text" data-sample="text" style={`font-family: ${family(design.textFont, 'system-ui, sans-serif')}`}>Volunteers of all ages spent the morning painting, planting and sharing a meal. <strong>Bold</strong> and <em>italic</em> look like this.</p>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Styles</legend>
+      <div class="sd-fields">
+        {DESIGN_FIELDS.filter((f) => f.group === 'styles').map((f) => (
+          <label class="sd-field"><span>{f.label}</span>
+            <select name={`sd_${f.key}`} data-field={f.key}>{f.options.map(([v, words]) => <option value={v} selected={(design[f.key] ?? '') === v}>{words}</option>)}</select>
+          </label>
+        ))}
+      </div>
+    </fieldset>
     <fieldset>
       <legend>Color theme</legend>
       <div class="theme-cards">{THEME_KEYS.map((key) => (
@@ -58,10 +134,11 @@ try { stories = (await getPublicStories()).slice(0, 50).map((s) => ({ id: s.id, 
       <p class="admin-note" id="accents-note">Off by default. The color shows on the section’s labels and section page. The section’s name is always written beside it. These colors are the same under every theme.</p>
       <p class="accent-samples" data-section-accents="on" aria-hidden="true">{sections().map((s) => <span data-sec={s.key}>{s.label}</span>)}</p>
     </fieldset>
-    <div class="appearance-actions"><button class="cms-btn" type="submit">Save appearance</button></div>
+    {unknown.length > 0 && <label class="appearance-check"><input type="checkbox" name="replace_unknown" />Remove it: replace the choice this version does not know</label>}
+    <div class="appearance-actions" data-save><button class="cms-btn" type="submit">Save appearance</button></div>
     <fieldset class="appearance-preview-box">
       <legend>Preview without saving</legend>
-      <p class="admin-note">Opens the real page in a new tab with the choice above. Only you see it.</p>
+      <p class="admin-note">Opens the real page in a new tab with the choices above. Only you see it.</p>
       <div class="appearance-actions">
         <button class="cms-btn secondary" type="submit" name="page" value="home" formaction="/admin/appearance/preview" formtarget="_blank">Preview the home page<span class="sr-only"> (new tab)</span></button>
       </div>
@@ -71,10 +148,37 @@ try { stories = (await getPublicStories()).slice(0, 50).map((s) => ({ id: s.id, 
           <button class="cms-btn secondary" type="submit" name="page" value="story" formaction="/admin/appearance/preview" formtarget="_blank">Preview this story<span class="sr-only"> (new tab)</span></button>
         </div>
       ) : <p class="admin-note">A story preview appears here once a story is on the live site.</p>}
+      <div class="appearance-story">
+        <label>Section to preview<select name="section">{shown.map((x) => <option value={x.key}>{x.label}</option>)}</select></label>
+        <button class="cms-btn secondary" type="submit" name="page" value="section" formaction="/admin/appearance/preview" formtarget="_blank">Preview this section<span class="sr-only"> (new tab)</span></button>
+      </div>
     </fieldset>
   </form>
+  <aside class="sd-preview" aria-labelledby="sd-preview-title" data-preview hidden>
+    <div class="sd-preview-bar">
+      <h2 id="sd-preview-title">Live preview</h2>
+      <button class="cms-btn secondary sd-close" type="button" data-preview-close>Close</button>
+    </div>
+    <div class="sd-preview-tools">
+      <label><span class="sr-only">Page shown</span><select data-preview-page><option value="home">Home page</option>{stories.length > 0 && <option value="story">A story</option>}<option value="section">A section page</option></select></label>
+      <div class="sd-width" role="group" aria-label="Screen size">
+        <button type="button" aria-pressed="true" data-width="1280">Computer</button>
+        <button type="button" aria-pressed="false" data-width="390">Phone</button>
+      </div>
+    </div>
+    <p class="admin-note" role="status" data-preview-status></p>
+    <div class="sd-frame" data-frame><iframe title="Preview of the public site, not saved" sandbox="allow-same-origin" tabindex="-1"></iframe></div>
+  </aside>
+  </div>
+  <button class="cms-btn sd-open" type="button" data-preview-open hidden>Show preview</button>
 </Admin>
+<script>
+  import '../../scripts/appearance-design';
+</script>
 <style>
+  /* Enter in a field saves (not the first style set). Unseen, but a full-size target for anyone measuring. */
+  .sd-default { position: absolute; inline-size: 44px; block-size: 44px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
+
   .appearance-editor{display:grid;gap:18px}
   .appearance-editor fieldset{margin:0;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface);min-width:0}
   .appearance-editor legend{font-weight:700;padding:0 6px}
@@ -100,4 +204,40 @@ try { stories = (await getPublicStories()).slice(0, 50).map((s) => ({ id: s.id, 
   .appearance-story label{display:grid;gap:6px;font-size:.85rem;font-weight:600;flex:1 1 260px;min-width:0;max-width:520px}
   .appearance-story select{width:100%;min-height:44px;padding:9px;border:1px solid var(--adm-field);border-radius:7px;font:inherit;color:var(--ink);background:var(--adm-card, #fff)}
   .appearance-editor .cms-btn{min-height:44px}
+  .sd-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
+  .appearance-editor{min-width:0;grid-template-columns:minmax(0,1fr)}
+  .sd-sets{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:10px;margin:10px 0 14px}
+  .sd-set{display:flex;gap:12px;align-items:center;text-align:start;min-height:64px;padding:10px 12px;border:2px solid var(--adm-field);border-radius:10px;background:var(--adm-card, #fff);color:var(--ink);font:inherit;cursor:pointer;min-width:0}
+  .sd-set[aria-pressed=true]{border-color:var(--adm-navy);box-shadow:inset 0 0 0 1px var(--adm-navy)}
+  .sd-set:focus-visible{outline:3px solid var(--adm-navy);outline-offset:2px}
+  .sd-set-sample{flex:none;width:2.4em;font-size:1.6rem;line-height:1;text-align:center}
+  .sd-set-words{display:grid;min-width:0}.sd-set-words .admin-note{margin:0;font-size:.8rem}
+  .sd-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:12px;margin-top:10px}
+  .sd-field{display:grid;gap:6px;font-size:.85rem;font-weight:600;min-width:0;align-content:start}
+  .sd-field select,.sd-preview select{width:100%;min-height:44px;padding:9px;border:1px solid var(--adm-field);border-radius:7px;font:inherit;color:var(--ink);background:var(--adm-card, #fff)}
+  .sd-type-sample{margin-top:14px;padding:12px 14px;border:1px solid var(--line);border-radius:8px;overflow-wrap:anywhere}
+  .sd-type-head{margin:0 0 6px;font-size:1.7rem;font-weight:700;line-height:1.15}.sd-type-text{margin:0;font-size:1rem;line-height:1.55}
+  .sd-preview{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .sd-preview[hidden],.sd-open[hidden]{display:none}
+  .sd-preview-bar{display:flex;justify-content:space-between;align-items:center;gap:8px}.sd-preview-bar h2{margin:0;font-size:1rem}
+  .sd-preview-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}.sd-preview-tools label{flex:1 1 160px;min-width:0}
+  .sd-width{display:flex;border:1px solid var(--adm-field);border-radius:7px;overflow:hidden}
+  .sd-width button{min-height:44px;min-width:44px;padding:0 14px;border:0;background:var(--adm-card, #fff);color:var(--ink);font:inherit;cursor:pointer}
+  .sd-width button[aria-pressed=true]{background:var(--adm-navy);color:var(--adm-card, #fff)}
+  .sd-width button:focus-visible{outline:3px solid var(--adm-navy);outline-offset:-4px}
+  .sd-width button[aria-pressed=true]:focus-visible{outline-color:var(--adm-card, #fff)}
+  .sd-frame{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:var(--adm-card, #fff);height:min(70vh,640px);margin-top:8px}
+  .sd-frame iframe{position:absolute;top:0;left:0;border:0;transform-origin:0 0;background:var(--adm-card, #fff)}
+  @media(min-width:1100px){
+    .sd-layout.has-preview{grid-template-columns:minmax(0,1fr) minmax(360px,44%)}
+    .sd-preview{position:sticky;top:12px}
+    .sd-preview .sd-close,.sd-open{display:none}
+    .sd-frame{height:calc(100vh - 210px);min-height:320px}
+  }
+  @media(max-width:1099px){
+    .sd-preview{position:fixed;inset:0;z-index:100;border-radius:0;overflow:auto;display:flex;flex-direction:column}
+    .sd-preview:not(.is-open){display:none}
+    .sd-frame{flex:1 1 auto;height:auto;min-height:240px}
+    .sd-open{position:sticky;bottom:12px;margin-top:12px;min-height:44px;width:100%;z-index:5}
+  }
 </style>
