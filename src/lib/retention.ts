@@ -14,6 +14,7 @@ import { expireReturnedPhotos } from './my-profile';
 import { pruneLog } from './mail/log';
 import { pruneMisses } from './search-store';
 import { pruneMissed } from './redirect-store';
+import { pruneAudience } from './audience';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const AUDIT_RETENTION_MS = 2 * 365 * DAY_MS;
@@ -39,6 +40,7 @@ function safeRun(): void {
     pruneLog(); // the list of recent emails: 30 days at most (issue #248)
     pruneMisses(); // searches that found nothing: 90 days at most (issue #262)
     pruneMissed(); // missed addresses: 90 days at most (issue #263)
+    pruneAudience(); // visitor totals past the time they are kept (issue #279)
     const covers = sweepCovers(); // replaced newsletter covers past their grace period (issue #194)
     if (covers) console.log(`[retention] removed ${covers} old issue covers`);
     const expired = expireReturnedPhotos(); // photos of profile changes sent back over 30 days ago (issue #219)

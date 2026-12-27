@@ -150,6 +150,7 @@ const CASES = {
   'design.use': [[], page(() => `/admin/designs?draft=${D.own}`, 'Start a new design')],
   'design.manage': [[], page(() => '/admin/designs/templates', 'class="ds-tpl"')],
   'newsletter.edit': [[], page(() => '/admin/newsletters', 'New edition')],
+  'audience.view': [[], page(() => '/admin/audience', 'page views, not people')],
   // Issue #276: the draft button on an edition, with a made-up key saved and chosen. Connecting is administrators only.
   'newsletter.draft': [['newsletter.edit'], page(() => `/admin/newsletters/${D.edition}`, 'value="draft-ask"')],
   'author.manage': [[], page(() => '/admin/authors')],
@@ -184,7 +185,7 @@ const BASE_GRANTS = { 'calendar.view': 'all', 'media.use': 'all', 'design.use': 
 
 async function switches() {
   // Conferences and the magazine start off, and their screens with them (issues #267, #269).
-  run("INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?1, 1) ON CONFLICT (id) DO UPDATE SET config = ?1, version = version + 1", JSON.stringify({ on: ['groups', 'magazine', 'familynotices', 'languages', 'designs', 'newsletters'] }));
+  run("INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?1, 1) ON CONFLICT (id) DO UPDATE SET config = ?1, version = version + 1", JSON.stringify({ on: ['groups', 'magazine', 'familynotices', 'languages', 'designs', 'newsletters', 'visitors'] }));
   await new Promise((done) => setTimeout(done, 1300)); // the server reads the switches once a second
   run("INSERT INTO design_templates (name, version, data, created_at, updated_at) VALUES ('Synthetic template', 1, '{\"v\":1,\"idea\":\"\",\"bg\":{\"color\":\"#ffffff\",\"photo\":false,\"key\":\"\",\"z\":1,\"px\":50,\"py\":50,\"dim\":0,\"dimColor\":\"#000000\"},\"layers\":[]}', 1, 1)");
   check('every permission a role can hold has a case (writing your own drafts is always on; Connections is never offered)', PERMISSIONS.filter((p) => !p.floor && !p.adminOnly).every((p) => CASES[p.key]) && Object.keys(CASES).length === PERMISSIONS.filter((p) => !p.floor && !p.adminOnly).length);

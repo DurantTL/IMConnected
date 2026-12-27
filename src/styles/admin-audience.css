@@ -1,0 +1,42 @@
+/* Audience (issue #279). One hue for the one line, from the dashboard's tokens, so dark mode follows. */
+.au-intro { max-width: 60ch; }
+.au-periods ul { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 12px; padding: 0; }
+.au-periods a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; padding: 0 16px; border: 1px solid var(--adm-field); border-radius: 999px; color: var(--adm-ink); text-decoration: none; font-weight: 600; }
+.au-periods a[aria-current] { background: var(--adm-fill, var(--adm-navy-deep)); border-color: transparent; color: var(--adm-on-fill, #fff); }
+.admin-main section.au-card, .admin-main section.au-total, .admin-main section.au-empty { max-width: 52rem; min-width: 0; margin: 0 0 16px; }
+.au-card h2, .au-total h2, .au-empty h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.au-number { margin: 0; font-size: 2.4rem; font-weight: 700; line-height: 1.1; color: var(--adm-ink); }
+.au-total .admin-note { margin: 4px 0 0; }
+
+.au-chart { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 200px auto; column-gap: 8px; margin: 8px 0 0; }
+.au-y { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; margin: -6px 0 -4px; font-size: .8rem; color: var(--adm-muted); font-variant-numeric: tabular-nums; }
+.au-plot { position: relative; margin-right: 6px; touch-action: pan-y; }
+.au-plot svg { display: block; width: 100%; height: 200px; overflow: visible; }
+.au-grid { stroke: var(--adm-line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.au-line, .au-today { fill: none; stroke: var(--adm-navy, #0b3954); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.au-today { stroke-dasharray: 5 5; stroke-linecap: butt; }
+.au-gap { fill: var(--adm-line); opacity: .45; }
+.au-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--adm-card, #fff); border: 2px solid var(--adm-navy, #0b3954); box-sizing: border-box; }
+.au-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--adm-muted); pointer-events: none; }
+.au-cross::after { content: ''; position: absolute; top: var(--au-y, 50%); left: -4.5px; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--adm-navy, #0b3954); box-shadow: 0 0 0 2px var(--adm-card, #fff); }
+.au-off::after { display: none; }
+.au-x { grid-column: 2; display: flex; justify-content: space-between; margin: 6px 6px 0 0; font-size: .8rem; color: var(--adm-muted); }
+.au-x span:only-child { margin: 0 auto; }
+.au-read { min-height: 1.5em; margin: 6px 0 0; font-weight: 600; color: var(--adm-ink); }
+
+.au-card summary { min-height: 44px; display: flex; align-items: center; gap: 8px; cursor: pointer; font-weight: 600; }
+.au-card summary::before { content: '▸' / ''; }
+.au-card details[open] > summary::before { content: '▾' / ''; }
+.au-scroll { max-height: 360px; overflow: auto; }
+.au-table { width: 100%; border-collapse: collapse; }
+.au-table th, .au-table td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--adm-line); text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
+.au-table thead th { color: var(--adm-muted); font-size: .85rem; font-weight: 600; }
+.au-table tbody th { font-weight: 500; }
+.au-table .au-num { text-align: right; padding-right: 0; padding-left: 12px; width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.au-rows tbody th a { display: inline-block; min-height: 44px; min-width: 44px; padding: 10px 0; box-sizing: border-box; }
+.au-table small { display: block; color: var(--adm-muted); }
+.au-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--adm-navy, #0b3954); opacity: .7; }
+.au-save { margin: 8px 0 0; }
+.au-save a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.au-card code { white-space: nowrap; }
+.au-select { min-height: 44px; min-width: 12rem; padding: 8px 12px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }

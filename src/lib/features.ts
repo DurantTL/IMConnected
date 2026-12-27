@@ -1,5 +1,6 @@
 // Which features are on (issue #296): the one module that reads the feature_settings row. Everything else asks
-// featureOn('events') (or one of the helpers here, which all ask it). No row, or an unreadable one, is everything on.
+// featureOn('events') (or one of the helpers here, which all ask it). No row, or an unreadable one, is what a new site has:
+// everything on except the features that start off.
 //
 // Like organization.ts, the row is read on its own read-only connection, kept one second and cleared at once by a save
 // in this process. Explicit .ts imports: permissions.ts uses this one and tests load that straight from source.
@@ -8,7 +9,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { dataDir } from './db/db-core.mjs';
 import { CONTENT_TYPES, isContentType, TYPE_FEATURE, TYPE_SQL, type ContentType } from './content-types.ts';
-import { FEATURE_KEYS, FEATURES, pathIsOff, readFeaturesRow, type FeatureEntry, type FeatureKey } from './features-rules.ts';
+import { FEATURE_KEYS, FEATURES, pathIsOff, readFeaturesRow, STARTS_OFF, type FeatureEntry, type FeatureKey } from './features-rules.ts';
 
 export type { FeatureKey };
 
@@ -39,7 +40,7 @@ function peek(): string {
   }
 }
 
-/** The features turned off. Never throws: with nothing saved or nothing readable, none. */
+/** The features turned off. Never throws: with nothing saved or nothing readable, those that start off. */
 export function featuresOff(): readonly FeatureKey[] {
   const now = Date.now();
   if (cache && now - cache.at < TTL_MS && now >= cache.at) return cache.off;
@@ -48,7 +49,7 @@ export function featuresOff(): readonly FeatureKey[] {
     raw = peek();
   } catch {
     // Keep what was last read: a moment's lock must not bring back what was turned off.
-    if (!cache) cache = { at: now, raw: null, off: [] };
+    if (!cache) cache = { at: now, raw: null, off: STARTS_OFF };
     cache.at = now;
     return cache.off;
   }
