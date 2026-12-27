@@ -157,6 +157,8 @@ function table() {
 // (Reader search, issue #262, added a menu link after the rules.)
 const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
   .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search|google|redirects|site-check)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search|google|redirects|site-check)"[\s\S]*?<\/a>/g, '')
+  // The Scroll scenes choice came with #274; the release before has no such label, and its note names two designs.
+  .replace(/<label class="ed-design"><input[^>]*value="scrollScenes"[^>]*>[\s\S]*?<\/label>/g, '').replaceAll('Feature, Photo essay and Scroll scenes', 'Feature and Photo essay')
   .replace(/data-beat="\d+"/g, '').replace(/( min="\d{4}-\d\d-\d\dT)\d\d:\d\d"/g, '$1"').replace(/\d{13,}/g, 'T').replace(/>\s+</g, '><');
 async function unchanged(old) {
   section('nothing saved: the same pages and answers as the release before');

@@ -237,14 +237,14 @@ function rules() {
   const newer = D.readData(JSON.stringify({ ...good, blocks: [{ ...D.newBlock('text', 1), type: 'hologram' }] }));
   check('a newer kind of block reads as made by a newer version', newer.newer === true);
   check('an unreadable row does not throw', D.readData('not json').newer === true && D.readData('null').blocks.length === 0);
-  check('pictures from Studio are not offered yet', !D.OFFERED.includes('design') && D.TYPES.includes('design'));
+  check('a picture from Studio is a kind of block', D.OFFERED.includes('design') && D.TYPES.includes('design'));
 
   const plain = { settings: D.DEFAULT_SETTINGS, blocks: [1, 2, 3].map((i) => D.newBlock('heading', i)) };
   const order = (d) => d.blocks.map((b) => b.id).join();
   check('blocks move, copy and go', order(D.applyOp(plain, 'down:1')) === '2,1,3' && order(D.applyOp(plain, 'up:3')) === '1,3,2' && order(D.applyOp(plain, 'move:1:2')) === '2,3,1' && D.applyOp(plain, 'copy:1').blocks.length === 4 && order(D.applyOp(plain, 'remove:2')) === '1,3');
   check('every look can be worn and passes', D.LOOKS.every((l) => D.checkData({ v: 1, ...D.wearLook(hostileData(), l.key) }).ok || D.checkData(JSON.parse(D.serializeData(D.wearLook(plain, l.key)))).ok));
   for (const look of D.LOOKS) validEmail(`look ${look.key}`, E.emailHtml(doc, context()).length ? E.emailHtml({ ...doc, data: D.wearLook(data, look.key) }, context()) : '');
-  const fields = F.blocksHtml(data, { pictures: '/api/admin/newsletters/picture/', stories: context().stories, choices: [{ from: 'library:x', src: '/x', label: HOSTILE }] });
+  const fields = F.blocksHtml(data, { pictures: '/api/admin/newsletters/picture/', stories: context().stories, choices: [{ from: 'library:x', src: '/x', label: HOSTILE }], designs: [{ from: 'design:1', src: '/x', label: HOSTILE }] });
   check('the block cards escape what was typed', !/<script|<img src=x|onerror=alert\(2\)>/i.test(fields.replace(/&lt;[\s\S]*?&gt;/g, '')));
   check('a hard-to-read pair is pointed out', E.hardToRead({ subject: '', preview: '', data: { settings: D.DEFAULT_SETTINGS, blocks: [{ ...D.newBlock('text', 1), text: 'x', color: '#dddddd' }], next: 2 } }, context()).length === 1);
   looksAndOutlook();

@@ -43,15 +43,15 @@ function collect(el: Element, out: string[]): void {
 }
 
 /**
- * The text blocks to read, in order: title, dek, key points and event/announcement details (when present), then the
+ * The text blocks to read, in order: title, dek (in the header, or in the design that opens the story: issue #274), key points and event/announcement details (when present), then the
  * article body and any corrections (issue #191: a listener must hear what a reader is told was wrong).
  */
 export function storyBlocks(root: ParentNode = document): string[] {
   const out: string[] = [];
-  for (const sel of ['.article-heading h1', '.article-heading .dek', '.key-points', '.announcement-details', '.story-live .live-when', '#article-body', '.story-corrections']) {
+  for (const sel of ['.opening-design h1, .article-heading h1', '.opening-design [data-says="dek"], .article-heading .dek', '.key-points', '.announcement-details', '.story-live .live-when', '#article-body', '.story-corrections']) {
     const el = root.querySelector(sel);
     if (!el) continue;
-    if (/^H[1-6]$/.test(el.tagName) || el.classList.contains('dek')) { const t = inlineText(el).replace(/\s+/g, ' ').trim(); if (t) out.push(t); } else collect(el, out);
+    if (/^H[1-6]$/.test(el.tagName) || el.matches('.dek, [data-says]')) { const t = inlineText(el).replace(/\s+/g, ' ').trim(); if (t) out.push(t); } else collect(el, out);
   }
   return out;
 }

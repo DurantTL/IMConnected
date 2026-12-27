@@ -13,8 +13,7 @@ export const TYPES = ['story', 'text', 'heading', 'button', 'quote', 'video', 's
 export type BlockType = (typeof TYPES)[number];
 export const TYPE_NAMES: Record<BlockType, string> = { story: 'Story', text: 'Text', heading: 'Heading', button: 'Button', quote: 'Quote', video: 'Video link', sponsor: 'Sponsor', social: 'Social links', divider: 'Line', picture: 'Picture', design: 'Studio picture' };
 /** The blocks the Add menu offers. A Studio picture is kept in the data but arrives later. */
-export const OFFERED: readonly BlockType[] = ['text', 'heading', 'button', 'divider', 'picture', 'sponsor', 'quote', 'video', 'social'];
-export const DESIGN_LATER = 'Pictures from Studio arrive with the next update.';
+export const OFFERED: readonly BlockType[] = ['text', 'heading', 'button', 'divider', 'picture', 'design', 'sponsor', 'quote', 'video', 'social'];
 
 export const PLACES = { auto: 'Automatic', top: 'Above', left: 'Left', right: 'Right', none: 'No photo' } as const;
 export type Place = keyof typeof PLACES;
@@ -53,7 +52,7 @@ export const NO_PIC: Pic = { full: '', file: '', w: 0, h: 0, from: '', alt: '', 
 /** The widest copy: twice the email's 600 pixels. */
 export const PICTURE_WIDTH = 1200;
 export const PICTURE_FILE = /^[0-9a-f]{64}\.(?:jpg|png)$/;
-export const PICTURE_FROM = /^(?:|upload|story:[a-z0-9][a-z0-9-]{0,199}:\d{1,2}|library:[0-9a-f]{64})$/;
+export const PICTURE_FROM = /^(?:|upload|story:[a-z0-9][a-z0-9-]{0,199}:\d{1,2}|library:[0-9a-f]{64}|design:[1-9]\d{0,11})$/;
 
 export interface Link { label: string; url: string }
 export interface Block {
@@ -65,7 +64,7 @@ export interface Block {
   url: string; who: string; slug: string;
   /** A story's words for this newsletter; '' = the story's own. */
   title: string; summary: string;
-  alt: string; place: Place; pic: Pic; links: Link[]; design: number;
+  alt: string; place: Place; pic: Pic; links: Link[];
   bg: string; color: string; align: Align; size: number; space: number;
 }
 export interface Settings {
@@ -79,7 +78,7 @@ export interface EditionData { settings: Settings; blocks: Block[]; next: number
 
 export const DEFAULT_SETTINGS: Settings = { look: 'classic', style: 'rows', font: 'serif', color: '#13294b', accent: '#9a3324', own: false, button: 'Read the story', lead: true, photos: true, shape: 'original' };
 export const newBlock = (type: BlockType, id: number): Block => ({
-  id, type, text: '', label: '', url: '', who: '', slug: '', title: '', summary: '', alt: '', place: 'auto', pic: { ...NO_PIC }, links: [], design: 0,
+  id, type, text: '', label: '', url: '', who: '', slug: '', title: '', summary: '', alt: '', place: 'auto', pic: { ...NO_PIC }, links: [],
   bg: '', color: '', align: 'auto', size: 0, space: 14,
 });
 /** The number for a new block: never one that is, or was, in this edition. */
@@ -95,7 +94,7 @@ export function withBlock(data: EditionData, block: Block, at = data.blocks.leng
 export const FIELDS: Record<BlockType, readonly (keyof Block)[]> = {
   story: ['slug', 'title', 'summary', 'label', 'place', 'pic', 'alt'], text: ['text'], heading: ['text'], button: ['label', 'url'],
   quote: ['text', 'who'], video: ['label', 'url', 'pic', 'alt'], sponsor: ['label', 'url', 'pic', 'alt'], social: ['links'],
-  divider: [], picture: ['pic', 'alt', 'url'], design: ['design', 'alt'],
+  divider: [], picture: ['pic', 'alt', 'url'], design: ['pic', 'alt', 'url'],
 };
 const STYLE_FIELDS = ['bg', 'color', 'align', 'size', 'space'] as const;
 const LENGTHS: Partial<Record<keyof Block, number>> = { label: LIMITS.label, url: LIMITS.url, who: LIMITS.who, slug: 200, title: LIMITS.title, summary: LIMITS.summary, alt: LIMITS.alt };
@@ -225,7 +224,6 @@ function readBlock(v: unknown, strict: boolean, note: () => void): Block | Bad {
     const raw = v[field];
     if (field === 'pic') block.pic = readPic(raw);
     else if (field === 'place') block.place = typeof raw === 'string' && Object.hasOwn(PLACES, raw) ? (raw as Place) : 'auto';
-    else if (field === 'design') block.design = whole(raw, 0, 1_000_000_000, 0);
     else if (field === 'links') {
       const list = Array.isArray(raw) ? raw : [];
       const links = list.filter(obj).map((l) => ({ label: oneLine(l.label), url: oneLine(l.url) })).filter((l) => l.label || l.url);
@@ -365,7 +363,6 @@ export function dataFromForm(form: FormLike, held: EditionData): unknown {
     for (const field of Object.hasOwn(FIELDS, type) ? FIELDS[type] : []) {
       if (field === 'pic') out.pic = old?.pic ?? NO_PIC;
       else if (field === 'slug') out.slug = slug;
-      else if (field === 'design') out.design = old?.design ?? 0;
       else if (field === 'links') out.links = Array.from({ length: LIMITS.links }, (_, i) => ({ label: str(`${p}ln${i}`), url: str(`${p}lu${i}`) }));
       else out[field] = str(`${p}${field}`);
     }

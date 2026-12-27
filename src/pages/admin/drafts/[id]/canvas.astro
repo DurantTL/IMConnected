@@ -112,7 +112,8 @@ const story: PublicStory = {
     photoAlts: photos.slice(1).map((p) => p.alt),
     photoFocus: photos.map((p) => ({ focalX: p.focalX ?? 50, focalY: p.focalY ?? 50, zoom: p.zoom ?? 1, fit: p.fit ?? 'cover', fitFill: p.fitFill ?? 'blur', caption: p.caption })),
     photoLayout: (form.has('photoLayout') && isEditable(draft) ? String(form.get('photoLayout')) : draft.photoLayout),
-    storyDesign: fields.storyDesign ?? draft.storyDesign,
+    // Scroll scenes would cut the text being typed into pieces (issue #274): it is edited as a plain page.
+    storyDesign: (fields.storyDesign ?? draft.storyDesign) === 'scrollScenes' ? 'standard' : fields.storyDesign ?? draft.storyDesign,
     dropCap: fields.dropCap ?? draft.dropCap,
     storyBlocks: blocks,
     announcement,

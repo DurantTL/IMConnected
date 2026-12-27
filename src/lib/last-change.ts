@@ -19,6 +19,10 @@ const STEPS: Record<string, string> = {
   'draft.approve': 'approved this',
   'draft.schedule': 'set a time to publish this',
   'draft.unschedule': 'removed the publish time from this',
+  // Issue #274: Studio's design that opens the story is part of the story.
+  'draft.opening': 'changed in Studio which design opens this story',
+  'draft.opening_change': 'changed, in Studio, the design that opens this story',
+  'draft.opening_delete': 'deleted, in Studio, the design that opened this story',
 };
 
 interface Row { status: string; source: string; slug: string | null; updated_at: number; updated_by: number | null; published_at: number | null; published_by: number | null; published_via_studio: number; rejected_at: number | null; studio_overwrote_at: number | null }

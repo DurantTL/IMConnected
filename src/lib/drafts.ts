@@ -1,4 +1,5 @@
 import { CONTENT_TYPES, NOTICE_SQL, isContentType, readContentType, readLiveDetails, readDocument, readEpisode, type DocumentFile, type Episode, settleType, type ContentType, type ContentTypeValue, type LiveDetails } from './content-types';
+import { chooseOpening, writeDraftOpening } from './opening-store';
 import { agentTranslation } from './agent-translation';
 import { draftTranslation, dropMachine, effective, languageAllowed, carryCheck, markChecked, markMachine, storedCode, writeDraftLanguage, writeDraftSet } from './translations';
 import { isLanguageCode } from './languages';
@@ -109,6 +110,8 @@ export interface DraftFields {
   photoLayout: PhotoLayout;
   /** The story page design (issue #193, src/lib/story-design.ts). undefined = not sent (a save keeps the stored one). */
   storyDesign?: StoryDesign;
+  /** Issue #274: the design that opens the story; 0 = none, undefined = keep. */
+  openingDesign?: number;
   /** The Feature design's optional drop cap. undefined = not sent. */
   dropCap?: boolean;
   featured: boolean;
@@ -1028,6 +1031,7 @@ function saveDraftInTransaction(id: number, expected: number, f: DraftFields, ph
     else if (f.machineTranslated === false && !forceRevision && can(actor, 'translation.check')) dropMachine(id);
     if (topics !== null) writeDraftTopics(id, topics);
     if (series !== null) writeDraftSeries(id, series.id, series.part);
+    chooseOpening(id, f.openingDesign, forceRevision);
     getDb().prepare('UPDATE drafts SET additional_sections = ?, extra_sections = ? WHERE id = ?').run(...splitAdditionalSections(parseAdditionalSections(f.additionalSections === undefined ? cur.additionalSections : f.additionalSections, f.section)), id);
     if (f.newsletterIssue !== undefined) writeDraftIssue(id, f.newsletterIssue);
     if (f.keyPoints !== undefined) getDb().prepare('UPDATE drafts SET key_points = ? WHERE id = ?').run(keyPointsJson(f.keyPoints), id);
@@ -1502,10 +1506,25 @@ export function replacePhotoFile(draftId: number, expected: number, userId: numb
 /** Replace a draft's photos (used when a published story is loaded into the editor). Call inside tx(). */
 export function replacePhotos(draftId: number, photos: { url: string; alt: string; caption: string; focalX?: number; focalY?: number; zoom?: number; fit?: PhotoFit; fitFill?: PhotoFitFill }[]): string[] {
   const old = listPhotos(draftId).map((p) => p.path).filter((p): p is string => !!p);
+  const before = keysByUrl(draftId);
   getDb().prepare('DELETE FROM draft_photos WHERE draft_id = ?').run(draftId);
   const ins = getDb().prepare('INSERT INTO draft_photos (draft_id, url, alt, caption, position, created_at, focal_x, focal_y, zoom, fit, fit_fill) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   photos.forEach((p, i) => ins.run(draftId, p.url, p.alt, p.caption, i, Date.now(), p.focalX ?? 50, p.focalY ?? 50, p.zoom ?? 1, p.fit ?? 'cover', p.fitFill ?? 'blur'));
+  followPhotos(draftId, before, keysByUrl(draftId));
   return old;
+}
+
+const keysByUrl = (draftId: number): Map<string, string> =>
+  new Map((getDb().prepare("SELECT url, media_key FROM draft_photos WHERE draft_id = ? AND url IS NOT NULL").all(draftId) as { url: string; media_key: string }[]).map((r) => [r.url, r.media_key]));
+
+/** The same published photo under a new key (issue #274): a design and an older revision still find it. */
+function followPhotos(draftId: number, before: Map<string, string>, after: Map<string, string>): void {
+  for (const [url, was] of before) {
+    const now = after.get(url);
+    if (!now || now === was) continue;
+    getDb().prepare('UPDATE draft_photo_key_aliases SET new_key = ? WHERE new_key = ? AND draft_id = ?').run(now, was, draftId);
+    getDb().prepare('INSERT OR REPLACE INTO draft_photo_key_aliases (old_key, new_key, draft_id) VALUES (?, ?, ?)').run(was, now, draftId);
+  }
 }
 
 export { removeUploadFiles };
@@ -1693,6 +1712,7 @@ export function resetDraftFromStory(id: number, userId: number | null, f: DraftF
     if (wasChecked) getDb().prepare('UPDATE drafts SET translation_checked_version = updated_at WHERE id = ?').run(id);
     writeDraftTopics(id, null); // issue #190: the draft follows the story until someone chooses
     writeDraftSeries(id, null, null);
+    writeDraftOpening(id, null); // issue #274: the story's, until someone chooses
     getDb().prepare('UPDATE drafts SET search_title = NULL, search_description = NULL, focus_words = NULL WHERE id = ?').run(id); // the story's (issue #264)
     getDb().prepare('UPDATE drafts SET announcement = ?, additional_sections = ?, extra_sections = ? WHERE id = ?').run(announcementJson(f.announcement), ...splitAdditionalSections(parseAdditionalSections(f.additionalSections, f.section)), id);
     writeDraftIssue(id, f.newsletterIssue ?? null);

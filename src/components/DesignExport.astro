@@ -1,0 +1,31 @@
+---
+// "Save as picture or video" (issue #274). Drawn and saved in the browser (src/scripts/design/save-as.ts); nothing is sent.
+---
+<dialog id="ds-export-dialog" class="ds-export" aria-labelledby="ds-export-title">
+  <form>
+    <h2 id="ds-export-title">Save as a picture or video</h2>
+    <p class="admin-note">Made in this browser. Nothing is uploaded. What is on screen is what you get.</p>
+    <fieldset class="ds-kinds">
+      <legend>What to make</legend>
+      <label class="ds-check"><input type="radio" name="kind" value="picture" checked /> Picture</label>
+      <label class="ds-check"><input type="radio" name="kind" value="video" /> Video</label>
+    </fieldset>
+    <label class="ds-field">Size<select name="size"></select></label>
+    <fieldset class="ds-kinds" data-motion hidden>
+      <legend>Movement</legend>
+      <label class="ds-check"><input type="radio" name="motion" value="arrive" checked /> Parts arrive gently</label>
+      <label class="ds-check"><input type="radio" name="motion" value="still" /> Still</label>
+    </fieldset>
+    <p data-note class="admin-note"></p>
+    <p data-status class="ds-export-status" role="status"></p>
+    <p><a data-download hidden></a></p>
+    <div class="ds-row">
+      <button type="submit" class="cms-btn" data-go>Save</button>
+      <button type="button" class="cms-btn secondary" data-cancel>Close</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+  import '../scripts/design/save-as';
+</script>

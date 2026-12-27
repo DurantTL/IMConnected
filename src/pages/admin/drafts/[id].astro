@@ -7,6 +7,7 @@ import { featureOn, kindOn } from '../../../lib/features';
 import { adminPhotoSrc } from '../../../lib/admin-photo';
 import { countStoryBlocks, walkStoryBlocks, lacksTranscript } from '../../../lib/story-blocks';
 import { STORY_DESIGNS } from '../../../lib/story-design';
+import { openingState } from '../../../lib/opening-store';
 import { draftDesignState } from '../../../lib/story-design-state';
 import { isMediaMarkerLine, parsePhotoMarker, galleryMarker } from '../../../lib/story-media';
 import { paragraphLines } from '../../../lib/story-media-render';
@@ -222,6 +223,9 @@ const heldNow = !!draft && open && mayPublish && secondPersonNeeded(draft.id, As
 const mayHold = !!draft && open && mayPublish && soleIfEdited(draft.id, Astro.locals.user!.id);
 // Story design (issue #193): whether Feature and Photo essay can be used with the saved draft, and why not. Every save
 // answers with the same state (draftDesignState), which the page script applies.
+// Issue #274. With Studio off only a story that has a design gets this, so that the ordinary opening can still be chosen.
+const openingNow = draft ? openingState(draft.id) : null;
+const opening = openingNow && (featureOn('designs') || openingNow.choices.length > 0) ? openingNow : null;
 const design = draft ? await draftDesignState({ chosen: draft.storyDesign, announcement: !!draft.announcement, typed: !!draft.contentType, body: draft.body, storyBlocks: draft.storyBlocks, photos, slug: draft.slug }) : null;
 const hasNotes = !!draft && maySeePrivate && (isAgent || !!draft.agentNote || hasSubmitter);
 // The compact line under the headline (kept in step by the page script as the Story settings change).
@@ -777,6 +781,17 @@ const BAR_NAMES: Record<string, string> = {
               <label class="ed-check"><input form="draft-form" type="hidden" name="dropCap" value="0" /><input form="draft-form" type="checkbox" name="dropCap" value="1" checked={draft.dropCap} /> Drop cap (Feature only)</label>
               <p class="ed-hint">A large first letter. Shown only when the story starts with an ordinary paragraph of at least 150 characters whose first character is a letter.</p>
               <p class="ed-design-note" id="design-note" data-design-note>{design!.note}</p>
+              {opening && !draft.announcement && !draft.contentType && (opening.choices.length > 0 || opening.chosen > 0) && (
+                <label class="ed-opening">Opening design from Studio
+                  <select form="draft-form" name="openingDesign" aria-describedby="opening-note">
+                    <option value="0" selected={!opening.chosen}>The ordinary opening</option>
+                    {opening.choices.map((c) => <option value={c.id} selected={c.id === opening.chosen}>{c.name}</option>)}
+                    {opening.chosen > 0 && !opening.choices.some((c) => c.id === opening.chosen) && <option value={opening.chosen} selected>{opening.stops ? 'A deleted design' : 'The design it has now'}</option>}
+                  </select>
+                </label>
+              )}
+              {opening && <p class="ed-design-note" id="opening-note" data-opening-note>{opening.note}</p>}
+              {opening && <p class="ed-design-note" data-opening-fix hidden={!opening.fix}><a href={opening.fix || undefined}>Open the design</a></p>}
                 </div>
               </details>
               <details class="ed-group" data-group="byline" data-group-default="closed" data-group-auto-open={dropped.author ? 'true' : undefined} open>
@@ -934,6 +949,7 @@ const BAR_NAMES: Record<string, string> = {
           <p class="admin-note">
             {draft.live ? 'This story is already live. Publishing overwrites it with these changes. ' : ''}Publishing saves your changes, checks the story and puts it on the live site. It is live at once.
           </p>
+          {opening && <div class="admin-error" role="status" id="opening-stops" data-opening-stops hidden={!opening.stops}><p data-opening-note>{opening.note}</p><p data-opening-fix hidden={!opening.fix}><a href={opening.fix || undefined}>Open the design</a></p></div>}
           {featuredDiffers && mayFeature && <p class="admin-note ed-featured-check" role="status" id="featured-will-change">This draft has Featured <strong>{onOff(draft.featured)}</strong>, but the {draft.live ? 'live story' : 'story'} has it <strong>{onOff(!draft.featured)}</strong>. Publishing makes it {onOff(draft.featured)}. To keep it {onOff(!draft.featured)}, change “Feature on the home page” in Settings first.</p>}
           {featuredDiffers && !mayFeature && <p class="admin-error" role="status" id="featured-not-applied">This draft has Featured {onOff(draft.featured)}, but the story has it {onOff(!draft.featured)}. If you publish or schedule, the story keeps Featured {onOff(!draft.featured)}: an Editor or administrator must publish the Featured change.</p>}
           <form id="publish-form" method="post" action={liveNow || rules.ask ? `/admin/drafts/${draft.id}/publish` : `/api/admin/drafts/${draft.id}/publish`} autocomplete="off">
