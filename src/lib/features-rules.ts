@@ -67,7 +67,7 @@ export const FEATURES = [
     admin: [/^(\/api)?\/admin\/magazine(\/.*)?$/], actions: ['magazine.view', 'magazine.manage'] },
   { key: 'newsletters', group: 'Magazine and newsletter', label: 'Email newsletter builder', hint: 'Build an email edition from live stories and copy it into an email service.', startsOff: true,
     hides: 'The Email newsletters screen and the Copy to newsletter links. Saved editions and their pictures stay.',
-    admin: [/^(\/api)?\/admin\/newsletters(\/.*)?$/], actions: ['newsletter.edit'] },
+    admin: [/^(\/api)?\/admin\/newsletters(\/.*)?$/, /^\/admin\/newsletter-services(\/.*)?$/], actions: ['newsletter.edit', 'newsletter.draft', 'newsletter.connect'] },
   { key: 'newsletter', group: 'Magazine and newsletter', label: 'Newsletter issues', hint: 'Past issues readers can browse, and the signup link.',
     hides: 'Issue pages and covers, “Originally published in” on stories, the newsletter signup link, the archive row on the home page and the issue screens and fields.',
     site: [/^\/issues(\/.*)?$/, /^\/media\/issues\//], admin: [/^\/admin\/issues\/?$/], actions: ['issue.manage'] },

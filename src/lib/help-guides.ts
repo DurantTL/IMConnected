@@ -126,6 +126,12 @@ export const GUIDES: Guide[] = [
     'Choose a ready-made look under “Design”, and give the edition a subject line under “Send”.',
     'Press “Save”, check the computer and phone previews, then use “Copy the HTML” and paste it into your email service.',
     'Nothing is sent from here. Your email service fills the unsubscribe link and postal address.',
+    'If an administrator has connected a newsletter service, “Create a draft” under “Send” puts it there for you to check and send.',
+  ]),
+  g('newsletter-services', 'newsletter-services', 'Connect a newsletter service', 'mailchimp constant contact brevo kit resend connect key audience sender draft', '/admin/newsletter-services', [
+    'Under “Connect”, enter the key from your newsletter service and press “Save”. You will be asked for your second step.',
+    'Under “Choose”, pick the service, the audience and the sender that editions should use, then press “Save choice”.',
+    'In the builder, open “Send” and press “Create a draft”. You check it and send it in the service itself. This site never sends it.',
   ]),
   g('studio', 'designs', 'Make a design for a story in Studio', 'studio design poster layout words photo shape phone template free canvas', '/admin/designs', [
     'Open the story, then press “Designs” and choose one of the starting ideas.',

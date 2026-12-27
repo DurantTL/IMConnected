@@ -74,6 +74,8 @@ Migration `054_pages.sql` (additive) adds `pages` (working copy in `content`, pu
 
 `service_secrets` (migration `060_service_secrets.sql`, additive): one row per service with `config` (JSON, non-secret settings), `secrets` (JSON, field to `v1.<nonce>.<tag>.<ciphertext>`), `version`, `updated_by` and `updated_at`. Only `src/lib/service-secrets.ts` reads or writes it; see [SECURITY.md](SECURITY.md). Removing a service's settings keeps the row, empty, so its version never goes back.
 
+`newsletter_targets` and `newsletter_drafts` (migration `086_newsletter_services.sql`, additive): which service, audience and sender editions are drafted with (by id and name), and the one draft last made for each edition (the service's id for it, its reference, state, who and when). Both note the account at the service (its own id for it, or a keyed hash of the key where it gives none), so a choice or draft from another account is never used (`again`, state `left`). No subscriber is ever stored. The services' keys are rows in `service_secrets`. An older release ignores all of it.
+
 ## Email settings
 
 Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writes it): `email_settings` (one version-checked row of JSON: `service`, `backup`, `hourlyLimit`, `senders`; no row means Resend as before; unknown fields are kept), `email_log` (the last 500 messages, 30 days at most: time, purpose, service, backup flag, result, the service's status number; no address or words) and `email_hour` (send times of the past hour, for the limit).

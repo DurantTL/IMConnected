@@ -172,7 +172,7 @@ async function pure() {
   }
   w.prepare("UPDATE service_secrets SET secrets = json_set(secrets, '$.later_field', 'x'), config = json_set(config, '$.later_option', 'y') WHERE service = 'resend'").run();
   w.prepare("INSERT INTO service_secrets (service, config, secrets, version, updated_at) VALUES ('from-a-newer-release', '{}', ?, 1, 1)").run(JSON.stringify({ api_key: sealed }));
-  check('unknown fields and services are ignored', view().status === 'saved' && S.serviceViews({}).length === S.SERVICES.length);
+  check('unknown fields and services are ignored', view().status === 'saved' && S.serviceViews({}).length === S.SERVICES.filter((d) => !d.area).length);
   // A newer release may also have added a column; every row keeps it.
   w.exec("ALTER TABLE service_secrets ADD COLUMN later_column TEXT NOT NULL DEFAULT ''");
   w.exec("UPDATE service_secrets SET later_column = 'kept ' || service");

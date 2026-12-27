@@ -13,6 +13,9 @@ import { designPictures } from '../../../lib/design-store';
 import { featureOn } from '../../../lib/features';
 import { listLibrary } from '../../../lib/media-library';
 import { parseLibraryFilter } from '../../../lib/media-library-query';
+import { choiceMark, connectedServices, draftOf, lookFor, makeDraft, mayExist, mustFix, pictureWarning, sizeWarning, targetFor } from '../../../lib/newsletter-services-store';
+import { adapterFor } from '../../../lib/newsletter-services';
+import { mayDraftNewsletter } from '../../../lib/permissions';
 import { themeTokens } from '../../../lib/style-guide';
 import { readAppearance } from '../../../lib/appearance-store';
 import { readChrome } from '../../../lib/chrome-store';
@@ -55,6 +58,27 @@ if (Astro.request.method === 'POST') {
       const done = deleteEdition(user.id, id, version, ip);
       if (done.ok) return Astro.redirect('/admin/newsletters?n=deleted', 303);
       Astro.response.status = status(done.error); error = done.message;
+    } else if (action === 'draft' || action === 'draft-update' || action === 'draft-look') {
+      // What goes to the service is the saved edition the person was asked about.
+      if (edition.newer) { Astro.response.status = 400; error = MESSAGES.newer; }
+      else if (!mayDraftNewsletter(user, edition.group)) { Astro.response.status = 403; error = 'You may not make drafts of this edition.'; }
+      else if (action === 'draft-look') {
+        if (draftOf(id)?.state !== 'unknown') { Astro.response.status = 409; error = 'There is nothing to look for any more. What is known about the draft now is shown under Send.'; }
+        else if (await lookFor(id, user.id, ip)) return Astro.redirect(`/admin/newsletters/${id}?n=found`, 303);
+        else error = 'No draft with this edition’s reference was found. Look in the service yourself before making another.';
+      } else if (version !== edition.version) { Astro.response.status = 409; error = 'This edition was saved again since you were asked, so nothing was made. Check it and try again.'; }
+      else {
+        const before = draftOf(id);
+        if (action === 'draft' && mayExist(before) && form.get('sure') !== 'yes') { Astro.response.status = 400; error = 'Tick the box to say there is no draft there, then make a new one.'; }
+        else {
+          const done = await makeDraft(user.id, edition, action === 'draft' ? 'new' : 'update', { seen: String(form.get('seen') ?? ''), choice: String(form.get('choice') ?? '') }, ip);
+          if (done.ok) return Astro.redirect(`/admin/newsletters/${id}?n=${action === 'draft' ? 'drafted' : 'redrafted'}`, 303);
+          Astro.response.status = done.status; error = done.error;
+          // It may have been moved to another group or deleted while the service was asked.
+          edition = getEdition(user, id);
+          if (!edition) return notFound();
+        }
+      }
     } else if (action === 'takedown') {
       const done = takeDownPhoto(user.id, id, String(form.get('photo') ?? ''), ip);
       if (done.ok) return Astro.redirect(`/admin/newsletters/${id}?n=${{ gone: 'down', here: 'downhere', elsewhere: 'downelse' }[done.value]}`, 303);
@@ -110,6 +134,9 @@ if (Astro.request.method === 'POST') {
         const saved = saveEdition(user.id, id, version, { ...fields, data }, ip);
         const tray = trayFilter((name) => form.get(name === 'q' ? 'find' : name));
         const more = /^find:(\d{1,5})$/.exec(action)?.[1];
+        if (saved.ok && !warnings.length && (action === 'draft-ask' || action === 'draft-ask-update') && mayDraftNewsletter(user, fields.group)) {
+          return Astro.redirect(`/admin/newsletters/${id}?confirm=${action === 'draft-ask' ? 'draft' : 'draft-update'}`, 303);
+        }
         if (saved.ok && action === 'duplicate') {
           const made = duplicateEdition(user.id, id, ip);
           if (made.ok) return Astro.redirect(`/admin/newsletters/${made.value}?n=copied`, 303);
@@ -166,6 +193,7 @@ const n = Astro.url.searchParams.get('n');
 const notice = n === 'saved' ? 'Saved.' : n === 'added' ? 'Added to the edition.' : n === 'copied' ? 'This is the copy.'
   : n === 'down' ? 'The photo was taken down. Its address closes within about 5 minutes. Email apps may keep a copy of their own.' + (keptPhotos(id, edition.data).some((k) => !k.story) ? ' Other photos are still kept: see Send if one of them shows the same picture.' : '')
   : n === 'downhere' ? 'Taken down, but this edition still has the same photo from another place, so its address stays open. Take that one down too: see Send.'
+  : n === 'drafted' ? 'Draft created. Nothing has been sent.' : n === 'redrafted' ? 'The draft was updated. Nothing has been sent.' : n === 'found' ? 'The draft was found.'
   : n === 'downelse' ? 'The photo was taken down from this edition. Another edition still has it, so its address stays open until it goes there too.' : '';
 const without = Number(/^\d{1,3}$/.exec(Astro.url.searchParams.get('nophoto') ?? '')?.[0] ?? 0);
 if (n === 'added' && without && !error) warnings.push(`${without === 1 ? 'One story was' : `${without} stories were`} added without a photo. Open the story’s block to choose one, or to see why it can’t be used.`);
@@ -173,6 +201,18 @@ const asked = Astro.url.searchParams.get('confirm') ?? '';
 const kept = readOnly ? [] : keptPhotos(id, edition.data);
 const goes = asked.startsWith('photo:') ? kept.find((k) => k.key === asked.slice('photo:'.length)) : undefined;
 const confirm = asked === 'delete';
+// Newsletter services (issue #276): what this person can make here, and what has been made.
+const mayDraft = !readOnly && mayDraftNewsletter(user, edition.group);
+const target = mayDraft ? targetFor(edition.group) : null;
+const service = target && connectedServices().find((a) => a.id === target.service);
+const made = mayDraft ? draftOf(id) : null;
+const canUpdate = !!made && !!service && made.service === service.id && !!made.remoteId && made.state !== 'closed' && made.state !== 'left' && made.state !== 'sending';
+const asking = !!service && !target!.again && (asked === 'draft' || (asked === 'draft-update' && canUpdate));
+const updating = asked === 'draft-update' && canUpdate;
+const problems = asking ? mustFix(edition) : [];
+const pictures = mayDraft ? pictureWarning() : '';
+const large = asking ? sizeWarning(service!, edition) : '';
+const changedSince = !!made && made.state === 'made' && made.editionVersion !== edition.version;
 const json = JSON.stringify({
   id, user: user.id, readOnly, data: model.data, cards, choices, designs, social, pictures: PICTURES,
   site: context.site, orgName: context.orgName, publisher: context.publisher, email: context.email, lang: context.lang, tray: { page: found.page, pages: found.pages },
@@ -186,11 +226,11 @@ const sent = edition.status === 'done' || exportedBefore(id);
   <div class="nl-page">
     <p class="admin-eyebrow"><a href="/admin/newsletters">Email newsletters</a></p>
     <h1>{edition.name}</h1>
-    {notice && !error && <p class="admin-ok" role="status">{notice}</p>}
+    {notice && !error && <p class="admin-ok" role="status">{notice}{(n === 'drafted' || n === 'redrafted' || n === 'found') && made?.link && <> <a href={made.link} target="_blank" rel="noopener noreferrer">Open it in {made.label} to check and send</a></>}</p>}
     {error && <p class="admin-error" role="alert">{error} {typed && <a href={`/admin/newsletters/${id}`} target="_blank" rel="noopener">Open the newest version in a new tab</a>}</p>}
     {warnings.length > 0 && <div class="admin-error" role="alert">{warnings.map((w) => <p>{w}</p>)}</div>}
     {readOnly && <p class="admin-note nl-readonly" role="status">{MESSAGES.newer}</p>}
-    {sent && !readOnly && !confirm && <p class="admin-note nl-sent" role="note">{edition.status === 'done' ? 'This edition is marked as done.' : 'This edition’s email was copied or downloaded.'} An email already sent keeps its pictures, whatever you change here. For a new newsletter, use “Duplicate edition” under Send so this one stays as it was sent.</p>}
+    {sent && !readOnly && !confirm && <p class="admin-note nl-sent" role="note">{edition.status === 'done' ? 'This edition is marked as done.' : draftOf(id)?.state === 'unknown' ? 'This edition’s email was copied or downloaded, or may have been made into a draft.' : 'This edition’s email was copied, downloaded or made into a draft.'} An email already sent keeps its pictures, whatever you change here. For a new newsletter, use “Duplicate edition” under Send so this one stays as it was sent.</p>}
     {confirm && (
       <form method="post" action={`/admin/newsletters/${id}`} class="nl-confirm">
         <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={edition.version} />
@@ -208,6 +248,37 @@ const sent = edition.status === 'done' || exportedBefore(id);
         <p>From {goes.name}. Emails already sent will show an empty space there. This cannot be undone.</p>
         <button type="submit" name="do" value="takedown" class="cms-btn danger">Take it down</button>
         <a class="nl-link" href={`/admin/newsletters/${id}`}>Keep it</a>
+      </form>
+    )}
+    {made?.state === 'unknown' && !asking && (
+      <form method="post" action={`/admin/newsletters/${id}`} class="nl-confirm" id="nl-look">
+        <input type="hidden" name="page_user" value={user.id} />
+        <p>A draft of this edition may exist in {made.label}.</p>
+        <button type="submit" name="do" value="draft-look" class="cms-btn secondary">Look for it in {made.label}</button>
+        <a class="nl-link" href={made.draftsLink} target="_blank" rel="noopener noreferrer">Open the drafts there</a>
+      </form>
+    )}
+    {asking && service && target && (
+      <form method="post" action={`/admin/newsletters/${id}`} class="nl-confirm" id="nl-draft">
+        <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={edition.version} /><input type="hidden" name="seen" value={made?.ref ?? ''} /><input type="hidden" name="choice" value={choiceMark(target)} />
+        <h2 tabindex="-1" autofocus>{updating ? `Update the draft in ${service.label}?` : `Create a draft in ${service.label}?`}</h2>
+        <dl class="nl-facts">
+          <dt>Audience</dt><dd>{target.audienceName}</dd>
+          <dt>Sender</dt><dd>{target.senderName}</dd>
+          <dt>Subject line</dt><dd>{edition.subject || 'No subject yet'}</dd>
+        </dl>
+        {pictures && <p class="nl-warn" role="note">{pictures}</p>}
+        {large && <p class="nl-warn" role="note">{large}</p>}
+        {problems.length > 0 ? (
+          <><p>Put these right first:</p><ul>{problems.map((c) => <li>{c.block ? <a href={`/admin/newsletters/${id}#b${c.block}`}>{c.text}</a> : c.text}</li>)}</ul></>
+        ) : (
+          <>
+            <p>{updating ? `The draft there is replaced with this saved edition. Changes made to it in ${service.label} are lost.` : 'This makes a draft only. You check it and send it in the service.'}{service.lookAt && <> <strong>{service.lookAt}</strong></>}</p>
+            {!updating && made && mayExist(made) && <label class="nl-check"><input type="checkbox" name="sure" value="yes" required /> I looked in {made.label} and there is no draft named with {made.ref}</label>}
+            <button type="submit" name="do" value={updating ? 'draft-update' : 'draft'} class="cms-btn">{updating ? 'Update the draft' : 'Create the draft'}</button>
+          </>
+        )}
+        <a class="nl-link" href={`/admin/newsletters/${id}`}>Not now</a>
       </form>
     )}
     <form method="post" action={`/admin/newsletters/${id}`} enctype="multipart/form-data" id="nl-form" data-builder>
@@ -282,8 +353,39 @@ const sent = edition.status === 'done' || exportedBefore(id);
               )}
               <div class="nl-field"><label for="nl-issue">Newsletter issue number (optional)</label><input id="nl-issue" name="issue" inputmode="numeric" maxlength="4" value={model.issue} /></div>
             </fieldset>
+            {mayDraft && (
+              <div id="nl-service">
+                <h3>Newsletter service</h3>
+                {made && (
+                  <div class="nl-made" role="note">
+                    {made.state === 'made' && <p><strong>Draft created</strong> in {made.label}{made.madeAt && <> by {made.madeBy} on {centralTime(made.madeAt)}</>}, for {made.audienceName}.</p>}
+                    {(made.state === 'made' || made.state === 'partial') && adapterFor(made.service)?.lookAt && <p>{adapterFor(made.service)!.lookAt}</p>}
+                    {made.state === 'partial' && <p><strong>The draft in {made.label} is not complete.</strong> Press “Update the draft”.</p>}
+                    {made.state === 'unknown' && <p><strong>A draft may exist in {made.label}.</strong> Look for one named with {made.ref} before making another.</p>}
+                    {made.state === 'sending' && <p><strong>A draft is being made.</strong> Reload this page in a moment.</p>}
+                    {made.state === 'closed' && <p><strong>The last draft in {made.label} is no longer a draft there.</strong></p>}
+                    {made.state === 'left' && <p>{made.madeAt ? <><strong>Draft created</strong> in {made.label} by {made.madeBy} on {centralTime(made.madeAt)}, for {made.audienceName}.</> : <>A draft named with {made.ref} may have been made in {made.label}.</>} {made.label} was disconnected or connected to another account since, so it can’t be updated from here.</p>}
+                    {changedSince && <p class="nl-hint">The edition was saved again since.</p>}
+                    {made.link && <p><a class="nl-link" href={made.link} target="_blank" rel="noopener noreferrer">{made.state === 'made' || made.state === 'partial' ? `Open it in ${made.label} to check and send` : `Open the drafts in ${made.label}`}</a></p>}
+                  </div>
+                )}
+                {service && target?.again ? (
+                  <p class="nl-warn" role="note">The audience and sender must be chosen again: the connection to {service.label}, or a name there, changed since. {can(user, 'newsletter.connect') ? <a href="/admin/newsletter-services#nls-choose">Choose again</a> : 'An administrator can do that.'}</p>
+                ) : service && target ? (
+                  <>
+                    <p class="nl-hint">{service.label}, to {target.audienceName}, from {target.senderName}. Nothing is sent from here.</p>
+                    <div class="nl-use">
+                      {canUpdate && <button type="submit" name="do" value="draft-ask-update" class="cms-btn">Update the draft</button>}
+                      {made?.state !== 'sending' && <button type="submit" name="do" value="draft-ask" class={canUpdate ? 'cms-btn secondary' : 'cms-btn'}>{made ? 'Make a new one' : `Create a draft in ${service.label}`}</button>}
+                    </div>
+                  </>
+                ) : (
+                  <p class="nl-hint">{target ? `${adapterFor(target.service)?.label ?? 'The chosen service'} is not connected any more.` : 'No newsletter service is chosen for this edition.'} {can(user, 'newsletter.connect') ? <a href="/admin/newsletter-services">Newsletter services</a> : 'An administrator can set one up.'}</p>
+                )}
+              </div>
+            )}
             <h3>Use it</h3>
-            <p class="nl-warn" role="note">Nothing is sent from here. Your email service must fill <code>{UNSUBSCRIBE_MARKER}</code> (the unsubscribe link) and <code>{POSTAL_MARKER}</code> with its own fields before you send.</p>
+            <p class="nl-warn" role="note">{service ? 'Or copy the email yourself. ' : 'Nothing is sent from here. '}Your email service must fill <code>{UNSUBSCRIBE_MARKER}</code> (the unsubscribe link) and <code>{POSTAL_MARKER}</code> with its own fields before you send.</p>
             <p class="nl-hint">These use the saved edition. Size: {Math.max(1, Math.round(size / 1024))} KB.</p>
             <div class="nl-use">
               <button type="button" class="cms-btn" data-copy="html" hidden>Copy the HTML</button>

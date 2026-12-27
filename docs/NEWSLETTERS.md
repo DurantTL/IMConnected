@@ -70,6 +70,83 @@ change in Studio doesn't change an edition; choose the design again.
 The permission "Make email newsletters" (`newsletter.edit`): Administrators and Editors for every edition, Conference
 communicators for their own group's. Custom roles can be given it on the Roles page.
 
-## Not yet
+## Newsletter services: a draft in Mailchimp and the like
 
-Creating a draft in Mailchimp, Constant Contact and the like (#276).
+The site can hand an edition to the service that sends your newsletter as a **draft**. It never sends or schedules
+anything, and never reads or keeps your subscribers: you open the draft in the service, check it and send it there. You
+can still use "Copy the HTML" instead, with these or any other service.
+
+### Connecting (administrators, once)
+
+Open **Newsletter services** (`/admin/newsletter-services`). Keys are stored encrypted and never shown again; saving or
+removing one asks for your sign-in code or passkey again. Anything can instead be set in the server's environment, which
+wins over the screen (the names are in brackets).
+
+- **Mailchimp** (`MAILCHIMP_API_KEY`): in Mailchimp open your profile, Extras, API keys, and make a key. It ends with
+  your data center, such as `-us21`. The audience in Mailchimp needs its postal address filled in, and the sending domain
+  verified.
+- **Constant Contact** (`CONSTANTCONTACT_CLIENT_ID`, `CONSTANTCONTACT_CLIENT_SECRET`):
+  1. At the Constant Contact developer portal, make an application that uses the server (authorization code) flow with
+     rotating refresh tokens.
+  2. Copy the redirect address shown on the screen here into the application, exactly. It is your site's address followed
+     by `/admin/newsletter-services/constant-contact/callback`.
+  3. Save the API key and client secret here, then choose "Connect to Constant Contact" and sign in.
+  Verify the sender address in Constant Contact. If the sign-in ends (a long gap or a revoked access), connect again.
+- **Brevo** (`BREVO_API_KEY`, `BREVO_POSTAL_ADDRESS`): in Brevo open SMTP & API, API keys. Verify a sender. Brevo has no
+  field for your postal address, so enter it here.
+- **Kit** (`KIT_API_KEY`): in Kit open Settings, Developer, and make a version 4 API key. The sender is a sending address of
+  the account. Kit adds your address from the account.
+- **Resend Broadcasts** (`RESEND_BROADCASTS_API_KEY`, `RESEND_BROADCASTS_FROM`, `RESEND_BROADCASTS_POSTAL_ADDRESS`):
+  make an API key with full access, verify your domain, and enter the sender (`Name <news@example.org>`) and your postal
+  address here. This key is separate from the one used for the site's own emails.
+
+Then choose "Check the connection".
+
+A new key, or a new sign-in, for the **same** account changes nothing else. If it opens **another** account, or a service
+is disconnected, the choices made for it are marked "Choose again" and its drafts can no longer be updated from here:
+another account may use the same numbers for other people's lists and emails. Resend gives no way to tell two accounts
+apart, so after any new Resend key you choose again.
+
+**Amazon SES, Microsoft 365 and Google** can send the site's own notices, but not a newsletter from here: they have no
+draft to hand over and no unsubscribe handling for one, and their rules are against bulk mail sent this way. Use "Copy the
+HTML" with a newsletter service instead.
+
+### Choosing
+
+Under "Choose", pick the service, the audience and the sender by name, as the default for every edition and, with
+conferences on, for a conference that uses something else. An audience or sender that is later removed in the service is
+said, and nothing is changed until you choose another. The same goes for one that has another name now: no draft is made
+until an administrator has looked and chosen again.
+
+### Making a draft
+
+Under Send, "Create a draft in <service>" saves the edition, checks it (a subject line, at least one block, working
+links), shows the audience and sender and asks once. After that the page shows who made the draft, when, and a link to
+open it. "Update the draft" replaces the same draft with the saved edition (changes made to it in the service are lost);
+"Make a new one" makes another. A draft already sent or scheduled is never changed, nor one whose name in the service no longer ends with the edition's
+reference, so leave that part of the name there. If the choice, the edition or your rights change after you were asked,
+nothing is made and the page says why. An update that stops half way is called "partly updated": press "Update the draft"
+again. The unsubscribe link and postal
+address become that service's own fields; Constant Contact adds its own footer with both, so look for its unsubscribe link before
+you send. Constant Contact may not take an email over about 150 KB; the page warns you before.
+
+If the service does not answer clearly, the draft may or may not exist. The site never tries again by itself: it looks for
+the draft by the edition's reference (`IMC-` and eight characters, at the end of the draft's name), or asks you to look in
+the service and say so before making another. A site that is not on a public `https` address is told its pictures will
+not show in the email.
+
+Who can do it: "Connect newsletter services" (`newsletter.connect`) is administrators only. "Make drafts in a newsletter service"
+(`newsletter.draft`) is for Administrators and Editors for every edition and Conference communicators for their own
+group's.
+
+### Not checked against the real services
+
+The connections follow each service's published documentation and are tested against a stand-in. Nobody has yet made a
+draft in a real account. The first time, with each service:
+
+1. Open the draft in the service and check the sender and the audience (in Kit, "everyone" sends to all subscribers).
+2. Check that the postal address and the unsubscribe link show. **An email without an unsubscribe link must never go
+   out.** For Constant Contact do this every time: its documentation does not say for certain that it adds its own link to
+   an email made this way.
+3. In Kit, check that there are not two footers, the edition's and Kit's own. If there are, remove one there.
+4. Send yourself a test from the service, and open the unsubscribe link in it, before you send to everyone.

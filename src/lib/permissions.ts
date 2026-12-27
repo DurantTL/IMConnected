@@ -75,12 +75,12 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'translation.check', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'translation.check', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'newsletter.connect', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
   'magazine.view', 'magazine.manage', 'family.manage', 'family.settings',
   // Studio designs (issue #273): which drafts they may be used on is decided by the draft (design-store.ts).
   'design.use', 'design.manage',
   // Email editions (issue #275): held for every edition, or for one's own groups (newsletterReach below).
-  'newsletter.edit',
+  'newsletter.edit', 'newsletter.draft',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -209,6 +209,13 @@ export function newsletterReach(actor: Actor | null | undefined): string[] | nul
   return scoped(h, 'newsletter.edit', 'group') ? [...h.groups] : [];
 }
 
+/** May this person make a draft at a newsletter service of an edition for this group ('' = no group)? Issue #276. */
+export function mayDraftNewsletter(actor: Actor | null | undefined, group: string): boolean {
+  const h = holder(actor);
+  if (!h || actionOff('newsletter.draft')) return false;
+  return scoped(h, 'newsletter.draft', 'all') || (group !== '' && scoped(h, 'newsletter.draft', 'group') && h.groups.includes(group));
+}
+
 /** Whose submitter details (contact.view) this person may see: every draft's, none, or those of `sections` and (own) their own. */
 export type ContactScope = 'all' | 'none' | { sections: string[]; groups: string[]; own: number | null };
 export function contactScope(actor: Actor | null | undefined): ContactScope {
@@ -314,7 +321,7 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     if (action === 'account.manage' || action === 'profile.edit') return h.rights.size > 0;
     if (action === 'draft.create') return has(h, 'stories.write');
     // A group scope with no group (or with groups off) reaches no edition at all.
-    if (action === 'newsletter.edit') return somewhere(h, 'newsletter.edit');
+    if (action === 'newsletter.edit' || action === 'newsletter.draft') return somewhere(h, action);
     // Lists, bulk actions and submission notices, each still checked per item.
     if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
     // Planning the magazine shows it, and so does editing other people's items anywhere (section editors, Communicators):
@@ -580,6 +587,8 @@ const ROUTES: Route[] = [
   route(/^(\/api)?\/admin\/audit$/, ['activity.view']),
   route(/^(\/api\/admin\/backups(\/.*)?|\/admin\/backups)$/, ['backups.manage']),
   route(/^\/admin\/services(\/email)?$/, ['services.manage']),
+  // Newsletter services (issue #276): connecting them and choosing what editions are drafted with.
+  route(/^\/admin\/newsletter-services(\/constant-contact\/callback)?$/, ['newsletter.connect']),
   route(/^\/admin\/notices$/, ['notices.manage']),
   route(/^\/admin\/security$/, ['security.manage']),
   route(/^\/admin\/organization$/, ['organization.manage']),
@@ -598,7 +607,7 @@ const ROUTES: Route[] = [
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
-export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings';
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || /^\/admin\/newsletter-services(\/constant-contact\/callback)?$/.test(path) || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings';
 
 /** Addresses that answer "not found", never "not allowed", to someone without the permission (issue #270). */
 export const isHiddenPath = (path: string): boolean => /^(\/api)?\/admin\/(family-notices|magazine\/notices)(\/|$)/.test(path);
