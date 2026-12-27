@@ -85,7 +85,8 @@ const menuOf = async (who, opts) => [...((await req(who, 'GET', '/admin/my-work'
 async function startServer() {
   server = spawn(process.execPath, ['dist/server/entry.mjs'], {
     cwd: ROOT,
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(PORT), DATA_DIR: dataDir, SITE_URL: BASE, AUTH_SECRET, RESEND_API_KEY: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', NO_PROXY: 'localhost,127.0.0.1' },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(PORT), DATA_DIR: dataDir, SITE_URL: BASE, AUTH_SECRET, RESEND_API_KEY: '', MAILCHIMP_API_KEY: `${'0'.repeat(32)}-us21`, // made up; no service is asked
+       GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', NO_PROXY: 'localhost,127.0.0.1' },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   server.stdout.on('data', (d) => logs.push(String(d)));
@@ -121,6 +122,8 @@ function seed() {
   fs.mkdirSync(path.join(dataDir, 'uploads', 'library'), { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'uploads', 'library', `${LIB}.png`), LIB_BYTES);
   run("INSERT INTO library_photos (sha256, uploaded, ext, bytes, alt, created_at, updated_at) VALUES (?, 1, 'png', ?, 'Synthetic library photo', 1, 1)", LIB, LIB_BYTES.length);
+  D.edition = add("INSERT INTO newsletter_editions (name, data, created_at, updated_at) VALUES ('Synthetic edition', '{\"v\":1,\"next\":1,\"blocks\":[],\"settings\":{}}', 1, 1)");
+  run("INSERT INTO newsletter_targets (group_key, service, audience_id, audience_name, sender_id, sender_name, version, updated_at) VALUES ('', 'mailchimp', 'list-a', 'Synthetic readers', 'news@example.invalid', 'news@example.invalid', 1, 1)");
 }
 
 // ---------- every switch ----------
@@ -148,6 +151,8 @@ const CASES = {
   'design.manage': [[], page(() => '/admin/designs/templates', 'class="ds-tpl"')],
   'newsletter.edit': [[], page(() => '/admin/newsletters', 'New edition')],
   'audience.view': [[], page(() => '/admin/audience', 'page views, not people')],
+  // Issue #276: the draft button on an edition, with a made-up key saved and chosen. Connecting is administrators only.
+  'newsletter.draft': [['newsletter.edit'], page(() => `/admin/newsletters/${D.edition}`, 'value="draft-ask"')],
   'author.manage': [[], page(() => '/admin/authors')],
   'author.link': [['author.manage'], page(() => `/admin/authors/${D.author}/link`)],
   'church.manage': [[], page(() => '/admin/churches')],

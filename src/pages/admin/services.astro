@@ -38,7 +38,7 @@ if (Astro.request.method === 'POST') {
     const def = serviceDef(text('service'));
     const action = text('action');
     const version = text('version');
-    if (!def || (action !== 'save' && action !== 'remove')) fail(400, 'That action is not recognized.');
+    if (!def || def.area || (action !== 'save' && action !== 'remove')) fail(400, 'That action is not recognized.');
     else if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
     else {
       about = def.id;

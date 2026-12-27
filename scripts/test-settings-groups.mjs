@@ -123,7 +123,7 @@ const GROUPS = [
   ['Publishing', ['/admin/publishing-rules', '/admin/homepage']],
   ['Features', ['/admin/features', '/admin/magazine/sections', '/admin/family-notices/settings']],
   ['Google and search', ['/admin/google', '/admin/search', '/admin/redirects']],
-  ['Connections', ['/admin/services']],
+  ['Connections', ['/admin/services', '/admin/newsletter-services']],
   ['Backups and upkeep', ['/admin/backups', '/admin/storage', '/admin/audience/settings', '/admin/site-check', '/admin/audit']],
   ['Just for you', ['/admin/account', '/admin/profile']],
 ];

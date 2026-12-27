@@ -178,7 +178,7 @@ function rules() {
 
 // Nobody gives a conference they do not hold.
 function passingOn() {
-  const manage = [['people.manage', 'all'], ['editors.view', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['design.use', 'all'], ['newsletter.edit', 'group'], ['audience.view', 'group'], ...['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'].map((k) => [k, 'group'])];
+  const manage = [['people.manage', 'all'], ['editors.view', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['design.use', 'all'], ['newsletter.edit', 'group'], ['audience.view', 'group'], ['newsletter.draft', 'group'], ...['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'].map((k) => [k, 'group'])];
   const admin = PEOPLE.admin.id;
   const made = R.createRole(admin, { name: 'Synthetic conference manager', grants: manage }, '');
   check('a role with the conference scope can be made', made.ok, JSON.stringify(made));

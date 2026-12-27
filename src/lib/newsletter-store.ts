@@ -292,14 +292,20 @@ export function sweepNewsletterPictures(now = Date.now()): number {
 const picturesOf = (data: EditionData): string[] => [...new Set(data.blocks.flatMap((b) => [b.pic.file, b.pic.full]).filter(Boolean))];
 /** Note the pictures an edition uses now. One it was done or exported with stays noted for good (`kept`). */
 function mention(id: number, data: EditionData, done: boolean): void {
-  const db = getDb();
-  db.prepare('DELETE FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 0').run(id);
-  const add = db.prepare('INSERT INTO newsletter_edition_pictures (edition_id, file, story, whole, kept) VALUES (?, ?, ?, ?, ?) ON CONFLICT (edition_id, file, story) DO UPDATE SET kept = MAX(kept, excluded.kept)');
+  getDb().prepare('DELETE FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 0').run(id);
+  note(id, data, done);
+}
+function note(id: number, data: EditionData, done: boolean): void {
+  const add = getDb().prepare('INSERT INTO newsletter_edition_pictures (edition_id, file, story, whole, kept) VALUES (?, ?, ?, ?, ?) ON CONFLICT (edition_id, file, story) DO UPDATE SET kept = MAX(kept, excluded.kept)');
   for (const { pic } of data.blocks) for (const file of new Set([pic.file, pic.full])) if (file) add.run(id, file, /^story:([^:]+):/.exec(pic.from)?.[1] ?? '', pic.full || pic.file, done ? 1 : 0);
 }
 /** The email was taken out to be sent: its pictures must last. */
 export function keepPictures(id: number): void {
   tx(() => { getDb().prepare('UPDATE newsletter_edition_pictures SET kept = 1 WHERE edition_id = ? AND kept = 0').run(id); });
+}
+/** The same for exactly the pictures of `data`, the email a service was given. Inside the caller's transaction. */
+export function keepPicturesOf(id: number, data: EditionData): void {
+  if (getDb().prepare('SELECT 1 FROM newsletter_editions WHERE id = ?').get(id)) note(id, data, true);
 }
 export const exportedBefore = (id: number): boolean => !!getDb().prepare('SELECT 1 FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 1 LIMIT 1').get(id);
 
