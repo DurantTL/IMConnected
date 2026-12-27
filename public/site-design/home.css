@@ -1,0 +1,259 @@
+/* The newer front page designs and the home page parts (issue #282, part two). Linked only when one is in use, so a home
+   page without them carries none of this. Colors come from the tokens in global.css, so every color theme works; text
+   laid over a photo sits on a solid navy panel (at 88% it keeps white above 4.5:1 over a white photo). */
+
+/* ---------- headlines over photos (mosaic, full-screen photo) ---------- */
+#main .tile { display: flex; flex-direction: column; min-width: 0; }
+#main .tile > .card { flex: 1 1 auto; }
+#main .top-screen .tile-lead.tile-over > .card,
+#main .top-mosaic .tile-lead.tile-over > .card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; position: relative; overflow: hidden; overflow: clip; padding: 0; border: 0; border-radius: var(--sd-r, 4px); background: var(--ink); box-shadow: none; }
+#main .top-screen .tile-lead.tile-over .media,
+#main .top-mosaic .tile-lead.tile-over .media { grid-area: 1 / 1; position: relative; aspect-ratio: auto; height: 100%; min-height: var(--tile-h); margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; transform: none; }
+#main .tile-lead.tile-over .media > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+#main .top-screen .tile-lead.tile-over .card-copy,
+#main .top-mosaic .tile-lead.tile-over .card-copy { grid-area: 1 / 1; align-self: end; position: relative; z-index: 1; gap: 8px; padding: 18px 22px 20px; background: color-mix(in srgb, var(--ink) 88%, transparent); color: #fff; }
+#main .tile-over .card-copy :is(h2, h3, .kicker, .sep, .meta, .card-note, .dek) { color: #fff; }
+#main .tile-over > .card::after { bottom: 0; z-index: 2; background: var(--accent); }
+#main .tile-over .card-read { display: none; }
+/* A lead without a photo is on the page's own background here, so its focus bar needs the darker color. */
+html body:not(.admin) :is(.top-mosaic, .top-screen, .top-issue, .top-headline) .card.lead.without-photo::after { background: var(--sec, var(--brand-text)); }
+/* A label of two lines ("Section / Category" in a narrow tile) keeps room between them. */
+#main :is(.top-mosaic, .top-screen, .top-issue, .top-headline, .top-split) .kicker { line-height: 1.4; }
+
+/* ---------- photo mosaic ---------- */
+#main .top-mosaic { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+#main .top-mosaic .tile-lead { --tile-h: 460px; }
+#main .top-mosaic .tile-lead .card h2 { font-size: clamp(1.75rem, 3.4vw, 3rem); line-height: 1.08; }
+#main .top-mosaic .tile-lead .dek { display: none; }
+#main .top-mosaic > .intro-link { grid-column: 1 / -1; justify-self: start; margin-top: 8px; }
+/* Phones: the other stories are rows under the lead. */
+@media (max-width: 699px) {
+  #main .top-mosaic .tile:not(.tile-lead) { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 8px; }
+  #main .top-mosaic .tile:not(.tile-lead) > .card { flex-direction: row-reverse; align-items: flex-start; gap: 14px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); }
+  #main .top-mosaic .tile:not(.tile-lead) .media { flex: 0 0 clamp(96px, 30vw, 160px); aspect-ratio: 4 / 3; margin: 0; }
+  #main .top-mosaic .tile:not(.tile-lead) .card-copy { flex: 1 1 0; padding: 0; gap: 6px; background: none; }
+  #main .top-mosaic .tile:not(.tile-lead) :is(h3) { color: var(--ink); font-size: 1.15rem; }
+  #main .top-mosaic .tile:not(.tile-lead) :is(.meta, .card-note) { color: var(--ink-3); }
+  #main .top-mosaic .tile:not(.tile-lead) .kicker { color: var(--brand-text); }
+  #main .top-mosaic .tile:not(.tile-lead) .kicker .sep { color: var(--ink-3); }
+  /* On the page's own background the bar needs the darker color. */
+  #main .top-mosaic .tile:not(.tile-lead) > .card::after { bottom: -6px; background: var(--sec, var(--brand-text)); }
+}
+@media (min-width: 700px) {
+  #main .top-mosaic { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #main .top-mosaic-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #main .top-mosaic-1, #main .top-mosaic-0 { grid-template-columns: minmax(0, 1fr); }
+  #main .top-mosaic .tile-lead { grid-column: 1 / -1; }
+  #main .top-mosaic .tile:not(.tile-lead) { --tile-h: 250px; }
+  #main .top-mosaic .tile-over:not(.tile-lead) > .card { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0; position: relative; overflow: hidden; overflow: clip; padding: 0; border: 0; border-radius: var(--sd-r, 4px); background: var(--ink); box-shadow: none; }
+  #main .top-mosaic .tile-over:not(.tile-lead) .media { grid-area: 1 / 1; position: relative; aspect-ratio: auto; height: 100%; min-height: var(--tile-h); margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; transform: none; }
+  #main .top-mosaic .tile-over:not(.tile-lead) .media > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #main .top-mosaic .tile-over:not(.tile-lead) .card-copy { grid-area: 1 / 1; align-self: end; position: relative; z-index: 1; gap: 6px; padding: 14px 16px 16px; background: color-mix(in srgb, var(--ink) 88%, transparent); color: #fff; }
+  #main .top-mosaic .tile-over:not(.tile-lead) h3 { font-size: 1.15rem; line-height: 1.2; }
+  #main .top-mosaic .tile:not(.tile-over):not(.tile-lead) .media { aspect-ratio: 4 / 3; max-height: 230px; }
+}
+@media (min-width: 900px) {
+  #main .top-mosaic, #main .top-mosaic-2 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-auto-rows: auto; }
+  #main .top-mosaic-1, #main .top-mosaic-0 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  #main .top-mosaic-0 { grid-template-columns: minmax(0, 1fr); }
+  #main .top-mosaic .tile-lead { grid-column: 1; grid-row: 1; --tile-h: 560px; }
+  #main .top-mosaic-2 .tile-lead { grid-row: 1 / span 2; }
+  #main .top-mosaic-3 .tile-lead { grid-row: 1 / span 3; }
+  #main .top-mosaic .tile:not(.tile-lead) { grid-column: 2; --tile-h: 185px; }
+  #main .top-mosaic-2 .tile:not(.tile-lead) { --tile-h: 277px; }
+  #main .top-mosaic-1 .tile:not(.tile-lead) { --tile-h: 560px; }
+  #main .top-mosaic .tile-over:not(.tile-lead) .meta { display: none; }
+  /* A flyer (or a story without a photo) is a row of the same height as the others, its picture whole beside the words. */
+  #main .top-mosaic-3 { grid-template-rows: repeat(3, minmax(185px, 1fr)) auto; }
+  #main .top-mosaic-2 { grid-template-rows: repeat(2, minmax(277px, 1fr)) auto; }
+  #main .top-mosaic .tile:not(.tile-lead):not(.tile-over) > .card { flex-direction: row; align-items: stretch; gap: 0; padding: 0; overflow: hidden; }
+  #main .top-mosaic .tile:not(.tile-lead):not(.tile-over) .media { flex: 0 0 32%; aspect-ratio: auto; max-height: none; height: auto; margin: 0; }
+  #main .top-mosaic .tile:not(.tile-lead):not(.tile-over) .card-copy { flex: 1 1 0; justify-content: center; gap: 6px; padding: 12px 14px; }
+  #main .top-mosaic .tile:not(.tile-lead):not(.tile-over) .meta { display: none; }
+}
+/* Long headlines over a photo: smaller type (whole, never cut), and a little more height, so most of the photo shows. */
+#main .top-mosaic .tile-lead.tile-long.tile-over h2 { font-size: clamp(1.4rem, 2.5vw, 2.1rem); line-height: 1.15; }
+#main .top-mosaic .tile-lead.tile-longer.tile-over h2 { font-size: clamp(1.2rem, 1.9vw, 1.6rem); line-height: 1.2; }
+#main .top-mosaic .tile-lead:is(.tile-long, .tile-longer).tile-over .card-copy { gap: 6px; padding: 14px 18px 16px; }
+@media (min-width: 700px) {
+  #main .top-mosaic .tile-over:is(.tile-long, .tile-longer):not(.tile-lead) .card-copy { gap: 4px; padding: 10px 14px 12px; }
+  #main .top-mosaic .tile-over.tile-long:not(.tile-lead) h3 { font-size: 1rem; }
+  #main .top-mosaic .tile-over.tile-longer:not(.tile-lead) h3 { font-size: 0.9375rem; line-height: 1.25; }
+  #main .top-mosaic .tile-over:is(.tile-long, .tile-longer):not(.tile-lead) .meta { display: none; }
+}
+@media (min-width: 700px) and (max-width: 899px) { #main .top-mosaic:has(> .tile-longer) .tile:not(.tile-lead) { --tile-h: 330px; } }
+@media (min-width: 900px) {
+  #main .top-mosaic-3:has(> .tile-longer:not(.tile-lead)) { grid-template-rows: repeat(3, minmax(250px, 1fr)) auto; }
+}
+
+/* ---------- full-screen photo ---------- */
+#main:has(.top-screen) { container-type: inline-size; }
+#main .top-screen { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 4px; }
+#main .top-screen .tile-lead.tile-over { width: 100cqw; margin-left: calc(50% - 50cqw); --tile-h: clamp(480px, 76vh, 760px); }
+#main .top-screen .tile-lead.tile-over > .card { border-radius: 0; }
+#main .top-screen .tile-lead.tile-over .card-copy { justify-self: start; width: min(720px, calc(100% - 2 * var(--gutter))); margin: 48px 0 40px max(var(--gutter), calc((100cqw - var(--wrap)) / 2 + var(--gutter))); padding: 24px 28px 26px; gap: 12px; }
+#main .top-screen .tile-lead .card h2 { font-size: clamp(2.1rem, 4.2vw, 3.8rem); line-height: 1.05; }
+#main .top-screen .tile-lead.tile-over .dek { font-size: 1.1rem; }
+@media (max-width: 699px) {
+  /* A phone keeps most of the photo clear: the panel lies over its lower edge. */
+  #main .top-screen .tile-lead.tile-over > .card { display: flex; flex-direction: column; overflow: visible; background: none; }
+  #main .top-screen .tile-lead.tile-over .media { height: auto; min-height: 0; aspect-ratio: 4 / 5; flex: 0 0 auto; }
+  #main .top-screen .tile-lead.tile-over .card-copy { align-self: stretch; justify-self: stretch; width: auto; margin: -72px 12px 0; padding: 18px 18px 20px; }
+  #main .top-screen .tile-lead.tile-over .dek { display: none; }
+  #main .top-screen .tile-lead.tile-over > .card::after { bottom: -6px; background: var(--sec, var(--brand-text)); }
+}
+
+/* ---------- the three other stories under a lead (full-screen, half and half, big headline, print issue) ---------- */
+html body:not(.admin) .top-row { display: grid; gap: 18px; min-width: 0; margin-top: 32px; }
+html body:not(.admin) .top-row .latest-heading { padding-top: 18px; border-top: 2px solid var(--ink); }
+html body:not(.admin) .top-row-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+html body:not(.admin) .top-row-list li { min-width: 0; padding: 18px 0; border-top: 1px solid var(--line); }
+html body:not(.admin) .top-row-list li:first-child { border-top: 0; padding-top: 0; }
+html body:not(.admin) .top-row .card.default { background: none; border: 0; border-radius: 0; overflow: visible; gap: 12px; }
+html body:not(.admin) .top-row .card.default .media { border-radius: 0; aspect-ratio: 3 / 2; }
+html body:not(.admin) .top-row .card.default .card-copy { padding: 0; gap: 8px; }
+html body:not(.admin) .top-row .card.default h3 { font-size: 1.3rem; }
+@media (max-width: 899px) {
+  html body:not(.admin) .top-row .card.default { flex-direction: row-reverse; align-items: flex-start; gap: 16px; }
+  html body:not(.admin) .top-row .card.default .media { flex: 0 0 clamp(96px, 28vw, 200px); aspect-ratio: 4 / 3; }
+  html body:not(.admin) .top-row .card.default .card-copy { flex: 1 1 0; }
+}
+@media (min-width: 900px) {
+  html body:not(.admin) .top-screen .top-row-list, html body:not(.admin) .top-split .top-row-list, html body:not(.admin) .top-headline .top-row-list { grid-template-columns: repeat(var(--top-count, 3), minmax(0, 1fr)); gap: 28px; }
+  html body:not(.admin) .top-screen .top-row-list li, html body:not(.admin) .top-split .top-row-list li { border-top: 0; padding: 0; }
+}
+
+/* ---------- half and half ---------- */
+#main .top-split { grid-template-columns: minmax(0, 1fr); gap: 0; }
+#main .top-split .tile-lead > .card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; min-height: 0; padding: 0; overflow: hidden; overflow: clip; border: 0; border-radius: var(--sd-r, 4px); background: var(--brand-text); color: #fff; box-shadow: none; }
+#main .top-split .tile-lead > .card::before { content: none; }
+#main .top-split .tile-lead > .card.without-photo { grid-template-columns: minmax(0, 1fr); }
+#main .top-split .tile-lead .media { position: relative; aspect-ratio: auto; height: 100%; min-height: 480px; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; transform: none; }
+#main .top-split .tile-lead .media > img { position: absolute; inset: 0; width: 100%; height: 100%; }
+#main .top-split .tile-lead .media[data-fit=contain] { background: var(--surface-2); }
+#main .top-split .tile-lead .card-copy { justify-content: center; gap: 14px; padding: clamp(24px, 4.5vw, 60px); background: none; }
+#main .top-split .tile-lead .card :is(h2, .kicker, .sep, .meta, .card-note, .dek) { color: #fff; }
+#main .top-split .tile-lead .card h2 { max-width: none; font-size: clamp(1.9rem, 3.6vw, 3.3rem); line-height: 1.08; }
+#main .top-split .tile-lead .card .dek { font-family: var(--sans); font-size: 1.1rem; }
+#main .top-split .tile-lead .card-read { border-color: #ffffff80; color: #fff; }
+#main .top-split .tile-lead > .card::after { bottom: 0; background: var(--accent); }
+@media (max-width: 799px) {
+  #main .top-split .tile-lead > .card { grid-template-columns: minmax(0, 1fr); }
+  #main .top-split .tile-lead .media { height: auto; min-height: 0; aspect-ratio: 4 / 3; }
+  #main .top-split .tile-lead .dek { display: none; }
+}
+
+/* ---------- big headline ---------- */
+#main .top-headline { grid-template-columns: minmax(0, 1fr); gap: 0; }
+#main .top-headline > .card.lead { display: flex; flex-direction: column; min-height: 0; padding: 0; gap: 24px; border: 0; border-radius: 0; overflow: visible; background: none; color: var(--ink); box-shadow: none; }
+#main .top-headline > .card.lead::before { content: none; }
+#main .top-headline > .card.lead .card-copy { order: -1; padding: 8px 0 0; gap: 16px; background: none; }
+#main .top-headline > .card.lead h2 { max-width: none; color: var(--ink); font-size: clamp(2.4rem, 7.2vw, 6rem); line-height: 1; letter-spacing: -0.03em; text-wrap: balance; }
+#main .top-headline > .card.lead .dek { max-width: 60ch; color: var(--ink-2); font-family: var(--sans); font-size: clamp(1.1rem, 1.6vw, 1.35rem); }
+#main .top-headline > .card.lead .meta { color: var(--ink-3); }
+#main .top-headline > .card.lead .kicker { color: var(--sec, var(--brand-text)); }
+#main .top-headline > .card.lead .kicker .sep { color: var(--ink-3); }
+#main .top-headline > .card.lead .card-read { display: none; }
+#main .top-headline > .card.lead .media { aspect-ratio: 4 / 3; margin: 0; border-radius: var(--sd-r, 0); }
+@media (min-width: 768px) { #main .top-headline > .card.lead .media { aspect-ratio: 21 / 9; } #main .top-headline > .card.lead .media[data-fit=contain] { aspect-ratio: 16 / 9; } }
+html body:not(.admin) .top-headline .top-row-list li { border-top: 4px solid var(--ink); padding: 16px 0 20px; }
+html body:not(.admin) .top-headline .card.text h3 { font-size: clamp(1.35rem, 2vw, 1.7rem); line-height: 1.15; }
+
+/* ---------- news and print issue ---------- */
+html body:not(.admin) .top-issue { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+html body:not(.admin) .top-news, html body:not(.admin) .top-print { min-width: 0; }
+html body:not(.admin) .top-news > .card.lead .media { aspect-ratio: 16 / 10; }
+html body:not(.admin) .top-news > .card.lead h2 { font-size: clamp(2rem, 3.2vw, 3rem); line-height: 1.08; }
+html body:not(.admin) .top-issue .top-row { margin-top: 28px; }
+html body:not(.admin) .top-issue .top-row-list { border-top: 2px solid var(--ink); }
+html body:not(.admin) .top-issue .top-row-list li, html body:not(.admin) .top-issue .top-row-list li:first-child { padding: 16px 0; border-top: 0; border-bottom: 1px solid var(--line); }
+html body:not(.admin) .top-print { display: grid; gap: 14px; align-content: start; justify-self: center; width: 100%; max-width: 340px; }
+html body:not(.admin) .top-print h2 { margin: 0; font-family: var(--sans); padding-top: 14px; border-top: 2px solid var(--ink); }
+html body:not(.admin) .print-cover { display: grid; gap: 10px; color: var(--ink); text-decoration: none; }
+html body:not(.admin) .print-cover img { display: block; width: 100%; height: auto; border: 1px solid var(--field-line); }
+html body:not(.admin) .print-plain { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 18px; aspect-ratio: 3 / 4; padding: 24px; background: var(--brand-text); color: #fff; font: 600 0.95rem/1.4 var(--sans); text-align: center; }
+html body:not(.admin) .print-plain strong { font: 700 clamp(4rem, 12vw, 6.5rem)/1.2 var(--serif); }
+html body:not(.admin) .print-name { font: 700 1.35rem/1.25 var(--serif); overflow-wrap: anywhere; }
+html body:not(.admin) .print-cover:is(:hover, :focus-visible) .print-name { text-decoration: underline; text-underline-offset: 3px; }
+html body:not(.admin) .print-more { font: 600 0.9rem/1.4 var(--sans); color: var(--brand-text); }
+html body:not(.admin) .print-credit { margin: 0; font-size: 0.8rem; color: var(--ink-3); }
+@media (min-width: 900px) {
+  html body:not(.admin) .top-issue { grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr); gap: 40px; }
+  html body:not(.admin) .top-issue.top-no-issue { grid-template-columns: minmax(0, 1fr); }
+  html body:not(.admin) .top-print { justify-self: stretch; max-width: none; border-left: 1px solid var(--line); padding-left: 32px; }
+}
+
+/* ---------- page parts ---------- */
+html body:not(.admin) .home-part { min-width: 0; overflow-wrap: anywhere; }
+html body:not(.admin) .home-part :is(ul, ol) { list-style: none; margin: 0; padding: 0; }
+
+html body:not(.admin) .part-quote-figure { margin: 0 auto; max-width: 52rem; text-align: center; padding: 12px 0; }
+html body:not(.admin) .part-quote-figure::before { content: ''; display: block; width: 64px; height: 4px; margin: 0 auto 26px; background: var(--brand-text); }
+html[data-sd-dividers] body:not(.admin) .part-quote-figure::before { content: none; }
+html body:not(.admin) .part-quote-figure blockquote { margin: 0; }
+html body:not(.admin) .part-quote-figure p { margin: 0; font-family: var(--serif); font-size: clamp(1.6rem, 3.6vw, 2.6rem); line-height: 1.25; text-wrap: balance; }
+html body:not(.admin) .part-quote-figure figcaption { margin-top: 16px; font-size: 0.95rem; color: var(--ink-3); }
+
+html body:not(.admin) .part-linklist { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+html body:not(.admin) .part-linklist a { display: flex; align-items: center; justify-content: space-between; gap: 14px; height: 100%; min-height: 64px; box-sizing: border-box; padding: 14px 20px; border: 2px solid var(--brand-text); border-radius: var(--sd-r, 4px); background: var(--brand-text); color: #fff; font-weight: 600; font-size: 1.0625rem; text-decoration: none; }
+html body:not(.admin) .part-linklist a:is(:hover, :focus-visible) { background: var(--surface); color: var(--brand-text); }
+
+html body:not(.admin) .part-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: center; }
+html body:not(.admin) .part-split img { display: block; width: 100%; height: auto; border-radius: var(--sd-r, 4px); }
+html body:not(.admin) .part-prose h2 { margin: 0 0 14px; font-family: var(--serif); font-size: clamp(1.6rem, 3vw, 2.3rem); line-height: 1.15; }
+html body:not(.admin) .part-prose p { margin: 0 0 14px; max-width: 58ch; font-size: 1.0625rem; color: var(--ink-2); }
+html body:not(.admin) .part-split-words { justify-items: center; text-align: center; }
+@media (min-width: 800px) { html body:not(.admin) .part-split:not(.part-split-words) { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; } }
+
+html body:not(.admin) .part-grid { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html body:not(.admin) .part-grid li { min-width: 0; }
+html body:not(.admin) .part-grid a { display: block; height: 100%; }
+html body:not(.admin) .part-grid img { display: block; width: 100%; height: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--sd-r, 2px); }
+html body:not(.admin) .part-grid-1 { grid-template-columns: minmax(0, 1fr); max-width: 760px; margin-inline: auto !important; }
+html body:not(.admin) .part-grid-1 img { object-fit: contain; aspect-ratio: auto; height: auto; }
+@media (max-width: 699px) {
+  html body:not(.admin) :is(.part-grid-3, .part-grid-5, .part-grid-7) li:first-child { grid-column: 1 / -1; }
+}
+@media (min-width: 700px) {
+  html body:not(.admin) :is(.part-grid-3, .part-grid-6) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  html body:not(.admin) :is(.part-grid-4, .part-grid-5, .part-grid-7, .part-grid-8) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  html body:not(.admin) .part-grid-5 li:first-child { grid-column: span 2; grid-row: span 2; }
+  html body:not(.admin) .part-grid-7 li:first-child { grid-column: span 2; }
+  html body:not(.admin) .part-grid-7 li:first-child img { aspect-ratio: 8 / 3; }
+}
+
+html body:not(.admin) .part-qa { max-width: 52rem; border-bottom: 1px solid var(--line); }
+html body:not(.admin) .part-qa details { border-top: 1px solid var(--line); }
+html body:not(.admin) .part-qa summary { display: list-item; box-sizing: border-box; min-height: 52px; padding: 13px 4px; font-weight: 600; font-size: 1.125rem; line-height: 1.4; cursor: pointer; }
+html body:not(.admin) .part-qa p { margin: 0 0 14px; padding-left: 22px; max-width: 65ch; color: var(--ink-2); }
+
+html body:not(.admin) .part-count { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 36px; }
+html body:not(.admin) .part-days { margin: 0; display: flex; align-items: baseline; gap: 12px; }
+html body:not(.admin) .part-days strong { font: 700 clamp(4.5rem, 11vw, 8rem)/0.95 var(--serif); color: var(--brand-text); }
+html body:not(.admin) .part-days strong.part-soon { font-size: clamp(2.8rem, 7vw, 5rem); }
+html body:not(.admin) .part-days span { font-weight: 600; font-size: 1.125rem; }
+html body:not(.admin) .part-event { margin: 0; display: grid; gap: 4px; min-width: 0; flex: 1 1 260px; }
+html body:not(.admin) .part-event a { display: inline-flex; align-items: center; min-height: 44px; font: 700 clamp(1.3rem, 2.4vw, 1.8rem)/1.25 var(--serif); color: var(--ink); text-underline-offset: 4px; }
+html body:not(.admin) .part-event time { color: var(--ink-3); }
+
+html body:not(.admin) .part-band { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px 40px; padding: clamp(24px, 4vw, 44px); border-radius: var(--sd-r, 4px); background: var(--brand-text); color: #fff; }
+html body:not(.admin) .part-band > div { flex: 1 1 280px; min-width: 0; }
+html body:not(.admin) .part-band h2 { margin: 0 0 6px; color: #fff; font-family: var(--serif); font-size: clamp(1.6rem, 3vw, 2.4rem); line-height: 1.15; }
+html body:not(.admin) .part-band p { margin: 0; max-width: 58ch; color: #fff; }
+html body:not(.admin) .part-cta { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; min-width: 160px; box-sizing: border-box; padding: 10px 28px; border: 2px solid #fff; border-radius: var(--sd-r, 4px); background: #fff; color: var(--brand-text); font-weight: 700; text-align: center; text-decoration: none; }
+html body:not(.admin) .part-cta:is(:hover, :focus-visible) { background: var(--brand-text); color: #fff; }
+html body:not(.admin) .part-band :focus-visible { outline-color: #fff; }
+
+html body:not(.admin) .part-faces { display: grid; gap: 28px 24px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+html body:not(.admin) .part-faces li { display: grid; gap: 4px; align-content: start; justify-items: start; min-width: 0; }
+html body:not(.admin) .part-faces img, html body:not(.admin) .part-initial { width: 100%; max-width: 200px; aspect-ratio: 1; object-fit: contain; background: var(--surface-2); border-radius: var(--sd-r, 4px); }
+html body:not(.admin) .part-initial { display: flex; align-items: center; justify-content: center; font: 700 3rem/1 var(--serif); color: var(--brand-text); }
+html body:not(.admin) .part-faces a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font: 700 1.125rem/1.3 var(--serif); color: var(--ink); text-underline-offset: 4px; }
+html body:not(.admin) .part-faces li > span:not(.part-initial) { font-size: 0.875rem; color: var(--ink-3); }
+
+@media print {
+  html body:not(.admin) :is(.part-band, .part-linklist a, .print-plain) { background: none; color: #000; border: 1px solid #000; }
+  html body:not(.admin) :is(.part-band h2, .part-band p, .part-cta) { color: #000; }
+  #main .top-split .tile-lead > .card, #main .tile-over .card-copy { background: none !important; }
+  #main .top-split .tile-lead > .card :is(h2, .kicker, .meta, .dek), #main .tile-over .card-copy :is(h2, h3, .kicker, .meta, .dek) { color: #000; }
+}

@@ -1,17 +1,26 @@
 ---
 import { getSection, hasDefaultName } from '../lib/sections';
 import { inPlaceWords } from '../lib/organization';
-// The home page's Top stories block (issue #192) in one of three front page designs. All three get the same lead and
-// the same (up to three) other stories from HomePage.astro; only the layout differs. Classic is the original markup, unchanged.
+// The home page's Top stories block (issues #192, #282) in one of the front page designs. All get the same lead and the
+// same (up to three) other stories from HomePage.astro; only the layout differs. Classic is the original markup, unchanged.
+// The designs after Magazine cover are styled by public/site-design/home.css.
 import StoryCard from './StoryCard.astro';
 import type { PublicStory } from '../lib/stories';
 import type { HomepageDesign } from '../lib/homepage-layout';
+import type { ShownIssue } from '../lib/homepage-data';
+import { formatDate } from '../lib/site';
+import { issueHref } from '../lib/issue-pages';
 
-interface Props { design: HomepageDesign; lead: PublicStory; side: PublicStory[]; /** The lead photo is the first thing to load. */ priority?: boolean }
-const { design, lead, side, priority = false } = Astro.props;
+interface Props { design: HomepageDesign; lead: PublicStory; side: PublicStory[]; /** The lead photo is the first thing to load. */ priority?: boolean; /** The latest newsletter issue, for the News and print issue design. */ issue?: ShownIssue }
+const { design, lead, side, priority = false, issue } = Astro.props;
 // An announcement's flyer is never cropped in the new designs, in any slot (classic keeps the saved crop).
 const flyer = !!lead.data.announcement;
 const isFlyer = (s: PublicStory) => !!s.data.announcement;
+// A headline is laid over a photo only: never over a flyer, and a story without a photo has a plain headline block.
+const over = (s: PublicStory) => !!s.data.image && !s.data.announcement;
+// Smaller type for a long headline over a photo, so the photo still shows; it is never cut.
+const long = (s: PublicStory) => (s.data.title.length > 140 ? 'tile-longer' : s.data.title.length > 80 ? 'tile-long' : '');
+const heading = inPlaceWords('From around our conference');
 // Issue #187: the built-in link wording names News, so it is used only while the section keeps its name.
 const allNews = hasDefaultName('news') ? inPlaceWords('All conference news') : `All ${getSection('news')!.label}`;
 ---
@@ -32,6 +41,58 @@ const allNews = hasDefaultName('news') ? inPlaceWords('All conference news') : `
         <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">{inPlaceWords('From around our conference')}</h2></div>
         <ol class="latest-stories">{side.map((s) => <li><StoryCard story={s} variant="compact" whole={isFlyer(s)} /></li>)}</ol>
         <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
+      </aside>
+    )}
+  </section>
+) : design === 'mosaic' ? (
+  <section class:list={['top-stories', 'top-mosaic', `top-mosaic-${side.length}`]} aria-label="Top stories" data-design="mosaic">
+    <div class:list={['tile', 'tile-lead', long(lead), { 'tile-over': over(lead) }]}><StoryCard story={lead} variant="lead" priority={priority} whole={flyer} /></div>
+    {side.map((s) => <div class:list={['tile', long(s), { 'tile-over': over(s) }]}><StoryCard story={s} showDek={false} whole={isFlyer(s)} /></div>)}
+    <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
+  </section>
+) : design === 'screen' || design === 'split' ? (
+  <section class:list={['top-stories', `top-${design}`, { 'top-alone': side.length === 0 }]} aria-label="Top stories" data-design={design}>
+    <div class:list={['tile', 'tile-lead', { 'tile-over': over(lead) }]}><StoryCard story={lead} variant="lead" priority={priority} whole={flyer} /></div>
+    {side.length > 0 && (
+      <div class="top-row" role="group" aria-labelledby="latest-title">
+        <div class="latest-heading"><span class="eyebrow">The latest</span><h2 id="latest-title">{heading}</h2></div>
+        <ol class="top-row-list" style={`--top-count:${side.length}`}>{side.map((s) => <li><StoryCard story={s} showDek={false} whole={isFlyer(s)} /></li>)}</ol>
+        <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
+      </div>
+    )}
+  </section>
+) : design === 'headline' ? (
+  <section class:list={['top-stories', 'top-headline', { 'top-alone': side.length === 0 }]} aria-label="Top stories" data-design="headline">
+    <StoryCard story={lead} variant="lead" priority={priority} whole={flyer} />
+    {side.length > 0 && (
+      <div class="top-row" role="group" aria-labelledby="latest-title">
+        <h2 id="latest-title" class="sr-only">{heading}</h2>
+        <ol class="top-row-list" style={`--top-count:${side.length}`}>{side.map((s) => <li><StoryCard story={s} variant="text" /></li>)}</ol>
+        <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
+      </div>
+    )}
+  </section>
+) : design === 'issue' ? (
+  <section class:list={['top-stories', 'top-issue', { 'top-no-issue': !issue, 'top-alone': side.length === 0 }]} aria-label="Top stories" data-design="issue">
+    <div class="top-news">
+      <StoryCard story={lead} variant="lead" priority={priority} whole={flyer} />
+      {side.length > 0 && (
+        <div class="top-row" role="group" aria-labelledby="latest-title">
+          <h2 id="latest-title" class="sr-only">{heading}</h2>
+          <ol class="top-row-list">{side.map((s) => <li><StoryCard story={s} variant="compact" whole={isFlyer(s)} /></li>)}</ol>
+          <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
+        </div>
+      )}
+    </div>
+    {issue && (
+      <aside class="top-print" aria-labelledby="print-title">
+        <h2 id="print-title" class="eyebrow">In print</h2>
+        <a class="print-cover" href={issueHref(issue.number)}>
+          {issue.cover ? <img src={issue.cover.src} alt={issue.cover.alt} loading="lazy" decoding="async" /> : <span class="print-plain"><span>Issue No.</span><strong>{issue.number}</strong><span>{formatDate(new Date(`${issue.date}T00:00:00.000Z`))}</span></span>}
+          <span class="print-name">{issue.title || `Issue No. ${issue.number}`}</span>
+          <span class="print-more">{issue.count} {issue.count === 1 ? 'story' : 'stories'} · Open the issue <span aria-hidden="true">→</span></span>
+        </a>
+        {issue.cover?.credit && <p class="print-credit">{issue.cover.credit}</p>}
       </aside>
     )}
   </section>

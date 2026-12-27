@@ -145,6 +145,14 @@ const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g,
 /** The dashboard: also without its new menu link, stylesheets and the dashboard's own script names. */
 // Issue #260 adds one menu entry, the Style guide screen.
 // Issue #296 added one menu link, Features.
+// Issue #282 part two changed this screen on purpose: more designs, "Add a part", the signed-in person in the form and a
+// larger stylesheet. Exactly those are set aside; the block rows and buttons must still read the same.
+const homeScreen = (s) => s.replace(/<link rel="stylesheet" href="\/_astro\/homepage[^"]*"\s*\/?>/g, '')
+  .replace(/<fieldset class="homepage-designs"[\s\S]*?<\/fieldset>/, '').replace(/<details class="homepage-parts"[\s\S]*?<\/details>/, '')
+  .replace(/(name="version" value="\d+"\s*\/?>\s*)<input type="hidden" name="page_user" value="\d+"\s*\/?>/, '$1')
+  // The unseen first button (Enter saves nothing), the two messages the script shows, and Save layout repeated at the end.
+  .replace(/<button class="layout-default"[\s\S]*?<\/button>\s*<p class="homepage-unsaved" role="status" data-typed[\s\S]*?<\/p>\s*<div class="admin-error" role="alert" data-send-lost[\s\S]*?<\/div>/, '')
+  .replace(/<div class="homepage-actions homepage-actions-end"[\s\S]*?<\/div>/, '');
 const sameAdmin = (s) => same(s).replace(/name="seen" value="[\w-]{22}"/g, 'name="seen"') // a mark of what was shown, which now counts a person's conferences
   .replace(/<option value="communicator">[^<]*<\/option>/g, '') // an earlier release lists the role this one keeps back while conferences are off (issue #267)
   .replace(/<option value="magazine\.(view|manage)">[^<]*<\/option>/g, '') // issue #269: two new permissions to give
@@ -171,7 +179,8 @@ async function compare(old) {
   for (const url of DASHBOARD) {
     const who = url === '/admin/login' ? null : 'admin';
     const a = await get(url, who), b = await get(url, who, { base: OLD });
-    check(`nothing saved: ${url} reads as it did`, a.status === b.status && sameAdmin(a.text) === sameAdmin(b.text), `${a.status}/${b.status} ${diff(sameAdmin(a.text), sameAdmin(b.text))}`);
+    const view = url === '/admin/homepage' ? (t) => homeScreen(sameAdmin(t)) : sameAdmin;
+    check(`nothing saved: ${url} reads as it did`, a.status === b.status && view(a.text) === view(b.text), `${a.status}/${b.status} ${diff(view(a.text), view(b.text))}`);
   }
 }
 const check2 = (name, ok) => { check(name, ok, logs.slice(-5).join('')); return ok; };

@@ -1,0 +1,43 @@
+// Made by scripts/make-site-fonts.mjs (issue #282). Do not edit by hand.
+// The fonts offered for the public site; their files are in public/site-design/fonts/ (OFL, licenses beside them).
+export interface SiteFont { key: string; label: string; kind: 'serif' | 'sans' | 'slab' | 'display' | 'handwriting' }
+export const HEAD_FONTS: readonly SiteFont[] = [
+  { key: 'source-serif-4', label: 'Source Serif', kind: 'serif' },
+  { key: 'playfair-display', label: 'Playfair', kind: 'serif' },
+  { key: 'merriweather', label: 'Merriweather', kind: 'serif' },
+  { key: 'lora', label: 'Lora', kind: 'serif' },
+  { key: 'fraunces', label: 'Fraunces', kind: 'serif' },
+  { key: 'newsreader', label: 'Newsreader', kind: 'serif' },
+  { key: 'cormorant-garamond', label: 'Cormorant', kind: 'serif' },
+  { key: 'libre-baskerville', label: 'Libre Baskerville', kind: 'serif' },
+  { key: 'source-sans-3', label: 'Source Sans', kind: 'sans' },
+  { key: 'libre-franklin', label: 'Libre Franklin', kind: 'sans' },
+  { key: 'archivo', label: 'Archivo', kind: 'sans' },
+  { key: 'montserrat', label: 'Montserrat', kind: 'sans' },
+  { key: 'outfit', label: 'Outfit', kind: 'sans' },
+  { key: 'work-sans', label: 'Work Sans', kind: 'sans' },
+  { key: 'nunito', label: 'Nunito', kind: 'sans' },
+  { key: 'bitter', label: 'Bitter', kind: 'slab' },
+  { key: 'domine', label: 'Domine', kind: 'slab' },
+  { key: 'zilla-slab', label: 'Zilla Slab', kind: 'slab' },
+  { key: 'dm-serif-display', label: 'DM Serif Display', kind: 'display' },
+  { key: 'abril-fatface', label: 'Abril Fatface', kind: 'display' },
+  { key: 'oswald', label: 'Oswald', kind: 'display' },
+  { key: 'bebas-neue', label: 'Bebas Neue (all capitals)', kind: 'display' },
+  { key: 'caveat', label: 'Caveat', kind: 'handwriting' },
+];
+export const TEXT_FONTS: readonly SiteFont[] = [
+  { key: 'source-sans-3', label: 'Source Sans', kind: 'sans' },
+  { key: 'noto-sans', label: 'Noto Sans', kind: 'sans' },
+  { key: 'open-sans', label: 'Open Sans', kind: 'sans' },
+  { key: 'atkinson-hyperlegible', label: 'Atkinson Hyperlegible (easy to read)', kind: 'sans' },
+  { key: 'lato', label: 'Lato', kind: 'sans' },
+  { key: 'work-sans', label: 'Work Sans', kind: 'sans' },
+  { key: 'libre-franklin', label: 'Libre Franklin', kind: 'sans' },
+  { key: 'nunito', label: 'Nunito', kind: 'sans' },
+  { key: 'source-serif-4', label: 'Source Serif', kind: 'serif' },
+  { key: 'lora', label: 'Lora', kind: 'serif' },
+  { key: 'merriweather', label: 'Merriweather', kind: 'serif' },
+  { key: 'newsreader', label: 'Newsreader', kind: 'serif' },
+  { key: 'libre-baskerville', label: 'Libre Baskerville', kind: 'serif' },
+];

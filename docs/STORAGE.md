@@ -95,6 +95,16 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Rolling back
 
+**Home page designs and parts** (issue #282 part two, no migration). Parts are extra entries in `homepage_layout.blocks`
+(`{"key":"part-…","visible":true,"part":{…}}`) and the new designs are new values of `homepage_layout.design`. The release
+before shows no parts and reads a new design as Classic. Its editor keeps the parts when it saves (they return after
+updating again), but **saving there stores the design it shows, Classic or one of its own**, so the new design has to be
+chosen again. A save here keeps what a later release stored and this one doesn't know: fields on a block, a part or its rows, and
+parts beyond 12. Its photo library does not know that a part uses a photo and may delete one; the part then shows without it.
+`/home-media/` answers 404 there.
+
+**Site design** (issue #282, migration `091_site_design.sql`, additive: `site_appearance.design`, `''` for today's look). The release before it ignores the column: its pages show today's fonts and styles with the saved color theme, its Appearance screen saves the theme only and leaves the column as it is, and the choices return after updating again.
+
 **Google search words** (issue #281, migration `090_search_console.sql`, additive): `searchconsole_settings` (one row: the chosen property and the state of the connection), `searchconsole_reports` (the last answer from Google for each period; see [SEARCH-CONSOLE.md](SEARCH-CONSOLE.md)) and the `searchconsole.*` grants. The sign-in is in `service_secrets`. The release before ignores all of it, including the `searchconsole` row of keys; nothing is asked of Google there, and it all returns after updating again. To end the sign-in, use **Disconnect** before going back.
 
 **Social posts** (issue #277, migration `088_social_posts.sql`, additive): `social_posts` (name, source, group, set, data JSON, planned time, version), `social_marks` ("I posted it", per network) and `social.edit` seeded for administrators, Editors and Conference communicators. No photo is copied and no story, draft or edition column changes. **Rolling back** to the release before it is safe: it ignores the tables and the permission, and everything returns after updating again. See [SOCIAL.md](SOCIAL.md).

@@ -5,7 +5,15 @@ import Admin from '../../layouts/Admin.astro';
 import { readHomepageLayout, saveHomepageLayout } from '../../lib/homepage-layout-store';
 import { inPlaceWords } from '../../lib/organization';
 import { defaultBlocks, newRailKey, isRailKey, BLOCK_INFO, DESIGNS, DESIGN_INFO, DEFAULT_DESIGN, RAIL_LIMIT, normalizeHomepageDesign, type HomepageBlock, type HomepageDesign, type FixedBlockKey } from '../../lib/homepage-layout';
-import { readHomepageBlocks, readHomepageDesignField } from '../../lib/homepage-form';
+import { readHomepageBlocks, readHomepageDesignField, HOMEPAGE_FORM_MAX_BYTES } from '../../lib/homepage-form';
+import { isPartKey, isPartType, newPartKey, partName, PART_INFO, PART_TYPES, PART_FIELDS, PART_LIMIT } from '../../lib/homepage-parts';
+import { listAuthors } from '../../lib/authors';
+import { getLibraryItem, libraryFile, listLibrary } from '../../lib/media-library';
+import { parseLibraryFilter } from '../../lib/media-library-query';
+import { otherUser, OTHER_USER } from '../../lib/page-user';
+import { deadPageLinks } from '../../lib/page-links';
+import SendLost from '../../components/SendLost.astro';
+import AdminHomePartFields, { type Picking } from '../../components/AdminHomePartFields.astro';
 import { sections, getSection } from '../../lib/sections';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
@@ -15,28 +23,44 @@ const user = Astro.locals.user!;
 const blockOff = (key: string) => (key === 'archive' && !featureOn('newsletter')) || (key === 'cta' && !featureOn('form')) || (key === 'spotlight' && !featureOn('events'));
 if (!can(user, 'homepage.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
 
-const nameOf = (b: HomepageBlock) => isRailKey(b.key) ? `${getSection(b.section ?? '')?.label ?? 'Section'} rail` : inPlaceWords(BLOCK_INFO[b.key as FixedBlockKey]?.label ?? b.key);
+const canPick = can(user, 'media.use');
+const nameOf = (b: HomepageBlock) => b.part ? partName(b.part) : isRailKey(b.key) ? `${getSection(b.section ?? '')?.label ?? 'Section'} rail` : inPlaceWords(BLOCK_INFO[b.key as FixedBlockKey]?.label ?? b.key);
 let layout = readHomepageLayout(), blocks: HomepageBlock[] = layout.blocks, version = layout.version, design: HomepageDesign = layout.design;
 let error = '', status = '', staged = false, focusId = '', submitted = false;
+// A design from a newer version shows as Classic, which is selected: saving that keeps the newer one.
+let keepDesign = !!layout.unknownDesign;
+let openKey = '', wrongKey = '', picking: (Picking & { key: string }) | undefined;
 if (Astro.request.method === 'POST') {
-  // Only "Save layout" saves. Every other button re-renders the page with the changed, unsaved layout carried in the form.
+  // Only the "Save layout" buttons save. Every other button re-renders the page with the changed, unsaved layout carried in the form.
   const fail = (code: number, message: string) => { Astro.response.status = code; error = message; };
   try {
-    const form = await readFormLimited(Astro.request, 64 * 1024);
+    const form = await readFormLimited(Astro.request, HOMEPAGE_FORM_MAX_BYTES);
     if (!form || form === 'too_big') throw new Error('The layout form is unreadable or too large.');
     const sent = String(form.get('version'));
     if (!/^\d{1,12}$/.test(sent)) throw new Error('Reload the layout before saving.');
     version = Number(sent);
-    const action = String(form.get('action') ?? 'save');
-    if (action === 'reset') { blocks = defaultBlocks(); design = DEFAULT_DESIGN; }
+    let action = String(form.get('action') ?? 'stage');
+    // Enter in a field presses the form's first button, the unseen one that only stages. While the photo library is open that
+    // is its search box, so it searches (the script does the same without this).
+    if (action === 'stage' && form.has('pick_at')) action = `pick:${String(form.get('pick_at'))}`;
+    if (action === 'reset') { blocks = defaultBlocks(); design = DEFAULT_DESIGN; keepDesign = false; }
     else {
       blocks = readHomepageBlocks(form);
+      keepDesign = keepDesign && (!form.has('design') || form.get('design') === DEFAULT_DESIGN);
       const sentDesign = readHomepageDesignField(form, design);
       try { design = normalizeHomepageDesign(sentDesign); } catch (e) { submitted = blocks.length > 0; throw e; } // the radios then show the stored design
     }
     if (!blocks.length) throw new Error('The layout form was empty. Reload the page.');
+    // A profile that was deleted is nobody to keep, and must not count toward the limit.
+    if (blocks.some((b) => b.part?.people?.length)) {
+      const there = new Set(listAuthors().map((a) => a.id));
+      for (const b of blocks) if (b.part?.people) b.part.people = b.part.people.filter((id) => there.has(id));
+    }
     submitted = true; staged = action !== 'save';
-    const [verb, at] = action.split(':'), i = Number(at);
+    if (otherUser(form.get('page_user'), user.id)) { staged = true; fail(409, OTHER_USER); }
+    else {
+    const [verb, at, slotText, extra] = action.split(':'), i = Number(at), slot = Number(slotText);
+    const partAt = () => { const b = blocks[i]; if (!b?.part || !PART_FIELDS[b.part.type]?.photos || !Number.isInteger(slot) || slot < 0 || slot >= PART_FIELDS[b.part.type].photos!) throw new Error('Choose a layout action.'); return b; };
       if (verb === 'up' || verb === 'down') {
         const j = verb === 'up' ? i - 1 : i + 1;
         if (!Number.isInteger(i) || !blocks[i] || !blocks[j]) throw new Error('That block cannot move further.');
@@ -45,7 +69,7 @@ if (Astro.request.method === 'POST') {
         status = `Moved ${nameOf(moved)} to position ${j + 1} of ${blocks.length}.`;
         focusId = `act-${moved.key}-${j === 0 ? 'down' : j === blocks.length - 1 ? 'up' : verb}`;
       } else if (verb === 'remove') {
-        if (!Number.isInteger(i) || !blocks[i] || !isRailKey(blocks[i].key)) throw new Error('Only a section rail can be removed.');
+        if (!Number.isInteger(i) || !blocks[i] || !(isRailKey(blocks[i].key) || isPartKey(blocks[i].key))) throw new Error('Only a section rail or a page part can be removed.');
         status = `Removed the ${nameOf(blocks[i])}.`;
         blocks.splice(i, 1);
         focusId = 'staged-status';
@@ -59,15 +83,64 @@ if (Astro.request.method === 'POST') {
         blocks.splice(last >= 0 ? last + 1 : blocks.length, 0, added);
         status = `Added a ${unused.label} rail.`;
         focusId = `section-${added.key}`;
-      } else if (verb === 'reset') { status = 'Default layout and the Classic design restored here.'; focusId = 'staged-status'; }
+      } else if (verb === 'add-part') {
+        if (!isPartType(at)) throw new Error('Choose a layout action.');
+        if (blocks.filter((b) => isPartKey(b.key)).length >= PART_LIMIT) throw new Error(`Use at most ${PART_LIMIT} page parts.`);
+        const added = { key: newPartKey(new Set(blocks.map((b) => b.key))), visible: true, part: { type: at } };
+        const end = blocks.findIndex((b) => b.key === 'cta');
+        blocks.splice(end < 0 ? blocks.length : end, 0, added);
+        openKey = added.key;
+        status = `Added “${PART_INFO[at].label}”. Fill it in below, then Save layout.`;
+        focusId = PART_FIELDS[at].heading || PART_FIELDS[at].text ? `first-${added.key}` : `part-${added.key}`;
+      } else if (verb === 'pick') {
+        if (!canPick) throw new Error('You don’t have permission to use the photo library.');
+        const b = partAt();
+        const list = listLibrary(parseLibraryFilter(new URLSearchParams({ q: String(form.get('pq') ?? ''), page: extra ?? '1' })));
+        openKey = b.key; focusId = `picker-${b.key}`;
+        picking = { key: b.key, slot, q: String(form.get('pq') ?? ''), page: list.page, pages: list.pages, total: list.total, items: list.items.map((x) => ({ sha: x.sha, alt: x.alt })) };
+      } else if (verb === 'use') {
+        if (!canPick) throw new Error('You don’t have permission to use the photo library.');
+        const b = partAt(), item = getLibraryItem(extra ?? '');
+        openKey = b.key;
+        if (!item) throw Object.assign(new Error('That photo is no longer in the library. Choose another.'), { blockKey: b.key });
+        const photos = b.part!.photos ??= [];
+        photos[slot] = { sha: item.sha, alt: photos[slot]?.alt.trim() || item.alt.slice(0, 300) };
+        status = 'Photo chosen. Check its description, then Save layout.'; focusId = `block-${b.key}-alt-${slot}`;
+      } else if (verb === 'unpick') {
+        const b = partAt();
+        openKey = b.key;
+        b.part!.photos?.splice(slot, 1);
+        status = 'Photo removed from this part. The photo stays in the library.'; focusId = `part-${b.key}`;
+      } else if (verb === 'drop-people') {
+        const b = blocks[i];
+        if (!b?.part?.people) throw new Error('Choose a layout action.');
+        const shown = new Set(listAuthors().filter((a) => a.visible).map((a) => a.id));
+        b.part.people = b.part.people.filter((id) => shown.has(id));
+        openKey = b.key; status = 'Removed the people who are no longer shown.'; focusId = `part-${b.key}`;
+      } else if (verb === 'close') { focusId = 'staged-status'; }
+      else if (verb === 'stage') { status = 'Nothing was saved yet.'; focusId = 'staged-status'; }
+      else if (verb === 'reset') { status = 'Default layout and the Classic design restored here.'; focusId = 'staged-status'; }
       else if (verb !== 'save') throw new Error('Choose a layout action.');
     if (action === 'save') {
-      if (saveHomepageLayout(blocks, design, version, user.id, clientIp(Astro.request, Astro.clientAddress))) {
-        layout = readHomepageLayout(); blocks = layout.blocks; version = layout.version; design = layout.design; staged = false;
+      if (saveHomepageLayout(blocks, keepDesign ? null : design, version, user.id, clientIp(Astro.request, Astro.clientAddress))) {
+        layout = readHomepageLayout(); blocks = layout.blocks; version = layout.version; design = layout.design; keepDesign = !!layout.unknownDesign; staged = false;
         status = 'Home page layout saved. The home page will use it on the next visit.'; focusId = 'staged-status';
       } else { staged = true; fail(409, 'Someone else changed this layout, so nothing was saved. Your changes are shown below; reload to see the current layout and apply them again.'); }
     }
-  } catch (e) { fail(400, e instanceof Error ? e.message : 'The layout could not be saved.'); staged = submitted && blocks.length > 0; }
+    }
+  } catch (e) {
+    // Only words written for a person are shown. Anything else (the database, a fault) is logged and said plainly.
+    if (e instanceof Error && e.constructor === Error && !('code' in e)) fail(400, e.message);
+    else {
+      console.error('[homepage-layout] the layout form failed:', e instanceof Error ? e.message.slice(0, 200) : 'unknown error');
+      fail(503, 'Something went wrong on the server, so nothing was saved. Try again in a moment.');
+    }
+    staged = submitted && blocks.length > 0;
+    // Open the part that was refused and put the person in it, where the reason is said again.
+    const at = (e as { blockKey?: string }).blockKey;
+    if (at && blocks.some((b) => b.key === at)) { openKey = wrongKey = at; focusId = `part-${at}`; }
+  }
+  if (error && !wrongKey) focusId = 'layout-error';
 }
 // Issue #270: the family notices block is offered, hidden, only while the feature is on. While it is off the stored one
 // is left out of the form and kept by the save (keepUnknownBlocks).
@@ -78,26 +151,49 @@ else if (!blocks.some((b) => b.key === 'notices')) {
 }
 const railCount = blocks.filter((b) => isRailKey(b.key)).length;
 const offeredSections = sections();
+const partCount = blocks.filter((b) => isPartKey(b.key)).length;
+const authors = blocks.some((b) => b.part?.type === 'people') ? listAuthors().map((a) => ({ id: a.id, name: a.name, visible: a.visible })) : [];
+// What a part has that visitors don't see: links to pages that are not on the site, and photos the library no longer offers.
+const missing = (sha: string) => { try { return !!sha && !libraryFile(sha); } catch { return false; } };
+const dead = deadPageLinks(), gone = new Set(blocks.flatMap((b) => b.part?.photos ?? []).map((p) => p.sha).filter(missing));
+const unseen = (b: HomepageBlock): string[] => {
+  const part = b.part, out: string[] = [];
+  const links = [...(part?.links ?? []), ...(part?.href ? [{ label: part.label ?? '', href: part.href }] : [])].filter((l) => l.href.trim() && dead(l.href.trim()));
+  if (links.length) out.push(`${links.map((l) => `“${l.label.trim() || l.href}”`).join(', ')} ${links.length === 1 ? 'points' : 'point'} to a page that is not on the site, so visitors don’t see ${part!.type === 'button' ? 'this part' : links.length === 1 ? 'that link' : 'those links'}. Publish the page, or change the address.`);
+  const lost = (part?.photos ?? []).filter((p) => gone.has(p.sha)).length;
+  if (lost) out.push(`${lost === 1 ? 'One photo is' : `${lost} photos are`} no longer in the photo library, so visitors don’t see ${lost === 1 ? 'it' : 'them'}.`);
+  return out;
+};
 const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) && b.section === s.key));
 ---
 <Admin title="Home page layout" current="homepage" wide>
   <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Shape the home page.</h1><p class="admin-note">Show or hide each block and move it up or down. A section rail shows the latest stories of one section (never more than three, and only when that section has recent stories). Each section can have one rail. Blocks that have nothing to show are skipped automatically. Choose a front page design for the Top stories block, then use Preview to see the page with it before saving. Nothing reaches the home page until you choose Save layout.</p></div></div>
-  {error && <p class="admin-error" role="alert">{error}</p>}
+  {error && <div class="admin-error layout-error" id="layout-error" role="alert" tabindex="-1"><p>{error}</p>{wrongKey && <p><a href={`#part-${wrongKey}`}>Go to that part</a></p>}</div>}
   <div id="staged-status" tabindex="-1" role="status" class="homepage-status">
     {status && <p class={staged ? 'admin-note' : 'admin-ok'}>{status}</p>}
     {staged && <p class="homepage-unsaved"><strong>Unsaved changes</strong> — Save layout to put them on the home page.</p>}
   </div>
   <form method="post" class="homepage-editor" action="/admin/homepage" data-focus={focusId || undefined}>
     <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <button class="layout-default" type="submit" name="action" value="stage" formnovalidate tabindex="-1" aria-hidden="true">Keep editing</button>
+    <p class="homepage-unsaved" role="status" data-typed hidden></p>
+    <SendLost href="/admin/login" />
     <fieldset class="homepage-designs">
       <legend>Front page design</legend>
       <p class="admin-note" id="design-help">How the Top stories block lays out the same stories. It changes nothing else on the page.</p>
+      {keepDesign && <p class="admin-note">The home page has a design from a newer version of this site. It shows as Classic and stays saved until you choose another design.</p>}
       <div class="design-cards">{DESIGNS.map((d) => <label class="design-card">
         <input type="radio" name="design" value={d} checked={d === design} aria-describedby="design-help" />
         <span class="design-wire" aria-hidden="true">
           {d === 'classic' && <svg viewBox="0 0 120 72" focusable="false"><rect class="w-img" x="2" y="2" width="70" height="38"/><rect class="w-bar" x="2" y="46" width="60" height="5"/><rect class="w-line" x="2" y="56" width="70" height="3"/><rect class="w-line" x="2" y="63" width="46" height="3"/><rect class="w-img" x="80" y="2" width="14" height="14"/><rect class="w-line" x="98" y="4" width="20" height="3"/><rect class="w-line" x="98" y="10" width="14" height="3"/><rect class="w-img" x="80" y="24" width="14" height="14"/><rect class="w-line" x="98" y="26" width="20" height="3"/><rect class="w-line" x="98" y="32" width="14" height="3"/><rect class="w-img" x="80" y="46" width="14" height="14"/><rect class="w-line" x="98" y="48" width="20" height="3"/><rect class="w-line" x="98" y="54" width="14" height="3"/></svg>}
           {d === 'newspaper' && <svg viewBox="0 0 120 72" focusable="false"><rect class="w-img" x="2" y="2" width="76" height="40"/><rect class="w-bar" x="2" y="48" width="70" height="6"/><rect class="w-bar" x="2" y="57" width="48" height="6"/><rect class="w-rule" x="84" y="2" width="1" height="68"/><rect class="w-bar" x="90" y="3" width="28" height="3"/><rect class="w-line" x="90" y="12" width="28" height="3"/><rect class="w-line" x="90" y="18" width="20" height="3"/><rect class="w-rule" x="90" y="25" width="28" height="1"/><rect class="w-line" x="90" y="31" width="28" height="3"/><rect class="w-line" x="90" y="37" width="22" height="3"/><rect class="w-rule" x="90" y="44" width="28" height="1"/><rect class="w-line" x="90" y="50" width="28" height="3"/><rect class="w-line" x="90" y="56" width="18" height="3"/></svg>}
           {d === 'cover' && <svg viewBox="0 0 120 72" focusable="false"><rect class="w-img" x="2" y="2" width="116" height="36"/><rect class="w-bar" x="2" y="43" width="84" height="5"/><rect class="w-line" x="2" y="51" width="60" height="3"/><rect class="w-rule" x="2" y="57" width="116" height="1"/><rect class="w-img" x="2" y="61" width="34" height="9"/><rect class="w-img" x="43" y="61" width="34" height="9"/><rect class="w-img" x="84" y="61" width="34" height="9"/></svg>}
+          {d === 'mosaic' && <svg viewBox="0 0 120 72" focusable="false"><rect class="w-img" x="2" y="2" width="76" height="68"/><rect class="w-bar" x="2" y="54" width="76" height="16"/><rect class="w-img" x="81" y="2" width="37" height="21"/><rect class="w-bar" x="81" y="16" width="37" height="7"/><rect class="w-img" x="81" y="25" width="37" height="22"/><rect class="w-bar" x="81" y="40" width="37" height="7"/><rect class="w-img" x="81" y="49" width="37" height="21"/><rect class="w-bar" x="81" y="63" width="37" height="7"/></svg>}
+          {d === 'screen' && <svg viewBox="0 0 120 72" focusable="false"><rect class="w-img" x="0" y="0" width="120" height="50"/><rect class="w-bar" x="8" y="26" width="64" height="19"/><rect class="w-img" x="2" y="55" width="36" height="15"/><rect class="w-img" x="42" y="55" width="36" height="15"/><rect class="w-img" x="82" y="55" width="36" height="15"/></svg>}
+          {d === 'issue' && <svg viewBox="0 0 120 72" focusable="false"><rect class="w-img" x="2" y="2" width="74" height="34"/><rect class="w-bar" x="2" y="40" width="62" height="5"/><rect class="w-line" x="2" y="52" width="74" height="3"/><rect class="w-line" x="2" y="59" width="66" height="3"/><rect class="w-line" x="2" y="66" width="70" height="3"/><rect class="w-rule" x="82" y="2" width="1" height="68"/><rect class="w-bar" x="88" y="2" width="30" height="40"/><rect class="w-line" x="90" y="48" width="26" height="3"/><rect class="w-line" x="90" y="55" width="18" height="3"/></svg>}
+          {d === 'headline' && <svg viewBox="0 0 120 72" focusable="false"><rect class="w-bar" x="2" y="2" width="112" height="10"/><rect class="w-bar" x="2" y="15" width="78" height="10"/><rect class="w-img" x="2" y="30" width="116" height="24"/><rect class="w-rule" x="2" y="59" width="36" height="2"/><rect class="w-rule" x="42" y="59" width="36" height="2"/><rect class="w-rule" x="82" y="59" width="36" height="2"/><rect class="w-line" x="2" y="65" width="30" height="3"/><rect class="w-line" x="42" y="65" width="30" height="3"/><rect class="w-line" x="82" y="65" width="30" height="3"/></svg>}
+          {d === 'split' && <svg viewBox="0 0 120 72" focusable="false"><rect class="w-img" x="2" y="2" width="58" height="46"/><rect class="w-bar" x="60" y="2" width="58" height="46"/><rect class="w-line" x="68" y="18" width="40" height="3"/><rect class="w-line" x="68" y="26" width="32" height="3"/><rect class="w-img" x="2" y="54" width="36" height="16"/><rect class="w-img" x="42" y="54" width="36" height="16"/><rect class="w-img" x="82" y="54" width="36" height="16"/></svg>}
         </span>
         <span class="design-name"><strong>{DESIGN_INFO[d].label}</strong>{d === DEFAULT_DESIGN && <span class="design-default"> (default)</span>}</span>
         <span class="admin-note">{DESIGN_INFO[d].note}</span>
@@ -105,44 +201,101 @@ const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) &
     </fieldset>
     <div class="homepage-actions"><button class="cms-btn" type="submit" name="action" value="save">Save layout</button><button class="cms-btn secondary" type="submit" name="action" value="preview" formaction="/admin/homepage/preview" formtarget="_blank" formnovalidate>Preview<span class="sr-only"> the home page with this layout and design, not saved, in a new tab</span></button><button class="cms-btn secondary" type="submit" name="action" value="reset" formnovalidate formaction="/admin/homepage#staged-status">Restore default layout</button><button class="cms-btn secondary" type="submit" name="action" value="add" formnovalidate formaction="/admin/homepage#staged-status" disabled={railCount >= RAIL_LIMIT || !spare}>Add section rail</button></div>
     <p class="admin-note">{railCount} of {RAIL_LIMIT} section rails used, one per section. Restore, Add, Remove and Move only change this page until you Save.</p>
+    <details class="homepage-parts" open={partCount === 0}>
+      <summary>Add a part</summary>
+      <p class="admin-note">{partCount} of {PART_LIMIT} parts used. A new part goes near the bottom; move it up to where you want it. A part with nothing to show is left off the page.</p>
+      <div class="part-add">{PART_TYPES.map((t) => <button type="submit" name="action" value={`add-part:${t}`} formnovalidate formaction="/admin/homepage" disabled={partCount >= PART_LIMIT}><strong>{PART_INFO[t].label}</strong><span>{PART_INFO[t].note}</span></button>)}</div>
+    </details>
     <ol class="homepage-rows">{blocks.map((b, i) => {
-      const rail = isRailKey(b.key), name = nameOf(b);
+      const rail = isRailKey(b.key), part = b.part, name = nameOf(b);
       return <li class="homepage-row" id={`block-${b.key}`}>
         <input type="hidden" name={`key.${i}`} value={b.key} />
-        <div class="homepage-name"><strong>{name}{blockOff(b.key) && ' (turned off)'}</strong>{!rail && <span class="admin-note">{b.key === 'community' ? `The ${getSection('news')!.label} areas side by side.` : BLOCK_INFO[b.key as FixedBlockKey]?.note}</span>}</div>
+        <div class="homepage-name"><strong>{name}{blockOff(b.key) && ' (turned off)'}</strong>{!rail && <span class="admin-note">{part ? PART_INFO[part.type].note : b.key === 'community' ? `The ${getSection('news')!.label} areas side by side.` : BLOCK_INFO[b.key as FixedBlockKey]?.note}</span>}</div>
         <div class="homepage-section">{rail && <label>Section for the {name}<select id={`section-${b.key}`} name={`section.${i}`}>{offeredSections.map((s) => <option value={s.key} selected={s.key === b.section} disabled={s.key !== b.section && blocks.some((o) => o !== b && isRailKey(o.key) && o.section === s.key)}>{s.label}</option>)}</select></label>}</div>
-        <label class="homepage-visible"><input type="checkbox" name={`visible.${i}`} checked={b.visible} />Show {name.toLowerCase()}</label>
+        <label class="homepage-visible"><input type="checkbox" name={`visible.${i}`} checked={b.visible} />{part ? <>Show this part<span class="sr-only">: {name}</span></> : <>Show {name.toLowerCase()}</>}</label>
         <div class="homepage-order">
           <button type="submit" id={`act-${b.key}-up`} name="action" value={`up:${i}`} class="cms-btn secondary" formnovalidate formaction={`/admin/homepage#block-${b.key}`} disabled={i === 0}>Move up<span class="sr-only"> {name}</span></button>
           <button type="submit" id={`act-${b.key}-down`} name="action" value={`down:${i}`} class="cms-btn secondary" formnovalidate formaction={`/admin/homepage#block-${b.key}`} disabled={i === blocks.length - 1}>Move down<span class="sr-only"> {name}</span></button>
-          {rail && <button type="submit" name="action" value={`remove:${i}`} class="cms-btn secondary" formnovalidate formaction="/admin/homepage#staged-status">Remove<span class="sr-only"> {name}</span></button>}
+          {(rail || part) && <button type="submit" name="action" value={`remove:${i}`} class="cms-btn secondary" formnovalidate formaction="/admin/homepage#staged-status">Remove<span class="sr-only"> {name}</span></button>}
         </div>
+        {part && unseen(b).map((words) => <p class="homepage-unseen">{words}</p>)}
+        {part && <details class="part-fields" open={openKey === b.key}>
+          <summary id={`part-${b.key}`} aria-describedby={wrongKey === b.key ? `wrong-${b.key}` : undefined}>Edit this part<span class="sr-only">: {name}</span></summary>
+          {wrongKey === b.key && <p class="admin-error part-wrong" id={`wrong-${b.key}`}>{error}</p>}
+          <div class="part-body" role={wrongKey === b.key ? 'group' : undefined} aria-label={wrongKey === b.key ? name : undefined} aria-describedby={wrongKey === b.key ? `wrong-${b.key}` : undefined}><AdminHomePartFields part={part} i={i} k={b.key} canPick={canPick} authors={authors} gone={gone} picking={picking?.key === b.key ? picking : undefined} /></div>
+        </details>}
       </li>;
     })}</ol>
+    <div class="homepage-actions homepage-actions-end"><button class="cms-btn" type="submit" name="action" value="save">Save layout</button></div>
   </form>
 </Admin>
 <script>
+  import '../../scripts/homepage-guard';
   // After a staged change the page was re-rendered by the server: put keyboard focus where the person was working.
   const id = document.querySelector<HTMLElement>('form.homepage-editor')?.dataset.focus;
   const target = id ? document.getElementById(id) : null;
-  if (target && !(target as HTMLButtonElement).disabled) target.focus({ preventScroll: false });
+  const photo = id?.match(/^block-(.+)-alt-(\d+)$/);
+  const field = photo ? document.querySelectorAll<HTMLInputElement>(`#block-${photo[1]} .pf-photo input:not([type=hidden])`)[Number(photo[2])] : target;
+  const place = () => { if (field && !(field as HTMLButtonElement).disabled) field.focus({ preventScroll: false }); };
+  // After the page has loaded: going to the address's #fragment would otherwise take the focus away again.
+  if (document.readyState === 'complete') place(); else addEventListener('load', () => setTimeout(place, 0));
+  // Enter in the photo search box searches; without this it would press the form's first button, Save.
+  document.querySelector('[data-picker-search]')?.addEventListener('keydown', (e) => {
+    if ((e as KeyboardEvent).key !== 'Enter') return;
+    e.preventDefault();
+    document.querySelector<HTMLButtonElement>('[data-picker-go]')?.click();
+  });
 </script>
 <style>
   .homepage-designs{margin:0 0 18px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.homepage-designs legend{font-weight:700;padding:0 6px}
-  .design-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
-  .design-card{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"radio name" "wire wire" "note note";gap:8px 10px;align-items:center;padding:12px;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
+  .design-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:10px;align-items:stretch}
+  @media(max-width:1100px){.design-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .design-card{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"radio name" "wire wire" "note note";gap:8px 10px;align-items:center;align-content:start;padding:12px;min-height:44px;border:2px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer}
   .design-card input{grid-area:radio;width:24px;height:24px;margin:0}.design-name{grid-area:name}.design-wire{grid-area:wire}.design-card .admin-note{grid-area:note}
   .design-card:has(input:checked){border-color:var(--adm-step, var(--navy,#143f48));background:var(--adm-card, #fff);box-shadow:inset 0 0 0 1px var(--adm-step, var(--navy,#143f48))}
   .design-card:has(input:focus-visible){outline:3px solid var(--focus,var(--adm-teal, #087e8b));outline-offset:2px}
   .design-wire svg{display:block;width:100%;height:auto;border:1px solid var(--line);background:#fff}
   .w-img{fill:#b9d3d8}.w-bar{fill:#0B3954}.w-line{fill:#7f9aa6}.w-rule{fill:#486372}
   @media(max-width:760px){.design-cards{grid-template-columns:1fr}.design-card{grid-template-columns:auto 1fr;grid-template-areas:"radio name" "wire wire" "note note"}}
+  /* Enter in a field presses the form's first button: this one, which saves nothing. Unseen, but a full-size target for anyone measuring. */
+  .layout-default{position:absolute;inline-size:44px;block-size:44px;overflow:hidden;clip-path:inset(50%);pointer-events:none}
+  .layout-error p{margin:0}.layout-error a,.homepage-editor :global([data-send-lost] a){display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+  .part-wrong{margin:6px 0 10px}.homepage-unseen{grid-column:1/-1;margin:0;padding:8px 12px;border-left:4px solid var(--accent,#e8bb72);background:var(--bg);font-size:.88rem}
+  .homepage-actions-end{margin-top:18px}
   .homepage-actions{display:flex;flex-wrap:wrap;gap:12px}.homepage-rows{padding:0;list-style:none;display:grid;gap:12px}
   .homepage-status{margin:8px 0}.homepage-status:focus{outline:2px solid var(--adm-step, var(--navy,#143f48));outline-offset:4px}.homepage-unsaved{margin:6px 0;padding:10px 14px;border-left:4px solid var(--accent,#e8bb72);background:var(--surface);border-radius:6px}
   .homepage-row{display:grid;grid-template-columns:minmax(150px,2fr) minmax(190px,1.4fr) 200px 300px;gap:12px;align-items:center;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
   .homepage-name{display:grid;gap:4px;min-width:0}.homepage-section{min-width:0}.homepage-section label{display:grid;gap:6px;font-size:.85rem;font-weight:600}
   .homepage-section select{width:100%;min-height:44px;padding:9px;border:1px solid var(--line);border-radius:7px;font:inherit;color:var(--ink);background:var(--bg)}
-  .homepage-visible{display:flex;align-items:center;min-height:44px;gap:8px;font-size:.85rem;font-weight:600}.homepage-visible input{width:22px;height:22px}
+  .homepage-visible{display:flex;align-items:center;min-height:44px;gap:8px;font-size:.85rem;font-weight:600}.homepage-visible input{width:22px;height:22px;flex:none}
   .homepage-order{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}.homepage-order button{min-height:44px}
   @media(max-width:1000px){.homepage-row{grid-template-columns:minmax(0,1fr) auto}.homepage-name,.homepage-section{grid-column:1/-1}.homepage-section:empty{display:none}.homepage-order{grid-column:1/-1}}
+  .homepage-parts{margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+  .homepage-parts>summary{display:list-item;box-sizing:border-box;min-height:48px;padding:12px 18px;font-weight:700;cursor:pointer}.homepage-parts>p{margin:0 18px 12px}
+  .part-add{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px;padding:0 18px 18px}
+  .part-add button{display:grid;gap:4px;align-content:start;min-height:44px;padding:12px 14px;text-align:left;border:1px solid var(--adm-field,var(--line));border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+  .part-add button:hover{border-color:var(--adm-step,var(--navy,#143f48))}.part-add button:disabled{cursor:default;opacity:.55}.part-add span{font-size:.82rem;color:var(--ink-3,inherit)}
+  .part-fields{grid-column:1/-1;min-width:0;border-top:1px solid var(--line)}
+  .part-fields>summary{display:list-item;box-sizing:border-box;min-height:44px;padding:11px 2px 4px;font-weight:600;cursor:pointer}
+  .part-body{display:grid;gap:14px;max-width:760px;min-width:0;padding-top:10px}
+  .part-body :global(.pf){display:grid;gap:6px;min-width:0;font-size:.88rem;font-weight:600}
+  .part-body :global(.pf-hint){font-weight:400;font-size:.8rem}
+  .part-body :global(:is(.pf input,.pf textarea)){box-sizing:border-box;width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400;font-size:1rem}
+  .part-body :global(.pf-pair){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+  .part-body :global(.pf-more){display:grid;gap:12px}.part-body :global(.pf-more>summary){min-height:44px;padding:11px 0;font-weight:600;cursor:pointer}.part-body :global(.pf-more>*+*){margin-top:12px}
+  .part-body :global(.pf-question){display:grid;gap:10px;min-width:0;margin:0;padding:10px 14px 14px;border:1px solid var(--line);border-radius:8px}
+  .part-body :global(.pf-photos){display:grid;gap:14px}
+  .part-body :global(.pf-photo){display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px 14px;align-items:start;min-width:0;padding-bottom:14px;border-bottom:1px solid var(--line)}
+  .part-body :global(.pf-photo>img),.part-body :global(.pf-nophoto){width:96px;height:96px;object-fit:cover;border-radius:8px;background:var(--bg)}
+  .part-body :global(.pf-nophoto){display:flex;align-items:center;justify-content:center;border:1px dashed var(--line);font-size:.75rem}
+  .part-body :global(.pf-photo-buttons){grid-column:2;display:flex;flex-wrap:wrap;gap:8px}
+  .part-body :global(.pf-picker){grid-column:1/-1;display:grid;gap:10px;min-width:0;padding:14px;border:2px solid var(--adm-step,var(--navy,#143f48));border-radius:10px}
+  .part-body :global(.pf-search){display:flex;flex-wrap:wrap;gap:10px;align-items:end}.part-body :global(.pf-search .pf){flex:1 1 220px}
+  .part-body :global(.pf-grid){list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+  .part-body :global(.pf-grid button){display:grid;gap:6px;width:100%;height:100%;align-content:start;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:.78rem;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+  .part-body :global(.pf-grid img){width:100%;aspect-ratio:4/3;object-fit:contain}
+  .part-body :global(.pf-pager){display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .part-body :global(.pf-people){display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:2px 14px}
+  .part-body :global(.pf-people label){display:flex;align-items:center;gap:10px;min-height:44px}.part-body :global(.pf-people input){width:22px;height:22px;flex:0 0 auto}
+  @media(max-width:520px){.part-body :global(.pf-photo){grid-template-columns:minmax(0,1fr)}.part-body :global(.pf-photo-buttons){grid-column:1}}
 </style>

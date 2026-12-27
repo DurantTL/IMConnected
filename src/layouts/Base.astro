@@ -6,6 +6,7 @@ import viewTransitionCss from '../styles/view-transitions.css?inline';
 import viewTransitionScript from '../scripts/view-transition.js?raw';
 import { readAppearance } from '../lib/appearance-store';
 import { appearanceAttrs, THEME_INFO } from '../lib/themes';
+import { designStylesheets, ownFonts } from '../lib/site-design';
 import { organizationFor } from '../lib/organization';
 import { mediaPhotoSize } from '../lib/story-design-photo';
 import { findLanguage } from '../lib/languages';
@@ -46,6 +47,8 @@ const imageSize = image?.startsWith('/media/') ? mediaPhotoSize(image) : undefin
 // The color theme (issue #196). Prerendered pages are built without a database; the server stamps them when sending.
 const appearance = Astro.isPrerendered ? undefined : (Astro.locals.appearance ??= readAppearance());
 const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
+// A chosen font (issue #282) means every font comes from this server; without one the head is as it always was.
+const fonts = ownFonts(appearance?.design);
 // Visitor numbers (issue #279): public pages only, while the feature is on. Pages built ahead of time get the script
 // while being sent (theme-static.ts).
 const counting = !Astro.isPrerendered && !preview && transitions && featureOn('visitors');
@@ -75,12 +78,12 @@ const counting = !Astro.isPrerendered && !preview && transitions && featureOn('v
     <meta name="twitter:description" content={description} />
     {ogImage && <meta name="twitter:image" content={ogImage} />}
     {ogImage && imageAlt && <meta name="twitter:image:alt" content={imageAlt} />}
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
+    {!fonts && <link rel="preconnect" href="https://fonts.googleapis.com" />}
+    {!fonts && <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />}
+    {!fonts && <link
       href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400;0,8..60,600;0,8..60,700;1,8..60,400&display=swap"
       rel="stylesheet"
-    />
+    />}{designStylesheets(appearance?.design).map((href) => <link rel="stylesheet" href={href} />)}
     {transitions && <style is:inline set:html={viewTransitionCss}></style>}
     {transitions && <script is:inline set:html={viewTransitionScript}></script>}
     {/* Hold the first paint until <main> has started (painting resumes then, not when it ends), so a transition
@@ -90,7 +93,7 @@ const counting = !Astro.isPrerendered && !preview && transitions && featureOn('v
   </head>
   <body {...(htmlLang !== main ? { lang: main } : {})}>
     <a class="skip" href="#main">Skip to content</a>
-    {preview && <div class="appearance-preview" role="status"><p><strong>Preview: not saved.</strong> The {THEME_INFO[appearance!.theme].label} theme{appearance!.sectionAccents ? ' with section accents' : ''}. Nothing here is on the live site. Close this tab to go back.</p></div>}
+    {preview && <div class="appearance-preview" role="status"><p><strong>Preview: not saved.</strong> The {THEME_INFO[appearance!.theme].label} theme{appearance!.sectionAccents ? ' with section accents' : ''}{appearance!.design ? ', with your font and style choices' : ''}. Nothing here is on the live site. Close this tab to go back.</p></div>}
     <Header current={current} />
     <main id="main">
       <slot />

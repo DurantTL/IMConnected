@@ -1,0 +1,48 @@
+---
+// One page part of the home page (issue #282, part two). Every word is the person's own plain text, escaped here by Astro.
+// Its CSS is public/site-design/home.css, linked only when the page has a part.
+import { formatDate } from '../lib/site';
+import { PART_INFO } from '../lib/homepage-parts';
+import type { ShownPart } from '../lib/homepage-data';
+
+interface Props { id: string; shown: ShownPart }
+const { id, shown } = Astro.props;
+const { part, photos, people, countdown } = shown;
+const heading = part.heading ?? '';
+const headingId = `${id}-title`;
+const paragraphs = (part.text ?? '').split(/\n+/).filter(Boolean);
+---
+<section class={`block home-part part-${part.type}`} aria-labelledby={heading ? headingId : undefined} aria-label={heading ? undefined : PART_INFO[part.type].label}>
+  {part.type === 'quote' ? (
+    <figure class="part-quote-figure">
+      <blockquote><p>{part.text}</p></blockquote>
+      {part.by && <figcaption>{part.by}</figcaption>}
+    </figure>
+  ) : part.type === 'button' ? (
+    <div class="part-band">
+      <div>{heading && <h2 id={headingId}>{heading}</h2>}{part.text && <p>{part.text}</p>}</div>
+      <a class="part-cta" href={part.href}>{part.label}</a>
+    </div>
+  ) : part.type === 'phototext' ? (
+    <div class:list={['part-split', { 'part-split-words': !photos.length }]}>
+      {photos.map((p) => <img src={p.src} alt={p.alt} loading="lazy" decoding="async" />)}
+      <div class="part-prose">{heading && <h2 id={headingId}>{heading}</h2>}{paragraphs.map((p) => <p>{p}</p>)}</div>
+    </div>
+  ) : part.type === 'countdown' && countdown ? (
+    <>
+      {heading && <div class="block-head"><div><h2 id={headingId}>{heading}</h2></div></div>}
+      <div class="part-count">
+        <p class="part-days">{countdown.days > 1 ? <><strong>{countdown.days}</strong><span>days until</span></> : <strong class="part-soon">{countdown.days === 1 ? 'Tomorrow' : 'Today'}</strong>}</p>
+        <p class="part-event"><a href={countdown.href} lang={countdown.lang}>{countdown.title}</a><time datetime={countdown.date}>{formatDate(new Date(`${countdown.date}T00:00:00.000Z`))}</time></p>
+      </div>
+    </>
+  ) : (
+    <>
+      {heading && <div class="block-head"><div><h2 id={headingId}>{heading}</h2></div></div>}
+      {part.type === 'links' && <ul class="part-linklist">{part.links!.map((l) => <li><a href={l.href}><span>{l.label}</span><span aria-hidden="true">→</span></a></li>)}</ul>}
+      {part.type === 'gallery' && <ul class:list={['part-grid', `part-grid-${Math.min(photos.length, 8)}`]}>{photos.map((p) => <li><a href={p.src}><img src={p.src} alt={p.alt} loading="lazy" decoding="async" /></a></li>)}</ul>}
+      {part.type === 'faq' && <div class="part-qa">{part.questions!.map((q) => <details><summary>{q.q}</summary>{q.a.split(/\n+/).filter(Boolean).map((p) => <p>{p}</p>)}</details>)}</div>}
+      {part.type === 'people' && <ul class="part-faces">{people.map((p) => <li>{p.photo ? <img src={p.photo.src} alt={p.photo.alt} loading="lazy" decoding="async" /> : <span class="part-initial" aria-hidden="true">{[...p.name][0]}</span>}<a href={p.href}>{p.name}</a>{p.title && <span>{p.title}</span>}</li>)}</ul>}
+    </>
+  )}
+</section>

@@ -20,7 +20,7 @@ const sha = (s) => createHash('sha256').update(s).digest('hex');
 
 try {
   // Pure rules.
-  check('the designs are classic (default), newspaper and cover, each with a label and a note', JSON.stringify(DESIGNS) === '["classic","newspaper","cover"]' && DEFAULT_DESIGN === 'classic' && DESIGNS.every((d) => DESIGN_INFO[d].label && DESIGN_INFO[d].note));
+  check('the designs are classic (default), newspaper, cover and the five from issue #282, each with a label and a note', JSON.stringify(DESIGNS) === '["classic","newspaper","cover","mosaic","screen","issue","headline","split"]' && DEFAULT_DESIGN === 'classic' && DESIGNS.every((d) => DESIGN_INFO[d].label && DESIGN_INFO[d].note));
   check('saving refuses an unknown or non-text design', ['', 'Classic', 'grid', 'classic ', null, undefined, 3, {}].every((v) => { try { normalizeHomepageDesign(v); return false; } catch { return true; } }) && DESIGNS.every((d) => normalizeHomepageDesign(d) === d));
   check('reading falls back to classic for anything unknown and never throws', ['zzz', '', null, 4, undefined, {}].every((v) => readableHomepageDesign(v) === 'classic') && readableHomepageDesign('cover') === 'cover');
 
@@ -77,7 +77,7 @@ try {
   // The picker.
   let page = await get('/admin/homepage', 'admin');
   const radios = [...page.text.matchAll(/<input[^>]*type="radio"[^>]*name="design"[^>]*>/g)].map((m) => m[0]);
-  check('the picker is three radio cards in the form, classic checked, each with a wireframe and its own note', page.status === 200 && radios.length === 3 && radios.filter((r) => r.includes('checked')).length === 1 && /value="classic"[^>]*checked|checked[^>]*value="classic"/.test(radios.join(' ')) && (page.text.match(/<svg viewBox="0 0 120 72"/g) || []).length === 3 && DESIGNS.every((d) => new RegExp(`<strong[^>]*>${DESIGN_INFO[d].label}</strong>`).test(page.text) && page.text.replaceAll('&#39;', '’').includes(DESIGN_INFO[d].note)));
+  check('the picker is eight radio cards in the form, classic checked, each with a wireframe and its own note', page.status === 200 && radios.length === DESIGNS.length && radios.filter((r) => r.includes('checked')).length === 1 && /value="classic"[^>]*checked|checked[^>]*value="classic"/.test(radios.join(' ')) && (page.text.match(/<svg viewBox="0 0 120 72"/g) || []).length === DESIGNS.length && DESIGNS.every((d) => new RegExp(`<strong[^>]*>${DESIGN_INFO[d].label}</strong>`).test(page.text) && page.text.replaceAll('&#39;', '’').includes(DESIGN_INFO[d].note)));
   check('Preview is a submit button that posts to the preview in a new tab and saves nothing itself', /<button[^>]*name="action"[^>]*value="preview"[^>]*formaction="\/admin\/homepage\/preview"[^>]*formtarget="_blank"/.test(page.text) || /<button[^>]*formaction="\/admin\/homepage\/preview"[^>]*formtarget="_blank"/.test(page.text));
 
   // Save and switch each design.
@@ -92,7 +92,8 @@ try {
   check('the same stories appear in every design, in the same order', JSON.stringify(hrefs(pages.newspaper)) === JSON.stringify(hrefs(pages.classic)) && JSON.stringify(hrefs(pages.cover)) === JSON.stringify(hrefs(pages.classic)) && hrefs(pages.classic).length === 4 && hrefs(pages.classic)[0] === leadHref);
   const rest = (h) => h.replace(top(h), '');
   check('the design changes nothing outside the top stories block', rest(pages.newspaper) === rest(pages.classic) && rest(pages.cover) === rest(pages.classic) && rest(pages.classic).includes('Stories worth sharing'));
-  check('every design keeps one h1 and the section heading', DESIGNS.every((d) => (pages[d === 'classic' ? 'classic' : d].match(/<h1/g) || []).length === 1 && (top(pages[d]).match(/<h2/g) || []).length === 2));
+  // The other five designs are held by scripts/test-site-design.mjs (ONLY=home).
+  check('every design keeps one h1 and the section heading', ['classic', 'newspaper', 'cover'].every((d) => (pages[d === 'classic' ? 'classic' : d].match(/<h1/g) || []).length === 1 && (top(pages[d]).match(/<h2/g) || []).length === 2));
   const adds = rows("SELECT detail FROM audit_log WHERE action='homepage.update' ORDER BY id").map((r) => JSON.parse(r.detail));
   check('every save is audited with the design name, counts and version only', auditCount() === a0 + 4 && adds.slice(-4).every((d) => Object.keys(d).sort().join() === 'blocks,design,rails,version,visible') && adds.slice(-4).map((d) => d.design).join() === 'classic,newspaper,cover,classic');
   let r = await post('/admin/homepage', form(saved().blocks, saved().version - 1, 'cover'));

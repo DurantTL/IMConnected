@@ -14,15 +14,18 @@ import { bySection } from '../lib/stories';
 import { oneOfEach, shareFeatured, storyKey } from '../lib/one-per-story';
 import { featuredPanelStory, statline } from '../lib/home-featured';
 import { latestIssue, issueHref, PREVIEW_COUNT } from '../lib/issue-pages';
+import { isPartKey } from '../lib/homepage-parts';
 import { isRailKey, railMoreLabel, railSkipsShown, type HomepageBlock, type HomepageDesign } from '../lib/homepage-layout';
 import TopStories from './TopStories.astro';
+import HomePart from './HomePart.astro';
+import type { HomeExtras } from '../lib/homepage-data';
 import { inPlaceWords, organization } from '../lib/organization';
 import { storyMagazine } from '../lib/organization-rules';
 
 // The whole home page body (issue #192), shared by `/` and the administrator preview so both render through the same code.
 // `blocks` is the saved or staged layout and `design` the front page design; the stories are the live public ones.
-interface Props { stories: Awaited<ReturnType<typeof getPublicStories>>; blocks: HomepageBlock[]; design: HomepageDesign }
-const props = Astro.props, design = props.design;
+interface Props { stories: Awaited<ReturnType<typeof getPublicStories>>; blocks: HomepageBlock[]; design: HomepageDesign; /** What page parts and the newer designs show (issue #282). */ extras: HomeExtras }
+const props = Astro.props, design = props.design, { parts, issue } = props.extras;
 // Every block below draws from the recent pool only (last 90 days plus featured); section pages still list everything.
 // Issue #271: both hold every version of a story; each block below filters first and then shows one of each.
 const allStories = shareFeatured(props.stories);
@@ -105,6 +108,7 @@ const hasOutput = (key: string) =>
   : key === 'cta' ? takesStories
   : key === 'notices' ? notices.length > 0
   : isRailKey(key) ? (railByKey.get(key)?.items.length ?? 0) > 0
+  : isPartKey(key) ? parts.has(key)
   : true;
 type Group = { kind: 'spotlight' | 'solo' | 'run'; keys: string[] };
 const groups: Group[] = [];
@@ -122,7 +126,8 @@ const srTitle = !groups.some((g) => g.keys.includes('intro'));
 // panel when it has no priority itself). A photo lower down the page never asks for priority.
 const flatKeys = groups.flatMap((g) => g.keys);
 const at = (key: string) => flatKeys.indexOf(key);
-const topOnly = (key: string, allowed: string[]) => at(key) >= 0 && flatKeys.slice(0, at(key)).every((k) => allowed.includes(k));
+const textOnly = (key: string) => { const p = parts.get(key); return !!p && !p.photos.length && !p.people.length; };
+const topOnly = (key: string, allowed: string[]) => at(key) >= 0 && flatKeys.slice(0, at(key)).every((k) => allowed.includes(k) || textOnly(k));
 const leadCandidate = !!lead?.data.image && at('hero') >= 0;
 const panelPriority = !!panel?.data.image && spotlight.length === 0 && topOnly('featured', ['intro', 'spotlight', 'topics']) && !(leadCandidate && at('hero') < at('featured') && topOnly('hero', ['intro', 'spotlight', 'topics']));
 const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro', 'spotlight', 'topics', 'featured']);
@@ -152,7 +157,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
     <>
   {(lead || !panel) && <div class="home-news-heading"><p class="eyebrow">Faith in action. Close to home.</p><h2>Stories worth sharing.</h2><a href="/news/">{newsNamed ? 'The latest news' : `The latest in ${news.label}`} <span aria-hidden="true">↗</span></a></div>}
   {lead ? (
-    <TopStories design={design} lead={lead} side={side} priority={leadPriority} />
+    <TopStories design={design} lead={lead} side={side} priority={leadPriority} issue={issue} />
   ) : !panel && (
     <p class="empty-state">No stories yet — check back soon.</p>
   )}
@@ -242,7 +247,7 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
     </div>
     <a class="btn accent" href="/submit/">Submit a Story</a>
   </section>
-  )}
+  )}{parts.has(key) && <HomePart id={key} shown={parts.get(key)!} />}
     </>
   ))}
 </div>

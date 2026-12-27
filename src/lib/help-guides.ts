@@ -333,6 +333,11 @@ export const GUIDES: Guide[] = [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
     'Press “Preview” to look, then “Save layout”.',
   ]),
+  g('homepage-parts', 'homepage', 'Add a part to the home page', 'quote verse quick links photo text gallery questions answers faq countdown giving button people', '/admin/homepage#design-help', [
+    'Open “Add a part” and choose one, such as a quote, quick links, a photo gallery or a button.',
+    'Fill in its fields under its row. Choose each photo and describe it.',
+    'Move it where you want it, press “Preview” to look, then “Save layout”.',
+  ], 'homepage.manage'),
   g('style-guide', 'style-guide', 'Make a style guide', 'brand voice wording words colors lettering logo copy print public link', '/admin/style-guide', [
     'Tick “Use a style guide” and press “Save”. Colors and lettering fill themselves in.',
     'Change the suggested words to yours, and add preferred wording under “Write this” and “Instead of”.',
@@ -348,7 +353,12 @@ export const GUIDES: Guide[] = [
   ]),
   g('colors', 'appearance', 'Change the site’s colors', 'colour theme accent look style', '/admin/appearance', [
     'Choose a color theme.',
-    'Press “Preview the home page” to look, then “Save appearance”.',
+    'Look at the live preview, or press “Preview the home page”, then “Save appearance”.',
+  ]),
+  g('site-fonts', 'appearance', 'Change the fonts and style of the site', 'font lettering headline style set card header design look', '/admin/appearance', [
+    'Press a style set, or choose fonts and styles one by one.',
+    'Check the live preview (on a phone, press “Show preview”).',
+    'Press “Save appearance”. “Back to today’s look” puts the fonts and styles back.',
   ]),
   g('backups', 'backups', 'Check that backups are on', 'backup copy google drive safe restore', '/admin/backups', [
     'This page says whether backups are on, and when the last one worked.',
