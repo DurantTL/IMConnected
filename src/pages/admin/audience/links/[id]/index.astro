@@ -115,7 +115,7 @@ const self = `${PATH}/${link.id}`;
           <code class="cl-address" id="cl-url">{url}</code>
           <CopyButton url={url} address="cl-url" />
         </div>
-        <p class="cl-opens">{page.href ? <>Opens <a href={page.href}>{page.title}</a></> : page.opens ? <>Made for {page.title}. That address now opens <a href={page.opens.href}>{page.opens.title}</a>.</> : `Made for ${page.title} (not on the site now)`}</p>
+        <p class="cl-opens">{page.href ? <>Opens <a href={page.href}>{page.title}</a></> : page.opens ? <>Made for {page.title}. That address now opens <a href={page.opens.href}>{page.opens.title}</a>{page.opens.href.startsWith('/') ? '.' : ', on another website, so visits are not counted.'}</> : `Made for ${page.title} (not on the site now)`}</p>
         <p class="admin-note">Print the code at least 1 inch (2.5 cm) wide, larger for a poster read from a distance, and keep its white edge. Scan it with a phone before you print many. To type the address from paper, use {shortAddress(base, link.path)}; visits typed that way are not counted for this link.</p>
         <p class="cl-meta">Used on: {readPlace(link.place)?.label ?? link.place}. Source: {link.source}, medium: {link.medium}, campaign: {link.campaign}. Made on {date(link.since)}.</p>
       </section>
@@ -129,8 +129,8 @@ const self = `${PATH}/${link.id}`;
           <input type="hidden" name="version" value={link.version} />
           <div>
             <label for="cl-rename">Name</label>
-            <input id="cl-rename" name="name" required maxlength={NAME_MAX} value={typed ?? link.name} autocomplete="off" aria-describedby={wrongName ? 'cl-rename-error cl-rename-help' : 'cl-rename-help'} aria-invalid={wrongName ? 'true' : undefined} autofocus={wrongName} />
             {wrongName && <p class="admin-error" role="alert" id="cl-rename-error">{error}</p>}
+            <input id="cl-rename" name="name" required maxlength={NAME_MAX} value={typed ?? link.name} autocomplete="off" aria-describedby={wrongName ? 'cl-rename-error cl-rename-help' : 'cl-rename-help'} aria-invalid={wrongName ? 'true' : undefined} autofocus={wrongName} />
             <p class="admin-note" id="cl-rename-help">Only the name can change. For another page or tag, make a new link.</p>
           </div>
           <div class="cl-go"><button class="cms-btn secondary" type="submit">Save name</button></div>

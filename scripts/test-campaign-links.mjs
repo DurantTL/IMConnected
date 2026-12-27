@@ -759,6 +759,7 @@ async function moving() {
   slug('plan-a-visit');
   run("UPDATE audience_links SET path = '/topics/synthetic-songs' WHERE id = ?", songs.id);
   run("INSERT INTO redirects (source, source_key, folder, target, permanent, created_at, updated_at) VALUES ('/old-notice', '/old-notice', 0, '/news/', 1, 1, 1)");
+  run("INSERT INTO redirects (source, source_key, folder, target, permanent, created_at, updated_at) VALUES ('/old-partner', '/old-partner', 0, 'https://example.org/partner', 1, 1, 1)");
   const moved = { '/pages/visit-us/': '/pages/plan-a-visit/', '/topics/synthetic-songs/': '/topics/synthetic-music/', '/topics/synthetic-music/page/1/': '/topics/synthetic-music/', '/columns/': '/features/', '/news/page/1/': '/news/', '/news/conference/page/1/': '/news/conference/', '/old-notice/': '/news/' };
   for (const [from, to] of Object.entries(moved)) {
     const bare = await get(from), full = await get(`${from}?${words}`), odd = await get(`${from}?//evil.example/&x=%0d%0aSet-Cookie:a`);
@@ -778,6 +779,8 @@ async function moving() {
   check('a section that was merged', plain(await get(`${LINKS}/${songs.id}`, 'admin')).includes('now opens Features'));
   run("UPDATE audience_links SET path = '/old-notice' WHERE id = ?", songs.id);
   check('a page someone set a forward for', plain(await get(`${LINKS}/${songs.id}`, 'admin')).includes('now opens News'));
+  run("UPDATE audience_links SET path = '/old-partner' WHERE id = ?", songs.id);
+  check('a forward to another website says its visits are not counted', /now opens https:\/\/example\.org\/partner ?, on another website, so visits are not counted\./.test(plain(await get(`${LINKS}/${songs.id}`, 'admin'))));
   run("INSERT OR REPLACE INTO audience_pages (day, path, views) VALUES (?, '/pages/visit-us', 12)", today());
   check('the Audience screen says it as well', /\/pages\/visit-us\/ now opens Plan a visit/.test(plain(await get('/admin/audience?days=7', 'admin'))));
   // Gone for good.
@@ -923,9 +926,29 @@ async function layout(open, shot, adminLink) {
   await tab.fill('#cl-name', 'Wrong address');
   await tab.fill('#cl-address', 'https://example.org/');
   await Promise.all([tab.waitForEvent('load'), tab.click('button:has-text("Make the link")')]);
-  check('after an error the page begins at the field', (await tab.evaluate(() => { const b = document.activeElement.getBoundingClientRect(); return document.activeElement.id === 'cl-address' && b.top >= 0 && b.bottom <= innerHeight; })), await tab.evaluate(() => document.activeElement.id));
   await shot(tab, 'error-390');
   await context.close();
+  // The message and its field are both seen, and nothing (the phone's bottom bar) lies over them.
+  const seen = (page, id) => page.evaluate((id) => {
+    const over = (el) => { const b = el.getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && [b.top + 3, b.bottom - 3].every((y) => el.contains(document.elementFromPoint(b.left + 12, y))); };
+    const field = document.getElementById(id), said = document.getElementById(`${id}-error`);
+    return { ok: !!said && document.activeElement === field && over(said) && over(field), focus: document.activeElement.id, said: said?.getBoundingClientRect().toJSON(), h: innerHeight };
+  }, id);
+  for (const js of [true, false]) for (const [width, height] of [[390, 844], [390, 664], [360, 640], [1280, 720]]) {
+    const small = await browser.newContext({ viewport: { width, height }, javaScriptEnabled: js, reducedMotion: 'reduce' });
+    await small.addCookies([{ name: '__Host-imc_session', value: P.admin.token, domain: 'localhost', path: '/', secure: true, httpOnly: true }]);
+    const page = await small.newPage();
+    for (const [id, name, value] of [['cl-tag', 'A taken tag', 'winter-concert-poster'], ['cl-address', 'Wrong address', 'https://example.org/']]) {
+      await page.goto(BASE + LINKS);
+      await page.fill('#cl-name', name); await page.fill(`#${id}`, value);
+      await Promise.all([page.waitForEvent('load'), page.click('button:has-text("Make the link")')]);
+      // The browser moves to the field a moment after the page has loaded.
+      let r = await seen(page, id);
+      for (let i = 0; i < 20 && r.focus !== id; i++) { await sleep(100); r = await seen(page, id); }
+      check(`${width}x${height}${js ? '' : ', no JavaScript'}: the message about ${id.slice(3)} and its field are in view`, r.ok, JSON.stringify(r));
+    }
+    await small.close();
+  }
   run('DELETE FROM audience_links WHERE id = ?', long.id);
 }
 

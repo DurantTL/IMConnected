@@ -33,7 +33,8 @@
 .cl-card .cl-copybtn:not([hidden]) { display: inline-grid; justify-items: center; margin: 0; }
 .cl-copybtn > [data-when] { grid-area: 1 / 1; visibility: hidden; }
 .cl-copybtn:not([data-state]) > [data-when=idle], .cl-copybtn[data-state=done] > [data-when=done], .cl-copybtn[data-state=refused] > [data-when=refused] { visibility: visible; }
-.cl-card .admin-error { margin: 6px 0 0; }
+.cl-card .admin-error { margin: 0 0 6px; }
+.cl-form :is(input, select) { scroll-margin: 160px 0 96px; }
 .cl-list h3 { margin: 0; font-size: 1.05rem; }
 .cl-list h3 a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .cl-meta { margin: 0; color: var(--adm-muted); font-size: .92rem; }
