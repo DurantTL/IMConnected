@@ -1,7 +1,7 @@
 // A design drawn as a picture in the browser (issue #274). The same markup and the same stylesheet as the editor are put in
 // an SVG with the fonts and photos inside it, and the browser draws that onto a canvas: so words wrap, turn, blend and are
 // cut out exactly as on screen. Nothing is sent anywhere.
-import canvasCss from '../../styles/admin-design-canvas.css?raw';
+import canvasCss from '../../styles/design-canvas.css?raw';
 import { FONTS, SIZES, type Design, type Layer, type SizeKey } from '../../lib/design-data';
 import { weightOf, placed } from '../../lib/design-layout';
 import { renderDesign } from '../../lib/design-render';

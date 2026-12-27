@@ -127,7 +127,7 @@ body.admin .admin-main:has(> .ds-head) { padding-top: 12px; padding-bottom: 32px
 .admin :is(.ds-panel, .ds-bar) .cms-btn + .cms-btn { margin-left: 0; }
 
 /* Save as a picture or video, the story opening, and stored small copies (issue #274). */
-.ds-export { width: min(30rem, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 20px; border: 1px solid var(--adm-line, #c9d3d8); border-radius: 12px; background: var(--adm-surface, #fff); color: inherit; }
+.ds-export { width: min(30rem, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 20px; border: 1px solid var(--adm-line); border-radius: 12px; background: var(--adm-card); color: var(--adm-ink); }
 .ds-export::backdrop { background: rgb(8 16 20 / .55); }
 .ds-export h2 { margin: 0 0 8px; font-size: 1.15rem; }
 .ds-export .ds-field, .ds-export fieldset { margin: 0 0 10px; }
