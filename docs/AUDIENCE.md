@@ -62,7 +62,8 @@ forgets it).
 
 If the site is behind a reverse proxy or Cloudflare and `TRUST_PROXY` is not set, all visitors look like one address to
 the server and share the 120 a minute. When a request arrives with a forwarding header and `TRUST_PROXY` is unset, both
-Audience screens say so to people with `audience.manage`. What to set is in [OPERATIONS.md](OPERATIONS.md). Only the
+Audience screens say that this may be happening to people with `audience.manage` (anyone can send such a header to a server
+reached directly, so set it only when there really is a proxy). What to set is in [OPERATIONS.md](OPERATIONS.md). Only the
 fact is remembered, in memory, never an address.
 
 ## Limits
@@ -75,7 +76,7 @@ fact is remembered, in memory, never an address.
   "Other", without the name.
 - A campaign tag is made lower case, spaces become dashes, and only letters, numbers, `.`, `-` and `_` are kept, up to
   40 characters. What is clearly an email address or a telephone number is dropped, also when it is
-  written with dashes or split over the three tags. That is a safety net, not a promise: it can't know a name or a
+  written with dashes or split over the three tags. That is a safety net, not a promise: it can't know a name, an address written another way or a
   personal code, so never put one in a link.
 - A campaign with fewer than 3 arrivals in the period is not named on the screen or in its spreadsheet, only counted
   ("Small campaigns: 4"), because such a link may have been meant for one person. The table itself holds it.
@@ -86,7 +87,7 @@ fact is remembered, in memory, never an address.
 
 Only **finished** days are compared, each with the same day of the period before, so today is never in it and is drawn
 with a dashed line. A day counting was off, and the day beside it (a part of a day), is left out on both sides, and is a
-gap in the chart, not a zero. With fewer than half the days left there is no comparison and the screen says why: numbers
+gap in the chart, not a zero. Turned off and on again without a whole day between, those days still count as whole ones. With fewer than half the days left there is no comparison and the screen says why: numbers
 are not kept long enough, counting is too new, or counting was off too much. "Counting started on" becomes "Numbers are
 kept from" once older totals have been removed.
 

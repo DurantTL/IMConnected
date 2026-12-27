@@ -60,7 +60,7 @@ const confirming = Astro.request.method === 'GET' && Astro.url.searchParams.get(
   {success && <p class="admin-ok" role="status">{success}</p>}
   {error && <p class="admin-error" role="alert">{error}</p>}
   {scrubbing && <p class="admin-note" role="status">The removed numbers are gone from every screen, but a copy is still in the database files, because something else (such as a backup) is reading them. The server keeps trying. This message goes away when it is done.</p>}
-  {trouble.proxy && <p class="admin-error" role="note">All visitors look like one to this server, so views in busy minutes are not all counted: ask whoever runs the server to set TRUST_PROXY, as its operations guide explains.</p>}
+  {trouble.proxy && <p class="admin-error" role="note">All visitors may look like one to this server, and then views in busy minutes are not all counted. If the site is behind a proxy or Cloudflare, ask whoever runs the server to set TRUST_PROXY, as its operations guide explains.</p>}
   {trouble.leftOut && <p class="admin-note" role="note">Some views were not counted today, because many came in at once.</p>}
   {confirming ? (
     <section class="admin-card au-card" aria-labelledby="au-confirm">

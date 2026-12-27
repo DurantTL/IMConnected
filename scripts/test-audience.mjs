@@ -135,6 +135,9 @@ function rules() {
   for (const bad of ['pat@example.org', 'pat.at.example.com', '515-555-0123', '5155550123', 'call-515.555.0123', 'a b<script>', 'é', 'x'.repeat(41), '', 9, null]) check(`dropped tag: ${String(bad).slice(0, 30)}`, R.cleanTag(bad) === '', R.cleanTag(bad));
   for (const bad of ['jane.doe.gmail.com', 'jane_doe_gmail.com', 'jane-doe-gmail-com', 'janedoegmail.com', 'janedoe_at_gmail', 'jane.at.example.co.uk', 'jane-at-example-org', 'jane_doe.att.net', '816-555', '20261201-816555', '2026-12-01816555', '515-555-2026']) check(`dropped as someone’s: ${bad}`, R.cleanTag(bad) === '', R.cleanTag(bad));
   for (const good of ['2026-12', '20261201', '202612', '2026-12-01', '12-01-2026', 'news-12-2026', '2026-2027', 'fall-2026', 'camp-at-lake-west', 'look-at-us', 'gmail', 'yahoo.com', 'mail.yahoo.com', 'issue-1234', 'watch-live']) check(`kept: ${good}`, R.cleanTag(good) === good, R.cleanTag(good));
+  for (const good of ['july-14-2026', 'december-25-2026', 'sept-21-2026', 'camp-meeting-may-29-2027', 'may-29-31-2027', 'july14th', 'week-52-2026', '12-25-26', 'psalm-119-105-112', 'christmas-at-the-church', 'concert-at-first-church', 'lunch-at-central-church', 'meet-at-the-info-table', 'great-outlook-2027', 'vbs-2027-at-church']) check(`an ordinary name is kept: ${good}`, R.cleanTag(good) === good, R.cleanTag(good));
+  for (const bad of ['psalm-515-555-0123', 'july-515-555-2026', 'may-8165550142', 'week-515-555-0123', '816-12-25-2601', 'janedoeatgmail', 'jane-at-first.church', 'jane-at-gmail-now']) check(`still dropped: ${bad}`, R.cleanTag(bad) === '', R.cleanTag(bad));
+  check('an address split over the three tags is dropped with them', R.cleanTags('jane.doe', 'at', 'gmail.com').join('') === '' && R.cleanTags('newsletter', 'email', 'camp-at-lake-west').join() === 'newsletter,email,camp-at-lake-west');
   check('a number split over the three tags is dropped with them', [['816', '555', '0142'], ['816', '', '5550142'], ['81655', 'email', '50142']].every((t) => R.cleanTags(...t).join('') === '' || (t[2] === '5550142' && R.cleanTags(...t)[2] === '')), JSON.stringify(R.cleanTags('816', '555', '0142')));
   check('dates in more than one tag are kept', R.cleanTags('newsletter-2026', 'email', '2026-12-01').join() === 'newsletter-2026,email,2026-12-01' && R.cleanTags('2026-12', '', '20261201').join() === '2026-12,,20261201');
   check('spreadsheet cells can’t be formulas', ['=1+1', '+1', '-1', '@x', '\tx', '\rx'].every((v) => R.csvCell(v).replace(/^"/, '').startsWith("'")) && R.csvCell('a,"b"') === '"a,""b"""' && R.csvCell(12) === '12');
@@ -469,6 +472,22 @@ async function days(dir) {
   const answered = (await get('/')).status === 200 && Date.now() - t0 < 2500;
   locker.exec('COMMIT'); locker.close();
   check('a busy database holds nobody up and the count is written later', answered && (await until(() => total() === 8)), `${answered} ${total()}`);
+  // The timer that notes the day meets the same lock and does not wait for it either.
+  await stop();
+  run('DELETE FROM audience_days');
+  await start(ROOT, dir, { AUDIENCE_DAY_MS: '2500' });
+  const held = openDatabase(dir);
+  held.exec('BEGIN IMMEDIATE');
+  let slowest = 0;
+  for (const until_ = Date.now() + 4500; Date.now() < until_;) {
+    const t = Date.now();
+    await get('/');
+    slowest = Math.max(slowest, Date.now() - t);
+    await sleep(50);
+  }
+  held.exec('COMMIT'); held.close();
+  check('noting the day never holds a page up', slowest < 2000 && q('SELECT * FROM audience_days').length <= 1, `${slowest} ms`);
+  check('and it is noted once the database is free', await until(() => q('SELECT * FROM audience_days').length === 1));
 }
 
 // ================= the screen =================

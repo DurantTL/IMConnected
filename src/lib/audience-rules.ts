@@ -71,15 +71,19 @@ const ADDRESSES = [
   // jane.doe.gmail.com, jane-doe-gmail-com
   new RegExp(`[a-z0-9][._-]*(?:${MAIL})[._-](?:com|net|org|me|co|ca)(?:$|[._-])`),
   new RegExp(`[a-z0-9][._-]+(?:${MAIL_WORDS})[._-](?:com|net|me|de|org)(?:$|[._-])`),
-  // janedoe_at_gmail, janedoeatgmail
-  new RegExp(`at[._-]*(?:${MAIL})(?:$|[._-])`), new RegExp(`(?:^|[._-])at[._-]+(?:${MAIL_WORDS})$`),
-  // jane.at.example.co.uk, jane-at-example-org
-  /(?:^|[._-])at[._-].*(?:[._-](?:com|org|net|edu|gov|mil|info|biz|church|co)|\.[a-z]{2})(?:$|[._-])/,
+  // janedoe_at_gmail, janedoeatgmail (but great-outlook-2027 is no one's)
+  new RegExp(`(?:^|[._-])at[._-]*(?:${MAIL})(?:$|[._-])`), new RegExp(`[a-z0-9]at(?:${MAIL})$`), new RegExp(`(?:^|[._-])at[._-]+(?:${MAIL_WORDS})$`),
+  // jane.at.example.co.uk, jane-at-example-org. Words that are also ordinary (church, info) only after a dot: lunch-at-the-church.
+  /(?:^|[._-])at[._-].*(?:[._-](?:com|org|net|edu|gov|mil)|\.(?:info|biz|church|[a-z]{2}))(?:$|[._-])/,
 ];
 const DATE = /(^|[._a-z-])(?:(?:19|20)\d\d([._-]?)(?:0[1-9]|1[0-2])(?:\2(?:0[1-9]|[12]\d|3[01]))?|(?:0?[1-9]|1[0-2])([._-])(?:0?[1-9]|[12]\d|3[01])\3(?:19|20)\d\d|(?:0?[1-9]|1[0-2])[._-](?:19|20)\d\d)(?=$|[._a-z-])/g;
 const YEARS = /(^|[a-z][._-]*)(?:19|20)\d\d(?:[._-](?:(?:19|20)\d\d|\d\d))?(?=[._-]*(?:[a-z]|$))/g;
+// july-14-2026, may-29-31-2027, week-52-2026, 12-25-26 and psalm-119-105-112. Never when more numbers follow: that is not a date.
+const DAY = '(?:0?[1-9]|[12]\\d|3[01])', YEAR = '(?:19|20)\\d\\d', NO_MORE = '(?![._-]*\\d)';
+const SPOKEN = new RegExp(`(^|[._-])(?:(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[._-]*${DAY}(?:st|nd|rd|th)?(?:[._-]+${DAY})?(?:[._-]*${YEAR})?|week[._-]*\\d\\d?[._-]+${YEAR}|(?:psalms?|ps)[._-]*\\d{1,3}(?:[._-]\\d{1,3}){0,2})${NO_MORE}`, 'g');
+const SHORT = new RegExp(`(^|[a-z][._-]*)(?:0?[1-9]|1[0-2])([._-])${DAY}\\2\\d\\d${NO_MORE}`, 'g');
 /** A tag with its dates and years (ordinary in campaign names) set aside, so that any long number left is something else. */
-const withoutDates = (tag: string): string => tag.replace(DATE, '$1x').replace(YEARS, '$1x');
+const withoutDates = (tag: string): string => tag.replace(SPOKEN, '$1x').replace(SHORT, '$1x').replace(DATE, '$1x').replace(YEARS, '$1x');
 const LONG_NUMBER = /(?:\d[._-]*){6}/;
 
 /**
@@ -100,6 +104,8 @@ export function cleanTag(v: unknown): string {
 /** The three tags of one arrival. A number split over them is found too, and then none of them is kept. */
 export function cleanTags(source: unknown, medium: unknown, campaign: unknown): [string, string, string] {
   const tags: [string, string, string] = [cleanTag(source), cleanTag(medium), cleanTag(campaign)];
+  // jane.doe / at / gmail.com
+  if (tags.slice(0, 2).some((t) => /(?:^|[._-])at$/.test(t)) && ADDRESSES.some((re) => re.test(tags.filter(Boolean).join('.')))) return ['', '', ''];
   const [s, m, c] = tags.map(withoutDates);
   return LONG_NUMBER.test([s, m, c].filter(Boolean).join('-')) || LONG_NUMBER.test(`${s}-${c}`) ? ['', '', ''] : tags;
 }

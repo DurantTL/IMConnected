@@ -145,6 +145,13 @@ export function forgetWaiting(): void {
 }
 
 let prunedOn = '';
+/** Write without ever holding the server up for another writer: a busy database is an error here, and tried again later. */
+function quickly(work: () => void): void {
+  const db = getDb();
+  const before = (db.prepare('PRAGMA busy_timeout').get() as { timeout: number }).timeout;
+  db.exec('PRAGMA busy_timeout = 50;');
+  try { work(); } finally { db.exec(`PRAGMA busy_timeout = ${Number(before) || 0};`); }
+}
 
 // ---------- the days counting was on ----------
 let markedDay = '';
@@ -152,7 +159,7 @@ let markedDay = '';
 function markToday(): void {
   const day = zoneDay();
   if (day === markedDay) return;
-  getDb().prepare('INSERT INTO audience_days (day) VALUES (?) ON CONFLICT(day) DO NOTHING').run(day);
+  quickly(() => { getDb().prepare('INSERT INTO audience_days (day) VALUES (?) ON CONFLICT(day) DO NOTHING').run(day); });
   markedDay = day;
 }
 let marks: ReturnType<typeof setInterval> | undefined;
@@ -175,10 +182,7 @@ export function flush(): void {
   if (!featureOn('visitors')) return forgetWaiting();
   try {
     const db = getDb();
-    // Never hold the server up waiting for another writer.
-    const before = (db.prepare('PRAGMA busy_timeout').get() as { timeout: number }).timeout;
-    db.exec('PRAGMA busy_timeout = 50;');
-    try {
+    quickly(() => {
       tx(() => {
         // Every day in these counts was one of counting, whatever the timer saw.
         const mark = db.prepare('INSERT INTO audience_days (day) VALUES (?) ON CONFLICT(day) DO NOTHING');
@@ -205,11 +209,9 @@ export function flush(): void {
       });
       forgetWaiting();
       complained = false;
-    } finally {
-      db.exec(`PRAGMA busy_timeout = ${Number(before) || 0};`);
-    }
-    // Old totals also go on a site nobody signs in to for weeks.
-    if (prunedOn !== zoneDay()) { pruneAudience(); prunedOn = zoneDay(); }
+      // Old totals also go on a site nobody signs in to for weeks.
+      if (prunedOn !== zoneDay()) { tx(() => pruneAudience()); prunedOn = zoneDay(); }
+    });
   } catch (err) {
     if (!complained) console.error('[audience] could not write the totals:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
     complained = true;

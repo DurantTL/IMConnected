@@ -79,7 +79,7 @@ const tables: { id: string; title: string; first: string; rows: PageRow[]; empty
   <p class="admin-eyebrow">Audience</p>
   <h1>Audience</h1>
   <p class="au-intro">How often pages of the public site were opened. These are page views, not people, and some visitors are not counted.</p>
-  {trouble.proxy && manages && <p class="admin-error" role="note">All visitors look like one to this server, so views in busy minutes are not all counted: ask whoever runs the server to set TRUST_PROXY, as its operations guide explains.</p>}
+  {trouble.proxy && manages && <p class="admin-error" role="note">All visitors may look like one to this server, and then views in busy minutes are not all counted. If the site is behind a proxy or Cloudflare, ask whoever runs the server to set TRUST_PROXY, as its operations guide explains.</p>}
   {trouble.leftOut && <p class="admin-note" role="note">Some views were not counted today, because many came in at once.</p>}
   {reach && <p class="admin-note">You see the stories of your own {reach.groups.length && !reach.sections.length ? 'groups' : 'sections'}.</p>}
   <nav class="au-periods" aria-label="Time">

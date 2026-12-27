@@ -14,9 +14,12 @@ const byAddress = new Map<string, number[]>();
 const inAll: number[] = [];
 let timer: ReturnType<typeof setInterval> | undefined;
 
-/** Forget every address whose last report is a whole minute old; with none left the timer stops. */
+/** Forget every address whose last report is a whole minute old, or in the future (the clock was set back); with none left the timer stops. */
 function sweep(now = Date.now()): void {
-  for (const [key, hits] of byAddress) if (now - (hits.at(-1) ?? 0) >= windowMs()) byAddress.delete(key);
+  for (const [key, hits] of byAddress) {
+    const age = now - (hits.at(-1) ?? 0);
+    if (age >= windowMs() || age < -1000) byAddress.delete(key);
+  }
   if (byAddress.size || !timer) return;
   clearInterval(timer);
   timer = undefined;
