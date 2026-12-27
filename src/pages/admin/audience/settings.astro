@@ -1,0 +1,101 @@
+---
+// Visitor numbers settings (issue #279): how long the daily totals are kept, and deleting them all. Administrators only.
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import { centralTime } from '../../../lib/central-time';
+import { audienceScrubPending, audienceSettings, deleteAllNumbers, saveAudienceSettings } from '../../../lib/audience';
+import { countingTrouble } from '../../../lib/audience-limit';
+import { zoneDay } from '../../../lib/organization';
+import { KEEP_MONTHS } from '../../../lib/audience-rules';
+import '../../../styles/admin-audience.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'audience.manage')) return new Response('Administrators only.', { status: 403 });
+const PATH = '/admin/audience/settings';
+
+let error = '', success = '';
+let typed: number | null = null;
+if (Astro.request.method === 'GET') {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : n === 'deleted' ? 'All visitor numbers were deleted.' : '';
+} else if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 4 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else if (form.get('action') === 'delete') {
+    let done = true;
+    try {
+      deleteAllNumbers(user.id, clientIp(Astro.request, Astro.clientAddress));
+    } catch (err) {
+      done = false;
+      console.error(`[audience] could not delete the totals: ${err instanceof Error ? err.message : 'unknown'}`);
+    }
+    if (done) return Astro.redirect(`${PATH}?n=deleted`, 303);
+    fail(503, 'Nothing was deleted, because the database was busy. Please try again in a moment.');
+  } else {
+    typed = Number(form.get('months'));
+    const saved = saveAudienceSettings(typed, Number(form.get('version') ?? -1), user.id, clientIp(Astro.request, Astro.clientAddress));
+    if (saved === 'saved' || saved === 'unchanged') return Astro.redirect(`${PATH}?n=${saved}`, 303);
+    if (saved === 'invalid') fail(400, 'Choose one of the times in the list.');
+    else fail(409, 'Someone else saved while you were choosing, so nothing was saved. Check what is chosen now, then save again.');
+    if (saved === 'conflict') typed = null;
+  }
+}
+
+const current = audienceSettings();
+const trouble = countingTrouble(zoneDay());
+const scrubbing = audienceScrubPending();
+const chosen = typed ?? current.months;
+const confirming = Astro.request.method === 'GET' && Astro.url.searchParams.get('confirm') === 'delete';
+---
+<Admin title="Visitor numbers" current="audience-settings">
+  <p class="admin-eyebrow">Site</p>
+  <h1>Visitor numbers</h1>
+  <p class="au-intro">Daily totals of page views. No cookie is set and nothing about a visitor is kept. <a href="/admin/audience">See the numbers</a>.</p>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {scrubbing && <p class="admin-note" role="status">The removed numbers are gone from every screen, but a copy is still in the database files, because something else (such as a backup) is reading them. The server keeps trying. This message goes away when it is done.</p>}
+  {trouble.proxy && <p class="admin-error" role="note">All visitors may look like one to this server, and then views in busy minutes are not all counted. If the site is behind a proxy or Cloudflare, ask whoever runs the server to set TRUST_PROXY, as its operations guide explains.</p>}
+  {trouble.leftOut && <p class="admin-note" role="note">Some views were not counted today, because many came in at once.</p>}
+  {confirming ? (
+    <section class="admin-card au-card" aria-labelledby="au-confirm">
+      <h2 id="au-confirm">Delete all visitor numbers?</h2>
+      <p>Every total is removed, for every day and page. This can’t be undone. Counting goes on from now.</p>
+      <p class="admin-note">Copies in backups made before today stay until those backups are removed.</p>
+      <form method="post" action={PATH}>
+        <input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="action" value="delete" />
+        <button type="submit">Delete all numbers</button>
+      </form>
+      <p class="au-save"><a href={PATH}>Keep them</a></p>
+    </section>
+  ) : (
+    <>
+      <section class="admin-card au-card" aria-labelledby="au-keep">
+        <h2 id="au-keep">How long to keep them</h2>
+        {current.changedAt && <p class="admin-note">Last changed by {current.changedBy}, {centralTime(current.changedAt)}.</p>}
+        <form method="post" action={PATH}>
+          <input type="hidden" name="page_user" value={user.id} />
+          <input type="hidden" name="version" value={current.version} />
+          <label for="au-months">Remove numbers older than</label>
+          <select id="au-months" name="months" class="au-select">
+            {KEEP_MONTHS.map((m) => <option value={m} selected={m === chosen}>{m} months</option>)}
+          </select>
+          <p class="admin-note">Choosing a shorter time removes the older numbers when you save.</p>
+          <button type="submit">Save</button>
+        </form>
+      </section>
+      <section class="admin-card au-card" aria-labelledby="au-delete">
+        <h2 id="au-delete">Delete all numbers</h2>
+        <p>Start again from nothing.</p>
+        <p class="au-save"><a href={`${PATH}?confirm=delete`}>Delete all numbers</a></p>
+      </section>
+      <p class="au-save"><a href="/admin/features#feature-visitors">Turn visitor numbers off</a></p>
+    </>
+  )}
+</Admin>

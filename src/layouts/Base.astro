@@ -9,6 +9,8 @@ import { appearanceAttrs, THEME_INFO } from '../lib/themes';
 import { organizationFor } from '../lib/organization';
 import { mediaPhotoSize } from '../lib/story-design-photo';
 import { findLanguage } from '../lib/languages';
+import { featureOn } from '../lib/features';
+import { COUNT_SCRIPT } from '../lib/audience-script';
 import { languagesOn, mainLanguage } from '../lib/translations';
 
 interface Props {
@@ -44,6 +46,9 @@ const imageSize = image?.startsWith('/media/') ? mediaPhotoSize(image) : undefin
 // The color theme (issue #196). Prerendered pages are built without a database; the server stamps them when sending.
 const appearance = Astro.isPrerendered ? undefined : (Astro.locals.appearance ??= readAppearance());
 const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
+// Visitor numbers (issue #279): public pages only, while the feature is on. Pages built ahead of time get the script
+// while being sent (theme-static.ts).
+const counting = !Astro.isPrerendered && !preview && transitions && featureOn('visitors');
 ---
 <!doctype html>
 <html lang={htmlLang} {...(appearance ? appearanceAttrs(appearance) : {})}>
@@ -90,7 +95,7 @@ const preview = !Astro.isPrerendered && !!Astro.locals.appearancePreview;
     <main id="main">
       <slot />
     </main>
-    <Footer />
+    <Footer />{counting && <script is:inline set:html={COUNT_SCRIPT}></script>}
   </body>
 </html>
 <script>

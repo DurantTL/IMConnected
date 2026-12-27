@@ -88,9 +88,15 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 `stories` and `drafts` hold `search_title`, `search_description` and `focus_words` (limits 120, 320 and 200 characters; refused over them, never cut). A story stores `''` for none. A draft stores `NULL` while nobody has chosen, which means "as the story". Every writer that does not send them keeps them. `focus_words` is private: never on a page, a feed or in meta keywords. `google_settings` is one version-checked row (which AI crawlers `robots.txt` asks to stay away; no row means none). `/sitemap.xml`, `/news-sitemap.xml`, `/robots.txt` and, only for very large sites, `/sitemaps/<n>.xml` are built from the database and the public story list, and cached like the feeds.
 
+## Visitor numbers (migration 087)
+
+`audience_pages` (day, page address, views), `audience_sources` (day, other site's host name, arrivals) and `audience_campaigns` (day, source, medium, campaign, arrivals) hold daily totals only, `audience_days` (day, kept) notes the days counting was on, and `audience_settings` is one version-checked row (months kept; no row means 25). Only `src/lib/audience.ts` reads and writes them; see [AUDIENCE.md](AUDIENCE.md). Totals wait in memory for up to 30 seconds.
+
 ## Rolling back
 
 **Social posts** (issue #277, migration `088_social_posts.sql`, additive): `social_posts` (name, source, group, set, data JSON, planned time, version), `social_marks` ("I posted it", per network) and `social.edit` seeded for administrators, Editors and Conference communicators. No photo is copied and no story, draft or edition column changes. **Rolling back** to the release before it is safe: it ignores the tables and the permission, and everything returns after updating again. See [SOCIAL.md](SOCIAL.md).
+
+**Visitor numbers** (issue #279, migration `087_audience.sql`, additive): the release before ignores the five tables and the `audience.view` / `audience.manage` grants, counts nothing and keeps the rows (those days are a gap in the chart after updating again). Its Roles screen may say a role has permissions it doesn't know; saving there keeps them.
 
 **Studio designs** (issue #273, migration `083_designs.sql`, additive): `designs` (one story's design: name, version, data JSON; deleted with its draft row), `design_templates`, and `design.use` / `design.manage` seeded for the built-in roles. The release before ignores the tables and permissions; designs return after updating again. See [STUDIO.md](STUDIO.md).
 

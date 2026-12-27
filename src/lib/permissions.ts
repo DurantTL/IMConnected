@@ -83,6 +83,8 @@ export const GLOBAL_ACTIONS = [
   'newsletter.edit', 'newsletter.draft',
   // Social posts (issue #277): every post, or those for one's own groups (socialReach below).
   'social.edit',
+  // Visitor numbers (issue #279): all of them, or the stories of one's own sections or groups (audienceReach below).
+  'audience.view', 'audience.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -219,6 +221,16 @@ export function socialReach(actor: Actor | null | undefined): string[] | null {
   return scoped(h, 'social.edit', 'group') ? [...h.groups] : [];
 }
 
+/**
+ * Whose visitor numbers (issue #279) this person may see: null = the whole site's, else only those of the stories of
+ * these sections and groups. Both lists empty is nothing.
+ */
+export function audienceReach(actor: Actor | null | undefined): { sections: string[]; groups: string[] } | null {
+  const h = holder(actor);
+  if (!h || actionOff('audience.view')) return { sections: [], groups: [] };
+  if (scoped(h, 'audience.view', 'all')) return null;
+  return { sections: scoped(h, 'audience.view', 'sections') ? h.mine : [], groups: scoped(h, 'audience.view', 'group') ? [...h.groups] : [] };
+}
 /** May this person make a draft at a newsletter service of an edition for this group ('' = no group)? Issue #276. */
 export function mayDraftNewsletter(actor: Actor | null | undefined, group: string): boolean {
   const h = holder(actor);
@@ -332,6 +344,7 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     if (action === 'draft.create') return has(h, 'stories.write');
     // A group scope with no group (or with groups off) reaches no edition at all.
     if (action === 'newsletter.edit' || action === 'newsletter.draft' || action === 'social.edit') return somewhere(h, action);
+    if (action === 'audience.view') return somewhere(h, 'audience.view');
     // Lists, bulk actions and submission notices, each still checked per item.
     if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
     // Planning the magazine shows it, and so does editing other people's items anywhere (section editors, Communicators):
@@ -533,6 +546,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/topics\/series\/\d{1,12}$/,
   /^\/admin\/magazine(\/sections|\/text)?$/,
   /^\/admin\/family-notices$/,
+  /^\/admin\/audience$/,
   /^\/admin\/(issues|navigation|sections|groups|languages|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
@@ -615,13 +629,15 @@ const ROUTES: Route[] = [
   route(/^\/admin\/google$/, ['google.manage']),
   route(/^\/admin\/publishing-rules$/, ['publishing.manage']),
   route(/^\/admin\/storage$/, ['storage.view']),
+  route(/^\/admin\/audience$/, ['audience.view']),
+  route(/^\/admin\/audience\/settings$/, ['audience.manage']),
   route(/^\/admin\/redirects$/, ['redirects.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
   route(/^\/admin\/site-check$/, ['sitecheck.view']),
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
-export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || /^\/admin\/newsletter-services(\/constant-contact\/callback)?$/.test(path) || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings';
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || /^\/admin\/newsletter-services(\/constant-contact\/callback)?$/.test(path) || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings' || path === '/admin/audience/settings';
 
 /** Addresses that answer "not found", never "not allowed", to someone without the permission (issue #270). */
 export const isHiddenPath = (path: string): boolean => /^(\/api)?\/admin\/(family-notices|magazine\/notices)(\/|$)/.test(path);

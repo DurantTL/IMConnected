@@ -13,6 +13,7 @@ const oauthStart = fileURLToPath(new URL('./src/lib/auth/oauth-start.ts', import
 const mailStart = fileURLToPath(new URL('./src/lib/mail/mail-start.ts', import.meta.url)); // warns when test-only email settings are set in production
 const newsletterTestStart = fileURLToPath(new URL('./src/lib/newsletter-services/test-start.ts', import.meta.url)); // warns when test-only newsletter addresses are set in production
 const noticeStart = fileURLToPath(new URL('./src/lib/notice-start.ts', import.meta.url)); // daily summaries and quiet hours (issue #249)
+const audienceStart = fileURLToPath(new URL('./src/lib/audience-start.ts', import.meta.url)); // notes the days visitor numbers were being counted (issue #279)
 const photoTwinsStart = fileURLToPath(new URL('./src/lib/photo-twins-start.ts', import.meta.url));
 // Color themes (issue #196): the adapter sends the prerendered pages straight from disk (and reads the 404 page from
 // there), so the saved theme is added at those two places. The build fails if the adapter no longer looks as expected.
@@ -66,7 +67,7 @@ const backupStartPlugin = {
   name: 'backup-start',
   enforce: /** @type {const} */ ('post'),
   transform(/** @type {string} */ code, /** @type {string} */ id) {
-    if (/@astrojs[\\/]node[\\/]dist[\\/]server\.js$/.test(id.split('?')[0])) return { code: `${code}\nimport ${JSON.stringify(backupStart)};\nimport ${JSON.stringify(scheduleStart)};\nimport ${JSON.stringify(oauthStart)};\nimport ${JSON.stringify(mailStart)};\nimport ${JSON.stringify(newsletterTestStart)};\nimport ${JSON.stringify(photoTwinsStart)};\nimport ${JSON.stringify(noticeStart)};\n`, map: null };
+    if (/@astrojs[\\/]node[\\/]dist[\\/]server\.js$/.test(id.split('?')[0])) return { code: `${code}\nimport ${JSON.stringify(backupStart)};\nimport ${JSON.stringify(scheduleStart)};\nimport ${JSON.stringify(oauthStart)};\nimport ${JSON.stringify(mailStart)};\nimport ${JSON.stringify(newsletterTestStart)};\nimport ${JSON.stringify(photoTwinsStart)};\nimport ${JSON.stringify(noticeStart)};\nimport ${JSON.stringify(audienceStart)};\n`, map: null };
   },
 };
 

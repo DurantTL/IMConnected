@@ -1,0 +1,109 @@
+# Visitor numbers
+
+The **Audience** screen shows how often pages of the public site are opened, which stories are read, and how people
+arrived. It counts **page views, not people**, without cookies and without keeping anything about a visitor.
+
+It is **off** until an administrator turns it on under Settings, **Features** ("Visitor numbers"). While it is off,
+public pages are exactly as they were, the counting address answers "not found" and nothing is stored. Turning it off
+later keeps the numbers already counted.
+
+## What is kept
+
+Only daily totals, by the organization's day (Central Time unless it was changed):
+
+| Table | What one row holds |
+| --- | --- |
+| `audience_pages` | a day, the address of one of our own pages, a number of views |
+| `audience_sources` | a day, the other website's **host name** (such as `google.com`), a number of arrivals |
+| `audience_campaigns` | a day, `utm_source`, `utm_medium`, `utm_campaign`, a number of arrivals |
+| `audience_days` | a day the server was counting, and whether its totals are still kept |
+
+## What is not kept
+
+No cookie is set and nothing is stored in the browser. No IP address, browser name, device, fingerprint, account,
+time of day or single visit is stored or logged. No referring path or query is ever sent by the page, and words typed
+into search are not counted or kept. An IP address is held in memory only, to limit how fast one
+sender can report, and is forgotten at most a minute and a quarter after its last report, also when nobody else visits.
+
+## A sentence for a privacy page
+
+> We count how often our pages are opened, as daily totals. We use no cookies for this, we do not store your IP address
+> or anything that identifies you or your device, and if your browser asks not to be tracked you are not counted at all.
+> When you follow a link from one of our newsletters or posts, we also count which newsletter or post it was in.
+
+That sentence is true only while the organization's own links are. **Campaign tags are kept as you wrote them**, so
+never put a person's name, email address, telephone number or personal code in a link (see "Limits").
+
+## How counting works
+
+A script of under 1 KB is added to public pages. When a page has been visible for one second it sends the page's
+address to `POST /api/count`; for an arrival it adds the referring host name and any campaign tags. This works for
+pages from the server's page cache, from Cloudflare or the browser's cache, pages built ahead of time, and a page
+brought back with the Back button. A reload, Back, Forward or a restored tab is a view, never a second arrival.
+
+**Not counted:**
+
+- browsers with Do Not Track or Global Privacy Control on;
+- browsers without JavaScript, and blockers that stop the script or the request;
+- most robots (they don't run scripts; others are turned away by their name), and driven or headless browsers;
+- anyone whose browser holds a dashboard sign-in cookie. Only the presence of the cookie is looked at; no session is
+  opened or read. A cookie left from an old sign-in also keeps that browser out;
+- previews, the dashboard, the 404 page, the email confirmation page, pages only loaded ahead of time, pages in a frame;
+- a page left within a second.
+
+So the numbers are a careful low estimate. They can also be pushed up by someone who sets out to send false reports:
+the address is public, and the limits (120 a minute from one address, 3,000 a minute in all) only keep it small. While
+such a flood lasts it can also **push real views out**, because the 3,000 are for everyone together. The same goes for
+the 200 websites and 100 campaigns a day: false ones can use them up, and real ones then count as "Other". When any
+report was over a limit the Audience screen says "Some views were not counted today" (kept in memory, so a restart
+forgets it).
+
+## Behind a proxy: TRUST_PROXY
+
+If the site is behind a reverse proxy or Cloudflare and `TRUST_PROXY` is not set, all visitors look like one address to
+the server and share the 120 a minute. When a request arrives with a forwarding header and `TRUST_PROXY` is unset, both
+Audience screens say that this may be happening to people with `audience.manage` (anyone can send such a header to a server
+reached directly, so set it only when there really is a proxy). What to set is in [OPERATIONS.md](OPERATIONS.md). Only the
+fact is remembered, in memory, never an address.
+
+## Limits
+
+- Only addresses of pages a visitor can open are counted (a profile, church, topic or series only while it has a live
+  story). Anything else is dropped.
+- The page numbers of a list count as the list.
+- At most 200 websites and 100 campaigns a day; the rest are added together.
+- Private host names (`.local`, `.home`, `.lan`, `.internal`, `.corp`, single words) and address numbers count as
+  "Other", without the name.
+- A campaign tag is made lower case, spaces become dashes, and only letters, numbers, `.`, `-` and `_` are kept, up to
+  40 characters. What is clearly an email address or a telephone number is dropped, also when it is
+  written with dashes or split over the three tags. That is a safety net, not a promise: it can't know a name, an address written another way or a
+  personal code, so never put one in a link.
+- A campaign with fewer than 3 arrivals in the period is not named on the screen or in its spreadsheet, only counted
+  ("Small campaigns: 4"), because such a link may have been meant for one person. The table itself holds it.
+- Totals wait in memory for up to 30 seconds and are written together, and when the server stops normally. A crash or
+  power cut loses at most that stretch.
+
+## Comparisons, gaps and today
+
+Only **finished** days are compared, each with the same day of the period before, so today is never in it and is drawn
+with a dashed line. A day counting was off, and the day beside it (a part of a day), is left out on both sides, and is a
+gap in the chart, not a zero. Turned off and on again without a whole day between, those days still count as whole ones. With fewer than half the days left there is no comparison and the screen says why: numbers
+are not kept long enough, counting is too new, or counting was off too much. "Counting started on" becomes "Numbers are
+kept from" once older totals have been removed.
+
+A day is noted in `audience_days` by a timer (`src/lib/audience-start.ts`, every five minutes while the feature is on)
+and whenever views are written. Nothing else tells this module that the feature was turned off or on.
+
+## Who sees what
+
+`audience.view`: administrators and editors see the whole site; a section editor sees the stories of their sections and
+a Conference communicator those of their groups (no "came from" or campaign totals, which are not kept page by page).
+`audience.manage` (administrators only) sets how long totals are kept (3, 6, 13, 25 or 37 months; 25 to begin with)
+and can delete them all. Older totals are removed by the daily cleanup. Backups made before a deletion still hold the
+numbers until those backups are removed. After a deletion, or a shorter time, the numbers are also cleared from the
+database's write-ahead log; if something is reading the database just then, the settings screen says so and the server
+keeps trying. Looking at the screen as another role writes nothing.
+
+The name of a hidden author, church, topic or series is shown only to people who manage those; others see the address.
+
+Every period can be saved as a spreadsheet (CSV).

@@ -59,6 +59,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'magazine.view', group: 'Newsletter and social', label: 'See the magazine', hint: 'What is in each month’s issue. Anyone who edits other people’s stories sees it already' },
   { key: 'magazine.manage', group: 'Newsletter and social', label: 'Plan the magazine', hint: 'Themes, deadlines, sections and order' },
   { key: 'page.manage', group: 'Site', label: 'Pages such as About' },
+  { key: 'audience.view', group: 'Audience', label: 'Visitor numbers', hint: 'Page views of the public site. With sections or groups: the stories of those only', scoped: true, scopes: ['all', 'sections', 'group'] },
+  { key: 'audience.manage', group: 'Audience', label: 'Visitor numbers settings', hint: 'How long the numbers are kept, and deleting them', adminOnly: true },
   { key: 'navigation.manage', group: 'Site', label: 'Website menu' },
   { key: 'sections.manage', group: 'Site', label: 'Sections and categories' },
   { key: 'groups.manage', group: 'Site', label: 'Conferences and groups', hint: 'The list of groups that share this site, and what one is called' },
@@ -112,10 +114,10 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit', 'newsletter.draft', 'social.edit')] },
-  section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit', 'audience.view', 'newsletter.draft', 'social.edit')] },
+  section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS, 'audience.view')] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
-  communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS, 'newsletter.edit', 'newsletter.draft', 'social.edit')] },
+  communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS, 'newsletter.edit', 'audience.view', 'newsletter.draft', 'social.edit')] },
 };
 
 const all = (...keys: string[]): Grant[] => keys.map((k) => [k, 'all'] as const);

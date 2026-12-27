@@ -19,7 +19,7 @@ export interface ResultGroup { id: 'stories' | 'screens' | 'settings' | 'actions
 const SCREEN_WORDS: Record<string, string> = {
   home: 'start next draft coming up', review: 'check publish approve queue waiting', content: 'stories announcements events drafts published list rejected',
   calendar: 'schedule dates due month', photos: 'library pictures images upload', newsletter: 'issues magazine email cover', social: 'facebook instagram threads linkedin post carousel caption',
-  settings: 'all settings', 'my-work': 'assigned due my drafts waiting', pages: 'about contact', authors: 'byline writer profile',
+  settings: 'all settings', audience: 'visitor numbers views statistics traffic readers campaigns spreadsheet', 'my-work': 'assigned due my drafts waiting', pages: 'about contact', authors: 'byline writer profile',
   churches: 'school club', topics: 'series tags', help: 'guides how tour questions',
 };
 

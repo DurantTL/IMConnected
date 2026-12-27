@@ -1,0 +1,203 @@
+---
+// Audience (issue #279): page views of the public site, per day, per page and per story, and where people came from.
+// Read only, plain links, works without JavaScript; the script only adds a readout to the chart.
+import Admin from '../../../layouts/Admin.astro';
+import { audienceReach, can } from '../../../lib/permissions';
+import { report, type Comparison, type PageRow } from '../../../lib/audience';
+import { countingTrouble } from '../../../lib/audience-limit';
+import { csvFile, PERIODS, periodLabel, readPeriod, SMALL_CAMPAIGN, sourceGroup, SOURCE_LABEL } from '../../../lib/audience-rules';
+import '../../../styles/admin-audience.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'audience.view')) return new Response('You don’t have permission to open this page.', { status: 403 });
+const reach = audienceReach(user);
+const params = Astro.url.searchParams;
+const days = readPeriod(params.get('days'));
+const what = params.get('download') ?? '';
+// The spreadsheet holds every page; the screen the most read.
+const data = await report(days, reach, (action) => can(user, action), what === 'pages' ? 0 : 25);
+const label = periodLabel(days);
+const compared = typeof data.compared === 'string' ? null : data.compared;
+const manages = can(user, 'audience.manage');
+const trouble = countingTrouble(data.to);
+
+if (what) {
+  const files: Record<string, () => unknown[][]> = {
+    days: () => [['Day', 'Page views', 'Note'], ...data.days.map((d) => [d.day, d.views ?? '', d.views === null ? 'Not counted' : d.day === data.to ? 'Not over yet' : ''])],
+    pages: () => [['Page', 'Address', 'Page views', 'Compared days', `Same days of the ${label} before`], ...data.pages.map((p) => [p.title, p.path === '/' ? '/' : `${p.path}/`, p.views, ...(compared ? [p.now, p.before] : ['', ''])])],
+    ...(data.sources ? { sources: () => [['Kind', 'Website', 'Arrivals'], ...[...data.sources!.hosts.map((h) => [SOURCE_LABEL[h.group], h.host, h.views]), ...data.sources!.groups.filter((g) => g.group === 'direct' || g.group === 'other').map((g) => [g.label, '', g.views])]] } : {}),
+    ...(data.campaigns ? { campaigns: () => [['Source', 'Medium', 'Campaign', 'Arrivals'], ...data.campaigns!.rows.map((c) => [c.source, c.medium, c.campaign, c.views]), ...(data.campaigns!.small ? [[`Small campaigns: ${data.campaigns!.small}`, '', '', `Fewer than ${SMALL_CAMPAIGN} each`]] : [])] } : {}),
+  };
+  if (!Object.hasOwn(files, what)) return new Response('Not found.', { status: 404 });
+  return new Response(csvFile(files[what]()), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="audience-${what}-${data.from}-to-${data.to}.csv"` } });
+}
+
+const number = (n: number) => n.toLocaleString('en-US');
+const date = (day: string, long = false) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: long ? 'long' : 'short', day: 'numeric', ...(long || days === 365 ? { year: 'numeric' } : {}) }).format(new Date(`${day}T00:00:00Z`));
+/** How the finished days compare, in words. */
+const change = ({ now, before, days: n }: Comparison): string => {
+  const percent = before ? Math.round(((now - before) / before) * 100) : 0;
+  const how = !before ? (now ? 'Up from none' : 'The same') : percent === 0 ? 'About the same' : `${percent > 0 ? 'Up' : 'Down'} ${number(Math.abs(percent))}%`;
+  return `${how}: ${number(now)} on ${n} finished days, ${number(before)} on the same days of the ${label} before.`;
+};
+const nothing = {
+  kept: `Numbers are kept for ${data.months} months, which is too short to compare these ${label} with the ${label} before.`,
+  new: 'Nothing earlier to compare with yet.',
+  gap: 'Counting was off on too many days for a fair comparison.',
+};
+/** How one page changed on the compared days, such as +30. */
+const difference = (r: PageRow): string => (r.now === r.before ? '0' : `${r.now > r.before ? '+' : '−'}${number(Math.abs(r.now - r.before))}`);
+
+// ---------- the chart: one line, drawn here ----------
+const n = data.days.length;
+const top = Math.max(1, ...data.days.map((d) => d.views ?? 0));
+const step = 10 ** Math.floor(Math.log10(top));
+const max = Math.max(2, ([1, 2, 4, 6, 8, 10].map((m) => m * step).find((v) => v >= top) ?? 10 * step));
+const x = (i: number) => (n > 1 ? (i / (n - 1)) * 1000 : 500);
+const y = (v: number) => 196 - (v / max) * 192;
+const at = (i: number) => `${x(i).toFixed(1)} ${y(data.days[i].views ?? 0).toFixed(1)}`;
+const on = (i: number) => i >= 0 && i < n && data.days[i].views !== null;
+// The line breaks where counting was off, and a day alone between two breaks is a dot. The way to today, which is not
+// over, is drawn apart.
+const line = data.days.map((_, i) => (i === n - 1 || !on(i) ? '' : on(i - 1) ? `L${at(i)}` : `M${at(i)}${on(i + 1) && i + 1 < n - 1 ? '' : 'h.01'}`)).join('');
+const today = on(n - 2) ? `M${at(n - 2)}L${at(n - 1)}` : '';
+const gaps: { from: number; to: number }[] = [];
+data.days.forEach((d, i) => { if (d.views === null) { const g = gaps.at(-1); if (g?.to === i - 1) g.to = i; else gaps.push({ from: i, to: i }); } });
+const busiest = data.days.reduce((best, d) => ((d.views ?? 0) > (best.views ?? 0) ? d : best), data.days[0] ?? { day: data.to, views: 0 });
+const ticks = n > 2 ? [data.days[0], data.days[Math.floor((n - 1) / 2)], data.days[n - 1]] : data.days;
+const points = JSON.stringify(data.days.map((d) => [date(d.day, true), d.views]));
+const last = data.days[n - 1];
+const startedToday = data.since === data.to;
+const bar = (views: number, rows: { views: number }[]) => `${Math.max(1, Math.round((views / Math.max(1, ...rows.map((r) => r.views))) * 100))}%`;
+const tables: { id: string; title: string; first: string; rows: PageRow[]; empty: string }[] = [
+  { id: 'au-stories', title: 'Stories', first: 'Story', rows: data.stories, empty: `No story was read in these ${label}.` },
+  ...(reach ? [] : [{ id: 'au-pages', title: 'Most read pages', first: 'Page', rows: data.pages, empty: `No page was read in these ${label}.` }]),
+];
+---
+<Admin title="Audience" current="audience">
+  <p class="admin-eyebrow">Audience</p>
+  <h1>Audience</h1>
+  <p class="au-intro">How often pages of the public site were opened. These are page views, not people, and some visitors are not counted.</p>
+  {trouble.proxy && manages && <p class="admin-error" role="note">All visitors may look like one to this server, and then views in busy minutes are not all counted. If the site is behind a proxy or Cloudflare, ask whoever runs the server to set TRUST_PROXY, as its operations guide explains.</p>}
+  {trouble.leftOut && <p class="admin-note" role="note">Some views were not counted today, because many came in at once.</p>}
+  {reach && <p class="admin-note">You see the stories of your own {reach.groups.length && !reach.sections.length ? 'groups' : 'sections'}.</p>}
+  <nav class="au-periods" aria-label="Time">
+    <ul>{PERIODS.map((p) => <li><a href={`/admin/audience?days=${p}`} aria-current={p === days ? 'page' : undefined}>{periodLabel(p)}</a></li>)}</ul>
+  </nav>
+
+  {!data.since ? (
+    <section class="admin-card au-empty">
+      <h2>No numbers yet</h2>
+      <p>Counting is on. Numbers appear here a minute or so after someone reads a page of the public site.</p>
+      <p class="admin-note">People signed in to this dashboard are not counted, so open the site in a private window to try it.</p>
+    </section>
+  ) : (
+    <>
+      <p class="admin-note">{date(data.from, true)} to {date(data.to, true)}.{data.since > data.from && ` ${data.older ? 'Numbers are kept from' : 'Counting started on'} ${date(data.since, true)}.`}{startedToday && ' Today’s numbers are still coming in.'}</p>
+      <section class="admin-card au-total" aria-labelledby="au-total">
+        <h2 id="au-total">Page views</h2>
+        <p class="au-number">{number(data.total)}</p>
+        <p class="admin-note">{typeof data.compared === 'string' ? nothing[data.compared] : change(data.compared)}</p>
+        {compared && <p class="admin-note">Today so far is not in the comparison.{compared.days < compared.finished && ' Days that were not counted, now or in the time before, are left out of it too.'} “Change” in the tables below is for the same days.</p>}
+      </section>
+
+      <section class="admin-card au-card" aria-labelledby="au-daily">
+        <h2 id="au-daily">Page views each day</h2>
+        <figure class="au-chart" data-points={points} data-max={max}>
+          <div class="au-y" aria-hidden="true"><span>{number(max)}</span><span>{number(max / 2)}</span><span>0</span></div>
+          <div class="au-plot">
+            <svg viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" aria-labelledby="au-svg-t au-svg-d" focusable="false">
+              <title id="au-svg-t">Page views each day</title>
+              <desc id="au-svg-d">{`From ${date(data.days[0].day, true)} to ${date(data.to, true)}, ${number(data.total)} page views. The busiest day was ${date(busiest.day, true)}, with ${number(busiest.views ?? 0)}. Today is not over yet.${gaps.length ? ' On some days counting was off.' : ''} The table below has every day.`}</desc>
+              {[max, max / 2, 0].map((v) => <line class="au-grid" x1="0" x2="1000" y1={y(v)} y2={y(v)} />)}
+              {gaps.map((g) => { const a = x(Math.max(0, g.from - 1)), b = x(g.to + 1); return <rect class="au-gap" x={a.toFixed(1)} width={(b - a).toFixed(1)} y={y(max)} height={y(0) - y(max)} />; })}
+              <path class="au-line" d={line} />
+              {today && <path class="au-today" d={today} />}
+            </svg>
+            <span class="au-dot" aria-hidden="true" style={`left:${x(n - 1) / 10}%;top:${y(last.views ?? 0) / 2}%`}></span>
+            <span class="au-cross" aria-hidden="true" hidden></span>
+          </div>
+          <div class="au-x" aria-hidden="true">{ticks.map((d) => <span>{date(d.day)}</span>)}</div>
+        </figure>
+        <p class="au-read" aria-live="polite"></p>
+        <p class="admin-note">Today is not over yet{today ? ', so the line to it is dashed' : ''}.{gaps.length > 0 && ' Where the line is missing, counting was off.'}</p>
+        <details>
+          <summary>See the numbers in a table</summary>
+          <div class="au-scroll" tabindex="0" role="region" aria-label="Page views each day, as a table">
+            <table class="au-table">
+              <thead><tr><th scope="col">Day</th><th scope="col" class="au-num">Page views</th></tr></thead>
+              <tbody>{[...data.days].reverse().map((d) => <tr><th scope="row">{date(d.day, true)}</th><td class="au-num">{d.views === null ? 'Not counted' : number(d.views)}{d.day === data.to && <small>so far</small>}</td></tr>)}</tbody>
+            </table>
+          </div>
+        </details>
+        <p class="au-save"><a href={`/admin/audience?days=${days}&download=days`}>Save as a spreadsheet</a></p>
+      </section>
+
+      {tables.map((t) => (
+        <section class="admin-card au-card" aria-labelledby={t.id}>
+          <h2 id={t.id}>{t.title}</h2>
+          {t.rows.length === 0 ? <p class="admin-note">{t.empty}</p> : (
+            <table class="au-table au-rows">
+              <thead><tr><th scope="col">{t.first}</th><th scope="col" class="au-num">Views</th>{compared && <th scope="col" class="au-num">Change</th>}</tr></thead>
+              <tbody>
+                {t.rows.map((r) => (
+                  <tr>
+                    <th scope="row">{r.href ? <a href={r.href}>{r.title}</a> : <span>{r.title} <small>(not on the site now)</small></span>}</th>
+                    <td class="au-num">{number(r.views)}</td>
+                    {compared && <td class="au-num">{difference(r)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {t.id === (reach ? 'au-stories' : 'au-pages') && t.rows.length > 0 && <p class="au-save"><a href={`/admin/audience?days=${days}&download=pages`}>Save every page as a spreadsheet</a></p>}
+        </section>
+      ))}
+
+      {data.sources && (
+        <section class="admin-card au-card" aria-labelledby="au-from">
+          <h2 id="au-from">Where visitors came from</h2>
+          <p class="admin-note">Counted when someone arrives from somewhere else, not as they move from page to page here.</p>
+          {data.sources.groups.length === 0 ? <p class="admin-note">Nothing yet.</p> : (
+            <table class="au-table au-rows">
+              <thead><tr><th scope="col">From</th><th scope="col" class="au-num">Arrivals</th></tr></thead>
+              <tbody>{data.sources.groups.map((g) => <tr><th scope="row">{g.label}<span class="au-bar" aria-hidden="true" style={`width:${bar(g.views, data.sources!.groups)}`}></span></th><td class="au-num">{number(g.views)}</td></tr>)}</tbody>
+            </table>
+          )}
+          {data.sources.hosts.length > 0 && (
+            <details>
+              <summary>Websites by name</summary>
+              <table class="au-table au-rows">
+                <thead><tr><th scope="col">Website</th><th scope="col" class="au-num">Arrivals</th></tr></thead>
+                <tbody>{data.sources.hosts.slice(0, 50).map((h) => <tr><th scope="row">{h.host}<small>{SOURCE_LABEL[sourceGroup(h.host)]}</small></th><td class="au-num">{number(h.views)}</td></tr>)}</tbody>
+              </table>
+            </details>
+          )}
+          {data.sources.groups.length > 0 && <p class="au-save"><a href={`/admin/audience?days=${days}&download=sources`}>Save as a spreadsheet</a></p>}
+        </section>
+      )}
+
+      {data.campaigns && (
+        <section class="admin-card au-card" aria-labelledby="au-campaigns">
+          <h2 id="au-campaigns">Campaigns</h2>
+          <p class="admin-note">Arrivals on a link that names its campaign, such as one ending in <code>utm_campaign=spring</code>. The words are kept as they were written, so never put a person’s name, address or own code in a link.</p>
+          {!data.campaigns.rows.length && !data.campaigns.small ? <p class="admin-note">No link with a campaign name was used in these {label}.</p> : (
+            <>
+              {data.campaigns.rows.length > 0 && <table class="au-table au-rows">
+                <thead><tr><th scope="col">Campaign</th><th scope="col" class="au-num">Arrivals</th></tr></thead>
+                <tbody>{data.campaigns.rows.slice(0, 50).map((c) => <tr><th scope="row">{c.source === 'other' && !c.campaign ? 'Everything else' : c.campaign || '(no campaign name)'}{(c.medium || c.campaign) && <small>{[c.source && `Source: ${c.source}`, c.medium && `Medium: ${c.medium}`].filter(Boolean).join(', ')}</small>}</th><td class="au-num">{number(c.views)}</td></tr>)}</tbody>
+              </table>}
+              {data.campaigns.small > 0 && <p class="admin-note">Small campaigns: {number(data.campaigns.small)}. Fewer than {SMALL_CAMPAIGN} arrivals each, so they are not named.</p>}
+              <p class="au-save"><a href={`/admin/audience?days=${days}&download=campaigns`}>Save as a spreadsheet</a></p>
+            </>
+          )}
+        </section>
+      )}
+    </>
+  )}
+  {manages && <p class="au-save"><a href="/admin/audience/settings">How long numbers are kept, and deleting them</a></p>}
+</Admin>
+<script>
+  import '../../../scripts/audience-chart';
+</script>
