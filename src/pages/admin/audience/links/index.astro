@@ -94,7 +94,8 @@ const view = (over: Record<string, string | number>) => {
   return text ? `${PATH}?${text}` : PATH;
 };
 const overall = cover('');
-// The first field with an error, for its message, and to begin at.
+// The first field with an error, for its message, and to begin at. The message is above its field: the browser brings the
+// field into view at the bottom of a phone, where the menu bar would hide anything under it.
 const field = (key: string, help = '') => ({
   'aria-invalid': wrong === key ? 'true' as const : undefined, autofocus: wrong === key,
   'aria-describedby': [wrong === key && `cl-${key}-error`, help].filter(Boolean).join(' ') || undefined,
@@ -116,33 +117,33 @@ const gone = params.get('n') === 'deleted';
         <input type="hidden" name="page_user" value={user.id} />
         <div>
           <label for="cl-name">Name</label>
-          <input id="cl-name" name="name" required maxlength={NAME_MAX} value={typed.name} placeholder="Winter concert poster" autocomplete="off" {...field('name')} />
           {wrong === 'name' && <p class="admin-error" role="alert" id="cl-name-error">{error}</p>}
+          <input id="cl-name" name="name" required maxlength={NAME_MAX} value={typed.name} placeholder="Winter concert poster" autocomplete="off" {...field('name')} />
         </div>
         <div>
           <label for="cl-place">Used on</label>
-          <select id="cl-place" name="place" {...field('place')}>{PLACES.map((p) => <option value={p.key} selected={p.key === typed.place}>{p.label}</option>)}</select>
           {wrong === 'place' && <p class="admin-error" role="alert" id="cl-place-error">{error}</p>}
+          <select id="cl-place" name="place" {...field('place')}>{PLACES.map((p) => <option value={p.key} selected={p.key === typed.place}>{p.label}</option>)}</select>
         </div>
         <div>
           <label for="cl-page">Goes to</label>
+          {wrong === 'page' && <p class="admin-error" role="alert" id="cl-page-error">{error}</p>}
           <select id="cl-page" name="page" {...field('page')}>
             {extra && <option value={pageAddress(extra.path)} selected>{extra.label}</option>}
             {choices.home && <option value="/" selected={selected === '/'}>Home page</option>}
             {groups.map((g) => <optgroup label={g.label}>{g.list.map((c) => <option value={pageAddress(c.path)} selected={c.path === selected}>{c.label}</option>)}</optgroup>)}
           </select>
-          {wrong === 'page' && <p class="admin-error" role="alert" id="cl-page-error">{error}</p>}
         </div>
         <div>
           <label for="cl-address">Or paste an address of this site</label>
-          <input id="cl-address" name="address" value={typed.address} inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" {...field('address', 'cl-address-help')} />
           {wrong === 'address' && <p class="admin-error" role="alert" id="cl-address-error">{error}</p>}
+          <input id="cl-address" name="address" value={typed.address} inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" {...field('address', 'cl-address-help')} />
           <p class="admin-note" id="cl-address-help">Used instead of the list. Anything after “?” is left out.</p>
         </div>
         <div>
           <label for="cl-tag">Campaign tag</label>
-          <input id="cl-tag" name="tag" value={typed.tag} maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" {...field('tag', 'cl-tag-help')} />
           {wrong === 'tag' && <p class="admin-error" role="alert" id="cl-tag-error">{error}</p>}
+          <input id="cl-tag" name="tag" value={typed.tag} maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" {...field('tag', 'cl-tag-help')} />
           <p class="admin-note" id="cl-tag-help">Made from the name if left empty. It is part of the link everyone sees, so never put a person’s name, address or number in it.</p>
         </div>
         <div class="cl-go"><button class="cms-btn" type="submit">Make the link</button></div>
