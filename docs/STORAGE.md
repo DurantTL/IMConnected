@@ -88,11 +88,11 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Visitor numbers (migration 087)
 
-`audience_pages` (day, page address, views), `audience_sources` (day, other site's host name, arrivals) and `audience_campaigns` (day, source, medium, campaign, arrivals) hold daily totals only, and `audience_settings` is one version-checked row (months kept; no row means 25). Only `src/lib/audience.ts` reads and writes them; see [AUDIENCE.md](AUDIENCE.md). Totals wait in memory for up to 30 seconds.
+`audience_pages` (day, page address, views), `audience_sources` (day, other site's host name, arrivals) and `audience_campaigns` (day, source, medium, campaign, arrivals) hold daily totals only, `audience_days` (day, kept) notes the days counting was on, and `audience_settings` is one version-checked row (months kept; no row means 25). Only `src/lib/audience.ts` reads and writes them; see [AUDIENCE.md](AUDIENCE.md). Totals wait in memory for up to 30 seconds.
 
 ## Rolling back
 
-**Visitor numbers** (issue #279, migration `087_audience.sql`, additive): the release before ignores the four tables and the `audience.view` / `audience.manage` grants, counts nothing and keeps the rows. Its Roles screen may say a role has permissions it doesn't know; saving there keeps them.
+**Visitor numbers** (issue #279, migration `087_audience.sql`, additive): the release before ignores the five tables and the `audience.view` / `audience.manage` grants, counts nothing and keeps the rows (those days are a gap in the chart after updating again). Its Roles screen may say a role has permissions it doesn't know; saving there keeps them.
 
 **Studio designs** (issue #273, migration `083_designs.sql`, additive): `designs` (one story's design: name, version, data JSON; deleted with its draft row), `design_templates`, and `design.use` / `design.manage` seeded for the built-in roles. The release before ignores the tables and permissions; designs return after updating again. See [STUDIO.md](STUDIO.md).
 
