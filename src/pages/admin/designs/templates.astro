@@ -1,0 +1,71 @@
+---
+// Saved templates (issue #273): layouts with the words and photos taken out. Anyone who uses Studio may see them;
+// renaming and deleting take design.manage. Plain form posts.
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { DESIGN_MESSAGES, deleteTemplate, listTemplates, renameTemplate } from '../../../lib/design-store';
+import { DESIGN_LIMITS } from '../../../lib/design-data';
+import { fromTemplate } from '../../../lib/design-ideas';
+import { renderDesign } from '../../../lib/design-render';
+import { organization } from '../../../lib/organization';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import '../../../styles/admin-design-fonts.css';
+import '../../../styles/admin-design-canvas.css';
+import '../../../styles/admin-designs.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const manage = can(user, 'design.manage');
+if (!manage && !can(user, 'design.use')) return new Response('You don’t have permission to do that.', { status: 403 });
+
+let error = '', success = '';
+if (Astro.request.method === 'POST') {
+  if (!manage) return new Response('You don’t have permission to do that.', { status: 403 });
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The form is unreadable.'; }
+  else if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else {
+    const id = Number(form.get('id')), version = Number(form.get('version'));
+    const remove = form.get('do') === 'delete';
+    if (remove && form.get('sure') !== '1') { Astro.response.status = 400; error = 'Tick “Yes, delete it” first.'; }
+    else {
+      const done = remove ? deleteTemplate(user.id, id, version) : renameTemplate(user.id, id, version, String(form.get('name') ?? ''));
+      if (done.ok) return Astro.redirect(`/admin/designs/templates?n=${remove ? 'deleted' : 'renamed'}`, 303);
+      Astro.response.status = done.error === 'hidden' ? 404 : done.error === 'forbidden' ? 403 : done.error === 'conflict' ? 409 : 400;
+      error = done.error === 'conflict' ? 'Someone else changed this template first, so nothing was done. What is saved now is shown below.' : done.message || DESIGN_MESSAGES[done.error];
+    }
+  }
+} else {
+  const n = Astro.url.searchParams.get('n');
+  success = n === 'deleted' ? 'Template deleted.' : n === 'renamed' ? 'Template renamed.' : '';
+}
+const sample = { title: 'Your title goes here', summary: 'A short summary of the story goes here.', site: organization().name, key: '' };
+const templates = listTemplates();
+---
+<Admin title="Studio templates" current="designs">
+  <p class="admin-eyebrow">Studio</p>
+  <h1>Saved templates</h1>
+  <p class="ds-intro">A template keeps a layout, its colors and shapes. It keeps no story words and no photos.</p>
+  <p class="ds-links"><a href="/admin/designs">Back to Studio</a></p>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {templates.length === 0 && <p class="admin-note">No templates yet. Open a design and press “Save template”.</p>}
+  <ul class="ds-grid">
+    {templates.map((t) => (
+      <li class="ds-item" data-template={t.id}>
+        <span class="ds-thumb" aria-hidden="true" set:html={renderDesign(fromTemplate(t.design, sample, ''), 'wide', { id: `t${t.id}`, photo: () => null, story: sample })} />
+        <span class="ds-name">{t.name}</span>
+        {manage && (
+          <form class="ds-tpl" method="post" action="/admin/designs/templates">
+            <input type="hidden" name="id" value={t.id} /><input type="hidden" name="version" value={t.version} /><input type="hidden" name="page_user" value={user.id} />
+            <label class="ds-field">Name<span class="visually-hidden"> of {t.name}</span><input name="name" value={t.name} maxlength={DESIGN_LIMITS.name} required /></label>
+            <button class="cms-btn secondary" type="submit" name="do" value="rename">Rename<span class="visually-hidden">: {t.name}</span></button>
+            <label class="ds-check"><input type="checkbox" name="sure" value="1" /> Yes, delete it</label>
+            <button class="cms-btn danger" type="submit" name="do" value="delete">Delete<span class="visually-hidden">: {t.name}</span></button>
+          </form>
+        )}
+      </li>
+    ))}
+  </ul>
+</Admin>

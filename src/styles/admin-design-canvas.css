@@ -1,0 +1,19 @@
+/* The canvas a design is drawn on (issue #273): only layout here; every color and size is the design's own data. */
+.ds-canvas { position: relative; overflow: hidden; container-type: inline-size; width: 100%; isolation: isolate; }
+.ds-canvas * { margin: 0; }
+.ds-bg, .ds-dim { position: absolute; inset: 0; overflow: hidden; }
+.ds-bg img { width: 100%; height: 100%; object-fit: cover; }
+.ds-layer { position: absolute; transform-origin: 50% 50%; overflow-wrap: break-word; }
+.ds-words { white-space: pre-wrap; font-synthesis: none; min-height: 1em; }
+.ds-shape svg, .ds-frame { display: block; width: 100%; }
+.ds-shape svg { height: 100%; }
+.ds-frame { box-sizing: border-box; }
+.ds-crop { width: 100%; height: 100%; overflow: hidden; }
+.ds-crop img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ds-defs { position: absolute; }
+.ds-nophoto { display: flex; width: 100%; height: 100%; align-items: center; justify-content: center; text-align: center; padding: 1cqw; box-sizing: border-box; background: #dfe5e8; color: #22303a; font: 600 max(10px, 1.8cqw) / 1.3 system-ui, sans-serif; border: 1px dashed #7a8b92; }
+.ds-bg .ds-nophoto { align-items: flex-start; }
+.ds-device { box-sizing: border-box; box-shadow: 0 1cqw 3cqw rgb(0 0 0 / .3); }
+.ds-screen { width: 100%; height: 100%; overflow: hidden; }
+.ds-scroll img { display: block; }
+.ds-line { display: block; height: .7cqw; margin-top: 1.4cqw; border-radius: 1cqw; background: currentColor; opacity: .14; }

@@ -88,6 +88,8 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Rolling back
 
+**Studio designs** (issue #273, migration `083_designs.sql`, additive): `designs` (one story's design: name, version, data JSON; deleted with its draft row), `design_templates`, and `design.use` / `design.manage` seeded for the built-in roles. The release before ignores the tables and permissions; designs return after updating again. See [STUDIO.md](STUDIO.md).
+
 **Site check** (issue #265, migration `078_site_check.sql`, additive): stores nothing of its own; it only seeds `sitecheck.view` for the built-in Administrator and Editor roles. The release before ignores the permission: its Roles screen says the Editor role has one it doesn't know, and saving there keeps it.
 
 **Forwarding old addresses** (issue #263, migration `074_redirects.sql`, additive): `redirects` (old address as typed and as compared, `folder`, new address, `permanent`, `version`, who and when, `hits` and `last_day` as coarse counts), `redirect_missed` (address, count, first and last day; at most 500 rows and 90 days; empty unless switched on), `redirect_settings` (one row: `missed_on`, its version, and a revision that moves with every change to the list, used to check an import preview), and `redirects.manage` seeded for administrators. Only `src/lib/redirect-store.ts` writes them. **Rolling back** to the release before it is safe: it ignores the tables and the permission, so **nothing is forwarded there** (old addresses are "page not found" again, and browsers may have kept a permanent forward for up to five minutes). Everything returns after updating again. A custom role given **Old links** keeps the stored grant.

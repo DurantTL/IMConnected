@@ -98,7 +98,7 @@ function catalogue() {
   const AREAS = { calendar: 'calendar.view', 'photo library': 'media.use', authors: 'author.manage', churches: 'church.manage', topics: 'topic.manage', pages: 'page.manage', 'newsletter issues': 'issue.manage', menu: 'navigation.manage', sections: 'sections.manage', 'home page': 'homepage.manage', 'header and footer': 'chrome.manage', appearance: 'appearance.manage', backups: 'backups.manage', people: 'people.manage', roles: 'roles.manage', activity: 'activity.view' };
   check('each menu area has its own permission', Object.values(AREAS).every((k) => C.permission(k)) && new Set(Object.values(AREAS)).size === 16);
   check('the administrator holds every permission', C.BUILTIN_ROLES.admin.grants.length === keys.length);
-  check('only writing your own drafts is fixed; a Contributor also has the calendar and the photo library', C.FLOOR.join() === 'stories.write' && C.BUILTIN_ROLES.contributor.grants.map(([k]) => k).join() === 'stories.write,calendar.view,media.use');
+  check('only writing your own drafts is fixed; a Contributor also has the calendar, the photo library and Studio', C.FLOOR.join() === 'stories.write' && C.BUILTIN_ROLES.contributor.grants.map(([k]) => k).join() === 'stories.write,calendar.view,media.use,design.use');
   check('the older levels match what the previous release granted', C.olderAccessFor(C.BUILTIN_ROLES.admin.grants) === 'full' && C.olderAccessFor(C.BUILTIN_ROLES.editor.grants) === 'full' && C.olderAccessFor(C.BUILTIN_ROLES.section.grants) === 'section' && C.olderAccessFor(C.BUILTIN_ROLES.contributor.grants) === 'contributor' && C.olderAccessFor([]) === 'contributor');
   check('an older release reads a Communicator as a Contributor, nothing more', C.olderAccessFor(C.BUILTIN_ROLES.communicator.grants) === 'contributor');
   check('a role short of one editor permission is not stored as full', C.OLDER_IMAGE_GRANTS.full.every(([k]) => C.FLOOR.includes(k) || C.olderAccessFor(C.BUILTIN_ROLES.editor.grants.filter(([p]) => p !== k)) !== 'full'));
@@ -190,7 +190,7 @@ async function store() {
   check('...with writing added, and the calendar and library left off as asked', ['stories.write', 'calendar.view', 'media.use'].map((k) => R.getRole(conf.id).grants.some(([p]) => p === k)).join() === 'true,false,false');
   check('...audited with permission keys and ids only', lastAudit().action === 'role.create' && !lastAudit().detail.includes('communicator'), lastAudit().detail);
   const fresh = R.createRole(admin, { name: 'Fresh role' }, NONE);
-  check('a new role starts as a Contributor', fresh.ok && R.getRole(fresh.id).grants.map(([k]) => k).sort().join() === 'calendar.view,media.use,stories.write');
+  check('a new role starts as a Contributor', fresh.ok && R.getRole(fresh.id).grants.map(([k]) => k).sort().join() === 'calendar.view,design.use,media.use,stories.write');
   R.deleteRole(admin, fresh.id, R.getRole(fresh.id).version, NONE);
   const copy = R.createRole(admin, { name: 'Copy of editor', copyOf: 'editor' }, NONE);
   check('a copy has the same rows', copy.ok && R.getRole(copy.id).grants.length === R.getRole('editor').grants.length);
@@ -237,7 +237,7 @@ async function store() {
   check('...audited with ids', lastAudit().action === 'role.delete' && JSON.parse(lastAudit().detail).movedToContributor.includes(writer));
 
   // --- nobody gives what they do not hold, or changes their own rights
-  const people = R.createRole(admin, { name: 'People manager', grants: [['calendar.view', 'all'], ['media.use', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['editors.view', 'all'], ['activity.view', 'all']] }, NONE);
+  const people = R.createRole(admin, { name: 'People manager', grants: [['calendar.view', 'all'], ['media.use', 'all'], ['design.use', 'all'], ['people.manage', 'all'], ['roles.manage', 'all'], ['editors.view', 'all'], ['activity.view', 'all']] }, NONE);
   E.changeRole({ id: admin }, manager, people.id, NONE);
   const m = () => A.loadActor(manager);
   check('the manager manages people', P.can(m(), 'people.manage') && P.mayReachPath(m(), '/admin/editors', 'POST'));
@@ -282,7 +282,7 @@ async function store() {
 
 // ================= (4b) nobody passes on more than they hold =================
 async function delegation({ admin }) {
-  const NONE = '', MANAGE = [['people.manage', 'all'], ['roles.manage', 'all'], ['editors.view', 'all'], ['calendar.view', 'all'], ['media.use', 'all']];
+  const NONE = '', MANAGE = [['people.manage', 'all'], ['roles.manage', 'all'], ['editors.view', 'all'], ['calendar.view', 'all'], ['media.use', 'all'], ['design.use', 'all']];
   const role = (name, grants) => R.createRole(admin, { name, grants }, NONE).id;
   const give = (id, roleId, sections = []) => { const x = E.changeRole({ id: admin }, id, roleId, NONE, sections); if (!x.ok) throw new Error(x.error); };
   const actor = (id) => A.loadActor(id);
@@ -300,7 +300,7 @@ async function delegation({ admin }) {
   R.setExtra(admin, invited().id, 'contact.view', { effect: 'grant', scope: 'sections' }, NONE);
   check('...and inviting again cannot widen what an extra reaches: name and sections stay', !(await invite(['news', 'kids'], 'section', 'Changed Name')).ok && invited().name === 'Synthetic Invited' && actor(invited().id).sections === 'news');
   const kidsEd = person('d-kids-ed', 'editor', 'contributor');
-  const shared = role('Shared role', [['stories.edit', 'sections'], ['calendar.view', 'all'], ['media.use', 'all']]);
+  const shared = role('Shared role', [['stories.edit', 'sections'], ['calendar.view', 'all'], ['media.use', 'all'], ['design.use', 'all']]);
   give(kidsEd, shared, ['kids']);
   check('roles: a permission cannot be added to a role held in other sections', R.setRolePermissions(newsBoss, shared, R.getRole(shared).version, [['stories.edit', 'sections'], ['contact.view', 'sections']], NONE).status === 403 && !contact(kidsEd, 'kids'));
   check('...nor that role be deleted', R.deleteRole(newsBoss, shared, R.getRole(shared).version, NONE).status === 403 && actor(kidsEd).roleId === shared);
@@ -324,7 +324,7 @@ async function delegation({ admin }) {
   give(stories, role('Stories everywhere, contacts in News', [...MANAGE, ...EDITING.filter((k) => k !== 'contact.view').map((k) => [k, 'all']), ['contact.view', 'sections']]), ['news']);
   const extraed = person('d-extraed', 'editor', 'section', ['news']);
   R.setExtra(admin, extraed, 'contact.view', { effect: 'grant', scope: 'sections' }, NONE);
-  const bySection = role('Writes in sections', [['stories.edit', 'sections'], ['calendar.view', 'all'], ['media.use', 'all']]);
+  const bySection = role('Writes in sections', [['stories.edit', 'sections'], ['calendar.view', 'all'], ['media.use', 'all'], ['design.use', 'all']]);
   check('extras: a new role with new sections counts the extras the person already has', E.changeRole({ id: stories }, extraed, bySection, NONE, ['news', 'kids']).status === 403 && !contact(extraed, 'kids'));
 
   check('service keys can be put in no role and given to no person', R.createRole(admin, { name: 'Keys', grants: [['services.manage', 'all']] }, NONE).ok === false && R.setExtra(admin, friend, 'services.manage', { effect: 'grant' }, NONE).status === 403 && !P.can({ id: 9, role: 'editor', access: 'full', extras: [['services.manage', 'grant', 'all', null]] }, 'services.manage'));

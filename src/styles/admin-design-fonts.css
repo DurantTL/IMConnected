@@ -1,0 +1,16 @@
+/* Studio's own fonts (issue #273): self-hosted OFL families, licence files beside them. Loaded only by the Studio pages. */
+@font-face { font-family: 'ds-archivo'; font-style: normal; font-weight: 800; font-display: swap; src: url('../assets/design-fonts/archivo-latin-800-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-outfit'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/design-fonts/outfit-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-fraunces'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/design-fonts/fraunces-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-dmserif'; font-style: normal; font-weight: 400; font-display: swap; src: url('../assets/design-fonts/dm-serif-display-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-bebas'; font-style: normal; font-weight: 400; font-display: swap; src: url('../assets/design-fonts/bebas-neue-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-cormorant'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/design-fonts/cormorant-garamond-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-caveat'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/design-fonts/caveat-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-sourcesans'; font-style: normal; font-weight: 400; font-display: swap; src: url('../assets/design-fonts/source-sans-3-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-sourcesans'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/design-fonts/source-sans-3-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-worksans'; font-style: normal; font-weight: 400; font-display: swap; src: url('../assets/design-fonts/work-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-worksans'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/design-fonts/work-sans-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-lora'; font-style: normal; font-weight: 400; font-display: swap; src: url('../assets/design-fonts/lora-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-lora'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/design-fonts/lora-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-nunito'; font-style: normal; font-weight: 400; font-display: swap; src: url('../assets/design-fonts/nunito-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'ds-nunito'; font-style: normal; font-weight: 700; font-display: swap; src: url('../assets/design-fonts/nunito-latin-700-normal.woff2') format('woff2'); }

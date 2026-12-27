@@ -1,0 +1,127 @@
+/* Studio (issue #273). Dashboard only: colors are the dashboard's own tokens, so dark mode follows by itself. */
+.ds-intro { max-width: 60ch; }
+.ds-links { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0 0 12px; }
+.ds-links a, .ds-pager a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; overflow-wrap: anywhere; }
+.ds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 16px; list-style: none; margin: 0 0 20px; padding: 0; }
+.ds-item, .ds-pick { display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.ds-item > a { display: flex; flex-direction: column; gap: 6px; }
+.ds-item .admin-note { margin: 0; }
+.ds-thumb { display: block; border: 1px solid var(--adm-line); border-radius: 8px; overflow: hidden; pointer-events: none; text-align: left; }
+.ds-blank { aspect-ratio: 16 / 9; background: var(--adm-card); }
+.ds-name { font-weight: 700; }
+.ds-pick > span:last-child { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; }
+.ds-pager { display: flex; gap: 16px; align-items: center; }
+.admin fieldset { min-width: 0; }
+.ds-new fieldset, .ds-form fieldset { border: 1px solid var(--adm-line); border-radius: 8px; margin: 0 0 16px; padding: 8px 12px 12px; }
+.ds-field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; font-weight: 700; min-width: 0; }
+.admin .ds-field :is(input, select, textarea), .ds-new .ds-field input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); }
+.admin .ds-field input[type='color'] { padding: 4px; }
+.admin .ds-field input[type='range'] { padding: 0; border: 0; background: transparent; }
+.ds-check, .ds-pick span { cursor: pointer; }
+.ds-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.admin .ds-check input[type='checkbox'], .admin .ds-pick input { width: 22px; height: 22px; flex: none; }
+.ds-choose { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 16px; max-width: 40rem; }
+.ds-choose .ds-field { flex: 1 1 14rem; margin: 0; }
+.admin :is(.ds-new, .ds-form, .ds-tpl, .ds-panel, .ds-bar, .ds-choose, .ds-contrast) button { min-height: 44px; min-width: 44px; }
+.ds-tpl { display: flex; flex-direction: column; gap: 8px; }
+.ds-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+
+/* ---------- the editor's page: one slim bar, the design, one panel ---------- */
+body.admin .admin-main:has(> .ds-head) { padding-top: 12px; padding-bottom: 32px; }
+.ds-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 0 0 8px; }
+.admin-main .ds-head h1 { margin: 0; font-size: 1.25rem; }
+.ds-head .ds-links { flex: 1 1 14rem; min-width: 0; margin: 0; flex-wrap: nowrap; font-size: .9rem; }
+.ds-head .ds-links a { flex: none; }
+.ds-head .ds-links .ds-story { display: block; flex: 0 1 auto; min-width: 0; line-height: 44px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-sizerow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-width: 0; }
+.ds-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.ds-chip { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1px solid var(--adm-field); border-radius: 999px; text-decoration: none; font-weight: 700; font-size: .9rem; color: var(--adm-ink); }
+.ds-chip[aria-current] { background: var(--adm-fill, var(--adm-navy-deep)); color: var(--adm-on-fill, var(--adm-card)); border-color: transparent; }
+
+.ds-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 20px; align-items: start; }
+.ds-stage { min-width: 0; }
+/* The handles of a layer that reaches past the edge must not make the page wider. */
+.ds-live { overflow-x: clip; }
+.ds-saverow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 8px; }
+.ds-saverow .cms-btn { flex: none; margin: 0; min-height: 44px; }
+.ds-saverow .ds-status { flex: 1 1 auto; min-width: 0; max-height: 4.5em; overflow-y: auto; }
+/* A design is never taller than the window, so tall sizes are seen whole. */
+.ds-stage > #ds-cv, .ds-board { width: min(100%, var(--ds-tall, 70vh) * var(--ds-ratio)); margin: 0 auto; }
+.ds-board { position: relative; }
+.ds-holder { box-shadow: 0 4px 26px rgb(0 0 0 / .2); }
+.ds-holder .ds-layer { cursor: move; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ds-holder .ds-layer:hover, .ds-holder .ds-chosen { outline: 2px solid var(--adm-gold); }
+.admin .ds-holder .ds-layer:focus-visible { outline: 3px solid var(--adm-gold); outline-offset: 2px; }
+.ds-overlay { position: absolute; inset: 0; pointer-events: none; }
+.ds-handles { position: absolute; transform-origin: 50% 50%; }
+.admin .ds-handle { position: absolute; width: 44px; height: 44px; min-height: 44px; min-width: 44px; margin: 0; padding: 0; border: 0; background: transparent; pointer-events: auto; touch-action: none; cursor: nwse-resize; }
+.ds-handle::after { content: ''; position: absolute; inset: 13px; border-radius: 50%; background: var(--adm-card); border: 3px solid var(--adm-gold); box-shadow: 0 0 0 1px var(--adm-ink); }
+.ds-handle-size { right: -22px; bottom: -22px; }
+.ds-handle-turn { left: calc(50% - 22px); top: -40px; cursor: grab; }
+.admin .ds-handle-turn { cursor: grab; }
+.ds-guide { position: absolute; background: var(--adm-gold); box-shadow: 0 0 0 1px var(--adm-ink); }
+.ds-guide-v { top: 0; bottom: 0; width: 1px; }
+.ds-guide-h { left: 0; right: 0; height: 1px; }
+.ds-bar { display: flex; align-items: center; gap: 8px; flex: 1 1 22rem; min-width: 0; }
+.ds-namefield { display: flex; align-items: center; gap: 8px; flex: 1 1 8rem; min-width: 0; font-weight: 700; font-size: .9rem; }
+.admin .ds-namefield input { box-sizing: border-box; flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); }
+.ds-status { flex: 0 1 auto; margin: 0; min-height: 1.5em; font-size: .9rem; overflow-wrap: anywhere; }
+.ds-bar .cms-btn { padding: 10px 12px; flex: none; }
+.ds-bar .cms-btn[aria-disabled='true'] { opacity: .55; cursor: default; }
+.ds-warn { font-weight: 700; color: var(--adm-bad-ink, #8f3f34); }
+.ds-contrast { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; min-height: 48px; margin-top: 4px; font-size: .92rem; text-align: center; overflow-wrap: anywhere; }
+.ds-panel { min-width: 0; border: 1px solid var(--adm-line); border-radius: 12px; background: var(--adm-card); }
+.ds-tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--adm-line); }
+.admin .ds-tab { min-height: 48px; padding: 0 2px; border: 0; border-bottom: 3px solid transparent; background: transparent; color: var(--adm-muted); font: inherit; font-size: .88rem; font-weight: 700; cursor: pointer; }
+.admin .ds-tab[aria-selected='true'] { color: var(--adm-ink); border-bottom-color: var(--adm-gold); }
+.admin .ds-tab:focus-visible { outline-offset: -3px; }
+.ds-tabpanel { padding: 14px 14px 16px; }
+.admin-main .ds-panel h2 { font-size: 1rem; margin: 0 0 10px; overflow-wrap: anywhere; }
+.admin-main .ds-tabpanel > :not(h2) + h2 { margin-top: 24px; }
+.ds-tabpanel .admin-note { margin: 12px 0 0; font-size: .86rem; }
+.ds-panel .cms-btn { padding: 10px 12px; }
+.ds-props .ds-row { gap: 6px; }
+.ds-props .ds-row .cms-btn { flex: 1 1 auto; padding: 10px 6px; font-size: .88rem; }
+.ds-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; align-items: end; }
+.ds-fields .ds-full { grid-column: 1 / -1; }
+.ds-fields .ds-field { font-size: .88rem; }
+.ds-delete { border-top: 1px solid var(--adm-line); padding: 0 14px; }
+.ds-delete[open] { padding-bottom: 14px; }
+.ds-delete summary { min-height: 44px; display: flex; align-items: center; font-size: .88rem; font-weight: 700; cursor: pointer; }
+.ds-shapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.admin .ds-shape-button { display: grid; place-items: center; height: 44px; padding: 9px; border: 1px solid var(--adm-field); border-radius: 8px; background: var(--adm-card); color: var(--adm-ink); cursor: pointer; }
+.ds-shape-button svg { width: 24px; height: 24px; }
+.ds-ideas { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.admin .ds-idea { display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 2px solid transparent; border-radius: 10px; background: transparent; color: var(--adm-ink); font: inherit; font-size: .82rem; font-weight: 700; text-align: center; cursor: pointer; }
+.admin .ds-idea[aria-current] { border-color: var(--adm-gold); }
+.ds-idea .ds-thumb { width: 100%; }
+.ds-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.admin .ds-layer-name { width: 100%; padding: 8px 10px; text-align: left; border: 1px solid var(--adm-line); border-radius: 8px; background: var(--adm-card); color: var(--adm-ink); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
+.admin .ds-layer-name[aria-current] { border-color: var(--adm-ink); font-weight: 700; box-shadow: inset 4px 0 0 var(--adm-gold); }
+.ds-swatches { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 10px; }
+.admin .ds-swatch { width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--adm-field); cursor: pointer; }
+.ds-form .ds-block { border: 1px solid var(--adm-line); border-radius: 8px; padding: 0 12px; margin: 0 0 8px; }
+.ds-form .ds-block summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; cursor: pointer; overflow-wrap: anywhere; }
+.ds-form > .cms-btn { margin: 0 0 16px; }
+
+@media (max-width: 1023px) {
+  /* The design stays in view, at most about half the window, while its settings are used under it. */
+  .ds-editor.ds-live { --ds-stacked: 1; --ds-tall: var(--ds-half, calc(50vh - 122px)); }
+  .ds-live .ds-stage { position: sticky; top: 0; z-index: 3; padding-top: 8px; background: var(--adm-paper); box-shadow: 0 8px 8px -8px rgb(0 0 0 / .35); }
+}
+@media (max-width: 1199px) {
+  .ds-more, .ds-namefield > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+@media (max-width: 639px) {
+  .ds-live .ds-sizes { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; }
+  .ds-live .ds-chip { flex: none; }
+}
+@media (min-width: 1024px) {
+  .ds-editor.ds-live { grid-template: auto 1fr / minmax(0, 1fr) 290px; --ds-tall: max(300px, 100vh - var(--ds-above, 260px)); }
+  .ds-live .ds-sizerow { grid-column: 1; grid-row: 1; }
+  .ds-live .ds-stage { grid-column: 1; grid-row: 2; position: sticky; top: 12px; }
+  .ds-live .ds-panel { grid-column: 2; grid-row: 1 / span 2; }
+  .ds-live[data-panel-fits] .ds-panel { position: sticky; top: 12px; }
+}
+@media (prefers-reduced-motion: no-preference) { .ds-chip { transition: background-color .15s; } }
+.admin :is(.ds-panel, .ds-bar) .cms-btn + .cms-btn { margin-left: 0; }

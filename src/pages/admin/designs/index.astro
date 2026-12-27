@@ -1,0 +1,149 @@
+---
+// Studio's front page (issue #273): the designs this person may see, or one story's designs with the ways to start one.
+import Admin from '../../../layouts/Admin.astro';
+import { can } from '../../../lib/permissions';
+import { getDraft } from '../../../lib/drafts';
+import { DESIGN_MESSAGES, createDesign, designAccess, designStory, getDesign, listAllDesigns, listDesigns, listTemplates, photoLookup, startingDesign, storyChoices } from '../../../lib/design-store';
+import { DESIGN_LIMITS, IDEAS, type Design, type IdeaKey } from '../../../lib/design-data';
+import { fromTemplate, makeIdea } from '../../../lib/design-ideas';
+import { renderDesign } from '../../../lib/design-render';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { centralTime } from '../../../lib/central-time';
+import '../../../styles/admin-design-fonts.css';
+import '../../../styles/admin-design-canvas.css';
+import '../../../styles/admin-designs.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const notFound = () => new Response('Not found.', { status: 404 });
+const asked = Astro.url.searchParams.get('draft');
+let draftId = asked && /^\d{1,12}$/.test(asked) ? Number(asked) : 0;
+let error = '', typed = '';
+
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The form is unreadable.'; }
+  else if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else {
+    draftId = Number(form.get('draft')) || 0;
+    typed = String(form.get('name') ?? '').slice(0, 200);
+    const access = designAccess(user, draftId);
+    if (access === 'hidden') return notFound();
+    if (access !== 'write') return new Response(DESIGN_MESSAGES.forbidden, { status: 403 });
+    const design = startingDesign(draftId, String(form.get('start') ?? ''));
+    const made = design ? createDesign(user.id, draftId, typed.trim() || 'Design', design) : null;
+    if (made?.ok) return Astro.redirect(`/admin/designs/${made.value}`, 303);
+    Astro.response.status = made && made.error === 'forbidden' ? 403 : 400;
+    error = made && !made.ok ? made.message || DESIGN_MESSAGES[made.error] : 'Choose how to start.';
+  }
+} else if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405 });
+else if (asked !== null && designAccess(user, draftId) === 'hidden') return notFound();
+
+const access = draftId ? designAccess(user, draftId) : 'read';
+const draft = draftId && access !== 'hidden' ? getDraft(draftId) : null;
+const designs = draft ? listDesigns(draftId) : [];
+const story = draft ? designStory(draftId) : null;
+const lookup = draft ? photoLookup(draftId) : () => null;
+const thumb = (design: Design, id: string, words = story!, photo = lookup) => renderDesign(design, 'wide', { id, photo, story: words, lazy: true });
+const ideas = access === 'write' ? (Object.keys(IDEAS) as IdeaKey[]) : [];
+const templates = access === 'write' ? listTemplates() : [];
+const all = draft ? null : listAllDesigns(user, Number(Astro.url.searchParams.get('page') ?? '1'));
+const choices = draft ? [] : storyChoices(user);
+// The thumbnails of the full list. They are drawn with the photos themselves: few on a page, each asked for only when it
+// is near the screen, and a photo that several designs use has one address, so the browser fetches it once.
+const rows = all ? all.items.map((row) => { const found = getDesign(row.id)!; return { row, html: renderDesign(found.design, 'wide', { id: `list${row.id}`, photo: photoLookup(row.draftId), story: designStory(row.draftId), lazy: true }) }; }) : [];
+---
+<Admin title="Studio" current="designs">
+  <p class="admin-eyebrow">Studio</p>
+  <h1>Studio</h1>
+  <p class="ds-intro">Free designs for a story: words, photos, shapes and a phone screen. A design never changes the story.</p>
+  <p class="ds-links"><a href="/admin/designs/templates">Saved templates</a>{draft && <a href="/admin/designs">All designs</a>}</p>
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {draft ? (
+    <Fragment>
+      <h2>Designs for “{draft.title || 'Untitled story'}”</h2>
+      <p class="ds-links"><a href={`/admin/drafts/${draft.id}`}>Back to the story</a></p>
+      {designs.length === 0 && <p class="admin-note">No designs yet.</p>}
+      <ul class="ds-grid">
+        {designs.map((d) => (
+          <li class="ds-item">
+            <a href={`/admin/designs/${d.id}`}>
+              <span class="ds-thumb" aria-hidden="true" set:html={thumb(d.design, `d${d.id}`)} />
+              <span class="ds-name">{d.name}</span>
+            </a>
+            <span class="admin-note">Saved {centralTime(d.updatedAt)} by {d.updatedByName}</span>
+          </li>
+        ))}
+      </ul>
+      {access !== 'write' && <p class="admin-note" id="ds-read-only">You can look at these designs, but not change them.</p>}
+      {access === 'write' && designs.length >= DESIGN_LIMITS.perDraft && <p class="admin-note">This story has {DESIGN_LIMITS.perDraft} designs, the most it can have.</p>}
+      {access === 'write' && designs.length < DESIGN_LIMITS.perDraft && (
+        <form class="ds-new" method="post" action={`/admin/designs?draft=${draft.id}`}>
+          <input type="hidden" name="draft" value={draft.id} />
+          <input type="hidden" name="page_user" value={user.id} />
+          <h2>Start a new design</h2>
+          <label class="ds-field">Name<input name="name" maxlength={DESIGN_LIMITS.name} value={typed} placeholder="Design" /></label>
+          <fieldset>
+            <legend>Start from an idea</legend>
+            <div class="ds-grid">
+              {ideas.map((key, i) => (
+                <label class="ds-pick">
+                  <span class="ds-thumb" aria-hidden="true" set:html={thumb(makeIdea(key, story!, story!.key), `i${key}`)} />
+                  <span><input type="radio" name="start" value={`idea:${key}`} checked={i === 0} /> {IDEAS[key]}</span>
+                </label>
+              ))}
+              <label class="ds-pick"><span class="ds-thumb ds-blank" aria-hidden="true"></span><span><input type="radio" name="start" value="blank" /> Empty page</span></label>
+            </div>
+          </fieldset>
+          {templates.length > 0 && (
+            <fieldset>
+              <legend>Your templates</legend>
+              <div class="ds-grid">
+                {templates.map((t) => (
+                  <label class="ds-pick">
+                    <span class="ds-thumb" aria-hidden="true" set:html={thumb(fromTemplate(t.design, story!, story!.key), `t${t.id}`)} />
+                    <span><input type="radio" name="start" value={`template:${t.id}`} /> {t.name}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          <button class="cms-btn" type="submit">Make the design</button>
+        </form>
+      )}
+    </Fragment>
+  ) : (
+    <Fragment>
+      {choices.length > 0 && can(user, 'design.use') && (
+        <form class="ds-choose" method="get" action="/admin/designs">
+          <label class="ds-field">Story
+            <select name="draft">{choices.map((c) => <option value={c.id}>{c.title}</option>)}</select>
+          </label>
+          <button class="cms-btn" type="submit">Open</button>
+        </form>
+      )}
+      <h2>Designs</h2>
+      {all!.total === 0 && <p class="admin-note">No designs yet. Choose a story, or press “Designs” in the story editor.</p>}
+      <ul class="ds-grid">
+        {rows.map(({ row, html }) => (
+          <li class="ds-item">
+            <a href={`/admin/designs/${row.id}`}>
+              <span class="ds-thumb" aria-hidden="true" set:html={html} />
+              <span class="ds-name">{row.name}</span>
+            </a>
+            <span class="admin-note">{row.title || 'Untitled story'}</span>
+            <span class="admin-note">Saved {centralTime(row.updatedAt)} by {row.updatedByName}</span>
+          </li>
+        ))}
+      </ul>
+      {all!.pages > 1 && (
+        <nav class="ds-pager" aria-label="Pages of designs">
+          {all!.page > 1 && <a href={`/admin/designs?page=${all!.page - 1}`}>Previous</a>}
+          <span>Page {all!.page} of {all!.pages}</span>
+          {all!.page < all!.pages && <a href={`/admin/designs?page=${all!.page + 1}`}>Next</a>}
+        </nav>
+      )}
+    </Fragment>
+  )}
+</Admin>

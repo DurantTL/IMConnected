@@ -77,6 +77,8 @@ export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
   'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'translation.check', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
   'magazine.view', 'magazine.manage', 'family.manage', 'family.settings',
+  // Studio designs (issue #273): which drafts they may be used on is decided by the draft (design-store.ts).
+  'design.use', 'design.manage',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -490,6 +492,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin(\/(home|settings|content|announcements|events|my-work|drafts|review|calendar|published|account|profile|profile\/photo))?$/,
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
+  /^\/admin\/designs(\/\d{1,12}|\/templates)?$/,
   /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
   /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
   /^\/admin\/authors\/\d{1,12}\/photo$/,
@@ -523,6 +526,8 @@ const ROUTES: Route[] = [
   // Issue #252: the page asks mayReview() again (a section editor needs a section of their own).
   route(/^\/admin\/review$/, ['stories.publish']),
   route(/^\/admin\/calendar$/, ['calendar.view']),
+  // Studio (issue #273): whoever may open the draft may look, so every page asks designAccess() for itself.
+  route(/^\/admin\/designs(\/\d{1,12}|\/templates)?$/, 'signed-in'),
   route(/^\/admin\/media(\/pick|\/[0-9a-f]{64})?$/, ['media.use']),
   route(/^\/api\/admin\/media\/[0-9a-f]{64}$/, ['media.use']),
   route(/^\/admin\/(published|bulk)$/, 'editorial'),
