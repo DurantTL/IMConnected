@@ -1,0 +1,193 @@
+---
+// Campaign links (issue #280): make a named link to a page of this site, and see them all with their code and arrivals.
+// Every change is a form post, so it works without JavaScript.
+import Admin from '../../../../layouts/Admin.astro';
+import AudienceTabs from '../../../../components/AudienceTabs.astro';
+import { can, linkReach } from '../../../../lib/permissions';
+import { OTHER_USER, otherUser } from '../../../../lib/page-user';
+import { readFormLimited, siteUrl } from '../../../../lib/draft-http';
+import { clientIp } from '../../../../lib/request';
+import { linkArrivals, namePages, ownHosts } from '../../../../lib/audience';
+import { csvFile, PERIODS, periodLabel, readPeriod, SMALL_CAMPAIGN } from '../../../../lib/audience-rules';
+import { createLink, listLinks, pageChoices } from '../../../../lib/campaign-links';
+import { arrivalsWords, linkAddress, NAME_MAX, pageAddress, PER_PAGE, PLACES, readPlace, readSiteAddress } from '../../../../lib/campaign-link-rules';
+import { encodeQr, qrSvg } from '../../../../lib/qr';
+import { zoneDay } from '../../../../lib/organization';
+import '../../../../styles/admin-audience.css';
+import '../../../../styles/admin-campaigns.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'audience.links')) return new Response('You don’t have permission to open this page.', { status: 403 });
+const PATH = '/admin/audience/links';
+const base = siteUrl();
+const own = ownHosts(Astro.request);
+own.add(new URL(base).hostname.replace(/^www\./, ''));
+
+const typed = { name: '', page: '', address: '', place: 'poster', tag: '' };
+let error = '', wrong = '';
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 8 * 1024);
+  if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The form is unreadable or too large.'; }
+  else {
+    for (const key of Object.keys(typed) as (keyof typeof typed)[]) typed[key] = String(form.get(key) ?? '').slice(0, 2000);
+    if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+    else {
+      // A pasted address wins over the list.
+      const chosen = typed.address.trim() || typed.page;
+      const saved = await createLink(user, { name: typed.name, path: readSiteAddress(chosen, own), place: typed.place, tag: typed.tag }, clientIp(Astro.request, Astro.clientAddress));
+      if (saved.ok) return Astro.redirect(`${PATH}/${saved.id}?n=made`, 303);
+      Astro.response.status = saved.status; error = saved.error; wrong = saved.field ?? '';
+    }
+  }
+}
+
+const params = Astro.url.searchParams;
+const days = readPeriod(params.get('days'));
+const q = (params.get('q') ?? '').slice(0, 100).trim();
+const place = readPlace(params.get('place'))?.key ?? '';
+const archived = params.get('show') === 'archived';
+const all = listLinks(user);
+const fold = (v: string) => v.normalize('NFKC').toLocaleLowerCase('en-US');
+const matching = all.filter((l) => l.archived === archived && (!place || l.place === place) && (!q || fold(l.name).includes(fold(q))));
+const arrivals = linkArrivals(days);
+const may = (action: Parameters<typeof can>[1]) => can(user, action);
+const placeLabel = (key: string) => readPlace(key)?.label ?? key;
+
+if (params.get('download') === '1') {
+  const names = await namePages(matching.map((l) => l.path), may);
+  return new Response(csvFile([
+    ['Name', 'Used on', 'Campaign tag', 'Source', 'Medium', 'Page', 'Link', `Arrivals, ${periodLabel(days)}`, 'Made on', 'Archived'],
+    ...matching.map((l) => [l.name, placeLabel(l.place), l.campaign, l.source, l.medium, names.get(l.path)?.title ?? l.path, linkAddress(base, l.path, l.source, l.medium, l.campaign),
+      arrivalsWords(arrivals.get(l.id) ?? 0, SMALL_CAMPAIGN).replace(/,/g, ''), l.since, l.archived ? 'Yes' : 'No']),
+  ]), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="campaign-links-${zoneDay()}.csv"` } });
+}
+
+const pages = Math.max(1, Math.ceil(matching.length / PER_PAGE));
+const current = Math.min(pages, Math.max(1, /^\d{1,4}$/.test(params.get('p') ?? '') ? Number(params.get('p')) : 1));
+const rows = matching.slice((current - 1) * PER_PAGE, current * PER_PAGE);
+const names = await namePages(rows.map((l) => l.path), may);
+const choices = await pageChoices(user);
+// The page a "Make a campaign link" button asked for, also when it is older than the stories the list holds.
+let selected = readSiteAddress(typed.page || params.get('page') || '', own) ?? '';
+const offered = [...(choices.home ? ['/'] : []), ...choices.sections.map((c) => c.path), ...choices.pages.map((c) => c.path), ...choices.stories.map((c) => c.path)];
+let extra: { path: string; label: string } | null = null;
+if (selected && !offered.includes(selected)) {
+  const found = (await namePages([selected], may)).get(selected)!;
+  if (found.href && (!linkReach(user) || selected.startsWith('/stories/'))) extra = { path: selected, label: found.title };
+  else selected = '';
+}
+const groups = [
+  { label: 'Sections', list: choices.sections },
+  { label: 'Pages', list: choices.pages },
+  { label: 'Stories, newest first', list: choices.stories },
+].filter((g) => g.list.length);
+const canMake = offered.length > 0 || !!extra;
+const view = (over: Record<string, string | number>) => {
+  const all: Record<string, string> = { days: days === 28 ? '' : String(days), q, place, show: archived ? 'archived' : '', p: '' };
+  for (const [k, v] of Object.entries(over)) all[k] = String(v);
+  const text = new URLSearchParams(Object.entries(all).filter(([, v]) => v)).toString();
+  return text ? `${PATH}?${text}` : PATH;
+};
+const gone = params.get('n') === 'deleted';
+---
+<Admin title="Campaign links" current="audience">
+  <p class="admin-eyebrow">Audience</p>
+  <h1>Campaign links</h1>
+  <AudienceTabs current="links" />
+  <p class="au-intro">Give each poster, bulletin, email or post its own link and QR code, and see which one brings people in.</p>
+  {gone && <p class="admin-ok" role="status">The link was deleted. A printed code still opens its page.</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+
+  <section class="admin-card au-card cl-card" aria-labelledby="new">
+    <h2 id="new">New link</h2>
+    {!canMake ? <p class="admin-note">There is no story of yours on the site yet to make a link to.</p> : (
+      <form class="cl-form" method="post" action={view({})}>
+        <input type="hidden" name="page_user" value={user.id} />
+        <div>
+          <label for="cl-name">Name</label>
+          <input id="cl-name" name="name" required maxlength={NAME_MAX} value={typed.name} placeholder="Winter concert poster" autocomplete="off" aria-invalid={wrong === 'name' ? 'true' : undefined} />
+        </div>
+        <div>
+          <label for="cl-place">Used on</label>
+          <select id="cl-place" name="place">{PLACES.map((p) => <option value={p.key} selected={p.key === typed.place}>{p.label}</option>)}</select>
+        </div>
+        <div>
+          <label for="cl-page">Goes to</label>
+          <select id="cl-page" name="page" aria-invalid={wrong === 'page' ? 'true' : undefined}>
+            {extra && <option value={pageAddress(extra.path)} selected>{extra.label}</option>}
+            {choices.home && <option value="/" selected={selected === '/'}>Home page</option>}
+            {groups.map((g) => <optgroup label={g.label}>{g.list.map((c) => <option value={pageAddress(c.path)} selected={c.path === selected}>{c.label}</option>)}</optgroup>)}
+          </select>
+        </div>
+        <div>
+          <label for="cl-address">Or paste an address of this site</label>
+          <input id="cl-address" name="address" value={typed.address} inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="cl-address-help" />
+          <p class="admin-note" id="cl-address-help">Used instead of the list. Anything after “?” is left out.</p>
+        </div>
+        <div>
+          <label for="cl-tag">Campaign tag</label>
+          <input id="cl-tag" name="tag" value={typed.tag} maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="cl-tag-help" aria-invalid={wrong === 'tag' ? 'true' : undefined} />
+          <p class="admin-note" id="cl-tag-help">Made from the name if left empty. It is part of the link everyone sees, so never put a person’s name, address or number in it.</p>
+        </div>
+        <div class="cl-go"><button class="cms-btn" type="submit">Make the link</button></div>
+      </form>
+    )}
+  </section>
+
+  {all.length > 0 && (
+    <>
+      <section class="admin-card au-card cl-card" aria-labelledby="cl-links">
+        <h2 id="cl-links">{archived ? 'Archived links' : 'Your links'}</h2>
+        <form class="cl-filter" method="get" action={PATH} role="search">
+          <div><label for="cl-q">Search by name</label><input id="cl-q" type="search" name="q" value={q} maxlength="100" /></div>
+          <div><label for="cl-filter-place">Used on</label><select id="cl-filter-place" name="place"><option value="">Anywhere</option>{PLACES.map((p) => <option value={p.key} selected={p.key === place}>{p.label}</option>)}</select></div>
+          {archived && <input type="hidden" name="show" value="archived" />}
+          {days !== 28 && <input type="hidden" name="days" value={days} />}
+          <button class="cms-btn secondary" type="submit">Show</button>
+        </form>
+        <nav class="au-periods" aria-label="Time"><ul>{PERIODS.map((p) => <li><a href={view({ days: p === 28 ? '' : p })} aria-current={p === days ? 'page' : undefined}>{periodLabel(p)}</a></li>)}</ul></nav>
+        <p class="admin-note">{matching.length === 1 ? '1 link' : `${matching.length} links`}. Arrivals are for the last {periodLabel(days)}.</p>
+        <p class="au-save cl-more">
+          {matching.length > 0 && <a href={view({ download: 1 })}>Save as a spreadsheet</a>}
+          {(archived || all.some((l) => l.archived)) && <a href={view({ show: archived ? '' : 'archived' })}>{archived ? 'Back to the links in use' : `Archived links (${all.filter((l) => l.archived).length})`}</a>}
+        </p>
+        <p class="cl-said" id="cl-said" role="status"></p>
+      </section>
+      {rows.length === 0 ? <p class="admin-note">{q || place ? 'No link matches.' : archived ? 'No link is archived.' : 'No link is in use.'}</p> : (
+        <ul class="cl-list">
+          {rows.map((l) => {
+            const url = linkAddress(base, l.path, l.source, l.medium, l.campaign);
+            const page = names.get(l.path)!;
+            return (
+              <li class="admin-card cl-card">
+                <div class="cl-code" set:html={qrSvg(encodeQr(url), `QR code for ${l.name}`)} />
+                <div>
+                  <h3><a href={`${PATH}/${l.id}`}>{l.name}</a></h3>
+                  <p class="cl-meta">{placeLabel(l.place)} · {page.title}{!page.href && ' (not on the site now)'}</p>
+                  <p class="cl-result">{arrivalsWords(arrivals.get(l.id) ?? 0, SMALL_CAMPAIGN)}{(arrivals.get(l.id) ?? 0) >= SMALL_CAMPAIGN && ' arrivals'}</p>
+                  <code class="cl-address">{url}</code>
+                  <div class="cl-actions">
+                    <button class="cms-btn secondary" type="button" data-copy={url} hidden>Copy link<span class="visually-hidden"> {l.name}</span></button>
+                    <a class="cms-btn secondary" href={`${PATH}/${l.id}/qr.svg`} download>Download code<span class="visually-hidden"> of {l.name}</span></a>
+                    <a class="cms-btn secondary" href={`${PATH}/${l.id}/print`}>Print<span class="visually-hidden"> {l.name}</span></a>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {pages > 1 && (
+        <nav class="au-periods" aria-label="More links"><ul>
+          {current > 1 && <li><a href={view({ p: current - 1 })}>Newer</a></li>}
+          <li><span>Page {current} of {pages}</span></li>
+          {current < pages && <li><a href={view({ p: current + 1 })}>Older</a></li>}
+        </ul></nav>
+      )}
+    </>
+  )}
+</Admin>
+<script>
+  import '../../../../scripts/campaign-links';
+</script>

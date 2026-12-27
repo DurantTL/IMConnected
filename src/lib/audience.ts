@@ -46,7 +46,8 @@ async function shown(): Promise<Shown> {
   return out;
 }
 
-async function exists(path: string): Promise<boolean> {
+/** Is this a page of this site that a visitor can open now? Only those are counted. */
+export async function exists(path: string): Promise<boolean> {
   if (sitePathOff(path)) return false;
   if (FIXED.has(path)) return true;
   const [, first, second, ...rest] = path.split('/');
@@ -280,8 +281,8 @@ export const audienceScrubPending = (): boolean => scrubPending(['audience_scrub
 /** null = everything; otherwise only the stories of these sections and groups (permissions.audienceReach). */
 export type Reach = null | { sections: string[]; groups: string[] };
 
-/** SQL over audience_pages.path for what `reach` may see. */
-function seen(reach: Reach): { sql: string; args: string[] } {
+/** SQL over a column named `path` for the pages `reach` may see: all of them, or their own stories. */
+export function seen(reach: Reach): { sql: string; args: string[] } {
   if (!reach) return { sql: '1', args: [] };
   const where: string[] = [], args: string[] = [];
   const list = (column: string, values: string[]) => { if (values.length) { where.push(`${column} IN (${values.map(() => '?').join(',')})`); args.push(...values); } };
@@ -350,6 +351,28 @@ export interface CampaignRow { source: string; medium: string; campaign: string;
 export function campaignTotals(from: string, to: string): CampaignRow[] {
   return (getDb().prepare('SELECT source, medium, campaign, SUM(views) AS views FROM audience_campaigns WHERE day >= ? AND day <= ? GROUP BY source, medium, campaign ORDER BY views DESC, source, medium, campaign')
     .all(from, to) as unknown as CampaignRow[]).map((r) => ({ source: r.source, medium: r.medium, campaign: r.campaign, views: Number(r.views) }));
+}
+
+/**
+ * The arrivals of each campaign link (issue #280) in the last `length` days: the totals with its three words, from the
+ * day the link was made. A link with none is not in the answer.
+ */
+export function linkArrivals(length: number): Map<number, number> {
+  if (!viewingNow()) flush();
+  const to = zoneDay(), from = addDays(to, 1 - length);
+  return new Map((getDb().prepare(`SELECT l.id, SUM(c.views) AS views FROM audience_links l
+    JOIN audience_campaigns c ON c.source = l.source AND c.medium = l.medium AND c.campaign = l.campaign AND c.day >= l.since
+    WHERE l.deleted_at IS NULL AND c.day >= ? AND c.day <= ? GROUP BY l.id`).all(from, to) as unknown as { id: number; views: number }[]).map((r) => [Number(r.id), Number(r.views)]));
+}
+
+/** The names of pages, as the Audience screen shows them, for other screens of numbers. */
+export async function namePages(paths: string[], may: May): Promise<Map<string, { title: string; href: string | null }>> {
+  const live = await shown();
+  return new Map([...new Set(paths)].map((path) => {
+    const page = named(path, live, may);
+    // A page that is there but gone from the site (a switched off feature, a deleted section) has no address to open.
+    return [path, sitePathOff(path) ? { title: page.title, href: null } : page];
+  }));
 }
 
 export interface SourceRow { group: SourceGroup; label: string; views: number }

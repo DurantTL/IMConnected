@@ -1,0 +1,41 @@
+/* Campaign links (issue #280). Dashboard tokens, so dark mode follows; a code itself is always black on white. */
+.cl-card { overflow-wrap: anywhere; }
+.cl-form { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+.admin-card .cl-form label, .admin-card .cl-filter label, .admin-card .cl-rename label { margin: 0 0 4px; }
+.cl-form select, .cl-filter select { width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }
+.cl-form .admin-note, .cl-rename .admin-note { margin: 4px 0 0; }
+.cl-form .cms-btn, .cl-rename .cms-btn { justify-self: start; margin: 0; }
+@media (min-width: 640px) {
+  .cl-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .cl-form > .cl-go { grid-column: 1 / -1; }
+}
+.cl-filter { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 0 0 12px; }
+.cl-filter > div { flex: 1 1 11rem; min-width: 0; }
+.admin-card .cl-filter .cms-btn { margin: 0; }
+
+.cl-list { list-style: none; margin: 0; padding: 0; max-width: 52rem; display: grid; gap: 12px; }
+.admin-main .cl-list > li.admin-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin: 0; padding: 16px; }
+@media (min-width: 640px) { .admin-main .cl-list > li.admin-card { grid-template-columns: 132px minmax(0, 1fr); } }
+/* The quiet zone is part of the picture, so the frame needs no padding of its own. */
+.cl-code { width: 132px; height: 132px; background: #fff; border: 1px solid var(--adm-line); border-radius: 8px; overflow: hidden; }
+.cl-code svg { display: block; width: 100%; height: 100%; }
+.cl-code.cl-big { width: min(100%, 260px); height: auto; aspect-ratio: 1; }
+.cl-list h3 { margin: 0; font-size: 1.05rem; }
+.cl-list h3 a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.cl-meta { margin: 0; color: var(--adm-muted); font-size: .92rem; }
+.cl-result { margin: 6px 0 0; font-weight: 700; color: var(--adm-ink); }
+.cl-card code.cl-address { display: block; margin: 6px 0 0; font-size: .85rem; white-space: normal; overflow-wrap: anywhere; word-break: break-all; color: var(--adm-ink); }
+.cl-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; }
+.admin-card .cl-actions .cms-btn, .admin-card .cl-actions button.cms-btn { margin: 0; }
+.cl-actions [hidden] { display: none; }
+.cl-actions form { margin: 0; }
+.admin-card .cl-copy { display: block; margin: 0; }
+.cl-said:empty { margin: 0; }
+.cl-said { margin: 4px 0 0; font-weight: 600; color: var(--adm-ink); }
+.cl-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px 16px; margin: 0; }
+.cl-facts dt { color: var(--adm-muted); font-size: .85rem; font-weight: 600; margin-top: 8px; }
+.cl-facts dd { margin: 0; }
+.cl-facts dd a { display: inline-flex; align-items: center; min-height: 44px; }
+/* The card's own button rule takes the border away; an outlined button keeps its outline. */
+.cl-card button.cms-btn.secondary { border: 1px solid var(--adm-field); }
+.cl-card .cl-more { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; }

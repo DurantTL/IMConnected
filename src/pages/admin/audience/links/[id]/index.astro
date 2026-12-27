@@ -1,0 +1,148 @@
+---
+// One campaign link (issue #280): its address, its code, what it brought, and renaming, archiving or deleting it.
+import Admin from '../../../../../layouts/Admin.astro';
+import AudienceTabs from '../../../../../components/AudienceTabs.astro';
+import { can } from '../../../../../lib/permissions';
+import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
+import { readFormLimited, siteUrl } from '../../../../../lib/draft-http';
+import { clientIp } from '../../../../../lib/request';
+import { linkArrivals, namePages } from '../../../../../lib/audience';
+import { PERIODS, periodLabel, readPeriod, SMALL_CAMPAIGN } from '../../../../../lib/audience-rules';
+import { archiveLink, deleteLink, getLink, renameLink, type Saved } from '../../../../../lib/campaign-links';
+import { arrivalsWords, linkAddress, NAME_MAX, readPlace, shortAddress } from '../../../../../lib/campaign-link-rules';
+import { encodeQr, qrRows, qrSvg } from '../../../../../lib/qr';
+import '../../../../../styles/admin-audience.css';
+import '../../../../../styles/admin-campaigns.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'audience.links')) return new Response('You don’t have permission to open this page.', { status: 403 });
+const id = /^\d{1,12}$/.test(Astro.params.id ?? '') ? Number(Astro.params.id) : 0;
+const notFound = () => new Response('Not found.', { status: 404 });
+// Before anything is read from the request: a link that is hidden from this person is one that isn't there.
+if (!getLink(user, id)) return notFound();
+const PATH = '/admin/audience/links';
+
+let error = '';
+let typed: string | null = null;
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 4 * 1024);
+  if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The form is unreadable or too large.'; }
+  else if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else {
+    const action = String(form.get('action') ?? '');
+    const version = Number(form.get('version') ?? -1);
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    let saved: Saved | null = null;
+    if (action === 'rename') { typed = String(form.get('name') ?? ''); saved = renameLink(user, id, typed, version, ip); }
+    else if (action === 'archive' || action === 'restore') saved = archiveLink(user, id, action === 'archive', version, ip);
+    else if (action === 'delete') saved = deleteLink(user, id, version, ip);
+    if (!saved) { Astro.response.status = 400; error = 'That was not understood.'; }
+    else if (saved.ok) return Astro.redirect(action === 'delete' ? `${PATH}?n=deleted` : `${PATH}/${id}?n=${action}`, 303);
+    else if (saved.status === 404) return notFound();
+    else { Astro.response.status = saved.status; error = saved.error; }
+  }
+}
+
+const link = getLink(user, id);
+if (!link) return notFound();
+const days = readPeriod(Astro.url.searchParams.get('days'));
+const said = Astro.request.method === 'GET' ? ({ made: 'The link is ready.', rename: 'Saved.', archive: 'Archived.', restore: 'Brought back.' } as Record<string, string>)[Astro.url.searchParams.get('n') ?? ''] ?? '' : '';
+const confirming = Astro.request.method === 'GET' && Astro.url.searchParams.get('confirm') === 'delete';
+const base = siteUrl();
+const url = linkAddress(base, link.path, link.source, link.medium, link.campaign);
+const qr = encodeQr(url);
+const page = (await namePages([link.path], (action) => can(user, action))).get(link.path)!;
+const arrivals = linkArrivals(days).get(link.id) ?? 0;
+const made = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${link.since}T00:00:00Z`));
+const self = `${PATH}/${link.id}`;
+---
+<Admin title={link.name} current="audience">
+  <p class="admin-eyebrow">Campaign link</p>
+  <h1>{link.name}</h1>
+  <AudienceTabs current="links" />
+  {said && <p class="admin-ok" role="status">{said}</p>}
+  {error && <p class="admin-error" role="alert">{error}</p>}
+  {link.archived && <p class="admin-note">This link is archived. It still opens its page and is still counted.</p>}
+
+  {confirming ? (
+    <section class="admin-card au-card cl-card" aria-labelledby="cl-confirm">
+      <h2 id="cl-confirm">Delete this link?</h2>
+      <p>It is removed from the list and its results can no longer be seen here. <strong>A printed code keeps working</strong>: it still opens the page, because nothing here redirects it.</p>
+      <p class="admin-note">Its campaign tag can’t be used for a new link.</p>
+      <form method="post" action={self}>
+        <input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="action" value="delete" />
+        <input type="hidden" name="version" value={link.version} />
+        <button class="cms-btn danger" type="submit">Delete the link</button>
+      </form>
+      <p class="au-save"><a href={self}>Keep it</a></p>
+    </section>
+  ) : (
+    <>
+      <section class="admin-card au-card cl-card" aria-labelledby="cl-the-link">
+        <h2 id="cl-the-link">The link</h2>
+        <code class="cl-address">{url}</code>
+        <div class="cl-actions"><button class="cms-btn" type="button" data-copy={url} hidden>Copy link</button></div>
+        <dl class="cl-facts">
+          <dt>Opens</dt>
+          <dd>{page.href ? <a href={page.href}>{page.title}</a> : `${page.title} (not on the site now)`}</dd>
+          <dt>Used on</dt>
+          <dd>{readPlace(link.place)?.label ?? link.place}</dd>
+          <dt>Campaign words</dt>
+          <dd>Source: {link.source}, medium: {link.medium}, campaign: {link.campaign}</dd>
+          <dt>Made on</dt>
+          <dd>{made}</dd>
+        </dl>
+      </section>
+
+      <section class="admin-card au-card cl-card" aria-labelledby="cl-qr">
+        <h2 id="cl-qr">QR code</h2>
+        <div class="cl-code cl-big" set:html={qrSvg(qr, `QR code for ${link.name}`)} />
+        <div class="cl-actions">
+          <a class="cms-btn secondary" href={`${self}/qr.svg`} download>Download SVG (for print)</a>
+          <button class="cms-btn secondary" type="button" data-png={qrRows(qr)} data-file={`qr-${link.campaign}.png`} hidden>Download PNG</button>
+          <a class="cms-btn secondary" href={`${self}/print`}>Printable page</a>
+        </div>
+        <p class="cl-said" id="cl-said" role="status"></p>
+        <p class="admin-note">Scan it with a phone before you print many. To type it from paper, use {shortAddress(base, link.path)}; visits typed that way are not counted for this link.</p>
+      </section>
+
+      <section class="admin-card au-card cl-card" aria-labelledby="cl-results">
+        <h2 id="cl-results">Results</h2>
+        <nav class="au-periods" aria-label="Time"><ul>{PERIODS.map((p) => <li><a href={`${self}?days=${p}`} aria-current={p === days ? 'page' : undefined}>{periodLabel(p)}</a></li>)}</ul></nav>
+        <p class="au-number">{arrivalsWords(arrivals, SMALL_CAMPAIGN)}</p>
+        {arrivals >= SMALL_CAMPAIGN && <p class="cl-meta">arrivals in the last {periodLabel(days)}</p>}
+        <p class="admin-note">An arrival is one opening of this link. It is not a person: someone who opens it twice counts twice. People who ask not to be tracked, who have JavaScript off or who are signed in here are not counted, and a link passed on by email or message counts too. Fewer than {SMALL_CAMPAIGN} are not given as a number, because such a link may have been meant for one person. Counting is from {made}.</p>
+      </section>
+
+      <section class="admin-card au-card cl-card" aria-labelledby="cl-manage">
+        <h2 id="cl-manage">Change</h2>
+        <form class="cl-form cl-rename" method="post" action={self}>
+          <input type="hidden" name="page_user" value={user.id} />
+          <input type="hidden" name="action" value="rename" />
+          <input type="hidden" name="version" value={link.version} />
+          <div>
+            <label for="cl-rename">Name</label>
+            <input id="cl-rename" name="name" required maxlength={NAME_MAX} value={typed ?? link.name} autocomplete="off" aria-describedby="cl-rename-help" />
+            <p class="admin-note" id="cl-rename-help">Only the name can change. For another page or tag, make a new link.</p>
+          </div>
+          <div class="cl-go"><button class="cms-btn secondary" type="submit">Save name</button></div>
+        </form>
+        <div class="cl-actions">
+          <form method="post" action={self}>
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="action" value={link.archived ? 'restore' : 'archive'} />
+            <input type="hidden" name="version" value={link.version} />
+            <button class="cms-btn secondary" type="submit">{link.archived ? 'Bring back' : 'Archive'}</button>
+          </form>
+          <a class="cms-btn secondary" href={`${self}?confirm=delete`}>Delete</a>
+        </div>
+      </section>
+    </>
+  )}
+  <p class="au-save"><a href={PATH}>All campaign links</a></p>
+</Admin>
+<script>
+  import '../../../../../scripts/campaign-links';
+</script>

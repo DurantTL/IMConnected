@@ -107,3 +107,46 @@ keeps trying. Looking at the screen as another role writes nothing.
 The name of a hidden author, church, topic or series is shown only to people who manage those; others see the address.
 
 Every period can be saved as a spreadsheet (CSV).
+
+## Campaign links and QR codes
+
+**Audience, Campaign links** (only while Visitor numbers is on) makes a named link for one place: a poster, a bulletin,
+an email, social media or somewhere else. A link opens one page of this site (a story, a section, a simple page or the
+home page; never another website) and carries three campaign words:
+
+| Used on | Source | Medium |
+| --- | --- | --- |
+| Poster | `poster` | `print` |
+| Bulletin | `bulletin` | `print` |
+| Email | `email` | `email` |
+| Social media | `social` | `social` |
+| Somewhere else | `link` | `other` |
+
+The third word, the campaign tag, is made from the name and can be typed. It must be one the counter keeps exactly as
+written, and two links may not have the same three words, those of a deleted link included.
+
+**The link is an ordinary address with `utm_` words. Nothing redirects it**, so a printed code keeps working when
+Visitor numbers is turned off, when the link is archived or deleted, and on an earlier release. It stops working only
+if the page itself leaves the site. Because the page and words are what is printed, only the name can be changed later.
+
+**The words are public.** They are part of the link everyone sees and are kept in the visitor numbers, so never put a
+person's name, address or number in a tag. The link's name is only seen in the dashboard, but a tag made from it is not:
+type a different tag when the name holds something private.
+
+**QR codes** are made by the site itself (`src/lib/qr.ts`: byte mode, error correction level M), with no outside
+service. They are black on white with a clear border in every color setting, download as SVG (for print) or PNG (made
+in the browser), and have a printable page. Scan one with a phone before printing many.
+
+**Results** are the arrivals counted with the link's three words from the day the link was made, in the last 7, 28 or
+90 days or 12 months. An arrival is one opening of the link, not a person, and everything under "Not counted" above
+applies. Fewer than 3 are shown as "Fewer than 3". A link passed on counts too, and anyone can open an address with the
+same words, so treat the number as a guide. The Audience screen's campaign table shows a link's name where the words
+match, and its spreadsheet then has a "Link name" column. **Save as a spreadsheet** on the list gives the links shown,
+with their addresses and arrivals.
+
+**Who may** (`audience.links`, together with `audience.view`): administrators and editors, every link. A section editor
+or Conference communicator: links to the stories whose numbers they see, and only those links' results; they cannot
+reuse words that already have arrivals. Contributors have none. There can be 500 links.
+
+The table is `audience_links` (migration 089). Deleting a link empties its name and page and keeps its words. The audit
+log holds the link's number and the names of changed fields, never a name, address or tag.

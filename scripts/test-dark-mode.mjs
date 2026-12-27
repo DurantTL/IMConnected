@@ -435,9 +435,9 @@ function literals() {
   const light = /body\.admin \{([\s\S]*?)--adm-sans/.exec(shell)[1];
   for (const [, t] of light.matchAll(/(--adm-[\w-]+)\s*:/g)) if (!/radius/.test(t)) check(`${t} has a dark value`, darkHas.has(t));
   // What shows the public site, or has to be what it is, and so is the same in both.
-  const KEEP = /\.totp-qr|\.design-wire|\.w-img|\.theme-sample|\.ts-|\.accent-samples|\.sb-focal-marker|\.ed-photo-label|\.ntc iframe|\.ed-preview iframe|\.ed-dialog iframe|\.cv-page|\.preview-|\.ds-nophoto/;
+  const KEEP = /\.totp-qr|\.design-wire|\.w-img|\.theme-sample|\.ts-|\.accent-samples|\.sb-focal-marker|\.ed-photo-label|\.ntc iframe|\.ed-preview iframe|\.ed-dialog iframe|\.cv-page|\.preview-|\.ds-nophoto|\.cl-code/;
   const files = [...walkDir('src/styles').filter((f) => /\/(admin[\w-]*|story-builder)\.css$/.test(f) && !/admin-dark|canvas-frame/.test(f)),
-    ...walkDir('src/layouts').filter((f) => f.endsWith('Admin.astro')), ...walkDir('src/pages/admin').filter((f) => f.endsWith('.astro') && !f.includes('preview.astro')),
+    ...walkDir('src/layouts').filter((f) => f.endsWith('Admin.astro')), ...walkDir('src/pages/admin').filter((f) => f.endsWith('.astro') && !f.includes('preview.astro') && !f.endsWith('audience/links/[id]/print.astro')), // a sheet of paper (issue #280)
     ...walkDir('src/components').filter((f) => f.endsWith('.astro') && /Admin|Draft|New|Bulk|Library|Profile|Account|PageModule|ViewAs|Calendar|SectionNote/.test(f))];
   const bad = [], unknown = [];
   for (const f of files) {
