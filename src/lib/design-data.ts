@@ -195,7 +195,7 @@ export function parseDesign(json: string): Checked {
 }
 
 /** Is every number still what was stored (rounding aside)? */
-function sameNumbers(stored: unknown, read: unknown): boolean {
+export function sameNumbers(stored: unknown, read: unknown): boolean {
   if (typeof stored === 'number') return typeof read === 'number' && Math.abs(stored - read) < 0.006;
   if (stored === null || typeof stored !== 'object') return true;
   return Object.entries(stored).every(([k, v]) => sameNumbers(v, (read as Bag)[k]));

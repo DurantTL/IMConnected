@@ -81,6 +81,8 @@ export const GLOBAL_ACTIONS = [
   'design.use', 'design.manage',
   // Email editions (issue #275): held for every edition, or for one's own groups (newsletterReach below).
   'newsletter.edit', 'newsletter.draft',
+  // Social posts (issue #277): every post, or those for one's own groups (socialReach below).
+  'social.edit',
   // Visitor numbers (issue #279): all of them, or the stories of one's own sections or groups (audienceReach below).
   'audience.view', 'audience.manage',
   // Campaign links (issue #280): which links is decided by the page each one opens (linkReach below).
@@ -211,6 +213,14 @@ export function newsletterReach(actor: Actor | null | undefined): string[] | nul
   if (!h || actionOff('newsletter.edit')) return [];
   if (scoped(h, 'newsletter.edit', 'all')) return null;
   return scoped(h, 'newsletter.edit', 'group') ? [...h.groups] : [];
+}
+
+/** Which social posts (issue #277) this person may see and change: null = every one, else those of these groups. */
+export function socialReach(actor: Actor | null | undefined): string[] | null {
+  const h = holder(actor);
+  if (!h || actionOff('social.edit')) return [];
+  if (scoped(h, 'social.edit', 'all')) return null;
+  return scoped(h, 'social.edit', 'group') ? [...h.groups] : [];
 }
 
 /**
@@ -350,7 +360,7 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     if (action === 'account.manage' || action === 'profile.edit') return h.rights.size > 0;
     if (action === 'draft.create') return has(h, 'stories.write');
     // A group scope with no group (or with groups off) reaches no edition at all.
-    if (action === 'newsletter.edit' || action === 'newsletter.draft') return somewhere(h, action);
+    if (action === 'newsletter.edit' || action === 'newsletter.draft' || action === 'social.edit') return somewhere(h, action);
     if (action === 'audience.view') return somewhere(h, 'audience.view');
     // A link's results are visitor numbers, so both are needed.
     if (action === 'audience.links') return somewhere(h, 'audience.links') && somewhere(h, 'audience.view');
@@ -547,6 +557,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
   /^\/admin\/designs(\/\d{1,12}|\/templates)?$/, /^\/admin\/newsletters(\/\d{1,12})?$/,
+  /^\/admin\/social(\/\d{1,12})?$/, /^\/api\/admin\/social\/\d{1,12}\/photo\/[a-z0-9]{1,16}$/,
   /^\/api\/admin\/newsletters\/(stories|picture\/[0-9a-f]{64}\.(jpg|png))$/,
   /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
   /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
@@ -604,6 +615,9 @@ const ROUTES: Route[] = [
   // Email editions (issue #275): which edition is the store's to decide (another group's answers 404).
   route(/^\/admin\/newsletters(\/add|\/\d{1,12})?$/, ['newsletter.edit']),
   route(/^\/api\/admin\/newsletters\/(\d{1,12}\/(save|export)|pictures|stories|picture\/[0-9a-f]{64}\.(jpg|png))$/, ['newsletter.edit']),
+  // Social posts (issue #277): which post is the store's to decide (another group's answers 404).
+  route(/^\/admin\/social(\/\d{1,12})?$/, ['social.edit']),
+  route(/^\/api\/admin\/social\/\d{1,12}\/photo\/[a-z0-9]{1,16}$/, ['social.edit']),
   route(/^\/admin\/issues$/, ['issue.manage']),
   route(/^\/admin\/magazine\/sections$/, ['magazine.manage']),
   route(/^(\/api\/admin\/magazine\/place|\/admin\/magazine(\/text)?)$/, ['magazine.view', 'magazine.manage']),

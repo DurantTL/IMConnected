@@ -3,6 +3,7 @@ import { TYPE_SQL } from './content-types';
 // (permissions.draftScope) in SQL, so entries, per-day totals and "n more" can't include anything they may not open.
 // Published stories, live events and the issues linked for non-administrators are public. Never select submitter
 // fields, notes or agent notes here.
+import { plannedPosts } from './social-store';
 import { featureOn, hiddenKindSql, kindOn } from './features';
 import { getDb } from './db';
 import { scopeSql } from './drafts';
@@ -12,9 +13,9 @@ import { zoneWords } from './organization';
 import { magazineHref, magazineOn, monthName, listMonths } from './magazine';
 import { CALENDAR_KINDS, addDays, clockTime, dayStartMs, shortDay, validDay, type CalendarKind } from './calendar-dates';
 
-export type EntryType = 'scheduled' | 'stopped' | 'due' | 'overdue' | 'event' | 'draft-event' | 'magazine' | 'issue' | 'published';
+export type EntryType = 'scheduled' | 'stopped' | 'due' | 'overdue' | 'event' | 'draft-event' | 'magazine' | 'social' | 'issue' | 'published';
 export const ENTRY_LABEL: Record<EntryType, string> = {
-  scheduled: 'Scheduled', stopped: 'Schedule stopped', due: 'Due', overdue: 'Overdue', event: 'Event', 'draft-event': 'Event, not published', magazine: 'Magazine deadline', issue: 'Issue', published: 'Published',
+  scheduled: 'Scheduled', stopped: 'Schedule stopped', due: 'Due', overdue: 'Overdue', event: 'Event', 'draft-event': 'Event, not published', magazine: 'Magazine deadline', social: 'Social post', issue: 'Issue', published: 'Published',
 };
 export interface CalendarEntry {
   type: EntryType;
@@ -145,6 +146,18 @@ export function loadCalendar(actor: Actor, q: CalendarQuery): CalendarData {
         (r) => ({ type: 'draft-event', title: titleOf(r.title), href: draftHref(r.id), detail: liveNote(r.start) }),
       )];
       return [live, drafts, ...streams()];
+    },
+    // Issue #277: the times people planned to post by hand; only posts this person may open.
+    social: () => {
+      if (!featureOn('social') || !can(actor, 'social.edit')) return [];
+      const out: Source = { rows: [], totals: new Map() };
+      for (const post of plannedPosts(actor, dayStartMs(q.from), dayStartMs(q.to), only)) {
+        const day = chicagoDay(post.planAt);
+        const n = (out.totals.get(day) ?? 0) + 1;
+        out.totals.set(day, n);
+        if (n <= q.perDay) out.rows.push({ day, entry: { type: 'social', title: post.title, href: `/admin/social/${post.id}?tab=post`, detail: `${clockTime(post.planAt)}${post.posted ? ', posted' : ''}` } });
+      }
+      return [out];
     },
     // Issue #269: a month's two deadlines, for people who may see the magazine.
     magazine: () => {

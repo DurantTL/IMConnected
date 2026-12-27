@@ -1,0 +1,423 @@
+---
+// One social post (issue #277): its pictures, words, video and posting. Every change is an ordinary form that works
+// without JavaScript and saves through social-store.ts; src/scripts/social/editor.ts adds saving the pictures and video,
+// copying the words and the small conveniences. Nothing here posts to any network.
+import Admin from '../../../layouts/Admin.astro';
+import { MESSAGES, changePost, deletePost, domain, getPost, goneOn, groupLabel, markPosted, netLabel, photoChoices, photoUrls, setLabel, sliderValue, sourceChoices, sourceOf, type PostError } from '../../../lib/social-store';
+import { TALLEST, ADDABLE, SLIDE_KINDS, SOCIAL_LIMITS, drawable, labelsOf, photoBoxes, screenOf, smallWords, wordBoxes } from '../../../lib/social-sets';
+import { COLOR_SETS, NETWORKS, SOCIAL_SIZES, TONES, countLetters, isSize, otherLimits, type NetKey, type SocialSize } from '../../../lib/social-rules';
+import { renderDesign } from '../../../lib/design-render';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { centralTime } from '../../../lib/central-time';
+import { msToChicagoInput } from '../../../lib/scheduled-publish';
+import { organization } from '../../../lib/organization';
+import { clientIp } from '../../../lib/request';
+import { featureOn } from '../../../lib/features';
+import { can } from '../../../lib/permissions';
+import { chicagoDay } from '../../../lib/work-sql';
+import { lastMonth } from '../../../lib/calendar-dates';
+import '../../../styles/admin-design-fonts.css';
+import '../../../styles/design-canvas.css';
+import '../../../styles/admin-social.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const notFound = () => new Response('Not found.', { status: 404 });
+const rawId = String(Astro.params.id);
+const id = /^\d{1,12}$/.test(rawId) ? Number(rawId) : 0;
+let post = id ? getPost(user, id) : null;
+if (!post) return notFound();
+
+const TABS = [{ key: 'pictures', label: 'Pictures' }, { key: 'words', label: 'Words' }, { key: 'video', label: 'Video' }, { key: 'post', label: 'Post' }] as const;
+const url = Astro.url;
+let tab: (typeof TABS)[number]['key'] = TABS.find((t) => t.key === url.searchParams.get('tab'))?.key ?? 'pictures';
+let size: SocialSize = isSize(url.searchParams.get('size')) ? (url.searchParams.get('size') as SocialSize) : 'phone';
+let slideId = Number(url.searchParams.get('slide')) || 0;
+const here = (over: { tab?: string; size?: string; slide?: number; n?: string } = {}) => {
+  const q = new URLSearchParams({ tab: over.tab ?? tab, size: over.size ?? size, slide: String(over.slide ?? slideId) });
+  if (over.n) q.set('n', over.n);
+  return `/admin/social/${id}?${q}`;
+};
+
+let error = '', conflict = false;
+/** What was typed, shown again when it could not be saved. */
+let typed: FormData | null = null;
+let version = post.version;
+const STATUS: Record<PostError, number> = { hidden: 404, forbidden: 403, invalid: 400, conflict: 409, newer: 403 };
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 600 * 1024);
+  if (!form || form === 'too_big') { error = 'The form is unreadable or too large.'; Astro.response.status = 400; }
+  else if (otherUser(form.get('page_user'), user.id)) {
+    // Not what was typed: it is someone else's, and with this person's page it would save over newer work (issue #219).
+    error = `${OTHER_USER} What was typed on that page is not shown here. It may still be there if you go back.`; Astro.response.status = 409;
+  }
+  else {
+    const action = String(form.get('action') ?? '');
+    const posted = Number(form.get('version'));
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    tab = TABS.find((t) => t.key === form.get('tab'))?.key ?? tab;
+    if (isSize(form.get('size'))) size = form.get('size') as SocialSize;
+    slideId = Number(form.get('slide')) || slideId;
+    const [verb, network = ''] = action.split(':');
+    const done = verb === 'posted' || verb === 'unposted' ? markPosted(user.id, id, network, form.get(`link_${network}`), verb === 'posted', ip)
+      : verb === 'delete' ? (form.get('sure') === '1' ? deletePost(user.id, id, posted, ip) : { ok: false as const, error: 'invalid' as const, message: 'Tick the box to delete this post.' })
+        : changePost(user.id, id, posted, action, form, ip);
+    if (done.ok) {
+      if (verb === 'delete') return Astro.redirect('/admin/social?n=deleted', 303);
+      if (done.value) return Astro.redirect(here({ slide: done.value.slide, n: done.value.note }), 303);
+      return Astro.redirect(here({ n: verb }), 303);
+    }
+    if (done.error === 'hidden') return notFound();
+    error = done.message || MESSAGES[done.error];
+    conflict = done.error === 'conflict';
+    Astro.response.status = STATUS[done.error];
+    typed = form;
+    if (conflict) version = posted;
+    post = getPost(user, id);
+    if (!post) return notFound();
+    if (!conflict) version = post.version;
+  }
+} else if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405 });
+
+const source = sourceOf(user, post.sourceKind, post.sourceRef);
+const urls = photoUrls(user, post, source);
+const slides = post.data.slides;
+const at = Math.max(0, slides.findIndex((s) => s.id === slideId));
+const slide = slides[at] ?? null;
+slideId = slide?.id ?? 0;
+const story = (s: (typeof slides)[number]) => screenOf(s, post!.data.photos, source?.title ?? post!.title, source?.summary ?? '');
+const link = source?.link ?? '';
+const gone = slides.reduce((n, s) => n + goneOn(s, urls), 0);
+const draw = (s: (typeof slides)[number], uid: string, lazy = false) => renderDesign(drawable(s), size, { id: uid, story: story(s), photo: (key) => urls[key] ?? null, lazy });
+const was = (name: string, stored: string): string => { const v = typed?.get(name); return typeof v === 'string' ? v : stored; };
+// What was typed for a picture goes back only into that very picture's boxes.
+const mine = !!slide && typed?.get('slide') === String(slide.id) && typed.get('kind') === slide.kind;
+const wasOn = (name: string, stored: string): string => (mine ? was(name, stored) : stored);
+const host = domain();
+const readOnly = post.newer;
+const nets: NetKey[] = post.data.nets.length ? post.data.nets : ['fb'];
+/** Typed words that have no box on this page any more: shown to be copied, never put in another box. */
+const strays: { label: string; text: string }[] = [];
+if (typed) {
+  const kind = String(typed.get('kind') ?? ''), names = labelsOf(kind);
+  const boxes = new Set(tab === 'pictures' && mine ? wordBoxes(slide!).map((b) => `t${b.id}`) : []);
+  if (typed.has('wordfields') && tab === 'words') for (const n of nets) boxes.add(`words_${n}`);
+  for (const [name, value] of typed) {
+    if (typeof value !== 'string' || !value.trim() || boxes.has(name)) continue;
+    const words = /^t(\d{1,4})$/.exec(name), net = NETWORKS.find((n) => name === `words_${n.key}`), linked = NETWORKS.find((n) => name === `link_${n.key}`);
+    if (words) strays.push({ label: `${SLIDE_KINDS[kind] ?? 'Picture'}: ${names[words[1]] ?? 'Words'}`, text: value });
+    else if (net) strays.push({ label: `Words for ${net.label}`, text: value });
+    else if (linked && (marked(linked.key) || !nets.includes(linked.key))) strays.push({ label: `Link on ${linked.label}`, text: value });
+    else if (name === 'title' && !(tab === 'pictures' && slide)) strays.push({ label: 'Name of this post', text: value });
+  }
+}
+function marked(net: NetKey) { return post!.marks.some((m) => m.network === net); }
+const marks = new Map(post.marks.map((m) => [m.network, m]));
+const done = nets.filter((n) => marks.has(n)).length;
+const org = organization().name;
+const choices = tab === 'pictures' && slide ? photoChoices(user, post, source, (url.searchParams.get('photo') ?? '').slice(0, 100)) : [];
+const find = (url.searchParams.get('find') ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 100);
+const others = tab === 'pictures' ? sourceChoices(user, find) : [];
+const NOTES: Record<string, string> = { saved: 'Saved.', moved: 'Moved.', removed: 'The picture was removed.', added: 'The picture was added.', words: 'The words were started again.', source: 'The pictures and words now come from the new story.', planned: 'It is on the plan.', unplanned: 'It is off the plan.', posted: 'Marked as posted.', unposted: 'No longer marked as posted.' };
+const note = NOTES[url.searchParams.get('n') ?? ''];
+const calendar = featureOn('calendar') && can(user, 'calendar.view');
+
+const state = {
+  id: post.id, user: user.id, title: post.title, size, at, link, gone, host, photos: urls, org,
+  slides: slides.map((s) => ({ kind: SLIDE_KINDS[s.kind] ?? 'Picture', design: drawable(s), story: story(s), gone: goneOn(s, urls) })),
+  words: Object.fromEntries(nets.map((n) => [n, post!.data.words[n] ?? ''])),
+};
+---
+<Admin title={post.title} current="social" wide>
+  <div class="so-page" data-social data-tab={tab} data-unsaved={typed && !readOnly ? '' : undefined}>
+    <p class="so-back"><a href="/admin/social">Social</a></p>
+    <h1>{post.title}</h1>
+    <p class="so-hint">{setLabel(post.set)}{post.group && ` · ${groupLabel(post.group)}`} · saved {centralTime(post.updatedAt)} by {post.updatedByName}</p>
+    <div role="status">{note && !error && <p class="admin-ok">{note}</p>}</div>
+    {error && <p class="admin-error" role="alert">{error}{conflict && <> <a href={here()} target="_blank" rel="noopener">Open the latest version in a new tab</a></>}</p>}
+    {strays.length > 0 && (
+      <section class="so-typed" aria-labelledby="so-typed-title" data-typed>
+        <h2 id="so-typed-title">What you typed</h2>
+        <p class="so-hint">These words were not saved and have no box on this page any more. Copy what you need before you leave.</p>
+        {strays.map((s, i) => (
+          <div class="so-field">
+            <label for={`so-s${i}`}>{s.label}</label>
+            <textarea id={`so-s${i}`} readonly rows={Math.min(6, Math.max(2, Math.ceil(s.text.length / 60)))}>{s.text}</textarea>
+            <div class="so-row" data-js hidden><button class="cms-btn secondary" type="button" data-copy-from={`so-s${i}`} aria-label={`Copy ${s.label}`}>Copy</button></div>
+          </div>
+        ))}
+      </section>
+    )}
+    {readOnly && <p class="so-warn">{MESSAGES.newer}</p>}
+    {!source && <p class="so-warn" data-gone>The {post.sourceKind === 'edition' ? 'newsletter edition' : 'story'} this post was made from is not live, or you can no longer open it. Its photos are not shown and pictures that use them can’t be saved. Use a different story under Pictures.</p>}
+    {source && gone > 0 && <p class="so-warn" data-gone>A photo this post used has been replaced or removed. Choose another on the pictures marked below, then save.</p>}
+
+ <div class="so-warn" data-send-lost role="alert" hidden><p data-lost-text></p><p><a href="/admin/login" target="_blank" rel="noopener">Sign in in a new tab</a></p></div>
+
+    <nav class="so-tabs" aria-label="Parts of this post">
+      {TABS.map((t) => <a href={here({ tab: t.key })} aria-current={tab === t.key ? 'page' : undefined}>{t.label}</a>)}
+    </nav>
+
+    <div class="so-grid">
+      <section class="so-stage" aria-label="Preview">
+        <nav class="so-chips" aria-label="Size">
+          {SOCIAL_SIZES.map((s) => <a href={here({ size: s.key })} aria-current={size === s.key ? 'true' : undefined}>{s.label}</a>)}
+        </nav>
+        {slide ? (
+          <Fragment>
+            <div class="so-feed">
+              <p class="so-feed-head"><span class="so-avatar" aria-hidden="true">{org.slice(0, 1)}</span><b>{org}</b></p>
+              <div class="so-picture" data-size={size} role="img" aria-label={`Picture ${at + 1}: ${SLIDE_KINDS[slide.kind] ?? 'Picture'}. ${wordBoxes(slide).map((b) => b.text).join('. ')}`}>
+                <div aria-hidden="true" data-preview set:html={draw(slide, 'big')} />
+              </div>
+              {post.data.words[nets[0]] && <p class="so-caption" tabindex="0" role="group" aria-label={`Words for ${netLabel(nets[0])}`}>{post.data.words[nets[0]]}</p>}
+            </div>
+            <p class="so-where">
+              {at > 0 ? <a class="so-step" href={here({ slide: slides[at - 1].id })} aria-label="Previous picture">‹</a> : <span class="so-step so-off" aria-hidden="true">‹</span>}
+              <span>Picture {at + 1} of {slides.length}</span>
+              {at < slides.length - 1 ? <a class="so-step" href={here({ slide: slides[at + 1].id })} aria-label="Next picture">›</a> : <span class="so-step so-off" aria-hidden="true">›</span>}
+            </p>
+            <ol class="so-strip">
+              {slides.map((s, i) => (
+                <li>
+                  <span class="so-thumb" aria-hidden="true" set:html={draw(s, `t${s.id}`, true)} />
+                  {/* Laid over the little picture, so the link is named by its number and not by the words drawn in it. */}
+                  <a href={here({ slide: s.id })} aria-current={i === at ? 'true' : undefined} aria-label={`Picture ${i + 1}: ${SLIDE_KINDS[s.kind] ?? 'Picture'}${goneOn(s, urls) ? ', a photo is missing' : ''}`}>
+                    {goneOn(s, urls) > 0 && <span class="so-flag" aria-hidden="true">!</span>}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </Fragment>
+        ) : <p class="so-warn">This post has no pictures.</p>}
+      </section>
+
+      <section class="so-side" aria-label={TABS.find((t) => t.key === tab)!.label}>
+        {tab === 'pictures' && slide && (
+          <Fragment>
+            <form method="post" action={here()} class="so-form" data-edit>
+              <input type="hidden" name="page_user" value={user.id} />
+              <input type="hidden" name="version" value={version} />
+              <input type="hidden" name="tab" value="pictures" />
+              <input type="hidden" name="size" value={size} />
+              <input type="hidden" name="slide" value={slide.id} />
+              <input type="hidden" name="kind" value={slide.kind} />
+              <input type="hidden" name="slidefields" value="1" />
+              {/* Enter saves, never the first button (Move or Remove). */}
+              <button type="submit" name="action" value="save" class="so-enter" tabindex="-1" aria-hidden="true">Save</button>
+              <h2>{SLIDE_KINDS[slide.kind] ?? 'Picture'}</h2>
+              <div class="so-field"><label for="so-title">Name of this post</label><input id="so-title" name="title" maxlength="120" required value={was('title', post.title)} disabled={readOnly} /></div>
+              {wordBoxes(slide).map((b) => (
+                <div class="so-field">
+                  <label for={`so-t${b.id}`}>{b.label}</label>
+                  <textarea id={`so-t${b.id}`} name={`t${b.id}`} rows={Math.min(5, Math.max(1, Math.ceil(wasOn(`t${b.id}`, b.text).length / 34)))} maxlength="500" disabled={readOnly}>{wasOn(`t${b.id}`, b.text)}</textarea>
+                </div>
+              ))}
+              {smallWords(slide).length > 0 && <p class="so-warn" data-small>{smallWords(slide).join(' and ')}: these words are small at this length. Shorter words are easier to read on a phone.</p>}
+              {photoBoxes(slide).map((b) => (
+                <Fragment>
+                <div class="so-field">
+                  <label for={`so-p${b.id}`}>{b.label}</label>
+                  <select id={`so-p${b.id}`} name={`photo_${b.id}`} disabled={readOnly}>
+                    <option value="" selected={wasOn(`photo_${b.id}`, b.key) === ''}>No photo</option>
+                    {b.key && !choices.some((c) => c.value === b.key) && <option value={b.key} selected={wasOn(`photo_${b.id}`, b.key) === b.key}>A photo that is no longer available</option>}
+                    {choices.map((c) => <option value={c.value} selected={wasOn(`photo_${b.id}`, b.key) === c.value}>{c.label}</option>)}
+                  </select>
+                </div>
+                {(b.key || typed) && (
+                  <details class="so-look" open={mine && ['px', 'py', 'z'].some((k) => was(`${k}_${b.id}`, String(sliderValue(b[k as 'px']))) !== String(sliderValue(b[k as 'px'])))}>
+                    <summary>Move or zoom<span class="so-sr"> {b.label.toLowerCase()}</span></summary>
+                    <input type="hidden" name={`look_${b.id}`} value="1" />
+                    <label class="so-check"><input type="checkbox" name={`whole_${b.id}`} value="1" checked={mine && typed!.has(`look_${b.id}`) ? typed!.get(`whole_${b.id}`) === '1' : b.whole} disabled={readOnly} />Show the whole photo, uncut</label>
+                    <p class="so-hint">When it is not shown whole, choose which part shows.<span data-js hidden> Press Save to see it whole here.</span>{(post.data.photos.find((p) => p.key === b.key)?.r ?? 0) > TALLEST && ' This photo is so tall that its top and bottom are cut even then.'}</p>
+                    <div class="so-field"><label for={`so-px${b.id}`}>Left to right</label><input id={`so-px${b.id}`} type="range" name={`px_${b.id}`} min="0" max="100" step="0.1" value={wasOn(`px_${b.id}`, String(sliderValue(b.px)))} data-look={b.id} disabled={readOnly} /></div>
+                    <div class="so-field"><label for={`so-py${b.id}`}>Top to bottom</label><input id={`so-py${b.id}`} type="range" name={`py_${b.id}`} min="0" max="100" step="0.1" value={wasOn(`py_${b.id}`, String(sliderValue(b.py)))} data-look={b.id} disabled={readOnly} /></div>
+                    {b.id !== 'screen' && <div class="so-field"><label for={`so-z${b.id}`}>Zoom</label><input id={`so-z${b.id}`} type="range" name={`z_${b.id}`} min="1" max="4" step="0.1" value={wasOn(`z_${b.id}`, String(sliderValue(b.z)))} data-look={b.id} disabled={readOnly} /></div>}
+                  </details>
+                )}
+                </Fragment>
+              ))}
+              <div class="so-field">
+                <label for="so-colors">Colors</label>
+                <select id="so-colors" name="colors" disabled={readOnly}>{Object.entries(COLOR_SETS).map(([key, c]) => <option value={key} selected={wasOn('colors', slide.colors) === key}>{c.label}</option>)}</select>
+                <label class="so-check"><input type="checkbox" name="every" value="1" disabled={readOnly} />Use these colors on every picture</label>
+              </div>
+              <div class="so-row">
+                <button class="cms-btn" type="submit" name="action" value="save" disabled={readOnly}>Save changes</button>
+              </div>
+              <div class="so-row">
+                <button class="cms-btn secondary" type="submit" name="action" value="up" disabled={readOnly || at === 0}>Move earlier</button>
+                <button class="cms-btn secondary" type="submit" name="action" value="down" disabled={readOnly || at === slides.length - 1}>Move later</button>
+                <button class="cms-btn secondary" type="submit" name="action" value="remove" disabled={readOnly || slides.length <= 1}>Remove</button>
+              </div>
+              {slides.length < SOCIAL_LIMITS.slides && source && (
+                <div class="so-row">
+                  <span class="so-label">Add a picture</span>
+                  {ADDABLE.map((k) => <button class="cms-btn secondary" type="submit" name="action" value={`add:${k}`} disabled={readOnly}>{SLIDE_KINDS[k]}</button>)}
+                </div>
+              )}
+            </form>
+            {can(user, 'media.use') && !readOnly && (
+              <form method="get" class="so-find" role="search">
+                <input type="hidden" name="tab" value="pictures" /><input type="hidden" name="size" value={size} /><input type="hidden" name="slide" value={slide.id} />
+                <label for="so-photo">Find a library photo for the menus above</label>
+                <input id="so-photo" name="photo" type="search" value={url.searchParams.get('photo') ?? ''} />
+                <button class="cms-btn secondary" type="submit">Search</button>
+              </form>
+            )}
+            {!readOnly && (
+              <details class="so-other" open={!!find || (typed?.get('action') === 'source')}>
+                <summary>Use a different story</summary>
+                <p class="so-hint">The design stays. The words and photos change, and your edits to them are replaced.</p>
+                <form method="get" class="so-find" role="search">
+                  <input type="hidden" name="tab" value="pictures" /><input type="hidden" name="size" value={size} /><input type="hidden" name="slide" value={slide.id} />
+                  <label for="so-find">Find a story</label>
+                  <input id="so-find" name="find" type="search" value={find} />
+                  <button class="cms-btn secondary" type="submit">Search</button>
+                </form>
+                <form method="post" action={here()} class="so-form">
+                  <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={version} />
+                  <input type="hidden" name="tab" value="pictures" /><input type="hidden" name="size" value={size} />
+                  <div class="so-field"><label for="so-other">Story, event or newsletter</label><select id="so-other" name="source" required><option value="">{others.length ? 'Choose one' : find ? 'Nothing matches. Try other words.' : 'There is no live story yet'}</option>{others.map((s) => <option value={s.value}>{s.label}</option>)}</select></div>
+                  <button class="cms-btn" type="submit" name="action" value="source">Use it</button>
+                </form>
+              </details>
+            )}
+            <div class="so-save-box">
+              <h2>Save</h2>
+              <noscript><p class="so-warn">Saving pictures needs JavaScript. Everything else on this page works without it.</p></noscript>
+              <div class="so-row" data-save hidden>
+                <button class="cms-btn" type="button" data-save-one>Save this picture</button>
+                <button class="cms-btn secondary" type="button" data-save-all>Save every picture, both sizes</button>
+              </div>
+              <p class="so-hint" data-save hidden>You get a ZIP file with Post and Story sizes, plus your words.</p>
+            </div>
+          </Fragment>
+        )}
+
+        {tab === 'words' && (
+          <form method="post" action={here()} class="so-form" data-edit data-words>
+            <input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="version" value={version} />
+            <input type="hidden" name="tab" value="words" />
+            <input type="hidden" name="size" value={size} />
+            <input type="hidden" name="slide" value={slideId} />
+            <input type="hidden" name="wordfields" value="1" />
+            <button type="submit" name="action" value="save" class="so-enter" tabindex="-1" aria-hidden="true">Save</button>
+            <fieldset class="so-nets">
+              <legend>Post on</legend>
+              {NETWORKS.map((n) => <label class="so-check"><input type="checkbox" name={`net_${n.key}`} value="1" checked={typed ? typed.get(`net_${n.key}`) === '1' : post!.data.nets.includes(n.key)} disabled={readOnly} />{n.label}</label>)}
+              <p class="so-hint">Save to add or remove a network’s words below.</p>
+            </fieldset>
+            <div class="so-chips" role="group" aria-label="Show words for" data-netchips hidden>
+              {nets.map((n, i) => <button type="button" data-net={n} aria-pressed={i === 0 ? 'true' : 'false'}>{netLabel(n)}</button>)}
+            </div>
+            {nets.map((n) => {
+              const rule = NETWORKS.find((r) => r.key === n)!;
+              const words = was(`words_${n}`, post!.data.words[n] ?? '');
+              const count = countLetters(n, words, host), more = otherLimits(n, words);
+              return (
+                <div class="so-net" data-netbox={n}>
+                  <div class="so-field">
+                    <label for={`so-w-${n}`}>Words for {rule.label}</label>
+                    <textarea id={`so-w-${n}`} name={`words_${n}`} rows="10" aria-describedby={`so-c-${n}`} disabled={readOnly}>{words}</textarea>
+                  </div>
+                  <p id={`so-c-${n}`} class:list={['so-count', { 'so-over': count > rule.limit }]} data-count={n} data-limit={rule.limit}>
+                    <span data-n>{count}</span> of {rule.limit} characters{n === 'x' && '. Links count as 23'}<span data-over hidden={count <= rule.limit}>. Too long for {rule.label}</span>
+                  </p>
+                  <p class="so-count so-over" data-more={n} role="status">{more}</p>
+                  {n === 'ig' && <p class="so-hint">Links in Instagram captions can’t be tapped, so the words point to your bio.</p>}
+                  <div class="so-row">
+                    <span class="so-label">Start with</span>
+                    {TONES.map((t) => <button class="cms-btn secondary" type="submit" name="action" value={`tone:${t.key}:${n}`} disabled={readOnly || !source}>{t.label}</button>)}
+                  </div>
+                  <div class="so-row" data-js hidden><button class="cms-btn" type="button" data-copy={n}>Copy the words</button></div>
+                </div>
+              );
+            })}
+            <div class="so-row"><button class="cms-btn" type="submit" name="action" value="save" disabled={readOnly}>Save the words</button></div>
+          </form>
+        )}
+
+        {tab === 'video' && (
+          <div class="so-form" data-video>
+            <p>Your pictures play one after another. Phone screens scroll by themselves.</p>
+            <noscript><p class="so-warn">Making a video needs JavaScript.</p></noscript>
+            <p class="so-warn" data-novideo hidden>This browser can’t make videos. Try an up to date Chrome, Edge or Safari on a computer. You can still save the pictures.</p>
+            <div data-js hidden>
+              <fieldset class="so-nets"><legend>Motion</legend>
+                {[['rise', 'Rise in'], ['slide', 'Slide in'], ['pop', 'Pop in'], ['none', 'No motion']].map(([k, label], i) => <label class="so-check"><input type="radio" name="motion" value={k} checked={i === 0} />{label}</label>)}
+              </fieldset>
+              <div class="so-field"><label for="so-secs">Time for each picture</label><select id="so-secs" data-secs><option value="3">3 seconds</option><option value="4" selected>4 seconds</option><option value="6">6 seconds</option></select></div>
+              <div class="so-field"><label for="so-music">Music or a recording (optional)</label><input id="so-music" type="file" accept="audio/*" data-music aria-describedby="so-music-note" /><p id="so-music-note" class="so-hint">Use sound you have permission to use. The file stays on this device.</p></div>
+              <div class="so-row"><button class="cms-btn secondary" type="button" data-play>Play it</button><button class="cms-btn" type="button" data-record>Save the video</button></div>
+              <p class="so-hint" data-length></p>
+              <p class="so-warn" data-webm hidden>This browser makes WebM videos. Some networks, Instagram among them, ask for MP4. An up to date Chrome or Edge on Windows or Mac, or Safari, makes MP4.</p>
+            </div>
+          </div>
+        )}
+
+        {tab === 'post' && (
+          <div class="so-form">
+            <h2>{done === nets.length ? 'Posted everywhere you chose' : 'Ready to post'}</h2>
+            <p class="so-hint">You post by hand: copy the words, open the network, add the pictures you saved, and mark it here. The site posts nothing.</p>
+            <ul class="so-posts">
+              {nets.map((n) => {
+                const rule = NETWORKS.find((r) => r.key === n)!;
+                const mark = marks.get(n);
+                return (
+                  <li>
+                    <h3>{rule.label}</h3>
+                    <p class="so-hint">{mark ? <>Posted {centralTime(mark.at)} by {mark.by}{mark.link && <> · <a href={mark.link} target="_blank" rel="noopener noreferrer">See the post</a></>}</> : <>By hand. {rule.hint}</>}</p>
+                    <details class="so-words-peek"><summary>The words</summary><p class="so-caption" tabindex="0" role="group" aria-label={`Words for ${rule.label}`}>{post!.data.words[n] || 'No words yet. Write them under Words.'}</p></details>
+                    <div class="so-row" data-js hidden><button class="cms-btn secondary" type="button" data-open={n}>Copy words and open {rule.label}</button></div>
+                    <form method="post" action={here()} class="so-mark" data-edit>
+                      <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="tab" value="post" /><input type="hidden" name="size" value={size} /><input type="hidden" name="slide" value={slideId} />
+                      {mark ? <button class="cms-btn secondary" type="submit" name="action" value={`unposted:${n}`} aria-label={`Not posted yet on ${rule.label}`}>Not posted yet</button> : (
+                        <Fragment>
+                          <label for={`so-l-${n}`}>Link to the post on {rule.label} (optional)</label>
+                          <input id={`so-l-${n}`} name={`link_${n}`} type="url" inputmode="url" placeholder="https://" maxlength="500" value={was(`link_${n}`, '')} />
+                          <button class="cms-btn" type="submit" name="action" value={`posted:${n}`}>I posted it<span class="so-sr"> on {rule.label}</span></button>
+                        </Fragment>
+                      )}
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+            <form method="post" action={here()} class="so-plan" data-edit>
+              <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="tab" value="post" /><input type="hidden" name="size" value={size} /><input type="hidden" name="slide" value={slideId} />
+              <h2>Or plan it</h2>
+              <p class="so-hint">{post.planAt === null ? 'A planned time is a reminder for you. The site does not post by itself.' : `Planned for ${centralTime(post.planAt)}. It is a reminder: the site does not post by itself.`}{calendar && post.planAt !== null && <> <a href="/admin/calendar">See the calendar</a></>}</p>
+              <div class="so-field"><label for="so-when">Date and time</label><input id="so-when" name="plan" type="datetime-local" max={`${lastMonth(chicagoDay())}-31T23:59`} value={was('plan', post.planAt === null ? '' : msToChicagoInput(post.planAt))} disabled={readOnly} /></div>
+              <div class="so-row">
+                <button class="cms-btn" type="submit" name="action" value="plan" disabled={readOnly}>Put it on the plan</button>
+                {post.planAt !== null && <button class="cms-btn secondary" type="submit" name="action" value="unplan" disabled={readOnly}>Take it off the plan</button>}
+              </div>
+            </form>
+            <details class="so-other">
+              <summary>Delete this post</summary>
+              <form method="post" action={here()} class="so-form">
+                <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="tab" value="post" />
+                <label class="so-check"><input type="checkbox" name="sure" value="1" required />Yes, delete this post and its notes of where it was posted</label>
+                <button class="cms-btn danger" type="submit" name="action" value="delete">Delete this post</button>
+              </form>
+            </details>
+          </div>
+        )}
+      </section>
+    </div>
+
+    <dialog class="so-dialog" data-dialog aria-labelledby="so-dialog-title">
+      <h2 id="so-dialog-title" data-dialog-title>Saving</h2>
+      <p data-dialog-say role="status"></p>
+      <p data-dialog-bar aria-hidden="true" hidden></p>
+      <p class="admin-error" data-dialog-error role="alert" hidden></p>
+      <div data-dialog-out></div>
+      <div class="so-row"><button class="cms-btn secondary" type="button" data-dialog-close>Cancel</button></div>
+    </dialog>
+    <script type="application/json" id="social-state" set:html={JSON.stringify(state).replace(/</g, '\\u003c')} />
+  </div>
+</Admin>
+<script>import '../../../scripts/social/editor';</script>
