@@ -91,7 +91,8 @@ try {
   check('editors cannot change the layout', (await post(defaultBlocks(), 0, 'save', 'editor')).status === 403 && !row('SELECT 1 x FROM homepage_layout'));
   check('layout changes require a same-origin POST', (await post(defaultBlocks(), 0, 'save', 'admin', { Origin: 'http://evil.invalid' })).status === 403 && !row('SELECT 1 x FROM homepage_layout'));
   const page = await get('/admin/homepage', 'admin');
-  check('administrators get the layout page with working form buttons and no JavaScript needed', page.status === 200 && page.text.includes('name="action" value="up:1"') && page.text.includes('value="down:0"') && page.text.includes('Restore default layout') && page.text.includes('Add section rail') && page.text.includes('href="/admin/homepage"') && !/<script[^>]*src=/.test(page.text.split('<main')[1] || ''));
+  check('administrators get the layout page with working form buttons and no JavaScript needed', page.status === 200 && page.text.includes('name="action" value="up:1"') && page.text.includes('value="down:0"') && page.text.includes('Restore default layout') && page.text.includes('Add section rail') && page.text.includes('href="/admin/homepage"') && // The one script file warns before leaving and asks about the sign-in (test-site-design.mjs, "editor", also uses the form with JavaScript off).
+    (page.text.split('<main')[1] || '').match(/<script[^>]*src=[^>]*>/g)?.every((s, i) => i === 0 && /type="module" src="\/_astro\/homepage\.astro_astro_type_script_index_0_lang\.[\w-]+\.js"/.test(s)) !== false);
   check('the page lists every default block and three rails with section selects', page.text.includes('Introduction') && page.text.includes('Section directory') && (page.text.match(/name="section\.\d+"/g) || []).length === 3);
 
   // Hide, show.

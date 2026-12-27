@@ -49,7 +49,7 @@ export interface ServiceDef {
   label: string;
   about: string;
   /** Connected on its own screen instead of Connections. */
-  area?: 'newsletter' | 'search';
+  area?: 'newsletter' | 'social' | 'search';
   fields: readonly ServiceField[];
 }
 
@@ -69,6 +69,9 @@ const apiKey = (env: string, help: string, pattern: RegExp = ONE_LINE_KEY, rule 
   ({ id: 'api_key', label: 'API key', secret: true, required: true, max: 200, pattern, rule, env, help });
 const postalAddress = (env: string, help: string): ServiceField =>
   ({ id: 'postal_address', label: 'Postal address', secret: false, required: true, max: 300, pattern: /^[^\p{Cs}]+$/u, rule: 'Enter the postal address on one line.', env, help });
+/** Something the site keeps about a sign-in, not secret: never typed. */
+const kept = (id: string, label: string, max: number): ServiceField =>
+  ({ id, label, secret: false, required: false, max, pattern: /^[^\p{Cs}]*$/u, rule: '', env: '', hidden: true });
 const token = (id: string, label: string, max: number): ServiceField =>
   ({ id, label, secret: true, required: false, max, pattern: ONE_LINE_KEY, rule: '', env: '', hidden: true });
 
@@ -172,6 +175,27 @@ export const SERVICES: readonly ServiceDef[] = [
       apiKey('RESEND_BROADCASTS_API_KEY', 'From Resend, with full access: a key that can only send cannot make drafts.'),
       { id: 'from', label: 'Sender', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${SENDER_ADDRESS}|${SENDER_NAME}<${SENDER_ADDRESS}>)$`, 'u'), rule: 'Enter the sender as name@example.org or Name <name@example.org>. The name can’t contain commas, colons, semicolons, quotes, brackets, @ or backslashes.', env: 'RESEND_BROADCASTS_FROM', help: 'On a domain verified in Resend, for example Our News <news@example.org>.' },
       postalAddress('RESEND_BROADCASTS_POSTAL_ADDRESS', 'Shown at the foot of the newsletter. The law asks for a real postal address.'),
+    ],
+  },
+  // Facebook and Instagram (issue #284): the organization's own Meta app, connected under Connected accounts. What the
+  // site gets by signing in is kept in the hidden fields.
+  {
+    id: 'meta', area: 'social', label: 'Facebook and Instagram',
+    about: 'Posts to one Facebook Page and the Instagram account linked to it, through a Meta app your organization made.',
+    fields: [
+      { id: 'app_id', label: 'App ID', secret: false, required: true, max: 32, pattern: /^\d+$/, rule: 'The app ID has numbers only.', env: 'META_APP_ID', help: 'In the Meta App Dashboard, under App settings, Basic.' },
+      { id: 'app_secret', label: 'App secret', secret: true, required: true, max: 100, pattern: /^[A-Za-z0-9]+$/, rule: 'The app secret has letters and numbers only.', env: 'META_APP_SECRET', boundTo: 'app_id', help: 'Next to the app ID. Enter it again if the app ID changes.' },
+      { id: 'config_id', label: 'Login configuration ID', secret: false, required: false, max: 32, pattern: /^\d+$/, rule: 'The configuration ID has numbers only.', env: 'META_CONFIG_ID', help: 'Only if your app uses Facebook Login for Business: the ID of its configuration. Otherwise leave empty.' },
+      token('user_token', 'Sign-in token', 4000),
+      token('page_token', 'Page token', 4000),
+      kept('meta_user', 'Facebook account', 40),
+      kept('for_app', 'App it belongs to', 32),
+      kept('page_id', 'Page', 40),
+      kept('page_name', 'Page name', 200),
+      kept('ig_id', 'Instagram account', 40),
+      kept('ig_name', 'Instagram name', 200),
+      kept('ends', 'Access ends', 20),
+      kept('ended', 'Sign-in ended', 1),
     ],
   },
 ];

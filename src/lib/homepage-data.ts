@@ -10,6 +10,7 @@ import { latestIssue } from './issue-pages';
 import { coverUrl } from './issue-covers';
 import { libraryFile } from './media-library';
 import { getIssue, readIssuesForPublic } from './newsletter-issues';
+import { deadPageLinks } from './page-links';
 import { oneOfEach } from './one-per-story';
 import { storyUrl, type PublicStory } from './stories';
 import { pollClosed, pollId, pollTotals } from './poll';
@@ -70,8 +71,14 @@ export function homeExtras(blocks: readonly HomepageBlock[], design: HomepageDes
     }
   }
   let authors: ReturnType<typeof listAuthors> | undefined;
+  // A link to a page of this site that is not live is left out, as in the menu and the footer (the editor says so).
+  let dead: ReturnType<typeof deadPageLinks> | undefined;
+  const live = (part: HomePart): HomePart => {
+    if (part.links) return { ...part, links: part.links.filter((l) => !(dead ??= deadPageLinks())(l.href)) };
+    return part.href && (dead ??= deadPageLinks())(part.href) ? { ...part, href: undefined } : part;
+  };
   for (const block of blocks) {
-    const part = block.part;
+    const part = block.part && live(block.part);
     if (!block.visible || !part) continue;
     const shown: ShownPart = { part, photos: [], people: [] };
     try {

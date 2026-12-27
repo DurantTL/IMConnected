@@ -126,6 +126,7 @@
   :root:root[data-sd-card='block'] body:not(.admin) .home-rail .card.default:not(:first-child) h3 { color: var(--ink); }
   :root:root[data-sd-card='block'] body:not(.admin) .home-rail .card.default:not(:first-child) :is(.meta, .card-note) { color: var(--ink-3); }
   :root:root[data-sd-card='block'] body:not(.admin) .home-rail .card.default:not(:first-child) .kicker { color: var(--brand-text); }
+  :root:root[data-sd-card='block'] body:not(.admin) .home-rail .card.default:not(:first-child) .kicker .sep { color: var(--ink-3); }
 }
 
 /* Corners */

@@ -18,6 +18,8 @@ const flyer = !!lead.data.announcement;
 const isFlyer = (s: PublicStory) => !!s.data.announcement;
 // A headline is laid over a photo only: never over a flyer, and a story without a photo has a plain headline block.
 const over = (s: PublicStory) => !!s.data.image && !s.data.announcement;
+// Smaller type for a long headline over a photo, so the photo still shows; it is never cut.
+const long = (s: PublicStory) => (s.data.title.length > 140 ? 'tile-longer' : s.data.title.length > 80 ? 'tile-long' : '');
 const heading = inPlaceWords('From around our conference');
 // Issue #187: the built-in link wording names News, so it is used only while the section keeps its name.
 const allNews = hasDefaultName('news') ? inPlaceWords('All conference news') : `All ${getSection('news')!.label}`;
@@ -44,8 +46,8 @@ const allNews = hasDefaultName('news') ? inPlaceWords('All conference news') : `
   </section>
 ) : design === 'mosaic' ? (
   <section class:list={['top-stories', 'top-mosaic', `top-mosaic-${side.length}`]} aria-label="Top stories" data-design="mosaic">
-    <div class:list={['tile', 'tile-lead', { 'tile-over': over(lead) }]}><StoryCard story={lead} variant="lead" priority={priority} whole={flyer} /></div>
-    {side.map((s) => <div class:list={['tile', { 'tile-over': over(s) }]}><StoryCard story={s} showDek={false} whole={isFlyer(s)} /></div>)}
+    <div class:list={['tile', 'tile-lead', long(lead), { 'tile-over': over(lead) }]}><StoryCard story={lead} variant="lead" priority={priority} whole={flyer} /></div>
+    {side.map((s) => <div class:list={['tile', long(s), { 'tile-over': over(s) }]}><StoryCard story={s} showDek={false} whole={isFlyer(s)} /></div>)}
     <a class="intro-link" href="/news/">{allNews} <span aria-hidden="true">→</span></a>
   </section>
 ) : design === 'screen' || design === 'split' ? (

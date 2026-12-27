@@ -1,9 +1,10 @@
 // GET /home-media/<sha256> (issue #282): a photo a home page part shows. Served only while the SAVED layout has a shown
 // part with it AND the photo library still offers it (libraryFile: not hidden, not deleted, and uploaded or on a live
-// story). Sent without hidden information. Every refusal is the same 404.
+// story). Sent without hidden information. Every refusal is the same 404; a layout or library that
+// can't be read is 503.
 import type { APIRoute } from 'astro';
 import { CLEAN_VERSION, etagMatches, openCleanPhoto } from '../../lib/clean-send';
-import { readHomepageLayout } from '../../lib/homepage-layout-store';
+import { loadHomepageLayout } from '../../lib/homepage-layout-store';
 import { libraryFile } from '../../lib/media-library';
 import { SHA } from '../../lib/media-library-query';
 import { PHOTO_CACHE_CONTROL } from '../../lib/photo-visibility';
@@ -16,7 +17,7 @@ const plain = (status: number, text: string) => new Response(text, { status, hea
 async function serve(sha: string | undefined, request: Request, head: boolean): Promise<Response> {
   let found: ReturnType<typeof libraryFile> = null;
   try {
-    if (sha && SHA.test(sha) && readHomepageLayout().blocks.some((b) => b.visible && b.part?.photos?.some((p) => p.sha === sha))) found = libraryFile(sha);
+    if (sha && SHA.test(sha) && loadHomepageLayout().blocks.some((b) => b.visible && b.part?.photos?.some((p) => p.sha === sha))) found = libraryFile(sha);
   } catch (err) {
     console.error('[photos] the database could not be read:', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
     return plain(503, 'Temporarily unavailable');

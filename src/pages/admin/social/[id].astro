@@ -17,6 +17,9 @@ import { featureOn } from '../../../lib/features';
 import { can } from '../../../lib/permissions';
 import { chicagoDay } from '../../../lib/work-sql';
 import { lastMonth } from '../../../lib/calendar-dates';
+import { accounts, cancelSend, decide, mayPostIt, sendsOf } from '../../../lib/social-send';
+import { POST_NET_LABEL, isPostNet, type PostNet } from '../../../lib/social-send-rules';
+import SocialSend from '../../../components/SocialSend.astro';
 import '../../../styles/admin-design-fonts.css';
 import '../../../styles/design-canvas.css';
 import '../../../styles/admin-social.css';
@@ -60,7 +63,14 @@ if (Astro.request.method === 'POST') {
     if (isSize(form.get('size'))) size = form.get('size') as SocialSize;
     slideId = Number(form.get('slide')) || slideId;
     const [verb, network = ''] = action.split(':');
-    const done = verb === 'posted' || verb === 'unposted' ? markPosted(user.id, id, network, form.get(`link_${network}`), verb === 'posted', ip)
+    // What is queued for posting (issue #284): cancel, or say what happened after "It may have been posted".
+    const queued = verb === 'sendcancel' || verb === 'sendposted' || verb === 'sendretry';
+    const sendId = queued && /^\d{1,12}$/.test(network) ? Number(network) : 0;
+    const answered = !queued ? null : !sendsOf(id).some((s) => s.id === sendId) ? { ok: false as const, status: 404, message: 'That was not found.' }
+      : verb === 'sendcancel' ? cancelSend(user.id, sendId, ip) : decide(user.id, sendId, verb === 'sendposted', form.get(`link_send_${sendId}`), ip);
+    if (answered?.ok) return Astro.redirect(here({ n: verb }), 303);
+    const done = answered ? { ok: false as const, error: (answered.status === 409 ? 'conflict' : answered.status === 404 ? 'forbidden' : 'invalid') as PostError, message: answered.message }
+      : verb === 'posted' || verb === 'unposted' ? markPosted(user.id, id, network, form.get(`link_${network}`), verb === 'posted', ip)
       : verb === 'delete' ? (form.get('sure') === '1' ? deletePost(user.id, id, posted, ip) : { ok: false as const, error: 'invalid' as const, message: 'Tick the box to delete this post.' })
         : changePost(user.id, id, posted, action, form, ip);
     if (done.ok) {
@@ -70,7 +80,7 @@ if (Astro.request.method === 'POST') {
     }
     if (done.error === 'hidden') return notFound();
     error = done.message || MESSAGES[done.error];
-    conflict = done.error === 'conflict';
+    conflict = done.error === 'conflict' && !queued;
     Astro.response.status = STATUS[done.error];
     typed = form;
     if (conflict) version = posted;
@@ -119,10 +129,21 @@ const org = organization().name;
 const choices = tab === 'pictures' && slide ? photoChoices(user, post, source, (url.searchParams.get('photo') ?? '').slice(0, 100)) : [];
 const find = (url.searchParams.get('find') ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 100);
 const others = tab === 'pictures' ? sourceChoices(user, find) : [];
-const NOTES: Record<string, string> = { saved: 'Saved.', moved: 'Moved.', removed: 'The picture was removed.', added: 'The picture was added.', words: 'The words were started again.', source: 'The pictures and words now come from the new story.', planned: 'It is on the plan.', unplanned: 'It is off the plan.', posted: 'Marked as posted.', unposted: 'No longer marked as posted.' };
+const NOTES: Record<string, string> = { saved: 'Saved.', moved: 'Moved.', removed: 'The picture was removed.', added: 'The picture was added.', words: 'The words were started again.', source: 'The pictures and words now come from the new story.', planned: 'It is on the plan.', unplanned: 'It is off the plan.', posted: 'Marked as posted.', unposted: 'No longer marked as posted.', cancelledsend: 'Saved. The time set for posting was cancelled, because the post changed. Confirm it again.', sent: 'Confirmed. See how it went below.', scheduled: 'Set. The site posts it then.', sendcancel: 'Cancelled. Nothing was posted.', sendposted: 'Marked as posted.', sendretry: 'You can post it again.' };
 const note = NOTES[url.searchParams.get('n') ?? ''];
 const calendar = featureOn('calendar') && can(user, 'calendar.view');
 
+// Posting straight to the connected accounts (issue #284): only when something is connected, or something was queued.
+const connected = accounts();
+const sends = sendsOf(post.id);
+const may = mayPostIt(user, post);
+const linked = (n: NetKey) => connected.find((a) => a.net === n);
+const isOpen = (s: { state: string }) => ['waiting', 'sending', 'unknown'].includes(s.state);
+const offers = (nets.filter(isPostNet) as PostNet[]).filter((n) => linked(n) && !marks.has(n) && !sends.some((s) => s.network === n && isOpen(s)));
+/** An open posting is always shown, whatever else is noted for its network. */
+const shown = sends.filter((s) => isOpen(s) || (s.state !== 'posted' && !(s.state === 'cancelled' && s.code === 'cancelled') && !(s.state === 'failed' && s.code === 'retry') && !marks.has(s.network)));
+/** A posting of a network this post no longer lists is still shown, on its own. */
+const strayed = shown.filter((s) => !(nets as NetKey[]).includes(s.network));
 const state = {
   id: post.id, user: user.id, title: post.title, size, at, link, gone, host, photos: urls, org,
   slides: slides.map((s) => ({ kind: SLIDE_KINDS[s.kind] ?? 'Picture', design: drawable(s), story: story(s), gone: goneOn(s, urls) })),
@@ -361,15 +382,32 @@ const state = {
         {tab === 'post' && (
           <div class="so-form">
             <h2>{done === nets.length ? 'Posted everywhere you chose' : 'Ready to post'}</h2>
-            <p class="so-hint">You post by hand: copy the words, open the network, add the pictures you saved, and mark it here. The site posts nothing.</p>
+            {connected.length === 0
+              ? <p class="so-hint">You post by hand: copy the words, open the network, add the pictures you saved, and mark it here. The site posts nothing.</p>
+              : <p class="so-hint">Connected accounts can be posted from here, after you see exactly what will go out. For the rest, copy the words, open the network, add the pictures you saved, and mark it here.</p>}
+            {can(user, 'social.connect') && <p><a class="so-back-link" href="/admin/social/connect">Connected accounts</a></p>}
+            {strayed.map((s) => <Fragment><h3>{POST_NET_LABEL[s.network]}</h3><SocialSend send={s} may={may} action={here()} user={user.id} size={size} slide={slideId} /></Fragment>)}
+            {may && offers.length > 1 && <p><a class="cms-btn so-postbtn" href={`/admin/social/${post.id}/post?to=both`}>Post to all connected accounts</a></p>}
             <ul class="so-posts">
               {nets.map((n) => {
                 const rule = NETWORKS.find((r) => r.key === n)!;
                 const mark = marks.get(n);
+                const queued = shown.find((s) => s.network === n);
+                /** While the site still has it, or until a person says what happened, posting by hand would post it twice. */
+                const open = !!queued && isOpen(queued);
+                const straight = may && !mark && isPostNet(n) && offers.includes(n);
+                const Hand = straight ? 'details' : 'div';
                 return (
                   <li>
-                    <h3>{rule.label}</h3>
-                    <p class="so-hint">{mark ? <>Posted {centralTime(mark.at)} by {mark.by}{mark.link && <> · <a href={mark.link} target="_blank" rel="noopener noreferrer">See the post</a></>}</> : <>By hand. {rule.hint}</>}</p>
+                    <h3>{rule.label}{connected.length > 0 && isPostNet(n) && <span class="so-conn">{linked(n) ? 'Connected' : 'By hand'}</span>}</h3>
+                    {queued && <SocialSend send={queued} may={may} action={here()} user={user.id} size={size} slide={slideId} />}
+                    {straight && <p><a class="cms-btn so-postbtn" href={`/admin/social/${post!.id}/post?to=${n}`}>Post to {rule.label}</a></p>}
+                    {open && mark && <p class="so-hint">Also marked as posted by {mark.by}, so it will not be posted again.</p>}
+                    {!open && (
+                    <Hand class={straight ? 'so-byhand' : undefined} open={straight && was(`link_${n}`, '') ? true : undefined}>
+                    {straight && <summary>Post it by hand instead<span class="so-sr"> on {rule.label}</span></summary>}
+                    {mark && sends.some((s) => s.network === n && s.state === 'posted' && s.code === 'twice') && <p class="admin-error" data-twice>This went out twice: the first try arrived after all. Look at {rule.label} and remove one of them there.</p>}
+                    <p class="so-hint">{mark ? <>Posted {centralTime(mark.at)} by {mark.by}{mark.link && <> · <a href={mark.link} target="_blank" rel="noopener noreferrer">See the post</a></>}</> : <>{!straight && 'By hand. '}{rule.hint}</>}</p>
                     <details class="so-words-peek"><summary>The words</summary><p class="so-caption" tabindex="0" role="group" aria-label={`Words for ${rule.label}`}>{post!.data.words[n] || 'No words yet. Write them under Words.'}</p></details>
                     <div class="so-row" data-js hidden><button class="cms-btn secondary" type="button" data-open={n}>Copy words and open {rule.label}</button></div>
                     <form method="post" action={here()} class="so-mark" data-edit>
@@ -382,6 +420,8 @@ const state = {
                         </Fragment>
                       )}
                     </form>
+                    </Hand>
+                    )}
                   </li>
                 );
               })}
@@ -389,7 +429,7 @@ const state = {
             <form method="post" action={here()} class="so-plan" data-edit>
               <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="tab" value="post" /><input type="hidden" name="size" value={size} /><input type="hidden" name="slide" value={slideId} />
               <h2>Or plan it</h2>
-              <p class="so-hint">{post.planAt === null ? 'A planned time is a reminder for you. The site does not post by itself.' : `Planned for ${centralTime(post.planAt)}. It is a reminder: the site does not post by itself.`}{calendar && post.planAt !== null && <> <a href="/admin/calendar">See the calendar</a></>}</p>
+              <p class="so-hint">{post.planAt === null ? (connected.length ? 'A planned time is a reminder for you. To have the site post at a time, choose it when you post to a connected account.' : 'A planned time is a reminder for you. The site does not post by itself.') : `Planned for ${centralTime(post.planAt)}. It is a reminder: the site does not post by itself.`}{calendar && post.planAt !== null && <> <a href="/admin/calendar">See the calendar</a></>}</p>
               <div class="so-field"><label for="so-when">Date and time</label><input id="so-when" name="plan" type="datetime-local" max={`${lastMonth(chicagoDay())}-31T23:59`} value={was('plan', post.planAt === null ? '' : msToChicagoInput(post.planAt))} disabled={readOnly} /></div>
               <div class="so-row">
                 <button class="cms-btn" type="submit" name="action" value="plan" disabled={readOnly}>Put it on the plan</button>

@@ -5,7 +5,7 @@
 import { HEAD_FONTS, TEXT_FONTS } from './site-fonts.ts';
 
 /** Raise when public/site-design/site-design.css changes, so a cache never keeps the old one (the test holds them together). */
-export const DESIGN_CSS_VERSION = 'e1726bb9';
+export const DESIGN_CSS_VERSION = 'c8d99863';
 
 /** Raise when public/site-design/motion.css or motion.js changes (the test holds them together). */
 export const MOTION_CSS_VERSION = '670ac228';

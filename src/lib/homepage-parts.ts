@@ -170,7 +170,7 @@ function clean(raw: Record<string, unknown>, type: PartType, strict: boolean): H
   }
   if (f.people) {
     const ids = [...new Set((Array.isArray(raw.people) ? raw.people : []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
-    if (strict && ids.length > f.people) fail(`choose at most ${f.people} people.`);
+    if (strict && ids.length > f.people) fail(`choose at most ${f.people} people (now ${ids.length}).`);
     if (ids.length) out.people = ids.slice(0, f.people);
   }
   return out;
@@ -185,6 +185,33 @@ export function normalizePart(value: unknown): HomePart {
 export function readablePart(value: unknown): HomePart | null {
   const raw = value as Record<string, unknown> | null;
   return raw && typeof raw === 'object' && isPartType(raw.type) ? clean(raw, raw.type, false) : null;
+}
+
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+/** What tells the rows of each list apart, so a later release's extra field stays with the row it belongs to. */
+const ROWS = { links: ['href', 'label'], photos: ['sha', 'alt'], questions: ['q', 'a'] } as const;
+/**
+ * `next` (checked by normalizePart) with whatever a later release stored in the same part that this one has no field for,
+ * on the part and on its rows. No form here shows it, so no save may remove it.
+ */
+export function keepPartFields(stored: unknown, next: HomePart): HomePart {
+  if (!record(stored) || stored.type !== next.type) return next;
+  const f = PART_FIELDS[next.type];
+  const mine = new Set(['type', ...(f.button ? ['label', 'href'] : []), ...Object.keys(f)]);
+  const extra = (from: Record<string, unknown>, known: (key: string) => boolean) => Object.fromEntries(Object.entries(from).filter(([k]) => !known(k)));
+  const out: Record<string, unknown> = { ...next, ...extra(stored, (k) => mine.has(k)) };
+  for (const [name, [id, words]] of Object.entries(ROWS)) {
+    const rows = out[name], before = stored[name];
+    if (!mine.has(name) || !Array.isArray(rows) || !Array.isArray(before)) continue;
+    const left = before.filter(record);
+    out[name] = rows.map((row: Record<string, unknown>) => {
+      const at = left.findIndex((r) => r[id] === row[id]);
+      if (at < 0) return row;
+      const [was] = left.splice(at, 1);
+      return { ...row, ...extra(was, (k) => k === id || k === words) };
+    });
+  }
+  return out as unknown as HomePart;
 }
 
 /** The fields of the part in row `i` of the layout form, exactly as typed (empty rows included). */

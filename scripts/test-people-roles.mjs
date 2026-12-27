@@ -123,6 +123,7 @@ function seed() {
   fs.writeFileSync(path.join(dataDir, 'uploads', 'library', `${LIB}.png`), LIB_BYTES);
   run("INSERT INTO library_photos (sha256, uploaded, ext, bytes, alt, created_at, updated_at) VALUES (?, 1, 'png', ?, 'Synthetic library photo', 1, 1)", LIB, LIB_BYTES.length);
   D.edition = add("INSERT INTO newsletter_editions (name, data, created_at, updated_at) VALUES ('Synthetic edition', '{\"v\":1,\"next\":1,\"blocks\":[],\"settings\":{}}', 1, 1)");
+  D.social = add("INSERT INTO social_posts (title, source_kind, source_ref, set_kind, data, created_at, updated_at) VALUES ('Synthetic post', 'story', 'synthetic-live', 'news', '{\"v\":1,\"slides\":[],\"words\":{}}', 1, 1)");
   run("INSERT INTO newsletter_targets (group_key, service, audience_id, audience_name, sender_id, sender_name, version, updated_at) VALUES ('', 'mailchimp', 'list-a', 'Synthetic readers', 'news@example.invalid', 'news@example.invalid', 1, 1)");
 }
 
@@ -156,6 +157,8 @@ const CASES = {
   // Issue #276: the draft button on an edition, with a made-up key saved and chosen. Connecting is administrators only.
   'newsletter.draft': [['newsletter.edit'], page(() => `/admin/newsletters/${D.edition}`, 'value="draft-ask"')],
   'social.edit': [[], page(() => '/admin/social', 'New post')],
+  // Issue #284: the connected accounts link and posting. Connecting is administrators only.
+  'social.post': [['social.edit'], page(() => `/admin/social/${D.social}/post?to=fb`)],
   'author.manage': [[], page(() => '/admin/authors')],
   'author.link': [['author.manage'], page(() => `/admin/authors/${D.author}/link`)],
   'church.manage': [[], page(() => '/admin/churches')],
