@@ -113,7 +113,7 @@ export const SETTINGS: Setting[] = [
   s('services', 'Most messages an hour', '/admin/services/email#mail-limit', 'email limit hourly rate'),
   s('services', 'Send a test email', '/admin/services/email#mail-test', 'try check email'),
   s('newsletter-services', 'Connect a newsletter service', '/admin/newsletter-services#nls-connect', 'mailchimp constant contact brevo kit resend api key'),
-  s('newsletter-services', 'Newsletter audience and sender', '/admin/newsletter-services#nls-choose', 'list segment from address default conference'),
+  s('newsletter-services', 'Newsletter audience and sender', '/admin/newsletter-services#nls-choose', 'list segment from address default group'),
   s('redirects', 'Add a forward', '/admin/redirects#add', 'redirect old address new page'),
   s('redirects', 'Import forwards from a file', '/admin/redirects#import', 'csv upload wordpress old website redirect'),
   s('redirects', 'Missed addresses', '/admin/redirects#missed', 'not found 404 broken links people followed'),

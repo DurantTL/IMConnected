@@ -158,7 +158,7 @@ export const SERVICES: readonly ServiceDef[] = [
     about: 'Makes a draft broadcast in Resend. This key is apart from the one that sends the site’s own email.',
     fields: [
       apiKey('RESEND_BROADCASTS_API_KEY', 'From Resend, with full access: a key that can only send cannot make drafts.'),
-      { id: 'from', label: 'Sender', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${SENDER_ADDRESS}|${SENDER_NAME}<${SENDER_ADDRESS}>)$`, 'u'), rule: 'Enter the sender as name@example.org or Name <name@example.org>. The name can’t contain commas, colons, semicolons, quotes, brackets, @ or backslashes.', env: 'RESEND_BROADCASTS_FROM', help: 'On a domain verified in Resend, for example Conference News <news@example.org>.' },
+      { id: 'from', label: 'Sender', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${SENDER_ADDRESS}|${SENDER_NAME}<${SENDER_ADDRESS}>)$`, 'u'), rule: 'Enter the sender as name@example.org or Name <name@example.org>. The name can’t contain commas, colons, semicolons, quotes, brackets, @ or backslashes.', env: 'RESEND_BROADCASTS_FROM', help: 'On a domain verified in Resend, for example Our News <news@example.org>.' },
       postalAddress('RESEND_BROADCASTS_POSTAL_ADDRESS', 'Shown at the foot of the newsletter. The law asks for a real postal address.'),
     ],
   },
