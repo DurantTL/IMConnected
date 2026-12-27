@@ -141,9 +141,10 @@ const draftName = (edition: Edition, ref: string) => `${noMergeTags(edition.name
 /**
  * Make a draft of this saved edition at the chosen service, or update the one made before. The caller has checked that the
  * person may (newsletter.draft for this edition's group). One at a time per edition. When the answer is unclear nothing is
- * tried again by itself: the draft may exist, and it is looked for by its reference.
+ * tried again by itself: the draft may exist, and it is looked for by its reference. `seen` is the reference of the draft the
+ * person was shown ('' for none), so a form sent twice can't make two.
  */
-export async function makeDraft(userId: number, edition: Edition, mode: MakeMode, ip: string): Promise<MakeResult> {
+export async function makeDraft(userId: number, edition: Edition, mode: MakeMode, seen: string, ip: string): Promise<MakeResult> {
   const no = (status: number, error: string): MakeResult => ({ ok: false, status, error });
   const target = targetFor(edition.group);
   const adapter = target && adapterFor(target.service);
@@ -170,13 +171,13 @@ export async function makeDraft(userId: number, edition: Edition, mode: MakeMode
   // One at a time: the claim and its check are one transaction.
   const claimed = tx(() => {
     const now = draftOf(edition.id);
-    if (now?.state === 'sending') return false;
+    if (now?.state === 'sending' || (now?.ref ?? '') !== seen) return false;
     getDb().prepare(`INSERT INTO newsletter_drafts (edition_id, service, remote_id, link, ref, state, edition_version, audience_name, sender_name, made_by, made_at, updated_at) VALUES (?,?,?,?,?,'sending',?,?,?,?,NULL,?)
       ON CONFLICT (edition_id) DO UPDATE SET service = excluded.service, remote_id = excluded.remote_id, link = excluded.link, ref = excluded.ref, state = 'sending', edition_version = excluded.edition_version, audience_name = excluded.audience_name, sender_name = excluded.sender_name, updated_at = excluded.updated_at`)
       .run(edition.id, adapter.id, mode === 'update' ? before!.remoteId : '', mode === 'update' ? before!.link : '', ref, mode === 'update' ? before!.editionVersion : edition.version, audience!.name, target.senderName, userId, Date.now());
     return true;
   });
-  if (!claimed) return no(409, 'A draft of this edition is being made right now. Wait a moment, then reload the page.');
+  if (!claimed) return no(409, 'A draft of this edition was made, or is being made, since you opened this. Look at what it says now before trying again.');
   // Its pictures may now be in an email, so they stay.
   keepPictures(edition.id);
 

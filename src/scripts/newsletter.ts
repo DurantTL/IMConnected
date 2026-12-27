@@ -479,7 +479,7 @@ function start(form: HTMLFormElement, page: PageData): void {
     if (page.readOnly) return action === 'duplicate' ? void thenPost(action) : undefined;
     if (action === 'save') void save();
     else if (action === 'done' || action === 'open') void save(action).then((ok) => { if (ok && !dirty()) { leaving = true; location.assign(`/admin/newsletters/${page.id}?n=saved`); } });
-    else if (action === 'duplicate' || action === 'add-url') void thenPost(action);
+    else if (action === 'duplicate' || action === 'add-url' || action === 'draft-ask' || action === 'draft-ask-update') void thenPost(action);
     else if (action === 'find') void search();
     else if (action.startsWith('find:')) void search(true);
     else if (action.startsWith('add-story:')) addStory(action.slice('add-story:'.length));

@@ -1,0 +1,317 @@
+---
+// Newsletter services (issue #276): connect Mailchimp, Constant Contact, Brevo, Kit or Resend, and choose the service,
+// audience and sender editions are drafted with. Plain form posts. Keys are only ever written (service-secrets.ts), and
+// changing them needs a fresh second factor. Nothing is sent from this site.
+import Admin from '../../../layouts/Admin.astro';
+import FreshField from '../../../components/FreshField.astro';
+import { can } from '../../../lib/permissions';
+import { planService, removeService, saveService, serviceDef, serviceView, STATUS_LABEL, type ServiceStatus } from '../../../lib/service-secrets';
+import { adapterFor, adapters } from '../../../lib/newsletter-services';
+import { connected } from '../../../lib/newsletter-services/connect';
+import { beginCc, ccConnected, ccRedirectUri } from '../../../lib/newsletter-services/cc-auth';
+import { checkService, choicesOf, connectedServices, removeTarget, saveTarget, targets } from '../../../lib/newsletter-services-store';
+import { currentGroups, groupSettings, groupsOn } from '../../../lib/groups';
+import { isFresh, requireFresh } from '../../../lib/auth/fresh';
+import { hasPasskey, passkeysEnabled } from '../../../lib/auth/passkeys';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { centralTime } from '../../../lib/central-time';
+import { clientIp } from '../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'newsletter.connect')) return new Response('Administrators only.', { status: 403 });
+let session = Astro.locals.session!;
+const ip = clientIp(Astro.request, Astro.clientAddress);
+const services = adapters().map((a) => ({ adapter: a, def: serviceDef(a.id)! }));
+const places = [{ key: '', name: 'Every edition (the default)' }, ...(groupsOn() ? currentGroups().map((g) => ({ key: g.key, name: g.name })) : [])];
+
+const DONE: Record<string, string> = {
+  saved: 'Saved.', removed: 'The saved connection was removed.', cc: 'Constant Contact is connected.',
+  chosen: 'Your choice was saved.', unchosen: 'The choice was removed.',
+};
+const n = Astro.url.searchParams.get('n') ?? '';
+let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
+let about = '';
+let typed: Record<string, string> = {};
+/** A choice whose save was refused: shown again. */
+let posted: { place: string; service: string; audience: string; sender: string } | null = null;
+
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 32 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    const action = text('action');
+    const version = text('version');
+    const def = services.find((s) => s.def.id === text('service'))?.def;
+    if (action === 'choose' || action === 'unchoose') {
+      const place = text('place');
+      if (!places.some((p) => p.key === place) && !(action === 'unchoose' && targets().some((t) => t.group === place))) fail(400, 'That edition is not known.');
+      else if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
+      else if (action === 'unchoose') {
+        const done = removeTarget(place, Number(version), user.id, ip);
+        if (done.ok) return Astro.redirect('/admin/newsletter-services?n=unchosen#nls-choose', 303);
+        fail(done.status, done.error);
+      } else if (!def) fail(400, 'That service is not known.');
+      else {
+        const done = await saveTarget(place, def.id, text('audience'), text('sender'), Number(version), user.id, ip);
+        if (done.ok) return Astro.redirect('/admin/newsletter-services?n=chosen#nls-choose', 303);
+        fail(done.status, done.error);
+        posted = { place, service: def.id, audience: text('audience'), sender: text('sender') };
+      }
+    } else if (!def) fail(400, 'That action is not recognized.');
+    else if (action === 'check') {
+      const out = await checkService(adapterFor(def.id)!);
+      about = def.id;
+      if (out.ok) success = `${def.label} answered. The connection works.`;
+      else fail(502, out.error);
+    } else if (action === 'cc-start' || action === 'save' || action === 'remove') {
+      about = def.id;
+      const input: Record<string, string> = {};
+      for (const f of def.fields) if (!f.hidden && form.has(`field_${f.id}`)) input[f.id] = text(`field_${f.id}`);
+      const keep = () => { for (const f of def.fields) if (!f.secret && f.id in input) typed[f.id] = input[f.id].slice(0, 400); };
+      const conflict = 'Someone else changed this connection, so nothing was saved. What is saved now is shown; make your change again.';
+      const current = serviceView(def);
+      // Everything that can be checked without a factor is checked first, so a refused form never uses up a code.
+      let ready = false;
+      if (action === 'cc-start') {
+        if (def.id !== 'constantcontact') fail(400, 'That action is not recognized.');
+        else if (current.status !== 'saved' && current.status !== 'server') fail(400, 'Save the API key and client secret first.');
+        else ready = true;
+      } else if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
+      else if (current.version !== Number(version)) fail(409, conflict);
+      else if (action === 'save') {
+        const planned = planService(def, input);
+        if (!planned.ok) { keep(); fail(400, planned.error); }
+        else if (!planned.change) success = 'No changes to save.';
+        else ready = true;
+      } else if (!current.kept) success = 'Nothing is saved here to remove.';
+      else if (text('confirm') !== 'yes') fail(400, 'Tick the box to confirm the removal.');
+      else ready = true;
+      if (ready) {
+        const fresh = await requireFresh(user, session, form, ip, Astro.cookies);
+        if (!fresh.ok) {
+          if (fresh.expired) return Astro.redirect('/admin/login', 303);
+          keep();
+          fail(fresh.status, fresh.error);
+        } else {
+          session = fresh.session;
+          if (action === 'cc-start') {
+            const to = beginCc(Astro.cookies, { userId: user.id, session: session.id });
+            if (to) return Astro.redirect(to, 303);
+            fail(400, 'Constant Contact’s details are not complete.');
+          } else {
+            const out = action === 'save' ? saveService(def, input, Number(version), user.id, ip) : removeService(def, Number(version), user.id, ip);
+            if (out.result === 'conflict') fail(409, conflict);
+            else if (out.result === 'invalid') { keep(); fail(400, out.error); }
+            else return Astro.redirect(`/admin/newsletter-services?n=${out.result === 'removed' ? 'removed' : 'saved'}`, 303);
+          }
+        }
+      }
+    } else fail(400, 'That action is not recognized.');
+  }
+}
+
+const cards = services.map((s) => ({ ...s, view: serviceView(s.def), on: connected(s.adapter) }));
+const usable = connectedServices();
+const chosen = new Map(targets().map((t) => [t.group, t]));
+const nameOfPlace = new Map(places.map((p) => [p.key, p.name]));
+// Choices for groups that are gone, or while groups are off, are still shown so they can be removed.
+for (const key of chosen.keys()) if (!nameOfPlace.has(key)) nameOfPlace.set(key, `A group that is not in use (${key})`);
+const word = groupsOn() ? groupSettings().word : '';
+
+// The one choice being made now: which edition, then which service, then its audiences and senders.
+const picked = posted?.place ?? Astro.url.searchParams.get('for');
+const place = picked === null ? null : picked === 'default' ? '' : places.some((p) => p.key === picked) ? picked : null;
+const current = place === null ? undefined : chosen.get(place);
+const wanted = posted?.service ?? Astro.url.searchParams.get('service') ?? current?.service ?? (usable.length === 1 ? usable[0].id : '');
+const serviceId = usable.some((a) => a.id === wanted) ? wanted : '';
+const got = place !== null && serviceId ? await choicesOf(serviceId) : null;
+const same = current && current.service === serviceId ? current : undefined;
+const audienceValue = posted?.audience ?? same?.audienceId ?? '';
+const senderValue = posted?.sender ?? same?.senderId ?? '';
+const gone = got?.ok && same ? [
+  ...(got.audiences.some((a) => a.id === same.audienceId) ? [] : [`The audience “${same.audienceName}” is not there any more.`]),
+  ...(got.senders.some((x) => x.id === same.senderId) ? [] : [`The sender “${same.senderName}” is not there any more.`]),
+] : [];
+
+const needFresh = !isFresh(session);
+const hasPk = hasPasskey(user.id) && passkeysEnabled();
+const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
+const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_set: 'warn', reenter: 'bad' };
+---
+<Admin title="Newsletter services" current="newsletter-services">
+  <div class="cms-bar admin-page-head"><div><p class="admin-eyebrow">Website settings</p><h1>Newsletter services</h1><p class="admin-note">Connect the service that sends your newsletter. The builder can then make a <strong>draft</strong> there. You check it and send it in that service: this site never sends it, and never copies your subscribers.</p></div></div>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert" tabindex="-1" autofocus>{error}</p>}
+
+  <section class="admin-card nls" id="nls-choose" aria-labelledby="nls-choose-h">
+    <h2 id="nls-choose-h">Choose</h2>
+    {usable.length === 0 && chosen.size === 0 ? <p>Connect a service below, then choose its audience and sender here.</p> : (
+      <ul class="nls-places">
+        {[...nameOfPlace].map(([key, name]) => {
+          const t = chosen.get(key);
+          return (
+            <li>
+              <div class="nls-place">
+                <strong>{name}</strong>
+                {t ? <span>{adapterFor(t.service)?.label ?? t.service}, to {t.audienceName}, from {t.senderName}{!usable.some((a) => a.id === t.service) && <em> (not connected any more)</em>}</span>
+                  : <span class="admin-note">{key === '' ? 'Not chosen yet.' : 'Uses the default.'}</span>}
+              </div>
+              <div class="nls-actions">
+                {usable.length > 0 && places.some((p) => p.key === key) && <a class="nls-link" href={`/admin/newsletter-services?for=${key === '' ? 'default' : encodeURIComponent(key)}#nls-pick`}>{t ? 'Change' : 'Choose'}<span class="nls-sr"> for {name}</span></a>}
+                {t && (
+                  <form method="post" action="/admin/newsletter-services">
+                    <input type="hidden" name="action" value="unchoose" /><input type="hidden" name="place" value={key} />
+                    <input type="hidden" name="version" value={t.version} /><input type="hidden" name="page_user" value={user.id} />
+                    <button type="submit" class="secondary">Remove choice<span class="nls-sr"> for {name}</span></button>
+                  </form>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    )}
+    {word && usable.length > 0 && <p class="admin-note">A {word.toLowerCase()} with no choice of its own uses the default.</p>}
+    {place !== null && usable.length > 0 && (
+      <div id="nls-pick" class="nls-pick">
+        <h3>{nameOfPlace.get(place)}</h3>
+        <form method="get" action="/admin/newsletter-services#nls-pick">
+          <input type="hidden" name="for" value={place === '' ? 'default' : place} />
+          <label for="nls-service">Service</label>
+          <select id="nls-service" name="service" required>
+            <option value="">Choose</option>
+            {usable.map((a) => <option value={a.id} selected={a.id === serviceId}>{a.label}</option>)}
+          </select>
+          <button type="submit" class="secondary">Show its audiences and senders</button>
+        </form>
+        {got && !got.ok && <p class="admin-error" role="alert">{got.error}</p>}
+        {got?.ok && (
+          <form method="post" action="/admin/newsletter-services">
+            <input type="hidden" name="action" value="choose" /><input type="hidden" name="place" value={place} /><input type="hidden" name="service" value={serviceId} />
+            <input type="hidden" name="version" value={current?.version ?? 0} /><input type="hidden" name="page_user" value={user.id} />
+            {gone.length > 0 && <div class="admin-error" role="alert">{gone.map((g) => <p>{g} Nothing was changed; choose another.</p>)}</div>}
+            <label for="nls-audience">Audience</label>
+            <select id="nls-audience" name="audience" required>
+              <option value="">Choose</option>
+              {got.audiences.map((a) => <option value={a.id} selected={a.id === audienceValue}>{a.name}{a.size !== undefined && ` (${a.size})`}</option>)}
+            </select>
+            {got.audiences.length === 0 && <p class="admin-note">There is no audience there yet. Make one in the service, then come back.</p>}
+            <label for="nls-sender">Sender</label>
+            <select id="nls-sender" name="sender" required>
+              <option value="">Choose</option>
+              {got.senders.map((x) => <option value={x.id} selected={x.id === senderValue}>{x.name === x.email ? x.email : `${x.name} <${x.email}>`}{x.note && ` (${x.note})`}</option>)}
+            </select>
+            {got.senders.length === 0 && <p class="admin-note">There is no verified sender there yet. Verify an address in the service, then come back.</p>}
+            <button type="submit">Save choice</button>
+          </form>
+        )}
+      </div>
+    )}
+  </section>
+
+  <h2 id="nls-connect">Connect</h2>
+  {cards.map((s) => {
+    const open = s.view.fields.filter((f) => f.source !== 'server');
+    const id = (name: string) => `nls-${s.def.id}-${name}`;
+    const oauth = s.def.id === 'constantcontact';
+    const ready = s.view.status === 'saved' || s.view.status === 'server';
+    return (
+      <details class="admin-card nls" id={`nls-${s.def.id}`} open={about === s.def.id || (oauth && ready && !ccConnected()) || s.view.status === 'reenter'}>
+        <summary><span class="nls-name">{s.def.label}</span><span class={`cms-badge ${s.on ? 'ok' : badge[s.view.status === 'saved' || s.view.status === 'server' ? 'not_set' : s.view.status]}`} data-status={s.on ? 'connected' : 'off'}>{s.on ? 'Connected' : ready ? 'Not connected yet' : STATUS_LABEL[s.view.status]}</span></summary>
+        <p class="admin-note">{s.def.about}</p>
+        {s.view.status === 'reenter' && <p class="admin-error">Something saved here can’t be read any more, for example after the server’s sign-in secret changed. Enter it again, or remove it.</p>}
+        {s.view.changedAt && <p class="admin-note">Last changed by {s.view.changedBy} on {centralTime(s.view.changedAt)}.</p>}
+        {s.view.fields.filter((f) => f.source === 'server').map((f) => (
+          <p class="nls-server"><strong>{f.def.label}:</strong> Set by the server (<code>{f.def.env}</code>){!f.def.secret && <>: {f.value}</>}.</p>
+        ))}
+        {oauth && (
+          <>
+            <p>In the Constant Contact developer portal, give your application this redirect address exactly:</p>
+            <p><input class="nls-copy" type="text" readonly value={ccRedirectUri()} aria-label="Redirect address for Constant Contact" /></p>
+          </>
+        )}
+        {open.length > 0 && (
+          <form method="post" action="/admin/newsletter-services" autocomplete="off" {...freshAttrs}>
+            <input type="hidden" name="action" value="save" /><input type="hidden" name="service" value={s.def.id} />
+            <input type="hidden" name="version" value={s.view.version} /><input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="assertion" value="" />
+            {open.map((f) => (
+              <>
+                <label for={id(f.def.id)}>{f.def.label}{!f.def.required && ' (optional)'}</label>
+                {f.def.secret ? (
+                  <input id={id(f.def.id)} name={`field_${f.def.id}`} type="password" autocomplete="new-password" spellcheck="false" aria-describedby={id(`${f.def.id}-help`)} data-lpignore="true" data-1p-ignore />
+                ) : (
+                  <input id={id(f.def.id)} name={`field_${f.def.id}`} type="text" maxlength={f.def.max} spellcheck="false" autocapitalize="none" autocomplete="off" value={about === s.def.id && f.def.id in typed ? typed[f.def.id] : f.value} aria-describedby={id(`${f.def.id}-help`)} />
+                )}
+                <p class="admin-note" id={id(`${f.def.id}-help`)}>{f.def.secret && (f.source === 'saved' ? 'A key is saved. Leave this empty to keep it, or enter a new one to replace it. ' : f.source === 'reenter' ? 'Enter the key again. ' : '')}{f.def.help}</p>
+              </>
+            ))}
+            {needFresh && <FreshField id={id('code')} hasPasskeys={hasPk} />}
+            <button type="submit">Save</button>
+          </form>
+        )}
+        {oauth && ready && (
+          <form method="post" action="/admin/newsletter-services" {...freshAttrs}>
+            <input type="hidden" name="action" value="cc-start" /><input type="hidden" name="service" value={s.def.id} />
+            <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
+            {needFresh && <FreshField id={id('start-code')} hasPasskeys={hasPk} />}
+            <button type="submit">{ccConnected() ? 'Sign in to Constant Contact again' : 'Connect to Constant Contact'}</button>
+          </form>
+        )}
+        {s.on && (
+          <form method="post" action="/admin/newsletter-services">
+            <input type="hidden" name="action" value="check" /><input type="hidden" name="service" value={s.def.id} /><input type="hidden" name="page_user" value={user.id} />
+            <button type="submit" class="secondary">Check the connection</button>
+          </form>
+        )}
+        {s.view.kept && (
+          <form method="post" action="/admin/newsletter-services" class="nls-remove" {...freshAttrs}>
+            <input type="hidden" name="action" value="remove" /><input type="hidden" name="service" value={s.def.id} />
+            <input type="hidden" name="version" value={s.view.version} /><input type="hidden" name="page_user" value={user.id} />
+            <input type="hidden" name="assertion" value="" />
+            <h3>Disconnect</h3>
+            <label class="nls-check"><input type="checkbox" name="confirm" value="yes" required /> Remove everything saved here for {s.def.label}</label>
+            {needFresh && <FreshField id={id('remove-code')} hasPasskeys={hasPk} />}
+            <button type="submit" class="secondary">Remove</button>
+          </form>
+        )}
+      </details>
+    );
+  })}
+
+  <section class="admin-card nls" aria-labelledby="nls-other">
+    <h2 id="nls-other">Amazon SES, Microsoft 365 and Google</h2>
+    <p>These can send this site’s own notices (<a href="/admin/services/email">Email settings</a>), but they can’t be used here. They have no draft newsletter to hand over, no unsubscribe handling for one, and their rules are against bulk mailing this way.</p>
+    <p>If you use one of them, or any other service, open the edition and use <strong>Copy the HTML</strong> under Send.</p>
+  </section>
+</Admin>
+<script>import '../../../scripts/passkeys';</script>
+<style>
+  .nls{min-width:0;overflow-wrap:anywhere}
+  .nls summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:44px;cursor:pointer}
+  .nls-name{font-weight:700;font-size:1.1rem}
+  .nls summary::before{content:'\25B8'}
+  .nls[open] summary::before{content:'\25BE'}
+  .nls input[type="text"],.nls input[type="password"],.nls select{display:block;box-sizing:border-box;min-height:44px;width:100%;max-width:520px;min-width:0}
+  .nls button{min-height:44px}
+  .nls label{display:block;margin:8px 0 4px;font-weight:700}
+  .nls form{margin:0 0 12px}
+  .nls form > button{margin-top:8px}
+  .nls-places{list-style:none;margin:0 0 8px;padding:0}
+  .nls-places li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;padding:8px 0;border-top:1px solid var(--adm-line)}
+  .nls-place{display:grid;gap:2px;min-width:0;flex:1 1 14rem}
+  .nls-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .nls-actions form{margin:0}
+  .nls-actions form > button{margin:0}
+  .nls-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;font-weight:700}
+  .nls-pick{border-top:2px solid var(--adm-line);margin-top:8px;padding-top:8px;scroll-margin-top:80px}
+  .nls-sr{position:absolute!important;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .nls-remove{margin-top:16px;padding-top:12px;border-top:1px solid var(--adm-line)}
+  .nls .nls-check{display:flex;align-items:center;gap:10px;min-height:44px}
+  .nls-check input{width:24px;height:24px;flex:none}
+</style>
