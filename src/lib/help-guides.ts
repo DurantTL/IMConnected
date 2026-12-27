@@ -134,7 +134,7 @@ export const GUIDES: Guide[] = [
     'Press “Save design”. A design never changes the story.',
   ]),
   g('audience', 'audience', 'See how many people read the site', 'visitor numbers views statistics traffic analytics readers most read campaigns spreadsheet cookies privacy', '/admin/audience', [
-    'Choose 7, 28 or 90 days, or 12 months. Each number is set beside the same length of time before it.',
+    'Choose 7, 28 or 90 days, or 12 months. The finished days are compared with the same days of the time before; today is not over, so it is left out.',
     'The numbers count page views, not people, and some visitors are not counted at all.',
     'Press “Save as a spreadsheet” to take the numbers with you.',
   ], 'audience.view'),
