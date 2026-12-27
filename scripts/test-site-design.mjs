@@ -2,8 +2,8 @@
 // combinations of themes and choices (measured from what the browser paints), saving, preview, unchanged default pages,
 // an older release on the same database, every style set at phone and computer width, print and accessibility, against
 // real servers on throwaway DATA_DIRs with synthetic data only.
-// Part two (more front page designs and page parts on the home page) is in the groups "home" and "layouts".
-//   ONLY=design,home,layouts runs only those groups (default all); each ends within a few minutes.
+// Part two (more front page designs and page parts on the home page) is in the groups "home", "editor" and "layouts".
+//   ONLY=design,home,editor,layouts runs only those groups (default all); each ends within a few minutes.
 // Run `npm run build` first. Needs Playwright (PLAYWRIGHT_ROOT, CHROMIUM_PATH) and git.
 //   BASE_ROOT  a built checkout from before issue #282 (default: origin/main exported and built).
 //   OLD_ROOT   a built earlier release for the rollback check (default BASE_ROOT).
@@ -181,7 +181,7 @@ function audit({ state }) {
   for (const el of targets) {
     if (!shown(el)) continue;
     const s = getComputedStyle(el);
-    if ([...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim().length > 1)) {
+    if ([...el.childNodes].some((c) => c.nodeType === 3 && c.textContent.trim().length > 1) || el.matches('.sep')) {
       const big = parseFloat(s.fontSize) >= 24 || (parseFloat(s.fontSize) >= 18.66 && Number(s.fontWeight) >= 700);
       add(el, 'text', parse(s.color), background(el), big ? 3 : 4.5);
     }
@@ -379,6 +379,203 @@ async function homeGroups() {
   if (want('layouts')) await homeLooks({ author, shas });
   if (db?.isOpen) db.close();
   await stop(server);
+  if (want('editor')) await homeEditor(drawing);
+}
+
+/* What the editor screen refuses, keeps and says, and what the page leaves out. Its own database and server. */
+async function homeEditor(drawing) {
+  const dir = path.join(scratch, 'editor-data'), SHOTS = process.env.SHOTS, AXE = process.env.AXE_JS && fs.existsSync(process.env.AXE_JS) ? fs.readFileSync(process.env.AXE_JS, 'utf8') : null; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+  await seed(drawing, dir);
+  const run = (sql, ...v) => db.prepare(sql).run(...v), cta = defaultBlocks().length - 1;
+  const shas = db.prepare("SELECT DISTINCT sp.sha256 AS s FROM story_photos sp JOIN stories st ON st.id=sp.story_id WHERE st.announcement IS NULL ORDER BY st.published_at DESC LIMIT 8").all().map((r) => r.s);
+  const server = start(ROOT, PORT, dir, 'editor'); check('editor: the server starts', await server.ready);
+  const alertOf = (t) => decode(/id="layout-error"[^>]*>\s*<p[^>]*>([\s\S]*?)<\/p>/.exec(t)?.[1] ?? /role="alert"[^>]*>([^<]*)/.exec(t)?.[1] ?? '');
+  await editorPost(defaultBlocks(), 'classic');
+  let r, html;
+
+  /* 1. the size limit */
+  const faq = (a = 'é'.repeat(980)) => partBlock({ type: 'faq', heading: 'Long answers', questions: Array.from({ length: 8 }, (_, i) => ({ q: `Sample ${i}?`, a })) });
+  const faces = withParts(Array.from({ length: 4 }, () => faq('🙂'.repeat(490)))), four = withParts([faq(), faq(), faq(), faq()]), before = saved().version;
+  r = await editorPost(four, 'classic');
+  const size = [...JSON.stringify(four)].length;
+  check('too much text in all is refused in plain words with the numbers, nothing typed is lost', r.status === 400 && size > 30000 && alertOf(r.text) === `The parts hold too much text together (${size.toLocaleString('en-US')} of 30,000 characters). Shorten or remove one.` && (r.text.match(/é{980}/g) ?? []).length === 32 && saved().version === before, `${r.status} ${alertOf(r.text)}`);
+  check('counted as the database counts (characters, not UTF-16 units)', JSON.stringify(faces).length > 30000 && [...JSON.stringify(faces)].length < 30000 && (await editorPost(faces, 'classic')).status === 200 && savedBlocks().filter((b) => b.part).length === 4);
+  const hoard = [...defaultBlocks(), { key: 'part-later', visible: true, part: { type: 'video', words: 'k'.repeat(26000) } }];
+  run('UPDATE homepage_layout SET blocks=?, version=version+1', JSON.stringify(hoard));
+  r = await editorPost(withParts([partBlock({ type: 'faq', questions: [{ q: 'Q?', a: 'z'.repeat(1000) }, { q: 'R?', a: 'z'.repeat(1000) }, { q: 'S?', a: 'z'.repeat(1000) }, { q: 'T?', a: 'z'.repeat(1000) }] })]), 'classic');
+  check('kept parts of a later release count too', r.status === 400 && /hold too much text together \(30,\d{3} of 30,000/.test(alertOf(r.text)), alertOf(r.text));
+  run('UPDATE homepage_layout SET blocks=?, version=version+1', JSON.stringify(defaultBlocks()));
+  db.exec("CREATE TRIGGER break_layout BEFORE UPDATE ON homepage_layout BEGIN SELECT RAISE(ABORT, 'synthetic constraint words'); END");
+  r = await editorPost(withParts([partBlock({ type: 'quote', text: 'Still typed' })]), 'classic');
+  check('a database fault is never shown in its own words', r.status === 503 && !r.text.includes('synthetic constraint') && alertOf(r.text).includes('nothing was saved') && r.text.includes('Still typed'), `${r.status} ${alertOf(r.text)}`);
+  db.exec('DROP TRIGGER break_layout');
+
+  /* data of a later release */
+  const later = withParts([{ key: 'part-newer', visible: true, tint: 'sand', part: { type: 'quote', text: 'Hello', style: 'wide' } }, { key: 'part-newerlinks', visible: true, part: { type: 'links', links: [{ label: 'News', href: '/news/', icon: 'star' }, { label: 'Kids', href: '/kids/' }] } }, ...Array.from({ length: 12 }, (_, i) => ({ key: `part-many${i}`, visible: true, part: { type: 'quote', text: `Number ${i}` } }))]);
+  run('UPDATE homepage_layout SET blocks=?, version=version+1', JSON.stringify(later));
+  const shown = readableHomepageBlocks(later).map((b) => (b.key === 'part-newer' ? { ...b, part: { ...b.part, text: 'Changed' } } : b.key === 'part-newerlinks' ? { ...b, part: { ...b.part, links: [...b.part.links].reverse() } } : b)).filter((b) => b.key !== 'part-many0');
+  r = await editorPost(shown, 'classic');
+  const after = Object.fromEntries(savedBlocks().map((b) => [b.key, b]));
+  check('a later release’s fields on a block, a part and its rows survive a save', r.status === 200 && after['part-newer'].tint === 'sand' && after['part-newer'].part.style === 'wide' && after['part-newer'].part.text === 'Changed' && JSON.stringify(after['part-newerlinks'].part.links) === '[{"label":"Kids","href":"/kids/"},{"label":"News","href":"/news/","icon":"star"}]', JSON.stringify(after['part-newer']));
+  check('stored parts beyond 12 survive too, and a removed one does not come back', !!after['part-many10'] && !!after['part-many11'] && !after['part-many0'] && savedBlocks().filter((b) => b.part).length === 13, Object.keys(after).join());
+  await editorPost(defaultBlocks(), 'classic'); run('UPDATE homepage_layout SET blocks=?, version=version+1', JSON.stringify(defaultBlocks()));
+
+  /* a photo that left the library */
+  const lost = 'b'.repeat(64);
+  const pictures = withParts([partBlock({ type: 'gallery', heading: 'In pictures', photos: [{ sha: shas[0], alt: 'One.' }, { sha: lost, alt: 'Two.' }] })]);
+  r = await editorPost(pictures, 'classic');
+  check('a chosen photo deleted meanwhile: the save says which part and photo', r.status === 400 && alertOf(r.text) === 'Photo gallery: In pictures: photo 2 is no longer in the photo library. Choose another, or remove it.' && r.text.includes('No longer in the library') && !savedBlocks().some((b) => b.part), alertOf(r.text));
+  run('UPDATE homepage_layout SET blocks=?, version=version+1', JSON.stringify(pictures));
+  r = await editorPost(pictures, 'classic');
+  check('one that was already saved does not block other changes, and the editor says visitors don’t see it', r.status === 200 && r.text.includes('One photo is no longer in the photo library, so visitors don’t see it.') && !(await get('/')).text.includes(lost));
+
+  /* /home-media when the layout can't be read */
+  const media = async () => { const x = await fetch(`${BASE}/home-media/${shas[0]}`); return `${x.status} ${x.headers.get('cache-control')}`; };
+  const fine = await media();
+  db.exec('ALTER TABLE homepage_layout RENAME TO homepage_layout_x'); const unread = await media(); db.exec('ALTER TABLE homepage_layout_x RENAME TO homepage_layout');
+  check('/home-media answers 503, uncached, when the layout can’t be read, and works again after', fine.startsWith('200') && unread === '503 no-store' && (await media()).startsWith('200'), `${fine} | ${unread}`);
+
+  /* people who are no longer shown */
+  const person = (slug, visible) => Number(run('INSERT INTO authors(slug,name,title,bio,visible,created_at,updated_at) VALUES(?,?,\'\',\'\',?,?,?)', slug, `Name of ${slug}`, visible, now, now).lastInsertRowid);
+  const seen = Array.from({ length: 11 }, (_, i) => person(`sample-seen-${i}`, 1)), hidden = [person('sample-secret-1', 0), person('sample-secret-2', 0)], deleted = person('sample-deleted', 1);
+  run('DELETE FROM authors WHERE id=?', deleted);
+  r = await editorPost(withParts([partBlock({ type: 'people', people: [...seen, ...hidden] })]), 'classic');
+  check('people: the limit says how many are chosen, and the hidden ones are counted out loud, never named', r.status === 400 && alertOf(r.text).includes('at most 12 people (now 13)') && r.text.includes('2 people chosen earlier are no longer shown, and count toward the 12 until removed.') && !r.text.includes('sample-secret') && r.text.includes(`value="drop-people:${cta}"`), alertOf(r.text));
+  r = await editorPost(withParts([partBlock({ type: 'people', people: [...seen, ...hidden] })]), 'classic', `drop-people:${cta}`);
+  check('people: the button takes them off, staged only', r.status === 200 && !/type="hidden" name="p\.\d+\.people"/.test(r.text) && !r.text.includes('drop-people') && (r.text.match(/name="p\.\d+\.people"[^>]*checked/g) ?? []).length === 11);
+  r = await editorPost(withParts([partBlock({ type: 'people', people: [...seen, deleted, hidden[0]] })]), 'classic');
+  check('people: a deleted profile is dropped and never counts; a hidden one is kept', r.status === 200 && savedBlocks().find((b) => b.part).part.people.join() === [...seen, hidden[0]].join(), `${r.status} ${alertOf(r.text)}`);
+
+  /* links to pages that are not on the site */
+  const links = withParts([partBlock({ type: 'links', links: [{ label: 'Not there yet', href: '/pages/sample-page/' }, { label: 'News', href: '/news/' }] }), partBlock({ type: 'button', heading: 'Band words', label: 'Open it', href: '/pages/sample-page/' })]);
+  r = await editorPost(links, 'classic'); html = (await get('/')).text;
+  check('links and buttons to a page that is not live are left out, and the editor says so', r.status === 200 && !main(html).includes('/pages/sample-page/') && !main(html).includes('Band words') && main(html).includes('part-linklist') && r.text.includes('“Not there yet” points to a page that is not on the site, so visitors don’t see that link.') && r.text.includes('“Open it” points to a page that is not on the site, so visitors don’t see this part.') && savedBlocks().filter((b) => b.part).length === 2);
+  const page = Number(run("INSERT INTO pages(slug,content,created_at,updated_at) VALUES('sample-page','{}',?,?)", now, now).lastInsertRowid);
+  run("UPDATE pages SET live=1, live_slug='sample-page' WHERE id=?", page);
+  r = await editorPost(links, 'classic'); html = (await get('/')).text;
+  check('and both come back when it is live', main(html).includes('/pages/sample-page/') && main(html).includes('Band words') && !r.text.includes('not on the site'));
+
+  /* the form without script: Enter never saves, the photo search searches, Save is at both ends */
+  await editorPost(defaultBlocks(), 'classic');
+  html = (await get('/admin/homepage', 'admin')).text;
+  const form = html.slice(html.indexOf('class="homepage-editor"'), html.lastIndexOf('</form>')), buttons = [...form.matchAll(/<button[^>]*>/g)].map((m) => m[0]);
+  check('the form’s first button saves nothing and is hidden; Save layout is at the top and again last', buttons[0].includes('value="stage"') && buttons[0].includes('aria-hidden="true"') && buttons[0].includes('tabindex="-1"') && buttons.filter((b) => b.includes('value="save"')).length === 2 && buttons.at(-1).includes('value="save"'), buttons[0]);
+  let version = saved().version;
+  r = await post('/admin/homepage', layoutForm(withParts([partBlock({ type: 'quote', text: 'No action sent' })]), 'classic'));
+  check('a post that names no action saves nothing', r.status === 200 && r.text.includes('No action sent') && saved().version === version);
+  const bare = await context({ javaScriptEnabled: false }, 'admin'), n = await bare.newPage();
+  const enter = async (p, field) => { await Promise.all([p.waitForNavigation(), field.press('Enter')]); };
+  await n.goto(BASE + '/admin/homepage');
+  await n.locator('button[value="add-part:gallery"]').click();
+  await n.locator(`[name="p.${cta}.heading"]`).fill('Half finished');
+  await enter(n, n.locator(`[name="p.${cta}.heading"]`));
+  check('without script: Enter in a field stages and keeps the words', saved().version === version && await n.locator(`[name="p.${cta}.heading"]`).inputValue() === 'Half finished' && await n.locator('.homepage-unsaved').first().isVisible());
+  await n.locator('details.part-fields summary').first().click();
+  await n.locator(`button[value="pick:${cta}:0"]`).click();
+  const all = await n.locator('.pf-grid li').count();
+  await n.locator('[name=pq]').fill('nothing has these words');
+  await enter(n, n.locator('[name=pq]'));
+  check('without script: Enter in the photo search searches', saved().version === version && all > 0 && await n.locator('.pf-grid li').count() === 0 && await n.locator('[name=pq]').inputValue() === 'nothing has these words');
+  await n.locator(`[name="p.${cta}.heading"]`).fill('Saved without script'); await n.locator('button[value="close"]').click();
+  await Promise.all([n.waitForNavigation(), n.locator('button[value=save]').last().click()]);
+  check('without script: Save layout saves', saved().version === version + 1 && savedBlocks().some((b) => b.part?.heading === 'Saved without script'));
+  await bare.close();
+
+  /* with script */
+  await editorPost(defaultBlocks(), 'classic'); version = saved().version;
+  const ctx = await context({}, 'admin'), q = await ctx.newPage();
+  const open = async () => { await q.goto(BASE + '/admin/homepage', { waitUntil: 'networkidle' }); };
+  const press = async (locator) => { await Promise.all([q.waitForNavigation({ waitUntil: 'networkidle' }), locator.click()]); await q.waitForTimeout(150); };
+  const add = async (type) => { await q.locator('details.homepage-parts').evaluate((d) => { d.open = true; }); await press(q.locator(`button[value="add-part:${type}"]`)); };
+  /** Whether leaving is warned about; stays on the page. */
+  const warned = async () => { let asked = false; const seen = (d) => { asked = d.type() === 'beforeunload'; void d.dismiss(); }; q.on('dialog', seen); await q.goto(BASE + '/admin/account').catch(() => {}); await q.waitForTimeout(100); q.off('dialog', seen); return asked && q.url().includes('/admin/homepage'); };
+  await open(); await add('links');
+  await q.locator(`[name="p.${cta}.link.0"]`).fill('Only words');
+  await q.locator(`[name="p.${cta}.link.0"]`).press('Enter'); await q.waitForTimeout(400);
+  check('Enter in a field saves nothing and leaves the words and the caret', saved().version === version && await q.evaluate(() => document.activeElement.value) === 'Only words');
+  check('leaving with a staged part is warned about', await warned() && await q.locator(`[name="p.${cta}.link.0"]`).inputValue() === 'Only words');
+  for (const [width, height] of [[1280, 900], [390, 844]]) {
+    await q.setViewportSize({ width, height });
+    await press(q.locator('button[value=save]').first());
+    const at = await q.evaluate(() => {
+      const el = document.activeElement, id = el.getAttribute('aria-describedby'), why = id && document.getElementById(id), box = why?.getBoundingClientRect(), group = document.querySelector('.part-body[role=group]');
+      return { id: el.id, words: why?.textContent.trim(), seen: !!box && box.top >= 0 && box.bottom <= innerHeight, inside: !!why?.closest('.homepage-row')?.contains(el), group: group?.getAttribute('aria-describedby') === id, link: document.querySelector('#layout-error a')?.getAttribute('href'), top: document.querySelector('#layout-error p')?.textContent };
+    });
+    const words = 'Quick links: link 1 needs both its words and its address.';
+    check(`${width}px: a refused save says why inside the part, on screen, tied to the focused control; the summary at the top links there`, at.words === words && at.seen && at.inside && at.group && at.top === words && at.link === `#${at.id}` && saved().version === version, JSON.stringify(at));
+    if (SHOTS) { await q.screenshot({ path: path.join(SHOTS, `refused-part-${width}.png`) }); await q.evaluate(() => scrollTo(0, 0)); await q.screenshot({ path: path.join(SHOTS, `refused-top-${width}.png`) }); }
+  }
+  await q.setViewportSize({ width: 1280, height: 900 });
+  check('leaving after a refused save is warned about', await (async () => { await q.locator(`[name="p.${cta}.url.0"]`).fill('/news/'); return warned(); })());
+
+  /* signed out, or someone else, before Save */
+  const cookie = (token) => ctx.setExtraHTTPHeaders({ Cookie: `__Host-imc_session=${token}` });
+  const answer = async () => { await q.locator('button[value=save]').last().click(); await q.locator('[data-send-lost]').waitFor({ state: 'visible', timeout: 5000 }).catch(() => {}); return { words: await q.locator('[data-lost-text]').textContent(), box: await q.locator('[data-send-lost]').boundingBox(), here: q.url().includes('/admin/homepage') && await q.locator(`[name="p.${cta}.link.0"]`).inputValue().catch(() => '') === 'Only words' }; };
+  await cookie('ended');
+  let lostNow = await answer();
+  check('signed out: Save sends nothing, says so on screen, and the text stays', lostNow.here && /signed out/.test(lostNow.words) && lostNow.box?.y >= 0 && lostNow.box?.y < 900 && saved().version === version, JSON.stringify(lostNow));
+  await q.locator('button[value^="up:"]').nth(3).click(); await q.waitForTimeout(500);
+  check('signed out: a button that only stages keeps the text too', q.url().includes('/admin/homepage') && await q.locator(`[name="p.${cta}.link.0"]`).inputValue().catch(() => '') === 'Only words');
+  await cookie(sessions.editor.token);
+  lostNow = await answer();
+  check('someone else signed in: the same', lostNow.here && /Someone else/.test(lostNow.words) && saved().version === version, JSON.stringify(lostNow));
+  await cookie(sessions.admin.token); run('UPDATE sessions SET mfa_passed=0 WHERE user_id=?', sessions.admin.id);
+  lostNow = await answer();
+  check('two-step sign-in needed: the same', lostNow.here && /Two-step/.test(lostNow.words) && saved().version === version, JSON.stringify(lostNow));
+  run('UPDATE sessions SET mfa_passed=1 WHERE user_id=?', sessions.admin.id);
+  const [tab] = await Promise.all([ctx.waitForEvent('page'), q.locator('button[value=preview]').click()]); await tab.waitForLoadState();
+  check('Preview opens its own tab and this one is still protected', (await tab.content()).includes('Preview: not saved') && await q.locator(`[name="p.${cta}.link.0"]`).inputValue() === 'Only words' && await warned());
+  await tab.close();
+  await press(q.locator('button[value=save]').last());
+  check('signed in again: the lower Save saves, and leaving is quiet after it', saved().version === version + 1 && savedBlocks().some((b) => b.part?.links?.[0]?.label === 'Only words') && !await warned());
+  await open();
+  await q.locator('details.part-fields').first().evaluate((d) => { d.open = true; });
+  await q.locator(`[name="p.${cta}.link.0"]`).fill('Typed on a saved page');
+  check('typing on a saved page says it is unsaved, and leaving is warned about', await q.locator('[data-typed]').isVisible() && await warned());
+  for (const [role, status] of [['admin', 204], ['editor', 404]]) check(`the sign-in question answers ${status} to the ${role} and changes nothing`, (await post('/api/admin/profile/check', { need: 'homepage' }, role)).status === status);
+  await ctx.close();
+
+  /* the new notices in every width, and in the dark dashboard */
+  run("UPDATE pages SET live=0");
+  run('UPDATE homepage_layout SET blocks=?, version=version+1', JSON.stringify(withParts([partBlock({ type: 'people', heading: 'Meet us', people: [seen[0], hidden[0]] }), partBlock({ type: 'gallery', photos: [{ sha: lost, alt: 'Gone.' }] }), partBlock({ type: 'button', heading: 'Band', label: 'Open it', href: '/pages/sample-page/' }), partBlock({ type: 'links', links: [{ label: 'News', href: '/news/' }] })])));
+  const rough = [];
+  for (const [width, dark] of [[1280, false], [1280, true], [390, true], [360, false]]) {
+    if (dark) run("UPDATE users SET color_scheme='dark', new_dashboard=1 WHERE id=?", sessions.admin.id);
+    const c = await context({ viewport: { width, height: 900 } }, 'admin'), w = await c.newPage();
+    await w.goto(BASE + '/admin/homepage', { waitUntil: 'networkidle' });
+    await w.evaluate(() => { for (const d of document.querySelectorAll('details.part-fields')) d.open = true; });
+    await w.locator(`[name="p.${cta + 3}.url.0"]`).fill('');
+    await Promise.all([w.waitForNavigation({ waitUntil: 'networkidle' }), w.locator('button[value=save]').first().click()]);
+    await w.evaluate(() => { for (const d of document.querySelectorAll('details.part-fields')) d.open = true; });
+    await c.setExtraHTTPHeaders({ Cookie: '__Host-imc_session=ended' });
+    await w.locator('button[value=save]').last().click(); await w.locator('[data-send-lost]').waitFor({ state: 'visible' });
+    const at = await w.evaluate(() => ({ seen: ['.layout-error', '.part-wrong', '.homepage-unseen', '[data-send-lost]', '[value^=drop-people]'].filter((s) => !document.querySelector(s)?.checkVisibility()), over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.layout-error a, [data-send-lost] a, .homepage-editor button')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height < 43.5).length }));
+    if (at.seen.length || at.over > 1 || at.small) rough.push(`${width}${dark ? ' dark' : ''}: ${JSON.stringify(at)}`);
+    if (AXE) { await w.addScriptTag({ content: AXE }); for (const v of await w.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`))) rough.push(`${width}${dark ? ' dark' : ''}: axe ${v}`); }
+    if (SHOTS) await w.screenshot({ path: path.join(SHOTS, `notices-${width}${dark ? '-dark' : ''}.png`), fullPage: true, animations: 'disabled' });
+    await c.close();
+    if (dark) run("UPDATE users SET color_scheme='device', new_dashboard=0 WHERE id=?", sessions.admin.id);
+  }
+  check(`the refusal, the notices and the sign-in box at 1280 (light and dark), 390 dark and 360px: nothing sideways, 44px controls${AXE ? ', axe clean' : ''}`, !rough.length, rough.join('\n     '));
+
+  /* labels and long headlines in the new layouts */
+  const pub = await (await context()).newPage();
+  run("UPDATE stories SET featured=1, rev=rev+1 WHERE slug IN ('sample-story','sample-youth','sample-schools','sample-camp')");
+  const height = async (design) => { await editorPost(defaultBlocks(), design); await pub.goto(BASE + '/', { waitUntil: 'networkidle' }); return pub.evaluate(() => Math.min(...[...document.querySelectorAll('.top-stories .kicker')].filter((k) => k.checkVisibility()).map((k) => { const s = getComputedStyle(k); return parseFloat(s.lineHeight) / parseFloat(s.fontSize); }))); };
+  const lines = {}; for (const d of [...NEW_DESIGNS, 'cover']) lines[d] = await height(d);
+  check('labels have a line height of 1.4 in the new layouts; Magazine cover is as it was', NEW_DESIGNS.every((d) => lines[d] >= 1.39) && lines.cover === 1, JSON.stringify(lines));
+  const title = 'A very long made-up headline about the sample congregation gathering to repair the roof, repaint every classroom and plant an orchard together before the first frost arrives in the sample valley this fall'.padEnd(200, '.').slice(0, 200);
+  run("UPDATE stories SET title=?, rev=rev+1 WHERE slug IN ('sample-story','sample-youth','sample-schools','sample-camp')", title);
+  await editorPost(defaultBlocks(), 'mosaic');
+  const covered = [];
+  for (const width of [360, 390, 720, 900, 1024, 1280]) {
+    await pub.setViewportSize({ width, height: 900 }); await pub.goto(BASE + '/', { waitUntil: 'networkidle' });
+    for (const x of await pub.evaluate(() => [...document.querySelectorAll('.top-mosaic .tile-over')].map((t) => { const m = t.querySelector('.media').getBoundingClientRect(), c = t.querySelector('.card-copy').getBoundingClientRect(), h = t.querySelector('h2, h3'); return { lead: t.matches('.tile-lead'), row: c.left >= m.right - 1 || c.right <= m.left + 1, share: Math.round(100 * c.height / m.height), size: parseFloat(getComputedStyle(h).fontSize), whole: h.scrollHeight <= h.clientHeight + 2 && h.getBoundingClientRect().bottom <= c.bottom + 1 && h.textContent.length === 200 }; }))) if (!x.whole || x.size < 15 || (!x.row && x.share > 70)) covered.push(`${width}: ${JSON.stringify(x)}`);
+    if (SHOTS && [390, 1280].includes(width)) await pub.locator('.top-stories').screenshot({ path: path.join(SHOTS, `mosaic-long-${width}.png`), animations: 'disabled' });
+  }
+  check('a 200-character headline in the mosaic is whole and leaves at least 30% of each photo clear', !covered.length, covered.join('\n     '));
+  await pub.context().close();
+  db.close(); await stop(server);
 }
 
 async function homeBehavior({ author, quiet, shas, HOME, server }) {
@@ -546,6 +743,23 @@ async function homeLooks({ author, shas }) {
     }
     await setAttrs(p, {});
   };
+  /** The same led by a photo (headlines over photos), on a computer and a phone, with and without section colors. */
+  const photoLed = async (where) => {
+    db.prepare("UPDATE stories SET featured=1, rev=rev+1 WHERE slug IN ('sample-story','sample-youth','sample-schools')").run();
+    await editorPost(defaultBlocks(), where);
+    for (const width of [1280, 390]) {
+      await p.setViewportSize({ width, height: 900 }); await open();
+      for (const theme of THEME_KEYS) for (const accents of [false, true]) {
+        await setAttrs(p, { ...(theme === 'current' ? {} : { 'data-theme': theme }), ...(accents ? { 'data-section-accents': 'on' } : {}) });
+        for (const s of ['rest', 'focus']) note(await audited(p, cdp, s), `${where} led by a photo ${width} ${theme}${accents ? ' accents' : ''} ${s}`);
+      }
+      await setAttrs(p, {});
+      if (SHOTS && width === 390) await p.locator('.top-stories').screenshot({ path: path.join(SHOTS, `photo-led-${where}-390.png`), animations: 'disabled' });
+    }
+    await p.setViewportSize({ width: 1280, height: 900 });
+    db.prepare("UPDATE stories SET featured=0, rev=rev+1 WHERE slug IN ('sample-story','sample-youth','sample-schools')").run();
+    await editorPost(defaultBlocks(), where); await open();
+  };
   const pictures = async (name, clip) => {
     if (!SHOTS) return;
     for (const width of [1280, 390]) {
@@ -567,7 +781,7 @@ async function homeLooks({ author, shas }) {
       await open();
       await check390(`${layout}/${look}`);
       note(await p.evaluate(audit, { state: null }), `${layout}/${look}`);
-      if (look === 'today' && NEW_DESIGNS.includes(layout)) await themesAndStates(layout);
+      if (look === 'today' && NEW_DESIGNS.includes(layout)) { await themesAndStates(layout); await photoLed(layout); }
       if (AXE && look === 'today') { await p.addScriptTag({ content: AXE }); for (const v of await p.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => ({ id: v.id, at: v.nodes.map((n) => n.target.join(' ')).filter((t) => !(v.id === 'label-content-name-mismatch' && t === '.featured-link')) })).filter((v) => v.at.length).map((v) => `${v.id}: ${v.at.slice(0, 2).join(', ')}`))) faults.push(`${layout}: axe ${v}`); }
       if (look === 'today' && SHOTS) {
         // Pictures of the Top stories block alone: once led by a flyer (the newest item here), once by a photo.
@@ -974,7 +1188,7 @@ try {
   if (db?.isOpen) db.close();
   for (const s of servers) await stop(s);
   }
-  if (want('home') || want('layouts')) await homeGroups();
+  if (want('home') || want('layouts') || want('editor')) await homeGroups();
   console.log(`\n${checks} checks passed${failed.length ? `, ${failed.length} FAILED: ${failed.join('; ')}` : ''}.`);
   if (failed.length) process.exitCode = 1;
 } catch (e) {

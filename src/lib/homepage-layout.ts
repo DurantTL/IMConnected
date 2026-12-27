@@ -1,7 +1,7 @@
 // Home page layout (issue #155, migration 037): an ordered list of blocks, each shown or hidden; section rails also name a
 // section from site.ts (section definitions stay there). Pure rules only; homepage-layout-store.ts reads and saves.
 import { currentSectionKey, sections } from './sections.ts';
-import { isPartKey, normalizePart, readablePart, PART_LIMIT, type HomePart } from './homepage-parts.ts';
+import { isPartKey, keepPartFields, normalizePart, readablePart, PART_LIMIT, type HomePart } from './homepage-parts.ts';
 
 /** The fixed blocks, in today's page order. Rails (`rail-<id>`) are the only repeatable blocks. */
 export const FIXED_BLOCKS = ['intro', 'spotlight', 'featured', 'hero', 'latest_issue', 'topics', 'community', 'archive', 'cta'] as const;
@@ -32,7 +32,7 @@ export const EXTRA_DESIGNS: readonly HomepageDesign[] = ['mosaic', 'screen', 'is
 /** True when the page needs home.css: a newer design or a shown page part. Otherwise it is byte for byte what it was. */
 export const needsHomeCss = (blocks: readonly HomepageBlock[], design: HomepageDesign) => EXTRA_DESIGNS.includes(design) || blocks.some((b) => b.visible && !!b.part);
 /** Raise when public/site-design/home.css changes (the test holds them together). */
-export const HOME_CSS_VERSION = 'a613f7f8';
+export const HOME_CSS_VERSION = '1ac27eaf';
 /** Strict: for saving. An unknown design is refused (never silently replaced). */
 export function normalizeHomepageDesign(value: unknown): HomepageDesign {
   if (typeof value !== 'string' || !(DESIGNS as readonly string[]).includes(value)) throw new Error('Choose one of the front page designs.');
@@ -40,6 +40,8 @@ export function normalizeHomepageDesign(value: unknown): HomepageDesign {
 }
 /** Lenient: for reading stored data. Anything unknown is the classic design; never throws. */
 export const readableHomepageDesign = (value: unknown): HomepageDesign => typeof value === 'string' && (DESIGNS as readonly string[]).includes(value) ? value as HomepageDesign : DEFAULT_DESIGN;
+/** The most characters the stored blocks may hold: the CHECK of migration 037 (SQLite counts characters, not UTF-16 units). */
+export const LAYOUT_MAX_CHARACTERS = 30_000;
 export const RAIL_LIMIT = 8;
 export const RAIL_KEY = /^rail-[a-z0-9]{1,16}$/;
 export const isRailKey = (key: string) => RAIL_KEY.test(key);
@@ -96,20 +98,26 @@ function fillMissing(blocks: HomepageBlock[]): HomepageBlock[] {
 
 /**
  * `next` (checked by normalizeHomepageBlocks) with the stored blocks this version does not know put back where they were:
- * rails for a section a newer version added, and blocks it added. No form here shows them, so no save may remove them.
+ * rails for a section a newer version added, blocks it added, parts beyond this version's limit, and fields it added to a
+ * block or a part. No form here shows them, so no save may remove them.
  */
 export function keepUnknownBlocks(stored: unknown, next: readonly HomepageBlock[]): HomepageBlock[] {
-  const out = [...next];
+  const out = [...next], shown = new Set(readableHomepageBlocks(stored).map((b) => b.key));
   let after = -1;
   for (const raw of Array.isArray(stored) ? stored : []) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof (raw as HomepageBlock).key !== 'string') continue;
     const block = raw as HomepageBlock, at = out.findIndex((b) => b.key === block.key);
-    if (at >= 0) { after = at; continue; }
+    if (at >= 0) {
+      after = at;
+      const mine = out[at], extra = Object.fromEntries(Object.entries(block).filter(([k]) => !['key', 'visible', 'section', 'part'].includes(k)));
+      out[at] = { ...mine, ...(mine.part ? { part: keepPartFields(block.part, mine.part) } : {}), ...extra };
+      continue;
+    }
     const section = currentSectionKey(block.section);
     const unknown = isRailKey(block.key)
       ? typeof section === 'string' && !!section && !sections().some((s) => s.key === section)
-      // A page part this version can read was shown in the editor, so leaving it out is the person removing it.
-      : isPartKey(block.key) ? !readablePart(block.part)
+      // A page part the editor showed and that is left out was removed by the person; one it did not show is kept.
+      : isPartKey(block.key) ? !shown.has(block.key)
       : !(FIXED_BLOCKS as readonly string[]).includes(block.key);
     if (unknown) out.splice(++after, 0, block);
   }

@@ -7,8 +7,9 @@ export interface Picking { slot: number; q: string; page: number; pages: number;
 interface Props {
   part: HomePart; i: number; k: string; canPick: boolean; picking?: Picking;
   authors: { id: number; name: string; visible: boolean }[];
+  /** Photos the library no longer offers. */ gone: Set<string>;
 }
-const { part, i, k, canPick, picking, authors } = Astro.props;
+const { part, i, k, canPick, picking, authors, gone } = Astro.props;
 const f = PART_FIELDS[part.type];
 const n = (name: string) => `p.${i}.${name}`;
 const act = (value: string) => ({ type: 'submit' as const, name: 'action', value, formnovalidate: true, formaction: `/admin/homepage#block-${k}` });
@@ -24,7 +25,8 @@ const chosen = (part.photos ?? []).filter((p) => p.sha);
 const slots = f.photos ? [...chosen, ...(chosen.length < f.photos ? [{ sha: '', alt: '' }] : [])] : [];
 const ticked = new Set(part.people ?? []);
 const offered = authors.filter((a) => a.visible);
-const kept = [...ticked].filter((id) => !offered.some((a) => a.id === id));
+// Hidden since they were chosen. Kept until removed (a profile can come back) and counted, so they are always mentioned.
+const kept = authors.filter((a) => !a.visible && ticked.has(a.id)).map((a) => a.id);
 ---
 <input type="hidden" name={n('type')} value={part.type} />
 {f.heading && <label class="pf">Heading {part.type !== 'button' && <span class="pf-hint">(optional)</span>}<input id={`first-${k}`} name={n('heading')} value={part.heading ?? ''} /></label>}
@@ -52,13 +54,14 @@ const kept = [...ticked].filter((id) => !offered.some((a) => a.id === id));
 {f.photos && <div class="pf-photos">
   {slots.map((p, j) => <div class="pf-photo">
     <input type="hidden" name={n(`sha.${j}`)} value={p.sha} />
-    {p.sha ? <img src={`/api/admin/media/${p.sha}`} alt="" loading="lazy" /> : <span class="pf-nophoto" aria-hidden="true">No photo</span>}
+    {gone.has(p.sha) ? <span class="pf-nophoto">No longer in the library</span> : p.sha ? <img src={`/api/admin/media/${p.sha}`} alt="" loading="lazy" /> : <span class="pf-nophoto" aria-hidden="true">No photo</span>}
     <label class="pf">Describe {f.photos === 1 ? 'the photo' : `photo ${j + 1}`} for people who can’t see it<input name={n(`alt.${j}`)} value={p.alt} /></label>
     <div class="pf-photo-buttons">
       {canPick && <button class="cms-btn secondary" {...act(`pick:${i}:${j}`)}>{p.sha ? 'Change photo' : 'Choose a photo'}<span class="sr-only"> {j + 1}</span></button>}
       {p.sha && <button class="cms-btn secondary" {...act(`unpick:${i}:${j}`)}>Remove photo<span class="sr-only"> {j + 1}</span></button>}
     </div>
     {picking?.slot === j && <div class="pf-picker" id={`picker-${k}`} tabindex="-1">
+      <input type="hidden" name="pick_at" value={`${i}:${j}`} />
       <div class="pf-search">
         <label class="pf">Search the photo library<input name="pq" value={picking.q} data-picker-search /></label>
         <button class="cms-btn secondary" {...act(`pick:${i}:${j}:1`)} data-picker-go>Search</button>
@@ -79,6 +82,7 @@ const kept = [...ticked].filter((id) => !offered.some((a) => a.id === id));
   <p class="admin-note">These are author profiles. The home page shows a person only while their profile is visible and they have a published story. No contact details are shown.</p>
   {offered.length === 0 ? <p>There are no visible author profiles yet.</p> : <div class="pf-people">{offered.map((a) => <label><input type="checkbox" name={n('people')} value={a.id} checked={ticked.has(a.id)} />{a.name}</label>)}</div>}
   {kept.map((id) => <input type="hidden" name={n('people')} value={id} />)}
+  {kept.length > 0 && <div class="pf-photo-buttons"><p class="admin-note">{kept.length === 1 ? 'One person chosen earlier is no longer shown, and counts' : `${kept.length} people chosen earlier are no longer shown, and count`} toward the {f.people} until removed.</p><button class="cms-btn secondary" {...act(`drop-people:${i}`)}>Remove people who are no longer shown</button></div>}
 </fieldset>}
 {part.type === 'countdown' && <p class="admin-note">The next published event with a date is counted down automatically. When there is none, this part is not shown.</p>}
 {f.heading && <p class="admin-note">Headings can be up to {PART_TEXT.heading} characters.</p>}

@@ -99,11 +99,14 @@ function seed(dir) {
 // larger stylesheet. Exactly those are set aside; the block rows and buttons must still read the same.
 const homeScreen = (s) => s.replace(/<link rel="stylesheet" href="\/_astro\/homepage[^"]*"\s*\/?>/g, '')
   .replace(/<fieldset class="homepage-designs"[\s\S]*?<\/fieldset>/, '').replace(/<details class="homepage-parts"[\s\S]*?<\/details>/, '')
-  .replace(/(name="version" value="\d+"\s*\/?>\s*)<input type="hidden" name="page_user" value="\d+"\s*\/?>/, '$1');
+  .replace(/(name="version" value="\d+"\s*\/?>\s*)<input type="hidden" name="page_user" value="\d+"\s*\/?>/, '$1')
+  // The unseen first button (Enter saves nothing), the two messages the script shows, and Save layout repeated at the end.
+  .replace(/<button class="layout-default"[\s\S]*?<\/button>\s*<p class="homepage-unsaved" role="status" data-typed[\s\S]*?<\/p>\s*<div class="admin-error" role="alert" data-send-lost[\s\S]*?<\/div>/, '')
+  .replace(/<div class="homepage-actions homepage-actions-end"[\s\S]*?<\/div>/, '');
 
 // Issue #282 part one rebuilt the Appearance screen around fonts and styles: what must still read the same is the color
 // theme and accent choices, and which of them is selected.
-const themeChoices = (s) => JSON.stringify([...s.matchAll(/<input[^>]*name="(?:theme|accents|version)"[^>]*>/g)].map((m) => ['name', 'value', 'checked'].map((a) => new RegExp(`\\s${a}(?:="([^"]*)")?(?=[\\s/>])`).exec(m[0])?.slice(0, 2).join(':') ?? '').join('|').replace(/\s/g, '')));
+const themeChoices = (s) => JSON.stringify([...s.matchAll(/<input[^>]*name="(?:theme|section_accents|version)"[^>]*>/g)].map((m) => ['name', 'value', 'checked'].map((a) => new RegExp(`\\s${a}(?:="([^"]*)")?(?=[\\s/>])`).exec(m[0])?.slice(0, 2).join(':') ?? '').join('|').replace(/\s/g, '')));
 
 /** A story as this release stores it: the original sections in one column, added ones in the other. */
 const ORIGINAL = ['news', 'features', 'youth', 'kids'];

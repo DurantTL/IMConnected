@@ -149,7 +149,10 @@ const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g,
 // larger stylesheet. Exactly those are set aside; the block rows and buttons must still read the same.
 const homeScreen = (s) => s.replace(/<link rel="stylesheet" href="\/_astro\/homepage[^"]*"\s*\/?>/g, '')
   .replace(/<fieldset class="homepage-designs"[\s\S]*?<\/fieldset>/, '').replace(/<details class="homepage-parts"[\s\S]*?<\/details>/, '')
-  .replace(/(name="version" value="\d+"\s*\/?>\s*)<input type="hidden" name="page_user" value="\d+"\s*\/?>/, '$1');
+  .replace(/(name="version" value="\d+"\s*\/?>\s*)<input type="hidden" name="page_user" value="\d+"\s*\/?>/, '$1')
+  // The unseen first button (Enter saves nothing), the two messages the script shows, and Save layout repeated at the end.
+  .replace(/<button class="layout-default"[\s\S]*?<\/button>\s*<p class="homepage-unsaved" role="status" data-typed[\s\S]*?<\/p>\s*<div class="admin-error" role="alert" data-send-lost[\s\S]*?<\/div>/, '')
+  .replace(/<div class="homepage-actions homepage-actions-end"[\s\S]*?<\/div>/, '');
 const sameAdmin = (s) => same(s).replace(/name="seen" value="[\w-]{22}"/g, 'name="seen"') // a mark of what was shown, which now counts a person's conferences
   .replace(/<option value="communicator">[^<]*<\/option>/g, '') // an earlier release lists the role this one keeps back while conferences are off (issue #267)
   .replace(/<option value="magazine\.(view|manage)">[^<]*<\/option>/g, '') // issue #269: two new permissions to give

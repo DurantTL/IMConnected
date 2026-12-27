@@ -15,6 +15,8 @@
 #main .tile-over .card-copy :is(h2, h3, .kicker, .sep, .meta, .card-note, .dek) { color: #fff; }
 #main .tile-over > .card::after { bottom: 0; z-index: 2; background: var(--accent); }
 #main .tile-over .card-read { display: none; }
+/* A label of two lines ("Section / Category" in a narrow tile) keeps room between them. */
+#main :is(.top-mosaic, .top-screen, .top-issue, .top-headline, .top-split) .kicker { line-height: 1.4; }
 
 /* ---------- photo mosaic ---------- */
 #main .top-mosaic { grid-template-columns: minmax(0, 1fr); gap: 6px; }
@@ -31,6 +33,9 @@
   #main .top-mosaic .tile:not(.tile-lead) :is(h3) { color: var(--ink); font-size: 1.15rem; }
   #main .top-mosaic .tile:not(.tile-lead) :is(.meta, .card-note) { color: var(--ink-3); }
   #main .top-mosaic .tile:not(.tile-lead) .kicker { color: var(--brand-text); }
+  #main .top-mosaic .tile:not(.tile-lead) .kicker .sep { color: var(--ink-3); }
+  /* On the page's own background the bar needs the darker color. */
+  #main .top-mosaic .tile:not(.tile-lead) > .card::after { bottom: -6px; background: var(--sec, var(--brand-text)); }
 }
 @media (min-width: 700px) {
   #main .top-mosaic { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -64,6 +69,20 @@
   #main .top-mosaic .tile:not(.tile-lead):not(.tile-over) .card-copy { flex: 1 1 0; justify-content: center; gap: 6px; padding: 12px 14px; }
   #main .top-mosaic .tile:not(.tile-lead):not(.tile-over) .meta { display: none; }
 }
+/* Long headlines over a photo: smaller type (whole, never cut), and a little more height, so most of the photo shows. */
+#main .top-mosaic .tile-lead.tile-long.tile-over h2 { font-size: clamp(1.4rem, 2.5vw, 2.1rem); line-height: 1.15; }
+#main .top-mosaic .tile-lead.tile-longer.tile-over h2 { font-size: clamp(1.2rem, 1.9vw, 1.6rem); line-height: 1.2; }
+#main .top-mosaic .tile-lead:is(.tile-long, .tile-longer).tile-over .card-copy { gap: 6px; padding: 14px 18px 16px; }
+@media (min-width: 700px) {
+  #main .top-mosaic .tile-over:is(.tile-long, .tile-longer):not(.tile-lead) .card-copy { gap: 4px; padding: 10px 14px 12px; }
+  #main .top-mosaic .tile-over.tile-long:not(.tile-lead) h3 { font-size: 1rem; }
+  #main .top-mosaic .tile-over.tile-longer:not(.tile-lead) h3 { font-size: 0.9375rem; line-height: 1.25; }
+  #main .top-mosaic .tile-over:is(.tile-long, .tile-longer):not(.tile-lead) .meta { display: none; }
+}
+@media (min-width: 700px) and (max-width: 899px) { #main .top-mosaic:has(> .tile-longer) .tile:not(.tile-lead) { --tile-h: 330px; } }
+@media (min-width: 900px) {
+  #main .top-mosaic-3:has(> .tile-longer:not(.tile-lead)) { grid-template-rows: repeat(3, minmax(250px, 1fr)) auto; }
+}
 
 /* ---------- full-screen photo ---------- */
 #main:has(.top-screen) { container-type: inline-size; }
@@ -79,6 +98,7 @@
   #main .top-screen .tile-lead.tile-over .media { height: auto; min-height: 0; aspect-ratio: 4 / 5; flex: 0 0 auto; }
   #main .top-screen .tile-lead.tile-over .card-copy { align-self: stretch; justify-self: stretch; width: auto; margin: -72px 12px 0; padding: 18px 18px 20px; }
   #main .top-screen .tile-lead.tile-over .dek { display: none; }
+  #main .top-screen .tile-lead.tile-over > .card::after { bottom: -6px; background: var(--sec, var(--brand-text)); }
 }
 
 /* ---------- the three other stories under a lead (full-screen, half and half, big headline, print issue) ---------- */
@@ -130,6 +150,7 @@ html body:not(.admin) .top-row .card.default h3 { font-size: 1.3rem; }
 #main .top-headline > .card.lead .dek { max-width: 60ch; color: var(--ink-2); font-family: var(--sans); font-size: clamp(1.1rem, 1.6vw, 1.35rem); }
 #main .top-headline > .card.lead .meta { color: var(--ink-3); }
 #main .top-headline > .card.lead .kicker { color: var(--sec, var(--brand-text)); }
+#main .top-headline > .card.lead .kicker .sep { color: var(--ink-3); }
 #main .top-headline > .card.lead .card-read { display: none; }
 #main .top-headline > .card.lead .media { aspect-ratio: 4 / 3; margin: 0; border-radius: var(--sd-r, 0); }
 @media (min-width: 768px) { #main .top-headline > .card.lead .media { aspect-ratio: 21 / 9; } #main .top-headline > .card.lead .media[data-fit=contain] { aspect-ratio: 16 / 9; } }

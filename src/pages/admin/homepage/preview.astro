@@ -25,7 +25,10 @@ try {
   blocks = normalizeHomepageBlocks(sent);
   design = normalizeHomepageDesign(readHomepageDesignField(form, readHomepageLayout().design));
 } catch (e) {
-  error = e instanceof Error ? e.message : 'The preview could not be built.';
+  // Only words written for a person are shown (as on the editor); anything else is logged.
+  const plain = e instanceof Error && e.constructor === Error && !('code' in e);
+  if (!plain) console.error('[homepage-layout] the preview failed:', e instanceof Error ? e.message.slice(0, 200) : 'unknown error');
+  error = plain ? e.message : 'Something went wrong on the server.';
 }
 if (error) Astro.response.status = 400;
 let stories: Awaited<ReturnType<typeof getPublicStories>> | undefined;
