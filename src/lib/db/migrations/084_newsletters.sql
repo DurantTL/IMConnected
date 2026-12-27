@@ -7,6 +7,8 @@ CREATE TABLE newsletter_editions (
   preview TEXT NOT NULL DEFAULT '',
   group_key TEXT NOT NULL DEFAULT '',
   issue INTEGER,
+  -- The date line in the email, as typed ("December 2026").
+  date_label TEXT NOT NULL DEFAULT '',
   data TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 1,
   status TEXT NOT NULL DEFAULT 'open',
@@ -22,17 +24,25 @@ CREATE TABLE newsletter_pictures (
   file TEXT PRIMARY KEY,
   width INTEGER NOT NULL,
   height INTEGER NOT NULL,
+  bytes INTEGER NOT NULL,
+  -- 1: kept as it came, too large for email or turned by a camera note, until the builder makes a proper copy.
+  raw INTEGER NOT NULL DEFAULT 0,
   created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   created_at INTEGER NOT NULL
 ) STRICT;
 
 -- Which editions mention which picture: a picture has a public address only while a row here names it.
+-- `kept` = 1: the edition was done or exported with it, so it may be in an email already sent and stays whatever the edition
+-- becomes. `story` is the slug its photo was copied from, or ''.
 CREATE TABLE newsletter_edition_pictures (
   edition_id INTEGER NOT NULL REFERENCES newsletter_editions(id) ON DELETE CASCADE,
   file TEXT NOT NULL,
-  PRIMARY KEY (edition_id, file)
+  story TEXT NOT NULL DEFAULT '',
+  kept INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (edition_id, file, story)
 ) STRICT;
 CREATE INDEX newsletter_edition_pictures_file ON newsletter_edition_pictures (file);
+CREATE INDEX newsletter_edition_pictures_story ON newsletter_edition_pictures (story) WHERE story <> '';
 
 INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('admin', 'newsletter.edit', 'all'),

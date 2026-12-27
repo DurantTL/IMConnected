@@ -508,6 +508,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/drafts\/\d{1,12}(\/notes)?$/,
   /^\/admin\/media(\/[0-9a-f]{64})?$/,
   /^\/admin\/designs(\/\d{1,12}|\/templates)?$/, /^\/admin\/newsletters(\/\d{1,12})?$/,
+  /^\/api\/admin\/newsletters\/(stories|picture\/[0-9a-f]{64}\.(jpg|png))$/,
   /^\/api\/admin\/(media\/[0-9a-f]{64}|photos\/\d{1,12}|pages\/\d{1,12}\/photos\/[0-9a-f]{64})$/,
   /^\/admin\/(authors|churches|topics)(\/\d{1,12})?$/,
   /^\/admin\/authors\/\d{1,12}\/photo$/,
@@ -561,7 +562,7 @@ const ROUTES: Route[] = [
   route(/^\/(api\/)?admin\/pages(\/.*)?$/, ['page.manage']),
   // Email editions (issue #275): which edition is the store's to decide (another group's answers 404).
   route(/^\/admin\/newsletters(\/add|\/\d{1,12})?$/, ['newsletter.edit']),
-  route(/^\/api\/admin\/newsletters\/(\d{1,12}\/(save|export)|pictures|picture\/[0-9a-f]{64}\.(jpg|png))$/, ['newsletter.edit']),
+  route(/^\/api\/admin\/newsletters\/(\d{1,12}\/(save|export)|pictures|stories|picture\/[0-9a-f]{64}\.(jpg|png))$/, ['newsletter.edit']),
   route(/^\/admin\/issues$/, ['issue.manage']),
   route(/^\/admin\/magazine\/sections$/, ['magazine.manage']),
   route(/^(\/api\/admin\/magazine\/place|\/admin\/magazine(\/text)?)$/, ['magazine.view', 'magazine.manage']),

@@ -19,7 +19,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   let data: unknown;
   try { data = JSON.parse(String(form.get('data') ?? '')); } catch { return json(400, { ok: false, message: 'The edition could not be read.' }); }
   const read = (name: string) => String(form.get(name) ?? '');
-  const saved = saveEdition(user.id, id, Number(read('version')), { name: read('name'), subject: read('subject'), preview: read('preview'), group: read('group'), issue: read('issue'), status: read('status'), data }, clientIp(request, clientAddress));
+  const saved = saveEdition(user.id, id, Number(read('version')), { name: read('name'), subject: read('subject'), preview: read('preview'), group: read('group'), issue: read('issue'), status: read('status'), date: read('date'), data }, clientIp(request, clientAddress));
   if (saved.ok) return json(200, { ok: true, version: saved.value });
   if (saved.error === 'conflict') {
     const now = getEdition(user, id);
