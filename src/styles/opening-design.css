@@ -26,7 +26,7 @@ body:not(.admin) .article .opening-ordinary > .opening-words { font: 400 1.0625r
   .opening-design { width: 100cqw; margin: 0 0 24px calc(50% - 50cqw); }
   .opening-design .ds-canvas { border-radius: 0; }
 }
-/* On paper: the ordinary heading, summary and photos in black, never the design. */
+/* On paper: the ordinary heading and summary in black, then the photos, never the design. */
 @media print {
   .opening-design { width: auto; margin: 0 0 12px; }
   .opening-design .opening-ordinary { padding: 0; }

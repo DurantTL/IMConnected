@@ -811,6 +811,7 @@ async function browserChecks() {
     const img = document.querySelector('.opening-ordinary img').getBoundingClientRect(), natural = document.querySelector('.opening-ordinary img');
     return { design: seen(document.querySelector('.opening-design .ds-canvas')), heads: heads.map((e) => [e.textContent, getComputedStyle(e).color]), dek: [...document.querySelectorAll('.opening-dek')].filter(seen).map((e) => getComputedStyle(e).color), shape: img.width / img.height, whole: natural.naturalWidth / natural.naturalHeight };
   });
+  check('printed: the heading comes before the photos', await printed.evaluate(() => document.querySelector('.opening-title').getBoundingClientRect().top < document.querySelector('.opening-ordinary img').getBoundingClientRect().top));
   check('printed: no design, one black heading, the summary, and the photo in its own shape', !paper.design && paper.heads.length === 1 && paper.heads[0][1] === 'rgb(0, 0, 0)' && String(paper.dek) === 'rgb(0, 0, 0)' && Math.abs(paper.shape - paper.whole) < 0.02, JSON.stringify(paper));
   await shot(printed, 'print-opening.png', { fullPage: true });
   await printed.context().close();
@@ -877,6 +878,13 @@ async function browserChecks() {
     await settled(page);
     const facts = await scene(page);
     check(`scenes at ${width}: the photo stays`, facts.position === 'sticky' && facts.height > 600, JSON.stringify(facts));
+    // L6: while a photo stays, it is at the very top of the window with nothing empty above it, and as tall as the window.
+    const strips = await page.evaluate(() => [...document.querySelectorAll('.scene')].map((s, i) => {
+      scrollTo({ top: scrollY + s.getBoundingClientRect().top + (i === 2 ? 20 : 150), behavior: 'instant' });
+      const r = s.querySelector('.scene-photo').getBoundingClientRect();
+      return [Math.round(r.top), Math.round(r.bottom - innerHeight), document.elementFromPoint(20, 4)?.closest('.scene-photo') ? 'photo' : 'other'];
+    }));
+    check(`scenes at ${width}: no empty strip above a photo`, strips.length === 3 && strips.every(([top, bottom, at]) => top === 0 && bottom === 0 && at === 'photo'), JSON.stringify(strips));
     // L6: every photo fills its place, cut around its focal point, and the words leave some of it to be seen.
     const fill = await page.evaluate(() => [...document.querySelectorAll('.scene')].map((s) => {
       s.scrollIntoView({ behavior: 'instant' });
@@ -889,12 +897,12 @@ async function browserChecks() {
     check(`scenes at ${width}: no sideways scroll`, await sideways(page) <= 0, String(await sideways(page)));
     const top = await page.evaluate(() => document.querySelector('.scenes').getBoundingClientRect().top + scrollY);
     for (const [name, at] of [['1', 0], ['2', 0.45], ['3', 1.6]]) {
-      await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), top - 90 + at * (width === 390 ? 844 : 800));
+      await page.evaluate((y) => scrollTo({ top: y, behavior: 'instant' }), top + at * (width === 390 ? 844 : 800));
       await page.waitForTimeout(400);
       await shot(page, `scenes-${width}-${name}.png`);
     }
     const held = await page.evaluate(() => { const s = document.querySelectorAll('.scene')[1]; s.scrollIntoView({ behavior: 'instant' }); window.scrollBy(0, 200); return s.querySelector('.scene-photo').getBoundingClientRect().top; });
-    check(`scenes at ${width}: it stays below the header while the page moves`, held >= 60 && held <= 90, String(held));
+    check(`scenes at ${width}: it stays at the top of the window while the page moves`, held === 0, String(held));
     if (width !== 768) await axe(page, `scroll scenes at ${width}`);
     await page.context().close();
   }

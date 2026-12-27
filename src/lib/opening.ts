@@ -204,9 +204,9 @@ export function renderOpening(opening: Opening, story: OpeningStory): { html: st
   const texts = design.layers.filter((l): l is TextLayer => l.type === 'text' && !!l.text.trim());
   const plainPhotos = [...new Set(photoBoxes(design).filter(Boolean).map((k) => opening.photos[k]))];
   const ordinary = `<div class="opening-ordinary">`
-    + plainPhotos.map((url) => `<img class="on-whole on-paper" src="${esc(url)}" alt="${esc(story.alts[url] ?? '')}">`).join('')
     + (whole === null ? '' : `<p class="opening-title on-whole on-paper" role="heading" aria-level="1">${esc(story.title)}</p>`)
     + texts.filter((l) => l.id !== whole && !says.quiet.has(l.id)).map((l) => `<p class="${says.dek === l.id ? 'opening-dek on-whole on-paper' : 'opening-words on-whole'}" data-for="${l.id}">${esc(says.dek === l.id ? story.dek : l.text)}</p>`).join('')
+    + plainPhotos.map((url) => `<img class="on-whole on-paper" src="${esc(url)}" alt="${esc(story.alts[url] ?? '')}">`).join('')
     + '</div>';
   const steps = (size: 'wide' | 'phone'): string => texts.map((source) => {
     const layer = placed(source, size);
