@@ -1,0 +1,15 @@
+---
+// The two audience screens (issues #279, #280), as the prototype's tabs: links, so they work without JavaScript.
+import { can } from '../lib/permissions';
+interface Props { current: 'results' | 'links' }
+const { current } = Astro.props;
+const user = Astro.locals.user!;
+---
+{can(user, 'audience.links') && (
+  <nav class="au-tabs" aria-label="Audience tools">
+    <ul>
+      <li><a href="/admin/audience" aria-current={current === 'results' ? 'page' : undefined}>Results</a></li>
+      <li><a href="/admin/audience/links" aria-current={current === 'links' ? 'page' : undefined}>Campaign links</a></li>
+    </ul>
+  </nav>
+)}

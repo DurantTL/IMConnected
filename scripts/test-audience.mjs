@@ -350,7 +350,7 @@ async function calls(dir, pages) {
     check(`${name} is not in the database`, !file.includes(needle));
     check(`${name} is not in the log`, !log.includes(needle));
   }
-  const columns = q("SELECT m.name t, p.name c FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.name LIKE 'audience_%' AND m.type = 'table' AND m.name NOT IN ('audience_settings', 'audience_days')").map((x) => `${x.t.slice(9)}.${x.c}`).sort().join();
+  const columns = q("SELECT m.name t, p.name c FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.name LIKE 'audience_%' AND m.type = 'table' AND m.name NOT IN ('audience_settings', 'audience_days', 'audience_links')").map((x) => `${x.t.slice(9)}.${x.c}`).sort().join();
   check('the tables hold days, names and totals only', q('PRAGMA table_info(audience_days)').map((x) => x.name).join() === 'day,kept' && columns === 'campaigns.campaign,campaigns.day,campaigns.medium,campaigns.source,campaigns.views,pages.day,pages.path,pages.views,sources.day,sources.host,sources.views', columns);
 }
 

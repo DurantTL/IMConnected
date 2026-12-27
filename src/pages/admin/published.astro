@@ -14,6 +14,7 @@ import { publishedHref } from '../../lib/admin-back';
 import { correctionCounts } from '../../lib/story-notes';
 import { can, storyScope } from '../../lib/permissions';
 import SectionNote from '../../components/SectionNote.astro';
+import { linkableStories } from '../../lib/campaign-links';
 import { siteUrl } from '../../lib/draft-http';
 import BulkBar from '../../components/BulkBar.astro';
 import { inZone, inPlaceWords } from '../../lib/organization';
@@ -36,6 +37,7 @@ let facets: { issues: number[]; years: string[] } = { issues: [], years: [] };
 let kindCounts = { all: 0, story: 0, announcement: 0, event: 0 };
 let sectionCounts: Record<string, number> = {};
 let loadFailed = false;
+let linkable = new Set<string>(); // stories this person may make a campaign link to (issue #280)
 // Issue #191: administrators get a link to a story's public corrections.
 let copies = new Map<string, PhotoCopies>(); // newsletter editions that keep a copy of a photo (issue #275)
 let corrections = new Map<string, { storyId: number; n: number }>();
@@ -43,6 +45,7 @@ try {
   const res = listStoriesPage(f, scope);
   ({ items, total, page, pages } = res);
   copies = editionsWithPhotosOf(Astro.locals.user!, items.map((r) => r.slug));
+  linkable = linkableStories(Astro.locals.user!, items.map((r) => r.slug));
   if (can(Astro.locals.user!, 'correction.remove')) corrections = correctionCounts(items.map((r) => r.slug));
   counts = publishedCounts(scope, Date.now(), f.kind);
   facets = publishedFacets(scope);
@@ -241,6 +244,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
                   <input type="hidden" name="back" value={backValue} />
                   <button class="cms-btn danger" type="submit">Unpublish<span class="adm-sr"> {r.title || r.slug}</span></button>
                 </form>
+                {linkable.has(r.slug) && kindOn(r.kind) && <div class="adm-own-line"><a class="cms-btn secondary" href={`/admin/audience/links?page=/stories/${r.slug}/#new`}>Campaign link<span class="adm-sr"> for {r.title || r.slug}</span></a></div>}
               </td>
             </tr>
           ))}

@@ -3,6 +3,7 @@
 // permanent redirect. The middleware keeps only 200 responses in the page cache.
 import SitePage from '../../components/SitePage.astro';
 import { findPublicPage } from '../../lib/pages';
+import { keepQuery } from '../../lib/pagination';
 import { renderPageBody } from '../../lib/page-render';
 import { unavailableResponse } from '../../lib/public-stories';
 export const prerender = false;
@@ -16,7 +17,7 @@ try {
   return unavailableResponse();
 }
 if (!found) return gone();
-if (found.kind === 'redirect') return new Response(null, { status: 301, headers: { Location: `/pages/${found.slug}/`, 'Cache-Control': 'no-store' } });
+if (found.kind === 'redirect') return new Response(null, { status: 301, headers: { Location: keepQuery(`/pages/${found.slug}/`, Astro.url), 'Cache-Control': 'no-store' } });
 const page = found.page;
 const content = page.liveContent!;
 const urlFor = (p: { sha: string; ext: string }) => `/page-media/${page.id}/${p.sha}.${p.ext}`;
