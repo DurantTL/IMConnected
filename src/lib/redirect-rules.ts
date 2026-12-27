@@ -11,7 +11,7 @@ export const IMPORT_MAX_ROWS = 5000;
 export const MISSED_PATH_MAX = 200;
 
 /** Forwards never apply to these first parts of an address: the dashboard, the APIs and files. */
-const NEVER = new Set(['admin', 'api', 'media', 'page-media', '_astro']);
+const NEVER = new Set(['admin', 'api', 'media', 'page-media', 'home-media', '_astro']);
 
 export interface ReadPath {
   /** Decoded once, without a trailing slash. */

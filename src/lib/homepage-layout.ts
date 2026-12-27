@@ -1,6 +1,7 @@
 // Home page layout (issue #155, migration 037): an ordered list of blocks, each shown or hidden; section rails also name a
 // section from site.ts (section definitions stay there). Pure rules only; homepage-layout-store.ts reads and saves.
 import { currentSectionKey, sections } from './sections.ts';
+import { isPartKey, normalizePart, readablePart, PART_LIMIT, type HomePart } from './homepage-parts.ts';
 
 /** The fixed blocks, in today's page order. Rails (`rail-<id>`) are the only repeatable blocks. */
 export const FIXED_BLOCKS = ['intro', 'spotlight', 'featured', 'hero', 'latest_issue', 'topics', 'community', 'archive', 'cta'] as const;
@@ -9,18 +10,29 @@ export type FixedBlockKey = typeof FIXED_BLOCKS[number];
 export const OPTIONAL_BLOCKS = ['notices'] as const;
 export type OptionalBlockKey = typeof OPTIONAL_BLOCKS[number];
 const known = (key: string) => (FIXED_BLOCKS as readonly string[]).includes(key) || (OPTIONAL_BLOCKS as readonly string[]).includes(key);
-export interface HomepageBlock { key: string; visible: boolean; section?: string }
-export interface HomepageLayout { version: number; blocks: HomepageBlock[]; design: HomepageDesign }
+export interface HomepageBlock { key: string; visible: boolean; section?: string; /** A page part (issue #282); its key is `part-<id>`. */ part?: HomePart }
+export interface HomepageLayout { version: number; blocks: HomepageBlock[]; design: HomepageDesign; /** The stored design is from a newer version: shown as Classic, kept until one is chosen. */ unknownDesign?: true }
 
 /** Front page designs for the Top stories block (issue #192). They change only how the same stories are laid out. */
-export const DESIGNS = ['classic', 'newspaper', 'cover'] as const;
+export const DESIGNS = ['classic', 'newspaper', 'cover', 'mosaic', 'screen', 'issue', 'headline', 'split'] as const;
 export type HomepageDesign = typeof DESIGNS[number];
 export const DEFAULT_DESIGN: HomepageDesign = 'classic';
 export const DESIGN_INFO: Record<HomepageDesign, { label: string; note: string }> = {
   classic: { label: 'Classic', note: 'A lead story with the latest stories beside it. Today\u2019s page.' },
   newspaper: { label: 'Newspaper', note: 'One dominant lead and a column of headlines, separated by rules.' },
   cover: { label: 'Magazine cover', note: 'One large lead photo with its headline beneath, then three more stories.' },
+  mosaic: { label: 'Photo mosaic', note: 'Photos fitted together like a collage, with headlines on them.' },
+  screen: { label: 'Full-screen photo', note: 'The lead photo edge to edge with its headline over it, then three more stories.' },
+  issue: { label: 'News and print issue', note: 'The stories beside the latest newsletter issue and its cover.' },
+  headline: { label: 'Big headline', note: 'The lead headline in very large lettering, its photo below, then three stories in words.' },
+  split: { label: 'Half and half', note: 'The lead photo beside its headline on a block of color.' },
 };
+/** The designs styled by public/site-design/home.css (the first three are in the main stylesheet). */
+export const EXTRA_DESIGNS: readonly HomepageDesign[] = ['mosaic', 'screen', 'issue', 'headline', 'split'];
+/** True when the page needs home.css: a newer design or a shown page part. Otherwise it is byte for byte what it was. */
+export const needsHomeCss = (blocks: readonly HomepageBlock[], design: HomepageDesign) => EXTRA_DESIGNS.includes(design) || blocks.some((b) => b.visible && !!b.part);
+/** Raise when public/site-design/home.css changes (the test holds them together). */
+export const HOME_CSS_VERSION = 'a613f7f8';
 /** Strict: for saving. An unknown design is refused (never silently replaced). */
 export function normalizeHomepageDesign(value: unknown): HomepageDesign {
   if (typeof value !== 'string' || !(DESIGNS as readonly string[]).includes(value)) throw new Error('Choose one of the front page designs.');
@@ -96,6 +108,8 @@ export function keepUnknownBlocks(stored: unknown, next: readonly HomepageBlock[
     const section = currentSectionKey(block.section);
     const unknown = isRailKey(block.key)
       ? typeof section === 'string' && !!section && !sections().some((s) => s.key === section)
+      // A page part this version can read was shown in the editor, so leaving it out is the person removing it.
+      : isPartKey(block.key) ? !readablePart(block.part)
       : !(FIXED_BLOCKS as readonly string[]).includes(block.key);
     if (unknown) out.splice(++after, 0, block);
   }
@@ -104,8 +118,8 @@ export function keepUnknownBlocks(stored: unknown, next: readonly HomepageBlock[
 
 /** Strict: for saving. Refuses anything unknown, repeated, over the rail limit, or with an invalid section. Missing fixed blocks are added. */
 export function normalizeHomepageBlocks(value: unknown): HomepageBlock[] {
-  if (!Array.isArray(value) || value.length > FIXED_BLOCKS.length + OPTIONAL_BLOCKS.length + RAIL_LIMIT) throw new Error('The home page layout could not be read.');
-  const seen = new Set<string>(), railSections = new Set<string>(); let rails = 0;
+  if (!Array.isArray(value) || value.length > FIXED_BLOCKS.length + OPTIONAL_BLOCKS.length + RAIL_LIMIT + PART_LIMIT) throw new Error('The home page layout could not be read.');
+  const seen = new Set<string>(), railSections = new Set<string>(); let rails = 0, parts = 0;
   const blocks = value.map((raw): HomepageBlock => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Each home page block needs a key.');
     const r = raw as Record<string, unknown>;
@@ -120,6 +134,11 @@ export function normalizeHomepageBlocks(value: unknown): HomepageBlock[] {
       railSections.add(section);
       return { key: r.key, visible: r.visible, section };
     }
+    if (isPartKey(r.key)) {
+      if (++parts > PART_LIMIT) throw new Error(`Use at most ${PART_LIMIT} page parts.`);
+      try { return { key: r.key, visible: r.visible, part: normalizePart(r.part) }; }
+      catch (e) { throw Object.assign(e as Error, { blockKey: r.key }); }
+    }
     if (!known(r.key)) throw new Error('Each home page block must be known and appear once.');
     return { key: r.key, visible: r.visible };
   });
@@ -131,7 +150,7 @@ export function normalizeHomepageBlocks(value: unknown): HomepageBlock[] {
 /** Lenient: for reading stored data. Drops unknown, repeated or invalid blocks and restores missing fixed ones; never throws. */
 export function readableHomepageBlocks(value: unknown): HomepageBlock[] {
   if (!Array.isArray(value)) return defaultBlocks();
-  const seen = new Set<string>(), railSections = new Set<string>(), kept: HomepageBlock[] = []; let rails = 0;
+  const seen = new Set<string>(), railSections = new Set<string>(), kept: HomepageBlock[] = []; let rails = 0, parts = 0;
   for (const raw of value) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
     const r = raw as Record<string, unknown>;
@@ -140,6 +159,9 @@ export function readableHomepageBlocks(value: unknown): HomepageBlock[] {
       const section = currentSectionKey(r.section);
       if (typeof section !== 'string' || !sections().some((s) => s.key === section) || rails >= RAIL_LIMIT || railSections.has(section)) continue; // one rail per section: a later repeat is dropped
       railSections.add(section); rails++; seen.add(r.key); kept.push({ key: r.key, visible: r.visible, section });
+    } else if (isPartKey(r.key)) {
+      const part = readablePart(r.part);
+      if (part && parts < PART_LIMIT) { parts++; seen.add(r.key); kept.push({ key: r.key, visible: r.visible, part }); }
     } else if (known(r.key)) { seen.add(r.key); kept.push({ key: r.key, visible: r.visible }); }
   }
   const full = fillMissing(kept);

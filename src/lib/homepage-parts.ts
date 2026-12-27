@@ -1,0 +1,153 @@
+// Page parts a person can add to the home page (issue #282, part two). Pure rules only: the stored shape, the limits, the
+// strict check for saving and the lenient one for reading. Parts live in the homepage_layout row's blocks as
+// {key:'part-<id>', visible, part:{type,...}}: an earlier release ignores them on the page and keeps them when it saves.
+import { navigationHref } from './site-navigation.ts';
+
+export const PART_TYPES = ['quote', 'links', 'phototext', 'gallery', 'faq', 'countdown', 'button', 'people'] as const;
+export type PartType = typeof PART_TYPES[number];
+export const PART_LIMIT = 12;
+export const PART_KEY = /^part-[a-z0-9]{1,16}$/;
+export const isPartKey = (key: string) => PART_KEY.test(key);
+export const PART_INFO: Record<PartType, { label: string; note: string }> = {
+  quote: { label: 'Quote or verse', note: 'A short line in large lettering, with who said it or where it is from.' },
+  links: { label: 'Quick links', note: 'Up to eight big links, such as “Find a church” or “Send a prayer request”.' },
+  phototext: { label: 'Photo and text', note: 'One photo from the library beside a heading and a few words.' },
+  gallery: { label: 'Photo gallery', note: 'Up to eight photos from the library.' },
+  faq: { label: 'Questions and answers', note: 'Readers open a question to read its answer.' },
+  countdown: { label: 'Countdown to the next event', note: 'How many days until the next event you have published.' },
+  button: { label: 'Button', note: 'A colored band with one button, for example for giving.' },
+  people: { label: 'People', note: 'Author profiles that are already public, with their photos and titles.' },
+};
+export interface PartPhoto { sha: string; alt: string }
+export interface PartLink { label: string; href: string }
+export interface PartQuestion { q: string; a: string }
+export interface HomePart {
+  type: PartType;
+  heading?: string; text?: string; by?: string; label?: string; href?: string;
+  links?: PartLink[]; photos?: PartPhoto[]; questions?: PartQuestion[]; people?: number[];
+}
+/** Which fields each type has, and how many rows its list holds. */
+export const PART_FIELDS: Record<PartType, { heading?: true; text?: number; by?: true; button?: true; links?: number; photos?: number; questions?: number; people?: number }> = {
+  quote: { text: 300, by: true },
+  links: { heading: true, links: 8 },
+  phototext: { heading: true, text: 1000, photos: 1 },
+  gallery: { heading: true, photos: 8 },
+  faq: { heading: true, questions: 8 },
+  countdown: { heading: true },
+  button: { heading: true, text: 300, button: true },
+  people: { heading: true, people: 12 },
+};
+export const PART_TEXT = { heading: 80, by: 100, label: 60, href: 500, link: 60, q: 200, a: 1000, alt: 300 } as const;
+export const isPartType = (v: unknown): v is PartType => typeof v === 'string' && (PART_TYPES as readonly string[]).includes(v);
+export const newPartKey = (taken: Set<string>): string => {
+  let key: string;
+  do { key = `part-${Math.random().toString(36).slice(2, 10).padEnd(8, '0')}`; } while (taken.has(key));
+  return key;
+};
+
+const SHA = /^[0-9a-f]{64}$/;
+const line = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').normalize('NFC').trim() : '');
+const lines = (v: unknown) => (typeof v === 'string' ? v.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').replace(/\t/g, ' ').normalize('NFC').trim() : '');
+const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : []);
+const safeHref = (v: unknown) => { try { return navigationHref(line(v)); } catch { return ''; } };
+
+/**
+ * The part as stored: only its type's fields, empty ones and empty rows left out. `strict` (saving) refuses anything over a
+ * limit, half-filled rows, bad addresses and undescribed photos with words naming the field; nothing is ever cut. Lenient
+ * (reading) drops what it cannot use and keeps the rest.
+ */
+function clean(raw: Record<string, unknown>, type: PartType, strict: boolean): HomePart {
+  const f = PART_FIELDS[type], out: HomePart = { type };
+  const fail = (words: string) => { throw new Error(`${PART_INFO[type].label}: ${words}`); };
+  const fit = (value: string, max: number, name: string) => { if (strict && value.length > max) fail(`${name} can be at most ${max} characters (now ${value.length}).`); return value; };
+  const address = (value: unknown, name: string) => {
+    const typed = line(value);
+    if (!typed) return '';
+    fit(typed, PART_TEXT.href, name);
+    const href = safeHref(typed);
+    if (!href && strict) fail(`${name} must be a page on this site, such as /news/, or a full address beginning https://.`);
+    return href;
+  };
+  if (f.heading) { const v = fit(line(raw.heading), PART_TEXT.heading, 'The heading'); if (v) out.heading = v; }
+  if (f.text) { const v = fit(type === 'quote' ? line(raw.text) : lines(raw.text), f.text, type === 'quote' ? 'The quote' : 'The text'); if (v) out.text = v; }
+  if (f.by) { const v = fit(line(raw.by), PART_TEXT.by, 'Who said it'); if (v) out.by = v; }
+  if (f.button) {
+    const label = fit(line(raw.label), PART_TEXT.label, 'The button words'), href = address(raw.href, 'The button address');
+    if (strict && !!label !== !!href) fail('give the button both its words and its address, or neither.');
+    if (label) out.label = label;
+    if (href) out.href = href;
+  }
+  if (f.links) {
+    const rows: PartLink[] = [];
+    list(raw.links).forEach((r, i) => {
+      const label = fit(line(r.label), PART_TEXT.link, `The words of link ${i + 1}`), href = address(r.href, `The address of link ${i + 1}`);
+      if (label && href) rows.push({ label, href });
+      else if (strict && (label || href)) fail(`link ${i + 1} needs both its words and its address.`);
+    });
+    if (strict && rows.length > f.links) fail(`use at most ${f.links} links.`);
+    if (rows.length) out.links = rows.slice(0, f.links);
+  }
+  if (f.questions) {
+    const rows: PartQuestion[] = [];
+    list(raw.questions).forEach((r, i) => {
+      const q = fit(line(r.q), PART_TEXT.q, `Question ${i + 1}`), a = fit(lines(r.a), PART_TEXT.a, `Answer ${i + 1}`);
+      if (q && a) rows.push({ q, a });
+      else if (strict && (q || a)) fail(`question ${i + 1} needs both a question and an answer.`);
+    });
+    if (strict && rows.length > f.questions) fail(`use at most ${f.questions} questions.`);
+    if (rows.length) out.questions = rows.slice(0, f.questions);
+  }
+  if (f.photos) {
+    const rows: PartPhoto[] = [];
+    list(raw.photos).forEach((r, i) => {
+      const sha = typeof r.sha === 'string' && SHA.test(r.sha) ? r.sha : '', alt = fit(line(r.alt), PART_TEXT.alt, `The description of photo ${i + 1}`);
+      if (!sha) { if (strict && alt) fail(`choose a photo for the description of photo ${i + 1}, or clear it.`); return; }
+      if (strict && !alt) fail(`describe photo ${i + 1} for people who can’t see it.`);
+      rows.push({ sha, alt });
+    });
+    if (strict && rows.length > f.photos) fail(`use at most ${f.photos} photos.`);
+    if (rows.length) out.photos = rows.slice(0, f.photos);
+  }
+  if (f.people) {
+    const ids = [...new Set((Array.isArray(raw.people) ? raw.people : []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))];
+    if (strict && ids.length > f.people) fail(`choose at most ${f.people} people.`);
+    if (ids.length) out.people = ids.slice(0, f.people);
+  }
+  return out;
+}
+
+export function normalizePart(value: unknown): HomePart {
+  const raw = value as Record<string, unknown> | null;
+  if (!raw || typeof raw !== 'object' || !isPartType(raw.type)) throw new Error('A page part could not be read.');
+  return clean(raw, raw.type, true);
+}
+/** A stored part this version knows, or null (kept as it is in storage and never shown). */
+export function readablePart(value: unknown): HomePart | null {
+  const raw = value as Record<string, unknown> | null;
+  return raw && typeof raw === 'object' && isPartType(raw.type) ? clean(raw, raw.type, false) : null;
+}
+
+/** The fields of the part in row `i` of the layout form, exactly as typed (empty rows included). */
+export function readPartForm(form: FormData, i: number): HomePart {
+  const get = (name: string) => { const v = form.get(`p.${i}.${name}`); return typeof v === 'string' ? v.replace(/\r\n?/g, '\n') : ''; };
+  const type = get('type');
+  if (!isPartType(type)) return { type: type as PartType };
+  const f = PART_FIELDS[type], out: HomePart = { type };
+  if (f.heading) out.heading = get('heading');
+  if (f.text) out.text = get('text');
+  if (f.by) out.by = get('by');
+  if (f.button) { out.label = get('label'); out.href = get('href'); }
+  const rows = <T>(first: string, make: (j: number) => T): T[] => { const all: T[] = []; for (let j = 0; j < 20 && form.has(`p.${i}.${first}.${j}`); j++) all.push(make(j)); return all; };
+  if (f.links) out.links = rows('link', (j) => ({ label: get(`link.${j}`), href: get(`url.${j}`) }));
+  if (f.questions) out.questions = rows('q', (j) => ({ q: get(`q.${j}`), a: get(`a.${j}`) }));
+  if (f.photos) out.photos = rows('sha', (j) => ({ sha: get(`sha.${j}`), alt: get(`alt.${j}`) }));
+  if (f.people) out.people = form.getAll(`p.${i}.people`).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0);
+  return out;
+}
+
+/** A short name for a part's row, so two of a kind can be told apart. */
+export function partName(part: HomePart): string {
+  const words = (part.heading || part.text || '').replace(/\s+/g, ' ').trim();
+  const label = PART_INFO[part.type]?.label ?? 'Page part';
+  return words ? `${label}: ${words.length > 30 ? `${words.slice(0, 30).trimEnd()}…` : words}` : label;
+}

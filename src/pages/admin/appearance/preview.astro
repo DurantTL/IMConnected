@@ -3,6 +3,8 @@ import { can } from '../../../lib/permissions';
 // Administrator-only preview of the home page or one live story in an unsaved color theme (issue #196). It renders the
 // real public page. It saves nothing, writes no audit entry and never touches the public page cache: the middleware does
 // not cache /admin paths, hardens them (no-store, noindex), checks the role and the request's Origin before this runs.
+import { homeExtras } from '../../../lib/homepage-data';
+import { needsHomeCss, HOME_CSS_VERSION } from '../../../lib/homepage-layout';
 import HomePage from '../../../components/HomePage.astro';
 import SectionList from '../../../components/SectionList.astro';
 import StoryPage from '../../../components/StoryPage.astro';
@@ -53,5 +55,5 @@ const listed = section && stories ? inSection(stories, section.key) : [];
 ) : view ? (
   <StoryPage author={view.author} story={view.story} related={view.related} tagged={view.tagged} inlinePhotoUrls={view.used} inlinePhotoIndices={view.usedPhotoIndices} dropCapFits={view.dropCapFits} audioTop={view.audioTop} videoTop={view.videoTop}><Fragment set:html={view.html} /></StoryPage>
 ) : (
-  <Base current="home" title="Color theme preview" noindex><HomePage stories={stories!} blocks={layout.blocks} design={layout.design} /></Base>
+  <Base current="home" title="Color theme preview" noindex>{needsHomeCss(layout.blocks, layout.design) && <link rel="stylesheet" href={`/site-design/home.css?v=${HOME_CSS_VERSION}`} slot="head" />}<HomePage stories={stories!} blocks={layout.blocks} design={layout.design} extras={homeExtras(layout.blocks, layout.design, stories!)} /></Base>
 )}

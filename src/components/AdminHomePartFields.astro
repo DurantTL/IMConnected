@@ -1,0 +1,84 @@
+---
+// The fields of one page part in the home page layout editor (issue #282). Plain form fields named p.<row>.*, so
+// everything works without JavaScript; every value typed is put back after any button.
+import { PART_FIELDS, PART_TEXT, type HomePart } from '../lib/homepage-parts';
+
+export interface Picking { slot: number; q: string; page: number; pages: number; total: number; items: { sha: string; alt: string }[] }
+interface Props {
+  part: HomePart; i: number; k: string; canPick: boolean; picking?: Picking;
+  authors: { id: number; name: string; visible: boolean }[];
+}
+const { part, i, k, canPick, picking, authors } = Astro.props;
+const f = PART_FIELDS[part.type];
+const n = (name: string) => `p.${i}.${name}`;
+const act = (value: string) => ({ type: 'submit' as const, name: 'action', value, formnovalidate: true, formaction: `/admin/homepage#block-${k}` });
+/** Rows that are filled in, then blank ones up to the limit; all but the first few blank ones are folded away. */
+const rows = <T,>(filled: T[], limit: number, blank: T) => {
+  const all = [...filled, ...Array.from({ length: Math.max(0, limit - filled.length) }, () => blank)];
+  const open = Math.min(limit, Math.max(3, filled.length + 1));
+  return { open: all.slice(0, open), more: all.slice(open), from: open };
+};
+const links = f.links ? rows(part.links ?? [], f.links, { label: '', href: '' }) : null;
+const questions = f.questions ? rows(part.questions ?? [], f.questions, { q: '', a: '' }) : null;
+const chosen = (part.photos ?? []).filter((p) => p.sha);
+const slots = f.photos ? [...chosen, ...(chosen.length < f.photos ? [{ sha: '', alt: '' }] : [])] : [];
+const ticked = new Set(part.people ?? []);
+const offered = authors.filter((a) => a.visible);
+const kept = [...ticked].filter((id) => !offered.some((a) => a.id === id));
+---
+<input type="hidden" name={n('type')} value={part.type} />
+{f.heading && <label class="pf">Heading {part.type !== 'button' && <span class="pf-hint">(optional)</span>}<input id={`first-${k}`} name={n('heading')} value={part.heading ?? ''} /></label>}
+{f.text && <label class="pf">{part.type === 'quote' ? 'Quote or verse' : 'Text'}<span class="pf-hint">Plain text, up to {f.text} characters.</span><textarea id={f.heading ? undefined : `first-${k}`} name={n('text')} rows={part.type === 'quote' ? 3 : 4}>{part.text ?? ''}</textarea></label>}
+{f.by && <label class="pf">Who said it, or where it is from <span class="pf-hint">(optional)</span><input name={n('by')} value={part.by ?? ''} /></label>}
+{f.button && <div class="pf-pair">
+  <label class="pf">Button words<input name={n('label')} value={part.label ?? ''} /></label>
+  <label class="pf">Button address<input name={n('href')} value={part.href ?? ''} inputmode="url" autocapitalize="none" spellcheck="false" placeholder="/churches/ or https://…" /></label>
+</div>}
+{links && (() => {
+  const row = (l: { label: string; href: string }, j: number) => <div class="pf-pair">
+    <label class="pf">Link {j + 1}: words<input name={n(`link.${j}`)} value={l.label} /></label>
+    <label class="pf">Link {j + 1}: address<input name={n(`url.${j}`)} value={l.href} inputmode="url" autocapitalize="none" spellcheck="false" placeholder="/news/ or https://…" /></label>
+  </div>;
+  return <>{links.open.map(row)}{links.more.length > 0 && <details class="pf-more"><summary>More links</summary>{links.more.map((l, j) => row(l, j + links.from))}</details>}</>;
+})()}
+{questions && (() => {
+  const row = (q: { q: string; a: string }, j: number) => <fieldset class="pf-question">
+    <legend>Question {j + 1}</legend>
+    <label class="pf">Question<input name={n(`q.${j}`)} value={q.q} /></label>
+    <label class="pf">Answer<textarea name={n(`a.${j}`)} rows="3">{q.a}</textarea></label>
+  </fieldset>;
+  return <>{questions.open.map(row)}{questions.more.length > 0 && <details class="pf-more"><summary>More questions</summary>{questions.more.map((q, j) => row(q, j + questions.from))}</details>}</>;
+})()}
+{f.photos && <div class="pf-photos">
+  {slots.map((p, j) => <div class="pf-photo">
+    <input type="hidden" name={n(`sha.${j}`)} value={p.sha} />
+    {p.sha ? <img src={`/api/admin/media/${p.sha}`} alt="" loading="lazy" /> : <span class="pf-nophoto" aria-hidden="true">No photo</span>}
+    <label class="pf">Describe {f.photos === 1 ? 'the photo' : `photo ${j + 1}`} for people who can’t see it<input name={n(`alt.${j}`)} value={p.alt} /></label>
+    <div class="pf-photo-buttons">
+      {canPick && <button class="cms-btn secondary" {...act(`pick:${i}:${j}`)}>{p.sha ? 'Change photo' : 'Choose a photo'}<span class="sr-only"> {j + 1}</span></button>}
+      {p.sha && <button class="cms-btn secondary" {...act(`unpick:${i}:${j}`)}>Remove photo<span class="sr-only"> {j + 1}</span></button>}
+    </div>
+    {picking?.slot === j && <div class="pf-picker" id={`picker-${k}`} tabindex="-1">
+      <div class="pf-search">
+        <label class="pf">Search the photo library<input name="pq" value={picking.q} data-picker-search /></label>
+        <button class="cms-btn secondary" {...act(`pick:${i}:${j}:1`)} data-picker-go>Search</button>
+        <button class="cms-btn secondary" {...act('close')}>Close the photo library</button>
+      </div>
+      <p class="admin-note">{picking.total === 0 ? 'No photos found.' : `${picking.total} photo${picking.total === 1 ? '' : 's'}.`} <a href="/admin/media" target="_blank" rel="noopener">Upload a photo in the Photo library (new tab)</a>, then search again.</p>
+      <ul class="pf-grid">{picking.items.map((item) => <li><button {...act(`use:${i}:${j}:${item.sha}`)}><img src={`/api/admin/media/${item.sha}`} alt="" loading="lazy" /><span>{item.alt || 'Photo with no description'}</span></button></li>)}</ul>
+      {picking.pages > 1 && <div class="pf-pager">
+        <button class="cms-btn secondary" {...act(`pick:${i}:${j}:${picking.page - 1}`)} disabled={picking.page <= 1}>Previous photos</button>
+        <span>Page {picking.page} of {picking.pages}</span>
+        <button class="cms-btn secondary" {...act(`pick:${i}:${j}:${picking.page + 1}`)} disabled={picking.page >= picking.pages}>Next photos</button>
+      </div>}
+    </div>}
+  </div>)}
+</div>}
+{f.people && <fieldset class="pf-question">
+  <legend>Choose up to {f.people} people</legend>
+  <p class="admin-note">These are author profiles. The home page shows a person only while their profile is visible and they have a published story. No contact details are shown.</p>
+  {offered.length === 0 ? <p>There are no visible author profiles yet.</p> : <div class="pf-people">{offered.map((a) => <label><input type="checkbox" name={n('people')} value={a.id} checked={ticked.has(a.id)} />{a.name}</label>)}</div>}
+  {kept.map((id) => <input type="hidden" name={n('people')} value={id} />)}
+</fieldset>}
+{part.type === 'countdown' && <p class="admin-note">The next published event with a date is counted down automatically. When there is none, this part is not shown.</p>}
+{f.heading && <p class="admin-note">Headings can be up to {PART_TEXT.heading} characters.</p>}

@@ -63,7 +63,7 @@ const stories = item ? liveUses(sha) : [];
 // What else holds it, named and linked, for the people who may delete (they may open every draft). Nobody else is told.
 const uses = item && manage ? photoUses(sha) : null;
 const hidden = uses ? uses.offSite.length + uses.drafts.length : 0;
-const inUse = uses ? uses.live + hidden > 0 : true;
+const inUse = uses ? uses.home || uses.live + hidden > 0 : true;
 const confirming = !!item && manage && item.uploaded && !inUse && Astro.url.searchParams.get('confirm') === 'delete';
 const hiding = !!item && manage && !item.hidden && !confirming && Astro.url.searchParams.get('confirm') === 'hide';
 const STATUS: Record<string, string> = { new: 'new', in_review: 'opened', published: 'published', rejected: 'rejected' };
@@ -152,6 +152,7 @@ const notice = noticeText(Astro.url.searchParams.get('n'));
             <ul>{stories.map((s) => <li>{storyKindOff(s.slug) ? <span>{s.title} ({s.date}, turned off)</span> : <a href={`/stories/${s.slug}/`}>{s.title} ({s.date})</a>}</li>)}</ul>
           ) : <p>No published story uses it.</p>}
           {item.uploaded && <p>It was added to the library, so it stays here even when no story uses it.</p>}
+          {uses?.home && <p>A part of the home page uses it. <a href="/admin/homepage">Open the home page layout</a></p>}
           {uses && hidden > 0 && (
             <>
               <p>Also used by:</p>
@@ -173,7 +174,7 @@ const notice = noticeText(Astro.url.searchParams.get('n'));
           <section class="lib-box" aria-labelledby="delete-heading">
             <h2 id="delete-heading">Delete</h2>
             {!item.uploaded ? <p>This photo was not uploaded to the library, so there is nothing to delete here.</p>
-              : inUse ? <p>It cannot be deleted while a story or draft uses it; they are listed under Where it is used.</p>
+              : inUse ? <p>It cannot be deleted while a story, a draft or the home page uses it; see Where it is used.</p>
               : <div class="lib-buttons"><a class="cms-btn secondary" href={`${self}?confirm=delete`}>Delete from the library</a></div>}
           </section>
         )}

@@ -253,7 +253,7 @@
 
 /* Top of the page: centered, the name over the menu */
 @media (min-width: 921px) {
-:root:root[data-sd-header='center'] body:not(.admin) .site-header .bar { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 6px; padding-top: 18px; padding-bottom: 12px; }
+:root:root[data-sd-header='center'] body:not(.admin) .site-header .bar { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 12px; padding-top: 18px; padding-bottom: 12px; }
 :root:root[data-sd-header='center'] body:not(.admin) .masthead-note,
 :root:root[data-sd-header='center'] body:not(.admin) .masthead-edition { display: none; }
 :root:root[data-sd-header='center'] body:not(.admin) .site-header .brand { grid-column: 1; margin: 0; justify-self: center; }

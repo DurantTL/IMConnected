@@ -94,6 +94,13 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Rolling back
 
+**Home page designs and parts** (issue #282 part two, no migration). Parts are extra entries in `homepage_layout.blocks`
+(`{"key":"part-…","visible":true,"part":{…}}`) and the new designs are new values of `homepage_layout.design`. The release
+before shows no parts and reads a new design as Classic. Its editor keeps the parts when it saves (they return after
+updating again), but **saving there stores the design it shows, Classic or one of its own**, so the new design has to be
+chosen again. Its photo library does not know that a part uses a photo and may delete one; the part then shows without it.
+`/home-media/` answers 404 there.
+
 **Site design** (issue #282, migration `091_site_design.sql`, additive: `site_appearance.design`, `''` for today's look). The release before it ignores the column: its pages show today's fonts and styles with the saved color theme, its Appearance screen saves the theme only and leaves the column as it is, and the choices return after updating again.
 
 **Visitor numbers** (issue #279, migration `087_audience.sql`, additive): the release before ignores the five tables and the `audience.view` / `audience.manage` grants, counts nothing and keeps the rows (those days are a gap in the chart after updating again). Its Roles screen may say a role has permissions it doesn't know; saving there keeps them.

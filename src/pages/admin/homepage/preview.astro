@@ -7,8 +7,9 @@ import Base from '../../../layouts/Base.astro';
 import HomePage from '../../../components/HomePage.astro';
 import { asUnavailable, getPublicStories } from '../../../lib/public-stories';
 import { readHomepageLayout } from '../../../lib/homepage-layout-store';
-import { normalizeHomepageBlocks, normalizeHomepageDesign, DESIGN_INFO } from '../../../lib/homepage-layout';
-import { readHomepageBlocks, readHomepageDesignField } from '../../../lib/homepage-form';
+import { normalizeHomepageBlocks, normalizeHomepageDesign, needsHomeCss, DESIGN_INFO, HOME_CSS_VERSION } from '../../../lib/homepage-layout';
+import { homeExtras } from '../../../lib/homepage-data';
+import { readHomepageBlocks, readHomepageDesignField, HOMEPAGE_FORM_MAX_BYTES } from '../../../lib/homepage-form';
 import { readFormLimited } from '../../../lib/draft-http';
 export const prerender = false;
 if (!can(Astro.locals.user, 'homepage.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
@@ -17,7 +18,7 @@ if (Astro.request.method !== 'POST') return Astro.redirect('/admin/homepage', 30
 
 let blocks, design, error = '';
 try {
-  const form = await readFormLimited(Astro.request, 64 * 1024);
+  const form = await readFormLimited(Astro.request, HOMEPAGE_FORM_MAX_BYTES);
   if (!form || form === 'too_big') throw new Error('The layout form is unreadable or too large.');
   const sent = readHomepageBlocks(form);
   if (!sent.length) throw new Error('The layout form was empty.');
@@ -33,12 +34,13 @@ if (!error) {
 }
 ---
 <Base current="home" title="Home page preview" noindex>
+  {!error && needsHomeCss(blocks!, design!) && <link rel="stylesheet" href={`/site-design/home.css?v=${HOME_CSS_VERSION}`} slot="head" />}
   <div class="preview-bar" role="status">
     <p><strong>Preview: not saved.</strong> {error ? 'This preview could not be built.' : <>This is the home page with the {DESIGN_INFO[design!].label} design and the layout you have on screen. Nothing here is on the live site.</>} Close this tab to return to your unsaved changes.</p>
   </div>
   {error ? (
     <div class="wrap"><p class="preview-error" role="alert">{error} Close this tab and check the layout form, then try Preview again.</p></div>
-  ) : <HomePage stories={stories!} blocks={blocks!} design={design!} />}
+  ) : <HomePage stories={stories!} blocks={blocks!} design={design!} extras={homeExtras(blocks!, design!, stories!, true)} />}
 </Base>
 <style>
   .preview-bar{background:#0B3954;color:#fff;padding:10px var(--gutter,16px);font:600 .9375rem/1.5 var(--sans)}.preview-bar p{margin:0 auto;max-width:var(--wrap,1320px)}

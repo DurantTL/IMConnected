@@ -311,6 +311,11 @@ export const GUIDES: Guide[] = [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
     'Press “Preview” to look, then “Save layout”.',
   ]),
+  g('homepage-parts', 'homepage', 'Add a part to the home page', 'quote verse quick links photo text gallery questions answers faq countdown giving button people', '/admin/homepage#design-help', [
+    'Open “Add a part” and choose one, such as a quote, quick links, a photo gallery or a button.',
+    'Fill in its fields under its row. Choose each photo and describe it.',
+    'Move it where you want it, press “Preview” to look, then “Save layout”.',
+  ], 'homepage.manage'),
   g('style-guide', 'style-guide', 'Make a style guide', 'brand voice wording words colors lettering logo copy print public link', '/admin/style-guide', [
     'Tick “Use a style guide” and press “Save”. Colors and lettering fill themselves in.',
     'Change the suggested words to yours, and add preferred wording under “Write this” and “Instead of”.',

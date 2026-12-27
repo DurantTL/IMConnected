@@ -22,6 +22,7 @@ import { imageSizeOfBytes } from './image-size';
 import { LIMITS } from './limits';
 import { audit } from './auth/audit';
 import { userMay } from './draft-access';
+import { invalidateStories } from './public-cache';
 import { tx, uploadsRoot, writeUpload, addLibraryPhoto, removeUploadFiles, type OpResult } from './drafts';
 import type { ErrorCode } from './messages';
 import { itemsSql, LIVE, ORDER, LIBRARY_PER_PAGE, SHA, flat, libraryQuery, type LibraryFilter } from './media-library-query';
@@ -196,14 +197,15 @@ export function liveUses(sha: string): { slug: string; title: string; date: stri
  * draft that still holds a copy taken from the library (whatever the draft's state). Names them, so only for people who may
  * manage the library (who may open every draft).
  */
-export function photoUses(sha: string): { live: number; offSite: { slug: string; title: string; draftId: number | null }[]; drafts: { id: number; title: string; status: string }[] } {
+export function photoUses(sha: string): { /** A home page part holds it (issue #282). */ home: boolean; live: number; offSite: { slug: string; title: string; draftId: number | null }[]; drafts: { id: number; title: string; status: string }[] } {
   const db = getDb();
   const shas = twinsOf(sha);
   const live = db.prepare(`SELECT COUNT(DISTINCT s.id) AS n FROM story_photos sp JOIN stories s ON s.id = sp.story_id WHERE sp.sha256 IN (${marks(shas)}) AND ${LIVE}`).get(...shas) as { n: number };
   const offSite = db.prepare(`SELECT DISTINCT s.slug, s.title, (SELECT d.id FROM drafts d WHERE d.slug = s.slug) AS draftId
     FROM story_photos sp JOIN stories s ON s.id = sp.story_id WHERE sp.sha256 IN (${marks(shas)}) AND NOT (${LIVE}) ORDER BY s.slug`).all(...shas) as unknown as { slug: string; title: string; draftId: number | null }[];
   const drafts = db.prepare(`SELECT DISTINCT d.id, d.title, d.status FROM draft_photos p JOIN drafts d ON d.id = p.draft_id WHERE p.library_sha IN (${marks(shas)}) ORDER BY d.id`).all(...shas) as unknown as { id: number; title: string; status: string }[];
-  return { live: Number(live.n), offSite, drafts };
+  const layout = (db.prepare('SELECT blocks FROM homepage_layout WHERE id=1').get() as { blocks: string } | undefined)?.blocks ?? '';
+  return { home: shas.some((s) => layout.includes(s)), live: Number(live.n), offSite, drafts };
 }
 
 /** The bytes of a visible picture, checked against its hash. null = not in the library; 'missing' = no usable file. */
@@ -267,7 +269,7 @@ export function setHidden(userId: number, sha: string, expected: number, hidden:
     if (!twinsComplete()) return { ok: false, error: 'library_matching' };
     if (SHA.test(sha)) learnTwin(sha); // also a file put there since, by an older release
   }
-  return tx(() => {
+  const done = tx(() => {
     if (!userMay(userId, 'media.manage')) return { ok: false as const, error: 'not_allowed' as const };
     const item = getLibraryItem(sha, true);
     if (!item) return { ok: false as const, error: 'library_gone' as const };
@@ -284,6 +286,8 @@ export function setHidden(userId: number, sha: string, expected: number, hidden:
     audit(hidden ? 'media.hide' : 'media.unhide', { userId, target: `media:${sha}`, ip });
     return { ok: true as const };
   });
+  if (done.ok) invalidateStories(); // the home page may show it (issue #282)
+  return done;
 }
 
 // ---- upload ----
@@ -382,7 +386,7 @@ export function deleteUpload(userId: number, sha: string, expected: number, ip?:
     if (!row?.uploaded) return { ok: false as const, error: 'library_gone' as const };
     if (row.updated_at !== expected) return { ok: false as const, error: 'library_conflict' as const };
     const u = photoUses(sha);
-    if (u.live + u.offSite.length + u.drafts.length > 0) return { ok: false as const, error: 'library_in_use' as const };
+    if (u.home || u.live + u.offSite.length + u.drafts.length > 0) return { ok: false as const, error: 'library_in_use' as const };
     files = row.uploads.map((r) => ({ sha256: r.sha256, ext: r.ext }));
     // A photo nobody is offered keeps empty rows, so deleting its files does not let it be added again.
     if (row.hidden) getDb().prepare(`UPDATE library_photos SET uploaded = 0, ext = '', bytes = 0, alt = '', credit = '', caption = '', curated = 0, hidden = 1, updated_at = ? WHERE sha256 IN (${marks(shas)})`).run(Math.max(Date.now(), row.updated_at + 1), ...shas);
@@ -391,6 +395,7 @@ export function deleteUpload(userId: number, sha: string, expected: number, ip?:
     return { ok: true as const };
   });
   if (!out.ok) return out;
+  invalidateStories();
   holdForTest('MEDIA_TEST_DELETE_HOLD');
   try {
     tx(() => {
