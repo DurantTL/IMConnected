@@ -81,9 +81,14 @@ export async function ask(target: Target, spec: RequestSpec, ms = REQUEST_MS): P
     if (status === 401 || status === 403) throw new ServiceProblem('auth', `${target.label} did not accept the key.${said()}`);
     if (status === 404) throw new ServiceProblem('gone', `${target.label} could not find that.${said()}`);
     // 408, 409 and 499 can follow work already done; so can a redirect or a server's own failure.
-    if (status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 499) throw new ServiceProblem('refused', `${target.label} did not accept it (${status}).${said()}`);
+    if (status >= 400 && status < 500 && status !== 408 && status !== 409 && status !== 499) throw new ServiceProblem('refused', `${target.label} did not accept it (${status}).${said()}`, status);
     throw new ServiceProblem('unknown', `${target.label} answered ${status}.`);
   }
+}
+
+/** The draft an update is about to replace must be the one made here: an id alone may be another account's. */
+export function mustBeOurs(name: unknown, ref: string, label: string): void {
+  if (!ref || !nameOf(name).includes(ref)) throw new ServiceProblem('gone', `The draft there is not the one made here: its name in ${label} does not hold ${ref}.`);
 }
 
 /** Only for tests: a service's address can be replaced outside production (or with NEWSLETTER_TEST_ENDPOINTS=1). */
@@ -100,8 +105,10 @@ export function testAddress(name: string, real: string, env: Record<string, stri
 
 /** A list from an answer: only objects, never anything else. */
 export const rows = (value: unknown): Record<string, any>[] => (Array.isArray(value) ? value.filter((v) => !!v && typeof v === 'object') : []);
+/** The first `n` characters, never half of one. */
+export const cut = (text: string, n: number): string => [...text].slice(0, n).join('');
 /** A name from a service, as one short line of text. */
-export const nameOf = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? String(value).replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim().slice(0, 200) : '');
+export const nameOf = (value: unknown): string => (typeof value === 'string' || typeof value === 'number' ? cut(String(value).toWellFormed().replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').trim(), 200) : '');
 /** An id from a service that is safe to put in a path or a query. */
 export const idOf = (value: unknown): string => (/^[A-Za-z0-9_-]{1,100}$/.test(String(value ?? '')) ? String(value) : '');
 export function madeId(value: unknown, label: string): string {

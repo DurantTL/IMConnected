@@ -5,13 +5,13 @@
 //   https://developers.brevo.com/reference/get-email-campaigns.md and get-email-campaign.md  (status "draft")
 //   https://developers.brevo.com/reference/get-senders.md
 //   https://developers.brevo.com/reference/get-lists.md
-//   https://developers.brevo.com/reference/get-account.md and /docs/api-key-authentication.md  (api-key header)
+//   https://developers.brevo.com/reference/get-account.md (organization_id) and /docs/api-key-authentication.md  (api-key header)
 //   https://developers.brevo.com/docs/api-limits.md and /docs/limit-headers.md  (429)
 // The unsubscribe field {{ unsubscribe }} is from Brevo's help article 209553645 as quoted by a search; the page itself
 // refused to be read. Brevo documents no field for the postal address, so the one entered with the connection is written in.
 // Never asked: any send, test, status or schedule path.
 import { POSTAL_MARKER, UNSUBSCRIBE_MARKER } from '../newsletter-email';
-import { idOf, madeId, nameOf, rows, testAddress } from './request';
+import { idOf, madeId, mustBeOurs, nameOf, rows, testAddress } from './request';
 import { postalHtml, postalText } from './postal';
 import { ServiceProblem, type Adapter, type Audience, type Connection, type DraftMail, type Made, type Sender } from './types';
 
@@ -33,7 +33,7 @@ export const brevo: Adapter = {
     /^(GET|PUT) \/emailCampaigns\/\d{1,20}$/,
   ],
   draftsLink: () => LINK,
-  async check(c) { await c.send({ method: 'GET', path: '/account' }); },
+  async check(c) { return idOf((await c.send({ method: 'GET', path: '/account' })).organization_id); },
   async audiences(c): Promise<Audience[]> {
     const out: Audience[] = [];
     for (let page = 0; page < 20; page++) {
@@ -57,10 +57,12 @@ export const brevo: Adapter = {
     made(id);
     return { id, link: LINK };
   },
-  async update(c, id, mail): Promise<Made> {
+  async update(c, id, mail, changed): Promise<Made> {
     const now = await c.send({ method: 'GET', path: `/emailCampaigns/${id}`, query: { excludeHtmlContent: 'true' } });
+    mustBeOurs(now.name, mail.ref, 'Brevo');
     if (now.status !== 'draft') throw new ServiceProblem('not_draft', 'It is not a draft in Brevo any more.');
     await c.send({ method: 'PUT', path: `/emailCampaigns/${id}`, body: body(mail) });
+    changed();
     return { id, link: LINK };
   },
   async find(c, ref) {

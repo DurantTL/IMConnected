@@ -3,11 +3,12 @@
 //   https://resend.com/docs/api-reference/broadcasts/create-broadcast  (without send or scheduled_at it is a draft)
 //   https://resend.com/docs/dashboard/broadcasts/editor.md  ({{{RESEND_UNSUBSCRIBE_URL}}} in a link)
 //   https://resend.com/docs/api-reference/rate-limit  (10 a second; 429 with retry-after)
+// Resend says nowhere which account a key belongs to, so a changed key counts as another account.
 // Resend has no list of senders: the address entered with the connection is used, and its domain is checked. It documents no
 // postal address field, so the one entered with the connection is written in.
 // Never asked: /broadcasts/{id}/send, and never with `send` or `scheduled_at`.
 import { POSTAL_MARKER, UNSUBSCRIBE_MARKER } from '../newsletter-email';
-import { idOf, madeId, nameOf, rows, testAddress } from './request';
+import { idOf, madeId, mustBeOurs, nameOf, rows, testAddress } from './request';
 import { postalHtml, postalText } from './postal';
 import { ServiceProblem, type Adapter, type Audience, type Connection, type DraftMail, type Made, type Sender } from './types';
 
@@ -45,7 +46,7 @@ export const resendBroadcasts: Adapter = {
     /^(GET|PATCH) \/broadcasts\/[A-Za-z0-9-]{1,100}$/,
   ],
   draftsLink: () => LINK,
-  async check(c) { await c.send({ method: 'GET', path: '/domains' }); },
+  async check(c) { await c.send({ method: 'GET', path: '/domains' }); return ''; },
   async audiences(c): Promise<Audience[]> {
     return (await pages(c, '/segments')).flatMap((s) => (idOf(s.id) ? [{ id: idOf(s.id), name: nameOf(s.name) }] : []));
   },
@@ -66,10 +67,12 @@ export const resendBroadcasts: Adapter = {
     made(id);
     return { id, link: LINK };
   },
-  async update(c, id, mail): Promise<Made> {
+  async update(c, id, mail, changed): Promise<Made> {
     const now = await c.send({ method: 'GET', path: `/broadcasts/${id}` });
+    mustBeOurs(now.name, mail.ref, 'Resend');
     if (now.status !== 'draft') throw new ServiceProblem('not_draft', 'It is not a draft in Resend any more.');
     await c.send({ method: 'PATCH', path: `/broadcasts/${id}`, body: body(mail) });
+    changed();
     return { id, link: LINK };
   },
   async find(c, ref) {

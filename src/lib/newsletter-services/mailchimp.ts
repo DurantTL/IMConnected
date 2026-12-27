@@ -5,6 +5,7 @@
 //   https://mailchimp.com/developer/marketing/api/campaigns/update-campaign-settings/
 //   https://mailchimp.com/developer/marketing/api/campaigns/list-campaigns/
 //   https://mailchimp.com/developer/marketing/api/lists/list.md
+//   https://mailchimp.com/developer/marketing/api/root/list-api-root-resources.md  (GET /: account_id)
 //   https://mailchimp.com/developer/marketing/api/verified-domains/list-sending-domains.md
 //   https://mailchimp.com/developer/marketing/api-concepts/authentication.md  (basic auth, any user name)
 //   https://mailchimp.com/developer/marketing/docs/errors/  (problem+json; 429 above 10 connections)
@@ -12,7 +13,7 @@
 // The "-usNN" end of a key names the data center in the address; the pages above do not describe it.
 // Never asked: any send, schedule, test or member path.
 import { POSTAL_MARKER, UNSUBSCRIBE_MARKER } from '../newsletter-email';
-import { idOf, madeId, nameOf, rows, testAddress } from './request';
+import { idOf, madeId, mustBeOurs, nameOf, rows, testAddress } from './request';
 import { ServiceProblem, type Adapter, type Audience, type Connection, type DraftMail, type Made, type Sender } from './types';
 
 /** The data center a key belongs to. Nothing else may become part of the address. */
@@ -37,13 +38,14 @@ export const mailchimp: Adapter = {
   },
   auth: (key) => ({ Authorization: `Basic ${Buffer.from(`imconnected:${key}`).toString('base64')}` }),
   allow: [
-    /^GET \/(ping|lists|verified-domains|campaigns)$/,
+    /^GET \/$/,
+    /^GET \/(lists|verified-domains|campaigns)$/,
     /^POST \/campaigns$/,
     /^(GET|PATCH) \/campaigns\/[A-Za-z0-9_-]{1,100}$/,
     /^PUT \/campaigns\/[A-Za-z0-9_-]{1,100}\/content$/,
   ],
   draftsLink: ({ key }) => web(key, ''),
-  async check(c) { await c.send({ method: 'GET', path: '/ping' }); },
+  async check(c) { return idOf((await c.send({ method: 'GET', path: '/', query: { fields: 'account_id' } })).account_id); },
   async audiences(c): Promise<Audience[]> {
     const out = await lists(c, 'lists.id,lists.name,lists.stats.member_count');
     return rows(out.lists).flatMap((l) => (idOf(l.id) ? [{ id: idOf(l.id), name: nameOf(l.name), ...(Number.isInteger(l.stats?.member_count) ? { size: l.stats.member_count as number } : {}) }] : []));
@@ -74,11 +76,13 @@ export const mailchimp: Adapter = {
     await content(c, id, mail);
     return { id, link: linkTo(c, out.web_id) };
   },
-  async update(c, id, mail): Promise<Made> {
-    const now = await c.send({ method: 'GET', path: `/campaigns/${id}`, query: { fields: 'id,web_id,status' } });
+  async update(c, id, mail, changed): Promise<Made> {
+    const now = await c.send({ method: 'GET', path: `/campaigns/${id}`, query: { fields: 'id,web_id,status,settings.title' } });
+    mustBeOurs(now.settings?.title, mail.ref, 'Mailchimp');
     if (now.status !== 'save') throw new ServiceProblem('not_draft', 'It is not a draft in Mailchimp any more.');
-    await c.send({ method: 'PATCH', path: `/campaigns/${id}`, body: { recipients: { list_id: mail.audience.id }, settings: settings(mail) } });
     await content(c, id, mail);
+    changed();
+    await c.send({ method: 'PATCH', path: `/campaigns/${id}`, body: { recipients: { list_id: mail.audience.id }, settings: settings(mail) } });
     return { id, link: linkTo(c, now.web_id) };
   },
   async find(c, ref) {

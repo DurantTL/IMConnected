@@ -5,6 +5,8 @@ import Admin from '../../../../layouts/Admin.astro';
 import { can } from '../../../../lib/permissions';
 import { exchangeCc, finishCc } from '../../../../lib/newsletter-services/cc-auth';
 import { ServiceProblem } from '../../../../lib/newsletter-services/types';
+import { adapterFor } from '../../../../lib/newsletter-services';
+import { connectionChanged } from '../../../../lib/newsletter-services-store';
 import { audit } from '../../../../lib/auth/audit';
 import { clientIp } from '../../../../lib/request';
 export const prerender = false;
@@ -20,9 +22,11 @@ else {
   if (query.get('error') || !code || code.length > 2000) error = 'Constant Contact did not give permission, so nothing was connected.';
   else {
     try {
-      await exchangeCc(code);
-      audit('service.update', { userId: user.id, target: 'service:constantcontact', detail: { service: 'constantcontact', fields: ['sign-in'] }, ip: clientIp(Astro.request, Astro.clientAddress) });
-      return Astro.redirect('/admin/newsletter-services?n=cc', 303);
+      await exchangeCc(code, user.id);
+      const ip = clientIp(Astro.request, Astro.clientAddress);
+      audit('service.update', { userId: user.id, target: 'service:constantcontact', detail: { service: 'constantcontact', fields: ['sign-in'] }, ip });
+      const again = await connectionChanged(adapterFor('constantcontact')!, false, user.id, ip);
+      return Astro.redirect(`/admin/newsletter-services?n=${again ? 'ccagain' : 'cc'}`, 303);
     } catch (err) {
       error = err instanceof ServiceProblem ? err.message : 'Connecting did not work. Start again.';
     }

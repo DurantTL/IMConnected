@@ -4,13 +4,14 @@
 //     {{ unsubscribe_url }} and {{ address }})
 //   https://developers.kit.com/api-reference/broadcasts/update-a-broadcast.md
 //   https://developers.kit.com/api-reference/broadcasts/list-broadcasts.md  (status, description, pages)
-//   https://developers.kit.com/api-reference/accounts/get-current-account.md  (sending_addresses)
+//   https://developers.kit.com/api-reference/accounts/get-current-account.md  (account id, sending_addresses)
+//   https://developers.kit.com/api-reference/broadcasts/get-a-broadcast.md  (status, description)
 //   https://developers.kit.com/api-reference/tags/list-tags.md and /segments/list-segments.md
 //   https://developers.kit.com/api-reference/rate-limits.md  (120 a minute; 429 with no Retry-After)
 // Kit documents no field for plain text and no web address for one broadcast.
 // Never asked: any send or subscriber path, and never with a send time.
 import { POSTAL_MARKER, UNSUBSCRIBE_MARKER } from '../newsletter-email';
-import { idOf, madeId, nameOf, rows, testAddress } from './request';
+import { idOf, madeId, mustBeOurs, nameOf, rows, testAddress } from './request';
 import { ServiceProblem, type Adapter, type Audience, type Connection, type DraftMail, type Made, type Sender } from './types';
 
 const LINK = 'https://app.kit.com/campaigns';
@@ -48,7 +49,7 @@ export const kit: Adapter = {
     /^(GET|PUT) \/broadcasts\/\d{1,20}$/,
   ],
   draftsLink: () => LINK,
-  async check(c) { await c.send({ method: 'GET', path: '/account' }); },
+  async check(c) { return idOf((await c.send({ method: 'GET', path: '/account' })).account?.id); },
   async audiences(c): Promise<Audience[]> {
     const kinds = [['tag', 'Tag', await all(c, '/tags', 'tags')], ['segment', 'Segment', await all(c, '/segments', 'segments')]] as const;
     return [{ id: 'all', name: 'All subscribers' }, ...kinds.flatMap(([kind, word, list]) => list.flatMap((t) => (/^\d{1,20}$/.test(String(t.id)) ? [{ id: `${kind}-${t.id}`, name: `${word}: ${nameOf(t.name)}` }] : [])))];
@@ -70,10 +71,12 @@ export const kit: Adapter = {
     made(id);
     return { id, link: LINK };
   },
-  async update(c, id, mail): Promise<Made> {
+  async update(c, id, mail, changed): Promise<Made> {
     const now = await c.send({ method: 'GET', path: `/broadcasts/${id}` });
+    mustBeOurs(now.broadcast?.description, mail.ref, 'Kit');
     if (now.broadcast?.status !== 'draft') throw new ServiceProblem('not_draft', 'It is not a draft in Kit any more.');
     await c.send({ method: 'PUT', path: `/broadcasts/${id}`, body: body(mail) });
+    changed();
     return { id, link: LINK };
   },
   async find(c, ref) {

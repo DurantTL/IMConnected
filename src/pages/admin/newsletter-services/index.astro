@@ -9,7 +9,7 @@ import { planService, removeService, saveService, serviceDef, serviceView, STATU
 import { adapterFor, adapters } from '../../../lib/newsletter-services';
 import { connected } from '../../../lib/newsletter-services/connect';
 import { beginCc, ccConnected, ccRedirectUri } from '../../../lib/newsletter-services/cc-auth';
-import { checkService, choicesOf, connectedServices, removeTarget, saveTarget, targets } from '../../../lib/newsletter-services-store';
+import { checkService, choicesOf, connectedServices, connectionChanged, removeTarget, saveTarget, targets } from '../../../lib/newsletter-services-store';
 import { currentGroups, groupSettings, groupsOn } from '../../../lib/groups';
 import { isFresh, requireFresh } from '../../../lib/auth/fresh';
 import { hasPasskey, passkeysEnabled } from '../../../lib/auth/passkeys';
@@ -29,6 +29,8 @@ const places = [{ key: '', name: 'Every edition (the default)' }, ...(groupsOn()
 const DONE: Record<string, string> = {
   saved: 'Saved.', removed: 'The saved connection was removed.', cc: 'Constant Contact is connected.',
   chosen: 'Your choice was saved.', unchosen: 'The choice was removed.',
+  savedagain: 'Saved. This is not the account your editions used before, so choose the audience and sender again below.',
+  ccagain: 'Constant Contact is connected. This is not the account your editions used before, so choose the audience and sender again below.',
 };
 const n = Astro.url.searchParams.get('n') ?? '';
 let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
@@ -64,9 +66,9 @@ if (Astro.request.method === 'POST') {
       }
     } else if (!def) fail(400, 'That action is not recognized.');
     else if (action === 'check') {
-      const out = await checkService(adapterFor(def.id)!);
+      const out = await checkService(adapterFor(def.id)!, user.id, ip);
       about = def.id;
-      if (out.ok) success = `${def.label} answered. The connection works.`;
+      if (out.ok) success = `${def.label} answered. The connection works.${out.changed ? ' It is not the account your editions used before, so choose the audience and sender again.' : ''}`;
       else fail(502, out.error);
     } else if (action === 'cc-start' || action === 'save' || action === 'remove') {
       about = def.id;
@@ -107,7 +109,10 @@ if (Astro.request.method === 'POST') {
             const out = action === 'save' ? saveService(def, input, Number(version), user.id, ip) : removeService(def, Number(version), user.id, ip);
             if (out.result === 'conflict') fail(409, conflict);
             else if (out.result === 'invalid') { keep(); fail(400, out.error); }
-            else return Astro.redirect(`/admin/newsletter-services?n=${out.result === 'removed' ? 'removed' : 'saved'}`, 303);
+            else {
+              const again = await connectionChanged(adapterFor(def.id)!, out.result === 'removed', user.id, ip);
+              return Astro.redirect(`/admin/newsletter-services?n=${out.result === 'removed' ? 'removed' : again ? 'savedagain' : 'saved'}`, 303);
+            }
           }
         }
       }
@@ -130,7 +135,8 @@ const current = place === null ? undefined : chosen.get(place);
 const wanted = posted?.service ?? Astro.url.searchParams.get('service') ?? current?.service ?? (usable.length === 1 ? usable[0].id : '');
 const serviceId = usable.some((a) => a.id === wanted) ? wanted : '';
 const got = place !== null && serviceId ? await choicesOf(serviceId) : null;
-const same = current && current.service === serviceId ? current : undefined;
+// A choice to make again is not filled in: the same number may be another audience now.
+const same = current && current.service === serviceId && !current.again ? current : undefined;
 const audienceValue = posted?.audience ?? same?.audienceId ?? '';
 const senderValue = posted?.sender ?? same?.senderId ?? '';
 const gone = got?.ok && same ? [
@@ -159,10 +165,12 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
               <div class="nls-place">
                 <strong>{name}</strong>
                 {t ? <span>{adapterFor(t.service)?.label ?? t.service}, to {t.audienceName}, from {t.senderName}{!usable.some((a) => a.id === t.service) && <em> (not connected any more)</em>}</span>
+                  : null}
+                {t ? t.again && <span class="nls-again"><strong>Choose again.</strong> The connection, or a name there, changed since this was chosen. No draft is made until then.</span>
                   : <span class="admin-note">{key === '' ? 'Not chosen yet.' : 'Uses the default.'}</span>}
               </div>
               <div class="nls-actions">
-                {usable.length > 0 && places.some((p) => p.key === key) && <a class="nls-link" href={`/admin/newsletter-services?for=${key === '' ? 'default' : encodeURIComponent(key)}#nls-pick`}>{t ? 'Change' : 'Choose'}<span class="nls-sr"> for {name}</span></a>}
+                {usable.length > 0 && places.some((p) => p.key === key) && <a class="nls-link" href={`/admin/newsletter-services?for=${key === '' ? 'default' : encodeURIComponent(key)}#nls-pick`}>{t?.again ? 'Choose again' : t ? 'Change' : 'Choose'}<span class="nls-sr"> for {name}</span></a>}
                 {t && (
                   <form method="post" action="/admin/newsletter-services">
                     <input type="hidden" name="action" value="unchoose" /><input type="hidden" name="place" value={key} />
@@ -307,6 +315,7 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
   .nls-places{list-style:none;margin:0 0 8px;padding:0}
   .nls-places li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;padding:8px 0;border-top:1px solid var(--adm-line)}
   .nls-place{display:grid;gap:2px;min-width:0;flex:1 1 14rem}
+  .nls-again{padding:8px 12px;margin-top:4px;border:1px solid var(--adm-gold);border-radius:8px}
   .nls-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
   .nls-actions form{margin:0}
   .nls-actions form > button{margin:0}

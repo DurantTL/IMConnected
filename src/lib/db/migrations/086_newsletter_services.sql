@@ -1,7 +1,10 @@
 -- Newsletter services (issue #276): which service, audience and sender an edition's draft is made with, and the one draft
 -- record of each edition. Names are kept as the service gave them so they can be shown; no subscriber is ever stored.
 
--- group_key '' is the default, used by every edition whose group has no choice of its own.
+-- group_key '' is the default, used by every edition whose group has no choice of its own. `account` is the service's own
+-- id of the account the ids belong to (or a keyed hash of the key, for a service that gives none): the same number means
+-- something else in another account. `again` = 1: the connection, or a name there, changed since, so someone must choose
+-- again before a draft is made.
 CREATE TABLE newsletter_targets (
   group_key TEXT PRIMARY KEY,
   service TEXT NOT NULL,
@@ -9,19 +12,25 @@ CREATE TABLE newsletter_targets (
   audience_name TEXT NOT NULL,
   sender_id TEXT NOT NULL,
   sender_name TEXT NOT NULL,
+  account TEXT NOT NULL DEFAULT '',
+  again INTEGER NOT NULL DEFAULT 0,
   version INTEGER NOT NULL,
   updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   updated_at INTEGER NOT NULL
 ) STRICT;
 
 -- state: 'sending' (being made now), 'made', 'partial' (the service has it, a later step did not finish), 'unknown' (it
--- may or may not exist), 'closed' (no longer a draft there). `ref` is part of its name at the service.
+-- may or may not exist), 'closed' (no longer a draft there), 'left' (the service was disconnected or another account was
+-- connected since: kept as history). `ref` is part of its name at the service. `attempt` counts the times it was asked
+-- for, so a slow answer never writes over a newer attempt.
 CREATE TABLE newsletter_drafts (
   edition_id INTEGER PRIMARY KEY REFERENCES newsletter_editions(id) ON DELETE CASCADE,
   service TEXT NOT NULL,
   remote_id TEXT NOT NULL DEFAULT '',
   link TEXT NOT NULL DEFAULT '',
   ref TEXT NOT NULL,
+  account TEXT NOT NULL DEFAULT '',
+  attempt INTEGER NOT NULL DEFAULT 1,
   state TEXT NOT NULL,
   edition_version INTEGER NOT NULL,
   audience_name TEXT NOT NULL,

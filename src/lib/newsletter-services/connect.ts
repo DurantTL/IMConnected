@@ -1,5 +1,6 @@
 // One connection to one service (issue #276): the key (or a fresh access token) goes on every request, and nowhere else.
-import { serviceDef, serviceValue } from '../service-secrets';
+import { serviceDef, serviceValue, serviceVersion } from '../service-secrets';
+import { keyedHash } from '../auth/secret';
 import { organization } from '../organization';
 import { ccAccessToken, ccConnected } from './cc-auth';
 import { ask } from './request';
@@ -29,15 +30,25 @@ export function connection(a: Adapter): Connection {
     const f = serviceDef(a.id)?.fields.find((x) => x.id === field);
     return f && !f.secret ? serviceValue(a.id, field) ?? '' : '';
   };
+  const stamp = serviceVersion(a.id);
+  let token = '';
   return {
     setting,
+    stamp,
+    mark: key && keyedHash(`newsletter-account ${a.id} ${key}`),
     async send(spec) {
-      const target = async (force: boolean) => ({ label: a.label, base, allow: a.allow, headers: a.auth(oauth ? await ccAccessToken(force) : key) });
+      const target = async (refused: string) => {
+        token = oauth ? await ccAccessToken(refused) : key;
+        // Someone changed or removed the connection since this work began: it may be another account now.
+        if (serviceVersion(a.id) !== stamp) throw new ServiceProblem('refused', `The connection to ${a.label} was changed just now.`);
+        return { label: a.label, base, allow: a.allow, headers: a.auth(token) };
+      };
+      token = '';
       try {
-        return await ask(await target(false), spec);
+        return await ask(await target(''), spec);
       } catch (err) {
         // An access token can end before its time: renew once. A refusal means nothing was done, so asking again is safe.
-        if (oauth && err instanceof ServiceProblem && err.kind === 'auth') return await ask(await target(true), spec);
+        if (oauth && token && err instanceof ServiceProblem && err.kind === 'auth') return await ask(await target(token), spec);
         throw err;
       }
     },

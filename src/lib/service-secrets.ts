@@ -278,7 +278,7 @@ export interface ServiceView {
   /** 0 when nothing was ever saved. */
   version: number;
   fields: FieldView[];
-  /** Anything saved at all, so it can be removed. */
+  /** Anything saved at all, what the site itself got (a sign-in) included, so it can be removed. */
   kept: boolean;
   changedBy: string | null;
   changedAt: number | null;
@@ -303,7 +303,7 @@ export function serviceView(def: ServiceDef, env: Env = process.env): ServiceVie
         ? 'server'
         : 'saved';
   const who = row?.updatedBy ? (getDb().prepare('SELECT name FROM users WHERE id = ?').get(row.updatedBy) as { name: string } | undefined)?.name : undefined;
-  return { def, status, version: row?.version ?? 0, fields, kept: fields.some((f) => f.kept), changedBy: row ? who || 'Someone who no longer has an account' : null, changedAt: row?.updatedAt ?? null };
+  return { def, status, version: row?.version ?? 0, fields, kept: def.fields.some((f) => stored(row, def.id, f).state !== 'none'), changedBy: row ? who || 'Someone who no longer has an account' : null, changedAt: row?.updatedAt ?? null };
 }
 
 export const serviceViews = (env: Env = process.env): ServiceView[] => SERVICES.filter((d) => !d.area).map((d) => serviceView(d, env));
@@ -424,15 +424,27 @@ export function saveService(def: ServiceDef, input: Record<string, string>, expe
   return out;
 }
 
+/** The saved version of a service's connection: 0 when nothing was ever saved. */
+export const serviceVersion = (service: string): number => storedRow(service)?.version ?? 0;
+
 /**
- * Keep what the site got from a service (its OAuth tokens), or drop it with null. The version, who and when stay, so an
- * open form is not put out of date by a token being renewed. False when the service has nothing saved.
+ * Keep what the site got from a service (its OAuth tokens), or drop it with null.
+ * `now.field` is what that field must still hold (someone may have connected again or removed it since): the version, who
+ * and when stay, so an open form is not put out of date by a token being renewed.
+ * `now.version` is for a new sign-in by a person: the connection must still be that version, and gets a new one. It may be
+ * the first thing saved, when the server's environment holds the rest. False when it is no longer so; nothing is written.
  */
-export function storeHidden(def: ServiceDef, values: Record<string, string | null>): boolean {
+export function storeHidden(def: ServiceDef, values: Record<string, string | null>, now: { field: string; is: string } | { version: number; userId: number }): boolean {
   return transaction(() => {
     const row = storedRow(def.id);
-    if (!row?.config || !row.secrets) return false;
-    const config = { ...row.config }, secrets = { ...row.secrets };
+    if ('version' in now) {
+      if ((row?.version ?? 0) !== now.version) return false;
+    } else {
+      const f = def.fields.find((x) => x.id === now.field);
+      const held = f && stored(row, def.id, f);
+      if (!row?.config || !row.secrets || held?.state !== 'ok' || held.value !== now.is) return false;
+    }
+    const config = { ...(row?.config ?? {}) }, secrets = { ...(row?.secrets ?? {}) };
     for (const f of def.fields) {
       if (!f.hidden || !has(values, f.id)) continue;
       const box = f.secret ? secrets : config;
@@ -441,7 +453,8 @@ export function storeHidden(def: ServiceDef, values: Record<string, string | nul
       else if (!valid(f, value)) throw new Error(`The ${f.label.toLowerCase()} could not be kept.`);
       else box[f.id] = f.secret ? sealSecret(def.id, f.id, value) : value;
     }
-    writeRow(def.id, config, secrets, row.version, row.updatedBy, row.updatedAt);
+    if ('version' in now) writeRow(def.id, config, secrets, now.version + 1, now.userId);
+    else writeRow(def.id, config, secrets, row!.version, row!.updatedBy, row!.updatedAt);
     return true;
   });
 }
