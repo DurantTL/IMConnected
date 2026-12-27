@@ -61,6 +61,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'audience.view', group: 'Audience', label: 'Visitor numbers', hint: 'Page views of the public site. With sections or groups: the stories of those only', scoped: true, scopes: ['all', 'sections', 'group'] },
   { key: 'audience.links', group: 'Audience', label: 'Campaign links', hint: 'Named links and QR codes, and what each brought. Needs “Visitor numbers”. With sections or groups: links to their stories only', scoped: true, scopes: ['all', 'sections', 'group'] },
   { key: 'audience.manage', group: 'Audience', label: 'Visitor numbers settings', hint: 'How long the numbers are kept, and deleting them', adminOnly: true },
+  { key: 'searchconsole.view', group: 'Audience', label: 'Google search words', hint: 'The words people searched on Google, from Search Console. Needs “Visitor numbers”' },
+  { key: 'searchconsole.connect', group: 'Private and sensitive', label: 'Connect Google Search Console', hint: 'The Google app’s details, the sign-in and which website property is read', adminOnly: true },
   { key: 'navigation.manage', group: 'Site', label: 'Website menu' },
   { key: 'sections.manage', group: 'Site', label: 'Sections and categories' },
   { key: 'groups.manage', group: 'Site', label: 'Conferences and groups', hint: 'The list of groups that share this site, and what one is called' },
@@ -114,7 +116,7 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links', 'searchconsole.view')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS, 'audience.view', 'audience.links')] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
   communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS, 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links')] },

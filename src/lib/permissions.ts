@@ -83,6 +83,8 @@ export const GLOBAL_ACTIONS = [
   'newsletter.edit', 'newsletter.draft',
   // Visitor numbers (issue #279): all of them, or the stories of one's own sections or groups (audienceReach below).
   'audience.view', 'audience.manage',
+  // Google Search Console (issue #281): the search words are for the whole site or nothing; connecting is apart.
+  'searchconsole.view', 'searchconsole.connect',
   // Campaign links (issue #280): which links is decided by the page each one opens (linkReach below).
   'audience.links',
 ] as const;
@@ -354,6 +356,8 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     if (action === 'audience.view') return somewhere(h, 'audience.view');
     // A link's results are visitor numbers, so both are needed.
     if (action === 'audience.links') return somewhere(h, 'audience.links') && somewhere(h, 'audience.view');
+    // The search words sit under Audience, so visitor numbers are needed too.
+    if (action === 'searchconsole.view') return has(h, 'searchconsole.view') && somewhere(h, 'audience.view');
     // Lists, bulk actions and submission notices, each still checked per item.
     if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
     // Planning the magazine shows it, and so does editing other people's items anywhere (section editors, Communicators):
@@ -637,6 +641,8 @@ const ROUTES: Route[] = [
   route(/^\/admin\/storage$/, ['storage.view']),
   route(/^\/admin\/audience$/, ['audience.view']),
   route(/^\/admin\/audience\/settings$/, ['audience.manage']),
+  route(/^\/admin\/audience\/search$/, ['searchconsole.view']),
+  route(/^\/admin\/audience\/search\/(connect|callback)$/, ['searchconsole.connect']),
   route(/^\/admin\/audience\/links(\/\d{1,12}(\/print|\/qr\.svg)?)?$/, ['audience.links']),
   route(/^\/admin\/redirects$/, ['redirects.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
@@ -644,7 +650,7 @@ const ROUTES: Route[] = [
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
-export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || /^\/admin\/newsletter-services(\/constant-contact\/callback)?$/.test(path) || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings' || path === '/admin/audience/settings';
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || /^\/admin\/newsletter-services(\/constant-contact\/callback)?$/.test(path) || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings' || path === '/admin/audience/settings' || /^\/admin\/audience\/search\/(connect|callback)$/.test(path);
 
 /** Addresses that answer "not found", never "not allowed", to someone without the permission (issue #270). */
 export const isHiddenPath = (path: string): boolean => /^(\/api)?\/admin\/(family-notices|magazine\/notices)(\/|$)/.test(path);

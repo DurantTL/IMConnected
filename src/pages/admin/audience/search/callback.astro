@@ -1,0 +1,39 @@
+---
+// Where Google sends the administrator back (issue #281). Only the person and session that started, with the state that
+// was sent, can finish; the code is traded once and the tokens are kept encrypted. Nothing from Google is shown.
+import Admin from '../../../../layouts/Admin.astro';
+import { can } from '../../../../lib/permissions';
+import { exchangeSc, finishSc, SC_SERVICE, ScProblem } from '../../../../lib/search-console-auth';
+import { signInChanged } from '../../../../lib/search-console';
+import { audit } from '../../../../lib/auth/audit';
+import { clientIp } from '../../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'searchconsole.connect')) return new Response('Administrators only.', { status: 403 });
+const session = Astro.locals.session!;
+const query = Astro.url.searchParams;
+let error = '';
+const flow = finishSc(Astro.cookies, { userId: user.id, session: session.id }, query.get('state') ?? '');
+if (!flow) error = 'That sign-in has expired or was not started here. Start again.';
+else {
+  const code = query.get('code') ?? '';
+  if (query.get('error') || !code || code.length > 2000) error = 'Google did not give permission, so nothing was connected.';
+  else {
+    try {
+      await exchangeSc(code, flow, user.id);
+      signInChanged('new', user.id);
+      audit('service.update', { userId: user.id, target: `service:${SC_SERVICE}`, detail: { service: SC_SERVICE, fields: ['sign-in'] }, ip: clientIp(Astro.request, Astro.clientAddress) });
+      return Astro.redirect('/admin/audience/search/connect?n=signed', 303);
+    } catch (err) {
+      error = err instanceof ScProblem ? err.message : 'Connecting did not work. Start again.';
+    }
+  }
+}
+Astro.response.status = 400;
+---
+<Admin title="Search Console" current="search-console">
+  <h1>Google was not connected</h1>
+  <p class="admin-error" role="alert">{error}</p>
+  <p><a href="/admin/audience/search/connect">Back to the connection</a></p>
+</Admin>

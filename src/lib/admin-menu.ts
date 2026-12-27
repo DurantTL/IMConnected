@@ -57,6 +57,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('podcast.manage') && featureOn('podcastfeed'), 'podcast', '/admin/podcast', 'Podcast feed'),
       ...when(may('storage.view'), 'storage', '/admin/storage', 'Media storage'),
       ...when(may('audience.manage'), 'audience-settings', '/admin/audience/settings', 'Visitor numbers'),
+      ...when(may('searchconsole.connect'), 'search-console', '/admin/audience/search/connect', 'Search Console'),
       ...when(may('chrome.manage'), 'header-footer', '/admin/header-footer', 'Header and footer'),
       ...when(may('appearance.manage'), 'appearance', '/admin/appearance', 'Appearance'),
       ...when(!!guide, 'style-guide', guide, 'Style guide'),

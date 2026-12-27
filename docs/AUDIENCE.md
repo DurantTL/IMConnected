@@ -150,3 +150,7 @@ reuse words that already have arrivals. Contributors have none. There can be 500
 
 The table is `audience_links` (migration 089). Deleting a link empties its name and page and keeps its words. The audit
 log holds the link's number and the names of changed fields, never a name, address or tag.
+
+## Google search
+
+The **Google search** tab shows the words people searched on Google, from Search Console. It is not counted by this site; see [SEARCH-CONSOLE.md](SEARCH-CONSOLE.md).

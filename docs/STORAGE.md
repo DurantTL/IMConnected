@@ -94,6 +94,8 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Rolling back
 
+**Google search words** (issue #281, migration `090_search_console.sql`, additive): `searchconsole_settings` (one row: the chosen property and the state of the connection), `searchconsole_reports` (the last answer from Google for each period; see [SEARCH-CONSOLE.md](SEARCH-CONSOLE.md)) and the `searchconsole.*` grants. The sign-in is in `service_secrets`. The release before ignores all of it, including the `searchconsole` row of keys; nothing is asked of Google there, and it all returns after updating again. To end the sign-in, use **Disconnect** before going back.
+
 **Visitor numbers** (issue #279, migration `087_audience.sql`, additive): the release before ignores the five tables and the `audience.view` / `audience.manage` grants, counts nothing and keeps the rows (those days are a gap in the chart after updating again). Its Roles screen may say a role has permissions it doesn't know; saving there keeps them.
 
 **Studio designs** (issue #273, migration `083_designs.sql`, additive): `designs` (one story's design: name, version, data JSON; deleted with its draft row), `design_templates`, and `design.use` / `design.manage` seeded for the built-in roles. The release before ignores the tables and permissions; designs return after updating again. See [STUDIO.md](STUDIO.md).

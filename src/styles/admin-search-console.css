@@ -1,0 +1,57 @@
+/* Audience, Google search (issue #281). Only tokens, so dark mode follows. Sizes hold 44px and 360px. */
+.gs-button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; min-width: 44px; padding: 8px 18px; border: 1px solid transparent; border-radius: var(--adm-field-radius); background: var(--adm-fill, var(--adm-navy-deep)); color: var(--adm-on-fill, #fff); font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.admin-main button.gs-button.secondary, .admin-main a.gs-button.secondary { background: var(--adm-card, #fff); color: var(--adm-ink); border: 1px solid var(--adm-field); }
+.admin-main .gs-actions button.gs-button, .admin-main .gs-asked button.gs-button { margin: 0; }
+.admin-main a.gs-button { color: var(--adm-on-fill, #fff); }
+.admin-main section.gs-state, .admin-main section.gs-card, .admin-main details.gs-card { max-width: 52rem; min-width: 0; margin: 0 0 16px; overflow-wrap: anywhere; }
+.gs-state h2, .gs-card h2 { margin: 0 0 8px; font-size: 1.1rem; }
+.gs-asked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; max-width: 52rem; margin: 0 0 12px; }
+.gs-asked p { margin: 0; flex: 1 1 20rem; }
+.gs-asked form { margin: 0; }
+.gs-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 12px; margin: 8px 0; }
+.gs-totals div { min-width: 0; }
+.gs-totals dt { color: var(--adm-muted); font-size: .85rem; font-weight: 600; }
+.gs-totals dd { margin: 0; font-size: 1.7rem; font-weight: 700; line-height: 1.2; color: var(--adm-ink); }
+.gs-totals dd small { display: block; font-size: .85rem; font-weight: 400; color: var(--adm-muted); }
+.gs-close { list-style: none; margin: 0; padding: 0; }
+.gs-close li { padding: 12px 0; border-top: 1px solid var(--adm-line); overflow-wrap: anywhere; }
+.gs-close h3 { margin: 0 0 4px; font-size: 1rem; }
+.gs-close p { margin: 0 0 6px; }
+.gs-facts { color: var(--adm-muted); }
+.gs-page { display: inline-block; min-height: 44px; min-width: 44px; padding: 10px 0; box-sizing: border-box; }
+.gs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.gs-actions form { margin: 0; }
+.gs-table td small { display: block; }
+.gs-table th bdi { overflow-wrap: anywhere; }
+@media (max-width: 599px) {
+  /* Each row becomes a small card: the words, then its numbers with their names. */
+  .gs-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .gs-table, .gs-table tbody, .gs-table tr, .gs-table th { display: block; width: 100%; }
+  .gs-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--adm-line); }
+  .gs-table tbody th { grid-column: 1 / -1; border: 0; padding: 0 0 4px; font-weight: 700; }
+  .admin-main .gs-table td.au-num { display: block; width: auto; border: 0; padding: 2px 0; text-align: left; }
+  .gs-table td::before { content: attr(data-label) ': '; color: var(--adm-muted); }
+  .gs-table td small { display: inline; margin-left: 4px; }
+}
+
+.gs-card fieldset { border: 0; margin: 0 0 8px; padding: 0; min-width: 0; }
+.gs-card legend { font-weight: 700; padding: 0; }
+.gs-card form { margin: 0 0 12px; }
+.gs-card input[type="text"], .gs-card input[type="password"] { display: block; box-sizing: border-box; width: 100%; max-width: 520px; min-width: 0; min-height: 44px; }
+.gs-card label { display: block; margin: 8px 0 4px; font-weight: 700; }
+.gs-card label.gs-choice, .gs-card label.gs-check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.gs-card label.gs-check { font-weight: 400; }
+.gs-choice input, .gs-check input { width: 24px; height: 24px; flex: none; }
+.gs-choice span { min-width: 0; }
+.gs-choice small { display: block; font-weight: 400; color: var(--adm-muted); }
+.gs-part { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--adm-line); }
+.gs-part h3 { margin: 0 0 4px; font-size: 1rem; }
+.gs-card summary { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.gs-card summary::before { content: '▸' / ''; }
+.gs-card[open] > summary::before { content: '▾' / ''; }
+.gs-card summary h2 { margin: 0; }
+.gs-steps li { margin: 0 0 8px; }
+.gs-steps a { display: inline-block; min-height: 24px; padding: 2px 0; }
+.gs-wrap { overflow-wrap: anywhere; word-break: break-word; }
+.gs-address { display: flex; align-items: center; min-height: 44px; margin: 6px 0; padding: 8px 12px; border: 1px solid var(--adm-line); border-radius: var(--adm-field-radius); user-select: all; overflow-wrap: anywhere; }
+.gs-sr { position: absolute !important; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

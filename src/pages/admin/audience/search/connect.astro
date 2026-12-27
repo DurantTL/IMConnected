@@ -1,0 +1,242 @@
+---
+// Connect Google Search Console (issue #281): administrators only. The owner's own Google app (client ID and secret,
+// write only), the sign-in at Google (read only), which property is read, and disconnecting. Plain form posts.
+import Admin from '../../../../layouts/Admin.astro';
+import FreshField from '../../../../components/FreshField.astro';
+import { can } from '../../../../lib/permissions';
+import { planService, removeService, saveService, serviceDef, serviceView } from '../../../../lib/service-secrets';
+import { beginSc, refreshToken, revokeSc, SC_SERVICE, scConfigured, scConnected, scRedirectUri, ScProblem } from '../../../../lib/search-console-auth';
+import { chooseProperty, disconnect, listProperties, noteEnded, scState, signInChanged, type Property } from '../../../../lib/search-console';
+import { COVER_WHY } from '../../../../lib/search-console-rules';
+import { isFresh, requireFresh } from '../../../../lib/auth/fresh';
+import { hasPasskey, passkeysEnabled } from '../../../../lib/auth/passkeys';
+import { OTHER_USER, otherUser } from '../../../../lib/page-user';
+import { readFormLimited, siteUrl } from '../../../../lib/draft-http';
+import { viewingNow } from '../../../../lib/view-context';
+import { centralTime } from '../../../../lib/central-time';
+import { clientIp } from '../../../../lib/request';
+import '../../../../styles/admin-audience.css';
+import '../../../../styles/admin-search-console.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'searchconsole.connect')) return new Response('Administrators only.', { status: 403 });
+const PATH = '/admin/audience/search/connect';
+let session = Astro.locals.session!;
+const ip = clientIp(Astro.request, Astro.clientAddress);
+const def = serviceDef(SC_SERVICE)!;
+
+const DONE: Record<string, string> = {
+  saved: 'Saved.', removed: 'The saved details were removed and the connection ended.', signed: 'Google is connected.', chosen: 'The property was saved.',
+  disconnected: 'Disconnected. Google was asked to end the sign-in.', forgotten: 'Disconnected here. Google could not be told, so also remove the app’s access in your Google account.',
+};
+const n = Astro.url.searchParams.get('n') ?? '';
+let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
+let typed: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 16 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    const action = text('action');
+    const version = text('version');
+    if (action === 'property') {
+      if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
+      else {
+        const done = await chooseProperty(text('property'), Number(version), user.id, ip);
+        if (done.ok) return Astro.redirect(`${PATH}?n=chosen`, 303);
+        fail(done.status, done.error);
+      }
+    } else if (action === 'save' || action === 'remove' || action === 'start' || action === 'disconnect') {
+      const input: Record<string, string> = {};
+      for (const f of def.fields) if (!f.hidden && form.has(`field_${f.id}`)) input[f.id] = text(`field_${f.id}`);
+      const keep = () => { for (const f of def.fields) if (!f.secret && f.id in input) typed[f.id] = input[f.id].slice(0, 400); };
+      const conflict = 'Someone else changed this connection, so nothing was saved. What is saved now is shown; make your change again.';
+      const current = serviceView(def);
+      // Everything that can be checked without a factor is checked first, so a refused form never uses up a code.
+      let ready = false;
+      if (action === 'start') {
+        if (!scConfigured()) fail(400, 'Save the client ID and client secret first.');
+        else ready = true;
+      } else if (action === 'disconnect') {
+        if (!scConnected()) fail(400, 'Google is not connected.');
+        else ready = true;
+      } else if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
+      else if (current.version !== Number(version)) fail(409, conflict);
+      else if (action === 'save') {
+        const planned = planService(def, input);
+        if (!planned.ok) { keep(); fail(400, planned.error); }
+        else if (!planned.change) success = 'No changes to save.';
+        else ready = true;
+      } else if (!current.kept) success = 'Nothing is saved here to remove.';
+      else if (text('confirm') !== 'yes') fail(400, 'Tick the box to confirm the removal.');
+      else ready = true;
+      if (ready) {
+        const fresh = await requireFresh(user, session, form, ip, Astro.cookies);
+        if (!fresh.ok) {
+          if (fresh.expired) return Astro.redirect('/admin/login', 303);
+          keep();
+          fail(fresh.status, fresh.error);
+        } else {
+          session = fresh.session;
+          if (action === 'start') {
+            const to = beginSc(Astro.cookies, { userId: user.id, session: session.id });
+            if (to) return Astro.redirect(to, 303);
+            fail(400, 'The Google app’s details are not complete.');
+          } else if (action === 'disconnect') {
+            const { revoked } = await disconnect(user.id, ip);
+            return Astro.redirect(`${PATH}?n=${revoked ? 'disconnected' : 'forgotten'}`, 303);
+          } else {
+            // Changed or removed details end the sign-in made with the old ones.
+            const token = refreshToken();
+            const out = action === 'save' ? saveService(def, input, Number(version), user.id, ip) : removeService(def, Number(version), user.id, ip);
+            if (out.result === 'conflict') fail(409, conflict);
+            else if (out.result === 'invalid') { keep(); fail(400, out.error); }
+            else {
+              if (refreshToken() !== token || out.result === 'removed') {
+                await revokeSc(token);
+                signInChanged('gone', user.id);
+              }
+              return Astro.redirect(`${PATH}?n=${out.result === 'removed' ? 'removed' : 'saved'}`, 303);
+            }
+          }
+        }
+      }
+    } else fail(400, 'That action is not recognized.');
+  }
+}
+
+const view = serviceView(def);
+const connected = scConnected();
+let state = scState();
+// The list is asked for only while a property is to be chosen.
+let properties: Property[] | null = null, listError = '';
+const choosing = connected && (!state.property || Astro.url.searchParams.get('change') === '1' || Astro.request.method === 'POST') && !viewingNow();
+if (choosing) {
+  try { properties = await listProperties(); }
+  catch (err) {
+    if (err instanceof ScProblem && err.kind === 'ended') noteEnded();
+    listError = err instanceof ScProblem ? err.message : 'Google could not be asked. Try again in a few minutes.';
+  }
+  state = scState();
+}
+const signedIn = scConnected();
+const open = view.fields.filter((f) => f.source !== 'server');
+const needFresh = !isFresh(session);
+const hasPk = hasPasskey(user.id) && passkeysEnabled();
+const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
+const configured = scConfigured();
+---
+<Admin title="Search Console" current="search-console">
+  <p class="admin-eyebrow">Audience</p>
+  <h1>Connect Google Search Console</h1>
+  <p class="au-intro">Shows the words people search on Google before they find this site. It can only read: nothing at Google is ever changed.</p>
+  <p class="au-save"><a href="/admin/audience/search">Back to Google search</a></p>
+  {success && <p class="admin-ok" role="status">{success}</p>}
+  {error && <p class="admin-error" role="alert" tabindex="-1" autofocus>{error}</p>}
+  {state.ended && <p class="admin-error" role="alert">Google ended the connection. Connect again with the button below. While your Google app is in testing, this happens every 7 days.</p>}
+
+  <section class="admin-card gs-card" aria-labelledby="gs-is">
+    <h2 id="gs-is">Connection</h2>
+    <p><span class={`cms-badge ${signedIn && state.property ? 'ok' : 'warn'}`}>{signedIn && state.property ? 'Connected' : signedIn ? 'Choose the property' : state.ended ? 'Connect again' : 'Not connected'}</span></p>
+    {signedIn && state.property && properties === null && (
+      <>
+        <p>Reading <strong class="gs-wrap">{state.property}</strong>.</p>
+        <p><a class="gs-button secondary" href={`${PATH}?change=1`}>Change the property</a></p>
+      </>
+    )}
+    {listError && <p class="admin-error" role="alert">{listError}</p>}
+    {signedIn && properties && (
+      <form method="post" action={PATH}>
+        <input type="hidden" name="action" value="property" /><input type="hidden" name="version" value={state.version} /><input type="hidden" name="page_user" value={user.id} />
+        <fieldset>
+          <legend>Which property is this website?</legend>
+          <p class="admin-note">This website is <span class="gs-wrap">{siteUrl()}</span>. Only a property that covers all of it can be chosen.</p>
+          {properties.length === 0 && <p>This Google account has no properties. Add and verify this website in Search Console, then come back.</p>}
+          {properties.map((p, i) => (
+            <label class="gs-choice" for={`gs-p${i}`}>
+              <input type="radio" id={`gs-p${i}`} name="property" value={p.url} disabled={p.cover !== 'ok'} checked={p.url === state.property || (!state.property && i === 0 && p.cover === 'ok')} required />
+              <span><strong class="gs-wrap">{p.url.startsWith('sc-domain:') ? p.url.slice(10) : p.url}</strong><small>{p.url.startsWith('sc-domain:') ? 'Domain property' : 'URL-prefix property'}{p.cover !== 'ok' && `. ${COVER_WHY[p.cover]}`}</small></span>
+            </label>
+          ))}
+        </fieldset>
+        {properties.some((p) => p.cover === 'ok') && <button type="submit" class="gs-button">Use this property</button>}
+      </form>
+    )}
+    {configured && (
+      <form method="post" action={PATH} {...freshAttrs}>
+        <input type="hidden" name="action" value="start" /><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
+        {needFresh && <FreshField id="gs-start-code" hasPasskeys={hasPk} />}
+        <button type="submit" class:list={['gs-button', signedIn && 'secondary']}>{signedIn ? 'Sign in with Google again' : 'Sign in with Google'}</button>
+      </form>
+    )}
+    {signedIn && (
+      <form method="post" action={PATH} class="gs-part" {...freshAttrs}>
+        <input type="hidden" name="action" value="disconnect" /><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
+        <h3>Disconnect</h3>
+        <p class="admin-note">Ends the sign-in and removes the figures kept here. The app’s details stay, so you can sign in again.</p>
+        {needFresh && <FreshField id="gs-off-code" hasPasskeys={hasPk} />}
+        <button type="submit" class="gs-button secondary">Disconnect</button>
+      </form>
+    )}
+  </section>
+
+  <details class="admin-card gs-card" open={!signedIn}>
+    <summary><h2>Set up your Google app</h2></summary>
+    <p>You make this app yourself, once, in your own Google account. It takes a few minutes.</p>
+    <ol class="gs-steps">
+      <li>In <a href="https://search.google.com/search-console" rel="noreferrer">Google Search Console</a>, check that this website is added and verified.</li>
+      <li>Open the <a href="https://console.cloud.google.com/" rel="noreferrer">Google Cloud console</a> and make a new project.</li>
+      <li>Under “APIs &amp; Services”, open “Library” and turn on the “Google Search Console API”.</li>
+      <li>Open “Google Auth Platform” and fill in the app’s name and your email address.</li>
+      <li>Under “Audience”, choose “Internal” if your organization uses Google Workspace. Otherwise choose “External” and then “Publish app”. While an app is in testing, its sign-in ends after 7 days.</li>
+      <li>Under “Data access”, add the scope <code class="gs-wrap">https://www.googleapis.com/auth/webmasters.readonly</code> and no other.</li>
+      <li>Under “Clients”, make a client of the type “Web application” and add this redirect address exactly:
+        <code class="gs-address">{scRedirectUri()}</code></li>
+      <li>Copy the client ID and the client secret into the form below, save, then press “Sign in with Google”.</li>
+    </ol>
+    <p class="admin-note">Google may warn that it has not checked your app. It is your own app; you can continue.</p>
+  </details>
+
+  <section class="admin-card gs-card" aria-labelledby="gs-app">
+    <h2 id="gs-app">Your Google app’s details</h2>
+    {view.status === 'reenter' && <p class="admin-error">Something saved here can’t be read any more, for example after the server’s sign-in secret changed. Enter it again, or remove it.</p>}
+    {view.changedAt && <p class="admin-note">Last changed by {view.changedBy} on {centralTime(view.changedAt)}.</p>}
+    {view.fields.filter((f) => f.source === 'server').map((f) => (
+      <p class="gs-wrap"><strong>{f.def.label}:</strong> Set by the server (<code>{f.def.env}</code>){!f.def.secret && <>: {f.value}</>}.</p>
+    ))}
+    {open.length > 0 && (
+      <form method="post" action={PATH} autocomplete="off" {...freshAttrs}>
+        <input type="hidden" name="action" value="save" /><input type="hidden" name="version" value={view.version} /><input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="assertion" value="" />
+        {open.map((f) => (
+          <>
+            <label for={`gs-${f.def.id}`}>{f.def.label}</label>
+            {f.def.secret ? (
+              <input id={`gs-${f.def.id}`} name={`field_${f.def.id}`} type="password" autocomplete="new-password" spellcheck="false" aria-describedby={`gs-${f.def.id}-help`} data-lpignore="true" data-1p-ignore />
+            ) : (
+              <input id={`gs-${f.def.id}`} name={`field_${f.def.id}`} type="text" maxlength={f.def.max} spellcheck="false" autocapitalize="none" autocomplete="off" value={f.def.id in typed ? typed[f.def.id] : f.value} aria-describedby={`gs-${f.def.id}-help`} />
+            )}
+            <p class="admin-note" id={`gs-${f.def.id}-help`}>{f.def.secret && (f.source === 'saved' ? 'A secret is saved. Leave this empty to keep it, or enter a new one to replace it. ' : f.source === 'reenter' ? 'Enter the secret again. ' : '')}{f.def.help}</p>
+          </>
+        ))}
+        {needFresh && <FreshField id="gs-code" hasPasskeys={hasPk} />}
+        <button type="submit" class="gs-button">Save</button>
+      </form>
+    )}
+    {view.kept && (
+      <form method="post" action={PATH} class="gs-part" {...freshAttrs}>
+        <input type="hidden" name="action" value="remove" /><input type="hidden" name="version" value={view.version} /><input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="assertion" value="" />
+        <h3>Remove the details</h3>
+        <label class="gs-check"><input type="checkbox" name="confirm" value="yes" required /> Remove everything saved here for Google Search Console</label>
+        {needFresh && <FreshField id="gs-remove-code" hasPasskeys={hasPk} />}
+        <button type="submit" class="gs-button secondary">Remove</button>
+      </form>
+    )}
+  </section>
+</Admin>
+<script>import '../../../../scripts/passkeys';</script>
