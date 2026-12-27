@@ -51,7 +51,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'issue.manage', group: 'Newsletter and social', label: 'Newsletter issues' },
   { key: 'newsletter.edit', group: 'Newsletter and social', label: 'Make email newsletters', hint: 'Build editions from live stories. Nothing is sent from here', scoped: true, scopes: ['all', 'group'] },
   { key: 'newsletter.draft', group: 'Newsletter and social', label: 'Make drafts in a newsletter service', hint: 'Sends an edition to the connected service as a draft. Sending it is done there, by a person', scoped: true, scopes: ['all', 'group'] },
-  { key: 'social.edit', group: 'Newsletter and social', label: 'Make social posts', hint: 'Picture sets and words from live stories. The site posts nothing; a person posts by hand', scoped: true, scopes: ['all', 'group'] },
+  { key: 'social.edit', group: 'Newsletter and social', label: 'Make social posts', hint: 'Picture sets and words from live stories', scoped: true, scopes: ['all', 'group'] },
+  { key: 'social.post', group: 'Newsletter and social', label: 'Post to social accounts', hint: 'Put a post on the connected Facebook Page and Instagram, now or at a set time. Needs “Make social posts” too', scoped: true, scopes: ['all', 'group'] },
   { key: 'design.use', group: 'Content', label: 'Use Studio', hint: 'Make designs for a story they may edit, and save layouts as templates' },
   { key: 'design.manage', group: 'Content', label: 'Manage design templates', hint: 'Rename and delete the saved templates' },
   { key: 'family.manage', group: 'Content', label: 'Family notices', hint: 'Read, approve and take down notices sent by families. Who sent one is shown only to those who may also see contact details' },
@@ -88,6 +89,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'contact.view', group: 'Private and sensitive', label: 'See submitters’ contact details', hint: 'Email, phone and notes from the public form and the AI agent', scoped: true },
   { key: 'security.manage', group: 'Private and sensitive', label: 'Sign-in and security', hint: 'How people sign in, how long they stay signed in and who may be invited. It decides who can get in', adminOnly: true },
   { key: 'newsletter.connect', group: 'Private and sensitive', label: 'Connect newsletter services', hint: 'Their keys, and which audience and sender editions are drafted with', adminOnly: true },
+  { key: 'social.connect', group: 'Private and sensitive', label: 'Connect social accounts', hint: 'The Meta app’s keys, and which Facebook Page and Instagram account posts go to', adminOnly: true },
   { key: 'services.manage', group: 'Private and sensitive', label: 'Connections', hint: 'Keys for email and other services. Whoever sets the email service can read every message the site sends, sign-in invitations included', adminOnly: true },
   { key: 'notices.manage', group: 'Site', label: 'Email notices', hint: 'Which emails are sent, to which roles, and their wording, invitations included', adminOnly: true },
   { key: 'activity.view', group: 'Private and sensitive', label: 'Activity log' },
@@ -117,7 +119,7 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links', 'searchconsole.view', 'social.edit')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit', 'audience.view', 'newsletter.draft', 'social.edit', 'social.post', 'audience.links', 'searchconsole.view')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS, 'audience.view', 'audience.links')] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
   communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS, 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links', 'social.edit')] },
