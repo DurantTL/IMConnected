@@ -177,6 +177,7 @@ export const SERVICES: readonly ServiceDef[] = [
       token('user_token', 'Sign-in token', 4000),
       token('page_token', 'Page token', 4000),
       kept('meta_user', 'Facebook account', 40),
+      kept('for_app', 'App it belongs to', 32),
       kept('page_id', 'Page', 40),
       kept('page_name', 'Page name', 200),
       kept('ig_id', 'Instagram account', 40),

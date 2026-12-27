@@ -30,12 +30,18 @@ export const SEND_WORDS: Record<string, string> = {
   changed: 'Cancelled because the post was changed after it was confirmed. Confirm it again.',
   cancelled: 'Cancelled before it went.',
   disconnected: 'Cancelled because the accounts were disconnected.',
+  ended: 'Cancelled because the Facebook sign-in ended. Once an administrator has signed in again, confirm it again.',
+  newapp: 'Cancelled because the details of the Meta app were changed. Once an administrator has connected again, confirm it again.',
+  newpage: 'Cancelled because another Page was connected. Confirm it again for that one.',
+  marked: 'Cancelled because it was marked as posted by hand.',
   retry: 'You chose to try again.',
   late: 'Not posted: the time passed long before the server could post it. Post it now or choose another time.',
   off: 'Not posted: Social posts were switched off.',
   person: 'Not posted: the person who confirmed it may no longer post it.',
   source: 'Not posted: the story it is made from is not live, or a photo in it is no longer available.',
   account: 'Not posted: the connected account is not the one that was confirmed. Confirm it again.',
+  reconnected: 'Not posted: the accounts were connected again while it was being made ready. Nothing went out. Confirm it again.',
+  slow: 'Not posted: making it ready took too long. Nothing went out. Post it again.',
   connection: 'Not posted: the connection has ended. Connect again under Connected accounts.',
   pictures: 'Not posted: the pictures made for it are no longer there. Confirm it again.',
   address: 'Not posted: Instagram fetches the pictures from your site, and the site’s address can’t be reached from outside.',
@@ -46,6 +52,13 @@ export const SEND_WORDS: Record<string, string> = {
   permission: 'Not posted.',
   busy: 'Not posted.',
   refused: 'Not posted.',
-  unknown: 'It may have been posted. Look at your page, then choose Posted or Try again.',
+  unknown: 'It may have been posted. Look there first, then choose Posted. Press Try again only if it is not there.',
 };
+/** Results a person has to see (Home, the Social list): it did not go out, or nobody knows. */
+export const TROUBLE_CODES_OFF = ['cancelled', 'retry', 'marked'] as const;
+/** Where to look: the Page or the Instagram account itself. '' when there is no safe address. */
+export function accountUrl(net: PostNet, id: string, name: string): string {
+  if (net === 'fb') return /^\d{1,30}$/.test(id) ? `https://www.facebook.com/${id}` : '';
+  return /^[A-Za-z0-9._]{1,30}$/.test(name) ? `https://www.instagram.com/${name}/` : '';
+}
 export const sendWords = (code: string, detail: string): string => [SEND_WORDS[code] ?? 'Not posted.', detail].filter(Boolean).join(' ');

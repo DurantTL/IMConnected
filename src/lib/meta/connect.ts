@@ -19,8 +19,8 @@ const cookieOptions = { httpOnly: true, secure: true, sameSite: 'lax', path: '/'
 /** The smallest set for a Page post and for its linked Instagram account. */
 export const FACEBOOK_PERMISSIONS = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'] as const;
 export const INSTAGRAM_PERMISSIONS = ['instagram_basic', 'instagram_content_publish'] as const;
-/** Only for a Page whose roles come from a Meta business portfolio (Meta's content publishing guide). */
-export const PORTFOLIO_PERMISSIONS = ['business_management', 'ads_read'] as const;
+/** Only when the person's role on the Page was given through Business Manager (Meta's content publishing guide). */
+export const PORTFOLIO_PERMISSIONS = ['ads_management', 'ads_read'] as const;
 
 const def = () => serviceDef('meta')!;
 const value = (field: string) => serviceValue('meta', field) ?? '';
@@ -34,7 +34,10 @@ export interface Connection {
   signedIn: boolean;
   /** A Page is chosen and its token is kept. */
   connected: boolean;
-  ended: boolean;
+  /** Nothing can be posted until someone signs in again: Meta ended it, or its end date has passed (`over`). */
+  ended: boolean; over: boolean;
+  /** What is kept was made with another Meta app than the one entered now. */
+  otherApp: boolean;
   pageId: string; pageName: string;
   /** '' when the Page has no linked professional account, or Instagram was not allowed. */
   igId: string; igName: string;
@@ -42,10 +45,12 @@ export interface Connection {
   endsAt: number | null;
 }
 export function connection(): Connection {
-  const connected = !!appKeys() && !!value('page_token') && !!value('page_id');
-  const ends = Number(value('ends'));
+  // A sign-in belongs to the app it was made with: with another app's details it is worth nothing.
+  const keys = appKeys(), ours = !!keys && value('for_app') === keys.id;
+  const connected = ours && !!value('page_token') && !!value('page_id');
+  const ends = Number(value('ends')), over = connected && ends > 0 && ends <= Date.now();
   return {
-    signedIn: !!value('user_token'), connected, ended: value('ended') === '1',
+    signedIn: ours && !!value('user_token'), connected, ended: over || (connected && value('ended') === '1'), over, otherApp: !ours && !!value('for_app'),
     pageId: connected ? value('page_id') : '', pageName: connected ? value('page_name') : '',
     igId: connected ? value('ig_id') : '', igName: connected ? value('ig_name') : '',
     endsAt: ends > 0 ? ends : null,
@@ -53,8 +58,8 @@ export function connection(): Connection {
 }
 /** For posting: the Page token and app secret, or null when there is no working connection. */
 export function pageAccess(): { token: string; secret: string } | null {
-  const keys = appKeys(), token = value('page_token');
-  return keys && token && value('ended') !== '1' ? { token, secret: keys.secret } : null;
+  const keys = appKeys(), c = connection();
+  return keys && c.connected && !c.ended ? { token: value('page_token'), secret: keys.secret } : null;
 }
 /** Meta said this token is finished: say "Connect again" from now on. Ignored if it was replaced meanwhile. */
 export const markEnded = (token: string): void => { storeHidden(def(), { ended: '1' }, { field: 'page_token', is: token }); };
@@ -112,7 +117,7 @@ export async function exchangeCode(code: string, userId: number): Promise<void> 
   if (!user) throw new MetaProblem('refused', 'Meta did not say who signed in.');
   const missing = await missingPermissions(user, token, keys.secret, FACEBOOK_PERMISSIONS);
   if (missing.length) throw new MetaProblem('permission', `These permissions were not allowed: ${missing.join(', ')}. Connect again and allow them.`);
-  if (!storeHidden(def(), { user_token: token, meta_user: user, ...NONE }, { version, userId })) throw changed();
+  if (!storeHidden(def(), { user_token: token, meta_user: user, for_app: keys.id, ...NONE }, { version, userId })) throw changed();
   if (before && (await listPages().catch(() => [] as Page[])).some((p) => p.id === before)) await choosePage(before, serviceVersion('meta'), userId).catch(() => {});
 }
 
@@ -126,7 +131,7 @@ export interface Page { id: string; name: string; canPost: boolean; igId: string
 /** The Pages of the person who signed in. The tokens stay on the server. */
 export async function listPages(): Promise<Page[]> {
   const keys = appKeys(), token = value('user_token'), user = idOf(value('meta_user'));
-  if (!keys || !token || !user) throw new MetaProblem('auth', 'Sign in with Facebook first.');
+  if (!keys || !token || !user || value('for_app') !== keys.id) throw new MetaProblem('auth', 'Sign in with Facebook first.');
   const out: Page[] = [];
   let after = '';
   for (let i = 0; i < 5; i++) {
@@ -185,7 +190,7 @@ export async function checkConnection(): Promise<{ page: string; instagram: stri
 /** Ours first, then Meta is asked to forget the app. `revoked` false: it did not confirm that. */
 export async function disconnect(version: number, userId: number, ip: string): Promise<{ result: 'removed' | 'conflict'; revoked: boolean }> {
   const keys = appKeys(), user = idOf(value('meta_user'));
-  if (!storeHidden(def(), { user_token: null, meta_user: null, ...NONE }, { version, userId })) return { result: 'conflict', revoked: false };
+  if (!storeHidden(def(), { user_token: null, meta_user: null, for_app: null, ...NONE }, { version, userId })) return { result: 'conflict', revoked: false };
   audit('social.disconnect', { userId, target: 'service:meta', ip });
   return { result: 'removed', revoked: !user || (!!keys && (await revoke(keys, user))) };
 }

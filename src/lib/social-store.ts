@@ -4,7 +4,7 @@
 // and audits ids and network keys only (never words or links).
 import { getDb } from './db';
 import { audit } from './auth/audit';
-import { can, socialReach, type Actor } from './permissions';
+import { can, maySocialPost, socialReach, type Actor } from './permissions';
 import { loadActor } from './draft-access';
 import { tx } from './drafts';
 import { resolveMediaFile } from './media';
@@ -17,7 +17,7 @@ import { shownName } from './last-change';
 import { libraryFile, getLibraryItem, listLibrary, parseLibraryFilter } from './media-library';
 import { getEdition, listEditions } from './newsletter-store';
 import { chicagoLocalToMs, isChicagoGap } from './scheduled-publish';
-import { cancelWaiting, hasUnsettled } from './social-queue';
+import { cancelWaiting, hasUnsettled, openState, settlePosted } from './social-queue';
 import { effective } from './translations';
 import { imageSize } from './image-size';
 import { chicagoDay } from './work-sql';
@@ -411,14 +411,25 @@ export function changePost(userId: number, id: number, expected: number, action:
   });
 }
 
-/** "I posted it" and its undo. A second press leaves the first note as it is. */
+/**
+ * "I posted it" and its undo. A second press leaves the first note as it is. What the site still had to post there is
+ * settled in the same step (issue #284), so nothing marked by hand goes out a second time.
+ */
 export function markPosted(userId: number, id: number, network: string, link: unknown, posted: boolean, ip?: string): Result<null> {
   return tx((): Result<null> => {
-    if (!getPost(loadActor(userId), id)) return fail('hidden');
+    const actor = loadActor(userId), post = getPost(actor, id);
+    if (!post) return fail('hidden');
     if (!isNet(network)) return fail('invalid');
     if (posted) {
       const clean = postLink(link);
       if (clean === null) return fail('invalid', 'The link must be a web address that starts with https://, or left empty.');
+      const open = openState(id, network);
+      if (open === 'sending') return fail('invalid', `The site is posting this to ${netLabel(network)} right now. Wait a moment, then look at how it went.`);
+      if (open === 'unknown') {
+        if (!maySocialPost(actor, post.group)) return fail('forbidden', 'The site may have posted this. Someone who may post it has to look and say so.');
+        settlePosted(id, network, clean);
+      }
+      if (open === 'waiting' && cancelWaiting(id, 'marked', network)) audit('social.cancel', { userId, target: String(id), detail: { network, why: 'marked' }, ip });
       getDb().prepare('INSERT INTO social_marks (post_id, network, posted_by, posted_at, link) VALUES (?, ?, ?, ?, ?) ON CONFLICT (post_id, network) DO NOTHING').run(id, network, userId, Date.now(), clean);
     } else getDb().prepare('DELETE FROM social_marks WHERE post_id = ? AND network = ?').run(id, network);
     audit(posted ? 'social.posted' : 'social.unposted', { userId, target: String(id), detail: { network }, ip });

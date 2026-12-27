@@ -31,7 +31,11 @@ export const dialogUrl = (): string | null => testAddress('META_DIALOG_URL', `ht
  */
 export type ProblemKind = 'refused' | 'unknown' | 'auth' | 'permission' | 'busy';
 export class MetaProblem extends Error {
-  constructor(readonly kind: ProblemKind, message: string, readonly code = 0, readonly subcode = 0) {
+  /**
+   * certain: this answer proves that nothing was made, also when it answers the request that publishes. `said`: Meta's own
+   * words, cleaned.
+   */
+  constructor(readonly kind: ProblemKind, message: string, readonly code = 0, readonly subcode = 0, readonly certain = false, readonly said = '') {
     super(message);
     this.name = 'MetaProblem';
   }
@@ -48,7 +52,16 @@ function neverSent(err: unknown): boolean {
   return Array.isArray(cause.errors) && cause.errors.length ? cause.errors.every(one) : one(cause);
 }
 
-const RATE = new Set([4, 17, 32, 341, 613, 80001, 80002]);
+const RATE = new Set([4, 9, 17, 32, 341, 613, 80001, 80002]);
+/**
+ * The only codes that prove a publishing request was turned away (Meta's error handling and Instagram error code pages):
+ * sign-in, permission, limits, policy, repeats, and something wrong with what was sent. Any other answer to that request,
+ * -1 ("Instagram server error"), 0, 1, 2, 24 ("temporary error publishing a container") and no code included, may hide a
+ * post that went out, and so may 341, which Meta also uses for downtime. Add a code only when Meta's page says that it is a refusal.
+ */
+const CERTAIN = new Set([...[...RATE].filter((c) => c !== 341), 3, 10, 25, 100, 102, 190, 352, 368, 506, 9004, 9007, 36000, 36001, 36003, 36004]);
+const isCertain = (status: number, code: number, subcode: number): boolean =>
+  status >= 400 && status < 500 && status !== 408 && status !== 409 && subcode !== 2207001 && (CERTAIN.has(code) || (code >= 200 && code < 300));
 /** What Meta's error codes mean, in our own words. The second part is what Meta said, cut and cleaned. */
 export function explain(status: number, body: unknown, hide: readonly string[] = []): MetaProblem {
   const e = (body as { error?: Record<string, unknown> } | null)?.error;
@@ -57,12 +70,12 @@ export function explain(status: number, body: unknown, hide: readonly string[] =
     // No error from Meta itself: a proxy's page, an empty answer. It is not proof that nothing happened.
     return new MetaProblem('unknown', `Meta answered ${status} without saying why.`);
   }
-  const code = Number(e.code) || 0, subcode = Number(e.error_subcode) || 0;
+  const code = Number(e.code) || 0, subcode = Number(e.error_subcode) || 0, certain = isCertain(status, code, subcode) && (e.is_transient !== true || RATE.has(code));
   let said = String(e.error_user_msg || e.message || '');
   for (const value of hide) if (value) said = said.split(value).join('[hidden]');
   said = redactSecrets(said).replace(/https?:\/\/\S+/g, '[address]').slice(0, 200);
   const with_ = (words: string) => (said ? `${words} Meta says: ${said}` : words);
-  const make = (kind: ProblemKind, words: string) => new MetaProblem(kind, with_(words), code, subcode);
+  const make = (kind: ProblemKind, words: string) => new MetaProblem(kind, with_(words), code, subcode, certain, said);
   if (code === 190 || code === 102) {
     const why = subcode === 460 ? ' The Facebook password was changed.' : subcode === 458 ? ' The app was removed from the Facebook account.'
       : subcode === 463 || subcode === 467 ? ' The sign-in expired or was withdrawn.' : subcode === 459 || subcode === 464 ? ' Facebook asks that person to sign in at facebook.com first.'
@@ -73,8 +86,9 @@ export function explain(status: number, body: unknown, hide: readonly string[] =
   if (code === 368) return make('refused', 'Meta has temporarily blocked this because of its policies.');
   if (code === 506) return make('refused', 'Meta refused it as a repeat of an earlier post. Change the words and try again.');
   if (code === 10 || (code >= 200 && code < 300) || code === 3) return make('permission', 'The connection lacks a permission for this. Connect again and allow everything asked.');
-  // Codes 1 and 2 are "something went wrong, maybe for a moment": they say nothing about whether it was done.
-  if (e.is_transient === true || code === 1 || code === 2 || status >= 500 || status === 408 || status === 409 || status < 400) return make('unknown', 'Meta had a passing problem.');
+  if (code === 9004) return make('refused', 'Instagram could not fetch a picture from your site.');
+  // Codes under 3 are "something went wrong, maybe for a moment": they say nothing about whether it was done.
+  if (e.is_transient === true || code < 3 || status >= 500 || status === 408 || status === 409 || status < 400) return make('unknown', 'Meta had a passing problem.');
   return make('refused', 'Meta did not accept it.');
 }
 
@@ -97,7 +111,7 @@ export const appSecretProof = (token: string, secret: string): string => createH
 
 export async function call(c: Call): Promise<Record<string, any>> {
   const base = graphBase();
-  if (!base) throw new MetaProblem('refused', 'The Meta address is not set up.');
+  if (!base) throw new MetaProblem('refused', 'The Meta address is not set up.', 0, 0, true);
   const params: Record<string, string> = { ...c.params };
   if (c.token) {
     params.access_token = c.token;
@@ -122,7 +136,7 @@ export async function call(c: Call): Promise<Record<string, any>> {
     });
   } catch (err) {
     const certain = !res && neverSent(err);
-    throw new MetaProblem(certain ? 'refused' : 'unknown', certain ? 'Meta could not be reached.' : 'Meta did not answer in time, or the connection broke.');
+    throw new MetaProblem(certain ? 'refused' : 'unknown', certain ? 'Meta could not be reached.' : 'Meta did not answer in time, or the connection broke.', 0, 0, certain);
   }
   const status = res!.status;
   let answer: unknown = null;

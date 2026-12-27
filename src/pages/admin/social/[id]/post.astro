@@ -5,7 +5,7 @@ import Admin from '../../../../layouts/Admin.astro';
 import { getPost, photoUrls, sourceOf } from '../../../../lib/social-store';
 import { drawable, screenOf } from '../../../../lib/social-sets';
 import { renderDesign } from '../../../../lib/design-render';
-import { LATE_MS, accounts, batchFor, confirm, kick, mayPostIt, publicBase, wordsFor } from '../../../../lib/social-send';
+import { LATE_MS, accounts, batchFor, confirm, kick, mayPostIt, publicBase, settled, wordsFor } from '../../../../lib/social-send';
 import { POST_NET_LABEL, POST_SIZES, isPostSize, postProblem, type PostNet, type PostSize } from '../../../../lib/social-send-rules';
 import { connection } from '../../../../lib/meta/connect';
 import { chicagoLocalToMs, fmtChicago, isChicagoGap, msToChicagoInput } from '../../../../lib/scheduled-publish';
@@ -47,7 +47,8 @@ if (form) {
   when = form.get('when') === 'later' ? 'later' : 'now';
   atTyped = String(form.get('at') ?? '').slice(0, 30);
   let at: number | null = null;
-  if (when === 'later') {
+  if (when === 'now' && atTyped.trim()) fail(400, 'You chose Now, but a date and time is filled in, so nothing was posted. Choose “At a set time” to use it, or empty the date to post now.');
+  else if (when === 'later') {
     at = chicagoLocalToMs(atTyped);
     if (isChicagoGap(atTyped)) fail(400, `That time does not exist: clocks in ${zoneWords()} go forward then. Choose a time an hour later.`);
     else if (at === null) fail(400, 'Choose a date and time.');
@@ -56,12 +57,15 @@ if (form) {
     else if (connection().endsAt !== null && at > connection().endsAt!) fail(400, 'The Facebook sign-in ends before then. Choose an earlier time, or have an administrator sign in again.');
   }
   if (!error) {
-    const done = confirm(user.id, post.id, String(form.get('batch') ?? ''), want, at, clientIp(Astro.request, Astro.clientAddress));
+    // Only to the accounts this person was shown.
+    const shown = { fb: String(form.get('account_fb') ?? ''), ig: String(form.get('account_ig') ?? '') };
+    const done = confirm(user.id, post.id, String(form.get('batch') ?? ''), want, shown, at, clientIp(Astro.request, Astro.clientAddress));
     if (!done.ok) fail(done.status, done.message);
     else if (at !== null) return Astro.redirect(`${back}&n=scheduled`, 303);
     else {
       // Wait a little, so the next page usually says how it went. The posting goes on whatever happens here.
-      await Promise.race([kick(), new Promise((r) => setTimeout(r, 25_000))]);
+      kick();
+      await settled(done.value, 25_000);
       return Astro.redirect(`${back}&n=sent`, 303);
     }
   }
@@ -86,7 +90,6 @@ const blocked = rows.some((r) => r.problem) || missing || post.newer;
 const batch = url.searchParams.get('batch') ?? String(form?.get('batch') ?? '');
 const ready = batch ? batchFor(user.id, post, batch) : null;
 const names = rows.map((r) => POST_NET_LABEL[r.net]).join(' and ');
-const yes = rows.length > 1 ? `Yes, post to ${rows.length} accounts` : `Yes, post to ${names}`;
 const state = {
   post: post.id, user: user.id, version: post.version, size, next: `/admin/social/${post.id}/post?to=${to}&size=${size}`, photos: urls,
   slides: slides.map((s) => ({ design: drawable(s), story: screenOf(s, post.data.photos, source?.title ?? post.title, source?.summary ?? '') })),
@@ -132,7 +135,8 @@ const sizeName: Record<PostSize, string> = { phone: 'Post (4:5)', square: 'Squar
     {ready ? (
       <form method="post" action={`/admin/social/${post.id}/post?to=${to}&size=${ready.size}&batch=${ready.id}`} class="so-go">
         <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="to" value={to} /><input type="hidden" name="batch" value={ready.id} />
-        <fieldset>
+        {rows.map((r) => <input type="hidden" name={`account_${r.net}`} value={r.account?.id ?? ''} />)}
+        <fieldset data-when>
           <legend>When</legend>
           <label class="so-check"><input type="radio" name="when" value="now" checked={when === 'now'} />Now</label>
           <label class="so-check"><input type="radio" name="when" value="later" checked={when === 'later'} />At a set time</label>
@@ -140,10 +144,11 @@ const sizeName: Record<PostSize, string> = { phone: 'Post (4:5)', square: 'Squar
           <p class="so-hint">At a set time the site posts by itself, once, if you may still post it, the post has not changed and the story is still live. More than {LATE_MS / 3600_000} hours late, it gives up and says so.</p>
         </fieldset>
         <div class="so-warn" data-undo>
-          <p><strong>What can’t be undone here:</strong> once it is posted, this site can’t change it or take it down. To remove or edit it, go to {names}. Changing the post before a set time cancels that time.</p>
+          <p><strong>What can’t be undone here:</strong> once it is posted, this site can’t change it or take it down. To remove or edit it, go to {names}. Changing the post, or marking it as posted by hand, before a set time cancels that time.</p>
         </div>
         <div class="so-row">
-          <button class="cms-btn" type="submit" disabled={blocked}>{yes}</button>
+          {/* Which words show follows the choice above, by CSS alone; a browser that can't do that shows both. */}
+          <button class="cms-btn so-yes" type="submit" disabled={blocked}><span data-yes="now">Post now to {names}</span><span data-yes="or"> or </span><span data-yes="later">Set the time</span></button>
           <a class="cms-btn secondary" href={back}>Not now</a>
         </div>
       </form>

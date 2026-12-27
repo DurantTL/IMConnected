@@ -386,7 +386,7 @@ async function delegation({ admin }) {
   const tables = () => JSON.stringify(['users', 'user_sections', 'user_permissions', 'roles', 'role_permissions'].map((t) => q(`SELECT * FROM ${t} ORDER BY rowid`)));
   const changed = [];
   const bad = [];
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < 4000; i++) {
     const by = rnd(4) ? pick(managers) : admin, t = pick(people), p = pick(HELD);
     const ends = rnd(2) ? Date.now() + 86400000 : null;
     const before = tables();
@@ -402,7 +402,7 @@ async function delegation({ admin }) {
     for (const x of touched) { const more = over(by, x); if (more.length) bad.push(`${what}: ${more.slice(0, 3)}`); }
   }
   check('...and a refused change leaves every row as it was', changed.length === 0, changed.slice(0, 5).join());
-  check(`1,500 random changes by administrators and managers: nobody passes on more than they hold (${done} allowed, ${refused} refused)`, bad.length === 0 && done > 50 && refused > 200, `${bad.length} ${bad.slice(0, 4).join(' | ')} done ${done} refused ${refused}`);
+  check(`4,000 random changes by administrators and managers: nobody passes on more than they hold (${done} allowed, ${refused} refused)`, bad.length === 0 && done > 120 && refused > 2000, `${bad.length} ${bad.slice(0, 4).join(' | ')} done ${done} refused ${refused}`);
 }
 
 // ================= (5) "Needs a new owner" in SQL =================

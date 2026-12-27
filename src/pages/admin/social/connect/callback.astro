@@ -4,6 +4,7 @@
 import Admin from '../../../../layouts/Admin.astro';
 import { can } from '../../../../lib/permissions';
 import { exchangeCode, finishLogin } from '../../../../lib/meta/connect';
+import { dropLost } from '../../../../lib/social-send';
 import { MetaProblem } from '../../../../lib/meta/api';
 import { audit } from '../../../../lib/auth/audit';
 import { clientIp } from '../../../../lib/request';
@@ -21,8 +22,10 @@ else {
   else {
     try {
       await exchangeCode(code, user.id);
+      // Signed in as someone without that Page: what was waiting for it has nowhere to go.
+      const lost = dropLost('disconnected', user.id);
       audit('service.update', { userId: user.id, target: 'service:meta', detail: { service: 'meta', fields: ['sign-in'] }, ip: clientIp(Astro.request, Astro.clientAddress) });
-      return Astro.redirect('/admin/social/connect?n=signedin', 303);
+      return Astro.redirect(`/admin/social/connect?n=signedin${lost ? `&c=${lost}` : ''}`, 303);
     } catch (err) {
       error = err instanceof MetaProblem ? err.message : 'Connecting did not work. Start again.';
     }

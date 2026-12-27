@@ -5,7 +5,7 @@
 // processes (a second server on PORT + 5), a killed server, unclear answers, (4) the release before (OLD_ROOT=<its built
 // checkout>): upgrade, custom roles, and that release still running, (5) a browser.
 //   npm run build && node scripts/test-social-posting.mjs     # from the repo root; PORT (default 27200), MOCK_PORT
-// SHOTS=<folder> saves screenshots. PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1, AXE_JS. ONLY=rules,server,twice,old,browser
+// SHOTS=<folder> saves screenshots. PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1, AXE_JS. ONLY=rules,server,twice,review,old,browser
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,7 +25,7 @@ const MOCK_PORT = Number(process.env.MOCK_PORT || PORT + 1);
 const BASE = `http://localhost:${PORT}`;
 const OLD_ROOT = process.env.OLD_ROOT ? path.resolve(process.env.OLD_ROOT) : '';
 const SHOTS = process.env.SHOTS || '';
-const ONLY = (process.env.ONLY || 'rules,server,twice,old,browser').split(',');
+const ONLY = (process.env.ONLY || 'rules,server,twice,review,old,browser').split(',');
 let dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-socialpost-'));
 const made = [dataDir];
 let passes = 0, fails = 0, server, second, browser;
@@ -153,7 +153,14 @@ async function upload(who, id, { files, size = 'phone', version, user } = {}, po
   return { status: res.status, ...(await res.json().catch(() => ({}))) };
 }
 const confirmFields = (who, batch, to, extra = {}) => ({ page_user: String(PEOPLE[who].id), to, batch, when: 'now', at: '', ...extra });
-const confirm = (who, id, batch, to = 'fb', extra = {}) => req(who, 'POST', `/admin/social/${id}/post?to=${to}&batch=${batch}`, confirmFields(who, batch, to, extra));
+/** The account ids the confirmation page showed; a press after the pictures are used sends what was seen before. */
+let seen = {};
+const shownAccounts = async (who, id, batch) => {
+  const form = formWith((await get(`/admin/social/${id}/post?to=both&batch=${batch}`, who)).text, 'name="when"');
+  if (form) seen = { account_fb: form.get('account_fb'), account_ig: form.get('account_ig') };
+  return seen;
+};
+const confirm = async (who, id, batch, to = 'fb', extra = {}) => { const shown = await shownAccounts(who, id, batch); return req(who, 'POST', `/admin/social/${id}/post?to=${to}&batch=${batch}`, confirmFields(who, batch, to, { ...shown, ...extra })); };
 const publish = async (who, id, to = 'fb', extra = {}) => { const u = await upload(who, id); return { ...u, ...(u.batch ? await confirm(who, id, u.batch, to, extra) : {}) }; };
 const tabPage = async (who, id) => (await get(`/admin/social/${id}?tab=post`, who)).text;
 async function wait(id, done = (s) => s.every((x) => !['waiting', 'sending'].includes(x.state)), ms = 15000) {
@@ -344,7 +351,9 @@ async function serverTests() {
     check(`${name} at the post: unknown`, o.s.state === 'unknown', `${o.s.state}`);
   }
   o = await outcome('publish', 'lost', 'ig');
-  check('Instagram publish answer lost: unknown', o.s.state === 'unknown' && mock.media.length === 1);
+  check('Instagram publish answer lost: its container says it is out', o.s.state === 'posted' && mock.media.length === 1 && mock.count('publish') === 1 && marks(o.post).length === 1, o.s.state);
+  { const t = await fresh('ig'); mock.next('publish', 'lost'); mock.afterPublish = 'lost'; await t.go(); const x = (await wait(t.post))[0];
+    check('Instagram publish answer lost and the container silent: unknown', x.state === 'unknown' && mock.media.length === 1 && mock.count('publish') === 1, x.state); }
   o = await outcome('photo', 'lost');
   check('lost before the post: a plain failure, nothing public', o.s.state === 'failed' && mock.posts.length === 0, `${o.s.state} ${o.s.code}`);
   for (const [code, sub, word] of [[4, 0, 'limit'], [32, 0, 'limit'], [17, 0, 'limit'], [200, 0, 'permission'], [10, 0, 'permission'], [368, 0, 'policies'], [100, 0, 'did not accept']]) {
@@ -538,6 +547,275 @@ async function twiceTests() {
   await stop();
 }
 
+// ---------- (3b) what the review found ----------
+async function reviewTests() {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-socialpost-review-')); made.push(dataDir);
+  if (!mock.listening) await mock.listen(MOCK_PORT).catch(() => {});
+  await start();
+  world();
+  run('UPDATE users SET new_dashboard = 1');
+  await sleep(1200);
+  await connectAll();
+  mock.reset();
+  const post = (who, id, fields) => req(who, 'POST', `/admin/social/${id}`, { tab: 'post', page_user: String(PEOPLE[who].id), ...fields });
+  const later = () => ({ when: 'later', at: local(Date.now() + 3600_000) });
+  const timed = async (to = 'fb', who = 'editor') => { const id = await create(who); const u = await upload(who, id); await confirm(who, id, u.batch, to, later()); return id; };
+  const due = (id) => run("UPDATE social_sends SET at = ? WHERE post_id = ? AND state = 'waiting'", Date.now() - 1000, id);
+  const until = async (fn, ms = 10000) => { for (let i = 0; i < ms / 50; i++) { if (await fn()) return true; await sleep(50); } return false; };
+  const home = async (who = 'editor') => (await get('/admin/home', who)).text;
+  const list = async (who = 'editor') => (await get('/admin/social', who)).text;
+  /** One list item of the Social list. */
+  const row = (html, id) => (html.match(/<li\b[\s\S]*?<\/li>/g) ?? []).find((x) => x.includes(`href="/admin/social/${id}"`)) ?? '';
+
+  // ----- 1. only the account that was shown -----
+  let id = await create('editor'), u = await upload('editor', id);
+  const url = `/admin/social/${id}/post?to=fb&batch=${u.batch}`;
+  let form = formWith((await get(url, 'editor')).text, 'name="when"');
+  check('the confirmation carries the account it shows', form.get('account_fb') === '1001');
+  await choose('1002');
+  let r = await req('editor', 'POST', url, form);
+  check('another Page since: nothing goes out, and it says look again', r.status === 409 && r.text.includes('The connected account changed. Look again.') && r.text.includes('Second Page (no Instagram)') && sends(id).length === 0 && mock.count('feed') === 0, `${r.status}`);
+  const bare = Object.fromEntries([...form].filter(([k]) => !k.startsWith('account_')));
+  check('a form that names no account is refused', (await req('editor', 'POST', url, bare)).status === 409 && sends(id).length === 0);
+  form = formWith(r.text, 'name="when"');
+  r = await req('editor', 'POST', url, form);
+  check('after looking again it goes to the Page now shown', r.status === 303 && (await wait(id))[0].account_id === '1002' && mock.posts.length === 1 && mock.posts[0].id.startsWith('1002_'));
+  await choose('1001');
+  id = await create('editor'); u = await upload('editor', id);
+  form = formWith((await get(`/admin/social/${id}/post?to=both&batch=${u.batch}`, 'editor')).text, 'name="when"');
+  await choose('1002');
+  r = await req('editor', 'POST', `/admin/social/${id}/post?to=both&batch=${u.batch}`, form);
+  check('Instagram gone since: neither goes out', r.status === 409 && sends(id).length === 0);
+  await choose('1001');
+
+  // ----- 2. marked by hand -----
+  mock.reset();
+  id = await timed();
+  let html = await tabPage('editor', id);
+  check('while it is waiting there is no by-hand block for that network', !html.includes('value="posted:fb"') && !/data-open="fb"/.test(html) && html.includes('value="posted:ig"') && html.includes('data-state="waiting"'));
+  r = await post('editor', id, { action: 'posted:fb', link_fb: '' });
+  check('marking it by hand cancels the set time', r.status === 303 && sends(id)[0].state === 'cancelled' && sends(id)[0].code === 'marked' && marks(id).length === 1, `${r.status} ${sends(id)[0].state}`);
+  due(id); run('UPDATE social_sends SET at = ? WHERE post_id = ?', Date.now() - 1000, id);
+  await sleep(1200);
+  check('and it does not go out at its time', mock.posts.length === 0 && mock.count('photo') === 0);
+  check('its pictures go', await until(() => !kept(sends(id)[0].batch_id)));
+  check('the cancel is in the audit', !!one("SELECT 1 AS x FROM audit_log WHERE action = 'social.cancel' AND target = ? AND detail LIKE '%marked%'", String(id)));
+  // The release before marks by hand and knows nothing of postings.
+  await stop();
+  const back = await (async () => { await start(); const p = await timed(); await stop(); return p; })();
+  run("INSERT INTO social_marks (post_id, network, posted_by, posted_at, link) VALUES (?, 'fb', ?, ?, '')", back, PEOPLE.editor.id, Date.now());
+  due(back);
+  await start();
+  await wait(back);
+  check('marked in the release before: not posted when this one returns', sends(back)[0].state === 'cancelled' && sends(back)[0].code === 'marked' && mock.posts.length === 0 && mock.count('feed') === 0, `${sends(back)[0].state} ${sends(back)[0].code}`);
+  // while it is going out
+  mock.reset();
+  id = await create('editor'); u = await upload('editor', id);
+  mock.next('feed', { delay: 1500 });
+  let going = confirm('editor', id, u.batch);
+  await until(() => mock.count('feed') === 1);
+  r = await post('editor', id, { action: 'posted:fb', link_fb: '' });
+  check('while it is being posted the mark is refused, in words', r.status === 400 && r.text.includes('is posting this to Facebook right now') && marks(id).length === 0, `${r.status}`);
+  await going; await wait(id);
+  check('and it is recorded as posted once', sends(id)[0].state === 'posted' && marks(id).length === 1 && mock.posts.length === 1);
+  // nobody knows
+  mock.reset();
+  id = await create('editor'); u = await upload('editor', id); mock.next('feed', 'lost'); await confirm('editor', id, u.batch); await wait(id);
+  r = await post('maker', id, { action: 'posted:fb', link_fb: '' });
+  check('someone who may not post can’t settle it with a mark', r.status === 403 && sends(id)[0].state === 'unknown' && marks(id).length === 0, `${r.status}`);
+  run("INSERT INTO social_marks (post_id, network, posted_by, posted_at, link) VALUES (?, 'fb', ?, ?, '')", id, PEOPLE.editor.id, Date.now());
+  html = await tabPage('editor', id);
+  check('an open posting is shown even beside a mark', html.includes('data-send="fb" data-state="unknown"') && html.includes('Also marked as posted'));
+  run('DELETE FROM social_marks WHERE post_id = ?', id);
+  r = await post('editor', id, { action: 'posted:fb', link_fb: 'https://www.facebook.com/synthetic' });
+  check('a mark settles “It may have been posted”', r.status === 303 && sends(id)[0].state === 'posted' && sends(id)[0].link === 'https://www.facebook.com/synthetic' && marks(id).length === 1);
+
+  // ----- 3. Now with a date -----
+  mock.reset();
+  id = await create('editor'); u = await upload('editor', id);
+  r = await confirm('editor', id, u.batch, 'fb', { when: 'now', at: local(Date.now() + 86400_000) });
+  check('Now with a date is refused and nothing is posted', r.status === 400 && r.text.includes('You chose Now, but a date and time is filled in') && sends(id).length === 0 && mock.count('feed') === 0, `${r.status}`);
+  check('the date is still there', new RegExp(`value="${local(Date.now() + 86400_000).slice(0, 10)}`).test(r.text));
+  check('both words are in the button, for a browser without the choice', /data-yes="now"[^>]*>Post now to Facebook/.test(r.text) && /data-yes="later"[^>]*>Set the time/.test(r.text));
+
+  // ----- 4. only a certain refusal is “not posted” -----
+  const attempt = async (op, what, to, after = null) => { mock.reset(); const p = await create('editor'); const up = await upload('editor', p); mock.next(op, what); mock.afterPublish = after; await confirm('editor', p, up.batch, to); return { post: p, s: (await wait(p))[0] }; };
+  let o;
+  for (const [code, subcode] of [[-1, 2207001], [-1, 2207032], [-2, 2207003], [0], [undefined], [1], [2], [24, 2207008], [341], [999], [2207001]]) {
+    o = await attempt('feed', { error: { code, subcode, done: true } }, 'fb');
+    check(`Facebook answers ${code}/${subcode ?? '-'} after it went out: it may have been posted`, o.s.state === 'unknown' && mock.posts.length === 1 && mock.count('feed') === 1, `${o.s.state} ${o.s.code}`);
+  }
+  for (const code of [190, 200, 10, 4, 9, 100, 368, 506]) {
+    o = await attempt('feed', { error: { code } }, 'fb');
+    check(`code ${code} is a certain refusal`, o.s.state === 'failed' && mock.posts.length === 0, `${o.s.state}`);
+    if (code === 190) { await finish(await signIn()); }
+  }
+  o = await attempt('feed', { error: { code: 100, status: 500 } }, 'fb');
+  check('a known code on a server error proves nothing', o.s.state === 'unknown');
+  o = await attempt('publish', { error: { code: -1, subcode: 2207001, done: true } }, 'ig');
+  check('Instagram -1/2207001, the container says PUBLISHED: posted, asked to publish once', o.s.state === 'posted' && mock.media.length === 1 && mock.count('publish') === 1 && marks(o.post).length === 1, o.s.state);
+  for (const after of ['FINISHED', 'IN_PROGRESS', 'ERROR', 'EXPIRED', 'lost']) {
+    o = await attempt('publish', { error: { code: 24, subcode: 2207008 } }, 'ig', after);
+    check(`Instagram unclear, the container says ${after}: unknown`, o.s.state === 'unknown' && mock.count('publish') === 1, `${o.s.state} ${o.s.code}`);
+  }
+  o = await attempt('publish', { error: { code: 9007, subcode: 2207027 } }, 'ig');
+  check('Instagram 9007 is a certain refusal', o.s.state === 'failed');
+  html = await tabPage('editor', (o = await attempt('publish', 'lost', 'ig', 'lost')).post);
+  // ----- 13. where to look -----
+  check('a link to the Instagram account, and when to try again', html.includes('href="https://www.instagram.com/gracevalleytest/"') && html.includes('Press Try again only if it is not there'));
+  o = await attempt('feed', 'lost', 'fb');
+  check('and to the Page', (await tabPage('editor', o.post)).includes('href="https://www.facebook.com/1001"'));
+
+  // ----- 6. seen on Home and in the list -----
+  html = await home();
+  check('Home tells the person who confirmed it', html.includes('data-problem="social"') && html.includes(`/admin/social/${o.post}?tab=post`) && html.includes('It may have been posted'));
+  check('and nobody else', !(await home('other')).includes('data-problem="social"'));
+  check('the list marks it for everyone who may open it', /data-flag="unknown"/.test(row(await list('other'), o.post)));
+  await post('editor', o.post, { action: `sendposted:${o.s.id}` });
+  check('once settled, both are quiet', !(await home()).includes(`/admin/social/${o.post}?tab=post`) && !/data-flag/.test(row(await list(), o.post)));
+  o = await attempt('feed', { error: { code: 368 } }, 'fb');
+  check('a failure too', (await home()).includes(`/admin/social/${o.post}?tab=post`) && /data-flag="failed"/.test(row(await list(), o.post)));
+  id = await timed();
+  check('a set time is in the list', /data-flag="waiting"/.test(row(await list(), id)));
+  await post('editor', id, { action: `sendcancel:${sends(id)[0].id}` });
+  check('one the person cancelled is no news', !(await home()).includes(`/admin/social/${id}?tab=post`));
+
+  // the connection goes away
+  const gone = async (how, code, said) => {
+    const p = await timed(); const res = await how();
+    await until(() => sends(p)[0].state !== 'waiting');
+    check(`${code}: what was waiting is cancelled at once, and says why`, sends(p)[0].state === 'cancelled' && sends(p)[0].code === code && (await tabPage('editor', p)).includes(said) && (await home()).includes(`/admin/social/${p}?tab=post`), `${sends(p)[0].state} ${sends(p)[0].code}`);
+    return res;
+  };
+  r = await gone(() => choose('1002'), 'newpage', 'another Page was connected');
+  check('the administrator is told how many', /[?&]c=1/.test(r.loc) && (await get(r.loc, 'admin')).text.includes('was cancelled; whoever confirmed it'), r.loc);
+  await choose('1001');
+  r = await gone(() => saveKeys('admin', { app_id: APP_ID, app_secret: APP_SECRET, config_id: '777' }), 'newapp', 'details of the Meta app were changed');
+  check('new app details say so too', /n=saved&c=1/.test(r.loc), r.loc);
+  await saveKeys('admin', { app_id: APP_ID, app_secret: APP_SECRET, config_id: '' });
+  await finish(await signIn()); await choose();
+  await gone(async () => { mock.next('name', { error: { code: 190, subcode: 463 } }); return req('admin', 'POST', '/admin/social/connect', formWith(await connectPage(), 'value="check"')); }, 'ended', 'the Facebook sign-in ended');
+  await finish(await signIn());
+  let kept_ = await timed();
+  await finish(await signIn());
+  check('signing in again to the same Page keeps a set time', sends(kept_)[0].state === 'waiting');
+  await post('editor', kept_, { action: `sendcancel:${sends(kept_)[0].id}` });
+
+  // ----- 8. past the known end date -----
+  id = await create('editor'); u = await upload('editor', id);
+  mock.reset();
+  await gone(async () => run("UPDATE service_secrets SET config = json_set(config, '$.ends', ?) WHERE service = 'meta'", String(Date.now() - 60_000)), 'ended', 'the Facebook sign-in ended');
+  check('the screen says the end date has passed', (await connectPage()).includes('has reached its end date'));
+  check('and nothing can be posted', !(await tabPage('editor', id)).includes(`/admin/social/${id}/post`) && (await confirm('editor', id, u.batch)).status === 409 && mock.count('photo') === 0);
+  await finish(await signIn()); await choose();
+
+  // ----- 9. a late success still counts -----
+  mock.reset();
+  id = await create('editor'); u = await upload('editor', id);
+  mock.next('feed', { delay: 5000 });
+  going = confirm('editor', id, u.batch);
+  check('a silent request is given up as unknown', await until(() => sends(id)[0]?.state === 'unknown'));
+  await until(() => sends(id)[0].state === 'posted');
+  check('its late success is recorded, with no second request', sends(id)[0].state === 'posted' && marks(id).length === 1 && mock.count('feed') === 1, `${sends(id)[0].state}`);
+  await going;
+  mock.reset();
+  id = await create('editor'); u = await upload('editor', id);
+  mock.next('feed', { delay: 6000 });
+  going = confirm('editor', id, u.batch);
+  await until(() => sends(id)[0]?.state === 'unknown');
+  await post('editor', id, { action: `sendretry:${sends(id)[0].id}` });
+  await until(() => marks(id).length === 1);
+  check('also after Try again was pressed', sends(id)[0].state === 'posted' && marks(id).length === 1 && mock.posts.length === 1);
+  await going;
+
+  // ----- 10. posted first, the address after -----
+  mock.reset();
+  id = await create('editor'); u = await upload('editor', id);
+  mock.next('permalink', { delay: 2500 });
+  going = confirm('editor', id, u.batch);
+  await until(() => mock.count('permalink') === 1);
+  check('it is recorded as posted before its address is known', sends(id)[0].state === 'posted' && sends(id)[0].link === '' && marks(id).length === 1);
+  await going;
+  check('then the address is added to both', sends(id)[0].link.startsWith('https://') && marks(id)[0].link === sends(id)[0].link);
+
+  // ----- 11. a slow one holds nothing up -----
+  mock.reset();
+  const slow = await create('editor'), quick = await create('editor'), beside = await create('editor');
+  const us = await upload('editor', slow), uq = await upload('editor', quick), ub = await upload('other', beside);
+  mock.next('media', { delay: 2200 });
+  going = confirm('editor', slow, us.batch, 'ig');
+  await until(() => mock.count('media') === 1);
+  const began = Date.now();
+  const [f, g] = await Promise.all([confirm('editor', quick, uq.batch, 'fb'), confirm('other', beside, ub.batch, 'ig')]);
+  check('Facebook and another Instagram post go while one is slow', f.status === 303 && g.status === 303 && sends(quick)[0].state === 'posted' && sends(beside)[0].state === 'posted' && sends(slow)[0].state === 'sending' && Date.now() - began < 2200, `${sends(quick)[0].state} ${sends(beside)[0].state} ${sends(slow)[0].state}`);
+  await going;
+
+  // ----- 12. pictures nobody confirms -----
+  const batches = [];
+  for (let i = 0; i < 6; i++) { const p = await create('editor'); batches.push((await upload('editor', p)).batch); }
+  check('a person keeps five sets at most; the oldest goes', !kept(batches[0]) && batches.slice(1).every(kept));
+  await stop();
+  await start(ROOT, { SOCIAL_STAGED_MAX: '6' });
+  const one_ = await upload('other', await create('other'));
+  const full = await upload('admin', await create('admin'));
+  check('the whole site has a limit, said plainly', one_.status === 200 && full.status === 429 && /Too many pictures/.test(full.error) && fs.readdirSync(path.join(dataDir, 'social-out')).length === 6, `${one_.status} ${full.status}`);
+  run('UPDATE social_batches SET created_at = 0 WHERE used_at IS NULL');
+  await stop();
+
+  // ----- 5. checked again just before publishing; one limit for getting ready -----
+  await start(ROOT, { SOCIAL_POLL_MS: '700', SOCIAL_CLAIM_MS: '20000' });
+  await sleep(300);
+  const during = async (name, code, change, undo = () => {}) => {
+    mock.reset();
+    const p = await create('editor', 'synthetic-two'), up = await upload('editor', p);
+    mock.next('status', { status: 'IN_PROGRESS' });
+    going = confirm('editor', p, up.batch, 'ig');
+    await until(() => mock.count('status') === 1);
+    await change(p);
+    const s = (await wait(p, undefined, 30000))[0];
+    check(`${name} while it is made ready: not published`, s.state === 'failed' && s.code === code && mock.count('publish') === 0 && mock.media.length === 0, `${s.state} ${s.code} ${mock.count('publish')}`);
+    await going; await undo(p);
+  };
+  await during('the story comes off the site', 'source', () => run("UPDATE stories SET status = 'unpublished', rev = rev + 1 WHERE slug = 'synthetic-two'"), () => run("UPDATE stories SET status = 'live', rev = rev + 1 WHERE slug = 'synthetic-two'"));
+  await during('the person is disabled', 'person', () => run("UPDATE users SET status = 'disabled' WHERE id = ?", PEOPLE.editor.id), () => run("UPDATE users SET status = 'active' WHERE id = ?", PEOPLE.editor.id));
+  await during('the right is taken away', 'person', () => run("UPDATE users SET role_id = 'maker', role_stamp = role_stamp + 1 WHERE id = ?", PEOPLE.editor.id), () => run("UPDATE users SET role_id = 'editor', role_stamp = role_stamp + 1 WHERE id = ?", PEOPLE.editor.id));
+  await during('the feature is turned off', 'off', () => feature(), async () => { feature('social'); await sleep(1200); });
+  await during('the words change', 'changed', (p) => run("UPDATE social_posts SET data = json_set(data, '$.words.ig', 'Changed meanwhile.') WHERE id = ?", p));
+  await during('it is marked by hand', 'marked', (p) => run("INSERT INTO social_marks (post_id, network, posted_by, posted_at, link) VALUES (?, 'ig', ?, 1, '')", p, PEOPLE.editor.id));
+  await during('another Page is chosen', 'account', () => choose('1002'), () => choose('1001'));
+  await during('the same Page is connected again', 'reconnected', () => choose('1001'));
+  // Meta's own refusal of the dead sign-in is kept out of the way, so it is this site's check that is seen.
+  await during('it is disconnected', 'connection', async () => { mock.next('revoke', { error: { code: 2 } }); return req('admin', 'POST', '/admin/social/connect', { action: 'disconnect', confirm: 'yes', page_user: String(PEOPLE.admin.id), version: String(one("SELECT version FROM service_secrets WHERE service = 'meta'").version) }); }, async () => { await finish(await signIn()); await choose(); });
+  await stop();
+  await start(ROOT, { SOCIAL_POLL_MS: '300', SOCIAL_CLAIM_MS: '20000', SOCIAL_PREP_MS: '2500' });
+  o = await (async () => { mock.reset(); const p = await create('editor'); const up = await upload('editor', p); for (let i = 0; i < 60; i++) mock.next('status', { status: 'IN_PROGRESS' }); const t = Date.now(); await confirm('editor', p, up.batch, 'ig'); return { s: (await wait(p))[0], took: Date.now() - t }; })();
+  check('getting ready has one limit for all of it', o.s.state === 'failed' && o.s.code === 'slow' && o.took < 6000 && mock.count('publish') === 0, `${o.s.code} ${o.took}`);
+
+  // ----- what Meta is asked, and the two calmer screens -----
+  mock.reset();
+  id = await create('editor'); u = await upload('editor', id); await confirm('editor', id, u.batch); await wait(id);
+  check('pictures posted at once are not sent as temporary', mock.count('photo') > 0 && mock.calls.filter((c) => c.op === 'photo').every((c) => c.params.published === 'false' && !('temporary' in c.params)));
+  id = await create('editor'); u = await upload('editor', id);
+  mock.next('media', { error: { code: 9004, subcode: 2207052 } });
+  await confirm('editor', id, u.batch, 'ig');
+  check('a picture Instagram can’t fetch, in plain words', (await wait(id))[0].detail.startsWith('Instagram could not fetch a picture from your site.'), sends(id)[0].detail);
+  html = await connectPage();
+  const at = (s) => html.indexOf(s);
+  check('connected: the app and the steps are put away, below what is used', /<details[^>]*data-app(?![^>]*\sopen)[^>]*>/.test(html) && /<details[^>]*data-steps(?![^>]*\sopen)[^>]*>/.test(html) && at('data-status="fb"') < at('Send a check') && at('Send a check') < at('Choose another Page') && at('Choose another Page') < at('value="disconnect"') && at('value="disconnect"') < at('data-app'));
+  check('Standard Access, App Review and test posts are explained', html.includes('needs Standard Access, and no App Review') && html.includes('instagram-platform/app-review') && html.includes('become visible to everyone'));
+  form = formWith(html, 'value="start"'); form.set('portfolio', '1');
+  r = await req('admin', 'POST', '/admin/social/connect', form);
+  const scope = new URL(r.loc).searchParams.get('scope');
+  check('a role from Business Manager asks for what Meta lists', scope.endsWith(',ads_management,ads_read') && !scope.includes('business_management'), scope);
+  html = await tabPage('editor', await create('editor'));
+  check('a connected network keeps posting by hand in a closed part', /<details[^>]*so-byhand(?![^>]*\sopen)[^>]*>\s*<summary[^>]*>Post it by hand instead/.test(html) && html.includes('value="posted:fb"'));
+  await req('admin', 'POST', '/admin/social/connect', { action: 'disconnect', confirm: 'yes', page_user: String(PEOPLE.admin.id), version: String(one("SELECT version FROM service_secrets WHERE service = 'meta'").version) });
+  html = await tabPage('editor', await create('editor'));
+  check('nothing connected: by hand, as before', !html.includes('so-byhand') && html.includes('By hand.') && html.includes('value="posted:fb"'));
+  html = await connectPage();
+  check('and the connect screen shows its steps', /<details[^>]*data-app[^>]*\sopen/.test(html) && /<details[^>]*data-steps[^>]*\sopen/.test(html));
+  await stop();
+}
 // ---------- (4) the release before ----------
 async function oldTests() {
   if (!OLD_ROOT) { console.log('(OLD_ROOT not set: the release before was not run)'); return; }
@@ -641,7 +919,7 @@ async function browserTests() {
   check('the keyboard chooses a set time', await page.isChecked('input[name="when"][value="later"]'));
   await page.keyboard.press('ArrowUp');
   mock.next('media', { error: { code: 4, status: 400 } });
-  await page.getByRole('button', { name: 'Yes, post to 2 accounts' }).focus();
+  await page.getByRole('button', { name: 'Post now to Facebook and Instagram' }).focus();
   await page.keyboard.press('Enter');
   await page.waitForURL(/tab=post/, { timeout: 40000 });
   await wait(id);
@@ -653,9 +931,14 @@ async function browserTests() {
   await page.goto(`${BASE}/admin/social/${later}/post?to=fb&size=square`);
   await page.getByRole('button', { name: 'Make the pictures and continue' }).click();
   await page.waitForSelector('[data-made] img', { timeout: 60000 });
-  await page.getByLabel('At a set time').check();
+  check('the button says it posts now', (await page.getByRole('button', { name: 'Post now to Facebook', exact: true }).count()) === 1 && (await page.getByRole('button', { name: /Set the time/ }).count()) === 0);
   await page.fill('#so-at', local(Date.now() + 2 * 86400_000));
-  await page.getByRole('button', { name: 'Yes, post to Facebook' }).click();
+  check('typing a date chooses the set time, and the button says so', await page.isChecked('input[name="when"][value="later"]') && (await page.getByRole('button', { name: 'Set the time', exact: true }).count()) === 1 && (await page.getByRole('button', { name: /Post now/ }).count()) === 0);
+  await page.getByLabel('Now', { exact: true }).check();
+  check('going back to Now empties the date', (await page.inputValue('#so-at')) === '' && (await page.getByRole('button', { name: 'Post now to Facebook', exact: true }).count()) === 1);
+  await page.fill('#so-at', local(Date.now() + 2 * 86400_000));
+  await look(page, 'confirm-set-time');
+  await page.getByRole('button', { name: 'Set the time', exact: true }).click();
   await page.waitForSelector('text=The site will post this');
   await look(page, 'set-time');
 
@@ -664,9 +947,32 @@ async function browserTests() {
   await page.getByRole('button', { name: 'Make the pictures and continue' }).click();
   await page.waitForSelector('[data-made] img', { timeout: 60000 });
   mock.next('feed', 'lost');
-  await page.getByRole('button', { name: 'Yes, post to Facebook' }).click();
+  await page.getByRole('button', { name: 'Post now to Facebook', exact: true }).click();
   await page.waitForSelector('text=It may have been posted', { timeout: 40000 });
   await look(page, 'may-have-been-posted');
+  await page.goto(`${BASE}/admin/home`);
+  check('Home does not say all is well above them', !(await page.locator('main h1').innerText()).includes('caught up') && (await page.locator('[data-problem="social"]').allInnerTexts()).some((t) => t.includes('Open it to see why')));
+  check('Home shows both to the person who confirmed them', (await page.locator('[data-problem="social"]').count()) === 2, `${await page.locator('[data-problem="social"]').count()}`);
+  await look(page, 'home');
+  await page.goto(`${BASE}/admin/social`);
+  await look(page, 'list');
+  const bare = await create('admin');
+  await page.goto(`${BASE}/admin/social/${bare}?tab=post`);
+  await page.locator('.so-byhand > summary').first().click();
+  await look(page, 'post-tab-by-hand');
+  const quiet = await open(1280, 'light', false);
+  const plainBatch = (await upload('admin', bare)).batch;
+  await quiet.page.goto(`${BASE}/admin/social/${bare}/post?to=fb&batch=${plainBatch}`);
+  await quiet.page.getByLabel('At a set time').check();
+  check('without JavaScript the button follows the choice', (await quiet.page.getByRole('button', { name: 'Set the time', exact: true }).count()) === 1);
+  await quiet.page.fill('#so-at', local(Date.now() + 86400_000));
+  await quiet.page.getByLabel('Now', { exact: true }).check();
+  await quiet.page.getByRole('button', { name: 'Post now to Facebook', exact: true }).click();
+  check('and Now with a date is refused, nothing posted', (await quiet.page.locator('.admin-error').first().innerText()).includes('You chose Now') && sends(bare).length === 0);
+  await quiet.page.getByLabel('At a set time').check();
+  await quiet.page.getByRole('button', { name: 'Set the time', exact: true }).click();
+  check('then the set time is taken', sends(bare)[0]?.state === 'waiting' && sends(bare)[0]?.timed === 1);
+  await quiet.context.close();
   run("UPDATE service_secrets SET config = json_set(config, '$.ended', '1') WHERE service = 'meta'");
   await page.goto(`${BASE}/admin/social/connect`);
   await look(page, 'connect-ended');
@@ -684,6 +990,7 @@ try {
   if (ONLY.includes('rules')) { await rulesTests(); section('rules'); }
   if (ONLY.includes('server')) { await serverTests(); section('server'); }
   if (ONLY.includes('twice')) { await twiceTests(); section('never twice'); }
+  if (ONLY.includes('review')) { await reviewTests(); section('what the review found'); }
   if (ONLY.includes('old')) { await oldTests(); section('the release before'); }
   if (ONLY.includes('browser')) { await browserTests(); section('browser'); }
 } catch (err) {

@@ -8,6 +8,15 @@ interface State {
   photos: Record<string, string | null>;
   slides: { design: Design; story: Source['story'] }[];
 }
+// Typing a date means that date; going back to Now empties it (the server refuses the two together).
+const dateBox = document.querySelector<HTMLInputElement>('[data-when] input[name="at"]');
+const choice = (value: string) => document.querySelector<HTMLInputElement>(`[data-when] input[name="when"][value="${value}"]`);
+if (dateBox) {
+  const typed = () => { const later = choice('later'); if (dateBox.value && later) later.checked = true; };
+  dateBox.addEventListener('input', typed);
+  dateBox.addEventListener('change', typed);
+  choice('now')?.addEventListener('change', () => { dateBox.value = ''; });
+}
 const button = document.querySelector<HTMLButtonElement>('[data-make]');
 const json = document.getElementById('social-post-state');
 if (button && json) {

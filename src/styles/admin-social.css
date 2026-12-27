@@ -120,6 +120,11 @@
 .so-go legend { font-weight: 700; }
 .admin .so-page .so-go input[type="radio"] { width: 22px; height: 22px; flex: none; margin: 0; }
 .admin .so-page .so-go a.cms-btn { display: inline-flex; align-items: center; justify-content: center; }
+@supports selector(:has(*)) {
+  .so-yes [data-yes="or"], .so-go:has(input[value="later"]:checked) [data-yes="now"], .so-go:not(:has(input[value="later"]:checked)) [data-yes="later"] { display: none; }
+}
+.so-byhand > summary { font-weight: 700; }
+.so-tag-bad { border-color: var(--adm-bad-ink, #8a2f25); color: var(--adm-bad-ink, #8a2f25); font-weight: 700; }
 .so-live { border: 1px solid var(--adm-line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
 .so-live p { margin: 4px 0; }
 .so-bad { font-weight: 700; color: var(--adm-bad-ink, #8a2f25); }

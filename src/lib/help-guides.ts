@@ -133,12 +133,12 @@ export const GUIDES: Guide[] = [
     'Change the words, photos and colors of each picture and press “Save changes”. Under “Words”, check the words for each network.',
     'Press “Save every picture, both sizes” for a ZIP file, or make a video under “Video”.',
     'Under “Post”, copy the words, open the network, add the pictures yourself, then press “I posted it”.',
-    'If an administrator has connected the Facebook Page, you can also post to Facebook and Instagram from here. You see exactly what will go out before anything is posted, now or at a set time.',
+    'If an administrator has connected the Facebook Page, you can also post to Facebook and Instagram from here. You see exactly what will go out before anything is posted, now or at a set time. If a post did not go out, or may have, Home says so.',
   ]),
   g('social-connect', 'social-connect', 'Connect Facebook and Instagram', 'facebook instagram meta connect social accounts post straight app secret', '/admin/social/connect', [
     'First make your own Meta app (the steps are on the page), then enter its app ID and secret and press “Save”. You will be asked for your second step.',
     'Press “Connect with Facebook”, allow what it asks, then choose your Page. Instagram comes with it when a business or creator account is linked to the Page.',
-    '“Send a check” only reads the account names. “Disconnect” forgets the sign-in and cancels times set for posting.',
+    '“Send a check” only reads the account names. “Disconnect” forgets the sign-in and cancels times set for posting. The app’s details are under “Your Meta app”.',
   ], 'social.connect'),
   g('newsletter-services', 'newsletter-services', 'Connect a newsletter service', 'mailchimp constant contact brevo kit resend connect key audience sender draft', '/admin/newsletter-services', [
     'Under “Connect”, enter the key from your newsletter service and press “Save”. You will be asked for your second step.',

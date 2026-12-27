@@ -22,7 +22,7 @@ import { siteUrl } from './draft-http';
 import { getPost, photoFile, sourceOf, type Post } from './social-store';
 import { postLink } from './social-rules';
 import { writeData } from './social-sets';
-import { PICTURES_MAX, PICTURE_MAX_BYTES, POST_NET_LABEL, POST_PIXELS, UPLOAD_MAX_BYTES, isPostSize, postProblem, type PostNet, type PostSize } from './social-send-rules';
+import { PICTURES_MAX, PICTURE_MAX_BYTES, POST_NETS, POST_NET_LABEL, POST_PIXELS, TROUBLE_CODES_OFF, UPLOAD_MAX_BYTES, isPostSize, postProblem, SEND_WORDS, type PostNet, type PostSize } from './social-send-rules';
 import { MetaProblem, call, idOf, testAddress } from './meta/api';
 import { connection, markEnded, pageAccess } from './meta/connect';
 
@@ -35,8 +35,15 @@ const NOW_LATE_MS = 15 * 60_000;
 export const LATE_MS = 6 * 3600_000;
 /** A posting whose server has been silent this long is looked at again. It beats before every request. */
 const staleMs = () => env('SOCIAL_CLAIM_MS', 5 * 60_000);
+/** Everything before the publishing request, in all. Shorter than the life of a picture's address. */
+const prepMs = () => env('SOCIAL_PREP_MS', 10 * 60_000);
+/** Pictures can be confirmed for this long, and are then deleted. */
 const BATCH_MS = 3600_000;
-const PICTURE_KEEP_MS = 24 * 3600_000;
+/** Sets of pictures waiting to be confirmed: a person's oldest makes room for a new one; the whole site has a limit. */
+const STAGED_EACH = 5;
+const stagedAll = () => env('SOCIAL_STAGED_MAX', 40);
+/** Postings under way at once for one network, so a slow one never holds the rest back. */
+const AT_ONCE = 2;
 const ADDRESS_MS = 15 * 60_000;
 const ATTEMPTS = 3;
 
@@ -119,19 +126,26 @@ export function stagePictures(userId: number, postId: number, version: number, s
     clean.push(read.bytes);
   }
   const id = randomBytes(18).toString('base64url');
+  let dropped: string[] = [];
+  const FULL = 'full';
   fs.mkdirSync(batchDir(id), { recursive: true, mode: 0o700 });
   try {
     clean.forEach((bytes, i) => fs.writeFileSync(pictureFile(id, i), bytes, { flag: 'wx', mode: 0o600 }));
     tx(() => {
-      getDb().prepare('INSERT INTO social_batches (id, post_id, user_id, post_version, fingerprint, size, pictures, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      const db = getDb();
+      // Earlier pictures of this person's for this post that were never confirmed are done with, and so are their oldest.
+      dropped = (db.prepare(`UPDATE social_batches SET created_at = 0 WHERE used_at IS NULL AND created_at > 0 AND user_id = ?1 AND (post_id = ?2 OR id NOT IN
+        (SELECT id FROM social_batches WHERE used_at IS NULL AND user_id = ?1 AND post_id <> ?2 ORDER BY created_at DESC, rowid DESC LIMIT ?3)) RETURNING id`).all(userId, postId, STAGED_EACH - 1) as { id: string }[]).map((r) => r.id);
+      if ((db.prepare('SELECT COUNT(*) AS n FROM social_batches WHERE used_at IS NULL AND created_at > ?').get(Date.now() - BATCH_MS) as { n: number }).n >= stagedAll()) throw new Error(FULL);
+      db.prepare('INSERT INTO social_batches (id, post_id, user_id, post_version, fingerprint, size, pictures, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .run(id, postId, userId, version, fingerprint(post), size, clean.length, Date.now());
-      // Earlier pictures of this person's for this post that were never confirmed are done with.
-      getDb().prepare('UPDATE social_batches SET created_at = 0 WHERE post_id = ? AND user_id = ? AND id <> ? AND used_at IS NULL').run(postId, userId, id);
     });
   } catch (err) {
     fs.rmSync(batchDir(id), { recursive: true, force: true });
+    if (err instanceof Error && err.message === FULL) return no('Too many pictures are waiting to be confirmed on this site. Try again in an hour.', 429);
     throw err;
   }
+  for (const old of dropped) fs.rmSync(batchDir(old), { recursive: true, force: true });
   return { ok: true, value: id };
 }
 
@@ -152,12 +166,12 @@ export function stagedPicture(userId: number, post: Post, batch: string, index: 
 export interface Account { net: PostNet; id: string; name: string }
 export function accounts(): Account[] {
   const c = connection();
-  if (!c.connected || c.ended) return [];
+  if (!c.connected || c.ended) return []; // the same rule as pageAccess()
   return [{ net: 'fb' as const, id: c.pageId, name: c.pageName }, ...(c.igId ? [{ net: 'ig' as const, id: c.igId, name: c.igName }] : [])];
 }
 
-/** The second press. `at` null = now. */
-export function confirm(userId: number, postId: number, batchId: string, nets: PostNet[], at: number | null, ip?: string): Said<number[]> {
+/** The second press. `at` null = now. `shown`: the account ids the person saw; another one now is never posted to. */
+export function confirm(userId: number, postId: number, batchId: string, nets: PostNet[], shown: Partial<Record<PostNet, string>>, at: number | null, ip?: string): Said<number[]> {
   return tx((): Said<number[]> => {
     const actor = loadActor(userId), post = getPost(actor, postId);
     if (!post) return no('That post was not found.', 404);
@@ -168,6 +182,7 @@ export function confirm(userId: number, postId: number, batchId: string, nets: P
     if (!sourceStands(actor, post)) return no('The story it is made from is not live, or a photo in it is no longer available.', 409);
     if (!nets.length) return no('Choose where to post.');
     const where = accounts();
+    if (nets.some((net) => (where.find((a) => a.net === net)?.id ?? '') !== (shown[net] ?? ''))) return no('The connected account changed. Look again.', 409);
     const now = Date.now();
     const ids: number[] = [];
     for (const net of nets) {
@@ -252,17 +267,37 @@ export function offeredPicture(token: string): Buffer | null {
 class Stop extends Error {
   constructor(readonly code: string, readonly detail = '') { super(code); }
 }
+/**
+ * Waiting postings whose account is no longer the connected one are cancelled at once, not found out at their time.
+ * Called after anything that may take the connection away. Returns how many.
+ */
+export function dropLost(code: 'disconnected' | 'ended' | 'newapp' | 'newpage', userId: number | null = null, ip?: string): number {
+  if (!getDb().prepare("SELECT 1 FROM social_sends WHERE state = 'waiting' LIMIT 1").get()) return 0;
+  return tx(() => {
+    const now = accounts();
+    let n = 0;
+    for (const s of (getDb().prepare("SELECT * FROM social_sends WHERE state = 'waiting'").all() as Row[]).map(send)) {
+      if (now.some((a) => a.net === s.network && a.id === s.accountId)) continue;
+      getDb().prepare("UPDATE social_sends SET state = 'cancelled', code = ?, done_at = ? WHERE id = ?").run(code, Date.now(), s.id);
+      audit('social.cancel', { userId: userId ?? s.confirmedBy, target: String(s.postId), detail: { network: s.network, why: code }, ip });
+      n++;
+    }
+    return n;
+  });
+}
+
 /** Still ours? Says so to the database, so nobody else takes it over. */
 function beat(id: number, claim: string, publishing = false): void {
   if (!getDb().prepare(`UPDATE social_sends SET claimed_at = ?${publishing ? ', publishing = 1' : ''} WHERE id = ? AND claim = ? AND state = 'sending'`).run(Date.now(), id, claim).changes) throw new Stop('lost');
 }
 
 /** Everything that must still be true, judged again just before anything leaves. */
-function ready(s: Send): { post: Post; access: { token: string; secret: string } } {
-  if (Date.now() - s.at > (s.timed ? LATE_MS : NOW_LATE_MS)) throw new Stop('late');
+function ready(s: Send): { token: string; secret: string } {
   if (!featureOn('social')) throw new Stop('off');
   const actor = loadActor(s.confirmedBy), post = getPost(actor, s.postId);
   if (!post || !mayPostIt(actor, post)) throw new Stop('person');
+  // Marked by hand meanwhile (also by the release before, which knows nothing of postings): it is out already.
+  if (post.marks.some((m) => m.network === s.network)) throw new Stop('marked');
   if (post.newer || fingerprint(post) !== s.fingerprint) throw new Stop('changed');
   if (!sourceStands(actor, post)) throw new Stop('source');
   const access = pageAccess();
@@ -270,69 +305,96 @@ function ready(s: Send): { post: Post; access: { token: string; secret: string }
   if (accounts().find((a) => a.net === s.network)?.id !== s.accountId) throw new Stop('account');
   if (s.network === 'ig' && !publicBase()) throw new Stop('address');
   for (let i = 0; i < s.pictures; i++) if (!fs.existsSync(pictureFile(s.batch, i))) throw new Stop('pictures');
-  return { post, access };
+  return access;
+}
+
+/** One posting under way: its claim, what it posts with, and when getting it ready must be over. */
+interface Job { s: Send; claim: string; access: { token: string; secret: string }; until: number }
+/** A request that gets things ready: nothing anyone can see. Never past the job's own limit. */
+async function prepare(job: Job, c: Parameters<typeof call>[0], ms: number): Promise<Record<string, any>> {
+  beat(job.s.id, job.claim);
+  const left = job.until - Date.now();
+  if (left <= 0) throw new Stop('slow');
+  try {
+    return await call({ ...c, ...job.access, ms: Math.min(ms, left) });
+  } catch (err) {
+    throw Date.now() >= job.until ? new Stop('slow') : err;
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Instagram says when a container is ready. Meta asks for no more than about five minutes of asking. */
-async function containerReady(id: string, access: { token: string; secret: string }, keep: () => void): Promise<void> {
+async function containerReady(id: string, job: Job): Promise<void> {
   const unit = env('SOCIAL_POLL_MS', 1000);
   const started = Date.now();
   for (const wait of [2, 3, 5, 10, 20, 30, 60, 60, 60, 60]) {
-    keep();
-    const got = await call({ method: 'GET', path: id, params: { fields: 'status_code' }, ...access });
+    const got = await prepare(job, { method: 'GET', path: id, params: { fields: 'status_code' } }, 30_000);
     if (got.status_code === 'FINISHED') return;
     if (got.status_code === 'ERROR' || got.status_code === 'EXPIRED' || got.status_code === 'PUBLISHED') throw new Stop('container');
     if (Date.now() - started > 300 * unit) break;
-    await sleep(wait * unit);
+    await sleep(Math.min(wait * unit, Math.max(0, job.until - Date.now())));
   }
   throw new Stop('container', 'It was still not ready after five minutes.');
 }
 
-/** The one request that puts it online. Anything unclear after it is "unknown". */
-async function publish(s: Send, claim: string, request: Parameters<typeof call>[0]): Promise<string> {
-  beat(s.id, claim, true);
-  const answer = await call(request);
+/**
+ * The one request that puts it online. Everything is judged once more in the same step that writes `publishing`: minutes
+ * may have gone by. Anything unclear after it is "unknown".
+ */
+async function publish(job: Job, request: Parameters<typeof call>[0]): Promise<string> {
+  const { s, claim, access } = job;
+  if (Date.now() >= job.until) throw new Stop('slow');
+  tx(() => {
+    if (ready(s).token !== access.token) throw new Stop('reconnected');
+    beat(s.id, claim, true);
+  });
+  const answer = await call({ ...request, ...access, ms: 60_000 });
   const id = idOf(answer.id);
   if (!id) throw new MetaProblem('unknown', 'Meta did not say what was made.');
   return id;
 }
 
-async function postFacebook(s: Send, claim: string, access: { token: string; secret: string }): Promise<string> {
+async function postFacebook(job: Job): Promise<string> {
+  const { s } = job;
   const media: Record<string, string> = {};
   for (let i = 0; i < s.pictures; i++) {
-    beat(s.id, claim);
     // Uploaded unpublished: nothing shows on the Page until the post itself.
-    const got = await call({ method: 'POST', path: `${idOf(s.accountId)}/photos`, params: { published: 'false', temporary: 'true' }, file: { name: `picture-${i + 1}.jpg`, bytes: fs.readFileSync(pictureFile(s.batch, i)), type: 'image/jpeg' }, ...access, ms: 60_000 });
+    const got = await prepare(job, { method: 'POST', path: `${idOf(s.accountId)}/photos`, params: { published: 'false' }, file: { name: `picture-${i + 1}.jpg`, bytes: fs.readFileSync(pictureFile(s.batch, i)), type: 'image/jpeg' } }, 60_000);
     const id = idOf(got.id);
     if (!id) throw new Stop('refused', 'A picture was not taken.');
     media[`attached_media[${i}]`] = JSON.stringify({ media_fbid: id });
   }
-  return publish(s, claim, { method: 'POST', path: `${idOf(s.accountId)}/feed`, params: { message: s.words, ...media }, ...access, ms: 60_000 });
+  return publish(job, { method: 'POST', path: `${idOf(s.accountId)}/feed`, params: { message: s.words, ...media } });
 }
 
-async function postInstagram(s: Send, claim: string, access: { token: string; secret: string }): Promise<string> {
-  const account = idOf(s.accountId), keep = () => beat(s.id, claim);
-  const hide: string[] = [];
+/** '' = it is out, but Meta did not say which post it is. */
+async function postInstagram(job: Job): Promise<string> {
+  const { s, access } = job;
+  const account = idOf(s.accountId);
+  const urls = Array.from({ length: s.pictures }, (_, i) => offer(s, i));
   const make = async (params: Record<string, string>): Promise<string> => {
-    keep();
-    const got = await call({ method: 'POST', path: `${account}/media`, params, ...access, hide, ms: 60_000 });
-    const id = idOf(got.id);
+    const id = idOf((await prepare(job, { method: 'POST', path: `${account}/media`, params, hide: urls }, 60_000)).id);
     if (!id) throw new Stop('container');
     return id;
   };
-  const urls = Array.from({ length: s.pictures }, (_, i) => offer(s, i));
-  hide.push(...urls);
   let container: string;
   if (urls.length === 1) container = await make({ image_url: urls[0], caption: s.words });
   else {
     const children: string[] = [];
     for (const url of urls) children.push(await make({ image_url: url, is_carousel_item: 'true' }));
-    for (const child of children) await containerReady(child, access, keep);
+    for (const child of children) await containerReady(child, job);
     container = await make({ media_type: 'CAROUSEL', children: children.join(','), caption: s.words });
   }
-  await containerReady(container, access, keep);
-  return publish(s, claim, { method: 'POST', path: `${account}/media_publish`, params: { creation_id: container }, ...access, ms: 60_000 });
+  await containerReady(container, job);
+  try {
+    return await publish(job, { method: 'POST', path: `${account}/media_publish`, params: { creation_id: container } });
+  } catch (err) {
+    // No clear answer: the container can say that it is out. Read once; anything but PUBLISHED proves nothing.
+    if (!(err instanceof MetaProblem) || err.certain) throw err;
+    const got = await call({ method: 'GET', path: container, params: { fields: 'status_code' }, ...access, ms: 15_000 }).catch(() => null);
+    if (got?.status_code === 'PUBLISHED') return '';
+    throw err;
+  }
 }
 
 /** Where the new post is, when Meta will say. Never a reason to call the posting failed. */
@@ -346,37 +408,55 @@ async function addressOf(s: Send, id: string, access: { token: string; secret: s
   }
 }
 
-function finish(s: Send, claim: string, state: 'posted' | 'failed' | 'unknown', code: string, detail: string, link = ''): void {
+function finish(s: Send, claim: string, state: 'posted' | 'failed' | 'unknown', code: string, detail: string): void {
   tx(() => {
-    // A success is recorded even when the claim went stale meanwhile: it happened.
-    const from = state === 'posted' ? "('sending', 'unknown')" : "('sending')";
-    if (!getDb().prepare(`UPDATE social_sends SET state = ?, code = ?, detail = ?, link = ?, done_at = ?, claim = NULL WHERE id = ? AND claim = ? AND state IN ${from}`)
-      .run(state, code, redactSecrets(detail).slice(0, 300), link, Date.now(), s.id, claim).changes) return;
+    // A success is recorded even when it was given up, or the person chose Try again, meanwhile: it happened. The mark then
+    // stops a posting confirmed again since.
+    const from = state === 'posted' ? "('sending', 'unknown', 'failed')" : "('sending')";
+    if (!getDb().prepare(`UPDATE social_sends SET state = ?, code = ?, detail = ?, done_at = ?, claim = NULL WHERE id = ? AND claim = ? AND state IN ${from}`)
+      .run(state, code, redactSecrets(detail).slice(0, 300), Date.now(), s.id, claim).changes) return;
     getDb().prepare('DELETE FROM social_addresses WHERE send_id = ?').run(s.id);
-    if (state === 'posted') mark(s.postId, s.network, s.confirmedBy, link);
+    if (state === 'posted') mark(s.postId, s.network, s.confirmedBy, '');
     audit(state === 'posted' ? 'social.posted' : state === 'failed' ? 'social.send_failed' : 'social.send_unknown', { userId: s.confirmedBy, target: String(s.postId), detail: { network: s.network, ...(code ? { code } : {}) } });
   });
   removePictures(s.batch);
+}
+
+/** It is out. That is written first, and again if the database is busy; the address of the post comes after. */
+async function succeeded(job: Job, made: string): Promise<void> {
+  const { s, claim, access } = job;
+  for (let left = 5; ; left--) {
+    try { finish(s, claim, 'posted', '', ''); break; } catch (err) { if (!left) throw err; await sleep(2000); }
+  }
+  const link = made ? await addressOf(s, made, access) : '';
+  if (link) tx(() => {
+    getDb().prepare("UPDATE social_sends SET link = ? WHERE id = ? AND state = 'posted' AND link = ''").run(link, s.id);
+    getDb().prepare("UPDATE social_marks SET link = ? WHERE post_id = ? AND network = ? AND link = '' AND EXISTS (SELECT 1 FROM social_sends WHERE id = ? AND state = 'posted')").run(link, s.postId, s.network, s.id);
+  });
 }
 
 async function carryOut(id: number, claim: string): Promise<void> {
   const s = sendById(id);
   if (!s) return;
   let access: { token: string; secret: string } | null = null;
+  let job: Job, made: string;
   try {
-    access = ready(s).access;
-    const made = s.network === 'fb' ? await postFacebook(s, claim, access) : await postInstagram(s, claim, access);
-    finish(s, claim, 'posted', '', '', await addressOf(s, made, access));
+    if (Date.now() - s.at > (s.timed ? LATE_MS : NOW_LATE_MS)) throw new Stop('late');
+    access = ready(s);
+    job = { s, claim, access, until: Date.now() + prepMs() };
+    made = s.network === 'fb' ? await postFacebook(job) : await postInstagram(job);
   } catch (err) {
     if (err instanceof Stop) { if (err.code !== 'lost') finish(s, claim, 'failed', err.code, err.detail); return; }
     const publishing = sendById(id)?.publishing ?? false;
     const problem = err instanceof MetaProblem ? err : null;
-    if (problem?.kind === 'auth' && access) markEnded(access.token);
     // Before the publishing request nothing is visible, so an unclear answer there is a plain failure.
-    if (publishing && (!problem || problem.kind === 'unknown')) finish(s, claim, 'unknown', 'unknown', problem?.message ?? '');
+    if (publishing && !problem?.certain) finish(s, claim, 'unknown', 'unknown', !problem ? '' : problem.kind === 'unknown' ? problem.message : `Meta’s answer does not say for certain.${problem.said ? ` Meta says: ${problem.said}` : ''}`);
     else finish(s, claim, 'failed', problem ? (problem.kind === 'unknown' ? 'refused' : problem.kind) : 'interrupted', problem?.message ?? '');
+    if (problem?.kind === 'auth' && access) { markEnded(access.token); dropLost('ended'); }
     if (!problem) console.error(`[social] posting ${s.id} stopped: ${(err as Error)?.name ?? 'error'}`);
+    return;
   }
+  await succeeded(job, made);
 }
 
 /** A posting whose server went silent: after the publishing request it may be out, before it nothing is. */
@@ -385,25 +465,31 @@ function recover(): void {
   for (const r of getDb().prepare("SELECT * FROM social_sends WHERE state = 'sending' AND claimed_at < ?").all(old) as Row[]) {
     const s = send(r);
     const [state, code] = s.publishing ? ['unknown', 'unknown'] : s.attempts < ATTEMPTS ? ['waiting', ''] : ['failed', 'interrupted'];
-    if (getDb().prepare("UPDATE social_sends SET state = ?, code = ?, claim = NULL, done_at = ? WHERE id = ? AND state = 'sending' AND claimed_at < ?")
+    // The claim stays with an unknown one: if its request was only slow, its success is still taken (finish()).
+    if (getDb().prepare(`UPDATE social_sends SET state = ?, code = ?${s.publishing ? '' : ', claim = NULL'}, done_at = ? WHERE id = ? AND state = 'sending' AND claimed_at < ?`)
       .run(state, code, state === 'waiting' ? null : Date.now(), s.id, old).changes) {
       getDb().prepare('DELETE FROM social_addresses WHERE send_id = ?').run(s.id);
       if (state !== 'waiting') { audit(state === 'unknown' ? 'social.send_unknown' : 'social.send_failed', { userId: s.confirmedBy, target: String(s.postId), detail: { network: s.network, code } }); removePictures(s.batch); }
     }
   }
+  // Marked by hand in the release before, which knows nothing of postings (docs/STORAGE.md "Rolling back").
+  for (const r of getDb().prepare(`UPDATE social_sends SET state = 'cancelled', code = 'marked', done_at = ? WHERE state = 'waiting'
+    AND EXISTS (SELECT 1 FROM social_marks m WHERE m.post_id = social_sends.post_id AND m.network = social_sends.network) RETURNING post_id, network, confirmed_by`).all(Date.now()) as Row[]) {
+    audit('social.cancel', { userId: Number(r.confirmed_by), target: String(r.post_id), detail: { network: String(r.network), why: 'marked' } });
+  }
+  // Its end date passed, or a stop came between the end and the cancelling.
+  const c = connection();
+  if (c.ended || c.otherApp) dropLost(c.ended ? 'ended' : 'newapp');
 }
 
-/** Carry out every posting that is due. Each is taken by one update, so only one process has it. */
-export async function runDueSends(): Promise<void> {
-  recover();
+/** The next posting due for a network, taken by one update, so only one process has it. */
+function take(net: PostNet): { id: number; claim: string } | null {
   for (;;) {
-    const due = getDb().prepare("SELECT id FROM social_sends WHERE state = 'waiting' AND at <= ? ORDER BY at, id LIMIT 1").get(Date.now()) as { id: number } | undefined;
-    if (!due) break;
+    const due = getDb().prepare("SELECT id FROM social_sends WHERE state = 'waiting' AND network = ? AND at <= ? ORDER BY at, id LIMIT 1").get(net, Date.now()) as { id: number } | undefined;
+    if (!due) return null;
     const claim = randomBytes(18).toString('base64url');
-    if (!getDb().prepare("UPDATE social_sends SET state = 'sending', claim = ?, claimed_at = ?, attempts = attempts + 1, publishing = 0 WHERE id = ? AND state = 'waiting'").run(claim, Date.now(), due.id).changes) continue;
-    await carryOut(due.id, claim);
+    if (getDb().prepare("UPDATE social_sends SET state = 'sending', claim = ?, claimed_at = ?, attempts = attempts + 1, publishing = 0 WHERE id = ? AND state = 'waiting'").run(claim, Date.now(), due.id).changes) return { id: due.id, claim };
   }
-  sweep();
 }
 
 function removePictures(batch: string): void {
@@ -414,14 +500,14 @@ function removePictures(batch: string): void {
 export function sweep(): void {
   const db = getDb();
   db.prepare('DELETE FROM social_addresses WHERE expires_at < ?').run(Date.now());
-  for (const old of db.prepare('DELETE FROM social_batches WHERE used_at IS NULL AND created_at < ? RETURNING id').all(Date.now() - PICTURE_KEEP_MS) as { id: string }[]) {
+  for (const old of db.prepare('DELETE FROM social_batches WHERE used_at IS NULL AND created_at < ? RETURNING id').all(Date.now() - BATCH_MS) as { id: string }[]) {
     fs.rmSync(batchDir(old.id), { recursive: true, force: true });
   }
   let names: string[] = [];
   try { names = fs.readdirSync(outDir()); } catch { return; }
   for (const name of names) {
     const batch = db.prepare('SELECT used_at, created_at FROM social_batches WHERE id = ?').get(name) as Row | undefined;
-    // Unconfirmed pictures wait up to a day; a folder without a row (or replaced, or done with) goes.
+    // Unconfirmed pictures wait up to an hour; a folder without a row (or replaced, or done with) goes.
     const wanted = batch && (batch.used_at == null ? Number(batch.created_at) > 0 : !!db.prepare("SELECT 1 FROM social_sends WHERE batch_id = ? AND state IN ('waiting', 'sending')").get(name));
     if (wanted) continue;
     try {
@@ -431,19 +517,58 @@ export function sweep(): void {
   }
 }
 
+// ---------- what people have to see ----------
+const SEEN_MS = 14 * 24 * 3600_000;
+/** The latest posting of each post and network that did not go out, or may have. A failure is old news after two weeks. */
+const TROUBLE = `s.id IN (SELECT MAX(id) FROM social_sends GROUP BY post_id, network)
+  AND (s.state = 'unknown' OR (s.state IN ('failed', 'cancelled') AND s.code NOT IN (${TROUBLE_CODES_OFF.map((c) => `'${c}'`).join(', ')}) AND s.done_at > ?
+    AND NOT EXISTS (SELECT 1 FROM social_marks m WHERE m.post_id = s.post_id AND m.network = s.network)))`;
+/** For Home: this person's own confirmed postings that went wrong, newest first, while they may still act on them. */
+export function troubleOf(userId: number): { postId: number; title: string; network: PostNet; words: string }[] {
+  if (!featureOn('social')) return [];
+  const actor = loadActor(userId);
+  return (getDb().prepare(`SELECT s.* FROM social_sends s WHERE s.confirmed_by = ? AND ${TROUBLE} ORDER BY s.id DESC LIMIT 20`).all(userId, Date.now() - SEEN_MS) as Row[]).map(send).flatMap((s) => {
+    const post = getPost(actor, s.postId);
+    return mayPostIt(actor, post) ? [{ postId: s.postId, title: post.title, network: s.network, words: SEND_WORDS[s.code] && SEND_WORDS[s.code] !== 'Not posted.' ? SEND_WORDS[s.code] : 'Not posted. Open it to see why.' }] : [];
+  });
+}
+/** For the Social list: what to say beside each post. The caller has checked that the person may see the posts. */
+export function flagsOf(postIds: number[]): Map<number, { network: PostNet; kind: 'unknown' | 'failed' | 'waiting'; at: number }[]> {
+  const out = new Map<number, { network: PostNet; kind: 'unknown' | 'failed' | 'waiting'; at: number }[]>();
+  if (!postIds.length) return out;
+  const rows = getDb().prepare(`SELECT s.* FROM social_sends s WHERE s.post_id IN (${postIds.map(() => '?').join(',')}) AND ((s.state = 'waiting' AND s.timed = 1) OR (${TROUBLE})) ORDER BY s.network`).all(...postIds, Date.now() - SEEN_MS) as Row[];
+  for (const s of rows.map(send)) out.set(s.postId, [...(out.get(s.postId) ?? []), { network: s.network, kind: s.state === 'waiting' || s.state === 'unknown' ? s.state : 'failed', at: s.at }]);
+  return out;
+}
+
 // ---------- the timer ----------
-let running: Promise<void> | null = null;
-/** Run now (after "Post now"), or join the run in progress and run once more after it. */
-export function kick(): Promise<void> {
-  const next = (running ?? Promise.resolve()).then(runDueSends).catch((err) => console.error(`[social] ${(err as Error)?.name ?? 'error'}`));
-  running = next;
-  void next.finally(() => { if (running === next) running = null; });
-  return next;
+const working = new Map<number, PostNet>();
+/** Start what is due, a few at a time for each network; each one that ends starts the next. */
+export function kick(): void {
+  try {
+    recover();
+    for (const net of POST_NETS) {
+      while ([...working.values()].filter((n) => n === net).length < AT_ONCE) {
+        const job = take(net);
+        if (!job) break;
+        working.set(job.id, net);
+        void carryOut(job.id, job.claim).catch((err) => console.error(`[social] ${(err as Error)?.name ?? 'error'}`)).finally(() => { working.delete(job.id); kick(); });
+      }
+    }
+  } catch (err) {
+    console.error(`[social] ${(err as Error)?.name ?? 'error'}`);
+  }
+}
+/** Wait until these are done (the address of the post included), for at most `ms`. */
+export async function settled(ids: number[], ms: number): Promise<void> {
+  const until = Date.now() + ms;
+  while (Date.now() < until && ids.some((id) => working.has(id) || ['waiting', 'sending'].includes(sendById(id)?.state ?? ''))) await sleep(150);
 }
 let timer: ReturnType<typeof setInterval> | undefined;
 export function ensureSocialSender(): void {
   if (timer) return;
-  timer = setInterval(() => { if (!running) void kick(); }, env('SOCIAL_CHECK_MS', 60_000));
+  const turn = () => { kick(); try { sweep(); } catch (err) { console.error(`[social] ${(err as Error)?.name ?? 'error'}`); } };
+  timer = setInterval(turn, env('SOCIAL_CHECK_MS', 60_000));
   timer.unref?.();
-  void kick();
+  turn();
 }

@@ -10,11 +10,11 @@
 //      /{user}/accounts and are refused once the person's permissions are deleted.
 //  A4  A photo uploaded with published=false shows nowhere until a post attaches it.
 //  A5  An Instagram picture address is fetched by Meta when the container is made (the documentation says Meta "cURLs" the
-//      media; it does not say exactly when). A JPEG that can't be fetched makes the container call fail.
+//      media; it does not say exactly when). A JPEG that can't be fetched makes the container call fail with 9004/2207052.
 //  A6  A carousel's children and the carousel report status_code IN_PROGRESS, then FINISHED; ERROR and EXPIRED are final.
-//  A7  Publishing the same container twice is refused.
+//  A7  Publishing the same container twice is refused, and a published one reports status_code PUBLISHED.
 // Behaviors for tests: mock.next(op, what) applies to the next call of that op: {error:{code,subcode,status,transient,message}},
-// 'lost' (do it, then drop the connection), 'hang' (never answer), {hang:true, done:true} (do it, never answer),
+// {error:{..., done:true}} (do it, then answer with that error), 'lost' (do it, then drop the connection), 'hang' (never answer), {hang:true, done:true} (do it, never answer),
 // 'html' (a proxy's 502 page), 'garbage' (200 that is not JSON), {delay:ms}, {status:'IN_PROGRESS'|'ERROR'|'EXPIRED'}.
 import http from 'node:http';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -28,9 +28,10 @@ export function createMock() {
     granted: null, // permissions granted; null = all that were asked
     pages: [{ id: '1001', name: 'Grace Valley Test Page', tasks: ['CREATE_CONTENT', 'MANAGE'], ig: { id: '2001', username: 'gracevalleytest' } }, { id: '1002', name: 'Second Page (no Instagram)', tasks: ['CREATE_CONTENT'], ig: null }],
     accessEnds: Math.floor(Date.now() / 1000) + 60 * 24 * 3600,
+    afterPublish: null, // what the container's status answers once publishing was tried: 'lost' or a status_code
     queue: new Map(),
     next(op, what) { (this.queue.get(op) ?? this.queue.set(op, []).get(op)).push(what); },
-    reset() { this.calls.length = 0; this.posts.length = 0; this.media.length = 0; this.photos.clear(); this.containers.clear(); this.fetched.length = 0; this.queue.clear(); this.revoked = false; },
+    reset() { this.calls.length = 0; this.posts.length = 0; this.media.length = 0; this.photos.clear(); this.containers.clear(); this.fetched.length = 0; this.queue.clear(); this.afterPublish = null; this.revoked = false; },
     count(op) { return this.calls.filter((c) => c.op === op).length; },
   };
   const id = () => String(10_000_000_000 + Math.floor(Math.random() * 9_000_000_000));
@@ -87,10 +88,12 @@ export function createMock() {
       if (what === 'hang' && !what.done) return;
       if (what === 'html') { res.writeHead(502, { 'Content-Type': 'text/html' }); return res.end('<h1>Bad gateway</h1>'); }
       if (what === 'garbage') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<p>hello</p>'); }
-      if (what?.error) return fail(what.error.status ?? 400, what.error.code, what.error.message ?? `Mock error ${what.error.code}`, { error_subcode: what.error.subcode, is_transient: what.error.transient });
+      const wrong = () => fail(what.error.status ?? 400, what.error.code, what.error.message ?? `Mock error ${what.error.code}`, { error_subcode: what.error.subcode, is_transient: what.error.transient });
+      if (what?.error && !what.error.done) { if (op === 'publish' && mock.containers.has(p.creation_id)) mock.containers.get(p.creation_id).tried = true; return wrong(); }
       if (what?.delay) await new Promise((r) => setTimeout(r, what.delay));
       const answer = (body) => {
         if (what === 'lost') return req.socket.destroy();
+        if (what?.error) return wrong();
         if (what?.done) return;
         send(200, body);
       };
@@ -134,6 +137,8 @@ export function createMock() {
       if (op === 'status') {
         const c = mock.containers.get(path);
         if (!c) return fail(400, 100, 'No such container');
+        if (c.tried && mock.afterPublish === 'lost') return req.socket.destroy();
+        if (c.tried && mock.afterPublish) return answer({ status_code: mock.afterPublish, id: path });
         if (what?.status) return answer({ status_code: what.status, id: path });
         return answer({ status_code: c.published ? 'PUBLISHED' : 'FINISHED', id: path });
       }
@@ -170,7 +175,7 @@ export function createMock() {
           mock.fetched.push({ url: p.image_url, status: got.status, type: got.headers.get('content-type'), robots: got.headers.get('x-robots-tag'), bytes });
           if (got.status !== 200 || bytes[0] !== 0xff) throw new Error('not a jpeg');
         } catch {
-          return fail(400, 36003, `The media could not be fetched from this URI: ${p.image_url}`);
+          return fail(400, 9004, `The media could not be fetched from this uri: ${p.image_url}`, { error_subcode: 2207052 });
         }
         const cid = id(); mock.containers.set(cid, { kind: 'image', bytes, caption: p.caption ?? '', child: p.is_carousel_item === 'true' });
         return answer({ id: cid });
@@ -184,7 +189,7 @@ export function createMock() {
       if (op === 'publish') {
         const c = mock.containers.get(p.creation_id);
         if (!c || c.published) return fail(400, 9007, 'Media is not available for publishing');
-        c.published = true;
+        c.published = true; c.tried = true;
         const post = { id: id(), caption: c.caption, pictures: c.kind === 'carousel' ? c.children.length : 1 };
         mock.media.push(post);
         return answer({ id: post.id });
