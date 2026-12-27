@@ -290,7 +290,7 @@ async function delegation({ admin }) {
   const EDITING = ['stories.edit', 'stories.publish', 'stories.reject', 'stories.issue', 'contact.view'];
 
   const newsBoss = person('d-news-boss', 'editor', 'contributor');
-  give(newsBoss, role('News people manager', [...MANAGE, ...EDITING.map((k) => [k, 'sections'])]), ['news']);
+  give(newsBoss, role('News people manager', [...MANAGE, ...[...EDITING, 'audience.view'].map((k) => [k, 'sections'])]), ['news']);
   const newsEd = person('d-news-ed', 'editor', 'section', ['news']);
   check('sections: a manager cannot give a section they do not hold, the role unchanged', E.changeRole({ id: newsBoss }, newsEd, 'section', NONE, ['news', 'kids']).status === 403 && actor(newsEd).sections === 'news');
   const invite = (sections, role = 'section', name = 'Synthetic Invited') => E.inviteEditor({ id: newsBoss, name: 'm' }, { email: 'd-invited@synthetic.invalid', name, role, sections }, NONE);

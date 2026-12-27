@@ -60,7 +60,7 @@ function seed(dir, root) {
   runMigrations(db, readMigrationsFromDir(path.join(root, 'src/lib/db/migrations')));
   run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1');
   // Conferences or groups (#267) and the magazine (#269) start off; on here so their screens and guides are checked.
-  run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["groups","magazine","familynotices","languages","designs","newsletters"]}', 1)`);
+  run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["groups","magazine","familynotices","languages","designs","newsletters","visitors"]}', 1)`);
 }
 // ---------- servers and requests ----------
 async function start(root, port, dir) {
@@ -124,7 +124,7 @@ const GROUPS = [
   ['Features', ['/admin/features', '/admin/magazine/sections', '/admin/family-notices/settings']],
   ['Google and search', ['/admin/google', '/admin/search', '/admin/redirects']],
   ['Connections', ['/admin/services']],
-  ['Backups and upkeep', ['/admin/backups', '/admin/storage', '/admin/site-check', '/admin/audit']],
+  ['Backups and upkeep', ['/admin/backups', '/admin/storage', '/admin/audience/settings', '/admin/site-check', '/admin/audit']],
   ['Just for you', ['/admin/account', '/admin/profile']],
 ];
 const SCREEN_URLS = GROUPS.flatMap((g) => g[1]);

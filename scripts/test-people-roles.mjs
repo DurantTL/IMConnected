@@ -147,7 +147,7 @@ const CASES = {
   'design.use': [[], page(() => `/admin/designs?draft=${D.own}`, 'Start a new design')],
   'design.manage': [[], page(() => '/admin/designs/templates', 'class="ds-tpl"')],
   'newsletter.edit': [[], page(() => '/admin/newsletters', 'New edition')],
-  'audience.view': [[], page(() => '/admin/audience', 'Page views')],
+  'audience.view': [[], page(() => '/admin/audience', 'page views, not people')],
   'author.manage': [[], page(() => '/admin/authors')],
   'author.link': [['author.manage'], page(() => `/admin/authors/${D.author}/link`)],
   'church.manage': [[], page(() => '/admin/churches')],
