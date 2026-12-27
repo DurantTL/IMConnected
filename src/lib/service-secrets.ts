@@ -41,11 +41,15 @@ export interface ServiceField {
   secretParts?: (value: string) => string[];
   /** A plain field this secret is sent to: changing that one needs the secret typed again. */
   boundTo?: string;
+  /** Written by the site itself (an OAuth token), never typed or shown. Dropped when anything typed changes. */
+  hidden?: boolean;
 }
 export interface ServiceDef {
   id: string;
   label: string;
   about: string;
+  /** Connected on its own screen instead of Connections. */
+  area?: 'newsletter';
   fields: readonly ServiceField[];
 }
 
@@ -60,6 +64,13 @@ export const SES_REGION = /^[a-z]{2}(?:-gov)?-(?:central|north|south|east|west|n
 export const SMTP_PORTS = ['25', '465', '587', '2465', '2525', '2587'] as const;
 const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 const ADDRESS = new RegExp(`^${SENDER_ADDRESS}$`);
+const ONE_LINE_KEY = /^[\x21-\x7e]+$/;
+const apiKey = (env: string, help: string, pattern: RegExp = ONE_LINE_KEY, rule = 'The API key is one line with no spaces.'): ServiceField =>
+  ({ id: 'api_key', label: 'API key', secret: true, required: true, max: 200, pattern, rule, env, help });
+const postalAddress = (env: string, help: string): ServiceField =>
+  ({ id: 'postal_address', label: 'Postal address', secret: false, required: true, max: 300, pattern: /^[^\p{Cs}]+$/u, rule: 'Enter the postal address on one line.', env, help });
+const token = (id: string, label: string, max: number): ServiceField =>
+  ({ id, label, secret: true, required: false, max, pattern: ONE_LINE_KEY, rule: '', env: '', hidden: true });
 
 export const SERVICES: readonly ServiceDef[] = [
   {
@@ -113,6 +124,42 @@ export const SERVICES: readonly ServiceDef[] = [
       { id: 'tls', label: 'Security', secret: false, required: true, max: 10, pattern: /^(?:starttls|tls)$/, choices: [{ value: 'starttls', label: 'STARTTLS (usually port 587)' }, { value: 'tls', label: 'TLS from the start (usually port 465)' }], rule: 'Choose the security from the list.', env: 'SMTP_TLS', help: 'Nothing is ever sent without TLS, and the server’s certificate is checked.' },
       { id: 'user', label: 'User name', secret: false, required: true, max: 200, pattern: /^[^\p{Cs}]+$/u, rule: 'Enter the user name on one line.', env: 'SMTP_USER', help: 'Often the whole email address.' },
       { id: 'password', label: 'Password', secret: true, required: true, max: 200, pattern: /^[^\p{Cs}]+$/u, rule: 'The password is one line.', env: 'SMTP_PASSWORD', boundTo: 'host', help: 'An app password where the service offers one. Enter it again if the server name changes. If the server’s environment sets SMTP_PASSWORD, set SMTP_HOST there too.' },
+    ],
+  },
+  // Newsletter services (issue #276): connected under Newsletter services. They only make drafts.
+  {
+    id: 'mailchimp', area: 'newsletter', label: 'Mailchimp',
+    about: 'Makes a draft campaign in your Mailchimp account. You check it and send it there.',
+    fields: [apiKey('MAILCHIMP_API_KEY', 'In Mailchimp: your profile, then Extras, then API keys. It ends with a dash and your data center, such as -us21.', /^[A-Za-z0-9]{8,100}-us[1-9]\d{0,2}$/, 'A Mailchimp API key ends with a dash and the data center, such as -us21.')],
+  },
+  {
+    id: 'constantcontact', area: 'newsletter', label: 'Constant Contact',
+    about: 'Makes a draft email in your Constant Contact account. You check it and send it there.',
+    fields: [
+      { id: 'client_id', label: 'API key (client ID)', secret: false, required: true, max: 100, pattern: /^[A-Za-z0-9-]+$/, rule: 'The API key has letters, numbers and dashes only.', env: 'CONSTANTCONTACT_CLIENT_ID', help: 'From your application in the Constant Contact developer portal.' },
+      { id: 'client_secret', label: 'Client secret', secret: true, required: true, max: 200, pattern: ONE_LINE_KEY, rule: 'The client secret is one line with no spaces.', env: 'CONSTANTCONTACT_CLIENT_SECRET', boundTo: 'client_id', help: 'Generate it in the same place. Enter it again if the API key changes.' },
+      token('refresh_token', 'Refresh token', 2000),
+      token('access_token', 'Access token', 8000),
+      { id: 'access_expires', label: 'Access token ends', secret: false, required: false, max: 20, pattern: /^\d+$/, rule: '', env: '', hidden: true },
+    ],
+  },
+  {
+    id: 'brevo', area: 'newsletter', label: 'Brevo',
+    about: 'Makes a draft email campaign in your Brevo account. You check it and send it there.',
+    fields: [apiKey('BREVO_API_KEY', 'In Brevo: SMTP & API, then API keys.'), postalAddress('BREVO_POSTAL_ADDRESS', 'Shown at the foot of the newsletter. The law asks for a real postal address.')],
+  },
+  {
+    id: 'kit', area: 'newsletter', label: 'Kit',
+    about: 'Makes a draft broadcast in your Kit account. You check it and send it there.',
+    fields: [apiKey('KIT_API_KEY', 'In Kit: Settings, then Developer, then a V4 API key.')],
+  },
+  {
+    id: 'resend_broadcasts', area: 'newsletter', label: 'Resend Broadcasts',
+    about: 'Makes a draft broadcast in Resend. This key is apart from the one that sends the site’s own email.',
+    fields: [
+      apiKey('RESEND_BROADCASTS_API_KEY', 'From Resend, with full access: a key that can only send cannot make drafts.'),
+      { id: 'from', label: 'Sender', secret: false, required: true, max: 200, pattern: new RegExp(`^(?:${SENDER_ADDRESS}|${SENDER_NAME}<${SENDER_ADDRESS}>)$`, 'u'), rule: 'Enter the sender as name@example.org or Name <name@example.org>. The name can’t contain commas, colons, semicolons, quotes, brackets, @ or backslashes.', env: 'RESEND_BROADCASTS_FROM', help: 'On a domain verified in Resend, for example Conference News <news@example.org>.' },
+      postalAddress('RESEND_BROADCASTS_POSTAL_ADDRESS', 'Shown at the foot of the newsletter. The law asks for a real postal address.'),
     ],
   },
 ];
@@ -240,7 +287,7 @@ export interface ServiceView {
 /** For the Connections screen. Holds no secret. */
 export function serviceView(def: ServiceDef, env: Env = process.env): ServiceView {
   const row = storedRow(def.id);
-  const fields = def.fields.map((f): FieldView => {
+  const fields = def.fields.filter((f) => !f.hidden).map((f): FieldView => {
     const s = stored(row, def.id, f);
     const kept = s.state !== 'none';
     if (env[f.env]) return { def: f, source: 'server', kept, value: f.secret ? '' : env[f.env]! };
@@ -259,7 +306,7 @@ export function serviceView(def: ServiceDef, env: Env = process.env): ServiceVie
   return { def, status, version: row?.version ?? 0, fields, kept: fields.some((f) => f.kept), changedBy: row ? who || 'Someone who no longer has an account' : null, changedAt: row?.updatedAt ?? null };
 }
 
-export const serviceViews = (env: Env = process.env): ServiceView[] => SERVICES.map((d) => serviceView(d, env));
+export const serviceViews = (env: Env = process.env): ServiceView[] => SERVICES.filter((d) => !d.area).map((d) => serviceView(d, env));
 
 // ---------- writing ----------
 
@@ -289,7 +336,7 @@ export function planService(def: ServiceDef, input: Record<string, string>, env:
   const unreadable = !!row && !row.secrets;
   const missing: ServiceField[] = [];
   for (const f of def.fields) {
-    if (env[f.env]) continue;
+    if (env[f.env] || f.hidden) continue;
     const before = stored(row, def.id, f);
     const typed = has(input, f.id) ? input[f.id].trim() : undefined;
     let present = before.state === 'ok';
@@ -321,6 +368,8 @@ export function planService(def: ServiceDef, input: Record<string, string>, env:
     const again = missing.some((f) => stored(row, def.id, f).state === 'bad');
     return { ok: false, error: `${again ? 'Enter again' : 'Enter'}: ${missing.map((f) => f.label).join(', ')}.` };
   }
+  // What the site itself got with the old details belongs to them: connect again.
+  if (changed.length) for (const f of def.fields) if (f.hidden) { dropsSecret ||= f.secret && has(secrets, f.id); delete (f.secret ? secrets : config)[f.id]; }
   return { ok: true, change: changed.length ? { config, secrets, fields: changed, dropsSecret } : null };
 }
 
@@ -329,10 +378,10 @@ export function planService(def: ServiceDef, input: Record<string, string>, env:
  * row in a page's unused part when it rearranges it; emptying the table overwrites its pages (`secure_delete` is on).
  * Every column is written back, those a newer release added included.
  */
-function writeRow(service: string, config: object, secrets: object, version: number, userId: number): void {
+function writeRow(service: string, config: object, secrets: object, version: number, userId: number | null, at = Date.now()): void {
   const db = getDb();
   const all = db.prepare('SELECT * FROM service_secrets').all() as Record<string, string | number | null>[];
-  const mine = { ...all.find((r) => r.service === service), service, config: JSON.stringify(config), secrets: JSON.stringify(secrets), version, updated_by: userId, updated_at: Date.now() };
+  const mine = { ...all.find((r) => r.service === service), service, config: JSON.stringify(config), secrets: JSON.stringify(secrets), version, updated_by: userId, updated_at: at };
   db.exec('DELETE FROM service_secrets');
   for (const row of [...all.filter((r) => r.service !== service), mine]) {
     const cols = Object.keys(row);
@@ -373,6 +422,28 @@ export function saveService(def: ServiceDef, input: Record<string, string>, expe
   });
   if (drops) scrubWithRetry();
   return out;
+}
+
+/**
+ * Keep what the site got from a service (its OAuth tokens), or drop it with null. The version, who and when stay, so an
+ * open form is not put out of date by a token being renewed. False when the service has nothing saved.
+ */
+export function storeHidden(def: ServiceDef, values: Record<string, string | null>): boolean {
+  return transaction(() => {
+    const row = storedRow(def.id);
+    if (!row?.config || !row.secrets) return false;
+    const config = { ...row.config }, secrets = { ...row.secrets };
+    for (const f of def.fields) {
+      if (!f.hidden || !has(values, f.id)) continue;
+      const box = f.secret ? secrets : config;
+      const value = values[f.id];
+      if (value === null) delete box[f.id];
+      else if (!valid(f, value)) throw new Error(`The ${f.label.toLowerCase()} could not be kept.`);
+      else box[f.id] = f.secret ? sealSecret(def.id, f.id, value) : value;
+    }
+    writeRow(def.id, config, secrets, row.version, row.updatedBy, row.updatedAt);
+    return true;
+  });
 }
 
 /** Remove everything saved for a service (the server's own settings are not touched). */
