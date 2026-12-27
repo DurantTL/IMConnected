@@ -14,9 +14,9 @@ if (box && said && 'waiting' in box.dataset) {
   /** True when there is nothing more to wait for. */
   async function show(): Promise<boolean> {
     // Someone is using a button or link in there, or selecting words: they choose when it changes.
-    if (box!.contains(document.activeElement) || !(getSelection()?.isCollapsed ?? true)) {
-      const line = box!.querySelector('.gs-newer');
-      if (!line) return false;
+    // The first waiting card has nothing to lose: it is filled at once, and whoever was on its link starts at the figures.
+    const inside = box!.contains(document.activeElement), line = box!.querySelector('.gs-newer');
+    if (line && (inside || !(getSelection()?.isCollapsed ?? true))) {
       const link = document.createElement('a');
       link.href = here;
       link.className = 'gs-page';
@@ -33,6 +33,8 @@ if (box && said && 'waiting' in box.dataset) {
     if ('waiting' in fresh.dataset) return false;
     box!.replaceChildren(...fresh.childNodes);
     delete box!.dataset.waiting;
+    const first = inside && box!.querySelector<HTMLElement>('h2');
+    if (first) { first.tabIndex = -1; first.focus({ preventScroll: true }); }
     said!.textContent = box!.querySelector('[role=alert]') ? '' : 'The newest figures are shown.';
     return true;
   }

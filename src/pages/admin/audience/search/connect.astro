@@ -9,6 +9,7 @@ import { beginSc, refreshToken, revokeSc, SC_SERVICE, scConfigured, scConnected,
 import { chooseProperty, canDisconnect, disconnect, listProperties, PAGE_WAIT_MS, scState, signInChanged, type Property } from '../../../../lib/search-console';
 import { COVER_WHY, SC_SCOPE } from '../../../../lib/search-console-rules';
 import { tx } from '../../../../lib/drafts';
+import { scrubWithRetry } from '../../../../lib/db-scrub';
 import { isFresh, requireFresh } from '../../../../lib/auth/fresh';
 import { hasPasskey, passkeysEnabled } from '../../../../lib/auth/passkeys';
 import { OTHER_USER, otherUser } from '../../../../lib/page-user';
@@ -102,6 +103,7 @@ if (Astro.request.method === 'POST') {
             else {
               if (refreshToken() !== token || out.result === 'removed') {
                 tx(() => signInChanged('gone', user.id));
+                scrubWithRetry(); // the words removed just now, too
                 await revokeSc(token);
               }
               return Astro.redirect(`${PATH}?n=${out.result === 'removed' ? 'removed' : 'saved'}`, 303);
@@ -198,7 +200,7 @@ const configured = scConfigured();
       <li>Choose “Web application” and add this authorized redirect URI exactly:
         <code class="gs-address">{scRedirectUri()}</code></li>
       <li>Accept the terms and press “Continue”. Copy the client ID and the client secret into the form below and save. Google shows the secret only once.</li>
-      <li>In the same project, turn on the <a href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com" rel="noreferrer">Google Search Console API</a>.</li>
+      <li>Open the <a href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com" rel="noreferrer">Google Search Console API</a>. At the top of that page, check that the project you just made is chosen (Google calls it “personal-mode-app” unless you changed it). Then press Enable.</li>
       <li>Press “Sign in with Google” above, with that same account, and allow it to see your Search Console data. It asks only to read (<code class="gs-wrap">{SC_SCOPE}</code>).</li>
     </ol>
     <p class="admin-note">Should someone else in your organization sign in? With Google Workspace or Cloud Identity, make the app under “Google Auth Platform” instead and choose “Internal”: only accounts of that organization can use it. Choose “External” only if neither fits, and then press “Publish app”: while it is in testing, the sign-in ends after 7 days. <a class="gs-link" href="https://support.google.com/cloud/answer/15549945" rel="noreferrer">Google explains the kinds of app</a>.</p>

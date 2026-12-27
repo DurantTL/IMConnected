@@ -8,6 +8,7 @@ import { getDb } from './db';
 import { audit } from './auth/audit';
 import { tx } from './drafts';
 import { siteUrl } from './draft-http';
+import { featureOn } from './features';
 import { answerText, withDeadline } from './db/deadline.mjs';
 import { dropHidden } from './service-secrets';
 import { markScrub } from './db-scrub';
@@ -213,14 +214,19 @@ async function gently<T>(steps: Generator<void, T>): Promise<T> {
   }
 }
 
-/** Rows a few thousand at a time, until there are no more or `most` is reached. */
+/**
+ * Rows a few thousand at a time, until there are no more or `most` is reached. Google orders rows with equal clicks as it
+ * likes, so between two requests one can move and come again: each is taken once. Another was then never seen, which
+ * counts as cut.
+ */
 async function rowsOf(get: Ask, span: Span, dimensions: string[], most = ROWS_AT_ONCE): Promise<{ rows: ApiRow[]; cut: boolean }> {
-  const rows: ApiRow[] = [];
-  for (;;) {
-    const some = await get(span, { dimensions, rowLimit: ROWS_AT_ONCE, startRow: rows.length });
-    for (const r of some) rows.push(r);
-    if (some.length < ROWS_AT_ONCE) return { rows, cut: false };
-    if (rows.length >= most) return { rows, cut: true };
+  const rows: ApiRow[] = [], seen = new Set<string>();
+  for (let read = 0; ;) {
+    const some = await get(span, { dimensions, rowLimit: ROWS_AT_ONCE, startRow: read });
+    read += some.length;
+    for (const r of some) { const k = JSON.stringify(r.keys); if (!seen.has(k)) { seen.add(k); rows.push(r); } }
+    if (some.length < ROWS_AT_ONCE) return { rows, cut: rows.length < read };
+    if (read >= most) return { rows, cut: true };
   }
 }
 
@@ -230,6 +236,7 @@ async function collect(property: string, generation: number, period: ScPeriod): 
   // One after another: never more than one request at Google at a time.
   const get: Ask = async (span, extra) => {
     if (Date.now() > until) throw new ScProblem('failed', 'Google did not answer in time.');
+    if (!featureOn('visitors')) throw new ScProblem('failed', 'Visitor numbers were turned off.');
     // Disconnected or changed by a person: the next request would be for something else.
     if (scState().generation !== generation) throw new ScProblem('failed', 'The connection was changed just now.');
     const o = await ask(generation, 'POST', `/webmasters/v3/sites/${encodeURIComponent(property)}/searchAnalytics/query`, {

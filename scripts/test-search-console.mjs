@@ -190,7 +190,7 @@ function rulesChecks() {
   check('an unverified property is refused', propertyCovers('sc-domain:example.org', site, 'siteUnverifiedUser') === 'unverified');
   check('only this site’s pages are read', pathOn(site, 'https://www.example.org/stories/a?x=1#y') === '/stories/a' && pathOn(site, 'https://blog.example.org/stories/a') === '' && pathOn(site, 'javascript:alert(1)') === '' && pathOn(site, 'https://www.example.org/admin') === '');
   for (const words of ['jane@example.org', 'jane at example dot org', 'jane [at] example [dot] org', 'jane.doe at gmail.com', 'jane at example.org', 'jane(at)example.org', 'jane (at) example.org', 'jane[at]example[dot]org', 'jane[at]example.org', 'jane at  example.church', 'mail jane at example.co.uk', 'jane at example dot org bulletin', 'call 515-555-0142', 'phone 5155550142', '(515) 555 0142']) check(`private words are left out: ${words}`, privateWords(words) && tidyWords(words).words === '');
-  for (const words of ['camp meeting 2026', 'sabbath school at 9', 'church at des moines', 'john 3:16', 'events december 14 2026', 'the man at the gate dot the i', 'look at the dot on the map', 'church picnic 2025 2026 schedule', 'camp at 9.30', 'meet at st. louis church', 'potluck at noon', 'worship at 10 a.m. sunday', 'john 3.16 at church']) check(`ordinary words stay: ${words}`, !privateWords(words));
+  for (const words of ['potluck at 5.pm', 'live stream at 11.am', 'camp meeting 2026', 'sabbath school at 9', 'church at des moines', 'john 3:16', 'events december 14 2026', 'the man at the gate dot the i', 'look at the dot on the map', 'church picnic 2025 2026 schedule', 'camp at 9.30', 'meet at st. louis church', 'potluck at noon', 'worship at 10 a.m. sunday', 'john 3.16 at church']) check(`ordinary words stay: ${words}`, !privateWords(words));
   {
     const long = ['a at '.repeat(20000), 'at x.'.repeat(20000), `x at ${'y'.repeat(100000)}`, `x at ${'y.'.repeat(50000)}`, ' dot '.repeat(20000), 'x at a@'.repeat(15000)];
     const t = performance.now();
@@ -394,6 +394,13 @@ async function serverChecks() {
   const twice = fieldsOf(formsOf((await get(PAGE, 'editor')).text).find((x) => x.includes('value="write"')));
   const both = await Promise.all([req('editor', 'POST', PAGE, twice), req('editor', 'POST', PAGE, twice)]);
   check('a double press makes one story', both[0].status === 303 && both[0].loc === both[1].loc && drafts() === n + 2, `${both.map((x) => x.loc)} ${drafts() - n}`);
+  // Rejected meanwhile and pressed again on purpose: another one. (Put back at once for what follows.)
+  const same = Number(/(\d+)$/.exec(both[0].loc)?.[1]);
+  run("UPDATE drafts SET status = 'rejected' WHERE id = ?", same);
+  const again = await req('editor', 'POST', PAGE, twice);
+  check('not when that one was rejected', again.status === 303 && again.loc !== both[0].loc && drafts() === n + 3, again.loc);
+  const extra = Number(/(\d+)$/.exec(again.loc)?.[1]);
+  run('DELETE FROM draft_notes WHERE draft_id = ?', extra); run('DELETE FROM drafts WHERE id = ?', extra);
   check('and another form another one', (await form('editor', PAGE, ['value="write"'])).loc !== both[0].loc && drafts() === n + 3);
   run("CREATE TRIGGER synthetic_no_notes BEFORE INSERT ON draft_notes BEGIN SELECT RAISE(ABORT, 'synthetic'); END");
   r = await form('editor', PAGE, ['value="write"']);
@@ -504,7 +511,7 @@ async function safetyChecks() {
   await finish(await signIn());
   await chooseProperty(`${BASE}/`);
   done = await form('admin', CONNECT, ['value="remove"'], { confirm: 'yes' });
-  check('removing the details ends the connection', done.loc.includes('n=removed') && !kept() && (await open()).includes('Not connected yet'), done.loc);
+  check('removing the details ends the connection', done.loc.includes('n=removed') && !kept() && !one("SELECT 1 FROM app_state WHERE key = 'audience_scrub_pending'") && (await open()).includes('Not connected yet'), done.loc);
 
   section('the server’s own settings');
   await stop();
@@ -610,6 +617,14 @@ async function slowChecks() {
   check('words with few clicks are found behind thousands with more', page.includes('few clicks but often shown') && kept().close[0]?.words === 'few clicks but often shown', JSON.stringify(kept().close.slice(0, 2)));
   check('with their page', kept().close[0]?.path === '/stories/synthetic-one' && page.includes('This story already shows for these words'));
   check('only what the screen needs is kept', JSON.stringify(kept()).length < 300 * 1024 && kept().words.length <= 500);
+  // Google puts searches with equal clicks in another order for each request.
+  mock.state.shuffle = true;
+  mock.state.hostile = (body) => many(12_000)(body).map((x) => (body.dimensions?.length && body.dimensions[0] !== 'date' ? { ...x, clicks: 0, impressions: 100, position: 11 } : x));
+  age();
+  page = await open();
+  check('a search that comes back twice is counted once', kept().words.length === 500 && kept().words.every((w) => w.shown === 100) && kept().close.every((w) => w.shown === 100), JSON.stringify([...new Set(kept().words.map((w) => w.shown))]));
+  check('and it says that others were missed', kept().wordsCut && page.includes('Some of those with the fewest clicks are missing'));
+  mock.state.shuffle = false;
   // More pairs than Google gives: 24,999 pages of popular words come before.
   mock.state.hostile = (body) => {
     const dims = (body.dimensions ?? []).join();
@@ -632,6 +647,15 @@ async function slowChecks() {
   age(); await open();
 
   section('changed meanwhile');
+  // Turned off while a reading is going on: Google is asked nothing more.
+  age(); mock.state.delay = 400; mock.state.requests.length = 0;
+  await get(PAGE, 'editor'); await sleep(300);
+  const before = one('SELECT MAX(fetched_at) AS at FROM searchconsole_reports').at;
+  feature(); await sleep(1_600);
+  const until = apiCalls(); await sleep(1_500);
+  check('turning visitor numbers off stops a reading', apiCalls() === until && until < 7 && one('SELECT MAX(fetched_at) AS at FROM searchconsole_reports').at === before, `${until} ${apiCalls()}`);
+  feature('visitors'); mock.state.delay = 0; await sleep(1_200);
+  await open('admin');
   // Disconnect while a reading is going on.
   age(); mock.state.delay = 400; mock.state.requests.length = 0;
   const reading = get(PAGE, 'editor'); await sleep(900);
@@ -792,6 +816,12 @@ async function browserChecks() {
     check('it waits again', await page.locator('text=Getting your figures from Google…').isVisible());
     await page.waitForSelector('text=synthetic church picnic', { timeout: 30_000 }).catch(() => {});
     check('the figures appear by themselves', await page.locator('.gs-table >> text=synthetic church picnic').count() === 1 && await page.locator('text=Getting your figures').count() === 0);
+    // Someone waiting on the card's own link is taken along.
+    run('DELETE FROM searchconsole_reports');
+    await page.goto(BASE + PAGE);
+    await page.focus('text=Look again').catch(() => {});
+    await page.waitForSelector('.gs-table >> text=synthetic church picnic', { timeout: 30_000 }).catch(() => {});
+    check('also for someone on “Look again”, who starts at the figures', await page.evaluate(() => document.activeElement?.tagName === 'H2' && document.querySelector('.gs-table') !== null));
     check('and it is said to a screen reader', (await page.locator('[data-gs-said]').textContent()).includes('newest figures are shown'));
     await plain.page.waitForSelector('text=synthetic church picnic', { timeout: 30_000 }).catch(() => {});
     check('also without JavaScript', await plain.page.locator('.gs-table >> text=synthetic church picnic').count() === 1);

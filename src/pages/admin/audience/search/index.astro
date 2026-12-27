@@ -239,7 +239,7 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
           </table>
         )}
         {figures.leftOut > 0 && <p class="admin-note">{number(figures.leftOut)} {figures.leftOut === 1 ? 'search is' : 'searches are'} left out because they look like an email address or a telephone number.</p>}
-        {figures.wordsCut && <p class="admin-note">There were more searches than Google gives. Those with the fewest clicks are missing.</p>}
+        {figures.wordsCut && <p class="admin-note">There were more searches than Google gives. Some of those with the fewest clicks are missing.</p>}
         <p class="admin-note">Google leaves out searches made by very few people, so the rows do not add up to the totals.</p>
         {!all && figures.words.length > words.length && <p class="au-save"><a href={href({ all: '1' })}>Show all {number(figures.words.length)} search words</a></p>}
         {figures.words.length > 0 && <p class="au-save"><a href={`${PATH}?period=${period}&download=words`}>Save the search words as a spreadsheet</a></p>}

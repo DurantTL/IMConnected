@@ -113,8 +113,8 @@ export function cleanTags(source: unknown, medium: unknown, campaign: unknown): 
 // The endings an address written with words is recognised by. Spelled out ("example dot org") only the common ones: "in",
 // "me" and "is" are words too.
 const DOT_WORD = /[^a-z0-9]{1,3}dot[^a-z0-9]{1,3}(?=(?:com|net|org|edu|gov|mil|info|biz|church|io|us|co|uk|ca)(?![a-z0-9]))/g;
-/** "jane at example.org", "jane(at)example.org": something, "at" on its own, then a name with a dot and an ending. */
-const AT_WORD = /\S[^a-z0-9]{1,3}at[^a-z0-9]{1,3}[^\s@]*\.(?:com|net|org|edu|gov|mil|info|biz|church|school|app|dev|[a-z]{2})(?![a-z0-9])/;
+/** "jane at example.org", "jane(at)example.org": something, "at" on its own, then a name with a dot and an ending ("potluck at 5.pm" is a time). */
+const AT_WORD = /\S[^a-z0-9]{1,3}at[^a-z0-9]{1,3}[^\s@]*\.(?:com|net|org|edu|gov|mil|info|biz|church|school|app|dev|(?![ap]m(?![a-z0-9]))[a-z]{2})(?![a-z0-9])/;
 
 /**
  * Words typed into Google (issue #281) that are clearly an email address or a telephone number, so they are never kept.

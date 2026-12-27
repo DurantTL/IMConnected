@@ -19,7 +19,8 @@ export function storyFromWords(words: string, form: string, user: Actor, ip: str
   const own = people.get(user.id) ?? new Map<string, { at: number; draft: number }>();
   people.set(user.id, own);
   const had = own.get(form);
-  if (had && Date.now() - had.at < KEEP_MS && loadDraftItem(had.draft)) return had.draft;
+  // Published or rejected meanwhile: pressing again on purpose starts another.
+  if (had && Date.now() - had.at < KEEP_MS && ['new', 'in_review'].includes(loadDraftItem(had.draft)?.status ?? '')) return had.draft;
   const mine = getSection(inSectionOrder(sectionsOf(user))[0] ?? '');
   const groups = groupsOf(user);
   try {

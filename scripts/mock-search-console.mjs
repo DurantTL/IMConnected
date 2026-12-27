@@ -9,7 +9,7 @@
 // Assumptions the documentation does not settle: the exact status and words of a token error (400 `invalid_grant`, 401
 // `invalid_client` are the usual OAuth ones); that a property the account can't read answers 403 `forbidden`; that
 // `rows` is left out when there are none. Rows come sorted by clicks, most first, and are cut at rowLimit (1,000 when it
-// is not said, 25,000 at most) after startRow, as the query page says; the order of equal clicks is Google's own.
+// is not said, 25,000 at most) after startRow, as the query page says; the order of equal clicks is Google's own (state.shuffle: another one each time).
 //   node scripts/mock-search-console.mjs <port> <site address>
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -142,7 +142,7 @@ export function createMock(site) {
         return fail(res, 400, 'invalidParameter');
       }
       let rows = rowsFor(body, property);
-      if (body.dimensions?.length && body.dimensions[0] !== 'date') rows = [...rows].sort((a, b) => (b.clicks ?? 0) - (a.clicks ?? 0));
+      if (body.dimensions?.length && body.dimensions[0] !== 'date') rows = rows.map((r) => [r, state.shuffle ? Math.random() : 0]).sort(([a, x], [b, y]) => (b.clicks ?? 0) - (a.clicks ?? 0) || x - y).map(([r]) => r);
       rows = rows.slice(body.startRow ?? 0, (body.startRow ?? 0) + (body.rowLimit ?? 1000));
       return json(res, 200, { ...(rows.length ? { rows } : {}), responseAggregationType: 'byProperty' });
     }

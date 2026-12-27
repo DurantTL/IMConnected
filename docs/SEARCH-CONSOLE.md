@@ -26,7 +26,8 @@ website in Search Console.
 3. Choose **Web application** and add the redirect address shown on the screen,
    `<SITE_URL>/admin/audience/search/callback`.
 4. Accept the terms, press **Continue** and copy the client ID and secret. Google shows the secret only once.
-5. In the same project, turn on the **Google Search Console API**.
+5. Open the **Google Search Console API** page. At the top, check that the project you just made is chosen (Google calls it
+   `personal-mode-app` unless you changed it), then press **Enable**.
 6. In the dashboard, **Settings, Search Console**: paste the client ID and secret, save, **Sign in with Google**, and
    choose the property. The site asks only for `https://www.googleapis.com/auth/webmasters.readonly`.
 
