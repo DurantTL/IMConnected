@@ -106,4 +106,14 @@ div.nl-link { display: block; }
 
 .admin .nl-page [data-more][hidden] { display: none; }
 .nl-older { display: grid; gap: 4px; }
+.nl-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0 0 12px; }
+.nl-facts dt { font-weight: 700; }
+.nl-facts dd { margin: 0; overflow-wrap: anywhere; }
+.nl-made { border: 1px solid var(--adm-line); border-radius: 12px; padding: 8px 12px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.nl-made p { margin: 0 0 4px; }
+.nl-confirm h2 { scroll-margin-top: 80px; }
 [data-shot] { margin: 0 0 8px; }
+.admin .nl-confirm > a.nl-link { margin-inline-start: 12px; }
+#nl-draft, #nl-look { border-color: var(--adm-gold); }
+#nl-service .nl-hint { margin-bottom: 8px; }
+#nl-service .nl-use { margin-bottom: 16px; }
