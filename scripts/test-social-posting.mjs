@@ -701,6 +701,41 @@ async function reviewTests() {
   check('signing in again to the same Page keeps a set time', sends(kept_)[0].state === 'waiting');
   await post('editor', kept_, { action: `sendcancel:${sends(kept_)[0].id}` });
 
+  // ----- second review: a passing error at Meta cancels nothing -----
+  kept_ = await timed();
+  const token = () => one("SELECT config, secrets FROM service_secrets WHERE service = 'meta'");
+  for (const [op, what] of [['accounts', { error: { code: 2, status: 500 } }], ['accounts', 'html'], ['permissions', null], ['accounts', { error: { code: 190, transient: true } }]]) {
+    const as = JSON.stringify(token());
+    const back_ = await signIn();
+    if (what) mock.next(op, what); else { mock.next('permissions', { delay: 1 }); mock.next('permissions', { error: { code: 2, status: 500 } }); }
+    r = await finish(back_);
+    check(`signing in again while Meta stumbles (${op}): nothing changes, and it says so`, sends(kept_)[0].state === 'waiting' && JSON.stringify(token()) === as && r.text.includes('nothing was changed'), `${r.status} ${sends(kept_)[0].state} ${sends(kept_)[0].code}`);
+  }
+  for (const error of [{ code: 190, status: 500 }, { code: 190, transient: true }, { code: 102, status: 503 }]) {
+    mock.next('name', { error });
+    await req('admin', 'POST', '/admin/social/connect', formWith(await connectPage(), 'value="check"'));
+    o = await (async () => { const p = await create('editor'); const up = await upload('editor', p); mock.next('photo', { error }); await confirm('editor', p, up.batch); return { s: (await wait(p))[0] }; })();
+    check(`${JSON.stringify(error)} ends nothing`, o.s.state === 'failed' && sends(kept_)[0].state === 'waiting' && !(await connectPage()).includes('data-again'), `${o.s.state} ${sends(kept_)[0].code}`);
+  }
+  // The app's details are missing for a moment (kept only in the server's environment, say).
+  const had = token();
+  run("UPDATE service_secrets SET config = json_remove(config, '$.app_id') WHERE service = 'meta'");
+  await sleep(2500);
+  check('no app details at all cancel nothing', sends(kept_)[0].state === 'waiting', sends(kept_)[0].code);
+  run("UPDATE service_secrets SET config = ? WHERE service = 'meta'", had.config);
+  // A list that came back without the Page is another matter.
+  const pages = mock.pages; mock.pages = pages.filter((x) => x.id !== '1001');
+  await finish(await signIn());
+  check('a list without the Page does cancel it', sends(kept_)[0].state === 'cancelled' && sends(kept_)[0].code === 'disconnected', `${sends(kept_)[0].state} ${sends(kept_)[0].code}`);
+  mock.pages = pages; await choose();
+  // Meta's "repeat" after a first try nobody knew about.
+  o = await attempt('feed', 'lost', 'fb');
+  await post('editor', o.post, { action: `sendretry:${o.s.id}` });
+  u = await upload('editor', o.post); mock.next('feed', { error: { code: 506 } }); await confirm('editor', o.post, u.batch); await wait(o.post);
+  check('a repeat says to look first, not to change the words and post again', (await tabPage('editor', o.post)).includes('Look there first: if it is there, mark it as posted'));
+  o = await attempt('publish', { error: { code: 100, done: true } }, 'ig');
+  check('Instagram refuses, but the container says PUBLISHED: posted', o.s.state === 'posted' && mock.count('publish') === 1, o.s.state);
+
   // ----- 8. past the known end date -----
   id = await create('editor'); u = await upload('editor', id);
   mock.reset();
@@ -727,6 +762,21 @@ async function reviewTests() {
   await until(() => marks(id).length === 1);
   check('also after Try again was pressed', sends(id)[0].state === 'posted' && marks(id).length === 1 && mock.posts.length === 1);
   await going;
+
+  // Both tries went out: it can't be undone, but it is said.
+  mock.reset();
+  id = await create('editor'); u = await upload('editor', id);
+  mock.next('feed', { delay: 7000 });
+  going = confirm('editor', id, u.batch);
+  await until(() => sends(id)[0]?.state === 'unknown');
+  await post('editor', id, { action: `sendretry:${sends(id)[0].id}` });
+  u = await upload('editor', id); mock.next('feed', { delay: 1 });
+  await confirm('editor', id, u.batch);
+  await going; await until(() => mock.posts.length === 2);
+  await until(() => sends(id).every((x) => x.state === 'posted'));
+  html = await tabPage('editor', id);
+  check('two that both went out are said to be there twice', mock.posts.length !== 2 || html.includes('data-twice'), `${mock.posts.length} ${sends(id).map((x) => `${x.state}/${x.code}`)}`);
+  check('(both did go out in this check)', mock.posts.length === 2, String(mock.posts.length));
 
   // ----- 10. posted first, the address after -----
   mock.reset();

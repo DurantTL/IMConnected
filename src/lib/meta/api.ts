@@ -76,7 +76,8 @@ export function explain(status: number, body: unknown, hide: readonly string[] =
   said = redactSecrets(said).replace(/https?:\/\/\S+/g, '[address]').slice(0, 200);
   const with_ = (words: string) => (said ? `${words} Meta says: ${said}` : words);
   const make = (kind: ProblemKind, words: string) => new MetaProblem(kind, with_(words), code, subcode, certain, said);
-  if (code === 190 || code === 102) {
+  // Only a plain refusal ends the connection (and every time set with it), never a server error or a passing one.
+  if ((code === 190 || code === 102) && status >= 400 && status < 500 && e.is_transient !== true) {
     const why = subcode === 460 ? ' The Facebook password was changed.' : subcode === 458 ? ' The app was removed from the Facebook account.'
       : subcode === 463 || subcode === 467 ? ' The sign-in expired or was withdrawn.' : subcode === 459 || subcode === 464 ? ' Facebook asks that person to sign in at facebook.com first.'
         : subcode === 492 ? ' That person no longer has a role on the Page.' : '';
@@ -84,7 +85,7 @@ export function explain(status: number, body: unknown, hide: readonly string[] =
   }
   if (RATE.has(code)) return make('busy', 'Meta’s limit on how often this can be done was reached. Wait, then try again.');
   if (code === 368) return make('refused', 'Meta has temporarily blocked this because of its policies.');
-  if (code === 506) return make('refused', 'Meta refused it as a repeat of an earlier post. Change the words and try again.');
+  if (code === 506) return make('refused', 'Meta says this was already posted. Look there first: if it is there, mark it as posted. Only if it is not, change the words and try again.');
   if (code === 10 || (code >= 200 && code < 300) || code === 3) return make('permission', 'The connection lacks a permission for this. Connect again and allow everything asked.');
   if (code === 9004) return make('refused', 'Instagram could not fetch a picture from your site.');
   // Codes under 3 are "something went wrong, maybe for a moment": they say nothing about whether it was done.

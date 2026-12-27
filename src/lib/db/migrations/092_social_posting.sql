@@ -1,7 +1,7 @@
 -- Posting straight to Facebook and Instagram (issue #284). Only src/lib/social-send.ts writes these.
 
 -- The pictures a person's browser made for one posting, under DATA_DIR/social-out/<id>/ (never under media/ or uploads/,
--- so never backed up or public). They go after the posting, or within a day when nothing was confirmed.
+-- so never backed up or public). They go after the posting, or within an hour when nothing was confirmed.
 CREATE TABLE social_batches (
   id TEXT PRIMARY KEY,
   post_id INTEGER NOT NULL REFERENCES social_posts(id) ON DELETE CASCADE,

@@ -207,7 +207,7 @@ const calm = c.connected && !again && !soon && view.status !== 'reenter' && !(er
     )}
 
     <details class="admin-card smc-card" data-app open={!calm}>
-      <summary><h2>Your Meta app</h2></summary>
+      <summary><h2 id="smc-app-h">Your Meta app</h2></summary>
       {view.status === 'reenter' && <p class="admin-error">Something saved here can’t be read any more, for example after the server’s sign-in secret changed. Enter it again, or remove it.</p>}
       <p>In the Meta App Dashboard, under Facebook Login, Settings, add this to <strong>Valid OAuth redirect URIs</strong> exactly:</p>
       <p><input class="smc-copy" type="text" readonly value={metaRedirectUri()} aria-label="Redirect address for your Meta app" /></p>
@@ -266,7 +266,12 @@ const calm = c.connected && !again && !soon && view.status !== 'reenter' && !(er
     </details>
   </div>
 </Admin>
-<script>import '../../../../scripts/passkeys';</script>
+<script>
+  import '../../../../scripts/passkeys';
+  // A link from the settings search opens the part it names.
+  const show = () => { const at = location.hash.length > 1 && document.getElementById(location.hash.slice(1)); const box = at && at.closest('details'); if (box) box.open = true; };
+  show(); addEventListener('hashchange', show);
+</script>
 <style>
   .smc{max-width:46rem;min-width:0;overflow-wrap:anywhere}
   .smc .so-back a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}

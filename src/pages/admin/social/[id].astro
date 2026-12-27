@@ -406,6 +406,7 @@ const state = {
                     {!open && (
                     <Hand class={straight ? 'so-byhand' : undefined} open={straight && was(`link_${n}`, '') ? true : undefined}>
                     {straight && <summary>Post it by hand instead<span class="so-sr"> on {rule.label}</span></summary>}
+                    {mark && sends.some((s) => s.network === n && s.state === 'posted' && s.code === 'twice') && <p class="admin-error" data-twice>This went out twice: the first try arrived after all. Look at {rule.label} and remove one of them there.</p>}
                     <p class="so-hint">{mark ? <>Posted {centralTime(mark.at)} by {mark.by}{mark.link && <> · <a href={mark.link} target="_blank" rel="noopener noreferrer">See the post</a></>}</> : <>{!straight && 'By hand. '}{rule.hint}</>}</p>
                     <details class="so-words-peek"><summary>The words</summary><p class="so-caption" tabindex="0" role="group" aria-label={`Words for ${rule.label}`}>{post!.data.words[n] || 'No words yet. Write them under Words.'}</p></details>
                     <div class="so-row" data-js hidden><button class="cms-btn secondary" type="button" data-open={n}>Copy words and open {rule.label}</button></div>

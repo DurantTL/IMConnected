@@ -36,7 +36,7 @@ export interface Connection {
   connected: boolean;
   /** Nothing can be posted until someone signs in again: Meta ended it, or its end date has passed (`over`). */
   ended: boolean; over: boolean;
-  /** What is kept was made with another Meta app than the one entered now. */
+  /** What is kept was made with another Meta app than the one entered now. Not when none is: the server's settings may be missing for one start. */
   otherApp: boolean;
   pageId: string; pageName: string;
   /** '' when the Page has no linked professional account, or Instagram was not allowed. */
@@ -50,7 +50,7 @@ export function connection(): Connection {
   const connected = ours && !!value('page_token') && !!value('page_id');
   const ends = Number(value('ends')), over = connected && ends > 0 && ends <= Date.now();
   return {
-    signedIn: ours && !!value('user_token'), connected, ended: over || (connected && value('ended') === '1'), over, otherApp: !ours && !!value('for_app'),
+    signedIn: ours && !!value('user_token'), connected, ended: over || (connected && value('ended') === '1'), over, otherApp: !!keys && !ours && !!value('for_app'),
     pageId: connected ? value('page_id') : '', pageName: connected ? value('page_name') : '',
     igId: connected ? value('ig_id') : '', igName: connected ? value('ig_name') : '',
     endsAt: ends > 0 ? ends : null,
@@ -117,8 +117,18 @@ export async function exchangeCode(code: string, userId: number): Promise<void> 
   if (!user) throw new MetaProblem('refused', 'Meta did not say who signed in.');
   const missing = await missingPermissions(user, token, keys.secret, FACEBOOK_PERMISSIONS);
   if (missing.length) throw new MetaProblem('permission', `These permissions were not allowed: ${missing.join(', ')}. Connect again and allow them.`);
-  if (!storeHidden(def(), { user_token: token, meta_user: user, for_app: keys.id, ...NONE }, { version, userId })) throw changed();
-  if (before && (await listPages().catch(() => [] as Page[])).some((p) => p.id === before)) await choosePage(before, serviceVersion('meta'), userId).catch(() => {});
+  // The Page chosen before is looked up first and everything is written in one step: a passing problem at Meta leaves the
+  // connection, and the times set with it, as they were. Only a list that came back without that Page drops it.
+  let kept: Partial<Awaited<ReturnType<typeof keepOf>>> = {};
+  if (before) {
+    try {
+      const page = (await listPages({ token, user })).find((p) => p.id === before && p.canPost);
+      if (page) kept = await keepOf(page, keys, { token, user });
+    } catch (err) {
+      throw new MetaProblem('unknown', `Your Pages could not be read just now, so nothing was changed. Try again in a few minutes.${err instanceof MetaProblem && err.said ? ` Meta says: ${err.said}` : ''}`);
+    }
+  }
+  if (!storeHidden(def(), { user_token: token, meta_user: user, for_app: keys.id, ...NONE, ...kept }, { version, userId })) throw changed();
 }
 
 async function missingPermissions(user: string, token: string, secret: string, wanted: readonly string[]): Promise<string[]> {
@@ -129,9 +139,9 @@ async function missingPermissions(user: string, token: string, secret: string, w
 
 export interface Page { id: string; name: string; canPost: boolean; igId: string; igName: string; token: string }
 /** The Pages of the person who signed in. The tokens stay on the server. */
-export async function listPages(): Promise<Page[]> {
-  const keys = appKeys(), token = value('user_token'), user = idOf(value('meta_user'));
-  if (!keys || !token || !user || value('for_app') !== keys.id) throw new MetaProblem('auth', 'Sign in with Facebook first.');
+export async function listPages(as?: { token: string; user: string }): Promise<Page[]> {
+  const keys = appKeys(), token = as?.token ?? value('user_token'), user = as?.user ?? idOf(value('meta_user'));
+  if (!keys || !token || !user || (!as && value('for_app') !== keys.id)) throw new MetaProblem('auth', 'Sign in with Facebook first.');
   const out: Page[] = [];
   let after = '';
   for (let i = 0; i < 5; i++) {
@@ -148,13 +158,10 @@ export async function listPages(): Promise<Page[]> {
   return out;
 }
 
-export async function choosePage(pageId: string, version: number, userId: number, ip = ''): Promise<void> {
-  const keys = appKeys();
-  const page = keys && (await listPages()).find((p) => p.id === pageId);
-  if (!keys || !page) throw new MetaProblem('refused', 'That Page is not among yours any more. Look at the list again.');
+/** What is kept of a chosen Page. Only asks Meta; nothing is written. */
+async function keepOf(page: Page, keys: { id: string; secret: string }, as: { token: string; user: string }) {
   if (!page.canPost) throw new MetaProblem('permission', 'You may not make posts on that Page. Ask someone who manages it to give you that right.');
-  const user = idOf(value('meta_user')), userToken = value('user_token');
-  const instagram = !(await missingPermissions(user, userToken, keys.secret, INSTAGRAM_PERMISSIONS)).length;
+  const instagram = !(await missingPermissions(as.user, as.token, keys.secret, INSTAGRAM_PERMISSIONS)).length;
   // When the Page token or access to the person's data ends, as far as Meta says. No date is no problem.
   let ends = 0;
   try {
@@ -163,11 +170,18 @@ export async function choosePage(pageId: string, version: number, userId: number
     const dates = [info.expires_at, info.data_access_expires_at].map(Number).filter((n) => Number.isFinite(n) && n > 0);
     if (dates.length) ends = Math.min(...dates) * 1000;
   } catch { /* the date is only a warning */ }
-  const kept = {
+  return {
     page_token: page.token, page_id: page.id, page_name: page.name,
     ig_id: instagram ? page.igId || null : null, ig_name: instagram ? page.igName || null : null,
     ends: ends ? String(Math.floor(ends)) : null, ended: null,
   };
+}
+
+export async function choosePage(pageId: string, version: number, userId: number, ip = ''): Promise<void> {
+  const keys = appKeys();
+  const page = keys && (await listPages()).find((p) => p.id === pageId);
+  if (!keys || !page) throw new MetaProblem('refused', 'That Page is not among yours any more. Look at the list again.');
+  const kept = await keepOf(page, keys, { token: value('user_token'), user: idOf(value('meta_user')) });
   if (!storeHidden(def(), kept, { version, userId })) throw changed();
   audit('social.page', { userId, target: 'service:meta', detail: { instagram: !!kept.ig_id }, ip });
 }

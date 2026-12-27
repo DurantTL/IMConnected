@@ -389,8 +389,8 @@ async function postInstagram(job: Job): Promise<string> {
   try {
     return await publish(job, { method: 'POST', path: `${account}/media_publish`, params: { creation_id: container } });
   } catch (err) {
-    // No clear answer: the container can say that it is out. Read once; anything but PUBLISHED proves nothing.
-    if (!(err instanceof MetaProblem) || err.certain) throw err;
+    // Whatever the error says, the container can say that it is out. Read once; anything but PUBLISHED proves nothing.
+    if (!(err instanceof MetaProblem)) throw err;
     const got = await call({ method: 'GET', path: container, params: { fields: 'status_code' }, ...access, ms: 15_000 }).catch(() => null);
     if (got?.status_code === 'PUBLISHED') return '';
     throw err;
@@ -416,7 +416,12 @@ function finish(s: Send, claim: string, state: 'posted' | 'failed' | 'unknown', 
     if (!getDb().prepare(`UPDATE social_sends SET state = ?, code = ?, detail = ?, done_at = ?, claim = NULL WHERE id = ? AND claim = ? AND state IN ${from}`)
       .run(state, code, redactSecrets(detail).slice(0, 300), Date.now(), s.id, claim).changes) return;
     getDb().prepare('DELETE FROM social_addresses WHERE send_id = ?').run(s.id);
-    if (state === 'posted') mark(s.postId, s.network, s.confirmedBy, '');
+    if (state === 'posted') {
+      mark(s.postId, s.network, s.confirmedBy, '');
+      // Another attempt went out after this one was confirmed (a late success, then Try again): both are said to be there.
+      const other = getDb().prepare("SELECT id FROM social_sends WHERE post_id = ? AND network = ? AND id <> ? AND state = 'posted' AND done_at > ?").get(s.postId, s.network, s.id, s.confirmedAt) as { id: number } | undefined;
+      if (other) getDb().prepare("UPDATE social_sends SET code = 'twice' WHERE id IN (?, ?)").run(s.id, other.id);
+    }
     audit(state === 'posted' ? 'social.posted' : state === 'failed' ? 'social.send_failed' : 'social.send_unknown', { userId: s.confirmedBy, target: String(s.postId), detail: { network: s.network, ...(code ? { code } : {}) } });
   });
   removePictures(s.batch);
