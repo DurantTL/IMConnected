@@ -20,6 +20,7 @@
 .nl-pager a { display: inline-flex; align-items: center; min-height: 44px; }
 .nl-choose { border: 1px solid var(--adm-line); border-radius: 8px; margin: 0 0 16px; padding: 8px 12px; }
 .nl-kept { display: block; width: 96px; height: 64px; object-fit: cover; border-radius: 6px; }
+.nl-goes { display: flex; flex-wrap: wrap; gap: 8px; }
 .nl-kept-photos { list-style: none; margin: 8px 0 0; padding: 0; }
 .nl-kept-photos li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; border-top: 1px solid var(--adm-line); }
 .nl-kept-photos span:not(.nl-sr) { flex: 1 1 8rem; min-width: 0; overflow-wrap: anywhere; }

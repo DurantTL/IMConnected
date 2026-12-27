@@ -6,7 +6,7 @@ import {
   type Block, type EditionData, type Pic,
 } from '../lib/newsletter-data';
 import { byteSize, checklist, emailHtml, esc, lookSamples, type EmailContext } from '../lib/newsletter-email';
-import { blocksHtml, shotHtml, trayCount, trayHtml, type FieldContext, type PictureChoice, type TrayStory } from '../lib/newsletter-fields';
+import { keptHtml, blocksHtml, shotHtml, trayCount, trayHtml, type FieldContext, type PictureChoice, type TrayStory } from '../lib/newsletter-fields';
 
 type Card = NonNullable<FieldContext['stories'][string]> & TrayStory;
 interface PageData {
@@ -193,7 +193,7 @@ function start(form: HTMLFormElement, page: PageData): void {
     image.close();
     return upload(canvas, png);
   }
-  const fetchBlob = async (src: string) => { const res = await fetch(src); if (!res.ok) throw new Error('That photo is not available.'); return res.blob(); };
+  const fetchBlob = async (src: string) => { const res = await fetch(src, { signal: AbortSignal.timeout(60_000) }); if (!res.ok) throw new Error('That photo is not available.'); return res.blob(); };
   const shaped = (type: Block['type']) => type === 'story' || type === 'picture' || type === 'video';
   const wantedRatio = (b: Block): number => (shaped(b.type) && model.settings.shape !== 'original' ? RATIO[model.settings.shape] : 0);
   /** The shown copy in the edition's photo shape, made from the whole one. */
@@ -213,7 +213,6 @@ function start(form: HTMLFormElement, page: PageData): void {
   const sameBlock = (b: Block, was: Block) => b.id === was.id && b.type === was.type && b.slug === was.slug && samePic(b.pic, was.pic);
   /** The latest work on each block's picture: a later choice replaces it, and "Remove the picture" ends it. */
   const jobs = new Map<number, object>();
-  let idle: (() => void)[] = [];
   /**
    * Make a copy for one block, then put it there. `chosen`: a person picked it, so it is a step undo can take back. A copy
    * made by itself changes no step: it is filled in wherever the history shows the same block without it.
@@ -251,7 +250,7 @@ function start(form: HTMLFormElement, page: PageData): void {
       if (jobs.get(was.id) === job) note(err instanceof Error ? err.message : 'The picture could not be prepared.');
     } finally {
       if (jobs.get(was.id) === job) jobs.delete(was.id);
-      if (!--busy) { const waiting = idle; idle = []; for (const done of waiting) done(); }
+      busy--;
     }
   }
   /** Only this block's picture changes on the page: the caret and the words being typed elsewhere stay as they are. */
@@ -389,7 +388,7 @@ function start(form: HTMLFormElement, page: PageData): void {
     body.set('page_user', String(page.user));
     body.set('version', version.value);
     for (const [k, v] of what.fields) body.set(k, v);
-    let res: Response | null = null, out: { ok?: boolean; version?: number; message?: string } | null = null;
+    let res: Response | null = null, out: { ok?: boolean; version?: number; message?: string; kept?: { key: string; name: string; files: string[] }[] } | null = null;
     try {
       res = await fetch(`/api/admin/newsletters/${page.id}/save`, { method: 'POST', body, headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(60_000) });
       out = await res.json();
@@ -406,6 +405,8 @@ function start(form: HTMLFormElement, page: PageData): void {
       return false;
     }
     version.value = String(out.version);
+    const kept = $<HTMLElement>('#nl-kept-list');
+    if (kept && out.kept) kept.innerHTML = keptHtml(page.id, page.pictures, out.kept);
     saved = what.state;
     currentStatus = what.status;
     return true;
@@ -413,7 +414,9 @@ function start(form: HTMLFormElement, page: PageData): void {
   async function saveNow(to?: string): Promise<boolean> {
     // Every picture that is on its way, not only the one being made now: one Save should be enough.
     if (busy || ensuring) note('Saving when the picture is ready…');
-    for (let i = 0; (busy || ensuring) && i < 200; i++) await (busy ? new Promise<void>((done) => idle.push(done)) : new Promise((done) => setTimeout(done, 20)));
+    const late = Date.now() + 15_000;
+    while ((busy || ensuring) && Date.now() < late) await new Promise((done) => setTimeout(done, 50));
+    const slow = busy > 0 || ensuring; // the words are not kept waiting for a photo that hangs
     if (stopped('save')) return false;
     flush();
     read();
@@ -422,7 +425,7 @@ function start(form: HTMLFormElement, page: PageData): void {
     read();
     const what: Sent = { state: snapshot(), status: to ?? currentStatus, fields: [...Object.entries(meta()), ['status', to ?? currentStatus], ['data', serializeData(model)]] };
     if (!(await send(what))) return false;
-    note(dirty() ? 'Saved, but not what you changed since.' : 'Saved.');
+    note(slow ? 'Saved. A picture is still being prepared; save again when it is ready.' : dirty() ? 'Saved, but not what you changed since.' : 'Saved.');
     return true;
   }
   let running: Promise<boolean> | null = null, next: Promise<boolean> | null = null, nextTo: string | undefined;
