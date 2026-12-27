@@ -1,11 +1,15 @@
 ---
+import { can } from '../lib/permissions';
 // The sticky bulk action bar (issue #88, extended in #89). The checkboxes live in the list and point at this form with form="bulk-form",
 // so without JavaScript the bar is still a normal form that posts to the confirmation step. JavaScript only adds the
 // "select all" checkbox and the "N selected" count. Each button carries its own action, so one selection can be
 // published, rejected or edited (drafts), or unpublished or edited (live stories).
-interface Props { action: string; label: string; noun: string; back?: string; id?: string; ariaLabel?: string; more?: { action: string; label: string; danger?: boolean }[]; magazine?: { month: string; label: string; userId: number } }
+interface Props { action: string; label: string; noun: string; back?: string; id?: string; ariaLabel?: string; more?: { action: string; label: string; danger?: boolean }[]; magazine?: { month: string; label: string; userId: number };
+  /** The list holds live stories, which can be copied into an email edition (issue #275). */
+  newsletter?: boolean }
 // `id` and `ariaLabel` let a page carry two bars (issue #168: drafts and live items); each bar only drives the checkboxes that point at it.
-const { action, label, noun, back = '', more = [], id = 'bulk-form', ariaLabel = 'Bulk actions', magazine } = Astro.props;
+const { action, label, noun, back = '', more = [], id = 'bulk-form', ariaLabel = 'Bulk actions', magazine, newsletter } = Astro.props;
+const mail = !!newsletter && can(Astro.locals.user, 'newsletter.edit');
 // The default bar keeps its original element ids (bulk-all, bulk-count, bulk-help); any other bar prefixes them with its own id.
 const pre = id === 'bulk-form' ? 'bulk' : id;
 const buttons = [{ action, label, danger: action === 'unpublish' }, ...more];
@@ -19,6 +23,8 @@ const buttons = [{ action, label, danger: action === 'unpublish' }, ...more];
     {buttons.map((b) => <button class={`cms-btn${b.danger ? ' danger' : ''}`} type="submit" name="action" value={b.action}>{b.label}</button>)}
     {/* Issue #269: not a change to any item, so no confirmation step. */}
     {magazine && <button class="cms-btn secondary" type="submit" name="do" value="bulk" formaction="/api/admin/magazine/place">{magazine.label}</button>}
+    {/* Issue #275: opens the chooser of editions; nothing changes until it is confirmed there. */}
+    {mail && <button class="cms-btn secondary" type="submit" name="do" value="choose" formaction="/admin/newsletters/add">Copy to newsletter</button>}
   </div>
   <p class="bulk-help" id={`${pre}-help`}>Tick the {noun} you want, then choose an action. {magazine ? `You will confirm on the next page, except “${magazine.label}”, which is done at once.` : 'You will confirm on the next page.'} Up to 50 at a time.</p>
 </form>

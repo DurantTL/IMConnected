@@ -2,6 +2,7 @@ import { getDb } from './db';
 import { idleMs, lifetimeMs } from './security-settings';
 import { sweepCovers } from './issue-covers';
 import { sweepLibrary } from './library-sweep';
+import { sweepNewsletterPictures } from './newsletter-store';
 import { sweepAuthorPhotos } from './authors';
 import { sweepPagePhotos } from './pages';
 import { expireFamilyData, sweepFamilyPhotos } from './family-notices';
@@ -58,6 +59,8 @@ function safeRun(): void {
     if (pdfs) console.log(`[retention] removed ${pdfs} unused documents`);
     const orphans = sweepLibrary(); // library files a crash left behind (issue #183)
     if (orphans) console.log(`[retention] removed ${orphans} unused library files`);
+    const emailPictures = sweepNewsletterPictures(); // copies no edition mentions (issue #275)
+    if (emailPictures) console.log(`[retention] removed ${emailPictures} unused newsletter pictures`);
     if (n.audit || n.sessions || n.challenges || n.invites) console.log(`[retention] removed ${n.audit} audit entries, ${n.sessions} sessions, ${n.challenges} challenges, ${n.invites} invites`);
   } catch (err) {
     console.error('[retention] failed:', err instanceof Error ? err.message : err);

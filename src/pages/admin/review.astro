@@ -213,6 +213,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
     {said && (
       <div class="rv-said" role="status" data-done={done!.id}>
         <p id="rv-said-text">{said.text} {said.href && <a href={said.href}>{said.link}</a>}</p>
+          {done!.status === 'published' && done!.slug && can(user, 'newsletter.edit') && <p><a class="rv-link" href={`/admin/newsletters/add?story=${done!.slug}`}>Copy to newsletter</a></p>}
         {said.note && <p>{said.note}</p>}
         {said.undo && (
           <form method="post" action={`/api/admin/drafts/${done!.id}/unschedule`}>
@@ -318,6 +319,7 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
                   <details class="rv-confirm" data-confirm="publish">
                     <summary class="cms-btn">{live ? 'Publish changes' : 'Publish'}</summary>
                     <p>{live ? 'This story is already live. Publishing overwrites it at once, with no public note.' : 'This puts it on the live site at once.'}</p>
+                    {live && can(user, 'newsletter.edit') && <p><a class="rv-link" href={`/admin/newsletters/add?story=${draft.slug}`}>Copy the published story to newsletter</a></p>}
                     {live && <p><a class="rv-link" href={`/admin/drafts/${draft.id}#review`}>Add an “Updated” or “Correction” note from the full editor</a></p>}
                     <button type="submit" class="cms-btn" formaction={`${api}/publish`} formnovalidate name={publishingRules().ask ? 'confirmed' : undefined} value={publishingRules().ask ? '1' : undefined}>Yes, publish now</button>
                   </details>

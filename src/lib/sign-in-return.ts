@@ -13,7 +13,7 @@ const NEXT_MS = 30 * 60 * 1000;
 const MAX = 1000;
 
 const LISTS = ['/admin', '/admin/announcements', '/admin/events'];
-const PLAIN = ['/admin/home', '/admin/settings', '/admin/my-work', '/admin/style-guide/read', '/admin/account', '/admin/editors', '/admin/roles', '/admin/pages', '/admin/profile', '/admin/designs/templates', '/admin/family-notices', '/admin/family-notices/new'];
+const PLAIN = ['/admin/home', '/admin/settings', '/admin/my-work', '/admin/style-guide/read', '/admin/account', '/admin/editors', '/admin/roles', '/admin/pages', '/admin/profile', '/admin/designs/templates', '/admin/newsletters', '/admin/family-notices', '/admin/family-notices/new'];
 const SITE_PAGES = ['/admin/audit', '/admin/backups', '/admin/services', '/admin/services/email', '/admin/security', '/admin/organization', '/admin/features', '/admin/search', '/admin/google', '/admin/publishing-rules', '/admin/storage', '/admin/redirects', '/admin/site-check', '/admin/style-guide', '/admin/podcast', '/admin/notices', '/admin/navigation', '/admin/sections', '/admin/groups', '/admin/languages', '/admin/homepage', '/admin/header-footer', '/admin/issues', '/admin/magazine/sections', '/admin/magazine/notices', '/admin/family-notices/settings'];
 
 /** The canonical dashboard address for a path and query, or null for anything that is not one of the listed pages. */
@@ -43,6 +43,8 @@ export function safeDestination(raw: unknown): string | null {
   }
   const design = /^\/admin\/designs\/(\d{1,12})$/.exec(path);
   if (design) return `/admin/designs/${Number(design[1])}`;
+  const edition = /^\/admin\/newsletters\/(\d{1,12})$/.exec(path);
+  if (edition) return `/admin/newsletters/${Number(edition[1])}`;
   const notice = /^\/admin\/family-notices\/(\d{1,12})$/.exec(path);
   if (notice) return `/admin/family-notices/${Number(notice[1])}`;
   const one = /^\/admin\/pages\/(\d{1,12})$/.exec(path);

@@ -19,6 +19,8 @@ export interface Permission {
   hint?: string;
   /** Takes a scope; without it the permission is on ('all') or off. */
   scoped?: boolean;
+  /** The scopes a scoped permission offers, when not all of them. */
+  scopes?: readonly Scope[];
   /**
    * Every role has it and it can't be removed: writing your own drafts, so everyone who signs in has a home that works.
    * The calendar and the photo library can be taken away; an older image shows them again (docs/STORAGE.md).
@@ -47,6 +49,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'translation.check', group: 'Content', label: 'Check machine translations', hint: 'Say that a translation made by a machine has been read, so it can be published' },
   { key: 'stories.issue', group: 'Newsletter and social', label: 'Put stories in a newsletter issue', scoped: true },
   { key: 'issue.manage', group: 'Newsletter and social', label: 'Newsletter issues' },
+  { key: 'newsletter.edit', group: 'Newsletter and social', label: 'Make email newsletters', hint: 'Build editions from live stories. Nothing is sent from here', scoped: true, scopes: ['all', 'group'] },
   { key: 'design.use', group: 'Content', label: 'Use Studio', hint: 'Make designs for a story they may edit, and save layouts as templates' },
   { key: 'design.manage', group: 'Content', label: 'Manage design templates', hint: 'Rename and delete the saved templates' },
   { key: 'family.manage', group: 'Content', label: 'Family notices', hint: 'Read, approve and take down notices sent by families. Who sent one is shown only to those who may also see contact details' },
@@ -88,7 +91,7 @@ export const FLOOR: readonly string[] = PERMISSIONS.filter((p) => p.floor).map((
 /** May this permission be held at this scope? A permission without a scope is only ever 'all'. */
 export const validScope = (key: string, scope: unknown): scope is Scope => {
   const p = permission(key);
-  return !!p && (p.scoped ? (SCOPES as readonly unknown[]).includes(scope) : scope === 'all');
+  return !!p && (p.scoped ? ((p.scopes ?? SCOPES) as readonly unknown[]).includes(scope) : scope === 'all');
 };
 
 /** May anyone but an administrator hold it? */
@@ -106,10 +109,10 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS)] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
-  communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS)] },
+  communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS, 'newsletter.edit')] },
 };
 
 const all = (...keys: string[]): Grant[] => keys.map((k) => [k, 'all'] as const);

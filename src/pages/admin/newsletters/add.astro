@@ -1,0 +1,85 @@
+---
+// "Copy to newsletter" (issue #275), from Review, the Published and Content lists and their bulk bars: which edition should
+// these live stories go into? Nothing changes until the second button.
+import Admin from '../../../layouts/Admin.astro';
+import { addStories, createEdition, deleteEdition, getEdition, groupChoices, openEditions, storyCards } from '../../../lib/newsletter-store';
+import { LIMITS } from '../../../lib/newsletter-data';
+import { OTHER_USER, otherUser } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import '../../../styles/admin-newsletters.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const SLUG = /^[a-z0-9][a-z0-9-]{0,199}$/;
+let error = '';
+let form: FormData | null = null;
+if (Astro.request.method === 'POST') {
+  const read = await readFormLimited(Astro.request, 64 * 1024);
+  if (!read || read === 'too_big') { Astro.response.status = 400; error = 'The form is unreadable.'; } else form = read;
+} else if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405 });
+
+// `story` in the address or the form, `slug` from the Published bulk bar, `pick` ("12.1700:a-story") from the Content list.
+const posted = form ? [...form.getAll('story'), ...form.getAll('slug'), ...form.getAll('pick').map((v) => String(v).split(':')[1] ?? '')] : Astro.url.searchParams.getAll('story');
+const slugs = [...new Set(posted.map(String).filter((s) => SLUG.test(s)))].slice(0, 100);
+const cards = storyCards(slugs);
+const live = slugs.filter((s) => cards[s]);
+const editions = openEditions(user);
+// The newest as a short list; every other open edition in one menu.
+const near = editions.slice(0, 10), older = editions.slice(10);
+const groups = groupChoices(user);
+let chosen = String(form?.get('edition') ?? '');
+if (chosen === 'older') chosen = String(form?.get('older') ?? '');
+
+if (form?.get('do') === 'add') {
+  if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+  else if (!live.length) { Astro.response.status = 400; error = 'None of these is on the site, so there is nothing to add.'; }
+  else {
+    const ip = clientIp(Astro.request, Astro.clientAddress);
+    const fresh = chosen.startsWith('new:');
+    const made = fresh ? createEdition(user.id, { name: form.get('name'), group: chosen.slice(4) }, ip) : null;
+    const id = made ? (made.ok ? made.value : 0) : /^\d{1,12}$/.test(chosen) ? Number(chosen) : 0;
+    if (made && !made.ok) { Astro.response.status = 400; error = made.message; }
+    else if (!getEdition(user, id)) { Astro.response.status = 400; error = 'Choose an edition.'; }
+    else {
+      const added = await addStories(user.id, id, live, ip);
+      if (added.ok) return Astro.redirect(`/admin/newsletters/${id}?n=added${added.value.problems.length ? `&nophoto=${added.value.problems.length}` : ''}`, 303);
+      if (fresh) deleteEdition(user.id, id, getEdition(user, id)!.version, ip); // nothing went in, so no empty edition is left
+      Astro.response.status = added.error === 'hidden' ? 404 : 400;
+      error = added.message;
+    }
+  }
+}
+if (!chosen) chosen = editions.length ? String(editions[0].id) : groups.length ? `new:${groups[0].key}` : '';
+---
+<Admin title="Copy to newsletter" current="newsletters">
+  <div class="nl-page">
+    <p class="admin-eyebrow">Newsletter</p>
+    <h1>Copy to newsletter</h1>
+    {error && <p class="admin-error" role="alert">{error}</p>}
+    {!live.length ? (
+      <p class="admin-note">Only a story that is on the site can go into a newsletter. <a href="/admin/published">Choose from the published stories</a>.</p>
+    ) : (
+      <form method="post" action="/admin/newsletters/add">
+        <input type="hidden" name="page_user" value={user.id} />
+        {live.map((slug) => <input type="hidden" name="story" value={slug} />)}
+        <h2>{live.length === 1 ? 'This story' : `These ${live.length} stories`}</h2>
+        <ul>{live.map((slug) => <li>{cards[slug]!.title}</li>)}</ul>
+        {live.length < slugs.length && <p class="admin-note">{slugs.length - live.length} not on the site, so left out.</p>}
+        <fieldset class="nl-choose">
+          <legend>Add to</legend>
+          {near.map((e) => <label class="nl-check"><input type="radio" name="edition" value={e.id} checked={chosen === String(e.id)} /> {e.name}</label>)}
+          {older.length > 0 && (
+            <div class="nl-older">
+              <label class="nl-check"><input type="radio" name="edition" value="older" checked={older.some((e) => String(e.id) === chosen)} /> An older edition</label>
+              <div class="nl-field"><label for="nl-older">Older open editions</label><select id="nl-older" name="older">{older.map((e) => <option value={e.id} selected={chosen === String(e.id)}>{e.name}</option>)}</select></div>
+            </div>
+          )}
+          {groups.map((g) => <label class="nl-check"><input type="radio" name="edition" value={`new:${g.key}`} checked={chosen === `new:${g.key}`} /> A new edition{g.key ? ` for ${g.name}` : ''}</label>)}
+        </fieldset>
+        <div class="nl-field"><label for="nl-name">Name for a new edition (empty for this month’s)</label><input id="nl-name" name="name" maxlength={LIMITS.name} /></div>
+        <button type="submit" name="do" value="add">Add to newsletter</button>
+      </form>
+    )}
+  </div>
+</Admin>
