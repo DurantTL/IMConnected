@@ -5,7 +5,7 @@
 import canvasCss from '../../styles/design-canvas.css?raw';
 import { FONTS, SIZES, type Design, type FontKey, type SizeKey } from '../../lib/design-data';
 import { weightOf, placed } from '../../lib/design-layout';
-import { renderDesign } from '../../lib/design-render';
+import { renderDesign, type ScreenLook } from '../../lib/design-render';
 
 const FILES = import.meta.glob('../../assets/design-fonts/*.woff2', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
@@ -15,7 +15,7 @@ export const fullSize = (size: SizeKey): { w: number; h: number } => ({ w: PIXEL
 
 export interface Source {
   design: Design;
-  story: { title: string; summary: string; key: string };
+  story: { title: string; summary: string; key: string; look?: ScreenLook };
   /** The address of a draft photo by key. */
   photo: (key: string) => string | null;
 }

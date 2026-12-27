@@ -12,14 +12,18 @@ import { getStoryBySlug, type Story } from './story-store';
 import { featureOn, hiddenKindSql } from './features';
 import { currentGroups, groupNames, groupsOn } from './groups';
 import { getSection } from './sections';
-import { organization } from './organization';
 import { siteUrl } from './draft-http';
 import { shownName } from './last-change';
 import { libraryFile, getLibraryItem, listLibrary, parseLibraryFilter } from './media-library';
 import { getEdition, listEditions } from './newsletter-store';
-import { chicagoLocalToMs } from './scheduled-publish';
-import { NETWORKS, NET_KEYS, SOCIAL_SETS, TONES, WORDS_MAX, isColors, isNet, isSet, postLink, startWords, type ColorKey, type NetKey, type SetKey, type ToneKey, type WordsFrom } from './social-rules';
-import { ADDABLE, SOCIAL_LIMITS, emptyData, makeSet, makeSlide, photoBoxes, readData, recolor, setPhoto, setWords, slideKeys, wordBoxes, writeData, type PhotoRef, type PostData, type SetWords, type Slide } from './social-sets';
+import { chicagoLocalToMs, isChicagoGap } from './scheduled-publish';
+import { effective } from './translations';
+import { imageSize } from './image-size';
+import { chicagoDay } from './work-sql';
+import { FIRST_MONTH, lastMonth } from './calendar-dates';
+import { organization, zoneWords } from './organization';
+import { NETWORKS, NET_KEYS, SOCIAL_SETS, TONES, WORDS_MAX, cutWhole, eventDay, isColors, isNet, isSet, postLink, startWords, type ColorKey, type NetKey, type SetKey, type ToneKey, type WordsFrom } from './social-rules';
+import { ADDABLE, SOCIAL_LIMITS, emptyData, makeSet, makeSlide, photoBoxes, readData, recolor, setPhoto, setWords, slideKeys, wordBoxes, writeData, type Look, type PhotoRef, type PostData, type SetWords, type Slide } from './social-sets';
 
 export type PostError = 'hidden' | 'forbidden' | 'invalid' | 'conflict' | 'newer';
 export type Result<T> = { ok: true; value: T } | { ok: false; error: PostError; message: string };
@@ -107,12 +111,22 @@ export function groupChoices(actor: Actor | null): { key: string; name: string }
 const liveStory = (slug: string): Story | null =>
   getDb().prepare(`SELECT 1 FROM stories WHERE slug = ? AND status = 'live' AND draft = 0${hiddenKindSql()}`).get(slug) ? getStoryBySlug(slug) ?? null : null;
 
-export interface SourcePhoto { slug: string; sha: string; alt: string; label: string }
+/** `place`: its path under DATA_DIR/media. */
+export interface SourcePhoto { slug: string; sha: string; alt: string; label: string; place: string; look: Omit<Look, 'r'> }
 export interface Source {
-  title: string; summary: string; link: string; day: string; place: string; section: string; group: string; isEvent: boolean; inside: string[]; photos: SourcePhoto[];
+  title: string; summary: string; link: string; day: string; place: string; section: string; group: string; isEvent: boolean; inside: string[]; photos: SourcePhoto[]; lang: string;
 }
-const eventDay = (date: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(`${date}T12:00:00Z`)) : '');
-const photosOf = (story: Story): SourcePhoto[] => story.photoRows.flatMap((row, i) => (row.path && row.sha256 ? [{ slug: story.slug, sha: row.sha256, alt: row.alt, label: `${story.title}: photo ${i + 1}` }] : []));
+/** A story's photos as it shows them: with its own crop, and a flyer (the first photo of an announcement or event) whole. */
+const photosOf = (story: Story): SourcePhoto[] => story.photoRows.flatMap((row, i) => (row.path && row.sha256 ? [{
+  slug: story.slug, sha: row.sha256, alt: row.alt, label: `${story.title}: photo ${i + 1}`, place: row.path,
+  look: { px: row.focalX ?? 50, py: row.focalY ?? 50, z: row.zoom ?? 1, whole: row.fit === 'contain' || (i === 0 && !!story.announcement) },
+}] : []));
+const mediaFile = (place: string): string | null => resolveMediaFile(place.split('/').map(encodeURIComponent).join('/'))?.file ?? null;
+/** Height over width, 0 when the file can't say (the photo then fills its box). */
+function shapeOf(file: string | null): number {
+  const size = file ? imageSize(file) : null;
+  return size ? Math.min(100, Math.round((size.height / size.width) * 10000) / 10000) : 0;
+}
 
 /** The story or edition a post is made from, as this person may open it now; null when they may not or it is gone. */
 export function sourceOf(actor: Actor | null, kind: string, ref: string): Source | null {
@@ -121,8 +135,8 @@ export function sourceOf(actor: Actor | null, kind: string, ref: string): Source
     if (!story) return null;
     const a = story.announcement;
     return {
-      title: story.title, summary: story.dek ?? '', link: `${siteUrl()}/stories/${story.slug}/`, day: a?.kind === 'event' ? eventDay(a.eventDate ?? '') : '', place: a?.kind === 'event' ? a.location ?? '' : '',
-      section: getSection(story.section)?.label ?? '', group: story.groupKey ?? '', isEvent: a?.kind === 'event', inside: [], photos: photosOf(story),
+      title: story.title, summary: story.dek ?? '', link: `${siteUrl()}/stories/${story.slug}/`, day: a?.kind === 'event' ? eventDay(a.eventDate ?? '', effective(story.language)) : '', place: a?.kind === 'event' ? a.location ?? '' : '',
+      section: getSection(story.section)?.label ?? '', group: story.groupKey ?? '', isEvent: a?.kind === 'event', inside: [], photos: photosOf(story), lang: effective(story.language),
     };
   }
   if (kind !== 'edition' || !/^\d{1,12}$/.test(ref) || !featureOn('newsletters')) return null;
@@ -131,12 +145,13 @@ export function sourceOf(actor: Actor | null, kind: string, ref: string): Source
   const stories = edition.data.blocks.flatMap((b) => (b.type === 'story' && b.slug ? liveStory(b.slug) ?? [] : []));
   return {
     title: edition.subject || edition.name, summary: edition.preview, link: `${siteUrl()}/`, day: '', place: '', section: '', group: edition.group, isEvent: false,
-    inside: stories.map((s) => s.title), photos: stories.flatMap((s) => photosOf(s).slice(0, 1)),
+    inside: stories.map((s) => s.title), photos: stories.flatMap((s) => photosOf(s).slice(0, 1)), lang: effective(''),
   };
 }
-const domain = (): string => { try { return new URL(siteUrl()).host; } catch { return ''; } };
-export const setWordsOf = (s: Source): SetWords => ({ title: s.title, summary: s.summary, site: organization().name, domain: domain(), section: s.section, day: s.day, place: s.place, inside: s.inside });
-export const wordsFrom = (s: Source): WordsFrom => ({ title: s.title, summary: s.summary, link: s.link, day: s.day, place: s.place, tags: [s.section, organization().name] });
+/** This site's own host. */
+export const domain = (): string => { try { return new URL(siteUrl()).host; } catch { return ''; } };
+export const setWordsOf = (s: Source): SetWords => ({ title: s.title, summary: s.summary, site: organization().name, domain: domain(), section: s.section, day: s.day, place: s.place, inside: s.inside, lang: s.lang });
+export const wordsFrom = (s: Source): WordsFrom => ({ title: s.title, summary: s.summary, link: s.link, day: s.day, place: s.place, tags: [s.section, organization().name], lang: s.lang });
 
 /** What may be chosen as a post's source. */
 export function sourceChoices(actor: Actor | null, q: string): { value: string; label: string; group: string }[] {
@@ -160,14 +175,13 @@ export function photoFile(actor: Actor | null, source: Source | null, ref: Photo
   // A story photo goes with its source: not shown once the story (or edition) is gone, unpublished or closed to them.
   if (!source) return null;
   const row = liveStory(ref.slug)?.photoRows.find((p) => p.sha256 === ref.sha && p.path);
-  return row?.path ? resolveMediaFile(row.path.split('/').map(encodeURIComponent).join('/'))?.file ?? null : null;
+  return row?.path ? mediaFile(row.path) : null;
 }
 export function photoUrls(actor: Actor | null, post: Post, source: Source | null): Record<string, string | null> {
   return Object.fromEntries(post.data.photos.map((ref) => [ref.key, photoFile(actor, source, ref) ? `/api/admin/social/${post.id}/photo/${ref.key}?v=${ref.sha.slice(0, 12)}` : null]));
 }
-export const leadKey = (post: Post): string => post.data.photos[0]?.key ?? '';
 /** The photos a picture needs that may not be shown now. */
-export const goneOn = (slide: Slide, post: Post, urls: Record<string, string | null>): number => slideKeys(slide, leadKey(post)).filter((k) => !urls[k]).length;
+export const goneOn = (slide: Slide, urls: Record<string, string | null>): number => slideKeys(slide).filter((k) => !urls[k]).length;
 
 /** Every photo that may be put on a picture, for its menu. */
 export function photoChoices(actor: Actor | null, post: Post, source: Source | null, search: string): { value: string; label: string }[] {
@@ -189,13 +203,13 @@ export function photoChoices(actor: Actor | null, post: Post, source: Source | n
 // ---------- writes ----------
 export interface NewPost { source: unknown; set: unknown; group: unknown; colors?: unknown }
 
-function newData(source: Source, set: SetKey, colors: ColorKey): PostData {
+/** `from`: the first number for the new pictures. */
+function newData(source: Source, set: SetKey, colors: ColorKey, from = 1): PostData {
   const data = emptyData();
-  data.photos = source.photos.slice(0, 8).map((p, i) => ({ key: `p${i + 1}`, from: 'story', slug: p.slug, sha: p.sha }));
+  data.photos = source.photos.slice(0, 8).map((p, i) => ({ key: `p${i + 1}`, from: 'story', slug: p.slug, sha: p.sha, r: shapeOf(mediaFile(p.place)), ...p.look }));
   data.next = data.photos.length + 1;
-  data.slides = makeSet(set, colors, setWordsOf(source), data.photos.map((p) => p.key));
-  const from = wordsFrom(source);
-  for (const net of NET_KEYS) data.words[net] = startWords(net, 'short', from);
+  data.slides = makeSet(set, colors, setWordsOf(source), data.photos, from);
+  for (const net of NET_KEYS) data.words[net] = startWords(net, 'short', wordsFrom(source), domain());
   data.nets = ['fb', 'ig'];
   return data;
 }
@@ -222,7 +236,7 @@ export function createPost(userId: number, input: NewPost, ip?: string): Result<
     const data = newData(source, input.set, colors);
     const now = Date.now();
     const id = Number(getDb().prepare('INSERT INTO social_posts (title, source_kind, source_ref, group_key, set_kind, data, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(source.title.slice(0, 120) || 'Untitled post', picked.kind, picked.ref, group, input.set, writeData(data), userId, now, userId, now).lastInsertRowid);
+      .run(cutWhole(source.title, 120) || 'Untitled post', picked.kind, picked.ref, group, input.set, writeData(data), userId, now, userId, now).lastInsertRowid);
     audit('social.create', { userId, target: String(id), ip });
     return { ok: true, value: id };
   });
@@ -232,34 +246,55 @@ export function createPost(userId: number, input: NewPost, ip?: string): Result<
 export interface Done { slide: number; note: string }
 const text = (form: FormData, name: string): string | null => { const v = form.get(name); return typeof v === 'string' ? v : null; };
 
+/** A posted slider: a number in its range when it was moved from what the page showed, else null. */
+function moved(form: FormData, name: string, shown: number, low: number, high: number): number | null {
+  const typed = text(form, name);
+  const n = typed === null || !typed.trim() ? NaN : Number(typed);
+  return Number.isFinite(n) && Math.abs(n - sliderValue(shown)) > 0.001 ? Math.min(high, Math.max(low, n)) : null;
+}
+/** What a slider shows for a stored number; a slider that was not moved changes nothing. */
+export const sliderValue = (n: number): number => Math.round(n * 10) / 10;
+
 /** What the pictures form says for the picture it shows. */
 function takeSlide(actor: Actor | null, post: Post, source: Source | null, data: PostData, slide: Slide, form: FormData): string | null {
   for (const box of wordBoxes(slide)) {
     const typed = text(form, `t${box.id}`);
-    if (typed !== null && typed.replace(/\r\n?/g, '\n') !== box.text) setWords(slide, box.id, typed);
+    if (typed !== null && typed.replace(/\r\n?/g, '\n') !== box.text) setWords(slide, box.id, typed, data.photos);
   }
   for (const box of photoBoxes(slide)) {
     const value = text(form, `photo_${box.id}`);
-    if (value === null || value === box.key) continue;
-    if (value === '' || data.photos.some((p) => p.key === value)) { setPhoto(slide, box.id, value); continue; }
-    const story = /^story:([a-z0-9-]+):([0-9a-f]{64})$/.exec(value);
-    const library = /^library:([0-9a-f]{64})$/.exec(value);
-    let ref: Omit<PhotoRef, 'key'> | null = null;
-    if (story && source?.photos.some((p) => p.slug === story[1] && p.sha === story[2])) ref = { from: 'story', slug: story[1], sha: story[2] };
-    else if (library && can(actor, 'media.use') && libraryFile(library[1])) ref = { from: 'library', slug: '', sha: library[1] };
-    if (!ref) return 'That photo is not available. Choose another.';
-    let found = data.photos.find((p) => p.from === ref!.from && p.sha === ref!.sha && p.slug === ref!.slug);
-    if (!found) {
-      if (data.photos.length >= SOCIAL_LIMITS.photos) return 'This post has too many photos.';
-      found = { key: `p${data.next++}`, ...ref };
-      data.photos.push(found);
+    if (value === null) continue;
+    let ref = data.photos.find((p) => p.key === box.key), look: Omit<Look, 'r'> = box;
+    if (value !== box.key) {
+      ref = value === '' ? undefined : data.photos.find((p) => p.key === value);
+      if (value !== '' && !ref) {
+        const story = /^story:([a-z0-9-]+):([0-9a-f]{64})$/.exec(value);
+        const library = /^library:([0-9a-f]{64})$/.exec(value);
+        const own = story && source?.photos.find((p) => p.slug === story[1] && p.sha === story[2]);
+        const file = own ? mediaFile(own.place) : library && can(actor, 'media.use') ? libraryFile(library[1])?.file ?? null : null;
+        if (!file) return 'That photo is not available. Choose another.';
+        const name = own ? { from: 'story' as const, slug: own.slug, sha: own.sha } : { from: 'library' as const, slug: '', sha: library![1] };
+        ref = data.photos.find((p) => p.from === name.from && p.sha === name.sha && p.slug === name.slug);
+        if (!ref) {
+          if (data.photos.length >= SOCIAL_LIMITS.photos) return 'This post has too many photos.';
+          ref = { key: `p${data.next++}`, ...name, r: shapeOf(file), ...(own?.look ?? { px: 50, py: 50, z: 1, whole: false }) };
+          data.photos.push(ref);
+        }
+      }
+      look = ref ?? { px: 50, py: 50, z: 1, whole: false };
     }
-    setPhoto(slide, box.id, found.key);
+    // The tick: with another photo chosen, only a tick the person changed counts, so a new flyer starts whole.
+    const ticked = form.get(`whole_${box.id}`) === '1', asked = form.has(`look_${box.id}`);
+    const next = {
+      key: ref?.key ?? (value === '' ? '' : box.key), px: moved(form, `px_${box.id}`, box.px, 0, 100) ?? look.px, py: moved(form, `py_${box.id}`, box.py, 0, 100) ?? look.py,
+      z: moved(form, `z_${box.id}`, box.z, 1, 4) ?? look.z, whole: asked && ticked !== box.whole ? ticked : look.whole,
+    };
+    if (next.key !== box.key || next.px !== box.px || next.py !== box.py || next.z !== box.z || next.whole !== box.whole) setPhoto(slide, box.id, next, data.photos);
   }
   const colors = text(form, 'colors');
   if (colors !== null && isColors(colors)) {
-    if (form.get('every') === '1') for (const s of data.slides) recolor(s, colors);
-    else recolor(slide, colors);
+    if (form.get('every') === '1') for (const s of data.slides) recolor(s, colors, data.photos);
+    else if (colors !== slide.colors) recolor(slide, colors, data.photos);
   }
   return null;
 }
@@ -300,6 +335,16 @@ export function changePost(userId: number, id: number, expected: number, action:
       }
       data.nets = NET_KEYS.filter((k) => form.get(`net_${k}`) === '1');
     }
+    /** The post's photos, led by the story's own if none is left (a picture may be added after its photos were taken off). */
+    const allPhotos = (): PhotoRef[] => {
+      const out = data.photos.filter((p) => photoFile(actor, source, p));
+      for (const p of source?.photos.slice(0, 4) ?? []) {
+        if (data.photos.length >= SOCIAL_LIMITS.photos || data.photos.some((o) => o.sha === p.sha)) continue;
+        const ref: PhotoRef = { key: `p${data.next++}`, from: 'story', slug: p.slug, sha: p.sha, r: shapeOf(mediaFile(p.place)), ...p.look };
+        data.photos.push(ref); out.push(ref);
+      }
+      return out;
+    };
     if (verb === 'up' || verb === 'down') {
       const to = at + (verb === 'up' ? -1 : 1);
       if (to >= 0 && to < data.slides.length) { [data.slides[at], data.slides[to]] = [data.slides[to], data.slides[at]]; at = to; }
@@ -314,33 +359,37 @@ export function changePost(userId: number, id: number, expected: number, action:
       if (data.slides.length >= SOCIAL_LIMITS.slides) return fail('invalid', `A post can have ${SOCIAL_LIMITS.slides} pictures.`);
       if (!source) return fail('invalid', 'The story is not there any more, so a new picture can’t be made from it.');
       const next = Math.max(0, ...data.slides.map((s) => s.id)) + 1;
-      data.slides.splice(at + 1, 0, makeSlide(next, arg, slide?.colors ?? 'navy', setWordsOf(source), data.photos.map((p) => p.key)));
+      data.slides.splice(at + 1, 0, makeSlide(next, arg, slide?.colors ?? 'navy', setWordsOf(source), allPhotos()));
       at = Math.min(at + 1, data.slides.length - 1);
       note = 'added';
     } else if (verb === 'tone') {
       const net = extra;
       if (!source || !TONES.some((t) => t.key === arg) || !isNet(net)) return fail('invalid', 'The story is not there any more, so the words can’t be started again.');
-      data.words[net] = startWords(net, arg as ToneKey, wordsFrom(source));
+      data.words[net] = startWords(net, arg as ToneKey, wordsFrom(source), domain());
       note = 'words';
     } else if (verb === 'source') {
       const picked = parseSource(text(form, 'source'));
       const next = picked && sourceOf(actor, picked.kind, picked.ref);
       if (!picked || !next) return fail('invalid', NO_SOURCE);
       if (post.set === 'event' && !next.isEvent) return fail('invalid', NO_EVENT);
-      const fresh = newData(next, post.set, data.slides[0]?.colors ?? 'navy');
+      const fresh = newData(next, post.set, data.slides[0]?.colors ?? 'navy', Math.max(0, ...data.slides.map((s) => s.id)) + 1);
       data.slides = fresh.slides; data.photos = fresh.photos; data.words = fresh.words; data.next = fresh.next;
-      sourceKind = picked.kind; sourceRef = picked.ref; title = next.title.slice(0, 120) || title; at = 0; note = 'source';
+      sourceKind = picked.kind; sourceRef = picked.ref; title = cutWhole(next.title, 120) || title; at = 0; note = 'source';
     } else if (verb === 'plan') {
       const typed = text(form, 'plan') ?? '';
       const ms = chicagoLocalToMs(typed);
+      if (isChicagoGap(typed)) return fail('invalid', `That time does not exist: clocks in ${zoneWords()} go forward then. Choose a time an hour later.`);
       if (ms === null) return fail('invalid', 'Choose a date and time.');
+      const month = typed.trim().slice(0, 7), last = lastMonth(chicagoDay());
+      if (month > last || month < FIRST_MONTH) return fail('invalid', `The calendar goes up to ${last.slice(0, 4)}. Choose an earlier date.`);
+      if (ms < Date.now() - 60_000) return fail('invalid', `That time has passed in ${zoneWords()}. Choose a later one, or mark the post as posted.`);
       planAt = ms; note = 'planned';
     } else if (verb === 'unplan') { planAt = null; note = 'unplanned'; }
     else if (verb !== 'save') return fail('invalid');
 
-    // Photos no picture shows are forgotten, except the first (a phone screen shows it).
-    const used = new Set(data.slides.flatMap((s) => slideKeys(s, '')));
-    data.photos = data.photos.filter((p, i) => i === 0 || used.has(p.key));
+    // Photos no picture shows are forgotten; the story's own stay in the menus.
+    const used = new Set(data.slides.flatMap(slideKeys));
+    data.photos = data.photos.filter((p) => used.has(p.key));
     const json = writeData(data);
     if (Buffer.byteLength(json) > SOCIAL_LIMITS.bytes) return fail('invalid', 'This post is too large to save. Remove a picture.');
     getDb().prepare('UPDATE social_posts SET title = ?, source_kind = ?, source_ref = ?, data = ?, plan_at = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?')

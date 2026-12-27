@@ -4,10 +4,12 @@
 import { DEVICES, FONTS, INK, SHAPES, SIZES, WHITE, type Design, type Layer, type MaskKey, type PhoneLayer, type PhotoLayer, type SizeKey, type TextLayer } from './design-data.ts';
 import { placed, weightOf } from './design-layout.ts';
 
+export interface ScreenLook { px: number; py: number; /** Height over width. */ h: number }
 export interface DesignContext {
   /** The address of one of the draft's photos by its media_key, or null when it is not there. */
   photo: (key: string) => string | null;
-  story: { title: string; summary: string; key: string };
+  /** `look`: how the photo lies on a phone screen (social posts, issue #277); without it 4:3 from the middle, as designs have it. */
+  story: { title: string; summary: string; key: string; look?: ScreenLook };
   /** Unique on the page; used for the ids of the cut-out shapes. */
   id: string;
   /** Layers can be focused and chosen (the editor). */
@@ -41,8 +43,9 @@ function photoBody(layer: PhotoLayer, ctx: DesignContext, size: SizeKey): string
 function phoneBody(layer: PhoneLayer, ctx: DesignContext, w: number): string {
   const device = DEVICES[layer.device];
   const src = ctx.story.key ? ctx.photo(ctx.story.key) : null;
+  const look = ctx.story.look;
   return `<div class="ds-device" style="aspect-ratio:1/${n(device.ratio)};background:${layer.color};border-radius:${n(w * 0.13)}cqw;padding:${n(w * 0.035)}cqw"><div class="ds-screen" style="background:${WHITE};color:${INK};border-radius:${n(w * 0.1)}cqw"><div class="ds-scroll" style="transform:translateY(-${n(layer.scroll * 0.6)}%)">`
-    + `${src ? img(src, 'width:100%;aspect-ratio:4/3;object-fit:cover', ctx) : ''}<div style="padding:${n(w * 0.06)}cqw">`
+    + `${src ? img(src, look ? `width:100%;aspect-ratio:1/${n(look.h)};object-fit:cover;object-position:${n(look.px)}% ${n(look.py)}%` : 'width:100%;aspect-ratio:4/3;object-fit:cover', ctx) : ''}<div style="padding:${n(w * 0.06)}cqw">`
     + `<div style="font-family:'ds-fraunces',serif;font-weight:700;font-size:${n(w * 0.085)}cqw;line-height:1.1;overflow-wrap:break-word">${esc(ctx.story.title || 'Untitled story')}</div>`
     + `<div style="font-family:'ds-sourcesans',sans-serif;font-size:${n(w * 0.05)}cqw;line-height:1.35;margin-top:${n(w * 0.04)}cqw;overflow-wrap:break-word">${esc(ctx.story.summary)}</div>`
     + `${'<i class="ds-line"></i>'.repeat(9)}</div></div></div></div>`;

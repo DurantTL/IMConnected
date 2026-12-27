@@ -3,9 +3,9 @@
 // without JavaScript and saves through social-store.ts; src/scripts/social/editor.ts adds saving the pictures and video,
 // copying the words and the small conveniences. Nothing here posts to any network.
 import Admin from '../../../layouts/Admin.astro';
-import { MESSAGES, changePost, deletePost, getPost, goneOn, groupLabel, leadKey, markPosted, netLabel, photoChoices, photoUrls, setLabel, sourceChoices, sourceOf, type PostError } from '../../../lib/social-store';
-import { ADDABLE, SLIDE_KINDS, SOCIAL_LIMITS, photoBoxes, wordBoxes } from '../../../lib/social-sets';
-import { COLOR_SETS, NETWORKS, SOCIAL_SIZES, TONES, countLetters, isSize, type NetKey, type SocialSize } from '../../../lib/social-rules';
+import { MESSAGES, changePost, deletePost, domain, getPost, goneOn, groupLabel, markPosted, netLabel, photoChoices, photoUrls, setLabel, sliderValue, sourceChoices, sourceOf, type PostError } from '../../../lib/social-store';
+import { ADDABLE, SLIDE_KINDS, SOCIAL_LIMITS, drawable, labelsOf, photoBoxes, screenOf, smallWords, wordBoxes } from '../../../lib/social-sets';
+import { COLOR_SETS, NETWORKS, SOCIAL_SIZES, TONES, countLetters, isSize, otherLimits, type NetKey, type SocialSize } from '../../../lib/social-rules';
 import { renderDesign } from '../../../lib/design-render';
 import { OTHER_USER, otherUser } from '../../../lib/page-user';
 import { readFormLimited } from '../../../lib/draft-http';
@@ -15,6 +15,8 @@ import { organization } from '../../../lib/organization';
 import { clientIp } from '../../../lib/request';
 import { featureOn } from '../../../lib/features';
 import { can } from '../../../lib/permissions';
+import { chicagoDay } from '../../../lib/work-sql';
+import { lastMonth } from '../../../lib/calendar-dates';
 import '../../../styles/admin-design-fonts.css';
 import '../../../styles/design-canvas.css';
 import '../../../styles/admin-social.css';
@@ -46,7 +48,10 @@ const STATUS: Record<PostError, number> = { hidden: 404, forbidden: 403, invalid
 if (Astro.request.method === 'POST') {
   const form = await readFormLimited(Astro.request, 600 * 1024);
   if (!form || form === 'too_big') { error = 'The form is unreadable or too large.'; Astro.response.status = 400; }
-  else if (otherUser(form.get('page_user'), user.id)) { error = OTHER_USER; Astro.response.status = 409; typed = form; }
+  else if (otherUser(form.get('page_user'), user.id)) {
+    // Not what was typed: it is someone else's, and with this person's page it would save over newer work (issue #219).
+    error = `${OTHER_USER} What was typed on that page is not shown here. It may still be there if you go back.`; Astro.response.status = 409;
+  }
   else {
     const action = String(form.get('action') ?? '');
     const posted = Number(form.get('version'));
@@ -81,38 +86,74 @@ const slides = post.data.slides;
 const at = Math.max(0, slides.findIndex((s) => s.id === slideId));
 const slide = slides[at] ?? null;
 slideId = slide?.id ?? 0;
-const story = { title: source?.title ?? post.title, summary: source?.summary ?? '', key: leadKey(post) };
+const story = (s: (typeof slides)[number]) => screenOf(s, post!.data.photos, source?.title ?? post!.title, source?.summary ?? '');
 const link = source?.link ?? '';
-const gone = slides.reduce((n, s) => n + goneOn(s, post!, urls), 0);
-const draw = (s: (typeof slides)[number], uid: string, lazy = false) => renderDesign(s.design, size, { id: uid, story, photo: (key) => urls[key] ?? null, lazy });
+const gone = slides.reduce((n, s) => n + goneOn(s, urls), 0);
+const draw = (s: (typeof slides)[number], uid: string, lazy = false) => renderDesign(drawable(s), size, { id: uid, story: story(s), photo: (key) => urls[key] ?? null, lazy });
 const was = (name: string, stored: string): string => { const v = typed?.get(name); return typeof v === 'string' ? v : stored; };
+// What was typed for a picture goes back only into that very picture's boxes.
+const mine = !!slide && typed?.get('slide') === String(slide.id) && typed.get('kind') === slide.kind;
+const wasOn = (name: string, stored: string): string => (mine ? was(name, stored) : stored);
+const host = domain();
 const readOnly = post.newer;
 const nets: NetKey[] = post.data.nets.length ? post.data.nets : ['fb'];
-const marked = new Map(post.marks.map((m) => [m.network, m]));
-const done = nets.filter((n) => marked.has(n)).length;
+/** Typed words that have no box on this page any more: shown to be copied, never put in another box. */
+const strays: { label: string; text: string }[] = [];
+if (typed) {
+  const kind = String(typed.get('kind') ?? ''), names = labelsOf(kind);
+  const boxes = new Set(tab === 'pictures' && mine ? wordBoxes(slide!).map((b) => `t${b.id}`) : []);
+  if (typed.has('wordfields') && tab === 'words') for (const n of nets) boxes.add(`words_${n}`);
+  for (const [name, value] of typed) {
+    if (typeof value !== 'string' || !value.trim() || boxes.has(name)) continue;
+    const words = /^t(\d{1,4})$/.exec(name), net = NETWORKS.find((n) => name === `words_${n.key}`), linked = NETWORKS.find((n) => name === `link_${n.key}`);
+    if (words) strays.push({ label: `${SLIDE_KINDS[kind] ?? 'Picture'}: ${names[words[1]] ?? 'Words'}`, text: value });
+    else if (net) strays.push({ label: `Words for ${net.label}`, text: value });
+    else if (linked && (marked(linked.key) || !nets.includes(linked.key))) strays.push({ label: `Link on ${linked.label}`, text: value });
+    else if (name === 'title' && !(tab === 'pictures' && slide)) strays.push({ label: 'Name of this post', text: value });
+  }
+}
+function marked(net: NetKey) { return post!.marks.some((m) => m.network === net); }
+const marks = new Map(post.marks.map((m) => [m.network, m]));
+const done = nets.filter((n) => marks.has(n)).length;
 const org = organization().name;
 const choices = tab === 'pictures' && slide ? photoChoices(user, post, source, (url.searchParams.get('photo') ?? '').slice(0, 100)) : [];
-const others = tab === 'pictures' ? sourceChoices(user, '') : [];
+const find = (url.searchParams.get('find') ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 100);
+const others = tab === 'pictures' ? sourceChoices(user, find) : [];
 const NOTES: Record<string, string> = { saved: 'Saved.', moved: 'Moved.', removed: 'The picture was removed.', added: 'The picture was added.', words: 'The words were started again.', source: 'The pictures and words now come from the new story.', planned: 'It is on the plan.', unplanned: 'It is off the plan.', posted: 'Marked as posted.', unposted: 'No longer marked as posted.' };
 const note = NOTES[url.searchParams.get('n') ?? ''];
 const calendar = featureOn('calendar') && can(user, 'calendar.view');
 
 const state = {
-  id: post.id, title: post.title, size, at, link, gone, story, photos: urls, org,
-  slides: slides.map((s) => ({ kind: SLIDE_KINDS[s.kind] ?? 'Picture', design: s.design, gone: goneOn(s, post!, urls) })),
+  id: post.id, user: user.id, title: post.title, size, at, link, gone, host, photos: urls, org,
+  slides: slides.map((s) => ({ kind: SLIDE_KINDS[s.kind] ?? 'Picture', design: drawable(s), story: story(s), gone: goneOn(s, urls) })),
   words: Object.fromEntries(nets.map((n) => [n, post!.data.words[n] ?? ''])),
 };
 ---
 <Admin title={post.title} current="social" wide>
-  <div class="so-page" data-social>
+  <div class="so-page" data-social data-tab={tab} data-unsaved={typed && !readOnly ? '' : undefined}>
     <p class="so-back"><a href="/admin/social">Social</a></p>
     <h1>{post.title}</h1>
     <p class="so-hint">{setLabel(post.set)}{post.group && ` · ${groupLabel(post.group)}`} · saved {centralTime(post.updatedAt)} by {post.updatedByName}</p>
     <div role="status">{note && !error && <p class="admin-ok">{note}</p>}</div>
     {error && <p class="admin-error" role="alert">{error}{conflict && <> <a href={here()} target="_blank" rel="noopener">Open the latest version in a new tab</a></>}</p>}
+    {strays.length > 0 && (
+      <section class="so-typed" aria-labelledby="so-typed-title" data-typed>
+        <h2 id="so-typed-title">What you typed</h2>
+        <p class="so-hint">These words were not saved and have no box on this page any more. Copy what you need before you leave.</p>
+        {strays.map((s, i) => (
+          <div class="so-field">
+            <label for={`so-s${i}`}>{s.label}</label>
+            <textarea id={`so-s${i}`} readonly rows={Math.min(6, Math.max(2, Math.ceil(s.text.length / 60)))}>{s.text}</textarea>
+            <div class="so-row" data-js hidden><button class="cms-btn secondary" type="button" data-copy-from={`so-s${i}`} aria-label={`Copy ${s.label}`}>Copy</button></div>
+          </div>
+        ))}
+      </section>
+    )}
     {readOnly && <p class="so-warn">{MESSAGES.newer}</p>}
     {!source && <p class="so-warn" data-gone>The {post.sourceKind === 'edition' ? 'newsletter edition' : 'story'} this post was made from is not live, or you can no longer open it. Its photos are not shown and pictures that use them can’t be saved. Use a different story under Pictures.</p>}
     {source && gone > 0 && <p class="so-warn" data-gone>A photo this post used has been replaced or removed. Choose another on the pictures marked below, then save.</p>}
+
+ <div class="so-warn" data-send-lost role="alert" hidden><p data-lost-text></p><p><a href="/admin/login" target="_blank" rel="noopener">Sign in in a new tab</a></p></div>
 
     <nav class="so-tabs" aria-label="Parts of this post">
       {TABS.map((t) => <a href={here({ tab: t.key })} aria-current={tab === t.key ? 'page' : undefined}>{t.label}</a>)}
@@ -142,8 +183,8 @@ const state = {
                 <li>
                   <span class="so-thumb" aria-hidden="true" set:html={draw(s, `t${s.id}`, true)} />
                   {/* Laid over the little picture, so the link is named by its number and not by the words drawn in it. */}
-                  <a href={here({ slide: s.id })} aria-current={i === at ? 'true' : undefined} aria-label={`Picture ${i + 1}: ${SLIDE_KINDS[s.kind] ?? 'Picture'}${goneOn(s, post!, urls) ? ', a photo is missing' : ''}`}>
-                    {goneOn(s, post!, urls) > 0 && <span class="so-flag" aria-hidden="true">!</span>}
+                  <a href={here({ slide: s.id })} aria-current={i === at ? 'true' : undefined} aria-label={`Picture ${i + 1}: ${SLIDE_KINDS[s.kind] ?? 'Picture'}${goneOn(s, urls) ? ', a photo is missing' : ''}`}>
+                    {goneOn(s, urls) > 0 && <span class="so-flag" aria-hidden="true">!</span>}
                   </a>
                 </li>
               ))}
@@ -161,6 +202,7 @@ const state = {
               <input type="hidden" name="tab" value="pictures" />
               <input type="hidden" name="size" value={size} />
               <input type="hidden" name="slide" value={slide.id} />
+              <input type="hidden" name="kind" value={slide.kind} />
               <input type="hidden" name="slidefields" value="1" />
               {/* Enter saves, never the first button (Move or Remove). */}
               <button type="submit" name="action" value="save" class="so-enter" tabindex="-1" aria-hidden="true">Save</button>
@@ -169,23 +211,37 @@ const state = {
               {wordBoxes(slide).map((b) => (
                 <div class="so-field">
                   <label for={`so-t${b.id}`}>{b.label}</label>
-                  <textarea id={`so-t${b.id}`} name={`t${b.id}`} rows={Math.min(5, Math.max(1, Math.ceil(was(`t${b.id}`, b.text).length / 34)))} maxlength="500" disabled={readOnly}>{was(`t${b.id}`, b.text)}</textarea>
+                  <textarea id={`so-t${b.id}`} name={`t${b.id}`} rows={Math.min(5, Math.max(1, Math.ceil(wasOn(`t${b.id}`, b.text).length / 34)))} maxlength="500" disabled={readOnly}>{wasOn(`t${b.id}`, b.text)}</textarea>
                 </div>
               ))}
+              {smallWords(slide).length > 0 && <p class="so-warn" data-small>{smallWords(slide).join(' and ')}: these words are small at this length. Shorter words are easier to read on a phone.</p>}
               {photoBoxes(slide).map((b) => (
+                <Fragment>
                 <div class="so-field">
                   <label for={`so-p${b.id}`}>{b.label}</label>
                   <select id={`so-p${b.id}`} name={`photo_${b.id}`} disabled={readOnly}>
-                    <option value="" selected={was(`photo_${b.id}`, b.key) === ''}>No photo</option>
-                    {b.key && !choices.some((c) => c.value === b.key) && <option value={b.key} selected={was(`photo_${b.id}`, b.key) === b.key}>A photo that is no longer available</option>}
-                    {choices.map((c) => <option value={c.value} selected={was(`photo_${b.id}`, b.key) === c.value}>{c.label}</option>)}
+                    <option value="" selected={wasOn(`photo_${b.id}`, b.key) === ''}>No photo</option>
+                    {b.key && !choices.some((c) => c.value === b.key) && <option value={b.key} selected={wasOn(`photo_${b.id}`, b.key) === b.key}>A photo that is no longer available</option>}
+                    {choices.map((c) => <option value={c.value} selected={wasOn(`photo_${b.id}`, b.key) === c.value}>{c.label}</option>)}
                   </select>
                 </div>
+                {(b.key || typed) && (
+                  <details class="so-look" open={mine && ['px', 'py', 'z'].some((k) => was(`${k}_${b.id}`, String(sliderValue(b[k as 'px']))) !== String(sliderValue(b[k as 'px'])))}>
+                    <summary>Move or zoom<span class="so-sr"> {b.label.toLowerCase()}</span></summary>
+                    <input type="hidden" name={`look_${b.id}`} value="1" />
+                    <label class="so-check"><input type="checkbox" name={`whole_${b.id}`} value="1" checked={mine && typed!.has(`look_${b.id}`) ? typed!.get(`whole_${b.id}`) === '1' : b.whole} disabled={readOnly} />Show the whole photo, uncut</label>
+                    <p class="so-hint">When it is not shown whole, choose which part shows.</p>
+                    <div class="so-field"><label for={`so-px${b.id}`}>Left to right</label><input id={`so-px${b.id}`} type="range" name={`px_${b.id}`} min="0" max="100" step="0.1" value={wasOn(`px_${b.id}`, String(sliderValue(b.px)))} data-look={b.id} disabled={readOnly} /></div>
+                    <div class="so-field"><label for={`so-py${b.id}`}>Top to bottom</label><input id={`so-py${b.id}`} type="range" name={`py_${b.id}`} min="0" max="100" step="0.1" value={wasOn(`py_${b.id}`, String(sliderValue(b.py)))} data-look={b.id} disabled={readOnly} /></div>
+                    {b.id !== 'screen' && <div class="so-field"><label for={`so-z${b.id}`}>Zoom</label><input id={`so-z${b.id}`} type="range" name={`z_${b.id}`} min="1" max="4" step="0.1" value={wasOn(`z_${b.id}`, String(sliderValue(b.z)))} data-look={b.id} disabled={readOnly} /></div>}
+                  </details>
+                )}
+                </Fragment>
               ))}
               <div class="so-field">
-                <label for="so-colors">Colours</label>
-                <select id="so-colors" name="colors" disabled={readOnly}>{Object.entries(COLOR_SETS).map(([key, c]) => <option value={key} selected={was('colors', slide.colors) === key}>{c.label}</option>)}</select>
-                <label class="so-check"><input type="checkbox" name="every" value="1" disabled={readOnly} />Use these colours on every picture</label>
+                <label for="so-colors">Colors</label>
+                <select id="so-colors" name="colors" disabled={readOnly}>{Object.entries(COLOR_SETS).map(([key, c]) => <option value={key} selected={wasOn('colors', slide.colors) === key}>{c.label}</option>)}</select>
+                <label class="so-check"><input type="checkbox" name="every" value="1" disabled={readOnly} />Use these colors on every picture</label>
               </div>
               <div class="so-row">
                 <button class="cms-btn" type="submit" name="action" value="save" disabled={readOnly}>Save changes</button>
@@ -210,14 +266,20 @@ const state = {
                 <button class="cms-btn secondary" type="submit">Search</button>
               </form>
             )}
-            {!readOnly && others.length > 0 && (
-              <details class="so-other">
+            {!readOnly && (
+              <details class="so-other" open={!!find || (typed?.get('action') === 'source')}>
                 <summary>Use a different story</summary>
                 <p class="so-hint">The design stays. The words and photos change, and your edits to them are replaced.</p>
+                <form method="get" class="so-find" role="search">
+                  <input type="hidden" name="tab" value="pictures" /><input type="hidden" name="size" value={size} /><input type="hidden" name="slide" value={slide.id} />
+                  <label for="so-find">Find a story</label>
+                  <input id="so-find" name="find" type="search" value={find} />
+                  <button class="cms-btn secondary" type="submit">Search</button>
+                </form>
                 <form method="post" action={here()} class="so-form">
                   <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={version} />
                   <input type="hidden" name="tab" value="pictures" /><input type="hidden" name="size" value={size} />
-                  <div class="so-field"><label for="so-other">Story, event or newsletter</label><select id="so-other" name="source" required><option value="">Choose one</option>{others.map((s) => <option value={s.value}>{s.label}</option>)}</select></div>
+                  <div class="so-field"><label for="so-other">Story, event or newsletter</label><select id="so-other" name="source" required><option value="">{others.length ? 'Choose one' : find ? 'Nothing matches. Try other words.' : 'There is no live story yet'}</option>{others.map((s) => <option value={s.value}>{s.label}</option>)}</select></div>
                   <button class="cms-btn" type="submit" name="action" value="source">Use it</button>
                 </form>
               </details>
@@ -254,7 +316,7 @@ const state = {
             {nets.map((n) => {
               const rule = NETWORKS.find((r) => r.key === n)!;
               const words = was(`words_${n}`, post!.data.words[n] ?? '');
-              const count = countLetters(n, words);
+              const count = countLetters(n, words, host), more = otherLimits(n, words);
               return (
                 <div class="so-net" data-netbox={n}>
                   <div class="so-field">
@@ -264,6 +326,7 @@ const state = {
                   <p id={`so-c-${n}`} class:list={['so-count', { 'so-over': count > rule.limit }]} data-count={n} data-limit={rule.limit}>
                     <span data-n>{count}</span> of {rule.limit} characters{n === 'x' && '. Links count as 23'}<span data-over hidden={count <= rule.limit}>. Too long for {rule.label}</span>
                   </p>
+                  <p class="so-count so-over" data-more={n} role="status">{more}</p>
                   {n === 'ig' && <p class="so-hint">Links in Instagram captions can’t be tapped, so the words point to your bio.</p>}
                   <div class="so-row">
                     <span class="so-label">Start with</span>
@@ -290,6 +353,7 @@ const state = {
               <div class="so-field"><label for="so-music">Music or a recording (optional)</label><input id="so-music" type="file" accept="audio/*" data-music aria-describedby="so-music-note" /><p id="so-music-note" class="so-hint">Use sound you have permission to use. The file stays on this device.</p></div>
               <div class="so-row"><button class="cms-btn secondary" type="button" data-play>Play it</button><button class="cms-btn" type="button" data-record>Save the video</button></div>
               <p class="so-hint" data-length></p>
+              <p class="so-warn" data-webm hidden>This browser makes WebM videos. Some networks, Instagram among them, ask for MP4. An up to date Chrome or Edge on Windows or Mac, or Safari, makes MP4.</p>
             </div>
           </div>
         )}
@@ -301,14 +365,14 @@ const state = {
             <ul class="so-posts">
               {nets.map((n) => {
                 const rule = NETWORKS.find((r) => r.key === n)!;
-                const mark = marked.get(n);
+                const mark = marks.get(n);
                 return (
                   <li>
                     <h3>{rule.label}</h3>
                     <p class="so-hint">{mark ? <>Posted {centralTime(mark.at)} by {mark.by}{mark.link && <> · <a href={mark.link} target="_blank" rel="noopener noreferrer">See the post</a></>}</> : <>By hand. {rule.hint}</>}</p>
                     <details class="so-words-peek"><summary>The words</summary><p class="so-caption" tabindex="0" role="group" aria-label={`Words for ${rule.label}`}>{post!.data.words[n] || 'No words yet. Write them under Words.'}</p></details>
                     <div class="so-row" data-js hidden><button class="cms-btn secondary" type="button" data-open={n}>Copy words and open {rule.label}</button></div>
-                    <form method="post" action={here()} class="so-mark">
+                    <form method="post" action={here()} class="so-mark" data-edit>
                       <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="tab" value="post" /><input type="hidden" name="size" value={size} /><input type="hidden" name="slide" value={slideId} />
                       {mark ? <button class="cms-btn secondary" type="submit" name="action" value={`unposted:${n}`} aria-label={`Not posted yet on ${rule.label}`}>Not posted yet</button> : (
                         <Fragment>
@@ -326,7 +390,7 @@ const state = {
               <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={version} /><input type="hidden" name="tab" value="post" /><input type="hidden" name="size" value={size} /><input type="hidden" name="slide" value={slideId} />
               <h2>Or plan it</h2>
               <p class="so-hint">{post.planAt === null ? 'A planned time is a reminder for you. The site does not post by itself.' : `Planned for ${centralTime(post.planAt)}. It is a reminder: the site does not post by itself.`}{calendar && post.planAt !== null && <> <a href="/admin/calendar">See the calendar</a></>}</p>
-              <div class="so-field"><label for="so-when">Date and time</label><input id="so-when" name="plan" type="datetime-local" value={was('plan', post.planAt === null ? '' : msToChicagoInput(post.planAt))} disabled={readOnly} /></div>
+              <div class="so-field"><label for="so-when">Date and time</label><input id="so-when" name="plan" type="datetime-local" max={`${lastMonth(chicagoDay())}-31T23:59`} value={was('plan', post.planAt === null ? '' : msToChicagoInput(post.planAt))} disabled={readOnly} /></div>
               <div class="so-row">
                 <button class="cms-btn" type="submit" name="action" value="plan" disabled={readOnly}>Put it on the plan</button>
                 {post.planAt !== null && <button class="cms-btn secondary" type="submit" name="action" value="unplan" disabled={readOnly}>Take it off the plan</button>}
@@ -348,6 +412,7 @@ const state = {
     <dialog class="so-dialog" data-dialog aria-labelledby="so-dialog-title">
       <h2 id="so-dialog-title" data-dialog-title>Saving</h2>
       <p data-dialog-say role="status"></p>
+      <p data-dialog-bar aria-hidden="true" hidden></p>
       <p class="admin-error" data-dialog-error role="alert" hidden></p>
       <div data-dialog-out></div>
       <div class="so-row"><button class="cms-btn secondary" type="button" data-dialog-close>Cancel</button></div>

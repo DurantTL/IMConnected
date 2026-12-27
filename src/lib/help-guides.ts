@@ -130,7 +130,7 @@ export const GUIDES: Guide[] = [
   ]),
   g('social', 'social', 'Make pictures and words for social networks', 'social facebook instagram threads linkedin post story square carousel video quote event share caption plan', '/admin/social', [
     'Press “New post”, choose a story, event or newsletter and what to make, then “Make the pictures”.',
-    'Change the words, photos and colours of each picture and press “Save changes”. Under “Words”, check the words for each network.',
+    'Change the words, photos and colors of each picture and press “Save changes”. Under “Words”, check the words for each network.',
     'Press “Save every picture, both sizes” for a ZIP file, or make a video under “Video”.',
     'Under “Post”, copy the words, open the network, add the pictures yourself, then press “I posted it”. The site posts nothing.',
   ]),

@@ -21,7 +21,14 @@ const stopped = (signal: AbortSignal) => { if (signal.aborted) throw new DOMExce
 
 export async function makeFilm(sources: Source[], size: SizeKey, w: number, h: number, motion: Motion, each: number, say: (words: string) => void, signal: AbortSignal): Promise<Film> {
   const shots: Shot[] = [];
-  const done = () => { for (const s of shots) s.live?.done(); shots.length = 0; };
+  /** Gives the memory of every canvas back at once: a set can hold a hundred of them, and Safari waits long to do it. */
+  const done = () => {
+    for (const s of shots) {
+      s.live?.done();
+      for (const canvas of [s.whole, s.ground, ...s.parts.map((p) => p.image)]) if (canvas) { canvas.width = 0; canvas.height = 0; }
+    }
+    shots.length = 0;
+  };
   try {
     for (const [i, source] of sources.entries()) {
       say(`Getting picture ${i + 1} of ${sources.length} ready…`);
@@ -116,11 +123,18 @@ export function run(film: Film, ctx: CanvasRenderingContext2D, signal: AbortSign
 }
 
 /** Records the film. `sound` was made in the click that asked, so the browser lets it play. */
-export async function record(film: Film, type: string, sound: { context: AudioContext; file: File } | null, say: (words: string) => void, signal: AbortSignal): Promise<Blob> {
+export async function record(film: Film, type: string, sound: { context: AudioContext; file: File } | null, say: (words: string) => void, progress: (done: number) => void, signal: AbortSignal): Promise<Blob> {
   const stage = document.createElement('canvas');
   stage.width = film.width; stage.height = film.height;
   const ctx = stage.getContext('2d');
   if (!ctx) throw new PictureError('This browser could not make the video.');
+  try {
+    return await take(film, type, sound, say, progress, signal, stage, ctx);
+  } finally {
+    stage.width = 0; stage.height = 0;
+  }
+}
+async function take(film: Film, type: string, sound: { context: AudioContext; file: File } | null, say: (words: string) => void, progress: (done: number) => void, signal: AbortSignal, stage: HTMLCanvasElement, ctx: CanvasRenderingContext2D): Promise<Blob> {
   let audio: MediaStreamTrack | null = null, player: AudioBufferSourceNode | null = null;
   if (sound) {
     try {
@@ -157,9 +171,10 @@ export async function record(film: Film, type: string, sound: { context: AudioCo
       recorder.onstop = () => resolve();
       recorder.onerror = () => reject(new PictureError('The video could not be recorded in this browser.'));
     });
+    say(`Making the video. It takes about ${Math.round(film.seconds)} seconds. Keep this page open.`);
     recorder.start(500);
     player?.start();
-    await run(film, ctx, either, (t) => say(`Making the video: ${Math.min(100, Math.round((t / film.seconds) * 100))}%. Keep this page open.`));
+    await run(film, ctx, either, (t) => progress(t / film.seconds));
     await new Promise((next) => setTimeout(next, 250));
     recorder.stop();
     await ended;

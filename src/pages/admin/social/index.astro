@@ -67,7 +67,7 @@ const href = (show: string, page = 1) => `/admin/social${show === 'all' ? (page 
             ))}
           </fieldset>
           <div class="so-field">
-            <label for="so-colors">Colours</label>
+            <label for="so-colors">Colors</label>
             <select id="so-colors" name="colors">{Object.entries(COLOR_SETS).map(([key, c]) => <option value={key} selected={typed.colors === key}>{c.label}</option>)}</select>
           </div>
           {groups.length > 1 || groups[0].key !== '' ? (

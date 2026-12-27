@@ -70,6 +70,11 @@
 .so-strip a[aria-current] { border-color: var(--adm-gold); }
 .so-thumb { display: block; border-radius: 5px; overflow: hidden; }
 .so-flag { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--adm-danger, var(--adm-coral)); color: var(--adm-on-fill, #fff); font-weight: 800; font-size: .8rem; }
+.so-typed { border: 1px solid var(--adm-gold); border-radius: 12px; padding: 4px 16px; margin: 0 0 20px; max-width: 46rem; }
+.so-look { margin: -8px 0 12px; }
+.admin .so-page .so-look input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--adm-gold); }
+[data-dialog-bar] { margin: 0 0 12px; font-size: 1.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.so-count:empty { display: none; }
 .so-save-box { border-top: 1px solid var(--adm-line); margin-top: 16px; padding-top: 8px; }
 .so-other { border-top: 1px solid var(--adm-line); margin: 12px 0; }
 .so-nets { display: flex; flex-wrap: wrap; column-gap: 16px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
@@ -89,7 +94,15 @@
 .so-dialog video, .so-dialog canvas, .so-dialog img { display: block; max-width: 100%; max-height: 55dvh; margin: 0 auto 12px; }
 .so-dialog a[download] { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
 
+/* On a narrow screen the fields come soon: a smaller picture, and beside words, video and posting only the row of little ones. */
 @media (max-width: 60rem) {
-  .so-grid { grid-template-columns: minmax(0, 1fr); }
-  .so-feed { max-width: 22rem; }
+  .so-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .so-feed { width: auto; border: 0; border-radius: 0; background: none; }
+  .so-feed-head, .so-feed .so-caption, .so-where { display: none; }
+  .so-stage .so-chips { margin-bottom: 8px; }
+  .so-picture { width: min(calc(100vw - 48px), calc(36vh * .8)); width: min(calc(100vw - 48px), calc(36svh * .8)); }
+  .so-picture[data-size="tall"] { width: calc(36vh * .5625); width: calc(36svh * .5625); }
+  .so-picture[data-size="square"] { width: min(calc(100vw - 48px), 36vh); width: min(calc(100vw - 48px), 36svh); }
+  .so-page:not([data-tab="pictures"]) .so-feed { display: none; }
+  .so-page:is([data-tab="words"], [data-tab="post"]) .so-stage .so-chips { display: none; }
 }

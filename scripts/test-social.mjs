@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire, registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 registerHooks({ resolve(spec, context, next) {
   try { return next(spec, context); } catch (err) { if (spec.startsWith('.') && !/\.\w+$/.test(spec)) return next(`${spec}.ts`, context); throw err; }
@@ -18,6 +19,8 @@ registerHooks({ resolve(spec, context, next) {
 const R = await import('../src/lib/social-rules.ts');
 const S = await import('../src/lib/social-sets.ts');
 const D = await import('../src/lib/design-data.ts');
+const F = await import('../src/lib/social-fit.ts');
+const H = await import('../src/lib/design-render.ts');
 const Z = await import('../src/scripts/social/zip.ts');
 
 const ROOT = process.cwd();
@@ -166,6 +169,17 @@ async function create(who, source, set, group = '') {
 
 const WORDS = { title: 'A made-up choir sings on the hill', summary: 'Neighbors joined an evening of hymns and soup.', site: 'IMConnected', domain: 'news.example.invalid', section: 'News', day: 'Saturday, May 2', place: 'Hill Hall', inside: [] };
 const LONG_WORD = 'Antidisestablishmentarianism';
+const LONG_TITLE = 'A made-up congregation opens its new kitchen and shares four hundred warm suppers with neighbors across three quiet towns';
+const LONG_SUMMARY = 'Volunteers from three made-up towns cooked, packed and carried warm suppers to families, students and travelers all week long. The kitchen opened on Monday after a year of careful planning. Neighbors stayed to talk, sing and wash the dishes, and many of them asked when the next supper would be held here again.';
+const LONG_NAME = 'Made-Up River Valley Synthetic Conference of Neighborly Congregations';
+const LONG_PLACE = 'The Synthetic Fellowship Hall behind the Old Mill, 1234 Made-Up Road, West Synthetic Springs';
+const SIZE_KEYS = ['phone', 'tall', 'square'];
+const ref = (key, more = {}) => ({ key, r: 0.625, px: 50, py: 50, z: 1, whole: false, ...more });
+const refs = (n, more = {}) => Array.from({ length: n }, (_, i) => ref(`p${i + 1}`, more));
+/** The ratio of two colors (WCAG). */
+const contrast = (a, b) => { const l = (c) => { const [r, g, b_] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b_; }; const [x, y] = [l(a), l(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+/** Every weekday with every month, on days of two digits. */
+const DATES = (() => { const out = []; for (let wd = 0; wd < 7; wd++) for (let m = 0; m < 12; m++) for (let d = 22; d < 29; d++) { const t = new Date(Date.UTC(2027, m, d)); if (t.getUTCDay() === wd) { out.push(t.toISOString().slice(0, 10)); break; } } return out; })();
 
 // ================= 1. the rules =================
 /** Reads a ZIP of stored files, checking each file's checksum. */
@@ -187,6 +201,105 @@ function unzip(bytes) {
   return out;
 }
 
+/** One test for each finding of the first review that can be seen without a server. */
+async function fixedRules(link) {
+  const own = 'news.example.invalid';
+  // What X's own counter (twitter-text) gives for each of these.
+  const official = [["See imsda.org", 27], ["See imsda.org/camp today", 33], ["Go https://news.example.org/a.", 27], ["(https://news.example.org/a)", 25], ["https://news.example.org/a, and", 28], ["www.example.com", 23], ["© 2026 ™", 9], ["é ñ ü", 5], ["中文", 4], ["日本語 テスト", 13], ["👨‍👩‍👧 👍🏽 🇺🇸 1️⃣", 11], ["a… “q” – —", 11], ["• one", 6], ["Привет", 6], ["नमस्ते", 6], ["한국어", 6], ["me@example.com", 14], ["https://localhost/a", 19], ["https://news.example.org/é?x=1#y", 23], ["→ ✓ ★ ☎", 11], ["a\n\nb", 4], ["https://a.org/x中文", 27], ["imsda.org.", 24], ["imsda.org, yes", 28], ["(imsda.org)", 25], ["imsda.org/a_(b)", 23], ["https://a.org/a_(b).", 24], ["https://a.org/a)", 24], ["x.imsda.org/camp?y=2024.", 24], ["Hello.Then more", 15], ["end.In the", 27], ["file.txt", 8], ["3.50 or 4.co", 31], ["v1.2.3", 6], ["@imsda.org", 10], ["#imsda.org", 10], ["$imsda.org", 10], ["a-imsda.org", 23], ["-imsda.org", 10], ["_imsda.org", 10], ["http://a.org", 23], ["HTTPS://A.ORG/B", 23], ["https://a.org:8080/x", 23], ["https://a.org?x=1", 23], ["https://a.org/?x=1&y=2!", 24], ["imsda.church", 23], ["camp.imsda.org", 23], ["bit.ly/abc", 23], ["youtu.be/abc", 23], ["https://a.org/“x”", 26], ["see…imsda.org", 28], ["imsda.orgs", 10], ["imsda.org-", 10], ["ⓘ ℹ️ ☀ ☀️ ❤ ❤️ ✝ ✝️", 23], ["1", 1], ["a.org b.org", 47], ["a.org/b.org", 23], ["http://www.a.org/@user/", 23], ["http://www.a.org/@user", 23], ["a.org/#top", 23], ["https://a.org/x’s", 25], ["St.John", 7], ["amen.Go", 7], ["https://a.org/x—y", 25], ["e.g. this", 9], ["U.S.A.", 6], ["a.m. to 5 p.m.", 14], ["imsda.it", 23], ["imsda.it/x", 23]];
+  const wrong = official.filter(([text, n]) => R.countLetters('x', text) !== n);
+  check('X: counted like its own counter', wrong.length === 0, JSON.stringify(wrong.map(([t, n]) => [t, n, R.countLetters('x', t)])));
+  check('X: our own address counts as a link whatever its ending', R.countLetters('x', `See ${own}/a.`, own) === 28 && R.countLetters('x', `See ${own}/a.`) === `See ${own}/a.`.length);
+  check('Instagram: 30 hashtags and 20 names at most', R.otherLimits('ig', '#a '.repeat(30)) === '' && /30/.test(R.otherLimits('ig', '#a '.repeat(31))) && /20/.test(R.otherLimits('ig', '@a '.repeat(21))) && R.otherLimits('fb', '#a '.repeat(31)) === '');
+  for (const net of ['x', 'th']) {
+    let ok = true;
+    for (const lead of ['', 'a']) try { const text = new URL(R.openUrl(net, lead + '😀'.repeat(1100), link)).searchParams.get('text'); ok &&= text.length <= 2000 && !text.includes('\ufffd') && text.isWellFormed(); } catch { ok = false; }
+    check(`opening ${net} never splits an emoji`, ok);
+  }
+  const emoji = S.makeSlide(1, 'words', 'navy', WORDS, []);
+  S.setWords(emoji, S.wordBoxes(emoji)[0].id, `a${'👨‍👩‍👧'.repeat(120)}`);
+  check('nor does a box of words', emoji.design.layers[1].text.length <= 500 && /^a(👨‍👩‍👧)+$/u.test(S.wordBoxes(emoji)[0].text), S.wordBoxes(emoji)[0].text.slice(-9));
+  check('file names keep the letters under accents', R.fileSlug('Reunión de jóvenes: ¡Año Nuevo!') === 'reunion-de-jovenes-ano-nuevo' && R.fileSlug('中文') === 'post');
+
+  // A newer release's data, wherever it is.
+  const base = S.emptyData();
+  base.photos = refs(4).map((p) => ({ ...p, from: 'story', slug: 'made-up', sha: 'a'.repeat(64) }));
+  base.slides = [...S.makeSet('news', 'navy', WORDS, base.photos), ...S.makeSet('phone', 'navy', WORDS, base.photos, 5)];
+  base.words = { fb: 'Made up' }; base.nets = ['fb'];
+  check('what this release writes reads back whole', !S.readData(S.writeData(base)).newer && isDeepStrictEqual(JSON.parse(S.writeData(S.readData(S.writeData(base)).data)), JSON.parse(S.writeData(base))));
+  const newer = {
+    'an unknown network': (v) => { v.nets.push('zz'); }, 'words for an unknown network': (v) => { v.words.zz = 'x'; }, 'words that are not text': (v) => { v.words.fb = { a: 1 }; }, 'words that are too long': (v) => { v.words.fb = 'x'.repeat(70000); },
+    'an extra key': (v) => { v.extra = 1; }, 'an extra key on a picture': (v) => { v.slides[0].extra = 1; }, 'an extra key on a photo': (v) => { v.photos[0].extra = 1; }, 'an extra key on a phone': (v) => { v.slides[4].screen.tilt = 1; },
+    'an extra key in a design': (v) => { v.slides[0].design.extra = 1; }, 'an extra key on a layer': (v) => { v.slides[0].design.layers[0].extra = 1; }, 'a label that is not text': (v) => { v.slides[0].labels['1'] = 7; },
+    'a number out of range': (v) => { v.slides[0].design.layers[0].x = 400; }, 'a zoom out of range': (v) => { v.photos[0].z = 9; }, 'thirteen pictures': (v) => { while (v.slides.length < 13) v.slides.push({ ...v.slides[0], id: 100 + v.slides.length }); },
+    'an unknown kind': (v) => { v.slides[0].kind = 'hologram'; }, 'unknown colors': (v) => { v.slides[0].colors = 'neon'; }, 'a photo from elsewhere': (v) => { v.photos[0].from = 'cloud'; }, 'nets that are not a list': (v) => { v.nets = 'fb'; }, 'a missing count': (v) => { delete v.next; },
+  };
+  for (const [name, change] of Object.entries(newer)) { const v = structuredClone(base); change(v); check(`read only: ${name}`, S.readData(JSON.stringify(v)).newer); }
+
+  // Pictures.
+  const box = (l, size) => { const p = { ...l, ...l.at?.[size] }, tall = { phone: 1.25, tall: 16 / 9, square: 1 }[size]; return { x: p.x, y: p.y, right: p.x + p.w, end: p.y + ((p.h ?? 0) * p.w) / tall }; };
+  const photosOn = (s) => S.drawable(s).layers.filter((l) => l.type === 'photo');
+  for (const set of R.SOCIAL_SETS) {
+    const none = S.makeSet(set.key, 'navy', WORDS, []);
+    const html = none.map((s) => SIZE_KEYS.map((size) => H.renderDesign(S.drawable(s), size, { id: 't', story: S.screenOf(s, [], WORDS.title, WORDS.summary), photo: () => null })).join('')).join('');
+    check(`${set.key}: without a photo nothing stands in for one`, none.every((s) => s.kind !== 'collage' && !photosOn(s).length) && !/No photo/.test(html) && !/<img/.test(html));
+  }
+  const spots = new Set();
+  for (const n of [1, 2, 3, 4]) {
+    const s = S.makeSet('news', 'navy', WORDS, refs(n)).find((x) => x.kind === 'collage'), on = photosOn(s);
+    spots.add(JSON.stringify(on.map((l) => l.at)));
+    check(`${n} photo${n > 1 ? 's' : ''}: each shown once, side by side`, on.length === n && new Set(on.map((l) => l.key)).size === n && SIZE_KEYS.every((size) => on.every((a, i) => on.every((b, j) => { const p = box(a, size), q_ = box(b, size); return i === j || p.right <= q_.x || q_.right <= p.x || p.end <= q_.y || q_.end <= p.y; }))));
+  }
+  check('each number of photos has its own layout', spots.size === 4);
+  for (const kind of ['cover', 'event', 'card', 'photo']) {
+    const s = S.makeSlide(1, kind, 'navy', WORDS, refs(2)), all = S.drawable(s).layers, at = all.findIndex((l) => l.type === 'photo');
+    const over = all.slice(at + 1).filter((l) => l.type === 'shape');
+    check(`${kind}: the middle of the photo is in the part people see`, SIZE_KEYS.every((size) => {
+      const p = box(all[at], size), mid = (p.y + p.end) / 2, first = Math.min(...over.map((l) => box(l, size).y).filter((y) => y > 1));
+      return over.every((l) => { const b = box(l, size); return b.y > mid || b.end < mid; }) && (first - p.y) / (p.end - p.y) > 0.68;
+    }));
+  }
+  const crop = photosOn(S.makeSlide(1, 'cover', 'navy', WORDS, [ref('p1', { px: 20, py: 80, z: 1.5 })]))[0];
+  check('a photo keeps the story’s crop', crop.px === 20 && crop.py === 80 && crop.z === 1.5);
+  for (const kind of ['cover', 'collage', 'event', 'details', 'card', 'photo']) {
+    const s = S.makeSlide(1, kind, 'navy', WORDS, [ref('p1', { r: 1.414, whole: true })]), all = S.drawable(s).layers, at = all.findIndex((l) => l.type === 'photo'), l = all[at];
+    check(`${kind}: a flyer is whole and nothing lies over it`, l && l.z === 1 && l.mask === 'rect' && SIZE_KEYS.every((size) => {
+      const p = box(l, size);
+      return Math.abs(l.at[size].h - 1.41) < 0.01 && p.x >= 0 && p.right <= 100 && p.y >= 0 && all.slice(at + 1).filter((o) => o.type === 'shape').every((o) => { const b = box(o, size); return b.y >= p.end - 0.2 || b.end <= p.y + 0.2 || b.x >= p.right || b.right <= p.x; });
+    }));
+  }
+  const phone = S.screenOf(S.makeSlide(1, 'phone', 'navy', WORDS, [ref('p1', { r: 1.414, whole: true, px: 30 })]), [ref('p1', { r: 1.414 })], 't', 's');
+  check('a phone shows the flyer whole too', phone.key === 'p1' && phone.look.h === 1.414);
+
+  // Words: one line for a date, a readable size, and room for all of them.
+  const small = [], wide = [], languages = [];
+  for (const date of DATES) for (const lang of ['en', 'es', 'fr']) {
+    const day = R.eventDay(date, lang);
+    for (const kind of ['event', 'details', 'savedate']) for (const photos of [[], refs(1)]) {
+      const s = S.makeSlide(1, kind, 'navy', { ...WORDS, day, place: LONG_PLACE, lang }, photos), l = s.design.layers.find((x) => s.labels[x.id] === 'Date');
+      for (const size of SIZE_KEYS) { if (F.widthOf(day, l) * l.at[size].s > l.at[size].w) wide.push(`${kind} ${size} ${day}`); if (l.at[size].s < F.READABLE) small.push(`${kind} ${size} ${day}`); }
+    }
+  }
+  check('all 84 weekday and month pairs, in three languages, stay on one readable line', DATES.length === 84 && !wide.length && !small.length, [...wide, ...small].slice(0, 5).join('; '));
+  for (const kind of Object.keys(S.SLIDE_KINDS)) for (const n of [0, 2]) {
+    const s = S.makeSlide(1, kind, 'navy', { ...WORDS, title: LONG_TITLE, summary: LONG_SUMMARY, site: LONG_NAME, place: LONG_PLACE }, refs(n));
+    check(`${kind}, ${n} photos: long words stay at 34 pixels of 1080 or more`, !S.smallWords(s).length, S.smallWords(s).join());
+  }
+  check('an organization’s name, an address and a date are never cut', Object.keys(S.SLIDE_KINDS).every((kind) => S.wordBoxes(S.makeSlide(1, kind, 'navy', { ...WORDS, title: LONG_TITLE, summary: LONG_SUMMARY, site: LONG_NAME, domain: 'a-long-made-up-address.example.invalid', day: 'Wednesday, September 22' }, refs(1))).every((b) => !['Name', 'Web address', 'Date'].includes(b.label) || !b.text.includes('…'))));
+  const card = S.wordBoxes(S.makeSlide(1, 'card', 'navy', { ...WORDS, title: LONG_TITLE, summary: LONG_SUMMARY }, refs(1))).find((b) => b.label === 'Summary').text;
+  check('a long summary ends at a sentence or a word', card.length < LONG_SUMMARY.length && LONG_SUMMARY.startsWith(card.replace(/…$/, '')) && (/[.!?]$/.test(card) || (card.endsWith('…') && /^[\s,.]/.test(LONG_SUMMARY.slice(card.length - 1)))), card);
+  const typed = S.makeSlide(1, 'card', 'navy', WORDS, refs(1)), room = S.wordBoxes(typed).find((b) => b.label === 'Summary');
+  S.setWords(typed, room.id, LONG_SUMMARY + LONG_SUMMARY.slice(0, 150));
+  check('a person’s own long words are kept, and the page can say they are small', S.wordBoxes(typed).find((b) => b.id === room.id).text === LONG_SUMMARY + LONG_SUMMARY.slice(0, 150) && S.smallWords(typed).join() === 'Summary');
+  for (const [name, { colors }] of Object.entries(R.COLOR_SETS)) {
+    const s = S.makeSlide(1, 'cover', name, WORDS, refs(1)), words = s.design.layers.find((l) => s.labels[l.id] === 'Name');
+    check(`${name}: the name on the cover lies on its own strip`, contrast(words.color, colors[0]) >= 4.5 && SIZE_KEYS.every((size) => s.design.layers.some((l) => l.type === 'shape' && l.shape === 'rect' && l.color === colors[0] && s.design.layers.indexOf(l) < s.design.layers.indexOf(words) && box(l, size).y <= words.at[size].y && box(l, size).end >= words.at[size].y + words.at[size].room / { phone: 1.25, tall: 16 / 9, square: 1 }[size] - 1.5)));
+  }
+  for (const [lang, save, full] of [['es', 'Reserva la fecha', 'Lee'], ['fr', 'Réservez la date', 'Lire l’article complet'], ['en', 'Save the date', 'Read']]) {
+    const s = JSON.stringify([S.makeSlide(1, 'savedate', 'navy', { ...WORDS, lang }, []), S.makeSlide(2, 'closing', 'navy', { ...WORDS, lang }, [])]);
+    if (!s.includes(save) || !s.includes(full)) languages.push(lang);
+  }
+  check('the fixed phrases follow the story’s language', !languages.length && R.eventDay('2027-09-22', 'es') === 'Miércoles, 22 de septiembre' && /septembre/.test(R.eventDay('2027-09-22', 'fr')) && /minuto/.test(R.startWords('fb', 'invite', { title: 'T', summary: 'S', link, day: '', place: '', tags: [], lang: 'es' })) && S.makeSlide(1, 'savedate', 'navy', { ...WORDS, lang: 'so' }, []).design.layers.some((l) => l.text === 'Save the date'), languages.join());
+}
 async function rules() {
   section('the rules');
   const link = 'https://news.example.invalid/stories/a-very-long-address-that-would-not-fit-otherwise/';
@@ -200,30 +313,31 @@ async function rules() {
     const text = R.startWords(net, tone, from);
     check(`starting words fit ${net} (${tone})`, R.countLetters(net, text) <= R.network(net).limit && (net === 'ig' ? !text.includes('https://') : text.includes(link)), `${R.countLetters(net, text)}`);
   }
-  check('open addresses', R.openUrl('x', 'a & b', link) === 'https://x.com/intent/post?text=a%20%26%20b' && R.openUrl('li', 'w', link).endsWith(encodeURIComponent(link)) && R.openUrl('ig', 'w', link) === 'https://www.instagram.com/');
+  check('open addresses', R.openUrl('x', 'a & b', link) === 'https://x.com/intent/tweet?text=a%20%26%20b' && R.openUrl('th', 'a & b', link) === 'https://www.threads.com/intent/post?text=a%20%26%20b' && R.openUrl('li', 'w', link).endsWith(encodeURIComponent(link)) && R.openUrl('ig', 'w', link) === 'https://www.instagram.com/');
   check('a posted link is https only', R.postLink('') === '' && R.postLink('https://example.invalid/p/1') === 'https://example.invalid/p/1' && ['http://example.invalid', 'javascript:alert(1)', 'https://a:b@example.invalid', 'https://x', 'nope', 'https://exa mple.invalid'].every((l) => R.postLink(l) === null));
 
   for (const set of R.SOCIAL_SETS) for (const colors of Object.keys(R.COLOR_SETS)) {
-    const slides = S.makeSet(set.key, colors, set.key === 'phone' ? { ...WORDS, inside: ['One', 'Two'] } : WORDS, ['p1', 'p2']);
+    const slides = S.makeSet(set.key, colors, set.key === 'phone' ? { ...WORDS, inside: ['One', 'Two'] } : WORDS, [ref('p1'), ref('p2')]);
     check(`${set.key}/${colors}: every picture is a design Studio accepts`, slides.length >= 2 && slides.every((s) => D.checkDesign(JSON.parse(JSON.stringify(s.design))).ok), slides.map((s) => D.checkDesign(s.design).error).join());
   }
   for (const kind of Object.keys(S.SLIDE_KINDS)) {
     const s = S.makeSlide(1, kind, 'navy', { ...WORDS, title: `${LONG_WORD} `.repeat(14).trim(), summary: `${LONG_WORD} `.repeat(20).trim() }, []);
     check(`${kind}: long words and no photo still make a design`, D.checkDesign(JSON.parse(JSON.stringify(s.design))).ok, D.checkDesign(s.design).error);
   }
-  const [cover] = S.makeSet('news', 'navy', WORDS, ['p1']);
+  const [cover] = S.makeSet('news', 'navy', WORDS, [ref('p1')]);
   const headline = S.wordBoxes(cover).find((b) => b.label === 'Headline');
   const layer = () => cover.design.layers.find((l) => l.id === headline.id);
   const size = layer().at.phone.s;
   S.setWords(cover, headline.id, 'A much longer made-up headline '.repeat(6));
   check('longer words are made smaller', layer().at.phone.s < size, `${size} ${layer().at.phone.s}`);
   S.setWords(cover, headline.id, 'Hi');
-  check('and short words are never larger than the box allows', layer().at.phone.s <= cover.most[headline.id][0]);
+  check('and short words are never larger than the box allows', layer().at.phone.s <= 9 && layer().at.tall.s <= 10 && layer().at.square.s <= 7.6);
   S.recolor(cover, 'forest');
-  check('a colour set changes the colours', cover.design.bg.color === R.COLOR_SETS.forest.colors[0] && !JSON.stringify(cover.design.layers).includes(R.COLOR_SETS.navy.colors[2]) && cover.colors === 'forest');
+  check('a color set changes the colors', cover.design.bg.color === R.COLOR_SETS.forest.colors[0] && !JSON.stringify(cover.design.layers).includes(R.COLOR_SETS.navy.colors[2]) && cover.colors === 'forest');
   const d = S.emptyData(); d.slides = [cover];
   check('stored data reads back', !S.readData(S.writeData(d)).newer && S.readData(S.writeData(d)).data.slides.length === 1);
   check('a newer release’s data is read only', S.readData('{"v":2}').newer && S.readData('nope').newer && S.readData(S.writeData({ ...d, photos: [{ key: 'p1', from: 'somewhere', slug: '', sha: 'x' }] })).newer);
+  await fixedRules(link);
   const made = Buffer.from(await (await Z.zip([['a.txt', 'héllo'], ['b.bin', new Blob([new Uint8Array([1, 2, 3])])]])).arrayBuffer());
   const got = unzip(made);
   check('the zip opens', got.map((f) => f.name).join() === 'a.txt,b.bin' && got[0].file.toString() === 'héllo' && got[1].file.length === 3);
@@ -346,9 +460,9 @@ async function serverChecks() {
   const headline = textsOf(first)[textsOf(first).length > 2 ? 2 : 0];
   let r = await press('editor', p.id, 'pictures', 'save', { [`t${headline.id}`]: 'New made-up words', title: 'Supper post', colors: 'plum' });
   d = data(p.id);
-  check('words, name and colours are saved', r.status === 303 && d.slides[0].design.layers.find((l) => l.id === headline.id).text === 'New made-up words' && row(p.id).title === 'Supper post' && d.slides[0].colors === 'plum' && d.slides[1].colors === 'navy', `${r.status} ${r.text.slice(0, 300)}`);
+  check('words, name and colors are saved', r.status === 303 && d.slides[0].design.layers.find((l) => l.id === headline.id).text === 'New made-up words' && row(p.id).title === 'Supper post' && d.slides[0].colors === 'plum' && d.slides[1].colors === 'navy', `${r.status} ${r.text.slice(0, 300)}`);
   r = await press('editor', p.id, 'pictures', 'save', { colors: 'teal', every: '1' });
-  check('colours on every picture', data(p.id).slides.every((s) => s.colors === 'teal'));
+  check('colors on every picture', data(p.id).slides.every((s) => s.colors === 'teal'));
   r = await press('editor', p.id, 'pictures', 'down');
   check('a picture moves later', r.status === 303 && data(p.id).slides[1].id === first.id, `${r.status}`);
   await press('editor', p.id, 'pictures', 'up', {}, { slide: first.id });
@@ -446,7 +560,7 @@ async function serverChecks() {
   else {
     const q1 = await create('editor', 'story:synthetic-one', 'quote');
     const layer = data(q1.id).slides[0];
-    r = await press('editor', q1.id, 'pictures', 'save', { photo_bg: `library:${libSha}` }, { slide: data(q1.id).slides[1].id });
+    r = await press('editor', q1.id, 'pictures', 'save', { [`photo_${S.photoBoxes(data(q1.id).slides[1])[0].id}`]: `library:${libSha}` }, { slide: data(q1.id).slides[1].id });
     const ref = data(q1.id).photos.find((x) => x.from === 'library');
     check('a library photo is chosen', r.status === 303 && ref?.sha === libSha, `${r.status} ${r.text.slice(0, 200)} ${layer.id}`);
     check('and served', (await get(`/api/admin/social/${q1.id}/photo/${ref?.key}`, 'editor')).status === 200);
@@ -454,6 +568,7 @@ async function serverChecks() {
     check('a hidden one is not', (await get(`/api/admin/social/${q1.id}/photo/${ref?.key}`, 'editor')).status === 404);
   }
 
+  await fixedOnServer();
   section('deleting and the record');
   r = await press('editor', p.id, 'post', 'delete');
   check('deleting needs the tick', r.status === 400 && !!row(p.id), `${r.status}`);
@@ -465,6 +580,119 @@ async function serverChecks() {
   check('nothing typed reaches the logs', !/SECRETLINK|Typed in an old tab|Short and made up|SECRET-PLACE/.test(logs.join('')));
   check('stories and drafts are untouched by all of it', JSON.stringify([q('SELECT * FROM drafts'), q('SELECT * FROM stories'), q('SELECT * FROM story_photos')]).length > 0 && JSON.stringify(q('SELECT * FROM drafts')) === JSON.stringify(JSON.parse(drafts)[0]));
   await stop();
+}
+
+/** One test for each finding of the first review that needs the server. */
+async function fixedOnServer() {
+  section('findings of the first review');
+  const page = async (id, tab = 'pictures', slide = '', who = 'editor') => (await get(`/admin/social/${id}?tab=${tab}${slide ? `&slide=${slide}` : ''}`, who)).text;
+  const formOf = async (id, tab, slide = '', who = 'editor') => forms(await page(id, tab, slide, who)).find((f) => f.buttons.includes('save')).form;
+  const boxesOf = (html) => [...html.matchAll(/<textarea\b([^>]*)>([\s\S]*?)<\/textarea>/g)].map((m) => ({ name: /\bname="([^"]*)"/.exec(m[1])?.[1] ?? '', readonly: /\sreadonly/.test(m[1]), text: unescape(m[2]) }));
+
+  // Someone else is signed in: the first person's words are not put on their page.
+  const p = await create('editor', 'story:synthetic-one', 'news');
+  for (const [tab, field] of [['words', 'words_fb'], ['pictures', 'title']]) {
+    const form = await formOf(p.id, tab);
+    form.set(field, 'PRIVATE typed by the first person');
+    const r = await press('admin', p.id, tab, 'save', {}, { from: form });
+    check(`someone else signed in (${tab}): refused, and the first person’s words are not on the page`, r.status === 409 && /signed in/i.test(r.text) && !r.text.includes('PRIVATE typed') && !/data-unsaved/.test(r.text), `${r.status}`);
+  }
+
+  // A conflict after the picture was removed: every typed word is shown to be copied, and none lands in another box.
+  let slide = data(p.id).slides[0];
+  const old = await formOf(p.id, 'pictures', slide.id);
+  const typed = S.wordBoxes(slide).map((b, i) => { old.set(`t${b.id}`, `LOST WORDS ${i}`); return `LOST WORDS ${i}`; });
+  await press('admin', p.id, 'pictures', 'remove', {}, { slide: slide.id });
+  let r = await press('editor', p.id, 'pictures', 'save', {}, { from: old });
+  let shown = boxesOf(r.text);
+  check('a removed picture: every typed box is under “What you typed”', r.status === 409 && r.text.includes('What you typed') && typed.every((t) => shown.some((b) => b.readonly && !b.name && b.text === t)), JSON.stringify(shown.map((b) => b.text)));
+  check('and none in another picture’s box', !shown.some((b) => b.name && b.text.includes('LOST WORDS')));
+  check('what it says is the picture and the box', /Cover: Headline/.test(r.text));
+  // The same number on another picture must not be taken for it either.
+  slide = data(p.id).slides[0];
+  const same = await formOf(p.id, 'pictures', slide.id);
+  same.set(`t${S.wordBoxes(slide)[0].id}`, 'KEPT IN ITS BOX');
+  await press('admin', p.id, 'words', 'save', { words_fb: 'newer' });
+  r = await press('editor', p.id, 'pictures', 'save', {}, { from: same });
+  check('a picture that is still there gets its words back', r.status === 409 && boxesOf(r.text).some((b) => b.name === `t${S.wordBoxes(slide)[0].id}` && b.text === 'KEPT IN ITS BOX') && !r.text.includes('What you typed') && /data-unsaved/.test(r.text), `${r.status}`);
+  // A network was unticked meanwhile.
+  await press('editor', p.id, 'words', 'save', { net_x: '1' });
+  const words = await formOf(p.id, 'words');
+  words.set('words_x', 'TYPED FOR X');
+  const without = await formOf(p.id, 'words'); without.delete('net_x');
+  await press('admin', p.id, 'words', 'save', { page_user: String(PEOPLE.admin.id) }, { from: without });
+  r = await press('editor', p.id, 'words', 'save', {}, { from: words });
+  check('an unticked network: its words are shown to be copied', r.status === 409 && boxesOf(r.text).some((b) => b.readonly && b.text === 'TYPED FOR X') && /Words for X/.test(r.text), `${r.status}`);
+  check('the changed page is marked unsaved, an ordinary one is not', /data-unsaved/.test(r.text) && !/data-unsaved/.test(await page(p.id, 'words')));
+
+  // Data from a newer release: shown, never written over.
+  const stored = row(p.id);
+  const later = JSON.stringify({ ...JSON.parse(stored.data), nets: ['fb', 'zz'], later: 1 });
+  run('UPDATE social_posts SET data = ? WHERE id = ?', later, p.id);
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ action: 'save', tab: 'words', wordfields: '1', words_fb: 'x', version: String(stored.version), page_user: String(PEOPLE.editor.id) })) form.set(k, v);
+  r = await req('editor', 'POST', `/admin/social/${p.id}`, form);
+  check('a newer release’s data is read only and stays as it was', r.status !== 303 && row(p.id).data === later && (await get(`/admin/social/${p.id}`, 'editor')).status === 200, `${r.status}`);
+  run('UPDATE social_posts SET data = ? WHERE id = ?', stored.data, p.id);
+
+  // The phone's photo can be put right after the story's first photo is replaced.
+  story('synthetic-phone', 'A made-up phone story', { photo: png(1300, 900, '', 33) });
+  const ph = await create('editor', 'story:synthetic-phone', 'phone');
+  const lead = one("SELECT p.* FROM story_photos p JOIN stories s ON s.id = p.story_id WHERE s.slug = 'synthetic-phone'");
+  const fresh = png(1200, 700, '', 66);
+  fs.writeFileSync(path.join(dataDir, 'media', 'stories', 'synthetic-phone', `${sha(fresh)}.png`), fresh);
+  run('UPDATE story_photos SET path = ?, sha256 = ? WHERE id = ?', `stories/synthetic-phone/${sha(fresh)}.png`, sha(fresh), lead.id);
+  run("UPDATE stories SET rev = rev + 1 WHERE slug = 'synthetic-phone'");
+  for (const s of data(ph.id).slides) await press('editor', ph.id, 'pictures', 'save', Object.fromEntries(S.photoBoxes(s).map((b) => [`photo_${b.id}`, `story:synthetic-phone:${sha(fresh)}`])), { slide: s.id });
+  const all = await Promise.all(data(ph.id).slides.map((s) => page(ph.id, 'pictures', s.id)));
+  check('a phone’s photo is chosen again on its own menu', data(ph.id).slides.filter((s) => s.screen).length === 3 && all[0].includes('Photo on the phone') && all.every((h) => !/has been replaced or removed/.test(h)) && data(ph.id).photos.every((x) => x.sha === sha(fresh)), JSON.stringify(data(ph.id).photos.map((x) => x.sha.slice(0, 6))));
+
+  // The story's crop, a flyer, and the controls without JavaScript.
+  story('synthetic-crop', 'A made-up cropped story', { photo: png(1500, 900, '', 77), more: [[png(1100, 1000, '', 78), 'Another']] });
+  run("UPDATE story_photos SET focal_x = 25, focal_y = 70, zoom = 1.4 WHERE position = 0 AND story_id = (SELECT id FROM stories WHERE slug = 'synthetic-crop')");
+  run("UPDATE stories SET rev = rev + 1 WHERE slug = 'synthetic-crop'");
+  const cr = await create('editor', 'story:synthetic-crop', 'news');
+  const lens = (n = 0) => S.photoBoxes(data(cr.id).slides[n])[0];
+  check('the story’s crop is carried over', lens().px === 25 && lens().py === 70 && lens().z === 1.4 && data(cr.id).photos[0].r === 0.6, JSON.stringify(lens()));
+  r = await press('editor', cr.id, 'pictures', 'save', { [`px_${lens().id}`]: '80', [`z_${lens().id}`]: '2' });
+  check('no JS: a photo is moved and zoomed', r.status === 303 && lens().px === 80 && lens().py === 70 && lens().z === 2, JSON.stringify(lens()));
+  r = await press('editor', cr.id, 'pictures', 'save', { [`px_${lens().id}`]: '900' });
+  check('never out of range', lens().px === 100);
+  r = await press('editor', cr.id, 'pictures', 'save', { [`whole_${lens().id}`]: '1' });
+  check('and shown whole', lens().whole && S.photoBoxes(data(cr.id).slides[0])[0].whole && data(cr.id).slides[0].design.layers.find((l) => l.type === 'photo').at.phone.h === 0.6);
+  const evs = await create('editor', 'story:synthetic-event', 'event');
+  check('an event’s flyer starts whole', data(evs.id).slides.slice(0, 2).every((s) => S.photoBoxes(s)[0].whole));
+  story('synthetic-bare', 'A made-up story without a photo', { photo: null });
+  const bare = await create('editor', 'story:synthetic-bare', 'news');
+  check('a story without a photo: no empty boxes and no Photos picture', data(bare.id).slides.map((s) => s.kind).join() === 'cover,summary,closing' && !/No photo yet/.test(await page(bare.id)));
+  story('synthetic-es', 'Una historia inventada', { language: 'es', announcement: JSON.stringify({ kind: 'event', eventDate: '2027-09-22', location: 'Salón inventado', links: [] }) });
+  const es = await create('editor', 'story:synthetic-es', 'event');
+  check('a story in Spanish gets its phrases in Spanish', /Reserva la fecha/.test(row(es.id).data) && /Miércoles, 22 de septiembre/.test(row(es.id).data));
+
+  // The plan.
+  const zone = (ms) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Chicago', dateStyle: 'short', timeStyle: 'short' }).format(ms).replace(' ', 'T');
+  for (const [name, plan, says] of [['a past time', zone(Date.now() - 3 * 3600_000), /has passed in Central Time/], ['a far year', '2099-01-01T09:00', /calendar goes up to/], ['the skipped hour', `${new Date().getUTCFullYear() + 1}-03-${String(14 - new Date(Date.UTC(new Date().getUTCFullYear() + 1, 2, 7)).getUTCDay()).padStart(2, '0')}T02:30`, /does not exist: clocks in Central Time/]]) {
+    r = await press('editor', cr.id, 'post', 'plan', { plan });
+    check(`the plan: ${name} is refused with the reason`, r.status === 400 && says.test(r.text) && row(cr.id).plan_at === null, `${plan} ${r.status} ${/class="cms-[^"]*"[^>]*role="alert"[^>]*>([\s\S]{0,200})/.exec(r.text)?.[1] ?? ''}`);
+  }
+
+  // Finding a different story, however old.
+  for (let i = 0; i < 65; i++) story(`synthetic-many-${i}`, `Made-up story number ${i}`, { photo: null, date: '2026-11-01' });
+  story('synthetic-oldest', 'The zebra made-up picnic', { photo: null, date: '2020-01-01' });
+  const plain = await page(cr.id), found = (await get(`/admin/social/${cr.id}?find=zebra`, 'editor')).text;
+  check('a different story is found by searching', !plain.includes('story:synthetic-oldest') && /name="find"/.test(plain) && found.includes('story:synthetic-oldest') && !found.includes('story:synthetic-many-1"'));
+  check('a search is escaped', !unsafe((await get(`/admin/social/${cr.id}?find=${encodeURIComponent(HOSTILE)}`, 'editor')).text.replace(/="[^"]*"/g, '=""')));
+  r = await press('editor', cr.id, 'pictures', 'source', { source: 'story:synthetic-phone' });
+  const before = [1, 2, 3, 4];
+  check('a different story’s pictures have new numbers', r.status === 303 && data(cr.id).slides.every((s) => !before.includes(s.id)), data(cr.id).slides.map((s) => s.id).join());
+
+  // Spelling.
+  const read = (await Promise.all(['pictures', 'words', 'video', 'post'].map((t) => page(cr.id, t)))).join('') + (await get('/admin/social', 'editor')).text;
+  const doc = fs.readFileSync(path.join(ROOT, 'docs/SOCIAL.md'), 'utf8');
+  check('American spelling on the pages and in the guide', !/colou?rs?\b/i.test((read.replace(/<[^>]*>/g, ' ') + doc).replace(/colors?\b/gi, '')) && /Colors/.test(read));
+  await press('editor', p.id, 'words', 'save', { words_ig: '#a '.repeat(31) });
+  await press('editor', p.id, 'words', 'save', { net_ig: '1' });
+  check('too many hashtags are said without JavaScript', /data-more="ig"[^>]*>[^<]*30/.test(await page(p.id, 'words')));
 }
 
 // ================= 4. the browser =================
@@ -534,7 +762,7 @@ async function browserChecks() {
   await page.waitForURL(/\/admin\/social\/\d+/);
   const id = Number(/social\/(\d+)/.exec(page.url())[1]);
   await settled(page);
-  check('the preview draws the first picture with its photo', await page.$eval('.so-picture .ds-bg img', (i) => i.naturalWidth > 0));
+  check('the preview draws the first picture with its photo', await page.$eval('.so-picture [data-preview] img', (i) => i.naturalWidth > 0));
   await shot(page, 'news-1280', { fullPage: true });
   await axeCheck(page, 'a post at 1280');
   const boxes = await page.$$('.so-form textarea');
@@ -682,8 +910,150 @@ async function browserChecks() {
     check('and Enter saves, never moving or removing', row(id).title === 'Changed without JavaScript' && data(id).slides.length === 4);
     await context.close();
   }
+  await fixedInBrowser({ open, settled, shot, id, sets });
   check('no errors in the browser', errors.length === 0, errors.join(' | ').slice(0, 600));
   await c1.close();
+}
+
+/** One test for each finding of the first review that only a browser shows. */
+async function fixedInBrowser({ open, settled, shot, id, sets }) {
+  section('findings of the first review, in the browser');
+  // Every picture drawn with its real letters: nothing over anything else, nothing outside, a date on one line.
+  {
+    const p = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+    const scene = (w, h, hue, kind) => p.evaluate(([w, h, hue, kind]) => {
+      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), m = Math.min(w, h);
+      if (kind === 'flyer') { g.fillStyle = '#f6e7c1'; g.fillRect(0, 0, w, h); g.fillStyle = '#7a1f2b'; g.fillRect(0, 0, w, h * 0.16); g.fillRect(0, h * 0.88, w, h * 0.12); g.textAlign = 'center'; g.font = `bold ${w * 0.08}px serif`; ['Made-up choir', 'Hill Hall', '6:30 pm'].forEach((t, i) => g.fillText(t, w / 2, h * (0.35 + i * 0.14))); g.fillStyle = '#fff'; g.fillText('SPRING CONCERT', w / 2, h * 0.11); g.fillText('THE LAST LINE', w / 2, h * 0.955); return c.toDataURL('image/jpeg', 0.9); }
+      const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, kind ? '#fff' : `hsl(${hue},55%,62%)`); sky.addColorStop(1, kind ? '#fffbe8' : `hsl(${hue + 30},60%,82%)`); g.fillStyle = sky; g.fillRect(0, 0, w, h);
+      g.fillStyle = kind ? '#eee6c8' : `hsl(${hue + 100},35%,34%)`; g.beginPath(); g.moveTo(0, h * 0.6); g.quadraticCurveTo(w * 0.35, h * 0.4, w, h * 0.58); g.lineTo(w, h); g.lineTo(0, h); g.fill();
+      for (let i = 0; i < 5; i++) { const x = w * (0.18 + i * 0.16), y = h * (0.5 + (i % 2) * 0.04); g.fillStyle = `hsl(${hue + i * 60},50%,42%)`; g.beginPath(); g.ellipse(x, y + m * 0.28, m * 0.09, m * 0.2, 0, 0, 7); g.fill(); g.fillStyle = ['#8a5a3c', '#e0b08c', '#5b3a29', '#c98f6b', '#f0cda9'][i]; g.beginPath(); g.arc(x, y, m * 0.07, 0, 7); g.fill(); }
+      return c.toDataURL('image/jpeg', 0.9);
+    }, [w, h, hue, kind ?? '']);
+    const FILES = { p1: await scene(1600, 1000, 200), p2: await scene(1600, 1067, 20), p3: await scene(1200, 1200, 120), p4: await scene(1600, 900, 280), tall: await scene(900, 1600, 180), bright: await scene(1600, 1000, 40, 'bright'), flyer: await scene(1000, 1414, 0, 'flyer') };
+    const LOOKS = { tall: { r: 1.778 }, flyer: { r: 1.414, whole: true } };
+    const dir = path.join(ROOT, 'src/assets/design-fonts');
+    const faces = Object.entries(D.FONTS).flatMap(([key, f]) => f.weights.flatMap((w) => { const file = path.join(dir, `${f.file}-latin-${w}-normal.woff2`); return fs.existsSync(file) ? [`@font-face{font-family:'ds-${key}';font-weight:${w};src:url(data:font/woff2;base64,${fs.readFileSync(file).toString('base64')})}`] : []; })).join('');
+    const css = fs.readFileSync(path.join(ROOT, 'src/styles/design-canvas.css'), 'utf8');
+    const draw = async (slides, photos, words) => {
+      await p.setContent(`<style>${faces}${css}</style><body style="margin:10px;background:#777;width:${slides.length * 310}px">${SIZE_KEYS.map((size) => `<div style="display:flex;gap:10px;margin:0 0 10px">${slides.map((s, i) => `<div data-name="${s.kind} ${size}" data-date="${s.design.layers.find((l) => s.labels[l.id] === 'Date')?.id ?? ''}" style="width:300px">${H.renderDesign(S.drawable(s), size, { id: `${size}${i}`, story: S.screenOf(s, photos, words.title, words.summary), photo: (k) => FILES[k] ?? null })}</div>`).join('')}</div>`).join('')}`);
+      await p.evaluate(async () => { await document.fonts.ready; });
+      return p.evaluate(() => [...document.querySelectorAll('[data-name]')].flatMap((c) => {
+        const all = c.firstElementChild.getBoundingClientRect(), out = [];
+        const seen = [...c.querySelectorAll('.ds-words')].map((e) => { const r_ = document.createRange(); r_.selectNodeContents(e); return { t: e.textContent.slice(0, 24), box: r_.getBoundingClientRect(), px: parseFloat(getComputedStyle(e).fontSize), lines: new Set([...r_.getClientRects()].map((q_) => Math.round(q_.top))).size, date: !!c.dataset.date && !!e.closest(`[data-layer="${c.dataset.date}"]`) }; });
+        for (const a of seen) {
+          if ((a.px / all.width) * 1080 < 33.9) out.push(`${c.dataset.name}: small “${a.t}”`);
+          if (a.date && a.lines > 1) out.push(`${c.dataset.name}: the date is on ${a.lines} lines`);
+          if (a.box.right > all.right + 1 || a.box.bottom > all.bottom + 1) out.push(`${c.dataset.name}: outside “${a.t}”`);
+          for (const b of seen) if (a !== b && a.box.top < b.box.top && a.box.bottom > b.box.top + 3 && a.box.left < b.box.right && a.box.right > b.box.left) out.push(`${c.dataset.name}: “${a.t}” over “${b.t}”`);
+        }
+        return out;
+      }));
+    };
+    const event = { ...WORDS, title: 'A made-up spring concert', place: 'Hill Hall' };
+    const ES = { ...event, title: 'Un concierto inventado de primavera', summary: 'Una noche de himnos inventados, con sopa y pan.', day: R.eventDay('2027-09-22', 'es'), place: 'Salón de la Colina', lang: 'es' };
+    const LONG = { ...WORDS, title: LONG_TITLE, summary: LONG_SUMMARY, site: LONG_NAME, place: LONG_PLACE, day: 'Wednesday, September 22' };
+    const four = ['p1', 'p2', 'p3', 'p4'];
+    const cases = { 'no-photo': ['news', WORDS, []], '1-photo': ['news', WORDS, four.slice(0, 1)], '2-photos': ['news', WORDS, four.slice(0, 2)], '3-photos': ['news', WORDS, four.slice(0, 3)], '4-photos': ['news', WORDS, four], long: ['news', LONG, four], 'tall-photo': ['news', WORDS, ['tall']], 'bright-photo': ['news', WORDS, ['bright']], flyer: ['news', WORDS, ['flyer']],
+      event: ['event', event, ['p1']], 'event-long': ['event', LONG, ['p1']], 'event-flyer': ['event', event, ['flyer']], 'event-no-photo': ['event', LONG, []], 'event-no-date-or-place': ['event', { ...event, day: '', place: '' }, ['p1']], spanish: ['event', ES, ['p1']],
+      phone: ['phone', WORDS, ['p1', 'p2']], 'phone-long': ['phone', LONG, ['p1']], 'phone-flyer': ['phone', WORDS, ['flyer']], 'phone-no-photo': ['phone', WORDS, []], edition: ['phone', { ...WORDS, title: 'This month, made up', summary: 'A made-up preview line.', inside: [LONG_TITLE, 'A quiet garden grows', 'Choir sings on the hill', 'Students paint the hall', LONG_TITLE, 'Youth plan a winter camp'] }, ['p1', 'p2']],
+      quote: ['quote', WORDS, ['p1', 'p2']], 'quote-long': ['quote', LONG, ['tall']], 'quote-no-photo': ['quote', WORDS, []] };
+    for (const [i, [name, [set, words, keys]]] of Object.entries(cases).entries()) {
+      const photos = keys.map((k) => ref(k, LOOKS[k]));
+      const bad = await draw(S.makeSet(set, Object.keys(R.COLOR_SETS)[i % Object.keys(R.COLOR_SETS).length], words, photos), photos, words);
+      if (SHOTS) await p.locator('body').screenshot({ path: path.join(SHOTS, `sheet-${name}.png`) });
+      check(`drawn: ${name}`, bad.length === 0, bad.slice(0, 4).join('; '));
+    }
+    const bad = [];
+    for (const date of DATES) for (const keys of [[], ['p1']]) { const words = { ...event, day: R.eventDay(date, 'en'), place: LONG_PLACE }, photos = keys.map((k) => ref(k)); bad.push(...(await draw(S.makeSet('event', 'navy', words, photos), photos, words)).map((b) => `${words.day}: ${b}`)); }
+    check('drawn: all 84 dates with a long place, in every size', bad.length === 0, `${bad.length} ${bad.slice(0, 4).join('; ')}`);
+    await p.close();
+  }
+
+  // A page sent back with typed words is unsaved: it asks before leaving, and nothing is made from the older words.
+  {
+    const { context, page } = await open('editor');
+    await page.goto(`${BASE}/admin/social/${id}?tab=pictures`);
+    await settled(page);
+    await page.fill('#so-title', 'Typed before the conflict');
+    run('UPDATE social_posts SET version = version + 1 WHERE id = ?', id);
+    await Promise.all([page.waitForEvent('load'), page.click('.so-form button[value=save]:not(.so-enter)')]);
+    await settled(page);
+    let downloads = 0; page.on('download', () => downloads++);
+    for (const button of ['[data-save-one]', '[data-save-all]']) { await page.click(button); await sleep(1500); check(`after a conflict ${button} says it is not saved`, /not saved/.test(await page.textContent('[data-dialog-error]')) && downloads === 0); await page.click('[data-dialog-close]'); }
+    let asked = 0;
+    page.on('dialog', (d) => { asked++; d.dismiss().catch(() => {}); });
+    await page.click('.so-tabs a[href*="tab=words"]', { noWaitAfter: true });
+    await sleep(700);
+    check('after a conflict leaving asks first', asked === 1 && page.url().includes(`/admin/social/${id}`), String(asked));
+    await context.close();
+  }
+  // Someone else signs in meanwhile: nothing is posted and the words stay.
+  {
+    const { context, page } = await open('editor');
+    await page.goto(`${BASE}/admin/social/${id}?tab=words`);
+    await settled(page);
+    const typed = 'Typed before someone else signed in';
+    await page.fill('textarea[name^=words_]:visible', typed);
+    const [name, value] = PEOPLE.admin.cookie.split('=');
+    await context.addCookies([{ name, value, domain: 'localhost', path: '/', secure: true }]);
+    const before = row(id).version;
+    await page.click('.so-form button[value=save]:not(.so-enter)');
+    await page.waitForSelector('[data-send-lost]:not([hidden])', { timeout: 10_000 }).catch(() => {});
+    check('someone else signed in: the words stay and nothing is sent', /Someone else is signed in/.test(await page.textContent('[data-lost-text]')) && await page.inputValue('textarea[name^=words_]:visible').catch(() => '') === typed && row(id).version === before);
+    await context.close();
+  }
+  // Moving a photo shows at once.
+  {
+    const { context, page } = await open('editor');
+    await page.goto(`${BASE}/admin/social/${id}`);
+    await settled(page);
+    await page.click('.so-look summary');
+    await page.locator('.so-look input[name^=px_]').first().fill('10');
+    check('a photo moves on the preview at once', /^10% /.test(await page.$eval('[data-preview] img', (i) => i.style.objectPosition)), await page.$eval('[data-preview] img', (i) => i.style.objectPosition));
+    await shot(page, 'move-photo-1280', { fullPage: true });
+    await context.close();
+  }
+  // On a phone the fields come soon.
+  for (const [width, height] of [[390, 844], [360, 740]]) {
+    const { context, page } = await open('editor', { width, height });
+    for (const [tab, limit] of [['pictures', 900], ['words', 600], ['video', 720], ['post', 700]]) for (const size of tab === 'pictures' ? SIZE_KEYS : ['phone']) {
+      await page.goto(`${BASE}/admin/social/${id}?tab=${tab}&size=${size}`);
+      await settled(page);
+      const top = await page.$$eval('.so-side :is(input:not([type=hidden]), textarea, select, .so-mark, button:not(.so-enter))', (els) => Math.min(...els.map((e) => e.getBoundingClientRect()).filter((b) => b.height > 2).map((b) => b.top + scrollY)));
+      const pic = await page.$eval('.so-picture', (e) => e.getBoundingClientRect().height);
+      check(`${width} ${tab} ${size}: the fields begin soon`, top <= limit && (tab === 'pictures' ? pic > 100 && pic <= height * 0.45 : pic === 0), `${Math.round(top)} of ${height}, picture ${Math.round(pic)}`);
+      if (width === 390) await shot(page, `first-${tab}-${size}-390`);
+    }
+    await context.close();
+  }
+  // The film: its progress is not read out, its canvases are given back, and WebM is explained.
+  for (const [kind, cancel] of [['webm', false], ['webm', true]]) {
+    const { context, page } = await open('editor');
+    await page.addInitScript((kind_) => {
+      window.canvases = []; window.spoken = [];
+      const make = document.createElement.bind(document);
+      document.createElement = (tag, ...rest) => { const el = make(tag, ...rest); if (String(tag).toLowerCase() === 'canvas') window.canvases.push(el); return el; };
+      const can = MediaRecorder.isTypeSupported.bind(MediaRecorder);
+      MediaRecorder.isTypeSupported = (t) => t.includes(kind_) && can(t);
+      addEventListener('DOMContentLoaded', () => { const say = document.querySelector('[data-dialog-say]'); if (say) new MutationObserver(() => window.spoken.push(say.textContent)).observe(say, { childList: true, characterData: true, subtree: true }); });
+    }, kind);
+    await page.goto(`${BASE}/admin/social/${sets.quote}?tab=video`);
+    await settled(page);
+    check('WebM is explained on the page', await page.isVisible('[data-webm]') && /MP4/.test(await page.textContent('[data-webm]')));
+    await page.selectOption('[data-secs]', '3');
+    const done = cancel ? null : page.waitForEvent('download', { timeout: 120_000 });
+    await page.click('[data-record]');
+    await page.waitForFunction(() => /^[1-9]\d?%$/.test(document.querySelector('[data-dialog-bar]').textContent), null, { timeout: 90_000 });
+    check('the percentage is for the eye only', await page.$eval('[data-dialog-bar]', (e) => e.getAttribute('aria-hidden') === 'true' && !e.closest('[role=status], [aria-live]') && e.getBoundingClientRect().height > 0));
+    if (cancel) await page.click('[data-dialog-close]'); else { await done; await page.waitForFunction(() => /ready/.test(document.querySelector('[data-dialog-say]').textContent)); }
+    await sleep(800);
+    const spoken = await page.evaluate(() => window.spoken);
+    check(`${cancel ? 'cancelled' : 'finished'}: little is read out, no percentages`, spoken.length < 12 && !spoken.some((s) => /%/.test(s)), JSON.stringify(spoken).slice(0, 400));
+    // (Studio's painter keeps one tiny 8 by 8 sample.)
+    const left = await page.evaluate(() => window.canvases.filter((c) => c.width * c.height > 64).map((c) => `${c.width}x${c.height}`));
+    check(`${cancel ? 'cancelled' : 'finished'}: every canvas is given back`, left.length === 0 && (await page.evaluate(() => window.canvases.length)) > 2, left.join());
+    await context.close();
+  }
 }
 
 try {

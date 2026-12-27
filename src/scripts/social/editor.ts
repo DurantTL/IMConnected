@@ -2,17 +2,17 @@
 // video, copying the words and opening a network, and a warning before unsaved changes are left behind. Nothing is posted
 // or uploaded from here.
 import type { Design, SizeKey } from '../../lib/design-data';
-import { countLetters, isNet, network, openUrl } from '../../lib/social-rules';
+import { countLetters, fileSlug, isNet, network, openUrl, otherLimits } from '../../lib/social-rules';
+import { guardSend } from '../send-guard';
 import { PictureError, fullSize, prepare, toBlob, type Source } from '../design/picture';
 import { videoKind, videoSize } from '../design/video';
 import { makeFilm, record, run, type Motion } from './film';
 import { zip } from './zip';
 
 interface State {
-  id: number; title: string; size: SizeKey; at: number; link: string; org: string;
-  story: { title: string; summary: string; key: string };
+  id: number; user: number; title: string; size: SizeKey; at: number; link: string; org: string; host: string;
   photos: Record<string, string | null>;
-  slides: { kind: string; design: Design; gone: number }[];
+  slides: { kind: string; design: Design; story: Source['story']; gone: number }[];
   words: Record<string, string>;
 }
 const root = document.querySelector<HTMLElement>('[data-social]');
@@ -25,13 +25,38 @@ function start(root: HTMLElement, state: State): void {
   for (const el of all('[data-js], [data-save]')) el.hidden = false;
 
   // ---------- unsaved changes ----------
-  let dirty = false;
+  // A page sent back with what was typed starts unsaved: what it shows is not what is stored.
+  const changed = new Set<HTMLFormElement>();
+  let unsavedPage = root.hasAttribute('data-unsaved');
+  const lost = one('[data-send-lost]')!;
   for (const form of all<HTMLFormElement>('form[data-edit]')) {
-    form.addEventListener('input', () => { dirty = true; });
-    form.addEventListener('change', () => { dirty = true; });
-    form.addEventListener('submit', () => { dirty = false; });
+    form.addEventListener('input', () => { changed.add(form); });
+    form.addEventListener('change', () => { changed.add(form); });
+    // Asked first, because a post refused for another person or a signed-out one would take the typed words with it.
+    guardSend({
+      form, lost, unsent: () => changed.has(form) || unsavedPage, keep: () => { changed.delete(form); unsavedPage = false; },
+      ask: () => fetch('/api/admin/profile/check', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Page-User': String(state.user) }, body: new URLSearchParams() }),
+      words: {
+        401: 'You’re signed out, so nothing was saved. What you typed is still on this page. Sign in with the same account, then press the button again.',
+        403: 'Two-step sign-in is needed again, so nothing was saved. What you typed is still on this page. Finish signing in, then press the button again.',
+        409: 'Someone else is signed in on this computer, so nothing was saved. Sign them out, sign in as yourself, then press the button again.',
+        404: 'Your account can no longer do this, so nothing was saved. Copy your words before you leave.',
+        0: 'The server could not be reached, so nothing was saved. What you typed is still on this page. Try again in a moment.',
+      },
+    });
   }
-  window.addEventListener('beforeunload', (e) => { if (dirty) e.preventDefault(); });
+
+  // The preview follows the sliders at once; saving makes it so.
+  for (const slider of all<HTMLInputElement>('[data-look]')) {
+    slider.addEventListener('input', () => {
+      const id = slider.dataset.look!, on = (k: string) => one<HTMLInputElement>(`#so-${k}${id}`)?.value ?? '50';
+      for (const img of all<HTMLImageElement>(id === 'screen' ? '[data-preview] .ds-scroll img' : `[data-preview] [data-layer="${id}"] img`)) {
+        const at = `${on('px')}% ${on('py')}%`;
+        img.style.objectPosition = at;
+        if (id !== 'screen') { img.style.transformOrigin = at; img.style.transform = `scale(${on('z')})`; }
+      }
+    });
+  }
 
   // ---------- words ----------
   const chips = one('[data-netchips]');
@@ -50,7 +75,9 @@ function start(root: HTMLElement, state: State): void {
     if (!isNet(net)) continue;
     const box = one<HTMLTextAreaElement>(`#so-w-${net}`);
     box?.addEventListener('input', () => {
-      const n = countLetters(net, box.value);
+      const n = countLetters(net, box.value, state.host);
+      const more = one(`[data-more="${net}"]`), words = otherLimits(net, box.value);
+      if (more && more.textContent !== words) more.textContent = words;
       count.querySelector('[data-n]')!.textContent = String(n);
       const over = n > network(net).limit;
       count.classList.toggle('so-over', over);
@@ -60,14 +87,17 @@ function start(root: HTMLElement, state: State): void {
 
   // ---------- the dialog ----------
   const dialog = one<HTMLDialogElement>('[data-dialog]')!;
-  const title = one('[data-dialog-title]')!, say = one('[data-dialog-say]')!, problem = one('[data-dialog-error]')!, out = one('[data-dialog-out]')!;
+  const title = one('[data-dialog-title]')!, say = one('[data-dialog-say]')!, problem = one('[data-dialog-error]')!, bar = one('[data-dialog-bar]')!, out = one('[data-dialog-out]')!;
   const close = one<HTMLButtonElement>('[data-dialog-close]')!;
   let job: AbortController | null = null, urls: string[] = [];
   const clear = () => {
     job?.abort(); job = null;
     for (const url of urls) URL.revokeObjectURL(url);
     urls = [];
+    // Safari keeps a canvas's memory long after it is off the page.
+    for (const canvas of out.querySelectorAll('canvas')) { canvas.width = 0; canvas.height = 0; }
     out.replaceChildren();
+    bar.hidden = true;
     problem.hidden = true;
   };
   dialog.addEventListener('close', clear);
@@ -81,7 +111,9 @@ function start(root: HTMLElement, state: State): void {
     if (!dialog.open) dialog.showModal();
     return (job = new AbortController());
   };
-  const fail = (words: string) => { tell(''); problem.textContent = words; problem.hidden = false; close.textContent = 'Close'; };
+  /** The percentage is for the eye only; the status line speaks at a few moments. */
+  const progress = (done: number) => { bar.hidden = done >= 1; bar.textContent = `${Math.floor(done * 100)}%`; };
+  const fail = (words: string) => { tell(''); bar.hidden = true; problem.textContent = words; problem.hidden = false; close.textContent = 'Close'; };
   async function work(heading: string, make: (signal: AbortSignal) => Promise<void>): Promise<void> {
     const mine = open(heading);
     try {
@@ -100,11 +132,11 @@ function start(root: HTMLElement, state: State): void {
     out.append(link);
     link.click();
   };
-  const slug = (state.title.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50)) || 'post';
+  const slug = fileSlug(state.title);
 
   // ---------- pictures ----------
-  const source = (i: number): Source => ({ design: state.slides[i].design, story: state.story, photo: (key) => state.photos[key] ?? null });
-  const unsaved = () => (dirty ? 'You have changes that are not saved. Pictures are made from what is saved: close this, save, then try again.' : '');
+  const source = (i: number): Source => ({ design: state.slides[i].design, story: state.slides[i].story, photo: (key) => state.photos[key] ?? null });
+  const unsaved = () => (changed.size || unsavedPage ? 'You have changes that are not saved. Pictures are made from what is saved: close this, save, then try again.' : '');
   const missing = (list: number[]) => {
     const bad = list.filter((i) => state.slides[i].gone);
     return bad.length ? `A photo is missing on picture ${bad.map((i) => i + 1).join(', ')}. Choose another photo or take it off, save, then try again.` : '';
@@ -161,6 +193,7 @@ function start(root: HTMLElement, state: State): void {
     note();
     const recordButton = one<HTMLButtonElement>('[data-record]')!;
     if (!kind) { one('[data-novideo]')!.hidden = false; recordButton.disabled = true; }
+    if (kind?.extension === 'webm') one('[data-webm]')!.hidden = false;
     const motion = () => (one<HTMLInputElement>('input[name="motion"]:checked')?.value ?? 'rise') as Motion;
     const indexes = state.slides.map((_, i) => i);
     const stage = (width: number, height: number): HTMLCanvasElement => {
@@ -199,10 +232,10 @@ function start(root: HTMLElement, state: State): void {
         const { w, h } = videoSize(state.size);
         const film = await makeFilm(indexes.map(source), state.size, w, h, motion(), Number(secs.value), tell, signal);
         try {
-          const blob = await record(film, kind.type, file && context ? { context, file } : null, tell, signal);
+          const blob = await record(film, kind.type, file && context ? { context, file } : null, tell, progress, signal);
           if (signal.aborted) return;
           download(blob, `${slug}.${kind.extension}`, 'Save the video again');
-          tell(`Your video is ready (${kind.extension.toUpperCase()}).`);
+          tell(kind.extension === 'mp4' ? 'Your video is ready (MP4).' : 'Your video is ready (WebM). If a network does not take it, make it again in Safari, or in Chrome or Edge on Windows or Mac, for an MP4.');
         } finally {
           film.done();
         }
@@ -223,6 +256,14 @@ function start(root: HTMLElement, state: State): void {
     button.addEventListener('click', async () => {
       const box = one<HTMLTextAreaElement>(`#so-w-${button.dataset.copy}`);
       if (!box) return;
+      const ok = await copy(box.value);
+      if (!ok) box.select();
+      flash(button, ok ? 'Copied' : 'Press Ctrl+C to copy');
+    });
+  }
+  for (const button of all<HTMLButtonElement>('[data-copy-from]')) {
+    button.addEventListener('click', async () => {
+      const box = one<HTMLTextAreaElement>(`#${button.dataset.copyFrom}`)!;
       const ok = await copy(box.value);
       if (!ok) box.select();
       flash(button, ok ? 'Copied' : 'Press Ctrl+C to copy');
