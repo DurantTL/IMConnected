@@ -95,6 +95,16 @@ function seed(dir) {
   run("INSERT INTO newsletter_issues(number,date,title,created_at,updated_at) VALUES(1,?,'A sample issue',?,?)", day(3), now, now);
   story('sample-news', 'news', 'camp', [], 1); story('sample-feature', 'features', '', [], 2); story('sample-youth', 'youth', 'youth', [], 3);
 }
+// Issue #282 part two changed this screen on purpose: more designs, "Add a part", the signed-in person in the form and a
+// larger stylesheet. Exactly those are set aside; the block rows and buttons must still read the same.
+const homeScreen = (s) => s.replace(/<link rel="stylesheet" href="\/_astro\/homepage[^"]*"\s*\/?>/g, '')
+  .replace(/<fieldset class="homepage-designs"[\s\S]*?<\/fieldset>/, '').replace(/<details class="homepage-parts"[\s\S]*?<\/details>/, '')
+  .replace(/(name="version" value="\d+"\s*\/?>\s*)<input type="hidden" name="page_user" value="\d+"\s*\/?>/, '$1');
+
+// Issue #282 part one rebuilt the Appearance screen around fonts and styles: what must still read the same is the color
+// theme and accent choices, and which of them is selected.
+const themeChoices = (s) => JSON.stringify([...s.matchAll(/<input[^>]*name="(?:theme|accents|version)"[^>]*>/g)].map((m) => ['name', 'value', 'checked'].map((a) => new RegExp(`\\s${a}(?:="([^"]*)")?(?=[\\s/>])`).exec(m[0])?.slice(0, 2).join(':') ?? '').join('|').replace(/\s/g, '')));
+
 /** A story as this release stores it: the original sections in one column, added ones in the other. */
 const ORIGINAL = ['news', 'features', 'youth', 'kids'];
 function story(slug, section, area, extra = [], n = 1, title = `Title ${slug}`) {
@@ -145,7 +155,7 @@ try {
       // Issue #260 added the menu link Style guide and `styleGuide` in the agent's section list.
       const normal = (s) => withoutSearchDetails(s).replace(/<li><a href="\/admin\/site-check" title="Site check"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/redirects" title="Old links"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/search" title="Reader search"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/google" title="Google and sharing"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/storage" title="Media storage"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/publishing-rules" title="Publishing rules"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/"styleGuide":\{[^{}]*\},?/, '').replace(/<li><a href="\/admin\/style-guide" title="Style guide"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/organization" title="Organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<form method="post" action="\/api\/admin\/dashboard"><input type="hidden" name="page_user" value="\d+"><input type="hidden" name="to" value="new"><button type="submit" title="Try the new dashboard"><span class="adm-label">Try the new dashboard<\/span><\/button><\/form>/g, '').replace(/<li><a href="\/admin\/(editors|roles)" title="[^"]*"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/services" title="Connections"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/notices" title="Email notices"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/<li><a href="\/admin\/security" title="Sign-in and security"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/, '').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.(js|css)/g, '/_astro/$1.$2').replaceAll('/_astro/StoryPage.css', '/_astro/story-view.css').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '<script></script>').replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, '').replaceAll(OTHER, BASE).replaceAll(`localhost:${PORT + 1}`, `localhost:${PORT}`).replace(/"generated": ?"[^"]+"/, '"generated":""').replace(/data-astro-cid-\w+(="true")?/g, '');
       const differ = [];
-      const compare = (name, x, y) => { const p = normal(x.text), q = normal(y.text); if (x.status === y.status && p === q) return; let i = 0; while (i < p.length && p[i] === q[i]) i++; differ.push(`${name} (${x.status}/${y.status}) ${J(p.slice(i - 80, i + 60))} | ${J(q.slice(i - 80, i + 60))}`); };
+      const compare = (name, x, y) => { const view = name === '/admin/homepage' ? (t) => homeScreen(normal(t)) : name === '/admin/appearance' ? themeChoices : normal; const p = view(x.text), q = view(y.text); if (x.status === y.status && p === q) return; let i = 0; while (i < p.length && p[i] === q[i]) i++; differ.push(`${name} (${x.status}/${y.status}) ${J(p.slice(i - 80, i + 60))} | ${J(q.slice(i - 80, i + 60))}`); };
       for (const u of PUBLIC) compare(u, await get(u, null, OTHER), await get(u));
       for (const u of ['/admin', '/admin/published', '/admin/calendar', '/admin/homepage', '/admin/appearance']) compare(u, await get(u, 'admin', OTHER), await get(u, 'admin'));
       for (const [name, url, token] of [['agent sections', '/api/agent/sections', AGENT], ['studio sections', '/api/publish', STUDIO], ['studio stories', '/api/stories?limit=100', STUDIO]]) {
