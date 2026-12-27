@@ -10,6 +10,7 @@ import Admin from '../../layouts/Admin.astro';
 import '../../styles/admin-lists.css';
 import '../../styles/admin-content.css';
 import BulkBar from '../../components/BulkBar.astro';
+import { linkableStories } from '../../lib/campaign-links';
 import SectionNote from '../../components/SectionNote.astro';
 import { CONTENT_PATH, CONTENT_SORTS, contentHref, contentYears, defaultSort, listContent, parseContentFilter, type ContentFilter, type ContentPage, type ContentRow, type ContentStatus, type ContentType } from '../../lib/content-list';
 import { DRAFT_SOURCES, PER_PAGE_CHOICES, SOURCE_LABEL, WORK_LABEL, DRAFT_QUERY_MAX, assignReach, cleanupRejectedPhotos } from '../../lib/drafts';
@@ -60,6 +61,8 @@ try {
 }
 const f: ContentFilter = { ...filter, page: result?.page ?? 1 };
 const rows = result?.rows ?? [];
+// Live stories this person may make a campaign link to (issue #280).
+const linkable = linkableStories(user, rows.map((r) => r.slug));
 const total = result?.total ?? 0;
 const pages = result?.pages ?? 1;
 
@@ -305,6 +308,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                 </div>
                 <div class="ct-act">
                   {r.slug && can(user, 'newsletter.edit') && kindOn(r.kind) && <a class="cms-btn secondary" href={`/admin/newsletters/add?story=${r.slug}`}>Copy to newsletter<span class="visually-hidden"> {title}</span></a>}
+                  {r.slug && linkable.has(r.slug) && kindOn(r.kind) && <a class="cms-btn secondary" href={`/admin/audience/links?page=/stories/${r.slug}/#new`}>Make a campaign link<span class="visually-hidden"> {title}</span></a>}
                   {r.action === 'edit' ? (
                     <form method="post" action="/api/admin/stories/edit">
                       <input type="hidden" name="slug" value={r.slug} />

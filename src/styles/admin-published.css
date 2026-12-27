@@ -42,6 +42,10 @@
 .adm-actions { white-space:nowrap; }
 .adm-actions form { display:inline-block; margin:0 0 0 6px; }
 .adm-actions .cms-btn { min-height:44px; padding:0 14px; }
+/* A less used action under the others, so the table stays as narrow as it was (issue #280). */
+.adm-own-line { margin-top:8px; }
+/* Where the table is wider than its place, under “Edit”, so it is not cut off. */
+@media (max-width:1320px) { .adm-own-line { padding-left:6px; text-align:left; } }
 
 .adm-badge { display:inline-block; margin:0 4px 4px 0; padding:2px 9px; border-radius:7px; font-size:.75rem; font-weight:600; white-space:nowrap; background:var(--adm-paper,#f4f7f8); color:var(--adm-ink,#243640); }
 .adm-badge.live { background:var(--adm-green-soft,#e5f3ed); color:var(--adm-green,#267357); }
@@ -79,6 +83,7 @@
   .adm-actions { text-align:left; padding-top:8px !important; }
   .adm-actions { display:flex !important; flex-wrap:wrap; gap:8px; }
   .adm-actions form { display:block; margin:0; }
+  .adm-own-line { flex-basis:100%; margin:0; }
   .adm-search { grid-template-columns:minmax(0,1fr); padding:14px; }
   .adm-pager { flex-direction:column; align-items:flex-start; }
 }

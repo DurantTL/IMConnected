@@ -3,7 +3,9 @@
 // Read only, plain links, works without JavaScript; the script only adds a readout to the chart.
 import Admin from '../../../layouts/Admin.astro';
 import { audienceReach, can } from '../../../lib/permissions';
-import { report, type Comparison, type PageRow } from '../../../lib/audience';
+import { linksByWords, wordsKey, type Link } from '../../../lib/campaign-links';
+import AudienceTabs from '../../../components/AudienceTabs.astro';
+import { report, type CampaignRow, type Comparison, type PageRow } from '../../../lib/audience';
 import { countingTrouble } from '../../../lib/audience-limit';
 import { csvFile, PERIODS, periodLabel, readPeriod, SMALL_CAMPAIGN, sourceGroup, SOURCE_LABEL } from '../../../lib/audience-rules';
 import '../../../styles/admin-audience.css';
@@ -21,13 +23,22 @@ const label = periodLabel(days);
 const compared = typeof data.compared === 'string' ? null : data.compared;
 const manages = can(user, 'audience.manage');
 const trouble = countingTrouble(data.to);
+// Issue #280: a campaign made as a campaign link goes by its name, for those who may see the link.
+// Not when some of these arrivals are from before the link was made: its own page would give another number.
+const links = data.campaigns ? linksByWords(user) : new Map<string, Link>();
+const linkOf = (c: CampaignRow) => { const link = links.get(wordsKey(c)); return link && c.first >= link.since ? link : undefined; };
 
 if (what) {
   const files: Record<string, () => unknown[][]> = {
     days: () => [['Day', 'Page views', 'Note'], ...data.days.map((d) => [d.day, d.views ?? '', d.views === null ? 'Not counted' : d.day === data.to ? 'Not over yet' : ''])],
     pages: () => [['Page', 'Address', 'Page views', 'Compared days', `Same days of the ${label} before`], ...data.pages.map((p) => [p.title, p.path === '/' ? '/' : `${p.path}/`, p.views, ...(compared ? [p.now, p.before] : ['', ''])])],
     ...(data.sources ? { sources: () => [['Kind', 'Website', 'Arrivals'], ...[...data.sources!.hosts.map((h) => [SOURCE_LABEL[h.group], h.host, h.views]), ...data.sources!.groups.filter((g) => g.group === 'direct' || g.group === 'other').map((g) => [g.label, '', g.views])]] } : {}),
-    ...(data.campaigns ? { campaigns: () => [['Source', 'Medium', 'Campaign', 'Arrivals'], ...data.campaigns!.rows.map((c) => [c.source, c.medium, c.campaign, c.views]), ...(data.campaigns!.small ? [[`Small campaigns: ${data.campaigns!.small}`, '', '', `Fewer than ${SMALL_CAMPAIGN} each`]] : [])] } : {}),
+    ...(data.campaigns ? { campaigns: () => {
+      // The name is one more column, only when some campaign here is a link's.
+      const named = data.campaigns!.rows.some(linkOf);
+      const name = (v: string) => (named ? [v] : []);
+      return [['Source', 'Medium', 'Campaign', 'Arrivals', ...name('Link name')], ...data.campaigns!.rows.map((c) => [c.source, c.medium, c.campaign, c.views, ...name(linkOf(c)?.name ?? '')]), ...(data.campaigns!.small ? [[`Small campaigns: ${data.campaigns!.small}`, '', '', `Fewer than ${SMALL_CAMPAIGN} each`]] : [])];
+    } } : {}),
   };
   if (!Object.hasOwn(files, what)) return new Response('Not found.', { status: 404 });
   return new Response(csvFile(files[what]()), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="audience-${what}-${data.from}-to-${data.to}.csv"` } });
@@ -78,6 +89,7 @@ const tables: { id: string; title: string; first: string; rows: PageRow[]; empty
 <Admin title="Audience" current="audience">
   <p class="admin-eyebrow">Audience</p>
   <h1>Audience</h1>
+  <AudienceTabs current="results" />
   <p class="au-intro">How often pages of the public site were opened. These are page views, not people, and some visitors are not counted.</p>
   {trouble.proxy && manages && <p class="admin-error" role="note">All visitors may look like one to this server, and then views in busy minutes are not all counted. If the site is behind a proxy or Cloudflare, ask whoever runs the server to set TRUST_PROXY, as its operations guide explains.</p>}
   {trouble.leftOut && <p class="admin-note" role="note">Some views were not counted today, because many came in at once.</p>}
@@ -143,7 +155,7 @@ const tables: { id: string; title: string; first: string; rows: PageRow[]; empty
               <tbody>
                 {t.rows.map((r) => (
                   <tr>
-                    <th scope="row">{r.href ? <a href={r.href}>{r.title}</a> : <span>{r.title} <small>(not on the site now)</small></span>}</th>
+                    <th scope="row">{r.href ? <a href={r.href}>{r.title}</a> : <span>{r.title} <small>{r.opens ? <>now opens <a href={r.opens.href}>{r.opens.title}</a></> : '(not on the site now)'}</small></span>}</th>
                     <td class="au-num">{number(r.views)}</td>
                     {compared && <td class="au-num">{difference(r)}</td>}
                   </tr>
@@ -186,7 +198,11 @@ const tables: { id: string; title: string; first: string; rows: PageRow[]; empty
             <>
               {data.campaigns.rows.length > 0 && <table class="au-table au-rows">
                 <thead><tr><th scope="col">Campaign</th><th scope="col" class="au-num">Arrivals</th></tr></thead>
-                <tbody>{data.campaigns.rows.slice(0, 50).map((c) => <tr><th scope="row">{c.source === 'other' && !c.campaign ? 'Everything else' : c.campaign || '(no campaign name)'}{(c.medium || c.campaign) && <small>{[c.source && `Source: ${c.source}`, c.medium && `Medium: ${c.medium}`].filter(Boolean).join(', ')}</small>}</th><td class="au-num">{number(c.views)}</td></tr>)}</tbody>
+                <tbody>{data.campaigns.rows.slice(0, 50).map((c) => {
+                  const link = linkOf(c);
+                  const words = [c.source && `Source: ${c.source}`, c.medium && `Medium: ${c.medium}`, link && `Campaign: ${c.campaign}`].filter(Boolean).join(', ');
+                  return <tr><th scope="row">{link ? <a href={`/admin/audience/links/${link.id}?days=${days}`}>{link.name}</a> : c.source === 'other' && !c.campaign ? 'Everything else' : c.campaign || '(no campaign name)'}{(c.medium || c.campaign) && <small>{words}</small>}</th><td class="au-num">{number(c.views)}</td></tr>;
+                })}</tbody>
               </table>}
               {data.campaigns.small > 0 && <p class="admin-note">Small campaigns: {number(data.campaigns.small)}. Fewer than {SMALL_CAMPAIGN} arrivals each, so they are not named.</p>}
               <p class="au-save"><a href={`/admin/audience?days=${days}&download=campaigns`}>Save as a spreadsheet</a></p>
