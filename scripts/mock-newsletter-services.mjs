@@ -1,6 +1,8 @@
 // A local stand-in for the five newsletter services (issue #276), for tests only. Each route accepts only the shapes the
 // adapters' documentation comments describe: an unknown path, method, header or field is answered with an error and noted in
 // `problems`. Every request is recorded. It has no send or schedule route at all. All keys and names are made up.
+// Each service has two accounts. The second one (OTHER_KEYS, `state.other`) uses the same ids for other audiences, senders
+// and drafts, as real accounts do with small numbers.
 import http from 'node:http';
 
 export const KEYS = {
@@ -11,6 +13,10 @@ export const KEYS = {
   ccId: 'synthetic-cc-client',
   ccSecret: 'synthetic-cc-secret-0123456789',
 };
+/** A second key of the same account, where the service gives one. */
+export const SPARE_KEYS = { mailchimp: 'syntheticmailchimpspare0123456789a-us21', brevo: 'synthetic-brevo-spare-0123456789', kit: 'synthetic-kit-spare-0123456789' };
+/** Keys of the second account. Constant Contact's depends on who signs in: `state.cc.signsIn`. */
+export const OTHER_KEYS = { mailchimp: 'syntheticmailchimpother0123456789a-us21', brevo: 'synthetic-brevo-other-0123456789', kit: 'synthetic-kit-other-0123456789', resend: 're_synthetic_other_0123456789' };
 
 const json = (res, status, body, headers = {}) => {
   res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
@@ -25,7 +31,7 @@ const page = (list, after, limit) => {
 export function createMock() {
   let n = 100;
   const state = {
-    requests: [], problems: [], rules: [],
+    requests: [], problems: [], rules: [], delays: [],
     drafts: { mc: new Map(), brevo: new Map(), kit: new Map(), resend: new Map(), cc: new Map() },
     mc: { audiences: [{ id: 'list-a', name: 'Synthetic readers', stats: { member_count: 12 }, campaign_defaults: { from_name: 'Synthetic News', from_email: 'news@example.invalid' } }, { id: 'list-b', name: 'Synthetic <b>friends</b>', stats: { member_count: 3 }, campaign_defaults: { from_name: 'Synthetic News', from_email: 'news@example.invalid' } }] },
     brevo: { lists: [{ id: 7, name: 'Synthetic list', uniqueSubscribers: 4 }], senders: [{ id: 3, name: 'Synthetic Sender', email: 'sender@example.invalid', active: true }] },
@@ -34,12 +40,25 @@ export function createMock() {
     cc: {
       lists: [{ list_id: 'cc-list-1', name: 'Synthetic contacts' }], emails: [{ email_address: 'office@example.invalid', confirm_status: 'CONFIRMED' }],
       codes: new Set(), access: new Set(), refresh: new Set(), issued: 0, expiresIn: 7200, tokenCalls: [], tokenDelay: 0,
+      /** Who signs in next, and which account each code and token is for. */
+      signsIn: 'first', of: new Map(),
     },
+  };
+  const from = { from_name: 'Synthetic News', from_email: 'news@example.invalid' };
+  state.other = {
+    drafts: { mc: new Map(), brevo: new Map(), kit: new Map(), resend: new Map(), cc: new Map() },
+    mc: { audiences: [{ id: 'list-a', name: 'Unrelated list', stats: { member_count: 900 }, campaign_defaults: from }] },
+    brevo: { lists: [{ id: 7, name: 'Unrelated list', uniqueSubscribers: 900 }], senders: [{ id: 3, name: 'Unrelated Sender', email: 'unrelated@example.invalid', active: true }] },
+    kit: { tags: [{ id: 11, name: 'Unrelated tag' }], segments: [] },
+    resend: { segments: [{ id: 'seg-1', name: 'Unrelated segment' }], domains: [{ id: 'dom-1', name: 'example.invalid', status: 'verified' }] },
+    cc: { lists: [{ list_id: 'cc-list-1', name: 'Unrelated contacts' }], emails: [{ email_address: 'office@example.invalid', confirm_status: 'CONFIRMED' }] },
   };
   const next = () => String(++n);
 
   /** Make the next matching requests misbehave: {service, match:/regex of "METHOD /path"/, times, status, body, headers, drop, after}. `after` does the work first. */
   const fail = (rule) => state.rules.push({ times: 1, ...rule });
+  /** Answer the next matching requests late: {service, match, ms, times}. The work is done at once, only the answer waits. */
+  const slow = (rule) => state.delays.push({ times: 1, ...rule });
 
   const problem = (res, service, words) => { state.problems.push(`${service}: ${words}`); json(res, 400, { title: words, detail: words, message: words }); };
   /** Fields that must be exactly these (optional ones end with "?"). */
@@ -58,6 +77,12 @@ export function createMock() {
     const line = `${req.method} ${path}`;
     const query = Object.fromEntries(url.searchParams);
     state.requests.push({ service, line, method: req.method, path, query, headers: req.headers, body });
+    const late = state.delays.find((r) => r.service === service && r.match.test(line) && r.times > 0);
+    if (late) {
+      late.times--;
+      const { end } = res;
+      res.end = (...a) => { setTimeout(() => end.apply(res, a), late.ms); return res; };
+    }
     const rule = state.rules.find((r) => r.service === service && r.match.test(line) && r.times > 0);
     if (rule) {
       rule.times--;
@@ -76,17 +101,20 @@ export function createMock() {
     const denied = () => json(res, 401, { title: 'API Key Invalid', detail: 'Your API key may be invalid.', message: 'unauthorized' });
     if (body !== undefined && !/^application\/json/.test(req.headers['content-type'] ?? '') && service !== 'ccauth') return has('not JSON');
     let m;
+    /** The account a key opens, or null. */
+    const opened = (value, make = (k) => k) => { const id = { mc: 'mailchimp' }[service] ?? service; return [KEYS[id], SPARE_KEYS[id]].some((k) => k && make(k) === value) ? state : make(OTHER_KEYS[id]) === value ? state.other : null; };
 
     if (service === 'mc') {
-      if (auth !== `Basic ${Buffer.from(`imconnected:${KEYS.mailchimp}`).toString('base64')}`) return denied();
-      const d = state.drafts.mc;
-      if (line === 'GET /ping') return json(res, 200, { health_status: 'fine' });
-      if (line === 'GET /lists') return json(res, 200, { lists: state.mc.audiences });
+      const at = opened(auth, (k) => `Basic ${Buffer.from(`imconnected:${k}`).toString('base64')}`);
+      if (!at) return denied();
+      const d = at.drafts.mc;
+      if (line === 'GET /') return json(res, 200, { account_id: at === state ? 'acct-first' : 'acct-other' });
+      if (line === 'GET /lists') return json(res, 200, { lists: at.mc.audiences });
       if (line === 'GET /verified-domains') return json(res, 200, { domains: [{ domain: 'example.invalid', verified: true }] });
       const settings = (s) => shape(res, service, s, ['subject_line', 'preview_text', 'title', 'from_name', 'reply_to']);
       if (line === 'POST /campaigns') {
         if (!shape(res, service, body, ['type', 'recipients', 'settings']) || !settings(body.settings)) return;
-        if (body.type !== 'regular' || !state.mc.audiences.some((a) => a.id === body.recipients?.list_id)) return has('bad type or list');
+        if (body.type !== 'regular' || !at.mc.audiences.some((a) => a.id === body.recipients?.list_id)) return has('bad type or list');
         const id = `mc${next()}`;
         d.set(id, { id, web_id: Number(next()), status: 'save', settings: body.settings, recipients: body.recipients });
         return json(res, 200, d.get(id));
@@ -114,13 +142,14 @@ export function createMock() {
     }
 
     if (service === 'brevo') {
-      if (req.headers['api-key'] !== KEYS.brevo) return denied();
-      const d = state.drafts.brevo;
-      if (line === 'GET /account') return json(res, 200, { email: 'account@example.invalid' });
-      if (line === 'GET /contacts/lists') return json(res, 200, { lists: state.brevo.lists.slice(Number(query.offset), Number(query.offset) + Number(query.limit)) });
-      if (line === 'GET /senders') return json(res, 200, { senders: state.brevo.senders });
+      const at = opened(req.headers['api-key']);
+      if (!at) return denied();
+      const d = at.drafts.brevo;
+      if (line === 'GET /account') return json(res, 200, { organization_id: at === state ? 'org-first' : 'org-other', email: 'account@example.invalid' });
+      if (line === 'GET /contacts/lists') return json(res, 200, { lists: at.brevo.lists.slice(Number(query.offset), Number(query.offset) + Number(query.limit)) });
+      if (line === 'GET /senders') return json(res, 200, { senders: at.brevo.senders });
       const fields = ['name', 'subject', 'sender', 'previewText', 'replyTo', 'htmlContent', 'recipients'];
-      const good = () => shape(res, service, body, fields) && (state.brevo.senders.some((s) => s.id === body.sender?.id) && Array.isArray(body.recipients?.listIds) && body.recipients.listIds.every(Number.isInteger) || (has('bad sender or lists'), false));
+      const good = () => shape(res, service, body, fields) && (at.brevo.senders.some((s) => s.id === body.sender?.id) && Array.isArray(body.recipients?.listIds) && body.recipients.listIds.every(Number.isInteger) || (has('bad sender or lists'), false));
       if (line === 'POST /emailCampaigns') {
         if (!good()) return;
         const id = Number(next());
@@ -141,12 +170,13 @@ export function createMock() {
     }
 
     if (service === 'kit') {
-      if (req.headers['x-kit-api-key'] !== KEYS.kit) return denied();
-      const d = state.drafts.kit;
+      const at = opened(req.headers['x-kit-api-key']);
+      if (!at) return denied();
+      const d = at.drafts.kit;
       const paged = (key, list) => { const got = page(list, query.after, Number(query.per_page)); return json(res, 200, { [key]: got.list, pagination: { has_next_page: got.more, end_cursor: String(got.list.at(-1)?.id ?? '') } }); };
-      if (line === 'GET /account') return json(res, 200, { account: { sending_addresses: [{ email_address: 'hello@example.invalid', from_name: 'Synthetic Hello', is_verified: true }, { email_address: 'unsure@example.invalid', is_verified: false }] } });
-      if (line === 'GET /tags') return paged('tags', state.kit.tags);
-      if (line === 'GET /segments') return paged('segments', state.kit.segments);
+      if (line === 'GET /account') return json(res, 200, { account: { id: at === state ? 501 : 502, sending_addresses: [{ email_address: 'hello@example.invalid', from_name: 'Synthetic Hello', is_verified: true }, { email_address: 'unsure@example.invalid', is_verified: false }] } });
+      if (line === 'GET /tags') return paged('tags', at.kit.tags);
+      if (line === 'GET /segments') return paged('segments', at.kit.segments);
       const fields = ['email_address', 'content', 'description', 'public', 'published_at', 'send_at', 'preview_text', 'subject', 'subscriber_filter'];
       const good = () => shape(res, service, body, fields) && ((body.public === false && body.send_at === null && Array.isArray(body.subscriber_filter) && !Number.isNaN(Date.parse(body.published_at))) || (has('not a draft shape'), false));
       if (line === 'POST /broadcasts') {
@@ -166,13 +196,14 @@ export function createMock() {
     }
 
     if (service === 'resend') {
-      if (auth !== `Bearer ${KEYS.resend}`) return denied();
-      const d = state.drafts.resend;
+      const at = opened(auth, (k) => `Bearer ${k}`);
+      if (!at) return denied();
+      const d = at.drafts.resend;
       const paged = (list) => { const got = page(list, query.after, Number(query.limit)); return json(res, 200, { object: 'list', data: got.list, has_more: got.more }); };
-      if (line === 'GET /segments') return paged(state.resend.segments);
-      if (line === 'GET /domains') return paged(state.resend.domains);
+      if (line === 'GET /segments') return paged(at.resend.segments);
+      if (line === 'GET /domains') return paged(at.resend.domains);
       const fields = ['name', 'segment_id', 'from', 'reply_to', 'subject', 'preview_text', 'html', 'text'];
-      const good = () => shape(res, service, body, fields) && ((Array.isArray(body.reply_to) && state.resend.segments.some((s) => s.id === body.segment_id)) || (has('bad reply_to or segment'), false));
+      const good = () => shape(res, service, body, fields) && ((Array.isArray(body.reply_to) && at.resend.segments.some((s) => s.id === body.segment_id)) || (has('bad reply_to or segment'), false));
       if (line === 'POST /broadcasts') {
         if (!good()) return;
         const id = `rb-${next()}`;
@@ -194,6 +225,7 @@ export function createMock() {
         if (query.client_id !== KEYS.ccId || query.response_type !== 'code' || !query.state || !/offline_access/.test(query.scope ?? '')) return has('bad authorize request');
         const code = `code-${next()}`;
         state.cc.codes.add(`${code} ${query.redirect_uri}`);
+        state.cc.of.set(code, state.cc.signsIn);
         const to = new URL(query.redirect_uri);
         to.searchParams.set('code', code); to.searchParams.set('state', query.state);
         res.writeHead(302, { Location: to.href });
@@ -207,6 +239,8 @@ export function createMock() {
         if (!used) return json(res, 400, { error: 'invalid_grant' });
         const i = ++state.cc.issued;
         state.cc.access.add(`synthetic-access-${i}`); state.cc.refresh.add(`synthetic-refresh-${i}`);
+        const who = state.cc.of.get(form.code ?? form.refresh_token);
+        state.cc.of.set(`synthetic-access-${i}`, who); state.cc.of.set(`synthetic-refresh-${i}`, who);
         return void setTimeout(() => json(res, 200, { access_token: `synthetic-access-${i}`, refresh_token: `synthetic-refresh-${i}`, expires_in: state.cc.expiresIn, token_type: 'Bearer' }), state.cc.tokenDelay);
       }
       return unknown();
@@ -214,12 +248,14 @@ export function createMock() {
 
     if (service === 'cc') {
       if (!state.cc.access.has(auth.replace(/^Bearer /, ''))) return denied();
-      const d = state.drafts.cc;
+      const at = state.cc.of.get(auth.replace(/^Bearer /, '')) === 'other' ? state.other : state;
+      const d = at.drafts.cc;
       const words = ['from_name', 'from_email', 'reply_to_email', 'subject', 'preheader', 'html_content'];
       const summary = (c) => ({ campaign_id: c.campaign_id, name: c.name, current_status: c.current_status, campaign_activities: [{ campaign_activity_id: c.activity.campaign_activity_id, role: 'primary_email' }, { campaign_activity_id: `${c.campaign_id}-preview`, role: 'permalink' }] });
-      if (line === 'GET /account/emails') return json(res, 200, state.cc.emails);
-      if (line === 'GET /contact_lists') return json(res, 200, { lists: state.cc.lists });
-      if (line === 'GET /emails') return json(res, 200, { campaigns: [...d.values()].reverse().map(({ activity, ...c }) => c) });
+      if (line === 'GET /account/summary') return json(res, 200, { encoded_account_id: at === state ? 'cc-first' : 'cc-other', organization_name: 'Synthetic Org' });
+      if (line === 'GET /account/emails') return json(res, 200, at.cc.emails);
+      if (line === 'GET /contact_lists') return json(res, 200, { lists: at.cc.lists });
+      if (line === 'GET /emails') return json(res, 200, { campaigns: [...d.values()].reverse().slice(0, Number(query.limit ?? 50)).map(({ activity, ...c }) => c) });
       if (line === 'POST /emails') {
         const a = body?.email_campaign_activities?.[0];
         if (!shape(res, service, body, ['name', 'email_campaign_activities']) || !shape(res, service, a, ['format_type', ...words])) return;
@@ -235,7 +271,7 @@ export function createMock() {
         if (req.method === 'GET') return json(res, 200, c.activity);
         if (req.method === 'PUT') {
           if (!shape(res, service, body, ['format_type', ...words, 'contact_list_ids'])) return;
-          if (!body.contact_list_ids.every((l) => state.cc.lists.some((x) => x.list_id === l))) return has('bad list');
+          if (!body.contact_list_ids.every((l) => at.cc.lists.some((x) => x.list_id === l))) return has('bad list');
           if (!body.html_content.includes('[[trackingImage]]') || /\[#|\$\{|<@/.test(body.html_content)) return has('custom code not allowed');
           Object.assign(c.activity, body);
           return json(res, 200, c.activity);
@@ -265,7 +301,7 @@ export function createMock() {
   });
 
   return {
-    state, fail,
+    state, fail, slow,
     listen: (port) => new Promise((done) => server.listen(port, '127.0.0.1', done)),
     close: () => new Promise((done) => { server.closeAllConnections(); server.close(done); }),
     /** The environment that points the built server at this mock. */

@@ -2,9 +2,10 @@
 // Issue #276: newsletter services. The BUILT server on a throwaway DATA_DIR with synthetic data only, and a local mock of
 // the five services (mock-newsletter-services.mjs). No real service is ever asked and no real key is used.
 // (1) the adapters alone, (2) the release before: upgrade, custom roles, and that release still running (OLD_ROOT=<its
-// built checkout>), (3) the server: connecting, choosing, drafts, Constant Contact's sign-in, rights, (4) a browser.
+// built checkout>), (3) the server: connecting, choosing, drafts, Constant Contact's sign-in, rights, (4) other accounts,
+// half-done updates and things that change while a service is answering (a second server on PORT + 5), (5) a browser.
 //   npm run build && node scripts/test-newsletter-services.mjs     # from the repo root; PORT (default 27100), MOCK_PORT
-// SHOTS=<folder> saves screenshots. PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1, AXE_JS. ONLY=adapters,old,server,browser
+// SHOTS=<folder> saves screenshots. PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1, AXE_JS. ONLY=adapters,old,server,safety,browser
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,7 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire, registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
-import { createMock, KEYS } from './mock-newsletter-services.mjs';
+import { createMock, KEYS, OTHER_KEYS, SPARE_KEYS } from './mock-newsletter-services.mjs';
 
 // The adapters' request code is loaded on its own here; of the key store it uses only the redaction, stood in for.
 const REDACT = 'data:text/javascript,export const redactSecrets = (t) => String(t);';
@@ -26,7 +27,7 @@ registerHooks({ resolve(spec, context, next) {
   }
 } });
 const { adapters } = await import('../src/lib/newsletter-services/index.ts');
-const { ask, testAddress } = await import('../src/lib/newsletter-services/request.ts');
+const { ask, cut, testAddress } = await import('../src/lib/newsletter-services/request.ts');
 const { ServiceProblem } = await import('../src/lib/newsletter-services/types.ts');
 const { noMergeTags } = await import('../src/lib/newsletter-data.ts');
 
@@ -36,10 +37,10 @@ const MOCK_PORT = Number(process.env.MOCK_PORT || PORT + 1);
 const BASE = `http://localhost:${PORT}`;
 const OLD_ROOT = process.env.OLD_ROOT ? path.resolve(process.env.OLD_ROOT) : '';
 const SHOTS = process.env.SHOTS || '';
-const ONLY = (process.env.ONLY || 'adapters,old,server,browser').split(',');
+const ONLY = (process.env.ONLY || 'adapters,old,server,safety,browser').split(',');
 let dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-nlservices-'));
 const made = [dataDir];
-let passes = 0, fails = 0, server, browser;
+let passes = 0, fails = 0, server, second, browser;
 const logs = [];
 const check = (name, ok, extra = '') => { if (ok) { passes++; if (process.env.VERBOSE) console.log('PASS  ' + name); } else { fails++; console.log(`FAIL  ${name}  ${extra}`); } };
 const section = (name) => console.log(`-- ${name} (${passes} passed, ${fails} failed so far)`);
@@ -53,15 +54,16 @@ const one = (sql, ...a) => q(sql, ...a)[0];
 const run = (sql, ...a) => withDb((d) => d.prepare(sql).run(...a));
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
-async function start(dir = ROOT) {
-  server = spawn(process.execPath, [path.join(dir, 'dist/server/entry.mjs')], {
+async function start(dir = ROOT, extra = {}, port = PORT) {
+  const it = spawn(process.execPath, [path.join(dir, 'dist/server/entry.mjs')], {
     cwd: dir,
-    env: { ...process.env, HOST: '127.0.0.1', PORT: String(PORT), DATA_DIR: dataDir, SITE_URL: BASE, STORY_SYNC_TEST: '1', AUTH_SECRET: 'synthetic-nlservices-' + 's'.repeat(40), RESEND_API_KEY: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '', NO_PROXY: 'localhost,127.0.0.1', ...mock.env(MOCK_PORT) },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: dataDir, SITE_URL: BASE, STORY_SYNC_TEST: '1', AUTH_SECRET: 'synthetic-nlservices-' + 's'.repeat(40), RESEND_API_KEY: '', GDRIVE_SERVICE_ACCOUNT_JSON: '', GDRIVE_FOLDER_ID: '', DISCORD_WEBHOOK_URL: '', NO_PROXY: 'localhost,127.0.0.1', ...mock.env(MOCK_PORT), ...extra },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  server.stdout.on('data', (d) => logs.push(String(d)));
-  server.stderr.on('data', (d) => logs.push(String(d)));
-  for (let i = 0; i < 150; i++) { try { const r = await fetch(BASE + '/admin/login'); await r.text(); if (r.status === 200) return; } catch { /* starting */ } await sleep(100); }
+  if (port === PORT) server = it; else second = it;
+  it.stdout.on('data', (d) => logs.push(String(d)));
+  it.stderr.on('data', (d) => logs.push(String(d)));
+  for (let i = 0; i < 150; i++) { try { const r = await fetch(`http://localhost:${port}/admin/login`); await r.text(); if (r.status === 200) return; } catch { /* starting */ } await sleep(100); }
   throw new Error('the server did not start: ' + logs.join('').slice(-2000));
 }
 async function stop() {
@@ -70,7 +72,7 @@ async function stop() {
   server.kill();
   await gone;
 }
-process.on('uncaughtException', (e) => { console.log(logs.join('').slice(-3000)); console.log(e.stack); server?.kill(); process.exit(1); });
+process.on('uncaughtException', (e) => { console.log(logs.join('').slice(-3000)); console.log(e.stack); server?.kill(); second?.kill(); process.exit(1); });
 
 const PEOPLE = {};
 function person(d, name, { admin = false, access = 'contributor', role = '', groups = [], fresh = true } = {}) {
@@ -179,6 +181,13 @@ async function connect(who, service, values) {
   for (const [k, v] of Object.entries(values)) form.set(`field_${k}`, v);
   return req(who, 'POST', '/admin/newsletter-services', form);
 }
+/** Sign in to Constant Contact as far as its answer; `finish` brings that back to the site. */
+const signIn = async (who = 'admin') => {
+  const r = await req(who, 'POST', '/admin/newsletter-services', fieldsOf(formsOf(await screen(who)).find((f) => f.includes('value="cc-start"'))));
+  const to = new URL((await fetch(r.loc, { redirect: 'manual' })).headers.get('location'));
+  return { path: to.pathname + to.search, cookie: (r.headers.get('set-cookie') ?? '').split(';')[0] };
+};
+const finish = (b, who = 'admin') => get(b.path, who, { Cookie: b.cookie });
 async function choose(who, place, service, audience, sender) {
   const html = await screen(who, `?for=${place || 'default'}&service=${service}`);
   const found = formsOf(html).find((f) => f.includes('value="choose"'));
@@ -222,13 +231,28 @@ async function adapterChecks() {
     let id = '';
     const result = await a.create(c, mail, (got) => { id = got; });
     check(`${a.id}: a draft is made and reported`, !!id && result.id === id && /^https:\/\//.test(result.link), JSON.stringify(result));
-    await a.update(c, id, { ...mail, subject: 'Unit subject 2' });
+    let went = 0;
+    await a.update(c, id, { ...mail, subject: 'Unit subject 2' }, () => { went++; });
+    check(`${a.id}: an update says when something was changed`, went === 1, String(went));
     const found = await a.find(c, 'IMC-unit0001');
     check(`${a.id}: it is found by its reference`, found?.id === id, JSON.stringify(found));
     check(`${a.id}: a missing draft is not found`, (await a.find(c, 'IMC-nothing')) === null);
-    check(`${a.id}: updating one that is not there says so`, (await problem(() => a.update(c, '999999', mail)))?.kind === 'gone');
+    check(`${a.id}: updating one that is not there says so`, (await problem(() => a.update(c, '999999', mail, () => {})))?.kind === 'gone');
+    // The same number in another account is another email: only a draft with our reference is ever written.
+    const theirs = JSON.stringify(draftsOf(a.id));
+    went = 0;
+    check(`${a.id}: a draft without our reference is left alone`, (await problem(() => a.update(c, id, { ...mail, ref: 'IMC-elsewhere' }, () => { went++; })))?.kind === 'gone' && went === 0 && JSON.stringify(draftsOf(a.id)) === theirs);
+    check(`${a.id}: the account is known, or said not to be`, a.id === 'resend_broadcasts' ? (await a.check(c)) === '' : /^[\w-]+$/.test(await a.check(c)));
+    const steps = { mailchimp: [/^PUT /, /^PATCH /], constantcontact: [/^PUT /, /^PATCH /] }[a.id] ?? [/^(PUT|PATCH) /];
+    const renamed = { ...mail, name: 'Unit two [IMC-unit0001]' };
+    for (const [i, match] of steps.entries()) {
+      went = 0;
+      mock.fail({ service: bases[a.id], match, status: 400 });
+      const no = await problem(() => a.update(c, id, renamed, () => { went++; }));
+      check(`${a.id}: write ${i + 1} refused: ${i ? 'the one before it is reported' : 'nothing is reported'}`, no?.kind === 'refused' && went === (i ? 1 : 0), `${no?.kind} ${went}`);
+    }
     for (const d of draftsOf(a.id)) SERVICE[a.id].send(d);
-    check(`${a.id}: a sent one is never updated`, (await problem(() => a.update(c, id, mail)))?.kind === 'not_draft');
+    check(`${a.id}: a sent one is never updated`, (await problem(() => a.update(c, id, mail, () => {})))?.kind === 'not_draft');
     const asked = mock.state.requests.slice(before).map((r) => r.line);
     check(`${a.id}: every path it asked for is on its allowlist`, asked.every((line) => a.allow.some((x) => x.test(line))), asked.filter((line) => !a.allow.some((x) => x.test(line))).join());
     const count = mock.state.requests.length;
@@ -255,6 +279,25 @@ async function adapterChecks() {
     check(`${a.id}: a refusal is certain`, (await problem(() => a.check(c)))?.kind === 'refused');
     rule({ status: 200, body: { big: 'x'.repeat(3 * 1024 * 1024) } });
     check(`${a.id}: an answer too large is not taken`, (await problem(() => a.check(c)))?.kind === 'unknown');
+  }
+  {
+    const cc = adapters().find((a) => a.id === 'constantcontact');
+    const c = { setting: () => '', send: (spec) => ask({ label: 'Constant Contact', base: `http://127.0.0.1:${MOCK_PORT}/cc`, allow: cc.allow, headers: cc.auth('unit-token') }, spec) };
+    const make = (id, name, current_status) => mock.state.drafts.cc.set(id, { campaign_id: id, name, current_status, activity: { campaign_activity_id: `${id}-main` } });
+    make('cc-old', 'Ours [IMC-old00001]', 'Draft');
+    make('cc-gone', 'Deleted [IMC-gone0001]', 'Removed');
+    for (let i = 0; i < 120; i++) make(`cc-filler-${i}`, `Filler ${i}`, 'Draft');
+    check('Constant Contact: a draft behind more than 50 others is found', (await cc.find(c, 'IMC-old00001'))?.id === 'cc-old');
+    check('Constant Contact: a deleted one is not', (await cc.find(c, 'IMC-gone0001')) === null);
+    const big = '<html><body>' + 'x'.repeat(160_000) + '{{unsubscribe_url}}</body></html>';
+    const filled = cc.fill({ html: big + 'y'.repeat(300_000), text: '' }, c);
+    check('Constant Contact: a large email is left for the service to judge, with a warning', filled.html.length > 400_000 && /KB\. Constant Contact may not take/.test(cc.sizeNote(filled.html)) && cc.sizeNote('x'.repeat(149_000)) === '');
+    const mail = { ref: 'IMC-big00001', name: 'Big [IMC-big00001]', subject: 's', preview: 'p', html: big, text: '', audience: { id: 'cc-list-1', name: 'x' }, sender: { id: 'a@example.invalid', name: 'a', email: 'a@example.invalid' } };
+    mock.fail({ service: 'cc', match: /^POST \/emails$/, status: 400, body: [{ error_message: 'html_content is not valid' }] });
+    check('Constant Contact: a refusal of a large one says it may be the size', /156 KB.*remove some blocks/.test((await problem(() => cc.create(c, mail, () => {})))?.message));
+    mock.fail({ service: 'cc', match: /^POST \/emails$/, status: 400, body: [{ error_message: 'subject is not valid' }] });
+    check('Constant Contact: a refusal of a small one does not', !/KB/.test((await problem(() => cc.create(c, { ...mail, html: '<p>x</p>' }, () => {})))?.message));
+    check('a name is cut between characters, never inside one', cut('😀'.repeat(70), 60) === '😀'.repeat(60));
   }
   check('nothing unexpected reached the mock', mock.state.problems.length === 0, mock.state.problems.join(' | ').slice(0, 500));
   check('Mailchimp: only a real data center becomes part of the address', !adapters()[0].base({ key: 'a'.repeat(32) + '-us21.evil.invalid' }) && !adapters()[0].base({ key: 'a'.repeat(32) + '-evil.invalid/x' }) && adapters()[0].base({ key: 'a'.repeat(32) + '-us6' }) === 'https://us6.api.mailchimp.com/3.0');
@@ -374,7 +417,7 @@ async function serverChecks() {
   const testKey = fieldsOf(formsOf(await screen('admin')).find((f) => f.includes('value="check"') && f.includes('value="mailchimp"')));
   const worked = await req('admin', 'POST', '/admin/newsletter-services', testKey);
   check('check the connection says it works', worked.status === 200 && worked.text.includes('The connection works'), `${worked.status}`);
-  mock.fail({ service: 'mc', match: /ping/, status: 401, body: { detail: `no ${KEYS.mailchimp}` } });
+  mock.fail({ service: 'mc', match: /^GET \/$/, status: 401, body: { detail: `no ${KEYS.mailchimp}` } });
   const refused = await req('admin', 'POST', '/admin/newsletter-services', testKey);
   check('a refused key is said without repeating it', refused.text.includes('did not accept the key') && !refused.text.includes(KEYS.mailchimp));
   check('the reasons for no Amazon, Microsoft or Google are on the screen', after.includes('Amazon SES, Microsoft 365 and Google') && after.includes('Copy the HTML'));
@@ -565,7 +608,314 @@ async function serverChecks() {
   check('no key, address, list name or subject is in the audit log', !/synthetic-[a-z]+-key|@example\.invalid|Synthetic readers|made-up subject/i.test(everything.replace(/@synthetic\.invalid/g, '')), everything.match(/.{40}(@example\.invalid|Synthetic readers).{20}/)?.[0]);
 }
 
-// ================= 4. the browser =================
+// ================= 4. other accounts, half-done work, and what changes meanwhile =================
+async function safetyChecks() {
+  if (!server || server.exitCode !== null || server.signalCode !== null) await start();
+  if (!PEOPLE.admin) { people(); feature('newsletters', 'groups'); await sleep(1200); }
+  const clear = () => {
+    for (const m of [...Object.values(mock.state.drafts), ...Object.values(mock.state.other.drafts)]) m.clear();
+    mock.state.rules.length = 0; mock.state.delays.length = 0; mock.state.requests.length = 0;
+  };
+  const target = (g = '') => one('SELECT * FROM newsletter_targets WHERE group_key = ?', g);
+  const alert = (r) => r.text.match(/role="alert"[\s\S]{0,400}/)?.[0]?.replace(/<[^>]+>/g, ' ');
+  const say = (r) => `${r.status} ${r.loc} ${alert(r) ?? ''}`;
+  const writes = () => mock.state.requests.filter((r) => r.method !== 'GET' && r.service !== 'ccauth').length;
+  const send = (who, id, form) => req(who, 'POST', `/admin/newsletters/${id}`, form);
+  const ask = async (who, id, update = false) => { await post(who, id, update ? 'draft-ask-update' : 'draft-ask'); return confirmForm(await builder(who, id, `?confirm=draft${update ? '-update' : ''}`), update ? 'draft-update' : 'draft'); };
+  /** Start something, change something else once the service is being asked, then let it finish. */
+  const meanwhile = async (service, match, start, change, ms = 1500) => {
+    mock.slow({ service, match, ms });
+    const n = mock.state.requests.length;
+    const going = start();
+    for (let i = 0; i < 100 && !mock.state.requests.slice(n).some((r) => r.service === service && match.test(r.line)); i++) await sleep(20);
+    await change();
+    return going;
+  };
+  const remove = async (service, who = 'admin') => {
+    const f = formsOf(await screen(who)).find((x) => x.includes('value="remove"') && x.includes(`value="${service}"`));
+    if (!f) return { status: 0, text: '', loc: '' };
+    const form = fieldsOf(f); form.set('confirm', 'yes');
+    return req(who, 'POST', '/admin/newsletter-services', form);
+  };
+  const checkForm = async (service) => fieldsOf(formsOf(await screen('admin')).find((f) => f.includes('value="check"') && f.includes(`value="${service}"`)));
+  const mocks = { mailchimp: 'mc', brevo: 'brevo', kit: 'kit', resend_broadcasts: 'resend', constantcontact: 'cc' };
+  const kept = (id) => one('SELECT COUNT(*) AS n FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 1', id).n;
+
+  section('another account');
+  for (const [id, s] of Object.entries(SERVICE)) {
+    clear();
+    const m = mocks[id], key = m === 'mc' ? 'mailchimp' : m;
+    const use = async (which) => {
+      if (id === 'constantcontact') { mock.state.cc.signsIn = which === 'other' ? 'other' : 'first'; return finish(await signIn()); }
+      return connect('admin', id, { api_key: (which === 'other' ? OTHER_KEYS : which === 'spare' ? SPARE_KEYS : KEYS)[key] });
+    };
+    await connect('admin', id, s.fields);
+    if (id === 'constantcontact') await use('first');
+    await choose('admin', '', id, s.audience, s.sender);
+    check(`${id}: the account is noted`, target()?.account.startsWith(id === 'resend_broadcasts' ? 'key:' : 'id:') && target().again === 0 && !target().account.includes(s.fields.api_key ?? 'none'), JSON.stringify(target()));
+    const e = await ready('editor', `Account ${id}`);
+    await makeDraft('editor', e);
+    check(`${id}: its draft is made`, record(e)?.state === 'made' && record(e).account === target().account, JSON.stringify(record(e)));
+    if (id !== 'resend_broadcasts') {
+      const same = await use('spare');
+      check(`${id}: a new key or sign-in of the same account loses nothing`, same.status === 303 && !same.loc.includes('again') && target().again === 0 && record(e).state === 'made' && (await makeDraft('editor', e, { ask: 'draft-ask-update', action: 'draft-update' })).status === 303, say(same));
+    }
+    // An unrelated draft with the same number in the other account.
+    const fresh = await ask('editor', e), before = confirmForm(await builder('editor', e, '?confirm=draft-update'), 'draft-update');
+    const rid = record(e).remote_id;
+    const foreign = JSON.parse(JSON.stringify(mock.state.drafts[m].get(rid)).replaceAll(`Account ${id} [${record(e).ref}]`, 'Somebody else’s spring appeal'));
+    mock.state.other.drafts[m].set(rid, foreign);
+    const theirs = JSON.stringify(foreign);
+    // First: the other account's key goes in while the service can't be asked which one it is.
+    if (id !== 'constantcontact' && id !== 'resend_broadcasts') {
+      mock.fail({ service: m, match: id === 'mailchimp' ? /^GET \/$/ : /^GET \/account$/, status: 500 });
+      const unsure = await use('other');
+      check(`${id}: when it can’t be asked nothing is lost yet`, unsure.status === 303 && record(e).state === 'made' && target().again === 0, say(unsure));
+    } else {
+      const other = await use('other');
+      check(`${id}: another account is said`, other.status === 303 && other.loc.includes('again') && target().again === 1 && record(e).state === 'left', say(other));
+    }
+    const w = writes();
+    const late = await send('editor', e, before);
+    check(`${id}: a page open since before can’t update the unrelated draft`, late.status === 409 && writes() === w && JSON.stringify(mock.state.other.drafts[m].get(rid)) === theirs, say(late));
+    check(`${id}: the choice and the draft are then marked`, target().again === 1 && record(e).state === 'left', `${target().again} ${record(e).state}`);
+    const late2 = await send('editor', e, fresh);
+    check(`${id}: nor make one for the unrelated audience`, late2.status === 409 && writes() === w && mock.state.other.drafts[m].size === 1, say(late2));
+    const page = await builder('editor', e, '?confirm=draft-update');
+    check(`${id}: no Update is offered, the history line stays`, !page.includes('draft-ask-update') && !page.includes('id="nl-draft"') && !page.includes('value="draft-ask"') && /<strong>Draft created<\/strong> in/.test(page) && page.includes('can’t be updated from here') && page.includes('must be chosen again'));
+    const list = await screen('admin');
+    check(`${id}: the services screen asks to choose again`, list.includes('Choose again.') && !list.includes('<option value="" selected'));
+    const pick = await screen('admin', `?for=default&service=${id}`);
+    check(`${id}: and fills nothing in`, pick.includes('Unrelated') && !new RegExp(`<option value="${s.audience}"[^>]* selected`).test(pick));
+    check(`${id}: audited without names`, audit('newsletter.choose_again').every((r) => /^\{"service":"\w+"\}$/.test(String(r.detail))) && audit('newsletter.choose_again').length > 0);
+    const c2 = await choose('admin', '', id, s.audience, id === 'mailchimp' || id === 'resend_broadcasts' || id === 'kit' || id === 'constantcontact' ? s.sender : '3');
+    const newOne = await makeDraft('editor', e);
+    check(`${id}: after choosing again a new draft goes to the new account`, c2.status === 303 && newOne.status === 303 && mock.state.other.drafts[m].size === 2 && JSON.stringify(mock.state.other.drafts[m].get(rid)) === theirs, `${say(c2)} ${say(newOne)}`);
+    // Disconnecting marks both, whatever is connected next.
+    const off = await remove(id);
+    check(`${id}: disconnecting closes them too`, off.status === 303 && target().again === 1 && record(e).state === 'left', `${say(off)} ${target().again} ${record(e).state}`);
+  }
+  await connect('admin', 'mailchimp', SERVICE.mailchimp.fields);
+  await connect('admin', 'brevo', SERVICE.brevo.fields);
+  await connect('admin', 'constantcontact', SERVICE.constantcontact.fields);
+  mock.state.cc.signsIn = 'first';
+  await finish(await signIn());
+  const useMc = () => choose('admin', '', 'mailchimp', 'list-a', SERVICE.mailchimp.sender);
+  const useCc = () => choose('admin', '', 'constantcontact', 'cc-list-1', 'office@example.invalid');
+
+  section('names that changed');
+  clear(); await useMc();
+  const n1 = await ready('editor', 'Names');
+  mock.state.mc.audiences[0].name = 'Somebody else';
+  const renamed = await makeDraft('editor', n1);
+  check('an audience with another name now is not used', renamed.status === 409 && renamed.text.includes('chooses the audience and sender again') && !writes() && target().again === 1 && !record(n1), say(renamed));
+  mock.state.mc.audiences[0].name = 'Synthetic readers';
+  await useMc();
+  for (const a of mock.state.mc.audiences) a.campaign_defaults.from_name = 'Somebody Else';
+  const from = await makeDraft('editor', n1);
+  check('nor a sender', from.status === 409 && !writes(), say(from));
+  for (const a of mock.state.mc.audiences) a.campaign_defaults.from_name = 'Synthetic News';
+  await useMc();
+  await makeDraft('editor', n1);
+  const d1 = draftsOf('mailchimp')[0];
+  d1.settings.title = 'Renamed by a person';
+  const w1 = writes(), changedName = await makeDraft('editor', n1, { ask: 'draft-ask-update', action: 'draft-update' });
+  check('a draft that no longer has our reference is not written over', changedName.status === 409 && writes() === w1 && record(n1).state === 'closed', say(changedName));
+
+  section('updates that stop half way');
+  clear(); await useMc();
+  const h = await ready('editor', 'Half');
+  await makeDraft('editor', h);
+  await choose('admin', '', 'mailchimp', 'list-b', SERVICE.mailchimp.sender);
+  mock.fail({ service: 'mc', match: /^PUT /, status: 400 });
+  const no = await makeDraft('editor', h, { ask: 'draft-ask-update', action: 'draft-update' });
+  check('a refused update changes nothing, the record included', no.status === 400 && no.text.includes('The draft was not changed') && record(h).state === 'made' && record(h).audience_name === 'Synthetic readers', `${say(no)} ${record(h).audience_name}`);
+  mock.fail({ service: 'mc', match: /^GET \/campaigns\//, drop: true });
+  const unread = await makeDraft('editor', h, { ask: 'draft-ask-update', action: 'draft-update' });
+  check('nor one where the draft could not even be read', unread.text.includes('The draft was not changed') && record(h).state === 'made', say(unread));
+  await post('editor', h, 'save', { subject: 'New made-up words' });
+  mock.fail({ service: 'mc', match: /^PATCH /, status: 400 });
+  const half = await makeDraft('editor', h, { ask: 'draft-ask-update', action: 'draft-update' });
+  check('a half-done one says it is partly updated', half.status === 502 && half.text.includes('partly updated') && !half.text.includes('was not changed') && record(h).state === 'partial', say(half));
+  check('and still names the audience the draft has', record(h).audience_name === 'Synthetic readers' && draftsOf('mailchimp')[0].recipients.list_id === 'list-a');
+  const rest = await makeDraft('editor', h, { ask: 'draft-ask-update', action: 'draft-update' });
+  check('pressing again finishes it', rest.status === 303 && record(h).state === 'made' && record(h).audience_name === 'Synthetic <b>friends</b>', say(rest));
+  await useCc(); clear();
+  const hc = await ready('editor', 'Half contact');
+  await makeDraft('editor', hc);
+  await post('editor', hc, 'save', { name: 'Half contact two' });
+  mock.fail({ service: 'cc', match: /^PATCH /, status: 400 });
+  const halfCc = await makeDraft('editor', hc, { ask: 'draft-ask-update', action: 'draft-update' });
+  check('Constant Contact: partly updated is said too', halfCc.status === 502 && halfCc.text.includes('partly updated') && record(hc).state === 'partial', say(halfCc));
+  const lookAt = 'Check that the unsubscribe link shows before you send';
+  await makeDraft('editor', hc, { ask: 'draft-ask-update', action: 'draft-update' });
+  check('Constant Contact: the question and the result both say to check the unsubscribe link', (await builder('editor', hc, '?confirm=draft')).split(lookAt).length === 3 && (await builder('editor', hc)).includes(lookAt));
+  const bigData = { v: 1, next: 41, blocks: [], settings: {} };
+  const small = JSON.parse(one('SELECT data FROM newsletter_editions WHERE id = ?', hc).data);
+  bigData.settings = small.settings;
+  for (let i = 1; i <= 40; i++) bigData.blocks.push({ id: i, type: 'text', text: 'Made-up words. '.repeat(265) });
+  const large = await ready('editor', 'Large');
+  run('UPDATE newsletter_editions SET data = ? WHERE id = ?', JSON.stringify(bigData), large);
+  check('Constant Contact: a large edition is warned about before', /KB\. Constant Contact may not take one this large/.test(await builder('editor', large, '?confirm=draft')), formsOf(await builder('editor', large, '?confirm=draft')).find((f) => f.includes('id="nl-draft"')));
+  await useMc();
+  check('other services do not say it', !formsOf(await builder('editor', hc, '?confirm=draft')).find((f) => f.includes('id="nl-draft"')).includes(lookAt));
+
+  section('what was confirmed');
+  clear();
+  const c1 = await ready('editor', 'Confirmed');
+  const yes = await ask('editor', c1);
+  await choose('admin', '', 'mailchimp', 'list-b', SERVICE.mailchimp.sender);
+  const other = await send('editor', c1, yes);
+  check('a choice changed since the question is not used', other.status === 409 && other.text.includes('was changed since you were asked') && !writes() && !record(c1), say(other));
+  const again = await ask('editor', c1);
+  const v = target().version;
+  run("UPDATE newsletter_targets SET audience_id = 'list-a', audience_name = 'Synthetic readers' WHERE group_key = ''");
+  check('nor another one with the same version number', target().version === v && (await send('editor', c1, again)).status === 409 && !writes());
+  const none = await ask('editor', c1); none.delete('choice');
+  check('nor an answer that does not say what was confirmed', (await send('editor', c1, none)).status === 409 && !writes());
+  const own = await create('editor', 'Group choice', 'north');
+  await post('editor', own, 'add-story:synthetic-one', { subject: 'North words' });
+  run("DELETE FROM newsletter_targets WHERE group_key = 'north'");
+  const byDefault = await ask('editor', own);
+  await choose('admin', 'north', 'brevo', '7', '3');
+  check('nor the group’s own, chosen after the default was confirmed', (await send('editor', own, byDefault)).status === 409 && !writes() && !record(own));
+
+  section('what changes while the service is asked');
+  const DOMAINS = /^GET \/verified-domains$/;
+  const during = async (name, who, change, back) => {
+    clear(); await useMc();
+    const id = await ready(who, name);
+    const form = await ask(who, id);
+    const out = await meanwhile('mc', DOMAINS, () => send(who, id, form), () => change(id));
+    check(`${name}: nothing is made`, [403, 404, 409].includes(out.status) && !writes() && !record(id), say(out));
+    await back?.();
+  };
+  await during('the choice changes', 'editor', () => run("UPDATE newsletter_targets SET audience_id = 'list-b', audience_name = 'x', version = version + 1 WHERE group_key = ''"));
+  await during('the edition is saved again', 'editor', (id) => run('UPDATE newsletter_editions SET version = version + 1 WHERE id = ?', id));
+  await during('the person loses the right', 'editor', () => run("UPDATE users SET role_id = 'maker', role_stamp = COALESCE(role_stamp, 0) + 1 WHERE id = ?", PEOPLE.editor.id), () => run('UPDATE users SET role_id = NULL, role_stamp = COALESCE(role_stamp, 0) + 1 WHERE id = ?', PEOPLE.editor.id));
+  await during('the account is disabled', 'editor', () => run("UPDATE users SET status = 'disabled' WHERE id = ?", PEOPLE.editor.id), () => run("UPDATE users SET status = 'active' WHERE id = ?", PEOPLE.editor.id));
+  await during('newsletters are turned off', 'editor', async () => { feature('groups'); await sleep(1100); }, async () => { feature('newsletters', 'groups'); await sleep(1100); });
+  await during('the key is replaced', 'editor', () => connect('admin', 'mailchimp', { api_key: SPARE_KEYS.mailchimp }), () => connect('admin', 'mailchimp', SERVICE.mailchimp.fields));
+  {
+    clear(); await choose('admin', 'north', 'mailchimp', 'list-a', SERVICE.mailchimp.sender);
+    const id = await create('north', 'Moved away', 'north');
+    await post('north', id, 'add-story:synthetic-one', { subject: 'North news' });
+    const form = await ask('north', id);
+    const out = await meanwhile('mc', DOMAINS, () => send('north', id, form), () => run("UPDATE newsletter_editions SET group_key = 'south' WHERE id = ?", id));
+    check('the edition moves to another group: nothing is made', [403, 404].includes(out.status) && !writes() && !record(id), say(out));
+  }
+  {
+    clear(); await useMc();
+    const id = await ready('editor', 'Disconnected meanwhile');
+    const form = await ask('editor', id);
+    const out = await meanwhile('mc', /^POST \/campaigns$/, () => send('editor', id, form), () => remove('mailchimp'));
+    check('disconnected while the draft is made: said, and never offered for an update', out.status === 409 && record(id).state === 'left' && !(await builder('editor', id)).includes('draft-ask-update'), `${say(out)} ${record(id)?.state}`);
+    await connect('admin', 'mailchimp', SERVICE.mailchimp.fields);
+  }
+  {
+    clear(); await useMc();
+    const id = await ready('editor', 'Slow look');
+    mock.fail({ service: 'mc', match: /^POST \/campaigns$/, drop: true });
+    await makeDraft('editor', id);
+    const old = record(id);
+    check('an unclear draft', old.state === 'unknown');
+    const look = fieldsOf(formsOf(await builder('editor', id)).find((f) => f.includes('id="nl-look"')));
+    look.set('do', 'draft-look');
+    const sure = await ask('editor', id); sure.set('sure', 'yes');
+    mock.state.drafts.mc.set('late', { id: 'late', web_id: 5, status: 'save', settings: { title: `Slow look [${old.ref}]` }, recipients: {} });
+    let made;
+    const out = await meanwhile('mc', /^GET \/campaigns$/, () => send('editor', id, look), async () => { made = await send('editor', id, sure); });
+    check('a slow look never puts an old draft on a newer record', made.status === 303 && record(id).ref !== old.ref && record(id).state === 'made' && record(id).remote_id !== 'late' && !out.loc.includes('found'), `${say(made)} ${say(out)} ${JSON.stringify(record(id))}`);
+    const n = mock.state.requests.length;
+    check('and looking is only for a draft that may exist', (await send('editor', id, look)).status === 409 && mock.state.requests.length === n && record(id).state === 'made');
+  }
+
+  section('pictures and words after a refusal');
+  clear(); await useMc();
+  const p = await ready('editor', 'Refused');
+  mock.fail({ service: 'mc', match: /^POST \/campaigns$/, status: 400 });
+  const refusedMake = await makeDraft('editor', p);
+  const after = await builder('editor', p);
+  check('a refused draft keeps no pictures and is not called made', refusedMake.status === 400 && kept(p) === 0 && !after.includes('made into a draft') && !record(p), `${say(refusedMake)} ${kept(p)}`);
+  mock.fail({ service: 'mc', match: /^POST \/campaigns$/, drop: true });
+  await makeDraft('editor', p);
+  check('an unclear one keeps them and says it may have been', kept(p) > 0 && (await builder('editor', p)).includes('or may have been made into a draft'));
+  const emoji = await ready('editor', 'a'.repeat(59) + '😀 b');
+  await makeDraft('editor', emoji);
+  check('a long name is cut between characters', [...mock.state.drafts.mc.values()].some((d) => d.settings.title.startsWith('a'.repeat(59) + ' [IMC-') && d.settings.title.isWellFormed()), [...mock.state.drafts.mc.values()].map((d) => d.settings.title).join());
+
+  section('Constant Contact’s sign-in');
+  clear();
+  const row = () => one("SELECT * FROM service_secrets WHERE service = 'constantcontact'");
+  const tokens = () => Object.keys(JSON.parse(row()?.secrets ?? '{}')).filter((k) => k.includes('token'));
+  mock.state.cc.tokenDelay = 1500;
+  let b = await signIn(), calls = mock.state.cc.tokenCalls.length;
+  const trading = async () => { for (let i = 0; i < 100 && mock.state.cc.tokenCalls.length === calls; i++) await sleep(20); };
+  let going = finish(b); await trading();
+  await remove('constantcontact');
+  let r = await going;
+  check('disconnected while signing in: no token is kept', r.status === 400 && r.text.includes('changed or removed while you were signing in') && tokens().length === 0, `${say(r)} ${tokens()}`);
+  await connect('admin', 'constantcontact', SERVICE.constantcontact.fields);
+  b = await signIn(); calls = mock.state.cc.tokenCalls.length;
+  going = finish(b); await trading();
+  await connect('admin', 'constantcontact', { client_id: 'synthetic-cc-client-two', client_secret: KEYS.ccSecret });
+  r = await going;
+  check('the client id changed while signing in: no token is kept', r.status === 400 && tokens().length === 0, `${say(r)} ${tokens()}`);
+  mock.state.cc.tokenDelay = 0;
+  await connect('admin', 'constantcontact', SERVICE.constantcontact.fields);
+  check('signing in works again', (await finish(await signIn())).loc.includes('n=cc') && tokens().length === 2);
+  mock.state.cc.access.clear();
+  mock.fail({ service: 'ccauth', match: /^POST \/token$/, status: 401, body: { error: 'invalid_client' } });
+  const unsure = await req('admin', 'POST', '/admin/newsletter-services', await checkForm('constantcontact'));
+  check('a refusal that is not about the sign-in keeps it', unsure.status === 502 && tokens().length === 2, `${say(unsure)} ${tokens()}`);
+  check('and it works when that has passed', (await req('admin', 'POST', '/admin/newsletter-services', await checkForm('constantcontact'))).text.includes('The connection works'));
+  // Two servers on one database renew at the same moment.
+  await start(ROOT, {}, PORT + 5);
+  mock.state.cc.access.clear();
+  mock.state.cc.tokenDelay = 900;
+  calls = mock.state.cc.tokenCalls.length;
+  const form = new URLSearchParams([...(await checkForm('constantcontact')).entries()]);
+  const at = (port) => fetch(`http://localhost:${port}/admin/newsletter-services`, { method: 'POST', body: form, headers: { Cookie: PEOPLE.admin.cookie, Origin: BASE, 'Content-Type': 'application/x-www-form-urlencoded' } }).then((x) => x.text());
+  const both = await Promise.all([at(PORT), at(PORT + 5)]);
+  check('two servers renewing at once use the refresh token once and both go on', both.every((t) => t.includes('The connection works')) && mock.state.cc.tokenCalls.length === calls + 1 && tokens().length === 2, `${both.map((t) => t.match(/role="(alert|status)"[^>]*>[^<]*/)?.[0])} ${mock.state.cc.tokenCalls.length - calls} ${tokens()}`);
+  mock.state.cc.tokenDelay = 0;
+  check('nothing is left claimed', !one("SELECT 1 FROM app_state WHERE key = 'newsletter_cc_renewing'"));
+  run("INSERT INTO app_state (key, value, updated_at) VALUES ('newsletter_cc_renewing', 'stopped', ?)", Date.now() - 60_000);
+  mock.state.cc.access.clear();
+  check('a claim left by a server that stopped does not block', (await at(PORT)).includes('The connection works'));
+  second.kill();
+  // Everything typed comes from the server's environment.
+  await remove('constantcontact');
+  run("DELETE FROM service_secrets WHERE service = 'constantcontact'");
+  await stop();
+  await start(ROOT, { CONSTANTCONTACT_CLIENT_ID: KEYS.ccId, CONSTANTCONTACT_CLIENT_SECRET: KEYS.ccSecret });
+  r = await finish(await signIn());
+  check('with its details set by the server it can be connected', r.status === 303 && tokens().length === 2, say(r));
+  check('and used', (await req('admin', 'POST', '/admin/newsletter-services', await checkForm('constantcontact'))).text.includes('The connection works'));
+  r = await remove('constantcontact');
+  check('and disconnected on the screen', r.status === 303 && tokens().length === 0 && (await screen('admin')).includes('Connect to Constant Contact'), say(r));
+  await stop();
+  await start();
+  await connect('admin', 'constantcontact', SERVICE.constantcontact.fields);
+
+  section('test addresses in production');
+  const warned = async (env) => {
+    const from = logs.length;
+    await start(ROOT, { NODE_ENV: 'production', ...env }, PORT + 5);
+    second.kill();
+    await new Promise((done) => second.once('exit', done));
+    return logs.slice(from).join('');
+  };
+  check('used ones are warned about at start', /\[newsletter\] WARNING: .*NEWSLETTER_BREVO_API_URL.*test address/.test(await warned({ NEWSLETTER_TEST_ENDPOINTS: '1' })));
+  check('ignored ones too', /\[newsletter\] WARNING: .*ignored/.test(await warned({ NEWSLETTER_TEST_ENDPOINTS: '' })));
+  check('without any there is no warning', !(await warned(Object.fromEntries(Object.keys(mock.env(1)).map((k) => [k, ''])))).includes('[newsletter]'));
+
+  const lines = mock.state.requests.filter((x) => x.service !== 'ccauth');
+  check('still nothing but the documented shapes, and no send or schedule', mock.state.problems.length === 0 && !lines.some((x) => /send(?!ers|ing)|schedule|actions|members|subscribers/i.test(x.path)), mock.state.problems.join(' | ').slice(0, 500));
+  clear();
+}
+
+// ================= 5. the browser =================
 async function browserChecks() {
   section('the browser');
   if (!process.env.PLAYWRIGHT_ROOT) { console.log('SKIP  browser checks (set PLAYWRIGHT_ROOT)'); return; }
@@ -683,6 +1033,46 @@ async function browserChecks() {
     check('a draft can be made without JavaScript', await page.isVisible('text=Draft created. Nothing has been sent.') && record(n)?.state === 'made');
     await context.close();
   }
+  // What an administrator and an editor see once another account is connected, and what Constant Contact's question adds.
+  await connect('admin', 'constantcontact', SERVICE.constantcontact.fields);
+  mock.state.cc.signsIn = 'first';
+  await finish(await signIn());
+  await choose('admin', '', 'constantcontact', 'cc-list-1', 'office@example.invalid');
+  const cc = await ready('editor', 'October edition', 'A made-up October');
+  await makeDraft('editor', cc);
+  const part = async (page, selector, name) => { if (SHOTS) await page.locator(selector).screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
+  const sizes = [[1280, false], [1280, true], [390, false], [360, true]];
+  for (const [width, dark] of sizes) {
+    const tag = `${width}${dark ? '-dark' : ''}`;
+    const { context, page } = await open('editor', { width, dark });
+    await page.goto(`${BASE}/admin/newsletters/${cc}?confirm=draft`);
+    await look(page, `Constant Contact’s question at ${tag}`);
+    await part(page, '#nl-draft', `confirm-${tag}`);
+    await page.goto(`${BASE}/admin/newsletters/${cc}`);
+    await sendTab(page);
+    await look(page, `Constant Contact’s draft at ${tag}`);
+    await part(page, '#nl-service', `made-${tag}`);
+    await context.close();
+  }
+  mock.state.cc.signsIn = 'other';
+  await finish(await signIn());
+  mock.state.cc.signsIn = 'first';
+  for (const [width, dark] of sizes) {
+    const tag = `${width}${dark ? '-dark' : ''}`;
+    {
+      const { context, page } = await open('admin', { width, dark });
+      await page.goto(`${BASE}/admin/newsletter-services?n=ccagain`);
+      await look(page, `choose again at ${tag}`);
+      if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `again-screen-${tag}.png`) });
+      await context.close();
+    }
+    const { context, page } = await open('editor', { width, dark });
+    await page.goto(`${BASE}/admin/newsletters/${cc}`);
+    await sendTab(page);
+    await look(page, `the Send tab, to choose again, at ${tag}`);
+    await part(page, '#nl-service', `again-send-${tag}`);
+    await context.close();
+  }
   check('no errors in the browser', errors.length === 0, errors.join(' | ').slice(0, 600));
 }
 
@@ -691,9 +1081,11 @@ try {
   if (ONLY.includes('adapters')) await adapterChecks();
   if (ONLY.includes('old')) await oldRelease();
   if (ONLY.includes('server')) await serverChecks();
+  if (ONLY.includes('safety')) await safetyChecks();
   if (ONLY.includes('browser')) await browserChecks();
 } finally {
   await browser?.close();
+  second?.kill();
   await stop();
   await mock.close();
   if (fails && process.env.VERBOSE) console.log(logs.join('').slice(-3000));
