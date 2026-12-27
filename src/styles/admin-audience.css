@@ -26,7 +26,7 @@
 .au-card details[open] > summary::before { content: '▾' / ''; }
 .au-scroll { max-height: 360px; overflow: auto; }
 .au-table { width: 100%; border-collapse: collapse; }
-.au-table th, .au-table td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--adm-line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.au-table th, .au-table td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--adm-line); text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 .au-table thead th { color: var(--adm-muted); font-size: .85rem; font-weight: 600; }
 .au-table tbody th { font-weight: 500; }
 .au-table .au-num { text-align: right; padding-right: 0; padding-left: 12px; width: 1%; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -35,5 +35,5 @@
 .au-bar { display: block; height: 4px; margin-top: 4px; border-radius: 2px; background: var(--adm-navy, #0b3954); opacity: .7; }
 .au-save { margin: 8px 0 0; }
 .au-save a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
-.au-card code { overflow-wrap: anywhere; }
+.au-card code { white-space: nowrap; }
 .au-select { min-height: 44px; min-width: 12rem; padding: 8px 12px; font: inherit; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card, #fff); color: var(--adm-ink); }

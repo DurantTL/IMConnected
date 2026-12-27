@@ -157,15 +157,13 @@ const tables: { id: string; title: string; first: string; rows: PageRow[]; empty
       {data.campaigns && (
         <section class="admin-card au-card" aria-labelledby="au-campaigns">
           <h2 id="au-campaigns">Campaigns</h2>
-          <p class="admin-note">Arrivals on a link that names its campaign, such as <code>?utm_source=bulletin&amp;utm_campaign=spring</code>.</p>
+          <p class="admin-note">Arrivals on a link that names its campaign, such as one ending in <code>utm_campaign=spring</code>.</p>
           {data.campaigns.length === 0 ? <p class="admin-note">No link with a campaign name was used in these {label}.</p> : (
             <>
-              <div class="au-scroll" tabindex="0" role="region" aria-label="Campaigns, as a table">
-                <table class="au-table">
-                  <thead><tr><th scope="col">Campaign</th><th scope="col">Source</th><th scope="col">Medium</th><th scope="col" class="au-num">Arrivals</th></tr></thead>
-                  <tbody>{data.campaigns.slice(0, 50).map((c) => <tr><th scope="row">{c.source === 'other' && !c.campaign ? 'Everything else' : c.campaign || '(no name)'}</th><td>{c.source}</td><td>{c.medium}</td><td class="au-num">{number(c.views)}</td></tr>)}</tbody>
-                </table>
-              </div>
+              <table class="au-table au-rows">
+                <thead><tr><th scope="col">Campaign</th><th scope="col" class="au-num">Arrivals</th></tr></thead>
+                <tbody>{data.campaigns.slice(0, 50).map((c) => <tr><th scope="row">{c.source === 'other' && !c.campaign ? 'Everything else' : c.campaign || '(no campaign name)'}{(c.medium || c.campaign) && <small>{[c.source && `Source: ${c.source}`, c.medium && `Medium: ${c.medium}`].filter(Boolean).join(', ')}</small>}</th><td class="au-num">{number(c.views)}</td></tr>)}</tbody>
+              </table>
               <p class="au-save"><a href={`/admin/audience?days=${days}&download=campaigns`}>Save as a spreadsheet</a></p>
             </>
           )}
