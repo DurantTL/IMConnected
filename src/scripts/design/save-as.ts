@@ -5,7 +5,7 @@ import { EDITOR_SIZES, SIZES, type Design, type SizeKey } from '../../lib/design
 import { drawDesign, fullSize, toBlob, PictureError, type Source } from './picture';
 import { makeVideo, videoKind, videoSize } from './video';
 
-interface PageData { design: Design; size: SizeKey; story: Source['story']; photos: { key: string; src: string }[]; aliases: Record<string, string> }
+interface PageData { from: string; design: Design; size: SizeKey; story: Source['story']; photos: { key: string; src: string }[]; aliases: Record<string, string> }
 
 let live: (() => { design: Design; size: SizeKey }) | null = null;
 export function setDesignSource(get: () => { design: Design; size: SizeKey }): void { live = get; }
@@ -14,13 +14,14 @@ const NAMES: Partial<Record<SizeKey, string>> = { wide: 'website', phone: 'phone
 export const fileName = (title: string, size: SizeKey, extension: string): string =>
   `${title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'design'}-${NAMES[size] ?? size}.${extension}`;
 
-export function pageSource(): { source: () => Source; size: () => SizeKey } | null {
+export function pageSource(): { from: string; source: () => Source; size: () => SizeKey } | null {
   const element = document.getElementById('ds-export');
   if (!element) return null;
   const data = JSON.parse(element.textContent ?? '{}') as PageData;
   const photos = new Map(data.photos.map((p) => [p.key, p.src]));
   const photo = (key: string) => photos.get(key) ?? photos.get(data.aliases[key] ?? '') ?? null;
   return {
+    from: data.from,
     source: () => ({ design: currentKeys(structuredClone(live?.().design ?? data.design), data.aliases), story: data.story, photo }),
     size: () => live?.().size ?? data.size,
   };

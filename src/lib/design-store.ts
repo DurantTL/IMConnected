@@ -1,7 +1,10 @@
 // Studio designs and saved templates (issue #273): the only reader and writer of `designs` and `design_templates`, and the
-// one answer to who may do what with a design. Nothing here writes to a draft or a story. Every write checks the person and
-// the version again inside its transaction and audits ids only.
+// one answer to who may do what with a design. Nothing here writes to a story; a change of the design that opens a draft's
+// story counts as a change of that draft (opening-store.ts, openingEdited()). Every write checks the person and the version
+// again inside its transaction and audits ids only.
+import { createHash } from 'node:crypto';
 import { getDb } from './db';
+import { openingEdited } from './opening-store';
 import { audit } from './auth/audit';
 import { can, draftScope, type Actor } from './permissions';
 import { organization } from './organization';
@@ -174,6 +177,7 @@ function writeDesign(userId: number, id: number, version: number, title: string,
     // The answer to an earlier save was lost on its way: what is stored is what is sent now, so it is saved.
     return now.name === title && JSON.stringify(before.design) === data ? done(now.version) : fail('conflict');
   }
+  if (JSON.stringify(before.design) !== data && !openingEdited(userId, now.draft_id, id, 'draft.opening_change')) return fail('conflict');
   getDb().prepare('UPDATE designs SET name = ?, data = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?').run(title, data, userId, Date.now(), id);
   audit('design.save', { userId, target: String(id), detail: { draft: now.draft_id } });
   return done(version + 1);
@@ -194,6 +198,7 @@ export function deleteDesign(userId: number, id: number, version: number): Desig
     const no = writable(userId, now.draft_id);
     if (no) return no;
     if (now.version !== version) return fail('conflict');
+    if (!openingEdited(userId, now.draft_id, id, 'draft.opening_delete')) return fail('conflict');
     getDb().prepare('DELETE FROM designs WHERE id = ?').run(id);
     audit('design.delete', { userId, target: String(id), detail: { draft: now.draft_id } });
     return { ok: true, value: now.draft_id };
@@ -261,7 +266,28 @@ export const deleteTemplate = (userId: number, id: number, version: number): Des
 export const SMALL = { bytes: 300 * 1024, width: 640 } as const;
 export interface DesignPicture { bytes: Uint8Array; type: 'image/png' | 'image/webp'; version: number; width: number; height: number }
 
-const keysOf = (design: Design): string => JSON.stringify([design.bg.photo ? design.bg.key : '', ...design.layers.flatMap((l) => (l.type === 'photo' ? [l.key] : []))]);
+const mark = (parts: string[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
+const hasPhone = (design: Design): boolean => design.layers.some((l) => l.type === 'phone');
+const currentPhotoKeys = (draftId: number): string[] => (getDb().prepare('SELECT media_key FROM draft_photos WHERE draft_id = ? ORDER BY position, id').all(draftId) as Row[]).map((r) => String(r.media_key));
+
+/**
+ * What a picture depends on besides the design's version: the photos it draws (by their keys as they are now, so a replaced
+ * or deleted photo changes it) and, with a phone screen, the story's title, summary and first photo.
+ */
+function drawnFrom(draftId: number, design: Design): string {
+  const here = currentPhotoKeys(draftId);
+  const keys = [design.bg.photo ? design.bg.key : '', ...design.layers.flatMap((l) => (l.type === 'photo' ? [l.key] : []))].map((k) => (here.includes(k) ? k : ''));
+  if (!hasPhone(design)) return JSON.stringify(keys);
+  const { title, summary } = designStory(draftId);
+  return JSON.stringify([...keys, here[0] ?? '', `words:${mark([title, summary])}`]);
+}
+
+/** What an open page of a design draws from. It comes back with the picture, so one drawn from older words or photos is not kept. */
+export function pageMark(draftId: number): string {
+  const here = currentPhotoKeys(draftId);
+  const { title, summary } = designStory(draftId);
+  return `${mark([...here].sort())}.${mark([title, summary, here[0] ?? ''])}`;
+}
 
 /**
  * The stored picture of a design, only while it is of the design as it is now (the same version and photos). For the
@@ -270,17 +296,21 @@ const keysOf = (design: Design): string => JSON.stringify([design.bg.photo ? des
 export function designPicture(id: number): DesignPicture | null {
   const found = getDesign(id);
   const r = found && (getDb().prepare('SELECT version, photo_keys, type, bytes FROM design_thumbs WHERE design_id = ?').get(id) as Row | undefined);
-  if (!found || !r || Number(r.version) !== found.version || String(r.photo_keys) !== keysOf(found.design)) return null;
+  if (!found || !r || Number(r.version) !== found.version || String(r.photo_keys) !== drawnFrom(found.draftId, found.design)) return null;
   const bytes = r.bytes as Uint8Array;
   const size = imageSizeOfBytes(Buffer.from(bytes));
   return { bytes, type: String(r.type) as DesignPicture['type'], version: found.version, width: size?.width ?? SMALL.width, height: size?.height ?? 360 };
 }
 
-/** Which designs have a current picture, without reading the pictures into a list. */
-export const pictureVersion = (id: number): number | null => designPicture(id)?.version ?? null;
+/** The version of a design's picture when it is current, else null. Reads the design but not the picture itself. */
+export function pictureVersion(id: number): number | null {
+  const r = getDb().prepare('SELECT version, photo_keys FROM design_thumbs WHERE design_id = ?').get(id) as Row | undefined;
+  const found = r && getDesign(id);
+  return found && Number(r.version) === found.version && String(r.photo_keys) === drawnFrom(found.draftId, found.design) ? found.version : null;
+}
 
 /** Takes the browser's picture through the same checks as any photo. */
-export function savePicture(userId: number, id: number, version: number, sent: Uint8Array): DesignResult<number> {
+export function savePicture(userId: number, id: number, version: number, sent: Uint8Array, from: string): DesignResult<number> {
   if (!sent.length || sent.length > SMALL.bytes) return fail('invalid', 'That picture is too large.');
   const clean = cleanImage(sent);
   if (!clean.ok || (clean.ext !== 'png' && clean.ext !== 'webp')) return fail('invalid', 'That is not a PNG or WebP picture.');
@@ -293,8 +323,11 @@ export function savePicture(userId: number, id: number, version: number, sent: U
     if (no) return no;
     if (now.version !== version) return fail('conflict');
     const found = getDesign(id)!;
+    const [photos, words] = pageMark(now.draft_id).split('.');
+    const [hadPhotos, hadWords] = from.split('.');
+    if (photos !== hadPhotos || (hasPhone(found.design) && words !== hadWords)) return fail('conflict', 'The story changed after this picture was drawn.');
     getDb().prepare('INSERT OR REPLACE INTO design_thumbs (design_id, version, photo_keys, type, bytes) VALUES (?, ?, ?, ?, ?)')
-      .run(id, version, keysOf(found.design), `image/${clean.ext}`, clean.bytes);
+      .run(id, version, drawnFrom(now.draft_id, found.design), `image/${clean.ext}`, clean.bytes);
     return { ok: true, value: version };
   });
 }

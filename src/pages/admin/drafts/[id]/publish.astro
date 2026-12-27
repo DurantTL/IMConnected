@@ -13,6 +13,7 @@ import { sectionLabel } from '../../../../lib/admin-ui';
 import { loadDraftItem } from '../../../../lib/draft-access';
 import { decideDraft } from '../../../../lib/permissions';
 import { getStoryBySlug } from '../../../../lib/story-store';
+import { openingState } from '../../../../lib/opening-store';
 import { publishDraftItem } from '../../../../lib/bulk-actions';
 import { readNoteKind, cleanCorrection, correctionProblem, listCorrections, CORRECTION_MAX, type NoteKind, type PublicNote } from '../../../../lib/story-notes';
 import { conferenceDay } from '../../../../lib/event-spotlight';
@@ -105,6 +106,8 @@ const stops = !ask || !isEditable(now) ? [] : [
   ...(await draftProblems(now, listPhotos(now.id))).filter((c) => c !== 'second_person').map((c) => ERRORS[c]),
   ...(secondPersonNeeded(now.id, user.id) ? [secondPersonText(now.id, user.id, user.id)] : []),
 ];
+// Issue #274: said before publishing when readers would not see the design chosen to open the story.
+const opening = openingState(now.id);
 const heading = first ? 'Publish' : 'Publish changes';
 ---
 <Admin title={heading} current="drafts" trail={now.title || 'Untitled story'}>
@@ -131,6 +134,7 @@ const heading = first ? 'Publish' : 'Publish changes';
         <p><a class="note-back" href={`${editor}#review`}>Go to the editor to fix it</a></p>
       </div>
     )}
+    {!mixedUp && !closed && opening.stops && <p class="admin-error" id="opening-stops">{opening.note}{opening.fix && <> <a href={opening.fix}>Open the design</a></>}</p>}
     {first && !mixedUp && !closed && error !== 'conflict' && stops.length === 0 && (
       <form method="post" action={`${editor}/publish`} class="note-form" id="ask-form">
         <input type="hidden" name="version" value={now.updatedAt} />

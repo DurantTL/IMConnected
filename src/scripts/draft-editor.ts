@@ -233,8 +233,14 @@ if (form) {
       void loadRevisions();
       form!.dispatchEvent(new CustomEvent('editor:saved', { detail: data }));
       if (data.design) form!.dispatchEvent(new CustomEvent('editor:design', { detail: data.design }));
-      const openingNote = document.getElementById('opening-note');
-      if (openingNote && typeof data.openingNote === 'string') openingNote.textContent = data.openingNote;
+      // Issue #274: what readers will see of the chosen opening design, in Settings and beside Publish.
+      if (data.opening) {
+        const { note, stops, fix } = data.opening as { note: string; stops: boolean; fix: string };
+        for (const p of document.querySelectorAll('[data-opening-note]')) p.textContent = note;
+        for (const p of document.querySelectorAll<HTMLElement>('[data-opening-fix]')) { p.hidden = !fix; if (fix) p.querySelector('a')!.setAttribute('href', fix); }
+        const box = document.querySelector<HTMLElement>('[data-opening-stops]');
+        if (box) box.hidden = !stops;
+      }
       if (data.author) form!.dispatchEvent(new CustomEvent('editor:author', { detail: { ...data.author, posted: sent.get('authorProfile') } }));
       if (data.church) form!.dispatchEvent(new CustomEvent('editor:church', { detail: { ...data.church, posted: sent.get('churchPage') } }));
       if (data.topics) form!.dispatchEvent(new CustomEvent('editor:topics', { detail: { ...data.topics, posted: sent.getAll('topic') } }));

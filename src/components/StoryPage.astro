@@ -31,7 +31,7 @@ import type { Author } from '../lib/authors';
 import '../styles/authors.css';
 import '../styles/churches.css';
 import '../styles/topics.css';
-import { readOpening, openingPhotos, openingFonts, renderOpening } from '../lib/opening';
+import { readOpening, openingPhotos, openingFonts, renderOpening, oldWords } from '../lib/opening';
 import { fontFaces } from '../lib/opening-fonts';
 import { shareText } from '../lib/scenes';
 import canvasCss from '../styles/design-canvas.css?inline';
@@ -87,7 +87,9 @@ const type = d.contentType; // issue #259: a typed item uses the Standard design
 // Story design (issue #193). Feature and Photo essay open with the first photo, wide; without a suitable one the page is
 // exactly the Standard page. Only then is the file's size read.
 // A design as the opening (issue #274): the published snapshot. A photo it needs that is gone means the ordinary opening.
-const snapshot = d.announcement || type ? null : readOpening(d.opening);
+// Words in it that a correction has since changed mean the same: an old headline must not stay on the page.
+const published = d.announcement || type ? null : readOpening(d.opening);
+const snapshot = published && !oldWords(published.design, { title: d.title, dek: d.dek ?? '' }, published).length ? published : null;
 const shown = snapshot ? openingPhotos(snapshot, [...(d.image ? [d.image] : []), ...d.photos]) : null;
 const withOpening = snapshot && shown ? renderOpening(snapshot, { title: d.title, dek: d.dek ?? '', alts: Object.fromEntries([...(d.image ? [[d.image, d.imageAlt ?? '']] : []), ...d.photos.map((src, i) => [src, d.photoAlts[i] || `Photo ${i + (d.image ? 2 : 1)} from “${d.title}”`])]) }) : null;
 // What the design shows is not repeated below it.
@@ -101,7 +103,7 @@ const designed = design !== 'standard';
 const scenes = design === 'scrollScenes';
 // In Feature the chosen layout arranges the photos after the opening one; Photo essay shows them one after another.
 const others = withOpening ? rest : designed ? allPhotos.slice(1) : allPhotos;
-const otherPlan = designed ? planPhotos(layout, others.length) : plan;
+const otherPlan = designed || withOpening ? planPhotos(layout, others.length) : plan;
 const bigPhotos = type === 'gallery' ? allPhotos : [];
 const laid = !d.announcement && !bigPhotos.length && design !== 'photoEssay' && !scenes && otherPlan.mode === 'layout' && (designed || !!d.image || inlineCount > 0);
 const plainGallery = withOpening ? rest : leadPhoto ? allPhotos.slice(1) : allPhotos;
@@ -114,6 +116,7 @@ const essayPhotos = design === 'photoEssay' ? others.map((p) => {
   return { ...p, size, framed };
 }) : [];
 // Scroll scenes: the opening photo and the others, each with its share of the words.
+const creditSaid = !!withOpening; // the opening says the photo credit, once
 const scenePhotos = scenes ? (withOpening || !leadPhoto ? others : [leadPhoto, ...others]).map((p) => ({ ...p, size: sizeOf(p.src) })) : [];
 const sceneWords = scenes ? shareText(await Astro.slots.render('default'), scenePhotos.length) : [];
 const keyPoints = (d.keyPoints ?? []).slice(0, 3); // issue #117: plain text, escaped by Astro; the box is omitted when empty
@@ -241,7 +244,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
         </figure>
       )}
 
-      {laid && (d.lang ? <div lang={d.lang}><StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed ? undefined : d.photoCredit} /></div> : <StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed ? undefined : d.photoCredit} />)}
+      {laid && (d.lang ? <div lang={d.lang}><StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed || creditSaid ? undefined : d.photoCredit} /></div> : <StoryPhotos layout={layout} plan={otherPlan} photos={others} credit={designed || creditSaid ? undefined : d.photoCredit} />)}
 
       {!designed && !withOpening && !bigPhotos.length && leadPhoto && !laid && (
         <figure {...L}>
@@ -261,8 +264,8 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
             {scenePhotos.map((p, i) => (
               <section class="scene">
                 <figure class="scene-photo">
-                  <a href={p.src} data-photo {...(photoFrameAttrs(p, p.src, '3/2') ?? {})} aria-label={p.alt.trim() ? undefined : 'Enlarge story photo'}><img src={p.src} alt={p.alt} width={p.size?.width} height={p.size?.height} loading={i ? 'lazy' : 'eager'} decoding="async" style={photoFocusStyle(p)} /></a>
-                  {(p.caption || (i === 0 && d.photoCredit)) && <figcaption class="photo-caption">{p.caption}{i === 0 && d.photoCredit && <span class="photo-credit-inline"> Photo: {d.photoCredit}</span>}</figcaption>}
+                  <a href={p.src} data-photo {...(photoFrameAttrs(p, p.src, '3/2') ?? {})} aria-label={p.alt.trim() ? undefined : 'Enlarge story photo'}><img src={p.src} alt={p.alt} width={p.size?.width} height={p.size?.height} loading={i ? 'lazy' : 'eager'} decoding="async" style={photoFocusStyle(p)} /><span class="scene-whole" aria-hidden="true">See the whole photo</span></a>
+                  {(p.caption || (i === 0 && d.photoCredit && !creditSaid)) && <figcaption class="photo-caption">{p.caption}{i === 0 && d.photoCredit && !creditSaid && <span class="photo-credit-inline"> Photo: {d.photoCredit}</span>}</figcaption>}
                 </figure>
                 {sceneWords[i] && <div class="scene-words" set:html={sceneWords[i]} />}
               </section>
@@ -298,7 +301,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
         </section>
       )}
 
-      {d.photoCredit && inlineCount > 0 && !laid && !leadPhoto && <p class="photo-credit">Photo: {d.photoCredit}</p>}
+      {d.photoCredit && !creditSaid && inlineCount > 0 && !laid && !leadPhoto && <p class="photo-credit">Photo: {d.photoCredit}</p>}
 
       {corrections.length > 0 && (
         <section class="story-corrections" aria-labelledby="corrections-title">

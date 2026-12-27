@@ -48,7 +48,7 @@ const story = draft ? designStory(draftId) : null;
 const lookup = draft ? photoLookup(draftId) : () => null;
 const thumb = (design: Design, id: string, words = story!, photo = lookup) => renderDesign(design, 'wide', { id, photo, story: words, lazy: true });
 /** The stored small copy when it is of the design as it is now; otherwise it is drawn. */
-const small = (id: number): string | null => (pictureVersion(id) === null ? null : `<img src="/admin/designs/${id}?thumb=${pictureVersion(id)}" alt="" width="640" height="360" loading="lazy" decoding="async">`);
+const small = (id: number): string | null => { const version = pictureVersion(id); return version === null ? null : `<img src="/admin/designs/${id}?thumb=${version}" alt="" width="640" height="360" loading="lazy" decoding="async">`; };
 const opening = draft ? chosenOpening(draftId) : 0;
 const ideas = access === 'write' ? (Object.keys(IDEAS) as IdeaKey[]) : [];
 const templates = access === 'write' ? listTemplates() : [];
@@ -61,7 +61,7 @@ const rows = all ? all.items.map((row) => ({ row, html: small(row.id) ?? renderD
 <Admin title="Studio" current="designs">
   <p class="admin-eyebrow">Studio</p>
   <h1>Studio</h1>
-  <p class="ds-intro">Free designs for a story: words, photos, shapes and a phone screen. A design never changes the story.</p>
+  <p class="ds-intro">Free designs for a story: words, photos, shapes and a phone screen. Readers see one only when you choose it to open a story and publish.</p>
   <p class="ds-links"><a href="/admin/designs/templates">Saved templates</a>{draft && <a href="/admin/designs">All designs</a>}</p>
   {error && <p class="admin-error" role="alert">{error}</p>}
   {draft ? (

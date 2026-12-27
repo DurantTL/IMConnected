@@ -131,11 +131,12 @@ export const GUIDES: Guide[] = [
     'Open the story, then press “Designs” and choose one of the starting ideas.',
     'Drag words and photos where you want them, or select one and use the fields. The arrow keys move it too.',
     'Choose another size at the top to arrange it for phones or social posts. Each size keeps its own places.',
-    'Press “Save design”. A design never changes the story.',
+    'Press “Save design”. If the design opens the story, that is a change of the story too: readers see it after you publish.',
   ]),
   g('studio-opening', 'designs', 'Open a story with a design', 'studio opening header hero top of story page design website phone scroll scenes', '/admin/designs', [
     'Open the design for the story, then press “Use as this story’s opening”. You can also choose it in the story’s Settings, under “Story design”.',
     'Publish the story, or press “Publish changes”. Readers see the design as it was at that moment.',
+    'If you change the story’s title or summary later, press “Use the story’s words in the design” in Studio. Until they match, readers see the ordinary opening.',
     'To go back, press “Use the ordinary opening” and publish again.',
   ]),
   g('studio-save', 'designs', 'Save a design as a picture or video', 'studio download export png mp4 video picture social post story image', '/admin/designs', [

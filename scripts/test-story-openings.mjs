@@ -3,7 +3,7 @@
 // small copies. Built server on a throwaway DATA_DIR with synthetic stories and generated pictures; nothing outside is called.
 //   npm run build
 //   [PORT=24010] [OLD_ROOT=<built checkout of the release before>] [SHOTS=<folder>] [PLAYWRIGHT_ROOT=/opt/node-tools]
-//     [CHROMIUM_PATH=...] [CHROMIUM_NO_SANDBOX=1] [AXE_JS=<axe.min.js>] [ONLY=rules,server,browser,old] node scripts/test-story-openings.mjs
+//     [CHROMIUM_PATH=...] [CHROMIUM_NO_SANDBOX=1] [AXE_JS=<axe.min.js>] [ONLY=rules,server,fixes,browser,old] node scripts/test-story-openings.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,16 +15,17 @@ import { pathToFileURL } from 'node:url';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { makeIdea } from '../src/lib/design-ideas.ts';
 import * as D from '../src/lib/design-data.ts';
-import { openingJson, openingPhotos, readOpening, renderOpening, said } from '../src/lib/opening.ts';
+import { oldWords, openingJson, openingPhotos, readOpening, renderOpening, said } from '../src/lib/opening.ts';
 import { shareText, topLevel } from '../src/lib/scenes.ts';
 import { storyDesignOrDefault, isStoryDesign } from '../src/lib/story-design.ts';
+import { PHOTO_LAYOUTS } from '../src/lib/photo-layouts.ts';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 24010);
 const BASE = `http://localhost:${PORT}`;
 const OLD_ROOT = process.env.OLD_ROOT ? path.resolve(process.env.OLD_ROOT) : '';
 const SHOTS = process.env.SHOTS ? path.resolve(process.env.SHOTS) : '';
-const ONLY = (process.env.ONLY || 'rules,server,browser,old').split(',');
+const ONLY = (process.env.ONLY || 'rules,server,fixes,browser,old').split(',');
 let dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-openings-'));
 const made = [dataDir];
 let passes = 0, fails = 0, server, browser;
@@ -93,13 +94,38 @@ function addDraft(title, { section: place = 'news', by = null, status = 'new', r
     status, title, place, place === 'news' ? 'churches' : '', BODY, now, now, review, by ? PEOPLE[by].id : null).lastInsertRowid);
 }
 
-/** A small made-up picture: a gradient PNG. */
+/** A made-up picture: a small white church on a hill, with trees, under an evening sky. */
 function png(w = 640, h = 480) {
   const raw = Buffer.alloc((w * 3 + 1) * h);
+  const u = Math.min(w, h), cx = w * 0.4, base = h * 0.66, k = (w * 7 + h * 3) % 97 / 97;
+  const near = new Float64Array(w), far = new Float64Array(w), edge = new Float64Array(w);
+  for (let x = 0; x < w; x++) {
+    far[x] = h * 0.56 - u * 0.07 * Math.sin((x / u) * 2.3 + k * 6);
+    near[x] = base + u * 0.05 * Math.sin((x / u) * 1.7 + 1 + k * 4) - u * 0.02 * Math.cos(((x - cx) / u) * 3);
+    edge[x] = u * 0.012 * Math.sin((x / u) * 90) + u * 0.008 * Math.sin((x / u) * 37);
+  }
+  const trees = [-0.62, -0.45, 0.34, 0.52, 0.9, 1.15].map((t, i) => ({ x: cx + t * u, r: u * (0.075 + 0.02 * ((i * 5) % 3)) }));
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * (w * 3 + 1) + 1 + x * 3;
-    const sky = y < h * 0.55;
-    raw[i] = sky ? 40 + (x * 120) / w : 30; raw[i + 1] = sky ? 110 + (y * 90) / h : 90 + (x * 60) / w; raw[i + 2] = sky ? 190 : 40;
+    const v = y / h, dx = (x - cx) / u, dy = (y - near[Math.round(cx)]) / u;
+    let c = [150 + 95 * v, 182 + 30 * v - 40 * v * v, 214 - 70 * v];
+    if (Math.hypot(x - w * 0.8, y - h * 0.24) < u * 0.06) c = [255, 238, 190];
+    if (y > far[x]) c = [104 + 20 * v, 134, 128];
+    for (const t of trees) {
+      const ty = near[Math.max(0, Math.min(w - 1, Math.round(t.x)))] - t.r * 1.5;
+      if (Math.abs(x - t.x) < u * 0.009 && y > ty && y < ty + t.r * 1.7) c = [84, 62, 46];
+      const d = Math.hypot(x - t.x, (y - ty) * 0.85) + edge[x];
+      if (d < t.r) c = x - t.x > t.r * 0.2 ? [66, 104, 62] : [48, 82, 56];
+    }
+    if (Math.abs(dx) < 0.15 && dy > -0.2 && dy < 0.03) c = dx > 0.03 ? [226, 219, 204] : [246, 242, 232];
+    if (dy > -0.32 && dy <= -0.2 && Math.abs(dx) < 0.17 * ((dy + 0.32) / 0.12)) c = [122, 58, 46];
+    if (Math.abs(dx) < 0.026 && dy > -0.42 && dy < -0.28) c = [238, 233, 222];
+    if (dy > -0.52 && dy <= -0.42 && Math.abs(dx) < 0.034 * ((dy + 0.52) / 0.1)) c = [104, 48, 40];
+    if (Math.abs(dx) < 0.028 && dy > -0.09 && dy < 0.03) c = [96, 64, 44];
+    if ((Math.abs(dx - 0.09) < 0.018 || Math.abs(dx + 0.09) < 0.018) && dy > -0.14 && dy < -0.05) c = [92, 128, 150];
+    if (y > near[x]) c = [126 - 70 * (v - 0.6), 148 - 60 * (v - 0.6), 74];
+    if (y > near[x] && Math.abs(dx - (dy * dy) * 0.6) < 0.02 + dy * 0.18) c = [206, 184, 142];
+    const i = y * (w * 3 + 1) + 1 + x * 3, grain = ((x * 7919 + y * 104729) % 13) - 6;
+    for (let n = 0; n < 3; n++) raw[i + n] = Math.max(0, Math.min(255, c[n] + grain * 0.7));
   }
   const chunk = (type, data) => {
     const out = Buffer.alloc(data.length + 12);
@@ -127,13 +153,15 @@ const STORY = { title: TITLE, summary: DEK, site: 'IMConnected' };
 const LONG_SUMMARY = 'Members of three made-up congregations met for a long weekend of digging, planting and shared meals, and by Sunday evening the garden beside the school was ready for its first season of vegetables too';
 const PARAS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'].map((w) => `The ${w} made-up paragraph says that volunteers in a made-up town cooked, set tables and welcomed their neighbors on a mild evening, and everyone went home glad.`);
 const TEXT = PARAS.join('\n\n');
+/** What is on the screen: the ordinary form of an opening (for paper and large text) is not. */
+const canvasOf = (html) => html.replace(/<div class="opening-ordinary">[\s\S]*?<\/div>/, '');
 const count = (text, part) => text.split(part).length - 1;
 const storyRow = (slug) => one('SELECT * FROM stories WHERE slug = ?', slug);
 const draftRow = (id) => one('SELECT * FROM drafts WHERE id = ?', id);
 const uid = (who) => String(PEOPLE[who].id);
 const version = (id) => String(draftRow(id).updated_at);
 /** The page without what differs between any two loads. */
-const main = (html) => (/<article[\s\S]*<\/article>/.exec(html)?.[0] ?? '');
+const main = (html) => canvasOf(/<article[\s\S]*<\/article>/.exec(html)?.[0] ?? '');
 
 function newDraft(title, { design = 'standard' } = {}) {
   const id = addDraft(title);
@@ -193,15 +221,30 @@ function rules() {
   const faint = structuredClone(design);
   faint.layers.find((l) => l.id === title.id).op = 0.1;
   check('a faint title layer is not the heading', said(faint, TITLE, DEK).title === null);
-  const snapshot = readOpening(openingJson({ id: 4, design, photos: { k1: '/media/stories/a/b.png' }, lead: 'k1' }));
+  const snapshot = readOpening(openingJson({ id: 4, design, photos: { k1: '/media/stories/a/b.png' }, lead: 'k1', title: TITLE, dek: DEK }));
   check('a snapshot reads back', snapshot?.id === 4 && openingPhotos(snapshot, ['/media/stories/a/b.png'])?.length === 1);
   check('a photo gone from the story: no opening', openingPhotos(snapshot, ['/media/stories/a/other.png']) === null);
   check('rubbish is no opening', readOpening('{') === null && readOpening('{"v":1}') === null && readOpening(null) === null);
   const out = renderOpening(snapshot, { title: TITLE, dek: DEK, alts: { '/media/stories/a/b.png': 'A made-up table' } });
-  check('one set of words for both sizes', count(out.html, `>${TITLE}</h1>`) === 1 && count(out.html, TITLE) === 1 && count(out.html, DEK) === 1, out.html);
+  check('one set of words for both sizes', count(out.html, `>${TITLE}</h1>`) === 1 && count(canvasOf(out.html), TITLE) === 1 && count(canvasOf(out.html), DEK) === 1, out.html);
   const evil = structuredClone(design);
   evil.layers.find((l) => l.id === title.id).text = '"><script>alert(1)</script>';
   const drawn = renderOpening({ ...snapshot, design: evil }, { title: '"><script>x</script>', dek: DEK, alts: {} });
+  // Issue #274, M6: words that are no longer the story's.
+  const now = { title: TITLE, dek: DEK };
+  check('the story’s own words are not old', oldWords(design, now, now).length === 0 && oldWords(design, now).length === 0);
+  check('a corrected title or summary is seen', String(oldWords(design, { title: 'Another title', dek: DEK })) === 'title' && String(oldWords(design, { title: TITLE, dek: 'Other' })) === 'summary');
+  const loose = structuredClone(design);
+  loose.layers.push({ ...structuredClone(title), id: 71, role: 'other' }, { ...structuredClone(title), id: 72, role: 'word', text: 'HARVEST' });
+  loose.layers = loose.layers.filter((l) => l.id > 70);
+  check('so are the old title in any other block and an old word of it', String(oldWords(loose, { title: 'Spring supper feeds the neighbors', dek: DEK }, now)) === 'title' && !oldWords(loose, now, now).length);
+  loose.layers = loose.layers.filter((l) => l.id === 72);
+  check('an old word alone too', String(oldWords(loose, { title: 'Spring supper', dek: DEK }, now)) === 'title');
+  const long = structuredClone(design);
+  long.layers.find((l) => l.role === 'summary').text = 'w '.repeat(250).trim();
+  check('a summary longer than a block holds is the same summary', oldWords(long, { title: TITLE, dek: 'w '.repeat(400).trim() }).length === 0, String(oldWords(long, { title: TITLE, dek: 'w '.repeat(400).trim() })));
+  const paper = out.html.split('class="opening-ordinary"')[1];
+  check('the ordinary form for paper: title, summary and photo', count(paper, `role="heading" aria-level="1">${TITLE}<`) === 1 && count(paper, DEK) === 1 && count(paper, '<img ') === 1, paper);
   check('words are escaped', !/<script/.test(drawn.html) && !/<script/.test(drawn.css));
 }
 
@@ -264,8 +307,23 @@ async function serverChecks() {
   check('the live page is as it was', !(await get(`/stories/${slug}/`)).text.includes('Words written later'));
   await publish('admin', again);
   page = (await get(`/stories/${slug}/`)).text;
-  check('“Publish changes” shows the design as it is now', page.includes('Words written later') && /class="opening-design"/.test(page));
-  check('the title layer now differs, and the h1 is still the story’s title', count(page, '<h1') === 1 && new RegExp(`<h1[^>]*>${TITLE}</h1>`).test(page));
+  check('a title in the design that is not the story’s: readers get the ordinary opening', !/opening-design|Words written later/.test(page) && count(page, '<h1') === 1 && new RegExp(`<h1[^>]*>${TITLE}</h1>`).test(page));
+  const fixed = await reopen('admin', slug);
+  let screen = (await get(`/admin/drafts/${fixed}`, 'admin')).text;
+  check('the editor says so before publishing, with the way to the design', /id="opening-stops"(?![^>]*hidden)[^>]*>[\s\S]{0,60}the title is different in the design/.test(screen) && screen.includes(`href="/admin/designs/${design}"`));
+  screen = (await req('admin', 'POST', `/admin/drafts/${fixed}/publish`, { version: version(fixed), page_user: uid('admin'), publishNote: 'update' })).text;
+  check('and so does the publish screen', /id="opening-stops"[^>]*>Readers will see the ordinary opening: the title/.test(screen) && screen.includes(`href="/admin/designs/${design}"`), screen.slice(0, 200));
+  screen = (await get(`/admin/designs/${design}`, 'admin')).text;
+  check('the design offers the story’s words', screen.includes('Use the story’s words in the design'));
+  res = await req('admin', 'POST', `/admin/designs/${design}`, { do: 'words', version: String(designRow(design).version), page_user: uid('admin') });
+  check('and takes them', res.status === 303 && /n=words/.test(res.loc) && designRow(design).data.includes(TITLE) && !designRow(design).data.includes('Words written later'), `${res.status} ${res.loc}`);
+  check('nothing to say any more', /id="opening-stops"[^>]*hidden/.test((await get(`/admin/drafts/${fixed}`, 'admin')).text) && !(await get(`/admin/designs/${design}`, 'admin')).text.includes('id="ds-old-words"'));
+  data.layers.find((l) => l.type === 'text' && l.text === 'Words written later in Studio').text = TITLE;
+  data.bg.color = '#123457';
+  await saveDesign('admin', design, data);
+  await publish('admin', fixed);
+  page = (await get(`/stories/${slug}/`)).text;
+  check('“Publish changes” shows the design as it is now', page.includes('#123457') && /class="opening-design"/.test(page));
 
   // Unpublish hides the photos.
   const url = Object.values(snap().photos)[0];
@@ -303,7 +361,8 @@ async function serverChecks() {
 
   // Scroll scenes.
   const scenes = newDraft('A walk through a made-up garden', { design: 'scrollScenes' });
-  for (const [w, h] of [[1600, 1000], [1400, 900], [1300, 900]]) await photo('admin', scenes, w, h);
+  for (const [w, h] of [[1600, 1000], [1000, 1500], [1300, 900]]) await photo('admin', scenes, w, h);
+  run('UPDATE draft_photos SET focal_x = 40, focal_y = 60 WHERE draft_id = ?', scenes);
   const ss = await publish('admin', scenes);
   made2.scenes = ss;
   page = (await get(`/stories/${ss}/`)).text;
@@ -332,9 +391,11 @@ async function serverChecks() {
 
   // Small copies.
   const d2 = await makeDesign('admin', made2.sent = newDraft('A made-up story for small copies'), 'type');
+  const mark = async (design = d2) => JSON.parse(/id="ds-export">([^<]*)</.exec((await get(`/admin/designs/${design}`, 'admin')).text)[1]).from;
+  const from = await mark();
   const put = (who, bytes, v = designRow(d2).version) => {
     const form = new FormData();
-    form.set('do', 'thumb'); form.set('version', String(v)); form.set('page_user', uid(who));
+    form.set('do', 'thumb'); form.set('version', String(v)); form.set('page_user', uid(who)); form.set('from', from);
     form.set('thumb', new Blob([bytes], { type: 'image/png' }), 'small');
     return req(who, 'POST', `/admin/designs/${d2}`, form, { Accept: 'application/json' });
   };
@@ -365,10 +426,181 @@ async function serverChecks() {
   feature();
   await sleep(1200);
   check('with the feature off a live story keeps its published opening', /opening-design/.test((await get(`/stories/${made2.both}/`)).text));
-  check('and the editor offers nothing', !/name="openingDesign"/.test((await get(`/admin/drafts/${made2.sent}`, 'admin')).text));
+  check('and the editor of a story without one offers nothing', !/name="openingDesign"/.test((await get(`/admin/drafts/${made2.sent}`, 'admin')).text));
   feature('designs');
   await sleep(1200);
 }
+/** A story row like `slug`, with other values: one request each, so no page comes from memory. */
+let copies = 0;
+function copyStory(slug, change = {}, photos = 99) {
+  const to = `${slug}-copy-${++copies}`;
+  withDb((d) => {
+    const from = d.prepare('SELECT * FROM stories WHERE slug = ?').get(slug);
+    const id = from.id;
+    const row = { ...from, slug: to, ...change };
+    delete row.id;
+    for (const list of ['photos', 'photo_alts']) if (row[list]) row[list] = JSON.stringify(JSON.parse(row[list]).slice(0, Math.max(0, photos - 1)));
+    const keys = Object.keys(row);
+    const made = Number(d.prepare(`INSERT INTO stories (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map((k) => row[k])).lastInsertRowid);
+    for (const p of d.prepare('SELECT * FROM story_photos WHERE story_id = ? ORDER BY position LIMIT ?').all(id, photos)) {
+      delete p.id;
+      p.story_id = made;
+      const names = Object.keys(p);
+      d.prepare(`INSERT INTO story_photos (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(...names.map((k) => p[k]));
+    }
+  });
+  return to;
+}
+/** The story itself, without the cards of related stories under it. */
+const own = (html) => main(html).split('</article>')[0].split('class="share')[0];
+const urls = (html) => [...own(html).matchAll(/<img[^>]*src="(\/media\/stories\/[^"]+)"/g)].map((m) => m[1]);
+const reviewed = (id) => { const d = draftRow(id); return d.review_state === 'approved' && d.review_version === d.updated_at; };
+const approve = (id) => run("UPDATE drafts SET review_state = 'approved', review_version = updated_at WHERE id = ?", id);
+const FIX = {};
+
+async function fixes() {
+  section('what the review found');
+  // B1: every layout, 1 to 6 photos, every story design, with an opening.
+  const many = newDraft('A made-up day in six pictures');
+  for (let i = 0; i < 6; i++) await photo('admin', many, 1600 + i * 10, 1000);
+  run("UPDATE drafts SET photo_credit = 'Synthetic Photographer' WHERE id = ?", many);
+  run("UPDATE draft_photos SET alt = 'A made-up field' WHERE draft_id = ?", many);
+  const md = await makeDesign('admin', many, 'collage');
+  await use('admin', md);
+  const slug = FIX.slug = await publish('admin', many);
+  const wrong = [], credits = [];
+  for (const layout of PHOTO_LAYOUTS.map((l) => l.value)) for (let n = 1; n <= 6; n++) for (const kind of ['standard', 'feature', 'photoEssay', 'scrollScenes']) {
+    const r = await get(`/stories/${copyStory(slug, { photo_layout: layout, story_design: kind }, n)}/`);
+    const seen = urls(r.text);
+    if (r.status !== 200 || !/class="opening-design"/.test(r.text) || new Set(seen).size !== n || count(r.text, '<h1') !== 1 || !PARAS.every((p) => count(own(r.text), p) === 1)) wrong.push(`${layout} ${n} ${kind}: ${r.status} ${new Set(seen).size}`);
+    if (count(own(r.text), 'Synthetic Photographer') !== 1) credits.push(`${layout} ${n} ${kind}: ${count(own(r.text), 'Synthetic Photographer')}`);
+  }
+  check('with an opening, every layout with 1 to 6 photos in every story design is a whole page (168)', wrong.length === 0, wrong.slice(0, 6).join(' | '));
+  check('and says the photo credit once', credits.length === 0, credits.slice(0, 6).join(' | '));
+
+  // M6: a correction, however it is made, takes the old words off the page.
+  let page = (await get(`/stories/${copyStory(slug, { title: 'A corrected made-up headline' })}/`)).text;
+  check('a corrected headline: the ordinary opening, the old one nowhere', !/opening-design/.test(page) && !own(page).includes('in six pictures'));
+  page = (await get(`/stories/${copyStory(slug, { dek: 'A corrected made-up summary.' })}/`)).text;
+  check('a corrected summary too', !/opening-design/.test(page) && !own(page).includes(DEK));
+  feature();
+  await sleep(1200);
+  let open = await reopen('admin', slug);
+  let screen = (await get(`/admin/drafts/${open}`, 'admin')).text;
+  check('with Studio off, the story’s design or the ordinary opening can still be chosen', /name="openingDesign"[^>]*>\s*<option value="0"/.test(screen) && screen.includes(`value="${md}" selected`) && screen.includes('Studio is off'));
+  const fields = (title, more = {}) => ({ version: version(open), title, dek: DEK, author: 'Synthetic Author', section: 'news', area: 'churches', date: '2026-10-01', body: TEXT, ...more });
+  let res = await api('admin', `/api/admin/drafts/${open}/save`, fields('A corrected made-up headline', { openingDesign: String(md) }));
+  check('a corrected headline is said at once, Studio off or on', res.data.ok && res.data.opening.stops && /the title is different/.test(res.data.opening.note), res.text.slice(0, 300));
+  await publish('admin', open);
+  page = (await get(`/stories/${slug}/`)).text;
+  check('and published, the old headline is gone', !/opening-design/.test(page) && !own(page).includes('in six pictures'));
+  open = await reopen('admin', slug);
+  res = await api('admin', `/api/admin/drafts/${open}/save`, fields('A corrected made-up headline', { openingDesign: '0' }));
+  check('the ordinary opening is stored', res.data.ok && draftRow(open).opening_design === 0 && !res.data.opening.stops, res.text.slice(0, 200));
+  FIX.opening = readOpening(storyRow(slug).opening);
+  await publish('admin', open);
+  check('and published', storyRow(slug).opening === null);
+  feature('designs');
+  await sleep(1200);
+
+  // M4: a deleted design is the ordinary opening after publishing, as the note says.
+  const gone = newDraft('A made-up story whose design goes');
+  await photo('admin', gone, 1600, 1000);
+  const gd = await makeDesign('admin', gone, 'collage');
+  await use('admin', gd);
+  const gs = await publish('admin', gone);
+  open = await reopen('admin', gs);
+  const del = (who, design) => req(who, 'POST', `/admin/designs/${design}`, { do: 'delete', sure: '1', version: String(designRow(design).version), page_user: uid(who) });
+  let before = draftRow(open).updated_at;
+  const had = one('SELECT COUNT(*) AS n FROM draft_revisions WHERE draft_id = ?', open).n;
+  await del('admin', gd);
+  check('deleting it moves the draft’s version, with a revision and an audit entry of ids', draftRow(open).updated_at > before && one('SELECT COUNT(*) AS n FROM draft_revisions WHERE draft_id = ?', open).n === had + 1 && one("SELECT detail FROM audit_log WHERE action = 'draft.opening_delete' AND target = ?", `draft:${open}`)?.detail === JSON.stringify({ design: gd }));
+  screen = (await get(`/admin/drafts/${open}`, 'admin')).text;
+  check('the editor promises the ordinary opening', screen.includes('The chosen design was deleted. Publishing gives the story its ordinary opening.'));
+  check('until then the live page keeps it', /opening-design/.test((await get(`/stories/${gs}/`)).text));
+  await publish('admin', open);
+  check('and publishing gives it', storyRow(gs).opening === null && !/opening-design/.test((await get(`/stories/${gs}/`)).text));
+
+  // M1: changing the design that opens the story is changing the story.
+  withDb((d) => { person(d, 'second', { admin: true, access: 'full' }); person(d, 'author'); });
+  const mine = addDraft('A made-up story by its writer', { by: 'author' });
+  run('UPDATE drafts SET body = ?, dek = ? WHERE id = ?', TEXT, DEK, mine);
+  await photo('author', mine, 1600, 1000);
+  const opens = await makeDesign('author', mine, 'collage'), other = await makeDesign('author', mine, 'type', 'Other');
+  await use('author', opens);
+  const change = async (who, design, color) => { const data = JSON.parse(designRow(design).data); data.bg.color = color; return saveDesign(who, design, data); };
+  before = draftRow(mine).updated_at;
+  approve(mine);
+  res = await change('second', other, '#111111');
+  check('a design that is not the opening changes nothing about the draft', res.data.ok && draftRow(mine).updated_at === before && reviewed(mine), res.text.slice(0, 200));
+  run("INSERT INTO publishing_rules (id, version, config, updated_at) VALUES (1, 1, '{\"secondPerson\":true}', 1) ON CONFLICT (id) DO UPDATE SET config = '{\"secondPerson\":true}', version = version + 1");
+  await sleep(1200);
+  approve(mine);
+  const tab = version(mine);
+  const revisions = one('SELECT COUNT(*) AS n FROM draft_revisions WHERE draft_id = ?', mine).n;
+  res = await change('second', opens, '#222222');
+  check('saving the opening’s design works', res.data.ok, res.text.slice(0, 200));
+  let row = draftRow(mine);
+  check('it moves the draft’s version, names who did it and keeps a revision', row.updated_at > Number(tab) && row.updated_by === PEOPLE.second.id && one('SELECT COUNT(*) AS n FROM draft_revisions WHERE draft_id = ?', mine).n === revisions + 1, JSON.stringify([row.updated_at, row.updated_by]));
+  check('and ends the approval', !reviewed(mine) && row.review_state !== 'approved', row.review_state);
+  check('audited with ids only', one("SELECT detail FROM audit_log WHERE action = 'draft.opening_change' AND target = ? ORDER BY id DESC", `draft:${mine}`)?.detail === JSON.stringify({ design: opens }));
+  const same = draftRow(mine).updated_at;
+  await saveDesign('second', opens, JSON.parse(designRow(opens).data));
+  check('a save that changes nothing leaves the draft alone', draftRow(mine).updated_at === same);
+  res = await api('admin', `/api/admin/drafts/${mine}/save`, { version: tab, title: 'x', section: 'news', area: 'churches', date: '2026-10-01', body: TEXT });
+  check('an open tab of the story is told why', res.status === 409 && res.text.includes('Synthetic second changed, in Studio, the design that opens this story'), res.text.slice(0, 300));
+  // The person whose change is the last may not publish it alone.
+  await change('second', opens, '#333333');
+  run("UPDATE drafts SET created_by = ? WHERE id = ?", PEOPLE.second.id, mine);
+  run("DELETE FROM draft_authors WHERE draft_id = ? AND user_id <> ?", mine, PEOPLE.second.id);
+  res = await req('second', 'POST', `/api/admin/drafts/${mine}/publish`, { version: version(mine), page_user: uid('second'), confirm: '1' });
+  check('the second-person rule counts it', draftRow(mine).status !== 'published' && /second_person/.test(res.loc), `${res.status} ${res.loc}`);
+  run("UPDATE publishing_rules SET config = '{}', version = version + 1");
+  await sleep(1200);
+  // A writer’s draft in review is read only, its design too.
+  run("UPDATE drafts SET created_by = ?, review_state = 'submitted' WHERE id = ?", PEOPLE.author.id, mine);
+  const kept = designRow(opens).data;
+  res = await change('author', opens, '#444444');
+  check('a writer in review can’t change the design', res.status === 403 && designRow(opens).data === kept, String(res.status));
+
+  // M5: the small copy is of what the story has now.
+  const thumbs = newDraft('A made-up story for the small copy');
+  await photo('admin', thumbs, 1600, 1000);
+  await photo('admin', thumbs, 1500, 1000);
+  const td = await makeDesign('admin', thumbs, 'collage');
+  const mark = async () => JSON.parse(/id="ds-export">([^<]*)</.exec((await get(`/admin/designs/${td}`, 'admin')).text)[1]).from;
+  const put = async (from) => {
+    const form = new FormData();
+    form.set('do', 'thumb'); form.set('version', String(designRow(td).version)); form.set('page_user', uid('admin')); form.set('from', from);
+    form.set('thumb', new Blob([png(640, 360)], { type: 'image/png' }), 'small');
+    return (await req('admin', 'POST', `/admin/designs/${td}`, form, { Accept: 'application/json' })).status;
+  };
+  const shown = async () => (await get(`/admin/designs/${td}?thumb=1`, 'admin')).status === 200;
+  const retitle = (title) => run('UPDATE drafts SET title = ? WHERE id = ?', title, thumbs);
+  check('a small copy is kept', await put(await mark()) === 200 && await shown());
+  retitle('Another made-up title');
+  check('without a phone screen the story’s words don’t matter', await shown());
+  const withPhone = JSON.parse(designRow(td).data);
+  withPhone.layers.push({ id: 90, type: 'phone', x: 60, y: 10, w: 20, r: 0, op: 1, blend: 'normal', device: Object.keys(D.DEVICES)[0], color: '#111111', scroll: 0 });
+  res = await saveDesign('admin', td, withPhone);
+  check('a phone screen is added', res.data.ok, res.text.slice(0, 200));
+  const old = await mark();
+  check('its small copy is kept', await put(old) === 200 && await shown());
+  retitle('A third made-up title');
+  check('with a phone screen, another title makes it old', !(await shown()));
+  check('one drawn before that is refused', await put(old) === 409);
+  check('one drawn after it is kept', await put(await mark()) === 200 && await shown());
+  run("UPDATE drafts SET dek = 'Another summary.' WHERE id = ?", thumbs);
+  check('another summary too', !(await shown()));
+  await put(await mark());
+  run('UPDATE draft_photos SET position = 5 - position WHERE draft_id = ?', thumbs);
+  check('and another first photo', !(await shown()));
+  await put(await mark());
+  const used = JSON.parse(designRow(td).data).layers.find((l) => l.type === 'photo').key;
+  res = await req('admin', 'POST', `/api/admin/drafts/${thumbs}/photos`, { version: version(thumbs), op: `delete:${one('SELECT id FROM draft_photos WHERE media_key = ?', used).id}`, page_user: uid('admin') });
+  check('a deleted photo does not live on in the small copy', !one('SELECT 1 FROM design_thumbs WHERE design_id = ?', td), res.loc);
+}
+
 async function browserChecks() {
   section('a browser');
   if (!process.env.PLAYWRIGHT_ROOT) { console.log('SKIP  browser checks (set PLAYWRIGHT_ROOT)'); return; }
@@ -396,6 +628,7 @@ async function browserChecks() {
 
   // A rich design for the pictures: turned, blended, cut to a shape, long words.
   const draft = newDraft('Garden day at the made-up school', { design: 'standard' });
+  run('UPDATE drafts SET dek = ? WHERE id = ?', LONG_SUMMARY, draft);
   for (const [w, h] of [[1600, 1000], [1200, 900]]) await photo('admin', draft, w, h);
   const keys = q('SELECT media_key FROM draft_photos WHERE draft_id = ? ORDER BY position', draft).map((r) => r.media_key);
   const id = await makeDesign('admin', draft, 'collage', 'Rich');
@@ -466,6 +699,21 @@ async function browserChecks() {
   check('a video is made, named for what it is', isVideo(moving.bytes) && moving.bytes.length > 20000 && /square\.(mp4|webm)$/.test(moving.name), `${moving.name} ${moving.bytes.length}`);
   const still = await download('square', 'video', 'still');
   check('a still video too', isVideo(still.bytes) && still.bytes.length > 2000, `${still.bytes.length}`);
+  // L4: a page in the background can't keep time, so the video stops and says so.
+  let hidden = 0;
+  const counting = () => hidden++;
+  studio.on('download', counting);
+  await studio.click('#ds-export-open');
+  await studio.check('.ds-export input[name=kind][value=video]');
+  await studio.click('.ds-export [data-go]');
+  await studio.waitForFunction(() => /Making the video/.test(document.querySelector('.ds-export [data-status]').textContent), null, { timeout: 60000 });
+  await studio.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await studio.waitForFunction(() => /stopped because this page was not in front/.test(document.querySelector('.ds-export [data-status]').textContent), null, { timeout: 8000 }).catch(() => {});
+  await studio.waitForTimeout(1500);
+  check('a video stops when the page is hidden, says so and saves nothing', hidden === 0 && /not in front.*Nothing was saved/.test(await studio.textContent('.ds-export [data-status]')), await studio.textContent('.ds-export [data-status]'));
+  await studio.evaluate(() => { delete document.hidden; delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); });
+  studio.off('download', counting);
+  await studio.click('.ds-export [data-cancel]');
   // Cancel.
   await studio.click('#ds-export-open');
   await studio.check('.ds-export input[name=kind][value=video]');
@@ -553,11 +801,69 @@ async function browserChecks() {
     if (width !== 768) await axe(page, `the story with an opening at ${width}`);
     await page.context().close();
   }
+  // M3: on paper the ordinary heading, summary and photos, in black, and no design.
   const printed = await open(900, 900);
   await printed.goto(`${BASE}/stories/${slug}/`);
   await printed.emulateMedia({ media: 'print' });
-  check('printed, the opening stays on the page', await printed.evaluate(() => document.querySelector('.opening-design').getBoundingClientRect().height > 100));
+  const paper = await printed.evaluate(() => {
+    const seen = (el) => el.getBoundingClientRect().height > 0;
+    const heads = [...document.querySelectorAll('.article h1, .article [role=heading][aria-level="1"]')].filter(seen);
+    const img = document.querySelector('.opening-ordinary img').getBoundingClientRect(), natural = document.querySelector('.opening-ordinary img');
+    return { design: seen(document.querySelector('.opening-design .ds-canvas')), heads: heads.map((e) => [e.textContent, getComputedStyle(e).color]), dek: [...document.querySelectorAll('.opening-dek')].filter(seen).map((e) => getComputedStyle(e).color), shape: img.width / img.height, whole: natural.naturalWidth / natural.naturalHeight };
+  });
+  check('printed: no design, one black heading, the summary, and the photo in its own shape', !paper.design && paper.heads.length === 1 && paper.heads[0][1] === 'rgb(0, 0, 0)' && String(paper.dek) === 'rgb(0, 0, 0)' && Math.abs(paper.shape - paper.whole) < 0.02, JSON.stringify(paper));
+  await shot(printed, 'print-opening.png', { fullPage: true });
   await printed.context().close();
+
+  // M2: "Listen to this story" says the title and the summary once each.
+  const heard = await open(1280, 900);
+  await heard.addInitScript(() => {
+    window.__said = [];
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [{ name: 'Synthetic', lang: 'en-US', localService: true, default: true, voiceURI: 's' }], speak: (u) => { window.__said.push(u.text); setTimeout(() => u.onend?.(new Event('end')), 1); }, cancel() {}, pause() {}, resume() {}, addEventListener() {}, removeEventListener() {}, speaking: false, paused: false, pending: false } });
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+  });
+  await heard.goto(`${BASE}/stories/${slug}/`);
+  await heard.click('[data-listen-start]');
+  await heard.waitForFunction((last) => window.__said.join(' ').includes(last), PARAS.at(-1).slice(-40)).catch(() => {});
+  const words = (await heard.evaluate(() => window.__said)).join(' ').replace(/\s+/g, ' ');
+  check('Listen reads the title, then the summary, then the story, once each', words.startsWith('Garden day at the made-up school') && count(words, 'Garden day at the made-up school') === 1 && count(words, LONG_SUMMARY) === 1 && words.indexOf(LONG_SUMMARY) < words.indexOf(PARAS[0]), words.slice(0, 400));
+  await heard.context().close();
+
+  // L3: readable words on a phone in every idea, also with large text, and nothing on top of anything else.
+  const lead = JSON.parse(storyRow(FIX.slug).opening ?? 'null') ?? FIX.opening;
+  const leadKey = Object.keys(lead.photos)[0];
+  const story = { title: 'A made-up day in six pictures', summary: LONG_SUMMARY, site: 'IMConnected' };
+  for (const idea of Object.keys(D.IDEAS)) {
+    const s = copyStory(FIX.slug, { title: story.title, dek: LONG_SUMMARY, opening: openingJson({ id: 1, design: makeIdea(idea, story, leadKey), photos: lead.photos, lead: leadKey, title: story.title, dek: LONG_SUMMARY }) });
+    for (const [width, scale] of [[390, 1], [390, 1.5], [390, 2], [768, 1], [768, 2]]) {
+      const page = await open(width, 844);
+      await page.goto(`${BASE}/stories/${s}/`);
+      if (scale > 1) await page.addStyleTag({ content: `html{font-size:${scale * 100}%}` });
+      await settled(page);
+      const facts = await page.evaluate(() => {
+        const shown = [...document.querySelectorAll('.opening-design .ds-words:not(.ds-drawn), .opening-ordinary > p, .article-heading h1, .article-heading .dek')].filter((e) => e.getClientRects().length);
+        const lines = shown.map((e) => { const range = document.createRange(); range.selectNodeContents(e); return { text: e.textContent.slice(0, 20), size: parseFloat(getComputedStyle(e).fontSize), boxes: [...range.getClientRects()] }; });
+        const over = [];
+        for (const a of lines) for (const b of lines) if (a !== b && a.boxes.some((x) => b.boxes.some((y) => Math.min(x.right, y.right) - Math.max(x.left, y.left) > 2 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > Math.min(x.height, y.height) * 0.3))) over.push(`${a.text}/${b.text}`);
+        const canvas = document.querySelector('#opening-canvas').getBoundingClientRect();
+        const cut = lines.filter((l) => canvas.height && l.boxes.some((x) => x.top < canvas.bottom && x.bottom > canvas.bottom + 2)).map((l) => l.text);
+        return { least: Math.min(...lines.map((l) => l.size)), over, cut, design: canvas.height > 0, text: lines.map((l) => l.text).join('|'), all: lines.map((l) => l.text + l.size) };
+      });
+      check(`${idea} at ${width}, text ${scale * 100}%: readable, nothing over anything`, facts.least >= 15 * scale - 0.1 && !facts.over.length && !facts.cut.length && facts.text.includes(story.title.slice(0, 20)) && facts.text.includes(LONG_SUMMARY.slice(0, 20)) && await sideways(page) <= 0 && (scale > 1 || facts.design), JSON.stringify(facts));
+      if (width === 390) await shot(page, `idea-${idea}-390-${scale * 100}.png`);
+      await page.context().close();
+    }
+  }
+  // A 51-letter word in the title does not make a phone scroll sideways, in the ordinary heading or in a design.
+  const longWord = `Welcome ${'abcdefghijklmnopq'.repeat(3)} friends`;
+  for (const [what, opening] of [['the ordinary heading', null], ['a design', openingJson({ id: 1, design: makeIdea('type', { ...story, title: longWord }, leadKey), photos: lead.photos, lead: leadKey, title: longWord, dek: DEK })]]) {
+    const page = await open(360, 800);
+    await page.goto(`${BASE}/stories/${copyStory(FIX.slug, { title: longWord, dek: DEK, opening })}/`);
+    await settled(page);
+    const right = await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents([...document.querySelectorAll('h1, .opening-title')].find((e) => e.getClientRects().length)); return Math.max(...[...range.getClientRects()].map((r) => r.right)); });
+    check(`a 51-letter word in ${what} breaks`, await sideways(page) <= 0 && right <= 361, `${await sideways(page)} ${right}`);
+    await page.context().close();
+  }
 
   // Scroll scenes.
   const scene = (page) => page.evaluate(() => {
@@ -571,6 +877,15 @@ async function browserChecks() {
     await settled(page);
     const facts = await scene(page);
     check(`scenes at ${width}: the photo stays`, facts.position === 'sticky' && facts.height > 600, JSON.stringify(facts));
+    // L6: every photo fills its place, cut around its focal point, and the words leave some of it to be seen.
+    const fill = await page.evaluate(() => [...document.querySelectorAll('.scene')].map((s) => {
+      s.scrollIntoView({ behavior: 'instant' });
+      const figure = s.querySelector('.scene-photo').getBoundingClientRect(), img = s.querySelector('.scene-photo img'), box = img.getBoundingClientRect(), panel = s.querySelector('.scene-words').getBoundingClientRect(), label = s.querySelector('.scene-whole').getBoundingClientRect();
+      const style = getComputedStyle(img);
+      return { fit: style.objectFit, at: style.objectPosition, share: (box.width * box.height) / (figure.width * figure.height), above: box.top - figure.top, sides: [panel.left - figure.left, figure.right - panel.right], label: label.width > 80 && label.top >= box.top && label.right <= figure.right };
+    }));
+    check(`scenes at ${width}: each photo fills its place around its focal point`, fill.length === 3 && fill.every((f) => f.fit === 'cover' && f.at === '40% 60%' && f.share > 0.9 && Math.abs(f.above) < 1 && f.label), JSON.stringify(fill));
+    check(`scenes at ${width}: some of it shows beside the words`, fill.every((f) => f.sides[0] + f.sides[1] >= 32), JSON.stringify(fill.map((f) => f.sides)));
     check(`scenes at ${width}: no sideways scroll`, await sideways(page) <= 0, String(await sideways(page)));
     const top = await page.evaluate(() => document.querySelector('.scenes').getBoundingClientRect().top + scrollY);
     for (const [name, at] of [['1', 0], ['2', 0.45], ['3', 1.6]]) {
@@ -592,6 +907,11 @@ async function browserChecks() {
     if (name === 'less motion') await shot(page, 'scenes-still-1280.png', { fullPage: true });
     await page.context().close();
   }
+  const whole = await open(390, 844);
+  await whole.goto(`${BASE}/stories/${made2.scenes}/`);
+  await whole.locator('.scene-photo a').first().click();
+  check('pressing a scene’s photo shows the whole one', await whole.locator('dialog[open] img').first().evaluate((i) => getComputedStyle(i).objectFit !== 'cover'));
+  await whole.context().close();
   const both = await open(390, 844);
   await both.goto(`${BASE}/stories/${made2.both}/`);
   check('an opening with scroll scenes works on a phone', await both.locator('.opening-design').count() === 1 && await both.locator('.scene').count() === 2 && await sideways(both) <= 0);
@@ -624,22 +944,31 @@ async function oldRelease() {
   await use('old', design);
   const slug = await publish('old', draft);
   const snapshot = storyRow(slug).opening;
+  const second = newDraft('A story with scenes, not changed after the rollback', { design: 'scrollScenes' });
+  await photo('old', second, 1600, 1000);
+  await photo('old', second, 1500, 900);
+  const untouched = await publish('old', second);
   await stop();
   await start(OLD_ROOT);
   const page = await get(`/stories/${slug}/`);
   check('the release before shows the story as Standard, with all its words and photos', page.status === 200 && !/opening-design|class="scene"/.test(page.text) && PARAS.every((p) => page.text.includes(p)) && count(main(page.text), '<img ') === 2, `${page.status}`);
   const again = await reopen('old', slug);
   await publish('old', again);
-  check('publishing there keeps the stored opening and design', storyRow(slug).opening === snapshot && storyRow(slug).story_design === 'standard' || storyRow(slug).opening === snapshot, `${storyRow(slug).story_design}`);
+  check('publishing there keeps the stored opening', storyRow(slug).opening === snapshot);
+  check('but turns Scroll scenes into Standard, for good', storyRow(slug).story_design === 'standard', storyRow(slug).story_design);
+  check('a story not changed there keeps Scroll scenes', storyRow(untouched).story_design === 'scrollScenes', storyRow(untouched).story_design);
   await stop();
   await start();
-  check('back on this release the opening is there again', /opening-design/.test((await get(`/stories/${slug}/`)).text));
+  const back = (await get(`/stories/${slug}/`)).text;
+  check('back on this release the opening is there again, on a Standard page', /opening-design/.test(back) && !/class="scene"/.test(back));
+  check('and the untouched story has its scenes', /class="scene"/.test((await get(`/stories/${untouched}/`)).text));
   await stop();
 }
 
 async function main_() {
   if (ONLY.includes('rules')) rules();
-  if (ONLY.includes('server') || ONLY.includes('browser')) await serverChecks();
+  if (['server', 'fixes', 'browser'].some((x) => ONLY.includes(x))) await serverChecks();
+  if (ONLY.includes('fixes') || ONLY.includes('browser')) await fixes();
   if (ONLY.includes('browser')) await browserChecks();
   await stop();
   await browser?.close();

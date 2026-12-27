@@ -192,9 +192,9 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       bodyClass = design === 'photoEssay' ? 'design-essay' : `design-feature${(fields.dropCap ?? draft.dropCap) && startsWithPlainLetter(html) ? ' has-drop-cap' : ''}`;
     }
     // Issue #274: the preview runs no scripts and loads no fonts, so these two are only said here.
-    const chosenOpeningId = featureOn('designs') ? fields.openingDesign ?? openingState(draft.id).chosen : 0;
+    const chosenOpeningId = fields.openingDesign ?? openingState(draft.id).chosen;
     const openingNote = [
-      chosenOpeningId ? 'This story opens with one of its Studio designs. Look at it in Studio.' : '',
+      chosenOpeningId ? `This story opens with one of its Studio designs.${featureOn('designs') ? ' Look at it in Studio.' : ''}` : '',
       design === 'scrollScenes' ? 'Scroll scenes are shown still here: the page has each photo stay while the words move over it.' : '',
     ].filter(Boolean).map((words) => `<p class="design-note">${words}</p>`).join('');
     if (bulletin) {
@@ -283,7 +283,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       note: dropped.includes(kind) ? choiceDroppedText(kind, can(user, SEES_ALL[kind])) : kind === 'topics' ? tags.topicsNote : tags.seriesNote,
       ...(dropped.includes(kind) ? { refused: true } : {}),
     });
-    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(dropped.includes('newsletter') ? { newsletter: { refused: true, note: choiceDroppedText('newsletter', false) } } : {}), ...(dropped.includes('language') ? { language: { refused: true, note: choiceDroppedText('language', false) } } : {}), ...(design ? { design } : {}), ...(featureOn('designs') ? { openingNote: openingState(draft.id).note } : {}) });
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(dropped.includes('newsletter') ? { newsletter: { refused: true, note: choiceDroppedText('newsletter', false) } } : {}), ...(dropped.includes('language') ? { language: { refused: true, note: choiceDroppedText('language', false) } } : {}), ...(design ? { design } : {}), opening: (({ note, stops, fix }) => ({ note, stops, fix }))(openingState(draft.id)) });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.

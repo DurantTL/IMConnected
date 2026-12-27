@@ -5,9 +5,10 @@ main:has(.article.design-scenes) { container-type: inline-size; }
 .scenes { margin-top: 24px; }
 .scene { margin: 0 0 40px; }
 body:not(.admin) .article figure.scene-photo { margin: 0; }
-.scene-photo a { display: block; overflow: hidden; border-radius: var(--radius); background: var(--surface-2); cursor: zoom-in; }
-body:not(.admin) .article .scene-photo img { display: block; width: 100%; height: auto; border-radius: 0; }
+.scene-photo a { position: relative; display: block; overflow: hidden; border-radius: var(--radius); background: var(--surface-2); cursor: zoom-in; }
+body:not(.admin) .article .prose .scene-photo img { display: block; margin: 0; width: 100%; height: auto; border-radius: 0; }
 .scene-photo figcaption { overflow-wrap: anywhere; }
+.scene-whole { display: none; }
 .scene-words { overflow-wrap: break-word; }
 .scene-words > :first-child { margin-top: 16px; }
 @media screen and (scripting: enabled) and (prefers-reduced-motion: no-preference) and (min-height: 500px) {
@@ -15,8 +16,11 @@ body:not(.admin) .article .scene-photo img { display: block; width: 100%; height
   .scene { margin: 0 0 8px; }
   body:not(.admin) .article figure.scene-photo { position: sticky; top: var(--scene-top); height: calc(100svh - var(--scene-top)); width: 100cqw; margin-left: calc(50% - 50cqw); display: flex; flex-direction: column; background: var(--surface-2); }
   .scene-photo a { flex: 1; min-height: 0; border-radius: 0; }
-  body:not(.admin) .article .scene-photo img { height: 100%; object-fit: cover; }
-  .scene-photo a[data-fit] img { object-fit: contain; }
+  body:not(.admin) .article .prose .scene-photo img { height: 100%; object-fit: cover; }
+  /* The photo fills the screen, cut around its focal point. The whole one is a press away: this is part of its link. (A photo the
+     editor set to be shown whole stays whole, by its own style, on its own background.) */
+  .scene-whole { position: absolute; top: 12px; right: 12px; display: block; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: 600 .8125rem/1.2 var(--sans); }
+  .scene-photo a[data-fit] .scene-whole { display: none; }
   body:not(.admin) .article .scene-photo figcaption { margin: 0; padding: 8px var(--gutter); background: var(--surface); }
   .scene-words { position: relative; z-index: 1; width: min(34rem, 100% - 8px); margin: -22svh auto 0 0; padding: 20px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
   .scene-words > :first-child { margin-top: 0; }
@@ -29,8 +33,8 @@ body:not(.admin) .article .scene-photo img { display: block; width: 100%; height
   .scenes { --scene-top: 76px; }
 }
 @media screen and (scripting: enabled) and (prefers-reduced-motion: no-preference) and (min-height: 500px) and (max-width: 767px) {
-  /* A wide photo is shown whole on a narrow screen, not cut to its middle. */
-  body:not(.admin) .article .scene-photo img { object-fit: contain; }
+  /* The photo shows on both sides of the words, and above them until they reach the top. */
+  .scene-words { width: calc(100% - 16px); margin-left: auto; margin-right: auto; padding: 18px; }
 }
 @media print {
   .scene { margin: 0 0 16px; }

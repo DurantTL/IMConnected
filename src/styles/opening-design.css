@@ -13,11 +13,27 @@ body:not(.admin) .article .opening-design .ds-words { margin: 0; padding: 0; max
 .opening-design .ds-pdek { font-family: 'ds-sourcesans', sans-serif; line-height: 1.35; overflow-wrap: break-word; }
 .opening-notes { margin: -16px 0 28px; }
 .opening-notes p { margin: 0 0 4px; }
+/* The same words and photos as ordinary text: on paper, and where a readable size doesn't fit the design (opening.ts says
+   when). Not there otherwise, so nothing is read twice. */
+.opening-ordinary > * { display: none; }
+.opening-ordinary > img { width: 100%; height: auto; margin: 16px 0 0; border-radius: var(--radius); }
+body:not(.admin) .article .opening-ordinary > p { margin: 16px 0 0; max-width: 40em; overflow-wrap: break-word; }
+body:not(.admin) .article .opening-ordinary > .opening-title { font: 700 clamp(2.25rem, 3.6vw, 3.2rem)/1.08 var(--sans); letter-spacing: -.03em; color: var(--ink); }
+body:not(.admin) .article .opening-ordinary > .opening-dek { font: 400 1.18rem/1.45 var(--serif); color: var(--ink-2); }
+body:not(.admin) .article .opening-ordinary > .opening-words { font: 400 1.0625rem/1.45 var(--serif); color: var(--ink); white-space: pre-line; }
 @media (max-width: 620px) {
+  .opening-ordinary { padding: 0 var(--gutter); }
   .opening-design { width: 100cqw; margin: 0 0 24px calc(50% - 50cqw); }
   .opening-design .ds-canvas { border-radius: 0; }
 }
+/* On paper: the ordinary heading, summary and photos in black, never the design. */
 @media print {
-  .opening-design { width: auto; margin: 0 0 16px; break-inside: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .opening-design { width: auto; margin: 0 0 12px; }
+  .opening-design .opening-ordinary { padding: 0; }
+  .opening-design .ds-canvas { display: none !important; }
+  .opening-ordinary > .on-whole:not(.on-paper) { display: none !important; }
+  .opening-ordinary > .on-paper { display: block !important; }
+  body:not(.admin) .article .opening-ordinary > p { max-width: none; color: #000 !important; }
+  .opening-ordinary > img { break-inside: avoid; }
   .opening-notes { margin: 0 0 16px; }
 }

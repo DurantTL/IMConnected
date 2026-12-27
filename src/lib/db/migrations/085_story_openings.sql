@@ -11,3 +11,10 @@ CREATE TABLE design_thumbs (
   type TEXT NOT NULL,
   bytes BLOB NOT NULL
 ) STRICT;
+-- A deleted or replaced photo must not live on in a small copy: the copies of that draft that show it go at once.
+CREATE TRIGGER design_thumbs_photo_deleted AFTER DELETE ON draft_photos BEGIN
+  DELETE FROM design_thumbs WHERE instr(photo_keys, '"' || OLD.media_key || '"') > 0 AND design_id IN (SELECT id FROM designs WHERE draft_id = OLD.draft_id);
+END;
+CREATE TRIGGER design_thumbs_photo_replaced AFTER UPDATE OF media_key ON draft_photos WHEN NEW.media_key IS NOT OLD.media_key BEGIN
+  DELETE FROM design_thumbs WHERE instr(photo_keys, '"' || OLD.media_key || '"') > 0 AND design_id IN (SELECT id FROM designs WHERE draft_id = OLD.draft_id);
+END;

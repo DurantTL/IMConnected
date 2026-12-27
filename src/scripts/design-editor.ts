@@ -7,7 +7,7 @@ import { drawDesign, toBlob } from './design/picture';
 import { DESIGN_LIMITS, IDEAS, SHAPES, SIZES, INK, WHITE, DEFAULT_PALETTE, clamp, type Design, type IdeaKey, type Layer, type SizeKey, type TextLayer } from '../lib/design-data';
 import { placed, setPlace } from '../lib/design-layout';
 import { FULL, NO_PHOTOS, addLayer, bgFields, copyLayer, fieldValue, fillBackground, layerFields, moveLayer, nextId, removeLayer, roomFor, setField, withoutKeys, type Field } from '../lib/design-edit';
-import { fromTemplate, makeIdea, toTemplate } from '../lib/design-ideas';
+import { fromTemplate, makeIdea, toTemplate, withStoryWords } from '../lib/design-ideas';
 import { layerName, renderDesign, shapeSvg, layerStyle, textStyle } from '../lib/design-render';
 import { contrast } from '../lib/design-color';
 import { readColors } from './design/photo-colors';
@@ -604,6 +604,15 @@ function start(state: State, root: HTMLElement) {
   function showError(message: string, status409: boolean) {
     status.replaceChildren(el('span', { class: 'ds-warn' }, message), ...(status409 ? [' ', el('a', { href: `${state.url}?size=${size}`, target: '_blank', rel: 'noopener' }, 'Open the latest version')] : []));
   }
+  // "Use the story's words in the design": here it is an ordinary change that can be undone, saved with Save.
+  const oldWordsForm = document.getElementById('ds-old-words');
+  oldWordsForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    use(withStoryWords(design, state.story), 'The story’s words');
+    oldWordsForm.hidden = true;
+    nameInput.focus();
+    status.textContent = 'The design has the story’s words now. Press Save design to keep them.';
+  });
   async function save() {
     if (saving) return;
     saving = true;
@@ -641,6 +650,7 @@ function start(state: State, root: HTMLElement) {
       const body = new FormData();
       body.set('do', 'thumb');
       body.set('version', String(of));
+      body.set('from', page.from);
       body.set('page_user', String(state.user));
       body.set('thumb', blob, 'small');
       await fetch(state.url, { method: 'POST', body, headers: { Accept: 'application/json' } });
