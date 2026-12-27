@@ -42,7 +42,7 @@ Nothing appears until someone adds one. They are on the home page only, like all
 | --- | --- | --- |
 | Story slider (newest stories with a photo, up to 10) | a row to scroll | Previous, Next, arrow keys, "2 of 10" |
 | Page-turn magazine (latest issue, or 2 to 8 library photos) | a row of pages | one page on a phone, two from 700px; buttons, arrow keys, swipe |
-| Story map (by the church page's state, or by conference or group) | counts and every list | choose a place |
+| Story map (by the church page's state, or by group) | counts and every list | choose a place |
 | Before and after photo | both photos | a slider over one frame |
 | Timeline | a list | the same |
 | Reader poll | a form that posts to `/api/poll` | results in place |
@@ -53,7 +53,7 @@ and no map service is asked. A part with too little to show (one story for the s
 is left off the page.
 
 **Why no React.** The owner's decision allows it for these parts, but each is complete in the server's HTML and the
-script only adds sliding, turning and answering. `public/site-design/parts.js` (about 10 KB, no dependency) does that,
+script only adds sliding, turning and answering. `public/site-design/parts.js` (about 13 KB, 4 KB compressed, no dependency) does that,
 is linked only on a home page that shows such a part, and sets each part up as it comes near the screen. Its styles are
 `parts.css`. Change either and update the matching version in `src/lib/interactive-parts.ts`.
 

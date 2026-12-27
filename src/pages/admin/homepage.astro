@@ -182,7 +182,7 @@ const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) &
       <summary>Add a part</summary>
       <p class="admin-note">{partCount} of {PART_LIMIT} parts used. A new part goes near the bottom; move it up to where you want it. A part with nothing to show is left off the page.</p>
       {[{ title: '', types: offeredTypes.plain }, { title: 'Interactive', types: offeredTypes.interactive }].map((group) => <>
-        {group.title && <><h3 class="part-add-title">{group.title}</h3><p class="admin-note">Parts readers can swipe, turn or answer. Each one also works without JavaScript.</p></>}
+        {group.title && <><h2 class="part-add-title">{group.title}</h2><p class="admin-note">Parts readers can swipe, turn or answer. Each one also works without JavaScript.</p></>}
         <div class="part-add">{group.types.map((t) => <button type="submit" name="action" value={`add-part:${t}`} formnovalidate formaction="/admin/homepage" disabled={partCount >= PART_LIMIT}><strong>{PART_INFO[t].label}</strong><span>{PART_INFO[t].note}</span></button>)}</div>
       </>)}
     </details>

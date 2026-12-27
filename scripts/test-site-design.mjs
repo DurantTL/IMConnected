@@ -20,7 +20,9 @@ import { DESIGN_FIELDS, DESIGN_CSS_VERSION, STYLE_SETS, normalizeDesign, readDes
 import { HEAD_FONTS, TEXT_FONTS } from '../src/lib/site-fonts.ts';
 import { THEME_KEYS, stampHtml, appearanceAttrs } from '../src/lib/themes.ts';
 import { DESIGNS, EXTRA_DESIGNS, HOME_CSS_VERSION, needsHomeCss, defaultBlocks, normalizeHomepageBlocks, readableHomepageBlocks, keepUnknownBlocks } from '../src/lib/homepage-layout.ts';
-import { PART_TYPES, PART_LIMIT, normalizePart, readPartForm } from '../src/lib/homepage-parts.ts';
+import { PART_TYPES, INTERACTIVE_TYPES, PART_LIMIT, normalizePart, readPartForm } from '../src/lib/homepage-parts.ts';
+/** The parts of issue #282; the interactive ones (#283) have their own suite, test-motion-parts.mjs. */
+const PLAIN_TYPES = PART_TYPES.filter((t) => !INTERACTIVE_TYPES.includes(t));
 
 const ROOT = process.cwd(), PORT = Number(process.env.PORT || 31200), BASE = `http://localhost:${PORT}`, OLD = `http://localhost:${PORT + 1}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-design-'));
@@ -404,7 +406,7 @@ async function homeBehavior({ author, quiet, shas, HOME, server }) {
   check('parts: all eight types save', r.status === 200 && savedBlocks().filter((b) => b.part).length === 8, r.text.match(/role="alert">([^<]*)/)?.[1]);
   let html = (await get('/')).text;
   const body = decode(main(html));
-  check('parts: each is on the page with its words', ['A made-up line about neighbors', 'A sample saying', 'Find a church', 'A sample welcome', 'A second made-up paragraph', 'In pictures', 'Who can send a story?', 'Coming up', 'days until', 'Sample community supper', 'Give online', 'Who writes for us', 'Sample Writer'].every((w) => body.includes(w)) && PART_TYPES.every((t) => html.includes(`home-part part-${t}`)) && html.includes('<details>') && html.includes('/site-design/home.css'));
+  check('parts: each is on the page with its words', ['A made-up line about neighbors', 'A sample saying', 'Find a church', 'A sample welcome', 'A second made-up paragraph', 'In pictures', 'Who can send a story?', 'Coming up', 'days until', 'Sample community supper', 'Give online', 'Who writes for us', 'Sample Writer'].every((w) => body.includes(w)) && PLAIN_TYPES.every((t) => html.includes(`home-part part-${t}`)) && html.includes('<details>') && html.includes('/site-design/home.css'));
   check('parts: the countdown counts whole days on the America/Chicago calendar', body.includes(`>${Math.round((Date.parse(day(-9)) - Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date()))) / DAY)}</strong><span>days until`), body.match(/part-days">[^/]*/)?.[0]);
   check('parts: photos come from /home-media with their descriptions, the person from the public profile photo or an initial, no address book', html.includes(`src="/home-media/${shas[0]}"`) && html.includes('alt="A made-up building among hills."') && main(html).includes('href="/authors/sample-writer/"') && !main(html).includes('@synthetic.invalid'));
   const evil = '<img src=x onerror=alert(1)> "&';
@@ -589,7 +591,7 @@ async function homeLooks({ author, shas }) {
     if (look === 'today') {
       await themesAndStates('parts');
       if (AXE) { await p.addScriptTag({ content: AXE }); for (const v of await p.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => `${v.id}: ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')}`))) faults.push(`parts: axe ${v}`); }
-      for (const t of PART_TYPES) await pictures(`part-${t}`, `.part-${t}`);
+      for (const t of PLAIN_TYPES) await pictures(`part-${t}`, `.part-${t}`);
     } else if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `cross-parts-${look}-1280.png`), animations: 'disabled', fullPage: true });
   }
   await save({});
@@ -640,7 +642,7 @@ try {
   if (want('design')) {
   /* ===== the rules ===== */
   check('today’s look is nothing: no attribute, no stylesheet, no stamp', JSON.stringify(designAttrs({})) === '{}' && JSON.stringify(designAttrs(undefined)) === '{}' && !designStylesheets({}).length && designHead('<head></head>', {}) === '<head></head>' && JSON.stringify(appearanceAttrs({ theme: 'current', sectionAccents: false })) === '{}' && stampHtml('<html lang="en">', { theme: 'current', sectionAccents: false, design: {} }) === null && designJson({}, {}) === '' && setOf({}) === 'today');
-  check('every choice has today’s look as one option, and each option a plain name', DESIGN_FIELDS.every((f) => f.options.some(([v]) => v === '') && f.options.length > 2 && f.options.every(([, words]) => words)));
+  check('every choice has today’s look as one option, and each option a plain name', DESIGN_FIELDS.every((f) => f.options.some(([v]) => v === '') && f.options.length > (f.group === 'motion' ? 1 : 2) && f.options.every(([, words]) => words)));
   check('saving refuses anything that is not offered', ['neon', 'Lined', 'lined ', '__proto__', 'constructor', 3, {}].every((v) => { try { normalizeDesign({ card: v }); return false; } catch { return true; } }) && normalizeDesign({ card: 'lined', header: '' }).card === 'lined');
   const newer = readDesign('{"card":"glass","headFont":"lora","shimmer":"on"}');
   check('reading: unknown values and unknown choices read as today’s look and are remembered', JSON.stringify(newer.design) === '{"headFont":"lora"}' && Object.keys(newer.unknown).join() === 'card,shimmer' && JSON.stringify(readDesign('not json').design) === '{}' && JSON.stringify(readDesign('[1]').design) === '{}' && JSON.stringify(readDesign(null).design) === '{}');

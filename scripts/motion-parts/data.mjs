@@ -24,7 +24,7 @@ export default async function data(browser) {
   for (const url of pages) others.set(url, (await get(url)).text);
 
   let r = await get('/admin/homepage', 'admin');
-  check('editor: the interactive parts are offered under their own heading', /<h3[^>]*>Interactive<\/h3>/.test(r.text) && Object.keys(partFields()).every((t) => r.text.includes(`value="add-part:${t}"`)));
+  check('editor: the interactive parts are offered under their own heading', /<h2[^>]*>Interactive<\/h2>/.test(r.text) && Object.keys(partFields()).every((t) => r.text.includes(`value="add-part:${t}"`)));
   for (const type of Object.keys(partFields())) {
     r = await post('/admin/homepage', await layoutForm([], 'admin', { action: `add-part:${type}` }), 'admin');
     check(`editor: adding ${type} shows its fields and saves nothing`, r.status === 200 && r.text.includes(`value="${type}"`) && !(await get('/')).text.includes('parts.js'), String(r.status));

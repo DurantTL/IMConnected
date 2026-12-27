@@ -54,7 +54,7 @@ const kept = [...ticked].filter((id) => !offered.some((a) => a.id === id));
   </fieldset>;
   return <>{questions.open.map(row)}{questions.more.length > 0 && <details class="pf-more"><summary>More questions</summary>{questions.more.map((q, j) => row(q, j + questions.from))}</details>}</>;
 })()}
-{f.mapBy && <label class="pf">Group the stories by<select id={`first-${k}-by`} name={n('mapBy')}><option value="state" selected={part.mapBy !== 'group'}>State of the church</option><option value="group" selected={part.mapBy === 'group'}>Conference or group</option></select><span class="pf-hint">Stories count where their church page, or their conference or group, says they are. Places with no story are left off.</span></label>}
+{f.mapBy && <label class="pf">Group the stories by<select id={`first-${k}-by`} name={n('mapBy')}><option value="state" selected={part.mapBy !== 'group'}>State of the church</option><option value="group" selected={part.mapBy === 'group'}>Group</option></select><span class="pf-hint">Stories count where their church page, or their group, says they are. Places with no story are left off.</span></label>}
 {part.type === 'compare' && <p class="admin-note">Choose two photos of the same view: the first is “Before”, the second is “After”. Both are needed.</p>}
 {part.type === 'flipbook' && <p class="admin-note">Leave the photos empty to turn the pages of the latest issue and its stories. Or choose two or more photos for an album.</p>}
 {part.type === 'slider' && <p class="admin-note">The newest stories with a photo are shown, up to ten. When there are fewer than two, this part is not shown.</p>}

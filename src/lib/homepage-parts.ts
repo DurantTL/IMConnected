@@ -21,7 +21,7 @@ export const PART_INFO: Record<PartType, { label: string; note: string }> = {
   people: { label: 'People', note: 'Author profiles that are already public, with their photos and titles.' },
   slider: { label: 'Story slider', note: 'Recent stories in a row readers swipe or page through.' },
   flipbook: { label: 'Page-turn magazine', note: 'Turn the pages of the latest issue, or of photos from the library.' },
-  map: { label: 'Story map', note: 'Stories by conference or by state, as a board of places.' },
+  map: { label: 'Story map', note: 'Stories by group or by state, as a board of places.' },
   compare: { label: 'Before and after photo', note: 'Two photos readers slide between.' },
   timeline: { label: 'Timeline', note: 'Dates and what happened, in order.' },
   poll: { label: 'Reader poll', note: 'One question. Only the number of votes is kept.' },
