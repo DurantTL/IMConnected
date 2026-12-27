@@ -11,30 +11,30 @@ import type { PublicStory } from '../../../../lib/stories';
 import type { GroupChoices } from '../../../../lib/group-route';
 import { asUnavailable, getPublicStories } from '../../../../lib/public-stories';
 import { inSection } from '../../../../lib/stories';
-import { PAGE_SIZE, pageCount, parsePageNumber } from '../../../../lib/pagination';
+import { keepQuery, PAGE_SIZE, pageCount, parsePageNumber } from '../../../../lib/pagination';
 
 // Rendered on the server from the stories table, one page of PAGE_SIZE stories (issue #96); the middleware caches the result.
 export const prerender = false;
 
 // Issues #136 and #188: the address of a merged or retired section moved to its replacement.
 const moved = movedSectionPath(Astro.url.pathname);
-if (moved) return Astro.redirect(moved + Astro.url.search, 301);
+if (moved) return Astro.redirect(keepQuery(moved, Astro.url), 301);
 const section = getSection(Astro.params.section ?? '');
 const area = section?.areas?.find((a) => a.key === Astro.params.area);
 const n = parsePageNumber(Astro.params.n);
 // /groups/<key>/page/<n>/ (issue #268).
 const groups = !section && n !== null && isGroupAddress(Astro.params.section) ? await groupPage(Astro.params.area, n) : undefined;
 if (groups instanceof Response) return groups;
-if (groups && n === 1) return Astro.redirect(`/groups/${groups.group.key}/`, 301);
+if (groups && n === 1) return Astro.redirect(keepQuery(`/groups/${groups.group.key}/`, Astro.url), 301);
 // /language/<code>/page/<n>/ (issue #271).
 const inLanguage = !section && n !== null && isLanguageAddress(Astro.params.section) ? await languagePage(Astro.params.area, n) : undefined;
 if (inLanguage instanceof Response) return inLanguage;
-if (inLanguage && n === 1) return Astro.redirect(languagePath(inLanguage.language.code), 301);
+if (inLanguage && n === 1) return Astro.redirect(keepQuery(languagePath(inLanguage.language.code), Astro.url), 301);
 let view: { section: Section; area: { key: string; label: string }; stories: PublicStory[]; page: number; pages: number; filter?: GroupChoices } | undefined;
 if (!groups && !inLanguage) {
   if (!section || !area || n === null) return new Response(null, { status: 404 });
   const base = `/${section.key}/${area.key}/`;
-  if (n === 1) return Astro.redirect(base, 301);
+  if (n === 1) return Astro.redirect(keepQuery(base, Astro.url), 301);
   let narrowed: ReturnType<typeof groupFiltered>;
   try {
     narrowed = groupFiltered(inSection(await getPublicStories(), section.key, area.key), Astro.url);

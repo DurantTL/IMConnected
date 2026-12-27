@@ -83,6 +83,8 @@ export const GLOBAL_ACTIONS = [
   'newsletter.edit', 'newsletter.draft',
   // Visitor numbers (issue #279): all of them, or the stories of one's own sections or groups (audienceReach below).
   'audience.view', 'audience.manage',
+  // Campaign links (issue #280): which links is decided by the page each one opens (linkReach below).
+  'audience.links',
 ] as const;
 export type GlobalAction = (typeof GLOBAL_ACTIONS)[number];
 /** Actions on one draft. */
@@ -221,6 +223,21 @@ export function audienceReach(actor: Actor | null | undefined): { sections: stri
   if (scoped(h, 'audience.view', 'all')) return null;
   return { sections: scoped(h, 'audience.view', 'sections') ? h.mine : [], groups: scoped(h, 'audience.view', 'group') ? [...h.groups] : [] };
 }
+/**
+ * Which campaign links (issue #280) this person may see and make: null = every one, else only those to the stories of
+ * these sections and groups. It is what their right to links reaches AND what their visitor numbers reach.
+ */
+export function linkReach(actor: Actor | null | undefined): { sections: string[]; groups: string[] } | null {
+  const h = holder(actor);
+  if (!h || actionOff('audience.links')) return { sections: [], groups: [] };
+  const links = scoped(h, 'audience.links', 'all') ? null
+    : { sections: scoped(h, 'audience.links', 'sections') ? h.mine : [], groups: scoped(h, 'audience.links', 'group') ? [...h.groups] : [] };
+  const numbers = audienceReach(actor);
+  if (!links) return numbers;
+  if (!numbers) return links;
+  return { sections: links.sections.filter((s) => numbers.sections.includes(s)), groups: links.groups.filter((g) => numbers.groups.includes(g)) };
+}
+
 /** May this person make a draft at a newsletter service of an edition for this group ('' = no group)? Issue #276. */
 export function mayDraftNewsletter(actor: Actor | null | undefined, group: string): boolean {
   const h = holder(actor);
@@ -335,6 +352,8 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     // A group scope with no group (or with groups off) reaches no edition at all.
     if (action === 'newsletter.edit' || action === 'newsletter.draft') return somewhere(h, action);
     if (action === 'audience.view') return somewhere(h, 'audience.view');
+    // A link's results are visitor numbers, so both are needed.
+    if (action === 'audience.links') return somewhere(h, 'audience.links') && somewhere(h, 'audience.view');
     // Lists, bulk actions and submission notices, each still checked per item.
     if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
     // Planning the magazine shows it, and so does editing other people's items anywhere (section editors, Communicators):
@@ -536,6 +555,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/magazine(\/sections|\/text)?$/,
   /^\/admin\/family-notices$/,
   /^\/admin\/audience$/,
+  /^\/admin\/audience\/links(\/\d{1,12}(\/print|\/qr\.svg)?)?$/,
   /^\/admin\/(issues|navigation|sections|groups|languages|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
@@ -617,6 +637,7 @@ const ROUTES: Route[] = [
   route(/^\/admin\/storage$/, ['storage.view']),
   route(/^\/admin\/audience$/, ['audience.view']),
   route(/^\/admin\/audience\/settings$/, ['audience.manage']),
+  route(/^\/admin\/audience\/links(\/\d{1,12}(\/print|\/qr\.svg)?)?$/, ['audience.links']),
   route(/^\/admin\/redirects$/, ['redirects.manage']),
   route(/^\/admin\/corrections\/.+$/, ['correction.remove']),
   route(/^\/admin\/site-check$/, ['sitecheck.view']),

@@ -1,15 +1,15 @@
 ---
 import TagPage from '../../../../components/TagPage.astro';
 import { tagNotFound, tagPage } from '../../../../lib/topic-route';
-import { parsePageNumber } from '../../../../lib/pagination';
+import { keepQuery, parsePageNumber } from '../../../../lib/pagination';
 
 export const prerender = false;
 
 const n = parsePageNumber(Astro.params.n);
 if (n === null) return tagNotFound();
-const view = await tagPage('series', Astro.params.slug, n);
+const view = await tagPage('series', Astro.params.slug, n, Astro.url);
 if (view instanceof Response) return view;
 // Page 1 lives at the plain address. Checked after the entry, so a hidden one answers 404 like any other.
-if (n === 1) return Astro.redirect(`/series/${view.tag.slug}/`, 301);
+if (n === 1) return Astro.redirect(keepQuery(`/series/${view.tag.slug}/`, Astro.url), 301);
 ---
 <TagPage {...view} />
