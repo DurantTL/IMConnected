@@ -1103,11 +1103,22 @@ async function browserChecks() {
     validEmail(`saved ${look.key}`, html);
     check(`look ${look.key}: words and pictures stay`, JSON.stringify(blocksOf(e.id).map((b) => [b.type, b.title, b.text, b.label, b.url, b.pic?.file])) === kept);
     check(`saved ${look.key}: under 100 KB`, Buffer.byteLength(html) < 100 * 1024);
-    if (SHOTS) for (const [label, width] of [['computer', 700], ['phone', 375]]) {
+    for (const [label, width] of [['computer', 700], ['phone', 375]]) {
       const view = await browser.newPage({ viewport: { width, height: 900 } });
       await view.setContent(html, { waitUntil: 'networkidle' });
-      await view.screenshot({ path: path.join(SHOTS, `email-${look.key}-${label}.png`), fullPage: true });
-      if (label === 'phone') check(`look ${look.key}: nothing runs off a phone`, await view.evaluate(() => document.documentElement.scrollWidth <= 376), String(await view.evaluate(() => document.documentElement.scrollWidth)));
+      if (SHOTS) await view.screenshot({ path: path.join(SHOTS, `email-${look.key}-${label}.png`), fullPage: true });
+      if (label === 'phone') {
+        check(`look ${look.key}: nothing runs off a phone`, await view.evaluate(() => document.documentElement.scrollWidth <= 376), String(await view.evaluate(() => document.documentElement.scrollWidth)));
+        // A photo stacked with its words keeps some air to them (a floated table lets the next part slide up against it).
+        const tight = await view.$$eval('td.side', (tds) => tds.flatMap((td) => {
+          const pic = (td.querySelector('table') ?? td.querySelector('img')).getBoundingClientRect();
+          return [...td.parentElement.children].filter((c) => c !== td && c.classList.contains('stack')).flatMap((c) => [...c.querySelectorAll('a')].map((a) => {
+            const r = a.getBoundingClientRect();
+            return Math.round(r.top >= pic.top ? r.top - pic.bottom : pic.top - r.bottom);
+          }));
+        }).filter((gap) => gap < 10));
+        check(`look ${look.key}: words keep their distance from a photo on a phone`, tight.length === 0, tight.join());
+      }
       await view.close();
     }
   }

@@ -133,6 +133,13 @@ const HEADLINES: Record<string, { lead: number; next: number; heading: number; q
 };
 const TILES = ['#d6f0ea', '#ffe58a', '#ffd9cc', '#d9e8ff'];
 
+// The name line's size: its longest word must fit on one line also where the look's own font is missing and a wider one
+// stands in (no phone has Impact, for one), so capitals are counted wide.
+function nameSize(look: string, name: string, size: number, line: number): number {
+  const longest = Math.max(1, ...name.split(/[\s-]+/).map((w) => w.length));
+  return Math.min(size, Math.floor(line / (longest * (look === 'poster' ? 0.78 : look === 'calm' ? 1.1 : 0.66))));
+}
+
 function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; foot: string; pairs: Pair[] } {
   const s = doc.data.settings;
   const L = lookOf(s), key = L.key, H = HEADLINES[key];
@@ -354,7 +361,7 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
   // ---------- the name line and the end ----------
   const name = noMergeTags(ctx.orgName);
   const issue = noMergeTags([ctx.group ? `${ctx.group} edition` : '', ctx.month].filter(Boolean).join(' · '));
-  const fit = (size: number) => (name.length > 26 ? Math.round(size * 0.6) : name.length > 14 ? Math.round(size * 0.78) : size);
+  const fit = (size: number) => nameSize(key, name, name.length > 26 ? Math.round(size * 0.6) : name.length > 14 ? Math.round(size * 0.78) : size, WIDTH - 2 * L.pad - (key === 'hand' ? 40 : 0));
   const title = (size: number, ratio: number, color: string, bg: string, align: Side, more = '') => `<p class="mast" style="margin:0;${letters(font, fit(size), Math.round(fit(size) * ratio), align, more)}${say(color, bg, 'the name line')}">${esc(name)}</p>`;
   const dated = (color: string, bg: string, align: Side, stack = body, size = 16, more = '') => (issue ? `<p style="margin:0;${letters(stack, size, Math.round(size * 1.5), align, more)}${say(color, bg, 'the date line')}">${esc(issue)}</p>` : '');
   function head(): string {
@@ -426,7 +433,7 @@ export function emailHtml(doc: EmailDoc, ctx: EmailContext): string {
 <meta name="supported-color-schemes" content="light">
 <title>${words(doc.subject || ctx.orgName)}</title>
 <!--[if mso]><style>table{border-collapse:collapse}h2,p,a,td{mso-line-height-rule:exactly}</style><![endif]-->
-<style>@media only screen and (max-width:599px){.wrap{width:100%!important}.stack{display:block!important;width:100%!important;box-sizing:border-box!important}.gap{display:none!important}.between{display:block!important;width:100%!important;height:18px!important}.side img,.side table{width:100%!important;max-width:100%!important;height:auto!important}.px{padding-left:20px!important;padding-right:20px!important}.mast{font-size:${L.key === 'poster' ? 52 : L.key === 'calm' ? 18 : L.key === 'letter' || L.key === 'bold' ? 24 : 36}px!important;line-height:1.2!important}.big{font-size:36px!important;line-height:1.16!important}.num{padding:0 0 10px!important}.after{padding-top:20px!important}}</style>
+<style>@media only screen and (max-width:599px){.wrap{width:100%!important}.stack{display:block!important;width:100%!important;box-sizing:border-box!important}.stack table{float:none!important}.gap{display:none!important}.between{display:block!important;width:100%!important;height:18px!important}.side img,.side table{width:100%!important;max-width:100%!important;height:auto!important}.px{padding-left:20px!important;padding-right:20px!important}.mast{font-size:${nameSize(L.key, noMergeTags(ctx.orgName), L.key === 'poster' ? 52 : L.key === 'calm' ? 18 : L.key === 'letter' || L.key === 'bold' ? 24 : 36, L.key === 'hand' ? 240 : 300)}px!important;line-height:1.2!important}.mast,.big{word-break:break-word!important}.big{font-size:36px!important;line-height:1.16!important}.num{padding:0 0 10px!important}.after{padding-top:20px!important}}</style>
 </head>
 <body style="margin:0;padding:0;background-color:${L.page};">
 ${pre}${TABLE}<tr><td align="center" bgcolor="${L.page}" style="background-color:${L.page};padding:${around}px 0;">
