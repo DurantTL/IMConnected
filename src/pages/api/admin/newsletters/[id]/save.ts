@@ -1,7 +1,7 @@
 // The builder's save with JavaScript (issue #275): the whole edition as JSON, version-checked. The middleware has checked
 // the session, two-step sign-in, Origin and the newsletter right; which edition is the store's to decide.
 import type { APIRoute } from 'astro';
-import { getEdition, saveEdition } from '../../../../../lib/newsletter-store';
+import { getEdition, keptPhotos, saveEdition } from '../../../../../lib/newsletter-store';
 import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 import { readFormLimited } from '../../../../../lib/draft-http';
 import { clientIp } from '../../../../../lib/request';
@@ -19,8 +19,11 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   let data: unknown;
   try { data = JSON.parse(String(form.get('data') ?? '')); } catch { return json(400, { ok: false, message: 'The edition could not be read.' }); }
   const read = (name: string) => String(form.get(name) ?? '');
-  const saved = saveEdition(user.id, id, Number(read('version')), { name: read('name'), subject: read('subject'), preview: read('preview'), group: read('group'), issue: read('issue'), status: read('status'), data }, clientIp(request, clientAddress));
-  if (saved.ok) return json(200, { ok: true, version: saved.value });
+  const saved = saveEdition(user.id, id, Number(read('version')), { name: read('name'), subject: read('subject'), preview: read('preview'), group: read('group'), issue: read('issue'), status: read('status'), date: read('date'), data }, clientIp(request, clientAddress));
+  if (saved.ok) {
+    const now = getEdition(user, id);
+    return json(200, { ok: true, version: saved.value, kept: now ? keptPhotos(id, now.data) : [] });
+  }
   if (saved.error === 'conflict') {
     const now = getEdition(user, id);
     return json(409, { ok: false, message: `${now?.updatedByName ?? 'Someone else'} saved this edition ${now ? `at ${centralTime(now.updatedAt)}` : 'first'}. What you have here was not saved.` });

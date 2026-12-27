@@ -88,7 +88,7 @@ const get = (url, who = null) => req(who, 'GET', url);
 const feature = (...on) => run('INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?1, 1) ON CONFLICT (id) DO UPDATE SET config = ?1, version = version + 1', JSON.stringify({ on }));
 
 /** A small made-up picture: a gradient PNG, optionally carrying a text chunk that must not survive. */
-function png(w = 640, h = 480, secret = '', hue = 0) {
+function png(w = 640, h = 480, secret = '', hue = 0, level = -1) {
   const raw = Buffer.alloc((w * 3 + 1) * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = y * (w * 3 + 1) + 1 + x * 3;
@@ -103,20 +103,21 @@ function png(w = 640, h = 480, secret = '', hue = 0) {
   };
   const head = Buffer.alloc(13);
   head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2;
-  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), ...(secret ? [chunk('tEXt', Buffer.from(`Location\0${secret}`))] : []), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), ...(secret ? [chunk('tEXt', Buffer.from(`Location\0${secret}`))] : []), chunk('IDAT', zlib.deflateSync(raw, { level })), chunk('IEND', Buffer.alloc(0))]);
 }
 const WEBP = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=', 'base64');
 
 /** A live story with one photo file, written straight into the database. */
-function story(slug, title, { dek = 'A made-up summary of the made-up day.', group = '', date = '2026-10-01', photo = png(1600, 1000, '', slug.length), ext = 'png', announcement = null } = {}) {
+function story(slug, title, { dek = 'A made-up summary of the made-up day.', group = '', date = '2026-10-01', photo = png(1600, 1000, '', slug.length), ext = 'png', announcement = null, alt = 'A made-up photo', more = [], language = '' } = {}) {
   const now = Date.now();
   run("INSERT INTO stories (slug, title, dek, section, area, author, church, date, body, featured, draft, status, source, published_at, updated_at, group_key, announcement) VALUES (?, ?, ?, 'news', 'churches', 'Synthetic Author', 'Synthetic Church', ?, 'Made up.', 0, 0, 'live', 'editor', ?, ?, ?, ?)", slug, title, dek, date, now, now, group, announcement);
   const id = one('SELECT id FROM stories WHERE slug = ?', slug).id;
-  if (photo) {
-    const hash = sha(photo), rel = `stories/${slug}/${hash}.${ext}`;
+  if (language) run('UPDATE stories SET language = ?, rev = rev + 1 WHERE id = ?', language, id);
+  for (const [n, [photo_, alt_]] of (photo ? [[photo, alt], ...more] : []).entries()) {
+    const hash = sha(photo_), rel = `stories/${slug}/${hash}.${ext}`;
     fs.mkdirSync(path.join(dataDir, 'media', 'stories', slug), { recursive: true });
-    fs.writeFileSync(path.join(dataDir, 'media', rel), photo);
-    run("INSERT INTO story_photos (story_id, position, kind, path, alt, sha256, bytes) VALUES (?, 0, 'lead', ?, 'A made-up photo', ?, ?)", id, rel, hash, photo.length);
+    fs.writeFileSync(path.join(dataDir, 'media', rel), photo_);
+    run('INSERT INTO story_photos (story_id, position, kind, path, alt, sha256, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)', id, n, n ? 'gallery' : 'lead', rel, alt_, hash, photo_.length);
   }
 }
 const unpublish = (slug) => run("UPDATE stories SET status = 'unpublished', rev = rev + 1 WHERE slug = ?", slug);
@@ -180,7 +181,7 @@ function validEmail(name, html) {
 const HOSTILE = `"><script>alert(1)</script><img src=x onerror=alert(2)> {{unsubscribe_url}} </td></table> <!--[if mso]> & 'x'`;
 function hostileData() {
   const block = (type, id, extra = {}) => ({ ...D.newBlock(type, id), ...extra });
-  const pic = { full: 'a'.repeat(64) + '.png', file: 'a'.repeat(64) + '.png', w: 600, h: 400, from: 'upload' };
+  const pic = { full: 'a'.repeat(64) + '.png', file: 'a'.repeat(64) + '.png', w: 600, h: 400, from: 'upload', alt: HOSTILE, raw: false };
   return { settings: { ...D.DEFAULT_SETTINGS, button: HOSTILE.slice(0, 60) }, blocks: [
     block('story', 1, { slug: 'synthetic-one', title: HOSTILE.slice(0, D.LIMITS.title), summary: HOSTILE, label: HOSTILE.slice(0, 60), alt: HOSTILE, pic }),
     block('text', 2, { text: `${HOSTILE}\n\n[x](javascript:alert(3)) [y](https://example.invalid/"><b>) **<b>bold</b>**` }),
@@ -195,7 +196,7 @@ function hostileData() {
   ] };
 }
 const context = (over = {}) => ({ site: 'https://news.example.invalid', pictures: 'https://news.example.invalid/media/newsletters/', orgName: HOSTILE, publisher: HOSTILE, email: 'team@example.invalid', month: 'October 2026', group: HOSTILE,
-  stories: { 'synthetic-one': { slug: 'synthetic-one', title: HOSTILE, summary: HOSTILE, url: 'https://news.example.invalid/stories/synthetic-one/', group: '', groupName: '', eventDate: '2026-11-01', alt: HOSTILE, date: '2026-10-01', photos: [{ from: 'story:synthetic-one:0', src: '/media/x.png', label: HOSTILE }] } }, ...over });
+  stories: { 'synthetic-one': { slug: 'synthetic-one', title: HOSTILE, summary: HOSTILE, url: 'https://news.example.invalid/stories/synthetic-one/', group: '', groupName: '', eventDate: '2026-11-01', date: '2026-10-01', photos: [{ from: 'story:synthetic-one:0', src: '/media/x.png', label: HOSTILE, alt: HOSTILE }] } }, ...over });
 
 // ================= 1. the rules and the generator =================
 function rules() {
@@ -210,7 +211,7 @@ function rules() {
   check('bad links are dropped', !/javascript:|data:text|vbscript:|evil\.invalid|href="\/\//i.test(html.replace(/&lt;[\s\S]*?&gt;/g, '').match(/(href|src)="[^"]*"/g)?.join(' ') ?? ''));
   const txt = E.emailText(doc, context());
   check('the plain text has the markers once and no bad link', txt.split(E.UNSUBSCRIBE_MARKER).length === 2 && txt.includes(E.POSTAL_MARKER));
-  check('the checklist says what is wrong', (() => { const list = E.checklist({ ...doc, subject: '', data: { ...data, blocks: data.blocks.map((b) => ({ ...b, alt: '' })) } }, context({ stories: {} })).map((c) => c.text).join(' | ').toLowerCase(); return list.includes('subject') && list.includes('describe') && list.includes('no longer') && list.includes('link'); })());
+  check('the checklist says what is wrong', (() => { const list = E.checklist({ ...doc, subject: '', data: { ...data, blocks: data.blocks.map((b) => ({ ...b, alt: '', ...(b.pic ? { pic: { ...b.pic, alt: '' } } : {}) })) } }, context({ stories: {} })).map((c) => c.text).join(' | ').toLowerCase(); return list.includes('subject') && list.includes('describe') && list.includes('no longer') && list.includes('link'); })());
   check('over 100 KB is warned', E.checklist(doc, context(), 101 * 1024).some((c) => /102|100|clip|cut/i.test(c.text)));
 
   const links = ['https://example.invalid/a', 'http://example.invalid', 'mailto:a@example.invalid?subject=Hi'];
@@ -245,7 +246,127 @@ function rules() {
   for (const look of D.LOOKS) validEmail(`look ${look.key}`, E.emailHtml(doc, context()).length ? E.emailHtml({ ...doc, data: D.wearLook(data, look.key) }, context()) : '');
   const fields = F.blocksHtml(data, { pictures: '/api/admin/newsletters/picture/', stories: context().stories, choices: [{ from: 'library:x', src: '/x', label: HOSTILE }] });
   check('the block cards escape what was typed', !/<script|<img src=x|onerror=alert\(2\)>/i.test(fields.replace(/&lt;[\s\S]*?&gt;/g, '')));
-  check('a hard-to-read pair is pointed out', D.hardToRead({ settings: D.DEFAULT_SETTINGS, blocks: [{ ...D.newBlock('text', 1), text: 'x', color: '#dddddd' }] }).length === 1);
+  check('a hard-to-read pair is pointed out', E.hardToRead({ subject: '', preview: '', data: { settings: D.DEFAULT_SETTINGS, blocks: [{ ...D.newBlock('text', 1), text: 'x', color: '#dddddd' }], next: 2 } }, context()).length === 1);
+  looksAndOutlook();
+}
+
+const SHA = 'a'.repeat(64) + '.png';
+const PIC = { ...D.NO_PIC, full: SHA, file: SHA, w: 1200, h: 800, from: 'story:synthetic-one:0', alt: 'The words of this photo' };
+/** One of each block, in ordinary made-up words. */
+function sampleData(look) {
+  const block = (type, id, extra = {}) => ({ ...D.newBlock(type, id), ...extra });
+  return D.wearLook({ settings: { ...D.DEFAULT_SETTINGS }, next: 20, blocks: [
+    block('story', 1, { slug: 'synthetic-one', pic: PIC }), block('heading', 2, { text: 'This week' }), block('story', 3, { slug: 'synthetic-one', pic: PIC }), block('story', 4, { slug: 'synthetic-one', pic: PIC }),
+    block('text', 5, { text: 'Hello [there](https://example.invalid/a).' }), block('button', 6, { label: 'See the calendar', url: 'https://example.invalid/calendar' }), block('quote', 7, { text: 'We stayed for supper.', who: 'A made-up neighbor' }),
+    block('video', 8, { url: 'https://youtu.be/abc', label: 'Watch', pic: PIC }), block('sponsor', 9, { label: 'Synthetic Bakery', url: 'https://example.invalid/b', pic: PIC }), block('social', 10, { links: [{ label: 'Facebook', url: 'https://facebook.com/madeup' }] }), block('divider', 11), block('picture', 12, { pic: PIC }),
+  ] }, look);
+}
+const calmContext = (over = {}, story = {}) => ({ site: 'https://news.example.invalid', pictures: 'https://news.example.invalid/media/newsletters/', orgName: 'Synthetic News', publisher: 'Synthetic Publisher', email: 'team@example.invalid', month: 'December 2026', group: '', lang: 'en',
+  stories: { 'synthetic-one': { slug: 'synthetic-one', title: 'Harvest supper', summary: 'A made-up supper.', url: 'https://news.example.invalid/stories/synthetic-one/', group: '', groupName: '', eventDate: '2026-11-01', photos: [], ...story } }, ...over });
+
+function looksAndOutlook() {
+  // B1: a block's number is never given again.
+  const few = { settings: D.DEFAULT_SETTINGS, blocks: [1, 2].map((i) => D.newBlock('heading', i)), next: 3 };
+  const less = D.applyOp(few, 'remove:2'), again = D.applyOp(less, 'add:text');
+  check('a removed block’s number is not used again', again.blocks.at(-1).id === 3 && D.applyOp(less, 'copy:1').blocks.at(-1).id === 3, again.blocks.map((b) => b.id).join());
+  const stored = D.checkData(JSON.parse(D.serializeData(less)));
+  check('not after a save either', stored.ok && D.nextId(stored.data) === 3 && D.nextId(D.readData(D.serializeData(less))) === 3);
+  // L1: what the form says a block is wins over what is stored.
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ b: '2', b2_type: 'text', b2_text: 'Mine' })) form.set(k, v);
+  const swapped = D.dataFromForm(form, { ...few, blocks: [{ ...D.newBlock('picture', 2), pic: PIC }] }).blocks.find((b) => b.id === 2);
+  check('a form’s own block type is used, without the other block’s picture', swapped?.type === 'text' && swapped.text === 'Mine' && !swapped.pic?.file, JSON.stringify(swapped));
+
+  // M5
+  const one = (b, ctx = calmContext()) => ({ subject: 'x', preview: '', data: { settings: D.DEFAULT_SETTINGS, blocks: [b], next: 9 } });
+  const alts = (html) => [...html.matchAll(/<img\b[^>]*\salt="([^"]*)"/g)].map((m) => m[1]);
+  const second = { ...D.newBlock('story', 1), slug: 'synthetic-one', pic: { ...PIC, from: 'story:synthetic-one:1', alt: 'The second photo' } };
+  check('a picture is described by its own words', alts(E.emailHtml(one(second), calmContext())).includes('The second photo'));
+  check('words typed for it win', alts(E.emailHtml(one({ ...second, alt: 'Typed' }), calmContext())).includes('Typed'));
+  check('an upload without words is pointed out', E.checklist(one({ ...D.newBlock('picture', 1), pic: { ...PIC, from: 'upload', alt: '' } }), calmContext()).some((c) => c.kind === 'alt') && !E.checklist(one(second), calmContext()).some((c) => c.kind === 'alt'));
+  check('a full-size picture is pointed out', E.checklist(one({ ...second, pic: { ...second.pic, raw: true } }), calmContext()).some((c) => c.kind === 'picture' && /full-size/.test(c.text)));
+
+  // M6: Outlook for Windows takes the width attribute as it is, so none may be wider than the cell around it.
+  for (const look of D.LOOKS) for (const bg of ['', '#f7f3ea']) {
+    const data = sampleData(look.key);
+    const html = E.emailHtml({ subject: 'x', preview: '', data: { ...data, blocks: data.blocks.map((b) => ({ ...b, bg })) } }, calmContext());
+    const wide = tooWide(html);
+    check(`look ${look.key}${bg && ' with a background'}: no picture is wider than its box`, wide.length === 0, wide.join());
+  }
+
+  // M7
+  const TAGS = ['*|UNSUB|*', '[[firstname]]', '%%email%%', '{{ contact.x }}', '{% if x %}', '{$name}', '%recipient.name%', '%UNSUBSCRIBELINK%', '*|IF:X|*'];
+  const LIVE = /\*\|[^|]*\|\*|\[\[[^\]]*\]\]|%%[^%]*%%|\{\{(?!UNSUB|POSTAL)|\{%|\{\$|%[A-Za-z][\w.-]*%/;
+  check('every service’s merge tag is broken up and still reads', TAGS.every((t) => !LIVE.test(D.noMergeTags(t)) && D.noMergeTags(t).replace(/ /g, '') === t.replace(/ /g, '')), TAGS.map(D.noMergeTags).join(' ; '));
+  check('ordinary words are left as they are', ['50% off, 20% more', 'A * star | bar', '[one] {two}', 'https://example.invalid/caf%C3%A9'].every((t) => D.noMergeTags(t) === t), D.noMergeTags('50% off, 20% more'));
+  const words = TAGS.join(' ');
+  const tagged = sampleData('classic');
+  tagged.settings.button = '*|B|*';
+  tagged.blocks = tagged.blocks.map((b) => ({ ...b, title: '', ...(b.type === 'text' ? { text: `${words} [a](https://example.invalid/?a=*|X|*) [b](https://example.invalid/[[x]]/%%y%%)` } : b.type === 'heading' ? { text: words } : b.type === 'quote' ? { text: words, who: words } : b.label ? { label: '*|L|*' } : {}), alt: words }));
+  const tagCtx = calmContext({ orgName: '*|ORG|*', publisher: '%%p%%', group: '[[g]]', month: '*|M|*' }, { title: words, summary: words });
+  const tagDoc = { subject: words, preview: words, data: tagged };
+  for (const [name, out] of [['HTML', E.emailHtml(tagDoc, tagCtx)], ['plain text', E.emailText(tagDoc, tagCtx)]]) {
+    const rest = out.replaceAll(E.UNSUBSCRIBE_MARKER, '').replaceAll(E.POSTAL_MARKER, '');
+    check(`no typed merge tag is live in the ${name}`, !LIVE.test(rest) && rest.includes('UNSUB'), LIVE.exec(rest)?.[0]);
+  }
+
+  const doc = (look, over = {}) => ({ subject: 'x', preview: 'y', data: { ...sampleData(look), ...over } });
+  for (const { key } of D.LOOKS) {
+    const html = E.emailHtml(doc(key), calmContext());
+    validEmail(`look ${key} in plain words`, html);
+    // L4: the padding belongs to the link itself, so all of the button can be tapped.
+    const button = /<a\b[^>]*>(?:(?!<\/a>)[\s\S])*See the calendar/.exec(html)?.[0].match(/<a\b[^>]*>/g)?.at(-1) ?? '';
+    check(`look ${key}: all of the button is the link`, /display:(inline-)?block/.test(button) && /padding:\s*1\dpx/.test(button), button);
+    // L7: mail servers may break longer lines in the middle of a tag.
+    const long = Math.max(...html.split('\n').map((l) => Buffer.byteLength(l)));
+    check(`look ${key}: no line over 998 bytes`, long <= 998, String(long));
+    check(`look ${key}: nothing to put right in its own colors`, E.hardToRead(doc(key), calmContext()).length === 0, JSON.stringify(E.hardToRead(doc(key), calmContext())));
+    const sizes = [...html.matchAll(/<p\b[^>]*font-size:(\d+)px/g)].map((m) => Number(m[1]));
+    check(`look ${key}: story words are 16px or larger`, new RegExp(`font-size:(1[6-9]|2\\d)px[^>]*>A made-up supper`).test(html), sizes.join());
+    check(`look ${key}: a photo beside words fills a phone`, !/<img[^>]*class="[^"]*"/.test(html) || /img[^{]*\{[^}]*max-width:100%\s*!important/.test(html));
+    const own = D.wearLook({ ...sampleData(key), settings: { ...D.DEFAULT_SETTINGS, color: '#7a1f5c', accent: '#ffe680', own: true } }, key).settings;
+    check(`look ${key}: keeps the organization’s own colors`, own.color === '#7a1f5c' && own.accent === '#ffe680');
+  }
+  const longText = E.emailHtml({ subject: 'x', preview: '', data: { settings: D.DEFAULT_SETTINGS, blocks: [{ ...D.newBlock('text', 1), text: 'word '.repeat(700).trim() }], next: 2 } }, calmContext());
+  check('a long paragraph is broken into lines too', longText.split('\n').every((l) => Buffer.byteLength(l) <= 998));
+  const palettes = D.LOOKS.map((l) => [l.page, l.paper, l.settings.color, l.settings.accent].join()), layouts = D.LOOKS.map((l) => l.settings.style), letters = D.LOOKS.map((l) => l.settings.font);
+  check('the seven looks share no palette, layout or lettering', [palettes, layouts, letters].every((x) => new Set(x).size === 7), `${layouts} ${letters}`);
+  const samples = E.lookSamples(D.DEFAULT_SETTINGS, HOSTILE);
+  check('every look has its own sample, with no link and nothing hostile', new Set(Object.values(samples)).size === 7 && Object.values(samples).every((h) => !/<a\b|<script|onerror=alert\(2\)>/.test(h.replace(/&lt;[\s\S]*?&gt;/g, ''))));
+
+  // L6
+  const colors = (color, look = 'classic') => { const d = sampleData(look); d.settings = { ...d.settings, color, accent: color, own: true }; return E.hardToRead({ subject: '', preview: '', data: d }, calmContext()); };
+  for (const look of D.LOOKS) for (const c of ['#ffe680', '#13294b', '#777777']) check(`look ${look.key} stays readable with ${c}`, colors(c, look.key).length === 0, JSON.stringify(colors(c, look.key)));
+  const navy = { ...D.newBlock('heading', 1), text: 'Navy on navy', color: '#13294b', bg: '#13294b' };
+  check('words in the color of their own band are pointed out', E.hardToRead(one(navy), calmContext()).length === 1);
+
+  {
+    const lines = [1, 3, 7].flatMap((n) => Array.from({ length: 30 }, (_, i) => E.emailHtml(one({ ...D.newBlock('quote', 1), text: `${'a'.repeat(i)}${`/${'b'.repeat(n)}`.repeat(Math.floor(590 / (n + 1)))}` }), calmContext()))).flatMap((html) => html.split('\n'));
+    check('a long line is never cut inside a tag', !lines.some((l) => /<(w|wb|wbr)?$/.test(l)), lines.find((l) => /<(w|wb|wbr)?$/.test(l))?.slice(-40));
+  }
+  // L8
+  const spanish = E.emailHtml(doc('classic'), calmContext({ lang: 'en' }, { lang: 'es', title: 'Cena de cosecha' }));
+  check('the email is in the site’s language', /<html[^>]*\slang="es"/.test(E.emailHtml(doc('classic'), calmContext({ lang: 'es' }))) && /<html[^>]*\slang="en"/.test(spanish));
+  check('a story in another language says so', /lang="es"[^>]*>(?:(?!lang="en")[\s\S])*Cena de cosecha/.test(spanish));
+  const tray = F.trayHtml([{ slug: 'x', title: HOSTILE, groupName: '', date: '2026-10-01', lang: 'es', language: 'Spanish', photos: [] }], new Set());
+  check('the story list shows its language, escaped', tray.includes('Spanish') && tray.includes('lang="es"') && !/<script|<img src=x/.test(tray));
+}
+
+/** Pictures whose width attribute is larger than the room their nearest cell with a width leaves (its padding taken off). */
+function tooWide(html) {
+  const out = [], stack = [];
+  for (const m of html.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<(\/?)(table|td|img)\b([^>]*)>/g)) {
+    const [, close, tag, attrs] = m;
+    if (close) { while (stack.length && stack.pop().tag !== tag); continue; }
+    const width = Number(/\swidth="(\d+)"/.exec(attrs)?.[1] ?? 0), room = stack.at(-1)?.room ?? 600;
+    if (tag === 'img') { if (width > room) out.push(`${width} in ${room}`); continue; }
+    const px = (v) => Number(/^(\d+)px$/.exec(v ?? '')?.[1] ?? 0);
+    const pad = /padding:([^;"]+)/.exec(attrs)?.[1].trim().split(/\s+/) ?? [];
+    const right = px(pad[1] ?? pad[0]), left = px(pad[3] ?? pad[1] ?? pad[0]);
+    const sides = [...attrs.matchAll(/border(-left|-right)?:(\d+)px/g)].reduce((n, b) => n + Number(b[2]) * (b[1] ? 1 : 2), 0);
+    stack.push({ tag, room: Math.min(width || room, room) - (tag === 'td' ? left + right : 0) - sides });
+  }
+  return out;
 }
 
 // ================= 2. the release before =================
@@ -377,7 +498,7 @@ async function serverChecks() {
   section('pictures');
   const publicUrl = `/media/newsletters/${storyPic.file}`;
   const shown = await get(publicUrl);
-  check('a mentioned picture has a public address with a long cache', shown.status === 200 && /immutable/.test(shown.headers.get('cache-control') ?? ''), `${shown.status}`);
+  check('a mentioned picture has a public address, kept for minutes so one taken down is soon gone', shown.status === 200 && shown.headers.get('cache-control') === 'public, max-age=300, must-revalidate', `${shown.status} ${shown.headers.get('cache-control')}`);
   check('the email uses it, absolute', exported.text.includes(`${BASE}${publicUrl}`));
   unpublish('synthetic-one');
   await sleep(1200);
@@ -476,6 +597,8 @@ async function serverChecks() {
   const audit = q("SELECT action, detail, target FROM audit_log WHERE action LIKE 'newsletter.%'");
   check('the audit log has each step with ids only', ['newsletter.create', 'newsletter.save', 'newsletter.delete', 'newsletter.duplicate'].every((a) => audit.some((x) => x.action === a)) && !/Synthetic|harvest|North/i.test(JSON.stringify(audit)), JSON.stringify(audit).slice(0, 300));
 
+  await findings();
+
   // Made by a newer version.
   run('UPDATE newsletter_editions SET data = ? WHERE id = ?', JSON.stringify({ v: 9, settings: {}, blocks: [{ id: 1, type: 'hologram' }] }), n.id);
   const newer = await get(`/admin/newsletters/${n.id}`, 'north');
@@ -484,6 +607,227 @@ async function serverChecks() {
   check('an edition from a newer version is read only', newer.text.includes('newer version') && row(n.id).data === stored && row(n.id).subject !== 'Overwrite');
 
   check('no story or draft was changed by any of it', q('SELECT COUNT(*) AS n FROM drafts')[0].n === JSON.parse(drafts)[0].length);
+}
+
+/** The findings of the review of this builder that the server answers for. */
+async function findings() {
+  section('photos, conflicts and lists, again');
+  const media = (file) => path.join(dataDir, 'media', 'newsletters', file);
+  const apiFields = (id, over = {}) => { const x = row(id); return { version: String(x.version), name: x.name, subject: x.subject, preview: x.preview, group: x.group_key, issue: String(x.issue ?? ''), date: x.date_label, status: x.status, data: x.data, page_user: String(PEOPLE.editor.id), ...over }; };
+  const apiSave = async (id, fields) => { const r = await req('editor', 'POST', `/api/admin/newsletters/${id}/save`, fields); return { status: r.status, ...JSON.parse(r.text) }; };
+
+  // M1: the true size of a photo kept as it came.
+  story('synthetic-two', 'A made-up walk with two photos', { photo: png(1600, 1000, '', 3), alt: 'The first made-up photo', more: [[png(900, 700, '', 90), 'The second made-up photo']] });
+  const e = await create('editor', 'Findings');
+  await req('editor', 'POST', '/admin/newsletters/add', { do: 'add', story: 'synthetic-two', edition: String(e.id), page_user: String(PEOPLE.editor.id) });
+  let pic = blocksOf(e.id)[0].pic;
+  check('a copied photo keeps its true size and is marked', pic.w === 1600 && pic.h === 1000 && pic.raw === true, JSON.stringify(pic));
+  let page = (await get(`/admin/newsletters/${e.id}`, 'editor')).text;
+  check('the checklist says it is still full size', page.includes('full-size original'));
+  const claimed = JSON.parse(row(e.id).data);
+  Object.assign(claimed.blocks[0].pic, { w: 1200, h: 750, raw: false });
+  await apiSave(e.id, apiFields(e.id, { data: JSON.stringify(claimed) }));
+  check('a browser can’t say otherwise', blocksOf(e.id)[0].pic.w === 1600 && blocksOf(e.id)[0].pic.raw === true);
+
+  // M5: another photo of the story brings its own description.
+  const bid = blocksOf(e.id)[0].id;
+  await post('editor', e.id, 'save', { [`b${bid}_source`]: 'story:synthetic-two:1' });
+  pic = blocksOf(e.id)[0].pic;
+  const html = (await get(`/api/admin/newsletters/${e.id}/export?as=html`, 'editor')).text;
+  check('the second photo is described by its own words', pic.from === 'story:synthetic-two:1' && html.includes('alt="The second made-up photo"') && !html.includes('The first made-up photo'), JSON.stringify(pic));
+
+  // M2: the export above kept it. Nothing done later takes a picture out of an email that may have been sent.
+  await post('editor', e.id, `remove:${bid}`);
+  check('a picture of an exported email keeps its address', blocksOf(e.id).length === 0 && (await get(`/media/newsletters/${pic.file}`)).status === 200);
+  const d = await create('editor', 'Done edition');
+  await post('editor', d.id, 'add-story:synthetic-two');
+  const donePic = blocksOf(d.id)[0].pic.file;
+  await post('editor', d.id, 'done');
+  page = (await get(`/admin/newsletters/${d.id}`, 'editor')).text;
+  check('a done edition suggests a duplicate', /marked as done[\s\S]{0,200}Duplicate edition/.test(page));
+  await post('editor', d.id, 'open');
+  await post('editor', d.id, `remove:${blocksOf(d.id)[0].id}`);
+  check('so does one of an edition that was done, opened again and changed', (await get(`/media/newsletters/${donePic}`)).status === 200 && one('SELECT kept FROM newsletter_edition_pictures WHERE edition_id = ? AND file = ?', d.id, donePic)?.kept === 1);
+  const dup = Number(/(\d+)\?/.exec((await post('editor', d.id, 'duplicate')).loc)?.[1] ?? 0);
+  check('a duplicate holds only its own pictures', dup > 0 && one('SELECT COUNT(*) AS n FROM newsletter_edition_pictures WHERE edition_id = ?', dup).n === 0);
+
+  // M4: the answer to a save was lost and the same is sent again.
+  const send = apiFields(e.id, { subject: 'Sent twice' });
+  const first = await apiSave(e.id, send), second = await apiSave(e.id, send);
+  check('the same save sent again is a success', first.ok && second.ok && second.version === first.version && row(e.id).version === first.version, JSON.stringify(second));
+  check('different words at the old version are still a conflict', (await apiSave(e.id, { ...send, subject: 'Something else' })).status === 409 && row(e.id).subject === 'Sent twice');
+
+  // L1: the conflict page shows what was typed as the kind of block it was typed in.
+  const l1 = await create('editor', 'Kinds');
+  await post('editor', l1.id, 'add:quote');
+  const typed = formOf((await get(`/admin/newsletters/${l1.id}`, 'editor')).text);
+  const qid = blocksOf(l1.id)[0].id;
+  typed.set(`b${qid}_text`, 'My typed quote');
+  const other = JSON.parse(row(l1.id).data);
+  other.blocks = [{ ...D.newBlock('divider', qid) }];
+  await apiSave(l1.id, apiFields(l1.id, { data: JSON.stringify(other) }));
+  let r = await post('editor', l1.id, 'save', {}, { from: typed });
+  check('a conflict keeps a typed block as its own kind', r.status === 409 && r.text.includes('My typed quote') && r.text.includes(`name="b${qid}_type" value="quote"`), `${r.status}`);
+
+  // L3
+  await post('editor', e.id, 'save', { date: 'Winter 2027 *|X|*' });
+  check('the date line is the person’s to choose', row(e.id).date_label === 'Winter 2027 *|X|*' && /Winter 2027 \* \| ?X/.test((await get(`/api/admin/newsletters/${e.id}/export?as=txt`, 'editor')).text), (await get(`/api/admin/newsletters/${e.id}/export?as=txt`, 'editor')).text.slice(0, 80));
+  check('a new edition starts with this month', new RegExp(`^[A-Z][a-z]+ \\d{4}$`).test(row(l1.id).date_label), row(l1.id).date_label);
+  check('a date line that is too long is refused', (await apiSave(e.id, apiFields(e.id, { date: 'x'.repeat(61) }))).status === 400);
+
+  // M8: more stories than one list holds.
+  for (let i = 0; i < 45; i++) story(`synthetic-many-${i}`, `Made-up garden day number ${i}`, { photo: null, date: '2026-11-05' });
+  story('synthetic-percent', 'A made-up 100% garden', { photo: null, date: '2020-01-01', group: 'south' });
+  const find = async (query, who = 'editor', edition = e.id) => JSON.parse((await get(`/api/admin/newsletters/stories?edition=${edition}&${query}`, who)).text);
+  let found = await find('');
+  check('the list says how many there are', found.items.length === 40 && found.total > 45 && (await get(`/admin/newsletters/${e.id}`, 'editor')).text.includes(`Showing 40 of ${found.total} stories on the site.`), `${found.items.length} ${found.total}`);
+  check('the search reaches a story that is not listed', !found.items.some((x) => x.slug === 'synthetic-percent') && (await find('q=100%25')).items.map((x) => x.slug).join() === 'synthetic-percent');
+  check('a percent sign or underscore is only a letter', (await find('q=%25')).total === (await find('q=100%25')).total && (await find('q=garden_day')).total === 0);
+  check('“Stories from” looks at every story', (await find('from=south')).items.map((x) => x.slug).join() === 'synthetic-percent' && (await find('from=nowhere')).total === found.total);
+  found = await find('q=garden+day&page=2');
+  check('the next page has the rest', found.page === 2 && found.items.length === 5 && (await find('q=garden+day&page=999999')).page !== 999999);
+  unpublish('synthetic-many-1');
+  check('a story off the site is not found', (await find('q=number+1')).items.every((x) => x.slug !== 'synthetic-many-1'));
+  check('the search is for people who may open the edition', (await get(`/api/admin/newsletters/stories?edition=${e.id}`, 'north')).status === 404 && (await get(`/api/admin/newsletters/stories?edition=${e.id}`, 'writer')).status === 403 && [302, 303, 401].includes((await get(`/api/admin/newsletters/stories?edition=${e.id}`)).status));
+  r = await post('editor', e.id, 'find', { find: '100% <b>', subject: 'Typed before searching' });
+  check('no JS: searching saves what is typed', r.status === 303 && row(e.id).subject === 'Typed before searching' && r.loc.includes('q=100%25+%3Cb%3E'), r.loc);
+  check('no JS: and says when nothing matches', (await get(r.loc.split('#')[0], 'editor')).text.includes('No story on the site matches.'));
+  r = await post('editor', e.id, 'find', { find: 'garden day' });
+  page = (await get(r.loc.split('#')[0], 'editor')).text;
+  check('no JS: the found stories are listed, with a way on', page.includes('data-story="synthetic-many-44"') && page.includes('value="find:2"') && !page.includes('data-story="synthetic-two"'));
+
+  // M9: other requests are answered while many pictures are copied, and there is a limit on the space.
+  const heavy = [];
+  for (let i = 0; i < 12; i++) { heavy.push(`synthetic-heavy-${i}`); story(heavy[i], `A made-up heavy photo ${i}`, { photo: png(1500, 1000, '', i * 9, 0), date: '2020-02-02' }); }
+  const h = await create('editor', 'Heavy');
+  const form = new FormData();
+  for (const [k, v] of [['do', 'add'], ['edition', String(h.id)], ['page_user', String(PEOPLE.editor.id)], ...heavy.map((x) => ['story', x])]) form.append(k, v);
+  let finished = false, answered = 0;
+  const adding = req('editor', 'POST', '/admin/newsletters/add', form).then((x) => { finished = true; return x; });
+  while (!finished) { await get('/api/navigation'); if (!finished) answered++; }
+  r = await adding;
+  check('twelve photos are added in one step', r.status === 303 && blocksOf(h.id).length === 12 && row(h.id).version === 2, `${r.status} ${row(h.id).version}`);
+  check('and the site keeps answering meanwhile', answered >= 3, String(answered));
+  await stop();
+  process.env.NEWSLETTER_PERSON_BYTES = String(one('SELECT SUM(bytes) AS n FROM newsletter_pictures WHERE created_by = ?', PEOPLE.editor.id).n + 1000);
+  await start();
+  const upload = (who, bytes) => { const f = new FormData(); f.set('page_user', String(PEOPLE[who].id)); f.set('file', new Blob([bytes], { type: 'image/png' }), 'a.png'); return req(who, 'POST', '/api/admin/newsletters/pictures', f); };
+  r = await upload('editor', png(700, 500, '', 200, 0));
+  check('one person’s space has an end, said plainly', !JSON.parse(r.text).ok && /space/.test(r.text) && JSON.parse((await upload('admin', png(700, 500, '', 201, 0))).text).ok, r.text);
+  await stop();
+  delete process.env.NEWSLETTER_PERSON_BYTES;
+  process.env.NEWSLETTER_TOTAL_BYTES = '1000';
+  await start();
+  const before = fs.readdirSync(path.dirname(media('x'))).length;
+  r = await upload('admin', png(700, 500, '', 202, 0));
+  check('so has everyone’s together, and no file is left', !JSON.parse(r.text).ok && /space/.test(r.text) && fs.readdirSync(path.dirname(media('x'))).length === before, r.text);
+  check('a picture already kept can still be used', JSON.parse((await upload('admin', png(700, 500, '', 201, 0))).text).ok);
+  await stop();
+  delete process.env.NEWSLETTER_TOTAL_BYTES;
+  await start();
+
+  // A photo kept for an email already sent can be taken down on purpose.
+  {
+    const k = await create('editor', 'Sent once'), other = await create('editor', 'Other one');
+    await post('editor', k.id, 'add-story:synthetic-two');
+    await post('editor', other.id, 'add-story:synthetic-two');
+    const file = blocksOf(k.id)[0].pic.file, address = `/media/newsletters/${file}`, key = 'story:synthetic-two';
+    const down = (id, who = 'editor', photo = key) => req(who, 'POST', `/admin/newsletters/${id}`, { do: 'takedown', photo, page_user: String(PEOPLE[who].id) });
+    await post('editor', k.id, 'done');
+    check('taking down a photo that is still in the edition is refused', (await down(k.id)).status === 400 && (await get(address)).status === 200);
+    await post('editor', k.id, `remove:${blocksOf(k.id)[0].id}`);
+    check('a finished edition keeps a removed photo', blocksOf(k.id).length === 0 && (await get(address)).status === 200);
+    const there = (await get(`/admin/newsletters/${k.id}`, 'editor')).text;
+    check('the edition lists it with a way to take it down', there.includes('Photos kept for sent emails') && there.includes(`confirm=${encodeURIComponent(`photo:${key}`)}`));
+    const ask = (await get(`/admin/newsletters/${k.id}?confirm=${encodeURIComponent(`photo:${key}`)}`, 'editor')).text;
+    check('it asks first, and says what happens to sent emails', ask.includes('id="nl-takedown"') && ask.includes('Emails already sent will show an empty space'));
+    check('the note before unpublishing says how', /then use “Take down” under Send/.test((await get('/admin/published?q=two+photos', 'editor')).text));
+    r = await down(k.id);
+    check('while another edition has it, that is said and it stays', r.loc.endsWith('n=downelse') && (await get(address)).status === 200, `${r.status} ${r.loc}`);
+    check('a second time is refused', (await down(k.id)).status === 400);
+    check('a made-up one too', (await down(other.id, 'editor', "file:' OR 1=1")).status === 400);
+    await req('editor', 'POST', `/admin/newsletters/${other.id}`, { do: 'takedown', photo: key, page_user: String(PEOPLE.admin.id) }).then((x) => check('another person’s page is refused', x.status === 409));
+    await get(`/api/admin/newsletters/${other.id}/export?as=html`, 'editor');
+    await post('editor', other.id, `remove:${blocksOf(other.id)[0].id}`);
+    check('an exported edition keeps it as well', (await get(address)).status === 200);
+    for (const id of q('SELECT DISTINCT edition_id AS id FROM newsletter_edition_pictures WHERE file = ? AND edition_id <> ?', file, other.id)) run('DELETE FROM newsletter_editions WHERE id = ?', id.id);
+    r = await down(other.id);
+    check('taken down from the last one, its address closes', r.loc.endsWith('n=down') && (await get(address)).status === 404, `${r.status} ${r.loc}`);
+    const entry = one("SELECT detail FROM audit_log WHERE action = 'newsletter.photo_down' ORDER BY id DESC");
+    check('the audit entry holds no name or file', !!entry && !/synthetic|jpg|png/.test(String(entry.detail)), JSON.stringify(entry));
+    // A cut upload: the whole copy and the cut one go together.
+    {
+      const cutEd = await create('editor', 'Cut upload'), [a, b] = ['c', 'd'].map((x) => `${x.repeat(64)}.png`);
+      for (const name of [a, b]) {
+        fs.writeFileSync(path.join(dataDir, 'media', 'newsletters', name), png(640, 400, '', 3));
+        run('INSERT INTO newsletter_pictures (file, width, height, bytes, raw, created_by, created_at) VALUES (?, 640, 400, 100, 0, ?, ?)', name, PEOPLE.editor.id, Date.now());
+      }
+      const api = async (blocks, status) => JSON.parse((await req('editor', 'POST', `/api/admin/newsletters/${cutEd.id}/save`, { version: String(row(cutEd.id).version), name: 'Cut upload', subject: '', preview: '', group: '', issue: '', date: '', status, page_user: String(PEOPLE.editor.id), data: D.serializeData({ settings: D.DEFAULT_SETTINGS, blocks, next: 9 }) })).text);
+      const block = { ...D.newBlock('picture', 1), pic: { ...D.NO_PIC, full: a, file: b, w: 640, h: 400, from: 'upload', alt: 'x' } };
+      const first = await api([block], 'done'), second = await api([], 'done');
+      check('the save says which photos are kept for sent emails', first.ok && first.kept.length === 0 && second.kept?.length === 1 && second.kept[0].files.length === 2, JSON.stringify([first, second]));
+      const v = row(cutEd.id).version;
+      r = await down(cutEd.id, 'editor', second.kept[0].key);
+      check('both copies of a cut photo close together', r.loc.endsWith('n=down') && (await get(`/media/newsletters/${a}`)).status === 404 && (await get(`/media/newsletters/${b}`)).status === 404, r.loc);
+      check('a builder left open can’t put it back', row(cutEd.id).version === v + 1 && (await req('editor', 'POST', `/api/admin/newsletters/${cutEd.id}/save`, { version: String(v), name: 'Cut upload', status: 'done', page_user: String(PEOPLE.editor.id), data: D.serializeData({ settings: D.DEFAULT_SETTINGS, blocks: [block], next: 9 }) })).status === 409 && (await get(`/media/newsletters/${b}`)).status === 404);
+    }
+    // A photo that could not be copied is said after "Copy to newsletter" as well.
+    await stop();
+    process.env.NEWSLETTER_PERSON_BYTES = '1000';
+    await start();
+    const full = await create('editor', 'No room');
+    const f = new FormData();
+    for (const [a, b] of [['do', 'add'], ['edition', String(full.id)], ['page_user', String(PEOPLE.editor.id)], ['story', 'synthetic-three']]) f.append(a, b);
+    story('synthetic-three', 'A made-up third day', { photo: png(640, 480, '', 77, 0) });
+    await sleep(1200);
+    r = await req('editor', 'POST', '/admin/newsletters/add', f);
+    check('a story added without its photo is said', r.status === 303 && blocksOf(full.id).length === 1 && !blocksOf(full.id)[0].pic.file && (await get(r.loc, 'editor')).text.includes('One story was added without a photo.'), `${r.status} ${r.loc}`);
+    await stop();
+    delete process.env.NEWSLETTER_PERSON_BYTES;
+    await start();
+  }
+
+  // L8
+  feature('newsletters', 'groups', 'languages');
+  run("INSERT INTO language_settings (id, version, main, offered, updated_at) VALUES (1, 1, 'en', '[\"es\"]', 1)");
+  story('synthetic-spanish', 'Una cena inventada', { photo: null, language: 'es' });
+  await sleep(1200);
+  const l8 = await create('editor', 'Languages');
+  await post('editor', l8.id, 'add-story:synthetic-spanish');
+  page = (await get(`/admin/newsletters/${l8.id}?q=cena`, 'editor')).text;
+  check('the story list names the language', /data-story="synthetic-spanish"[\s\S]*?Spanish/.test(page));
+  check('the email marks that story’s words', /lang="es"/.test((await get(`/api/admin/newsletters/${l8.id}/export?as=html`, 'editor')).text));
+
+  // L9: pictures in "See the dashboard as this role".
+  const look = await req('admin', 'POST', '/admin/roles', { action: 'view', role: 'editor', page_user: String(PEOPLE.admin.id) });
+  const cookie = /__Host-imc_view=[^;]*/.exec((look.headers.getSetCookie?.() ?? []).join('\n'))?.[0];
+  const seen = await fetch(`${BASE}/api/admin/newsletters/picture/${donePic}`, { headers: { Cookie: `${PEOPLE.admin.cookie}; ${cookie}` }, redirect: 'manual' });
+  check('the preview’s pictures show while looking as a role', !!cookie && seen.status === 200, `${look.status} ${cookie} ${seen.status}`);
+
+  // L10
+  const people = (await get('/admin/editors', 'admin')).text;
+  check('extras say how far the newsletter permission reaches', /value="newsletter\.edit"[^>]*data-scopes="all group"/.test(people) && /value="newsletter\.edit"[^>]*>[^<]*only\)/.test(people), /<option[^>]*newsletter\.edit[^>]*>[^<]*/.exec(people)?.[0]);
+
+  // L11
+  withDb((db) => { const add = db.prepare("INSERT INTO newsletter_editions (name, data, created_at, updated_at) VALUES (?, '{\"v\":1,\"blocks\":[]}', ?, ?)"); for (let i = 0; i < 40; i++) add.run(`Older edition ${i}`, i + 1, i + 1); });
+  const list = (await get('/admin/newsletters/add?story=synthetic-two', 'editor')).text;
+  check('every open edition can be chosen', Array.from({ length: 40 }, (_, i) => `Older edition ${i}<`).every((x) => list.includes(x)));
+  const oldest = one("SELECT id FROM newsletter_editions WHERE name = 'Older edition 0'").id;
+  r = await req('editor', 'POST', '/admin/newsletters/add', { do: 'add', story: 'synthetic-two', edition: 'older', older: String(oldest), page_user: String(PEOPLE.editor.id) });
+  check('an older one too', r.status === 303 && blocksOf(oldest).length === 1, `${r.status}`);
+
+  // L12
+  const published = async (who) => (await get('/admin/published?q=two+photos', who)).text;
+  const note = /A copy of its photo stays in the newsletter/;
+  check('unpublishing names the editions that keep a copy', note.test(await published('editor')) && (await published('editor')).includes('“Older edition 0”') && /data-confirm="[^"]*“Older edition 0”/.test(await published('editor')));
+  r = await req('editor', 'POST', '/admin/bulk', { action: 'unpublish', slug: 'synthetic-two' });
+  check('in bulk too', note.test(r.text), `${r.status} ${r.text.slice(0, 200)}`);
+  feature('groups');
+  await sleep(1200);
+  check('while newsletters are off no edition is named, but the copy is still pointed out', !(await published('editor')).includes('“Older edition 0”') && /A copy of its photo stays in (a newsletter edition|\d+ newsletter editions) you can’t open here/.test(await published('editor')));
+  check('someone who can turn them on is told that', /turn Email newsletters on under Features/.test(await published('admin')) && !/Ask an administrator if the photo/.test(await published('admin')));
+  feature('newsletters', 'groups');
+  await sleep(1200);
 }
 
 // ================= 4. the browser =================
@@ -498,8 +842,9 @@ async function browserChecks() {
   if (!axe) console.log('SKIP  axe (set AXE_JS)');
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   if (!server || server.exitCode !== null || server.signalCode !== null) await start();
-  withDb((d) => { if (!PEOPLE.editor) person(d, 'editor', { access: 'full' }); });
+  withDb((d) => { if (!PEOPLE.editor) { person(d, 'editor', { access: 'full' }); person(d, 'admin', { admin: true, access: 'full' }); } });
   feature('newsletters');
+  run("UPDATE stories SET status = 'unpublished', rev = rev + 1 WHERE slug LIKE 'synthetic-many-%' OR slug LIKE 'synthetic-heavy-%'");
   await sleep(1200);
   story('synthetic-short', 'Picnic', { dek: 'Short.' });
   story('synthetic-long', LONG, { dek: `${LONG}. ${LONG}.`, announcement: JSON.stringify({ kind: 'event', eventDate: '2027-03-10', location: 'Hall', links: [] }) });
@@ -517,7 +862,7 @@ async function browserChecks() {
     await context.addCookies([{ name, value, domain: 'localhost', path: '/', secure: true }]);
     const page = await context.newPage();
     page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => { if (m.type() === 'error' && !/status of (400|403|404|409)|Blocked script execution/.test(m.text())) errors.push(m.text()); });
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of (400|403|404|409)|Blocked script execution|net::ERR_FAILED/.test(m.text())) errors.push(m.text()); });
     return { context, page };
   };
   const shot = async (page, name, opts = {}) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), ...opts }); };
@@ -609,6 +954,183 @@ async function browserChecks() {
   check('the preview runs no script', await page.getAttribute('#nl-frame', 'sandbox') === 'allow-same-origin');
   await page.click('[data-view=computer]');
 
+  // ---------- the review's findings in the browser ----------
+  section('pictures under way, saves and fields');
+  {
+    const f = await create('editor', 'Under way');
+    const { context: c2, page: p } = await open('editor');
+    let gate = null, openGate = () => {};
+    const hold = () => { gate = new Promise((done) => { openGate = () => { gate = null; done(); }; }); };
+    let uploads = 0;
+    await p.route('**/api/admin/newsletters/pictures', async (route) => { uploads++; if (gate) await gate; await route.continue().catch(() => {}); });
+    const go = async (id = f.id) => { await p.goto(`${BASE}/admin/newsletters/${id}`); await ready(p); };
+    const saveIt = async () => { await p.click('[data-save]'); return until(p, async () => (await p.textContent('[data-status]')) === 'Saved.'); };
+    const quiet = async () => { for (let n = -1; n !== uploads;) { n = uploads; await sleep(700); } };
+    const file = (hue) => ({ name: 'u.png', mimeType: 'image/png', buffer: png(500, 300, '', hue) });
+    const focused = () => p.evaluate(() => document.activeElement?.getAttribute('name') ?? document.activeElement?.tagName);
+    p.on('dialog', (d) => d.accept());
+    await go();
+
+    // B1: the block a picture was for is gone, and another took its place.
+    await p.click('button[value="add:picture"]');
+    hold();
+    await p.setInputFiles('#nl-blocks li:last-child input[data-upload]', file(5));
+    check('the upload is under way', await until(p, () => uploads === 1));
+    await p.click('#nl-blocks li:last-child button[value^="remove:"]');
+    await p.click('button[value="add:picture"]');
+    openGate();
+    await quiet();
+    check('a picture never lands on the block that came after', await p.locator('.nl-thumb').count() === 0);
+    await saveIt();
+    check('nor in what is saved', blocksOf(f.id).length === 1 && !blocksOf(f.id)[0].pic.file, JSON.stringify(blocksOf(f.id)));
+    await p.click('#nl-blocks li:last-child button[value^="remove:"]');
+    hold();
+    const was = uploads;
+    await p.click('button[value="add-story:synthetic-bigwebp"]');
+    await until(p, () => uploads > was);
+    await p.click('#nl-blocks li:last-child button[value^="remove:"]');
+    await p.click('button[value="add-story:synthetic-short"]');
+    openGate();
+    await quiet();
+    await saveIt();
+    check('a story’s photo stays with its story', blocksOf(f.id).length === 1 && blocksOf(f.id)[0].pic.from === 'story:synthetic-short:0', JSON.stringify(blocksOf(f.id)));
+
+    // Undo: a copy made by itself is no step of its own, and is there again after redo.
+    await p.click('button[value="add-story:synthetic-bigwebp"]');
+    await until(p, async () => (await p.locator('.nl-thumb').count()) === 2);
+    await p.click('[data-undo]');
+    check('one undo takes the story away', await p.locator('#nl-blocks > li').count() === 1);
+    await p.click('[data-redo]');
+    check('redo brings it back with its picture', await until(p, async () => (await p.locator('.nl-thumb').count()) === 2));
+    // Undo while its copy is being made, then something else: the number is not used again.
+    await p.click('[data-undo]');
+    await p.click('button[value="add:text"]');
+    const ids = await p.$$eval('#nl-blocks > li', (l) => l.map((x) => Number(x.dataset.block)));
+    check('a number given before an undo is not given again', ids[1] > Math.max(...blocksOf(f.id).map((b) => b.id)) + 1, ids.join());
+
+    // B2: a picture that becomes ready leaves the caret where it is.
+    await p.click('button[value="add:picture"]');
+    const text = p.locator('#nl-blocks textarea').last();
+    await text.fill('Hello friends');
+    hold();
+    const at = uploads;
+    await p.setInputFiles('#nl-blocks li:last-child input[data-upload]', file(40));
+    await until(p, () => uploads > at);
+    await text.focus();
+    await text.evaluate((t) => t.setSelectionRange(5, 5));
+    await p.keyboard.type(' good');
+    openGate();
+    check('the picture arrives while someone types', await until(p, async () => (await p.locator('.nl-thumb').count()) === 2));
+    await p.keyboard.type(' old');
+    check('nothing typed is lost and the caret stays', await text.inputValue() === 'Hello good old friends' && await text.evaluate((t) => t === document.activeElement && t.selectionStart === 14), await text.inputValue());
+    await saveIt();
+    check('and it is saved', blocksOf(f.id).find((b) => b.type === 'text').text === 'Hello good old friends' && !!blocksOf(f.id).find((b) => b.type === 'picture').pic.file);
+
+    const source = p.locator('#nl-blocks li:last-child [data-source]');
+    await source.focus();
+    const thumb = await p.locator('#nl-blocks li:last-child .nl-thumb').getAttribute('src');
+    await source.selectOption('story:synthetic-short:0');
+    await until(p, async () => (await p.locator('#nl-blocks li:last-child .nl-thumb').getAttribute('src').catch(() => thumb)) !== thumb);
+    check('focus stays on the photo list after a photo is chosen', /_source$/.test(await focused()), await focused());
+    check('the description that came with the photo is shown', (await p.locator('#nl-blocks li:last-child input[name$=_alt]').getAttribute('placeholder')) === 'A made-up photo');
+    await p.locator('#nl-blocks li:last-child button[value^="nopic:"]').click();
+    check('focus moves to the photo list after “Remove the picture”', /_source$/.test(await focused()) && await p.locator('#nl-blocks li:last-child .nl-thumb').count() === 0, await focused());
+    await p.locator('#nl-blocks li:first-child input[name$=_title]').fill('Our own words');
+    await p.locator('#nl-blocks li:first-child button[value^="words:"]').click();
+    check('focus moves to the title after “Use the story’s words again”', /_title$/.test(await focused()) && (await p.locator('#nl-blocks li:first-child input[name$=_title]').inputValue()) === '', await focused());
+    await saveIt();
+
+    // M3: a field that can't be used, out of sight.
+    const size = p.locator('#nl-blocks li:first-child input[name$=_size]');
+    await size.evaluate((el) => { el.value = '999'; el.dispatchEvent(new Event('input', { bubbles: true })); el.closest('details').open = false; });
+    await p.click('[role=tab][data-tab=Send]');
+    await p.click('[data-save]');
+    check('a wrong size in a closed part is shown, focused and explained', await size.isVisible() && /_size$/.test(await focused()) && /size is a whole number from 13 to 60/.test(await p.textContent('.nl-problem')) && await size.getAttribute('aria-invalid') === 'true' && /Not saved/.test(await p.textContent('[data-status]')), await p.textContent('[data-status]'));
+    await p.locator('#nl-blocks li:last-child button[value^="up:"]').click();
+    check('the block buttons say it too', /Not changed/.test(await p.textContent('[data-status]')) && /_size$/.test(await focused()));
+    await size.fill('20');
+    check('the words go once it is right', await p.locator('.nl-problem').count() === 0 && await size.getAttribute('aria-invalid') === null);
+    await p.fill('#nl-name', '');
+    await p.click('[role=tab][data-tab=Design]');
+    await p.click('[data-save]');
+    check('a missing name opens its part', await p.isVisible('#nl-name') && await focused() === 'name' && /Give the edition a name/.test(await p.textContent('.nl-problem')));
+    await p.click('[role=tab][data-tab=Add]');
+    const count = await p.locator('#nl-blocks > li').count();
+    await p.click('button[value="add:divider"]');
+    check('but blocks can still be added', await p.locator('#nl-blocks > li').count() === count + 1);
+    await p.click('[role=tab][data-tab=Send]');
+    await p.fill('#nl-name', 'Under way');
+    check('it saves again', await saveIt());
+
+    // M4: two quick saves, and an answer that never came.
+    let slow = true, sent = 0;
+    await p.route(`**/api/admin/newsletters/${f.id}/save`, async (route) => {
+      sent++;
+      const answer = await route.fetch();
+      if (slow) await sleep(500);
+      if (slow === 'lost') { slow = false; await route.abort(); } else await route.fulfill({ response: answer });
+    });
+    const v = row(f.id).version;
+    await p.fill('#nl-subject', 'First');
+    await p.click('[data-save]');
+    await p.fill('#nl-subject', 'Second');
+    await p.click('[data-save]'); await p.click('[data-save]'); await p.click('[data-save]');
+    check('quick saves follow one another', await until(p, async () => row(f.id).subject === 'Second' && (await p.textContent('[data-status]')) === 'Saved.') && row(f.id).version === v + 2 && sent === 2, `${sent} ${row(f.id).version - v} ${await p.textContent('[data-status]')}`);
+    slow = 'lost';
+    await p.fill('#nl-subject', 'The answer was lost');
+    await p.click('[data-save]');
+    check('a lost answer says so', await until(p, async () => /Could not save/.test(await p.textContent('[data-status]'))) && row(f.id).subject === 'The answer was lost');
+    await p.fill('#nl-subject', 'And more was typed');
+    check('and the next save goes through', await saveIt() && row(f.id).subject === 'And more was typed', await p.textContent('[data-status]'));
+    await p.unroute(`**/api/admin/newsletters/${f.id}/save`);
+
+    // M8: the search reaches every story.
+    for (let i = 0; i < 45; i++) story(`synthetic-shelf-${i}`, `Made-up shelf ${i}`, { photo: null, date: '2027-01-01' });
+    story('synthetic-hidden-gem', 'A made-up old lantern walk', { date: '2019-01-01' });
+    await go();
+    await p.click('[role=tab][data-tab=Add]');
+    check('an old story is not in the first list', await p.locator('[data-story="synthetic-hidden-gem"]').count() === 0 && /^Showing 40 of \d+ stories/.test(await p.textContent('#nl-count')));
+    await p.fill('#nl-find', 'old lantern');
+    check('typing finds it', await until(p, async () => (await p.locator('[data-story]').count()) === 1 && await p.locator('[data-story="synthetic-hidden-gem"]').count() === 1), await p.textContent('#nl-count'));
+    await p.click('button[value="add-story:synthetic-hidden-gem"]');
+    check('and it can be added', await until(p, async () => (await p.locator('#nl-blocks > li:last-child .nl-thumb').count()) === 1) && /Added/.test(await p.textContent('[data-story="synthetic-hidden-gem"] button')));
+    await p.fill('#nl-find', 'shelf');
+    await until(p, async () => (await p.locator('[data-story]').count()) === 40);
+    await p.click('[data-more]');
+    check('“More stories” lists the rest', await until(p, async () => (await p.locator('[data-story]').count()) === 45) && await p.isHidden('[data-more]') && await p.textContent('#nl-count') === 'Showing 45 of 45 stories that match.', await p.textContent('#nl-count'));
+    check('the search is not a change to save', await saveIt() && !(await p.evaluate(() => { const ev = new Event('beforeunload', { cancelable: true }); dispatchEvent(ev); return ev.defaultPrevented; })));
+    run("UPDATE stories SET status = 'unpublished', rev = rev + 1 WHERE slug LIKE 'synthetic-shelf-%'");
+
+    // M1: photos kept as they came get proper copies when the edition is opened.
+    const jpeg = Buffer.from(await p.evaluate(() => { const c = document.createElement('canvas'); c.width = 800; c.height = 500; const g = c.getContext('2d'); g.fillStyle = '#2b6f6a'; g.fillRect(0, 0, 800, 500); g.fillStyle = '#f2b441'; g.fillRect(0, 0, 200, 500); return c.toDataURL('image/jpeg').split(',')[1]; }), 'base64');
+    const tiff = Buffer.from([0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+    const turned = Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, tiff.length + 2]), tiff, jpeg.subarray(2)]);
+    story('synthetic-turned', 'A made-up photo on its side', { photo: turned, ext: 'jpg' });
+    story('synthetic-large', 'A made-up large photo', { photo: png(2000, 1200, '', 77) });
+    const m = await create('editor', 'Large ones');
+    await post('editor', m.id, 'add-story:synthetic-turned');
+    await post('editor', m.id, 'add-story:synthetic-large');
+    check('both wait for a proper copy', blocksOf(m.id).every((b) => b.pic.raw) && blocksOf(m.id)[1].pic.w === 2000, JSON.stringify(blocksOf(m.id).map((b) => b.pic)));
+    await go(m.id);
+    check('the checklist stops warning when they are ready', await until(p, async () => !/full-size original/.test(await p.textContent('#nl-checks')), 15000));
+    await saveIt();
+    const [a, b] = blocksOf(m.id).map((x) => x.pic);
+    check('the turned photo stands upright and the large one is 1200 wide', !a.raw && a.w === 500 && a.h === 800 && !b.raw && b.w === 1200 && b.h === 720 && a.from === 'story:synthetic-turned:0', JSON.stringify([a, b]));
+    await c2.close();
+  }
+  {
+    // L10: only the reaches this permission has can be picked.
+    const { context: c3, page: p } = await open('admin');
+    await p.goto(`${BASE}/admin/editors`);
+    const perm = p.locator('select[id^="x-perm-"]').first(), id = await perm.getAttribute('id');
+    await perm.evaluate((el) => { el.value = 'newsletter.edit'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    const open_ = await p.$$eval(`#${id.replace('x-perm-', 'x-scope-')} option:not(:disabled)`, (o) => o.map((x) => x.value).filter(Boolean));
+    check('extras: “sections” and “own” can’t be picked for newsletters', open_.length > 0 && open_.every((x) => ['all', 'group'].includes(x)), open_.join());
+    await perm.evaluate((el) => { el.value = 'draft.view'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+    check('and come back for another permission', await p.$$eval(`#${id.replace('x-perm-', 'x-scope-')} option:not(:disabled)`, (o) => o.map((x) => x.value)).then((x) => x.includes('sections')));
+    await c3.close();
+  }
+
   // Every look, both sizes, a long and a short story.
   section('the looks');
   await page.click('[role=tab][data-tab=Add]');
@@ -637,19 +1159,32 @@ async function browserChecks() {
   check('every picture is ready', await until(page, async () => (await frameText(page)).includes('Synthetic Bakery')));
   await sleep(600);
   check('saves with everything', await save(), await page.textContent('[data-status]'));
+  const kept = JSON.stringify(blocksOf(e.id).map((b) => [b.type, b.title, b.text, b.label, b.url, b.pic?.file]));
   for (const look of D.LOOKS) {
     await page.click(`button[value="look:${look.key}"]`);
     await sleep(500);
-    check(`look ${look.key}: pressed`, await page.getAttribute(`button[value="look:${look.key}"]`, 'aria-pressed').then(() => true));
+    check(`look ${look.key}: pressed`, await page.getAttribute(`button[value="look:${look.key}"]`, 'aria-pressed') === 'true' && await page.locator('[data-look][aria-pressed=true]').count() === 1);
     await save();
     const html = (await get(`/api/admin/newsletters/${e.id}/export?as=html`, 'editor')).text;
     validEmail(`saved ${look.key}`, html);
+    check(`look ${look.key}: words and pictures stay`, JSON.stringify(blocksOf(e.id).map((b) => [b.type, b.title, b.text, b.label, b.url, b.pic?.file])) === kept);
     check(`saved ${look.key}: under 100 KB`, Buffer.byteLength(html) < 100 * 1024);
-    if (SHOTS) for (const [label, width] of [['computer', 700], ['phone', 375]]) {
+    for (const [label, width] of [['computer', 700], ['phone', 375]]) {
       const view = await browser.newPage({ viewport: { width, height: 900 } });
       await view.setContent(html, { waitUntil: 'networkidle' });
-      await view.screenshot({ path: path.join(SHOTS, `email-${look.key}-${label}.png`), fullPage: true });
-      if (label === 'phone') check(`look ${look.key}: nothing runs off a phone`, await view.evaluate(() => document.documentElement.scrollWidth <= 376), String(await view.evaluate(() => document.documentElement.scrollWidth)));
+      if (SHOTS) await view.screenshot({ path: path.join(SHOTS, `email-${look.key}-${label}.png`), fullPage: true });
+      if (label === 'phone') {
+        check(`look ${look.key}: nothing runs off a phone`, await view.evaluate(() => document.documentElement.scrollWidth <= 376), String(await view.evaluate(() => document.documentElement.scrollWidth)));
+        // A photo stacked with its words keeps some air to them (a floated table lets the next part slide up against it).
+        const tight = await view.$$eval('td.side', (tds) => tds.flatMap((td) => {
+          const pic = (td.querySelector('table') ?? td.querySelector('img')).getBoundingClientRect();
+          return [...td.parentElement.children].filter((c) => c !== td && c.classList.contains('stack')).flatMap((c) => [...c.querySelectorAll('a')].map((a) => {
+            const r = a.getBoundingClientRect();
+            return Math.round(r.top >= pic.top ? r.top - pic.bottom : pic.top - r.bottom);
+          }));
+        }).filter((gap) => gap < 10));
+        check(`look ${look.key}: words keep their distance from a photo on a phone`, tight.length === 0, tight.join());
+      }
       await view.close();
     }
   }
@@ -675,11 +1210,21 @@ async function browserChecks() {
     await context.close();
   }
   {
+    run("UPDATE users SET new_dashboard = 1, color_scheme = 'dark' WHERE id = ?", PEOPLE.editor.id);
     const { context, page: p } = await open('editor', { colorScheme: 'dark' });
     await p.goto(`${BASE}/admin/newsletters/${e.id}`);
     await ready(p);
+    check('the builder is dark', await p.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'dark');
     await axeCheck(p, 'the builder in dark mode');
     await shot(p, 'builder-dark');
+    // A problem's words, which only show when something is wrong.
+    await p.click('[role=tab][data-tab=Send]');
+    await p.fill('#nl-name', '');
+    await p.click('[data-save]');
+    await axeCheck(p, 'the Send tab in dark mode with a problem shown');
+    await p.click('[role=tab][data-tab=Design]');
+    await axeCheck(p, 'the Design tab in dark mode');
+    run("UPDATE users SET new_dashboard = 0, color_scheme = 'device' WHERE id = ?", PEOPLE.editor.id);
     await context.close();
   }
   {
@@ -687,6 +1232,112 @@ async function browserChecks() {
     await p.goto(`${BASE}/admin/newsletters/${e.id}`);
     check('no JS: all three parts are on the page', await p.isVisible('#s_style') && await p.isVisible('#nl-subject') && await p.isVisible('button[value="add:text"]'));
     await shot(p, 'builder-390-nojs', { fullPage: true });
+    await context.close();
+  }
+  // Long words and pasted links, in every look: the email never gets wider than the window, and ordinary words stay whole.
+  {
+    const LINK = 'https://docs.example.invalid/forms/d/e/1FAIpQLSdMadeUpMadeUpMadeUpMadeUpMadeUpMadeUpMadeUpMadeUp12345/viewform?usp=sf_link_made_up';
+    const cases = {
+      'an ordinary edition': [null, null],
+      'a pasted link': ['Sign up for the made-up picnic', `Sign up here: ${LINK} before Friday, or write to communications.office@longname.example.invalid today.`],
+      'long words': ['Communications team news', 'Intergenerational responsibilities at the made-up school.'],
+      'a longer word': ['Intergenerational responsibilities', 'Short.'],
+      'words joined by slashes': ['Kansas City/Saint Louis/Independence area news', 'Short.'],
+      'a title without spaces': ['虛構的社區花園在漫長的雨季週末之後重新開放歡迎大家', '虛構的摘要。'],
+      'a Thai title': ['สวนชุมชนสมมติเปิดอีกครั้งหลังฝนตกยาวนาน', 'สรุปสมมติ'],
+      'a very long word': ['Donaudampfschifffahrtsgesellschaft', 'Short.'],
+    };
+    const view = await browser.newPage();
+    for (const look of D.LOOKS) for (const [name, [title, dek]] of Object.entries(cases)) {
+      const data = sampleData(look.key), ctx = calmContext();
+      if (title) {
+        for (const k of Object.keys(ctx.stories)) ctx.stories[k] = { ...ctx.stories[k], title, summary: dek };
+        data.blocks = data.blocks.map((b) => (['heading', 'quote'].includes(b.type) ? { ...b, text: title } : b.type === 'text' ? { ...b, text: `See ${LINK} please.` } : b));
+      }
+      const html = E.emailHtml({ subject: 'x', preview: 'y', data }, ctx);
+      const wide = [], split = [];
+      for (const width of [320, 390, 600]) {
+        await view.setViewportSize({ width, height: 900 });
+        await view.setContent(html);
+        const w = await view.evaluate(() => document.documentElement.scrollWidth);
+        if (w > width) wide.push(`${width}: ${w}`);
+        split.push(...await view.evaluate((at) => {
+          const out = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let n; (n = walk.nextNode());) for (const m of n.data.matchAll(/[A-Za-z’]{2,}/g)) {
+            if (/https?:|@/.test(n.data.slice(0, m.index + 60).split(/\s/).find((x, i, all) => all.slice(0, i + 1).join(' ').length >= m.index + 1) ?? '')) continue;
+            const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
+            if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(`${at}: ${m[0]}`);
+          }
+          return out;
+        }, width));
+      }
+      if (title) {
+        const small = await view.evaluate((t) => [...document.querySelectorAll('h2')].filter((h) => h.textContent.trim() === t).map((h) => parseFloat(getComputedStyle(h).fontSize)).filter((x) => x < 19), title);
+        check(`${look.key}, ${name}: titles stay larger than the words under them`, small.length === 0, small.join());
+      }
+      check(`${look.key}, ${name}: no wider than the window`, wide.length === 0, wide.join());
+      if (name !== 'a very long word' && name !== 'a pasted link') check(`${look.key}, ${name}: no word is broken in two`, split.filter((x) => !(/^320/.test(x) && x.length > 5 + 12)).length === 0, [...new Set(split)].slice(0, 8).join());
+    }
+    // A sponsor's narrow picture stands in the middle of its box.
+    await view.setViewportSize({ width: 600, height: 900 });
+    for (const look of D.LOOKS) {
+      const data = { ...sampleData(look.key), blocks: [{ ...D.newBlock('sponsor', 1), label: 'Synthetic Bakery', pic: { ...D.NO_PIC, file: `${'a'.repeat(64)}.png`, full: `${'a'.repeat(64)}.png`, w: 600, h: 200, alt: 'A made-up sign' } }] };
+      await view.setContent(E.emailHtml({ subject: 'x', preview: 'y', data }, calmContext()));
+      const off = await view.$eval('td img', (img) => { const a = img.getBoundingClientRect(); let p = img.closest('td'); while (!/border:/.test(p.getAttribute('style') ?? '') || p.getBoundingClientRect().width < 400) p = p.parentElement.closest('td'); const b = p.getBoundingClientRect(); return Math.abs((a.left + a.right) / 2 - (b.left + b.right) / 2); });
+      check(`${look.key}: the sponsor’s picture is centered`, off <= 3, String(off));
+    }
+    await view.close();
+  }
+  // Two photos on their way: one Save waits for both.
+  {
+    const s2 = await create('editor', 'One save');
+    const { context, page: p } = await open('editor');
+    await p.route('**/api/admin/newsletters/pictures', async (route) => { await sleep(500); await route.continue(); });
+    await p.goto(`${BASE}/admin/newsletters/${s2.id}`);
+    await ready(p);
+    // Both are in the list before the first is added, so the second is pressed while the first photo is still being made.
+    story('synthetic-second-webp', 'Another made-up harvest', { photo: png(1700, 900, '', 91), date: '2026-12-02' });
+    await sleep(1200);
+    await p.fill('#nl-find', 'harvest');
+    await p.click('[data-find]');
+    await p.waitForSelector('[data-story="synthetic-second-webp"]');
+    await p.click('button[value="add-story:synthetic-bigwebp"]');
+    await p.click('button[value="add-story:synthetic-second-webp"]');
+    await p.click('[data-save]');
+    check('one Save waits for every picture', await until(p, async () => (await p.textContent('[data-status]')) === 'Saved.') && blocksOf(s2.id).length === 2 && blocksOf(s2.id).every((b) => b.pic.file), `${await p.textContent('[data-status]')} ${JSON.stringify(blocksOf(s2.id).map((b) => !!b.pic.file))}`);
+    await context.close();
+  }
+  // Removing a story from a finished edition: "Take down" is there as soon as it is saved. A photo that hangs doesn't hold the words.
+  {
+    const k = await create('editor', 'Finished');
+    await post('editor', k.id, 'add-story:synthetic-second-webp');
+    await post('editor', k.id, 'done');
+    const { context, page: p } = await open('editor');
+    await p.goto(`${BASE}/admin/newsletters/${k.id}`);
+    await ready(p);
+    await p.click(`button[value="remove:${blocksOf(k.id)[0].id}"]`);
+    unpublish('synthetic-second-webp');
+    await p.click('[data-save]');
+    await until(p, async () => (await p.textContent('[data-status]')) === 'Saved.');
+    run("UPDATE stories SET status = 'live', rev = rev + 1 WHERE slug = 'synthetic-second-webp'");
+    await p.click('[role=tab][data-tab=Send]');
+    check('Take down appears without a reload', await p.isVisible('#nl-kept-list a'));
+    check('and names an unpublished story by its title', (await p.textContent('#nl-kept-list')).includes('Another made-up harvest'));
+    await p.click('#nl-kept-list a');
+    await p.waitForSelector('#nl-takedown');
+    await axeCheck(p, 'the take-down question');
+    await shot(p, 'take-down');
+    await p.click('#nl-takedown button');
+    check('and works', await until(p, async () => /The photo was taken down/.test(await p.textContent('body'))));
+    await p.route('**/api/admin/newsletters/pictures', () => {});
+    await p.click('[role=tab][data-tab=Add]');
+    await p.fill('#nl-find', 'harvest');
+    await p.click('[data-find]');
+    await p.waitForSelector('button[value="add-story:synthetic-second-webp"]');
+    await p.click('button[value="add-story:synthetic-second-webp"]');
+    await p.click('[data-save]');
+    check('a photo that hangs holds the words 15 seconds at most', await until(p, async () => /still being prepared/.test(await p.textContent('[data-status]')), 20_000) && blocksOf(k.id).length === 1);
+    p.on('dialog', (d) => d.accept());
     await context.close();
   }
   check('no errors in the browser', errors.length === 0, errors.join(' | ').slice(0, 600));

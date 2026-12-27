@@ -15,6 +15,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
   if (otherUser(form.get('page_user'), user.id)) return json(409, { ok: false, message: OTHER_USER });
   const file = form.get('file');
   if (!(file instanceof File) || !file.size) return json(400, { ok: false, message: 'Choose a picture.' });
-  const stored = storePicture(user.id, new Uint8Array(await file.arrayBuffer()), 1200);
+  const stored = storePicture(user.id, new Uint8Array(await file.arrayBuffer()), true);
   return stored.ok ? json(200, stored) : json(400, stored);
 };

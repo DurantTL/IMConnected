@@ -2,7 +2,7 @@
 // "Copy to newsletter" (issue #275), from Review, the Published and Content lists and their bulk bars: which edition should
 // these live stories go into? Nothing changes until the second button.
 import Admin from '../../../layouts/Admin.astro';
-import { addStories, createEdition, deleteEdition, getEdition, groupChoices, listEditions, storyCards } from '../../../lib/newsletter-store';
+import { addStories, createEdition, deleteEdition, getEdition, groupChoices, openEditions, storyCards } from '../../../lib/newsletter-store';
 import { LIMITS } from '../../../lib/newsletter-data';
 import { OTHER_USER, otherUser } from '../../../lib/page-user';
 import { readFormLimited } from '../../../lib/draft-http';
@@ -24,9 +24,12 @@ const posted = form ? [...form.getAll('story'), ...form.getAll('slug'), ...form.
 const slugs = [...new Set(posted.map(String).filter((s) => SLUG.test(s)))].slice(0, 100);
 const cards = storyCards(slugs);
 const live = slugs.filter((s) => cards[s]);
-const editions = listEditions(user, 1, 'open').items.filter((e) => !e.newer);
+const editions = openEditions(user);
+// The newest as a short list; every other open edition in one menu.
+const near = editions.slice(0, 10), older = editions.slice(10);
 const groups = groupChoices(user);
 let chosen = String(form?.get('edition') ?? '');
+if (chosen === 'older') chosen = String(form?.get('older') ?? '');
 
 if (form?.get('do') === 'add') {
   if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
@@ -39,8 +42,8 @@ if (form?.get('do') === 'add') {
     if (made && !made.ok) { Astro.response.status = 400; error = made.message; }
     else if (!getEdition(user, id)) { Astro.response.status = 400; error = 'Choose an edition.'; }
     else {
-      const added = addStories(user.id, id, live, ip);
-      if (added.ok) return Astro.redirect(`/admin/newsletters/${id}?n=added`, 303);
+      const added = await addStories(user.id, id, live, ip);
+      if (added.ok) return Astro.redirect(`/admin/newsletters/${id}?n=added${added.value.problems.length ? `&nophoto=${added.value.problems.length}` : ''}`, 303);
       if (fresh) deleteEdition(user.id, id, getEdition(user, id)!.version, ip); // nothing went in, so no empty edition is left
       Astro.response.status = added.error === 'hidden' ? 404 : 400;
       error = added.message;
@@ -65,7 +68,13 @@ if (!chosen) chosen = editions.length ? String(editions[0].id) : groups.length ?
         {live.length < slugs.length && <p class="admin-note">{slugs.length - live.length} not on the site, so left out.</p>}
         <fieldset class="nl-choose">
           <legend>Add to</legend>
-          {editions.map((e) => <label class="nl-check"><input type="radio" name="edition" value={e.id} checked={chosen === String(e.id)} /> {e.name}</label>)}
+          {near.map((e) => <label class="nl-check"><input type="radio" name="edition" value={e.id} checked={chosen === String(e.id)} /> {e.name}</label>)}
+          {older.length > 0 && (
+            <div class="nl-older">
+              <label class="nl-check"><input type="radio" name="edition" value="older" checked={older.some((e) => String(e.id) === chosen)} /> An older edition</label>
+              <div class="nl-field"><label for="nl-older">Older open editions</label><select id="nl-older" name="older">{older.map((e) => <option value={e.id} selected={chosen === String(e.id)}>{e.name}</option>)}</select></div>
+            </div>
+          )}
           {groups.map((g) => <label class="nl-check"><input type="radio" name="edition" value={`new:${g.key}`} checked={chosen === `new:${g.key}`} /> A new edition{g.key ? ` for ${g.name}` : ''}</label>)}
         </fieldset>
         <div class="nl-field"><label for="nl-name">Name for a new edition (empty for this month’s)</label><input id="nl-name" name="name" maxlength={LIMITS.name} /></div>

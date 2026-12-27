@@ -218,6 +218,8 @@ const giveable = (id: string) => mayGiveRole(me, id, allSections().map((s) => s.
 const filtered = !!listQuery;
 const today = chicagoDay(Date.now());
 const extraOptions = listedPermissions().filter((p) => grantable(p.key) && !p.floor);
+/** How far a permission can reach, for one that offers only some of the choices. */
+const reaches = (p: { scopes?: readonly Scope[] }) => p.scopes?.filter((x) => x !== 'group' || groupsOn());
 const extraText = (e: EditorRow['extras'][number]) => {
   const p = permission(e.permission);
   const reach = e.effect === 'grant' && p?.scoped ? `, ${(SCOPES as readonly string[]).includes(e.scope) ? scopeLabel(e.scope as Scope).toLowerCase() : e.scope}` : '';
@@ -415,7 +417,7 @@ const twoFa = (p: (typeof people)[number]) => {
                       <input type="hidden" name="assertion" value="" />
                       <p class="admin-note">Give {p.name} one permission more than their role, or take one away. Choosing a permission they already have an extra for changes it. Connections is for administrators only.</p>
                       <label for={`x-perm-${p.id}`}>Permission</label>
-                      <select id={`x-perm-${p.id}`} name="permission">{extraOptions.map((o) => <option value={o.key} selected={posted?.id === p.id && kept === null && posted.action === 'extra' && extraTyped.permission === o.key}>{inPlaceWords(o.label)}</option>)}</select>
+                      <select id={`x-perm-${p.id}`} name="permission">{extraOptions.map((o) => <option value={o.key} selected={posted?.id === p.id && kept === null && posted.action === 'extra' && extraTyped.permission === o.key} data-scopes={o.scoped ? reaches(o)?.join(' ') : undefined}>{inPlaceWords(o.label)}{o.scoped && reaches(o) ? ` (${reaches(o)!.map((x) => scopeLabel(x).toLowerCase()).join(' or ')} only)` : ''}</option>)}</select>
                       <label for={`x-effect-${p.id}`}>Give or take away</label>
                       <select id={`x-effect-${p.id}`} name="effect"><option value="grant">Give</option><option value="remove" selected={posted?.id === p.id && extraTyped.effect === 'remove'}>Take away</option></select>
                       <label for={`x-scope-${p.id}`}>How far it reaches (for story and draft rights)</label>
@@ -586,7 +588,7 @@ const twoFa = (p: (typeof people)[number]) => {
   .admin-card input, .admin-card button { min-height: 44px; }
   .ec-link input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9rem; }
 </style>
-<script>import '../../scripts/passkeys';</script>
+<script>import '../../scripts/passkeys'; import '../../scripts/extra-scope';</script>
 <script is:inline>
   document.querySelectorAll('time[data-local]').forEach(function (t) {
     var d = new Date(t.getAttribute('datetime'));

@@ -595,6 +595,7 @@ async function routeMatrix() {
     ],
     'api/admin/newsletters/[id]/save.ts': [['POST', '/api/admin/newsletters/1/save', null, s(401, 404, 404, 404)]],
     'api/admin/newsletters/[id]/export.ts': [['GET', '/api/admin/newsletters/1/export', null, s(401, 404, 404, 404)]],
+    'api/admin/newsletters/stories.ts': [['GET', '/api/admin/newsletters/stories', null, s(401, 404, 404, 404)]],
     'api/admin/newsletters/pictures.ts': [['POST', '/api/admin/newsletters/pictures', null, s(401, 404, 404, 404)]],
     'api/admin/newsletters/picture/[file].ts': [['GET', `/api/admin/newsletters/picture/${'0'.repeat(64)}.png`, null, s(401, 404, 404, 404)]],
     'api/admin/media/[sha].ts': [
@@ -760,7 +761,7 @@ function guard(covered) {
     'api/admin/passkeys/options.ts': 'POST', 'api/admin/passkeys/login/options.ts': 'POST', 'api/admin/passkeys/register/options.ts': 'POST',
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
     'admin/magazine/text.ts': 'GET', 'api/admin/magazine/place.ts': 'POST', 'api/admin/family-notices/[id]/photo.ts': 'GET',
-    'api/admin/newsletters/[id]/save.ts': 'POST', 'api/admin/newsletters/[id]/export.ts': 'GET', 'api/admin/newsletters/pictures.ts': 'POST', 'api/admin/newsletters/picture/[file].ts': 'GET',
+    'api/admin/newsletters/[id]/save.ts': 'POST', 'api/admin/newsletters/[id]/export.ts': 'GET', 'api/admin/newsletters/pictures.ts': 'POST', 'api/admin/newsletters/stories.ts': 'GET', 'api/admin/newsletters/picture/[file].ts': 'GET',
   };
   const wrong = files.filter((f) => f.endsWith('.ts')).filter((f) => {
     const text = fs.readFileSync(path.join(ROOT, 'src/pages', f), 'utf8');
