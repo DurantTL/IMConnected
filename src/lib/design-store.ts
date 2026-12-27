@@ -13,7 +13,7 @@ import { getDraft, isEditable, listPhotos, scopeSql, tx } from './drafts';
 import { adminPhotoSrc } from './admin-photo';
 import { cleanImage } from './photo-clean.mjs';
 import { imageSizeOfBytes } from './image-size';
-import { hiddenKindSql } from './features';
+import { featureOn, hiddenKindSql } from './features';
 import { shownName } from './last-change';
 import { DESIGN_LIMITS, checkDesign, readDesign, type Design } from './design-data';
 import { fromTemplate, makeIdea, toTemplate, type StoryWords } from './design-ideas';
@@ -263,8 +263,8 @@ export const deleteTemplate = (userId: number, id: number, version: number): Des
 
 // ---------- small copies (issue #274) ----------
 /** A design saved in the browser also keeps a small picture of itself, for the lists and the newsletter. */
-export const SMALL = { bytes: 300 * 1024, width: 640 } as const;
-export interface DesignPicture { bytes: Uint8Array; type: 'image/png' | 'image/webp'; version: number; width: number; height: number }
+export const SMALL = { bytes: 400 * 1024, width: 1200 } as const;
+export interface DesignPicture { bytes: Uint8Array; type: 'image/png' | 'image/webp' | 'image/jpeg'; version: number; width: number; height: number }
 
 const mark = (parts: string[]): string => createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24);
 const hasPhone = (design: Design): boolean => design.layers.some((l) => l.type === 'phone');
@@ -299,7 +299,7 @@ export function designPicture(id: number): DesignPicture | null {
   if (!found || !r || Number(r.version) !== found.version || String(r.photo_keys) !== drawnFrom(found.draftId, found.design)) return null;
   const bytes = r.bytes as Uint8Array;
   const size = imageSizeOfBytes(Buffer.from(bytes));
-  return { bytes, type: String(r.type) as DesignPicture['type'], version: found.version, width: size?.width ?? SMALL.width, height: size?.height ?? 360 };
+  return { bytes, type: String(r.type) as DesignPicture['type'], version: found.version, width: size?.width ?? SMALL.width, height: size?.height ?? 675 };
 }
 
 /** The version of a design's picture when it is current, else null. Reads the design but not the picture itself. */
@@ -309,11 +309,25 @@ export function pictureVersion(id: number): number | null {
   return found && Number(r.version) === found.version && String(r.photo_keys) === drawnFrom(found.draftId, found.design) ? found.version : null;
 }
 
+/** For the newsletter: the newest designs this person may open that have a picture as they are now. The words are its description. */
+export function designPictures(actor: Actor): { id: number; name: string; title: string; version: number; words: string }[] {
+  if (!featureOn('designs')) return [];
+  const scope = scopeSql(draftScope(actor));
+  const rows = getDb().prepare(`SELECT x.id, d.title AS title FROM designs x JOIN design_thumbs t ON t.design_id = x.id AND t.version = x.version JOIN drafts d ON d.id = x.draft_id WHERE 1 = 1${scope.sql ? ` AND ${scope.sql}` : ''}${hiddenKindSql('d.')} ORDER BY x.updated_at DESC, x.id DESC LIMIT 30`)
+    .all(...scope.args) as Row[];
+  return rows.flatMap((r) => {
+    const id = Number(r.id), version = pictureVersion(id), found = version === null ? null : getDesign(id);
+    if (!found || version === null) return [];
+    const words = found.design.layers.flatMap((l) => (l.type === 'text' && l.text.trim() ? [l.text.replace(/\s+/g, ' ').trim()] : [])).join('. ');
+    return [{ id, name: found.name, title: String(r.title || 'Untitled story'), version, words }];
+  });
+}
+
 /** Takes the browser's picture through the same checks as any photo. */
 export function savePicture(userId: number, id: number, version: number, sent: Uint8Array, from: string): DesignResult<number> {
   if (!sent.length || sent.length > SMALL.bytes) return fail('invalid', 'That picture is too large.');
   const clean = cleanImage(sent);
-  if (!clean.ok || (clean.ext !== 'png' && clean.ext !== 'webp')) return fail('invalid', 'That is not a PNG or WebP picture.');
+  if (!clean.ok || clean.ext === 'avif') return fail('invalid', 'That is not a JPEG, PNG or WebP picture.');
   const size = imageSizeOfBytes(Buffer.from(clean.bytes));
   if (!size || size.width > SMALL.width || size.height > SMALL.width * 2) return fail('invalid', 'That picture is too large.');
   return tx((): DesignResult<number> => {
@@ -327,7 +341,7 @@ export function savePicture(userId: number, id: number, version: number, sent: U
     const [hadPhotos, hadWords] = from.split('.');
     if (photos !== hadPhotos || (hasPhone(found.design) && words !== hadWords)) return fail('conflict', 'The story changed after this picture was drawn.');
     getDb().prepare('INSERT OR REPLACE INTO design_thumbs (design_id, version, photo_keys, type, bytes) VALUES (?, ?, ?, ?, ?)')
-      .run(id, version, drawnFrom(now.draft_id, found.design), `image/${clean.ext}`, clean.bytes);
+      .run(id, version, drawnFrom(now.draft_id, found.design), `image/${clean.ext === 'jpg' ? 'jpeg' : clean.ext}`, clean.bytes);
     return { ok: true, value: version };
   });
 }

@@ -401,9 +401,9 @@ async function serverChecks() {
   };
   const list = async () => (await get(`/admin/designs?draft=${made2.sent}`, 'admin')).text;
   check('without a small copy the list draws the design', /class="ds-thumb"[^>]*><div class="ds-canvas"/.test(await list()));
-  check('a picture that is too wide is refused', (await put('admin', png(900, 500))).status === 400);
+  check('a picture that is too wide is refused', (await put('admin', png(1300, 700))).status === 400);
   check('something that is not a picture is refused', (await put('admin', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).status === 400);
-  check('one over the size limit is refused', (await put('admin', Buffer.alloc(400 * 1024))).status === 400);
+  check('one over the size limit is refused', (await put('admin', Buffer.alloc(401 * 1024))).status === 400);
   const stale = await put('admin', png(640, 360), 99);
   check('one for an older version is refused', stale.status === 409, `${stale.status} ${stale.text.slice(0, 300)}`);
   check('a person who may not see the draft gets 404', (await put('writer', png(640, 360))).status === 404);
@@ -578,6 +578,7 @@ async function fixes() {
   const shown = async () => (await get(`/admin/designs/${td}?thumb=1`, 'admin')).status === 200;
   const retitle = (title) => run('UPDATE drafts SET title = ? WHERE id = ?', title, thumbs);
   check('a small copy is kept', await put(await mark()) === 200 && await shown());
+  await inNewsletter(td, thumbs);
   retitle('Another made-up title');
   check('without a phone screen the story’s words don’t matter', await shown());
   const withPhone = JSON.parse(designRow(td).data);
@@ -599,6 +600,43 @@ async function fixes() {
   const used = JSON.parse(designRow(td).data).layers.find((l) => l.type === 'photo').key;
   res = await req('admin', 'POST', `/api/admin/drafts/${thumbs}/photos`, { version: version(thumbs), op: `delete:${one('SELECT id FROM draft_photos WHERE media_key = ?', used).id}`, page_user: uid('admin') });
   check('a deleted photo does not live on in the small copy', !one('SELECT 1 FROM design_thumbs WHERE design_id = ?', td), res.loc);
+}
+
+/** A design as a picture in an email newsletter, with ordinary forms. */
+async function inNewsletter(design, draft) {
+  section('Studio pictures in a newsletter');
+  const had = one('SELECT config FROM feature_settings WHERE id = 1').config;
+  feature('designs', 'newsletters');
+  await sleep(1200);
+  const made = await req('admin', 'POST', '/admin/newsletters', { name: 'Made-up edition', group: '', page_user: uid('admin') });
+  const id = Number(/\/admin\/newsletters\/(\d+)/.exec(made.loc)?.[1] ?? 0);
+  const edition = () => one('SELECT version, data FROM newsletter_editions WHERE id = ?', id);
+  const send = (action, more = {}) => req('admin', 'POST', `/admin/newsletters/${id}`, { do: action, version: String(edition().version), page_user: uid('admin'), name: 'Made-up edition', subject: 'Made up', b: '1', b1_type: 'design', ...more });
+  let page = (await get(`/admin/newsletters/${id}`, 'admin')).text;
+  check('the builder offers a Studio picture', page.includes('value="add:design"'), made.text.slice(0, 200));
+  await req('admin', 'POST', `/admin/newsletters/${id}`, { do: 'add:design', version: String(edition().version), page_user: uid('admin'), name: 'Made-up edition' });
+  page = (await get(`/admin/newsletters/${id}`, 'admin')).text;
+  check('a design with a picture can be chosen', page.includes(`value="design:${design}"`));
+  const saved = await send('save', { b1_source: `design:${design}` });
+  const block = JSON.parse(edition().data).blocks[0];
+  check('its picture is copied into the edition', block?.type === 'design' && block.pic.from === `design:${design}` && /\.png$/.test(block.pic.file), `${saved.status} ${JSON.stringify(block)}`);
+  check('the copy is the design’s own picture', Buffer.from(await (await fetch(`${BASE}/media/newsletters/${block?.pic.file}`)).arrayBuffer()).length > 0 && (await get(`/media/newsletters/${block?.pic.file}`)).status === 200);
+  check('the words in the design describe it until someone writes better ones', block?.pic.alt.length > 0, block?.pic.alt);
+  const out = await get(`/api/admin/newsletters/${id}/export?as=html`, 'admin');
+  page = (await get(`/admin/newsletters/${id}`, 'admin')).text;
+  check('the email shows it', (out.text + page).includes(block?.pic.file ?? '-'));
+  const hidden = await req('admin', 'POST', `/admin/newsletters/${id}`, { do: 'save', version: String(edition().version), page_user: uid('admin'), name: 'Made-up edition', b: '1', b1_type: 'design', b1_source: 'design:999999' });
+  check('a design that isn’t there is said, and the picture stays', hidden.text.includes('That design is not available') && JSON.parse(edition().data).blocks[0]?.pic.file === block?.pic.file, String(hidden.status));
+  run("UPDATE drafts SET slug = 'made-up-slug-for-a-copy' WHERE id = ?", draft);
+  await send('save', { b1_alt: 'A made-up design' });
+  check('the copy is noted under its story', !!one("SELECT 1 AS n FROM newsletter_edition_pictures WHERE edition_id = ? AND story = 'made-up-slug-for-a-copy'", id), JSON.stringify(one('SELECT * FROM newsletter_edition_pictures WHERE edition_id = ?', id)));
+  run('UPDATE drafts SET slug = NULL WHERE id = ?', draft);
+  feature('newsletters');
+  await sleep(1200);
+  page = (await get(`/admin/newsletters/${id}`, 'admin')).text;
+  check('with Studio off it is not offered, and the copy still shows', !page.includes('value="add:design"') && !page.includes(`value="design:${design}"`) && page.includes(block?.pic.file ?? '-'));
+  run('UPDATE feature_settings SET config = ?, version = version + 1 WHERE id = 1', had);
+  await sleep(1200);
 }
 
 async function browserChecks() {
@@ -743,7 +781,29 @@ async function browserChecks() {
   await studio.click('#ds-save');
   for (let i = 0; i < 150 && !one('SELECT 1 FROM design_thumbs WHERE design_id = ? AND version = ?', id, designRow(id).version); i++) await sleep(200);
   const small = one('SELECT type, length(bytes) AS n FROM design_thumbs WHERE design_id = ?', id);
-  check('saving in the editor keeps a small WebP copy', small?.type === 'image/webp' && small.n < 300_000, JSON.stringify(small));
+  check('saving in the editor keeps a JPEG copy for the lists and the newsletter', small?.type === 'image/jpeg' && small.n < 400 * 1024, JSON.stringify(small));
+  // The newsletter builder uses that copy.
+  feature('designs', 'newsletters');
+  await sleep(1200);
+  const made = await req('admin', 'POST', '/admin/newsletters', { name: 'Browser edition', group: '', page_user: uid('admin') });
+  const builder = await open(1280, 900, {}, 'admin');
+  await builder.goto(BASE + made.loc);
+  await builder.waitForSelector('#nl-form[data-ready]');
+  await builder.click('button[value="add:design"]');
+  await builder.selectOption('[data-block] [data-source]', `design:${id}`);
+  await builder.waitForSelector('[data-shot] img');
+  await sleep(600);
+  const wide = await builder.evaluate(() => { const f = [...document.querySelectorAll('iframe')].map((x) => x.contentDocument?.querySelector('img[src*="newsletters/picture/"]')).find(Boolean); return f ? [f.naturalWidth, f.naturalHeight] : null; });
+  check('the builder shows the design in the email, 1200 wide and whole', wide?.[0] === 1200 && wide[1] === 675, JSON.stringify(wide));
+  await shot(builder, 'newsletter-design-1280.png');
+  await axe(builder, 'the newsletter builder with a design');
+  await builder.setViewportSize({ width: 390, height: 844 });
+  check('the builder at 390: no sideways scroll', await sideways(builder) <= 0);
+  await builder.locator('[data-block]').scrollIntoViewIfNeeded();
+  await shot(builder, 'newsletter-design-390.png');
+  await builder.context().close();
+  feature('designs');
+  await sleep(1200);
   await makeDesign('admin', draft, 'type', 'Second');
   await studio.click('.ds-opening button');
   await studio.waitForURL(/n=opening/);

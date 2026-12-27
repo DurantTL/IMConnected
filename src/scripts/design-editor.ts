@@ -637,14 +637,14 @@ function start(state: State, root: HTMLElement) {
       status.textContent = answer.dropped?.length ? answer.message : dirty() ? 'Saved. You have changed it since.' : 'Design saved.';
     } else showError(answer.message, answer.status === 409);
   }
-  /** The picture the dashboard's lists show (issue #274). Without it they draw the design, so a failure says nothing. */
+  /** The picture the dashboard's lists and the newsletter use (issue #274); JPEG, which every mail app shows. Without it they draw the design, so a failure says nothing. */
   async function keepSmallCopy(of: number) {
     try {
       const page = pageSource();
       if (!page) return;
       const source = page.source();
-      let blob = await toBlob(await drawDesign(source, 'wide', 640), 'image/webp', 0.82);
-      if (blob.size > 300_000) blob = await toBlob(await drawDesign(source, 'wide', 420), 'image/webp', 0.7);
+      let blob = await toBlob(await drawDesign(source, 'wide', 1200), 'image/jpeg', 0.85);
+      if (blob.size > 400_000) blob = await toBlob(await drawDesign(source, 'wide', 1000), 'image/jpeg', 0.7);
       // A later change or save makes this one out of date.
       if (version !== of || dirty()) return;
       const body = new FormData();

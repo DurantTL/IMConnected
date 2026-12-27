@@ -9,6 +9,8 @@ import { BACKGROUNDS, FONTS, LIMITS, LOOKS, OFFERED, SHAPES, STYLES, TYPE_NAMES,
 import { byteSize, checklist, emailHtml, lookSamples, POSTAL_MARKER, UNSUBSCRIBE_MARKER } from '../../../lib/newsletter-email';
 import { blocksHtml, keptHtml, trayCount, trayHtml, type PictureChoice } from '../../../lib/newsletter-fields';
 import { currentGroups, groupsOn } from '../../../lib/groups';
+import { designPictures } from '../../../lib/design-store';
+import { featureOn } from '../../../lib/features';
 import { listLibrary } from '../../../lib/media-library';
 import { parseLibraryFilter } from '../../../lib/media-library-query';
 import { themeTokens } from '../../../lib/style-guide';
@@ -144,6 +146,7 @@ const library: PictureChoice[] = can(user, 'media.use')
   ? listLibrary(parseLibraryFilter(new URLSearchParams()), false).items.filter((i) => i.src).map((i) => ({ from: `library:${i.sha}`, src: i.src, label: `Library: ${i.caption || i.alt || i.storyTitle || 'photo'}`.slice(0, 80), alt: i.alt }))
   : [];
 const choices: PictureChoice[] = [...Object.values(cards).flatMap((c) => c?.photos ?? []), ...library];
+const designs: PictureChoice[] = designPictures(user).map((d) => ({ from: `design:${d.id}`, src: `/admin/designs/${d.id}?thumb=${d.version}`, label: `${d.name} · ${d.title}`.slice(0, 80), alt: d.words.slice(0, LIMITS.alt) }));
 const PICTURES = '/api/admin/newsletters/picture/';
 const context = { ...emailContext({ group: model.group, data: model.data, date: model.date }, PICTURES), stories: cards };
 const doc = { subject: model.subject, preview: model.preview, data: model.data };
@@ -153,7 +156,7 @@ const checks = checklist(doc, context, size);
 // The preview's links go nowhere: the frame may not open one, and stays where it is.
 const preview = emailHtml(doc, context).replace('<head>', '<head><base target="_blank">');
 const phone = Astro.url.searchParams.get('view') === 'phone';
-const list = blocksHtml(model.data, { pictures: PICTURES, stories: cards, choices, readOnly });
+const list = blocksHtml(model.data, { pictures: PICTURES, stories: cards, choices, designs, readOnly });
 const inEdition = new Set(slugsOf(model.data));
 const groups = groupChoices(user, model.group);
 const allGroups = groupsOn() ? currentGroups().map((g) => ({ key: g.key, name: g.name })) : [];
@@ -171,7 +174,7 @@ const kept = readOnly ? [] : keptPhotos(id, edition.data);
 const goes = asked.startsWith('photo:') ? kept.find((k) => k.key === asked.slice('photo:'.length)) : undefined;
 const confirm = asked === 'delete';
 const json = JSON.stringify({
-  id, user: user.id, readOnly, data: model.data, cards, choices, social, pictures: PICTURES,
+  id, user: user.id, readOnly, data: model.data, cards, choices, designs, social, pictures: PICTURES,
   site: context.site, orgName: context.orgName, publisher: context.publisher, email: context.email, lang: context.lang, tray: { page: found.page, pages: found.pages },
   groups: Object.fromEntries(groups.filter((g) => g.key).map((g) => [g.key, g.name])), dirty: !!typed,
 }).replace(/</g, '\\u003c');
@@ -226,7 +229,7 @@ const sent = edition.status === 'done' || exportedBefore(id);
           <section class="nl-panel" data-tab="Add">
             <h2>Add</h2>
             <div class="nl-add">
-              {OFFERED.map((t) => <button type="submit" name="do" value={`add:${t}`} class="cms-btn secondary" disabled={readOnly}>{TYPE_NAMES[t]}</button>)}
+              {OFFERED.filter((t) => t !== 'design' || featureOn('designs')).map((t) => <button type="submit" name="do" value={`add:${t}`} class="cms-btn secondary" disabled={readOnly}>{TYPE_NAMES[t]}</button>)}
             </div>
             <h3 id="nl-stories">Stories</h3>
             <div class="nl-field"><label for="nl-find">Find a story</label><input id="nl-find" name="find" type="search" maxlength="200" autocomplete="off" value={tray.q} /></div>

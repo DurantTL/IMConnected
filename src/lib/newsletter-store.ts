@@ -19,6 +19,7 @@ import { inZone, organization } from './organization';
 import { siteUrl } from './draft-http';
 import { shownName } from './last-change';
 import { getLibraryItem, readLibraryBytes } from './media-library';
+import { designPicture, designPictures } from './design-store';
 import { intakeImage } from './photo-identity';
 import { mustClean } from './photo-clean.mjs';
 import { imageSizeOfBytes } from './image-size';
@@ -245,7 +246,7 @@ export function storePicture(userId: number, input: Uint8Array, made = false): S
   });
 }
 
-/** A copy straight from a photo the site already holds ('story:<slug>:<n>' or 'library:<sha>'), as it is. */
+/** A copy straight from a picture the site already holds ('story:<slug>:<n>', 'library:<sha>' or 'design:<id>'), as it is. */
 export function copyPicture(userId: number, actor: Actor | null, from: string, mayUseLibrary: boolean): Stored & { alt: string } {
   const story = /^story:([a-z0-9-]+):(\d{1,2})$/.exec(from);
   const library = /^library:([0-9a-f]{64})$/.exec(from);
@@ -260,6 +261,12 @@ export function copyPicture(userId: number, actor: Actor | null, from: string, m
     alt = item?.alt ?? '';
     const read = item && readLibraryBytes(library[1]);
     bytes = read && read !== 'missing' ? read.bytes : null;
+  } else if (from.startsWith('design:') && actor) {
+    const choice = designPictures(actor).find((d) => `design:${d.id}` === from);
+    const kept = choice && designPicture(choice.id);
+    alt = choice?.words ?? '';
+    bytes = kept ? Buffer.from(kept.bytes) : null;
+    if (!bytes) return { ok: false, message: 'That design is not available. Open it in Studio and save it, then choose it again.', alt: '' };
   }
   return { ...(bytes ? storePicture(userId, bytes) : { ok: false as const, message: 'That photo is not available.' }), alt: oneLine(alt).slice(0, LIMITS.alt) };
 }
@@ -295,7 +302,10 @@ function mention(id: number, data: EditionData, done: boolean): void {
   const db = getDb();
   db.prepare('DELETE FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 0').run(id);
   const add = db.prepare('INSERT INTO newsletter_edition_pictures (edition_id, file, story, whole, kept) VALUES (?, ?, ?, ?, ?) ON CONFLICT (edition_id, file, story) DO UPDATE SET kept = MAX(kept, excluded.kept)');
-  for (const { pic } of data.blocks) for (const file of new Set([pic.file, pic.full])) if (file) add.run(id, file, /^story:([^:]+):/.exec(pic.from)?.[1] ?? '', pic.full || pic.file, done ? 1 : 0);
+  // A design is noted under its own story, so unpublishing that says so and a photo in it can be taken down with the rest.
+  const slugOf = (from: string): string => /^story:([^:]+):/.exec(from)?.[1]
+    ?? (from.startsWith('design:') ? String((db.prepare('SELECT d.slug FROM designs x JOIN drafts d ON d.id = x.draft_id WHERE x.id = ?').get(Number(from.slice(7))) as Row | undefined)?.slug ?? '') : '');
+  for (const { pic } of data.blocks) for (const file of new Set([pic.file, pic.full])) if (file) add.run(id, file, slugOf(pic.from), pic.full || pic.file, done ? 1 : 0);
 }
 /** The email was taken out to be sent: its pictures must last. */
 export function keepPictures(id: number): void {
