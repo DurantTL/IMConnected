@@ -49,7 +49,7 @@ export interface ServiceDef {
   label: string;
   about: string;
   /** Connected on its own screen instead of Connections. */
-  area?: 'newsletter' | 'social';
+  area?: 'newsletter' | 'social' | 'search';
   fields: readonly ServiceField[];
 }
 
@@ -127,6 +127,18 @@ export const SERVICES: readonly ServiceDef[] = [
       { id: 'tls', label: 'Security', secret: false, required: true, max: 10, pattern: /^(?:starttls|tls)$/, choices: [{ value: 'starttls', label: 'STARTTLS (usually port 587)' }, { value: 'tls', label: 'TLS from the start (usually port 465)' }], rule: 'Choose the security from the list.', env: 'SMTP_TLS', help: 'Nothing is ever sent without TLS, and the server’s certificate is checked.' },
       { id: 'user', label: 'User name', secret: false, required: true, max: 200, pattern: /^[^\p{Cs}]+$/u, rule: 'Enter the user name on one line.', env: 'SMTP_USER', help: 'Often the whole email address.' },
       { id: 'password', label: 'Password', secret: true, required: true, max: 200, pattern: /^[^\p{Cs}]+$/u, rule: 'The password is one line.', env: 'SMTP_PASSWORD', boundTo: 'host', help: 'An app password where the service offers one. Enter it again if the server name changes. If the server’s environment sets SMTP_PASSWORD, set SMTP_HOST there too.' },
+    ],
+  },
+  // Google Search Console (issue #281): connected under Audience, Google search. Read only. The owner's own Google app.
+  {
+    id: 'searchconsole', area: 'search', label: 'Google Search Console',
+    about: 'Shows the words people search on Google before they find this site. It can only read.',
+    fields: [
+      { id: 'client_id', label: 'Client ID', secret: false, required: true, max: 200, pattern: /^[A-Za-z0-9._-]+$/, rule: 'The client ID has letters, numbers, dots and dashes only.', env: 'SEARCH_CONSOLE_CLIENT_ID', help: 'From your own Google app. It usually ends in .apps.googleusercontent.com.' },
+      { id: 'client_secret', label: 'Client secret', secret: true, required: true, max: 200, pattern: ONE_LINE_KEY, rule: 'The client secret is one line with no spaces.', env: 'SEARCH_CONSOLE_CLIENT_SECRET', boundTo: 'client_id', help: 'From the same place. Enter it again if the client ID changes.' },
+      token('refresh_token', 'Refresh token', 2000),
+      token('access_token', 'Access token', 8000),
+      { id: 'access_expires', label: 'Access token ends', secret: false, required: false, max: 20, pattern: /^\d+$/, rule: '', env: '', hidden: true },
     ],
   },
   // Newsletter services (issue #276): connected under Newsletter services. They only make drafts.
@@ -458,7 +470,7 @@ export const serviceVersion = (service: string): number => storedRow(service)?.v
  * `now.version` is for a new sign-in by a person: the connection must still be that version, and gets a new one. It may be
  * the first thing saved, when the server's environment holds the rest. False when it is no longer so; nothing is written.
  */
-export function storeHidden(def: ServiceDef, values: Record<string, string | null>, now: { field: string; is: string } | { version: number; userId: number }): boolean {
+export function storeHidden(def: ServiceDef, values: Record<string, string | null>, now: { field: string; is: string } | { version: number; userId: number }, also?: () => void): boolean {
   return transaction(() => {
     const row = storedRow(def.id);
     if ('version' in now) {
@@ -479,8 +491,30 @@ export function storeHidden(def: ServiceDef, values: Record<string, string | nul
     }
     if ('version' in now) writeRow(def.id, config, secrets, now.version + 1, now.userId);
     else writeRow(def.id, config, secrets, row!.version, row!.updatedBy, row!.updatedAt);
+    also?.();
     return true;
   });
+}
+
+/** Remove what the site itself got from a service (its tokens), whether or not it still reads. Typed details stay. `also` is written in the same transaction, whether or not there was anything. */
+export function dropHidden(service: string, userId: number, also?: () => void): void {
+  const def = serviceDef(service)!;
+  const dropped = transaction(() => {
+    also?.();
+    const row = storedRow(service);
+    if (!row?.config || !row.secrets) return false;
+    const config = { ...row.config }, secrets = { ...row.secrets };
+    let any = false;
+    for (const f of def.fields) {
+      const box = f.secret ? secrets : config;
+      if (f.hidden && has(box, f.id)) { delete box[f.id]; any = true; }
+    }
+    if (!any) return false;
+    writeRow(service, config, secrets, row.version + 1, userId);
+    markScrub('service_keys_scrub_pending');
+    return true;
+  });
+  if (dropped || also) scrubWithRetry();
 }
 
 /** Remove everything saved for a service (the server's own settings are not touched). */

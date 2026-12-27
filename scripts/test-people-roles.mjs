@@ -153,6 +153,7 @@ const CASES = {
   'newsletter.edit': [[], page(() => '/admin/newsletters', 'New edition')],
   'audience.view': [[], page(() => '/admin/audience', 'page views, not people')],
   'audience.links': [['audience.view'], page(() => '/admin/audience/links', 'New link')],
+  'searchconsole.view': [['audience.view'], page(() => '/admin/audience/search', 'What people typed into Google')],
   // Issue #276: the draft button on an edition, with a made-up key saved and chosen. Connecting is administrators only.
   'newsletter.draft': [['newsletter.edit'], page(() => `/admin/newsletters/${D.edition}`, 'value="draft-ask"')],
   'social.edit': [[], page(() => '/admin/social', 'New post')],
