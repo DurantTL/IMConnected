@@ -233,6 +233,10 @@ function rules() {
   // Issue #274, M6: words that are no longer the story's.
   const now = { title: TITLE, dek: DEK };
   check('the story’s own words are not old', oldWords(design, now, now).length === 0 && oldWords(design, now).length === 0);
+  const typed = JSON.parse(JSON.stringify(design));
+  for (const l of typed.layers) if (l.role === 'title') l.text = "The school's garden - a \"new\" day...";
+  check('other quotes, dashes and dots are the same title', oldWords(typed, { title: 'The school\u2019s garden \u2013 a \u201cnew\u201d day\u2026', dek: DEK }).length === 0);
+  check('another word in it is not', String(oldWords(typed, { title: 'The school\u2019s garden \u2013 a \u201cgood\u201d day\u2026', dek: DEK })) === 'title');
   check('a corrected title or summary is seen', String(oldWords(design, { title: 'Another title', dek: DEK })) === 'title' && String(oldWords(design, { title: TITLE, dek: 'Other' })) === 'summary');
   const loose = structuredClone(design);
   loose.layers.push({ ...structuredClone(title), id: 71, role: 'other' }, { ...structuredClone(title), id: 72, role: 'word', text: 'HARVEST' });
@@ -557,6 +561,17 @@ async function fixes() {
   check('the second-person rule counts it', draftRow(mine).status !== 'published' && /second_person/.test(res.loc), `${res.status} ${res.loc}`);
   run("UPDATE publishing_rules SET config = '{}', version = version + 1");
   await sleep(1200);
+  // Many saves in Studio keep the story's earlier words: they add one revision, not twenty.
+  const long = newDraft('A made-up story with a long evening in Studio');
+  const evening = await makeDesign('admin', long, 'poster');
+  await req('admin', 'POST', `/admin/designs/${evening}`, { do: 'open', page_user: uid('admin'), version: String(designRow(evening).version) });
+  if (draftRow(long).opening_design !== evening) run('UPDATE drafts SET opening_design = ? WHERE id = ?', evening, long);
+  run("INSERT INTO draft_revisions (draft_id, user_id, created_at, payload) VALUES (?, ?, 1, '{\"earlier\":true}')", long, PEOPLE.admin.id);
+  for (let n = 0; n < 22; n++) await change('admin', evening, `#1122${String(10 + n)}`);
+  const revs = q('SELECT payload FROM draft_revisions WHERE draft_id = ? ORDER BY id', long);
+  check('22 design saves add one revision and keep the earlier ones', designRow(evening).data.includes('#112231') && revs.some((r) => r.payload === '{"earlier":true}') && revs.length <= 3, `${revs.length} ${designRow(evening).data.slice(0, 80)}`);
+  check('each of them is still a change by that person', !!one('SELECT 1 AS n FROM draft_authors WHERE draft_id = ? AND user_id = ?', long, PEOPLE.admin.id));
+
   // A writer’s draft in review is read only, its design too.
   run("UPDATE drafts SET created_by = ?, review_state = 'submitted' WHERE id = ?", PEOPLE.author.id, mine);
   const kept = designRow(opens).data;

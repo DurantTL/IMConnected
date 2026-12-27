@@ -200,7 +200,8 @@ function readWords(node: Text, style: CSSStyleDeclaration): Words {
     if (r) {
       if (line && Math.abs(r.top - top) > height * 0.3) close(i);
       if (!line) { line = { text: '', x: r.left, y: r.top + drop, w: 0, letters: apart ? [] : null }; top = r.top; from = i; }
-      if (letter.trim()) line.w = Math.max(line.w, r.right - line.x);
+      // Right to left, later letters are further left: the line is from its leftmost to its rightmost letter.
+      if (letter.trim()) { const right = Math.max(line.x + line.w, r.right); line.x = Math.min(line.x, r.left); line.w = right - line.x; }
       if (line.letters) {
         const shown = upper ? letter.toUpperCase() : letter;
         if (r.width > 0.01 || !line.letters.length) line.letters.push({ text: shown, x: r.left });

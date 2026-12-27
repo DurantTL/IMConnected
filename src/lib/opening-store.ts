@@ -143,6 +143,9 @@ export function openingEdited(userId: number, draftId: number, designId: number,
   if (draft.announcement || draft.contentType) return true;
   const before = editorialSnapshot(draftId, draft, draft.updatedAt);
   if (takeVersion(draftId, draft.updatedAt, userId, "status = 'in_review'") === null) return false;
+  // The story's own fields are the same as at the last design save: one revision of them is enough, so that a long evening in
+  // Studio does not push the story's earlier words out of its 20. (Deleted and written again: writing one also ends approvals.)
+  getDb().prepare('DELETE FROM draft_revisions WHERE id = (SELECT MAX(id) FROM draft_revisions WHERE draft_id = ?) AND payload = ?').run(draftId, JSON.stringify(before));
   recordDraftRevision(draftId, userId, before);
   audit(action, { userId, target: `draft:${draftId}`, detail: { design: designId } });
   return true;

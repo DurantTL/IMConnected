@@ -53,9 +53,10 @@ export function openingPhotos(opening: Opening, storyPhotos: readonly string[]):
   return [...new Set(boxes.filter(Boolean).map((k) => opening.photos[k]))];
 }
 
-export const sameWords = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
-
-const plain = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/** The words without what typing them in another program changes: spaces, curly or straight quotes, kinds of dash, one-letter dots. */
+const plain = (s: string): string => s.normalize('NFC').replace(/[\u2018\u2019\u201a\u201b\u2032]/g, "'").replace(/[\u201c\u201d\u201e\u201f\u2033]/g, '"')
+  .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\u2026/g, '...').replace(/\u00ad/g, '').replace(/\s+/g, ' ').trim();
+export const sameWords = (a: string, b: string): boolean => plain(a) === plain(b);
 /** A block of words in a design holds this many letters at most, so a longer summary is cut there. */
 const MOST_WORDS = 500;
 const isWords = (text: string, story: string): boolean => sameWords(text, story) || sameWords(text, story.slice(0, MOST_WORDS));
