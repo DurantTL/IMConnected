@@ -167,6 +167,13 @@ export const GUIDES: Guide[] = [
     'The numbers count page views, not people, and some visitors are not counted at all.',
     'Press “Save as a spreadsheet” to take the numbers with you.',
   ], 'audience.view'),
+  g('campaign-links', 'audience', 'Make a link and QR code for a poster or email', 'campaign links qr code poster bulletin email social utm print arrivals track', '/admin/audience/links', [
+    'Under “New link”, give it a name, choose the page it goes to and where it will be used, then press “Make the link”.',
+    'Press “Copy link” to paste it into an email or post. For paper, open the link and press “Download SVG (for print)” or “Download PNG”, or “Printable page”.',
+    'Print a code at least 1 inch wide, larger for a poster read from a distance, and keep its white edge.',
+    'Scan a printed code with a phone before you make many copies. The code keeps working even if the link is archived or deleted here.',
+    'Open a link to see its arrivals. An arrival is one opening of the link, not a person. Numbers under 3 are not given exactly, also when there were none.',
+  ], 'audience.links'),
   g('calendar', 'calendar', 'See what is coming up', 'calendar dates schedule due events month', '/admin/calendar', [
     'The calendar shows one month: what will publish, what is due, events and published stories.',
     'The links beside “Show” turn each kind on and off.',

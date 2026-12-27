@@ -152,6 +152,7 @@ const CASES = {
   'design.manage': [[], page(() => '/admin/designs/templates', 'class="ds-tpl"')],
   'newsletter.edit': [[], page(() => '/admin/newsletters', 'New edition')],
   'audience.view': [[], page(() => '/admin/audience', 'page views, not people')],
+  'audience.links': [['audience.view'], page(() => '/admin/audience/links', 'New link')],
   // Issue #276: the draft button on an edition, with a made-up key saved and chosen. Connecting is administrators only.
   'newsletter.draft': [['newsletter.edit'], page(() => `/admin/newsletters/${D.edition}`, 'value="draft-ask"')],
   'social.edit': [[], page(() => '/admin/social', 'New post')],
