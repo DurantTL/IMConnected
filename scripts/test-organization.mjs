@@ -151,6 +151,7 @@ const sameAdmin = (s) => same(s).replace(/name="seen" value="[\w-]{22}"/g, 'name
   .replace(/<option value="design\.(use|manage)">[^<]*<\/option>/g, '') // issue #273: the same for Studio
   .replace(/<option value="audience\.view"[^>]*>[^<]*<\/option>/g, '') // issue #279: the same for visitor numbers
   .replace(/<option value="audience\.links"[^>]*>[^<]*<\/option>/g, '') // issue #280: and campaign links
+  .replace(/<option value="searchconsole\.view"[^>]*>[^<]*<\/option>/g, '') // issue #281: and Google search words
   .replace(/<option value="newsletter\.(?:edit|draft)"[^>]*>[^<]*<\/option>/g, '') // issue #275: and email editions
   .replace(/<option value="social\.edit"[^>]*>[^<]*<\/option>/g, '') // issue #277: and social posts
   .replace(/<option value="family\.manage">Family notices<\/option>/g, '').replace(/<option value="search\.manage">Reader search<\/option>/g, '').replace(/<option value="groups\.manage">Conferences and groups<\/option>/g, '').replace(/<option value="google\.manage">Google and sharing<\/option>/g, '').replace(/<li><a href="\/admin\/google" title="Google and sharing"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/style-guide" title="Style guide"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/search" title="Reader search"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/features" title="Features"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<li><a href="\/admin\/organization"[^>]*>(?:(?!<\/li>)[\s\S])*<\/li>/g, '')

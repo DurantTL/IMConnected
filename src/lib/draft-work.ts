@@ -123,21 +123,22 @@ export const cleanNote = (value: string): string =>
   // eslint-disable-next-line no-control-regex
   value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim();
 
-export function addNote(draftId: number, userId: number, value: string, ip: string): WorkResult {
+export const addNote = (draftId: number, userId: number, value: string, ip: string): WorkResult => tx(() => addNoteInside(draftId, userId, value, ip));
+
+/** The same, inside the caller's transaction. */
+export function addNoteInside(draftId: number, userId: number, value: string, ip: string): WorkResult {
   const body = cleanNote(value);
-  return tx((): WorkResult => {
-    const at = open(draftId, userId);
-    if ('ok' in at) return at;
-    if (!can(at.actor, 'draft.note', at.item)) return fail('forbidden', 'not_allowed');
-    if (!isEditable({ status: at.status })) return fail('locked', 'note_closed');
-    if (!body) return fail('invalid', 'note_required');
-    if (body.length > NOTE_MAX) return fail('invalid', 'note_long');
-    const count = Number((getDb().prepare('SELECT COUNT(*) AS c FROM draft_notes WHERE draft_id = ?').get(draftId) as { c: number }).c);
-    if (count >= NOTES_PER_DRAFT) return fail('invalid', 'note_limit');
-    const id = Number(getDb().prepare('INSERT INTO draft_notes (draft_id, author_id, body, created_at) VALUES (?, ?, ?, ?)').run(draftId, userId, body, Date.now()).lastInsertRowid);
-    audit('draft.note_add', { userId, target: `draft:${draftId}`, detail: { note: id }, ip });
-    return { ok: true };
-  });
+  const at = open(draftId, userId);
+  if ('ok' in at) return at;
+  if (!can(at.actor, 'draft.note', at.item)) return fail('forbidden', 'not_allowed');
+  if (!isEditable({ status: at.status })) return fail('locked', 'note_closed');
+  if (!body) return fail('invalid', 'note_required');
+  if (body.length > NOTE_MAX) return fail('invalid', 'note_long');
+  const count = Number((getDb().prepare('SELECT COUNT(*) AS c FROM draft_notes WHERE draft_id = ?').get(draftId) as { c: number }).c);
+  if (count >= NOTES_PER_DRAFT) return fail('invalid', 'note_limit');
+  const id = Number(getDb().prepare('INSERT INTO draft_notes (draft_id, author_id, body, created_at) VALUES (?, ?, ?, ?)').run(draftId, userId, body, Date.now()).lastInsertRowid);
+  audit('draft.note_add', { userId, target: `draft:${draftId}`, detail: { note: id }, ip });
+  return { ok: true };
 }
 
 /** The note's author, or an administrator, on a draft they can open. */

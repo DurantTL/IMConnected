@@ -19,7 +19,7 @@ export interface ResultGroup { id: 'stories' | 'screens' | 'settings' | 'actions
 const SCREEN_WORDS: Record<string, string> = {
   home: 'start next draft coming up', review: 'check publish approve queue waiting', content: 'stories announcements events drafts published list rejected',
   calendar: 'schedule dates due month', photos: 'library pictures images upload', newsletter: 'issues magazine email cover', social: 'facebook instagram threads linkedin post carousel caption',
-  settings: 'all settings', audience: 'visitor numbers views statistics traffic readers campaigns spreadsheet', 'audience-links': 'qr code poster bulletin campaign link utm short address print arrivals', 'my-work': 'assigned due my drafts waiting', pages: 'about contact', authors: 'byline writer profile',
+  settings: 'all settings', audience: 'visitor numbers views statistics traffic readers campaigns spreadsheet', 'audience-search': 'search console words queries close to the top of google page one clicks position property', 'audience-links': 'qr code poster bulletin campaign link utm short address print arrivals', 'my-work': 'assigned due my drafts waiting', pages: 'about contact', authors: 'byline writer profile',
   churches: 'school club', topics: 'series tags', help: 'guides how tour questions',
 };
 
@@ -44,6 +44,7 @@ export function quickSearch(actor: Actor, query: string, viewing = false): { q: 
     ...menu.filter((g) => g.key !== 'settings').flatMap((g) => [{ key: g.key as string, label: g.label, href: g.href }, ...g.items]),
     ...menu.filter((g) => g.key === 'settings').map((g) => ({ key: g.key as string, label: g.label, href: g.href })),
     ...(can(actor, 'audience.links') ? [{ key: 'audience-links', label: 'Campaign links', href: '/admin/audience/links' }] : []),
+    ...(can(actor, 'searchconsole.view') ? [{ key: 'audience-search', label: 'Google search', href: '/admin/audience/search' }] : []),
     { key: 'help', label: 'Help', href: '/admin/help' },
   ];
   const screens: (Result & { rank: number })[] = [];
