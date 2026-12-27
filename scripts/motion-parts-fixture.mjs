@@ -12,7 +12,7 @@ import { withoutEntranceScript } from './without-entrance-script.mjs';
 export const ROOT = process.cwd();
 export const PORT = Number(process.env.PORT || 29300);
 export const BASE = `http://localhost:${PORT}`, OLD = `http://localhost:${PORT + 1}`;
-export const BASE_ROOT = process.env.BASE_ROOT || '/home/user/IMConnected/.claude/worktrees/agent-a7510144fc54a7571';
+export const BASE_ROOT = process.env.BASE_ROOT || '(BASE_ROOT is not set)';
 export const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-motion-'));
 export const DATA = path.join(scratch, 'data');
 export const delay = (ms) => new Promise((r) => setTimeout(r, ms));
