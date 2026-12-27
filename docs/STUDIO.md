@@ -2,7 +2,7 @@
 
 Studio makes freeform designs for a story: words, photos, shapes and a phone screen that can be dragged, sized, turned and layered. It is a feature switch (**Studio**, `designs`), **off** at first. While it is off there is no menu item, no link in the editor, and its pages answer 404. In code and tables the word is `design`; "IMConnected Studio" is the separate newsletter app (`/api/publish`).
 
-Nothing public shows a design yet, and nothing exports one (issue #274).
+A design shows publicly only as a story's opening (below). Designs can also be saved as a picture or video.
 
 ## Who may do what
 - Whoever may open a draft may see its designs. A hidden draft, and its designs, answer 404.
@@ -18,7 +18,7 @@ Nothing public shows a design yet, and nothing exports one (issue #274).
 
 `src/lib/design-render.ts` is the one renderer (server preview and editor; issue #274 should use it too). Places are in percent and text sizes in `cqw`.
 
-The lists draw each design with the photos themselves: eight designs a page, photos asked for only near the screen (`lazy` in the renderer's context), and one fetch for a photo several designs use. Small stored thumbnails come with issue #274; until then don't put more designs on one page.
+The lists show a design's small stored copy (below). A design without one, saved without JavaScript or changed since, is drawn with the photos themselves: eight designs a page, photos asked for only near the screen (`lazy`), and one fetch for a photo several designs use.
 
 ## Fonts
 Eleven OFL families, latin, about 300 KB, in `src/assets/design-fonts/` with their licences. They are served by this site and loaded only on Studio's pages.
@@ -28,4 +28,20 @@ Eleven OFL families, latin, about 300 KB, in `src/assets/design-fonts/` with the
 
 The line under the design says which words are hard to read. `src/scripts/design/legible.ts` paints the page as the renderer does, blends included; words over a phone screen, over other words or over a photo that is still loading can't be judged and it says so. **A new kind of layer or background must be painted there too, or marked as unknown.** "Fix it" tries plain color, a block behind the words, then black or white words, and keeps the first that reads well.
 
-Rolling back to the release before: it ignores the two tables and the two permissions. Test: `scripts/test-designs.mjs`.
+## A design as a story's opening (issue #274)
+Chosen on the draft (classic editor, Settings, "Story design"; the new editor's Details tab; or "Use as this story's opening" in Studio) by anyone who may edit it. Stored as `drafts.opening_design` (NULL keeps what the story has, 0 is the ordinary opening). Announcements and events never have one.
+
+What readers see is a **snapshot** (`stories.opening`, migration 085) taken when a person publishes from the dashboard (scheduled publishing included): the design and the story photo addresses it uses. Studio edits show only after "Publish changes". Studio's `/api/publish`, the agent, import, adoption and bulk edit leave it as it is. A photo in the snapshot that is no longer on the story means the ordinary opening, and the editor says so. A story design of Feature falls back to Standard under an opening; Photo essay and Scroll scenes use the story's other photos. With the Studio feature off, a published opening stays.
+
+`src/lib/opening.ts` draws it: one set of elements with the Website places, and the Phone places under 620px by a container query, so nothing is said twice. When a layer's words are the story's title it is the page's `h1`; otherwise the ordinary heading stays. The same goes for the summary. Only the fonts the design uses are declared on that page.
+
+## Scroll scenes
+A story design (`scrollScenes`) beside Standard, Feature and Photo essay: each photo stays while its share of the words moves over it on a solid panel in the page's colors. It is still (photo, then words) with reduced motion, without JavaScript, in print and in short windows. `src/lib/scenes.ts` shares the text out; `src/styles/scroll-scenes.css`. Releases before this read it as Standard.
+
+## Save as a picture or video
+In the design editor. Made in the browser (`src/scripts/design/picture.ts`, `video.ts`, `save-as.ts`); nothing is uploaded. PNG at full size for each of the five sizes; a six second video (MP4 where the browser can record H.264, otherwise WebM, said in the dialog), with the parts arriving gently or still.
+
+## Small copies
+Saving in the editor also sends a WebP of the Website size, at most 640px wide and 300 KB, cleaned like any photo, kept in `design_thumbs` and served to signed-in people who may see the draft at `/admin/designs/<id>?thumb=<version>`. It goes with its design, and is not used once the design's version or photos change. `designPicture(id)` in `src/lib/design-store.ts` returns the current one (the caller checks who may see it).
+
+Rolling back to the release before Studio: it ignores the tables and the two permissions. Rolling back past #274: stories show their ordinary opening, scroll scenes read as Standard, and everything returns after updating. Tests: `scripts/test-designs.mjs`, `scripts/test-story-openings.mjs`.

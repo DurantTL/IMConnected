@@ -70,7 +70,7 @@ export function layerHtml(source: Layer, size: SizeKey, ctx: DesignContext): str
   else if (layer.type === 'shape') body = `<div class="ds-shape" style="aspect-ratio:1/${n(layer.h)}">${shapeSvg(SHAPES[layer.shape].d, layer.color)}</div>`;
   else if (layer.type === 'photo') body = photoBody(layer, ctx, size);
   else body = phoneBody(layer, ctx, layer.w);
-  const control = ctx.editable ? ` tabindex="0" role="button" aria-label="${esc(layerName(layer))}"` : '';
+  const control = ctx.editable ? ` tabindex="0" role="button" aria-label="${esc(layer.type === 'text' && layer.text.trim() ? `Words: ${layer.text.replace(/\s+/g, ' ').trim()}` : layerName(layer))}"` : '';
   return `<div class="ds-layer" data-layer="${layer.id}"${control} style="${layerStyle(layer)}">${body}</div>`;
 }
 

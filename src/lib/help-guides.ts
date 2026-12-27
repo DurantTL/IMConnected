@@ -133,6 +133,16 @@ export const GUIDES: Guide[] = [
     'Choose another size at the top to arrange it for phones or social posts. Each size keeps its own places.',
     'Press “Save design”. A design never changes the story.',
   ]),
+  g('studio-opening', 'designs', 'Open a story with a design', 'studio opening header hero top of story page design website phone scroll scenes', '/admin/designs', [
+    'Open the design for the story, then press “Use as this story’s opening”. You can also choose it in the story’s Settings, under “Story design”.',
+    'Publish the story, or press “Publish changes”. Readers see the design as it was at that moment.',
+    'To go back, press “Use the ordinary opening” and publish again.',
+  ]),
+  g('studio-save', 'designs', 'Save a design as a picture or video', 'studio download export png mp4 video picture social post story image', '/admin/designs', [
+    'Open the design and press “Save as picture or video”.',
+    'Choose Picture or Video, and a size. A video can have its parts arrive gently, or stay still.',
+    'Press “Save”. The file is made on this computer and nothing is uploaded.',
+  ]),
   g('calendar', 'calendar', 'See what is coming up', 'calendar dates schedule due events month', '/admin/calendar', [
     'The calendar shows one month: what will publish, what is due, events and published stories.',
     'The links beside “Show” turn each kind on and off.',

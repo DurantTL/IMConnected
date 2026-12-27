@@ -34,12 +34,18 @@ export function shareText(html: string, count: number): string[] {
     const scenes = count - scene;
     const wanted = left / scenes;
     let taken = '', size = 0;
+    const from = at;
     while (at < pieces.length) {
       // Keep one piece for each scene still to come.
-      if (taken && scenes > 1 && (size + length(pieces[at]) / 2 > wanted || pieces.length - at < scenes) && !isHeading(pieces[at - 1])) break;
+      if (taken && scenes > 1 && (size + length(pieces[at]) / 2 > wanted || pieces.length - at < scenes)) break;
       taken += pieces[at];
       size += length(pieces[at]);
       at++;
+    }
+    if (at < pieces.length && at - from > 1 && isHeading(pieces[at - 1])) {
+      at--;
+      taken = taken.slice(0, -pieces[at].length);
+      size -= length(pieces[at]);
     }
     left -= size;
     out.push(taken);

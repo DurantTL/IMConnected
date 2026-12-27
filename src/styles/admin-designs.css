@@ -141,3 +141,4 @@ body.admin .admin-main:has(> .ds-head) { padding-top: 12px; padding-bottom: 32px
 .ds-opening form { margin: 0; }
 .ds-opening button, .ds-head button { min-height: 44px; }
 .ds-thumb img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; }
+.ds-export [hidden] { display: none !important; }
