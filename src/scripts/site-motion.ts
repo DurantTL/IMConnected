@@ -73,9 +73,18 @@ function start(): void {
   reduceMotion.addEventListener('change', () => { if (reduceMotion.matches) stop(); });
   window.addEventListener('beforeprint', stop);
   document.addEventListener('visibilitychange', () => { if (document.hidden) for (const animation of running.values()) animation.finish(); });
-  // Keyboard focus is shown in place at once, never on a waiting or moving item.
+  // A block being pressed stays where it is until the click, or its link would slide out from under the pointer.
+  let pressed: Node | null = null, byPointer = false, letGo = 0;
+  const released = (wait: number) => { clearTimeout(letGo); letGo = window.setTimeout(() => { letGo = 0; pressed = null; for (const animation of running.values()) if (animation.playState === 'paused') animation.play(); }, wait); };
+  addEventListener('pointerdown', (event) => { clearTimeout(letGo); letGo = 0; pressed = event.target as Node; byPointer = true; for (const [el, animation] of running) if (el.contains(pressed)) { const now = animation.currentTime; animation.pause(); animation.currentTime = now; } }, true); // set again, as pause() alone takes hold a frame later
+  addEventListener('click', () => { if (pressed) released(0); }, true);
+  for (const type of ['pointerup', 'pointercancel', 'dragend']) addEventListener(type, () => { if (pressed) released(350); }, true);
+  addEventListener('pointermove', (event) => { if (pressed && !event.buttons && !letGo) released(350); }, true); // released outside the window; further moves don't put it off
+  addEventListener('keydown', () => { byPointer = false; }, true);
+  // Keyboard focus is shown in place at once, never on a waiting or moving item. Focus from a press is left alone.
   document.addEventListener('focusin', (event) => {
-    const target = event.target as Node;
+    const target = event.target as Element;
+    if (byPointer || !target.matches(':focus-visible')) return;
     for (const el of holds.keys()) if (el.contains(target)) { observer.unobserve(el); release(el); }
     for (const [el, animation] of running) if (el.contains(target)) animation.finish();
   });

@@ -279,6 +279,10 @@ export function photoFitFill(value: unknown): PhotoFitFill {
 /** True when the photo is shown whole (object-fit: contain) instead of cropped. */
 export const isFitWhole = (crop?: PhotoCrop | null): boolean => crop?.fit === 'contain';
 
+/** The crop of a photo that is shown whole whatever was saved (an announcement's flyer): a saved whole-photo fit, else a plain
+ *  paper-filled frame. */
+export const wholeCrop = (crop?: PhotoCrop | null): PhotoCrop => (isFitWhole(crop) ? crop! : { ...(crop ?? { focalX: 50, focalY: 50 }), fit: 'contain', fitFill: 'paper' });
+
 /** Attributes for the clipping frame (the link or media box around the image) of a whole-photo fit; null for a cropped photo.
  *  The blur fill is a CSS background of the frame (decorative: no element, no alt, not focusable). */
 export function photoFrameAttrs(crop: PhotoCrop | null | undefined, src: string, aspect?: string): { 'data-fit': 'contain'; 'data-fit-fill': PhotoFitFill; style: string } | null {

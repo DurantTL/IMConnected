@@ -20,6 +20,7 @@ import * as C from '../src/lib/campaign-link-rules.ts';
 import { cleanTags, addDays } from '../src/lib/audience-rules.ts';
 import { encodeQr, qrSvg, qrRows } from '../src/lib/qr.ts';
 import * as P7 from '../src/lib/permissions.ts';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 28460), BASE = `http://localhost:${PORT}`;
@@ -361,7 +362,7 @@ async function off() {
   if (OLD) {
     // Both read the same database; the one thing that differs between asks is the time of asking.
     const pages = [...PUBLIC, `/stories/${S.news}/`];
-    const same = (r) => r.text.replace(/"generated":\s*"[^"]*"/, '');
+    const same = (r) => withoutEntranceScript(r.text).replace(/"generated":\s*"[^"]*"/, '');
     const oldDir = path.join(scratch, 'compare');
     fs.cpSync(dir, oldDir, { recursive: true });
     db.close();

@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { withoutSearchDetails } from './without-search-details.mjs';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 37100), OLD_PORT = PORT + 1;
@@ -183,7 +184,7 @@ function seed(dir, root) {
 }
 const MISSING = ['/no-such-page', '/no-such-page/', '/a/b/c/d/e/f', '/old-news/item?x=1', '/stories/nope/', '/pages/nope/', '/news/nope/', '/images/stories/nope/nope.jpg', '/.env', '/wp-login.php', '/_astro/nope.js', '/media/nope.jpg', '/api/nope', '/admin/nope', '/stories/synthetic-hidden/'];
 const FOUND = ['/', '/news/', '/stories/synthetic-story/', '/search/', '/submit/', '/stories.json', '/rss.xml', '/columns/', '/api/navigation'];
-const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+const same = (s) => withoutEntranceScript(withoutSearchDetails(s)).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
 async function everything(port) {
   const out = new Map();
   for (const url of [...MISSING, ...FOUND]) for (const method of ['GET', 'HEAD']) {

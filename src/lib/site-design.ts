@@ -7,16 +7,21 @@ import { HEAD_FONTS, TEXT_FONTS } from './site-fonts.ts';
 /** Raise when public/site-design/site-design.css changes, so a cache never keeps the old one (the test holds them together). */
 export const DESIGN_CSS_VERSION = 'c8d99863';
 
+/** Raise when public/site-design/motion.css or motion.js changes (the test holds them together). */
+export const MOTION_CSS_VERSION = 'f56abae6';
+export const MOTION_JS_VERSION = 'bcb750fe';
+
 export interface DesignField {
   key: DesignKey;
   /** The <html> attribute, after data-sd-. */
   attr: string;
   label: string;
-  group: 'fonts' | 'styles';
+  group: 'fonts' | 'styles' | 'motion';
   /** value and words; the first is today's ('') */
   options: readonly (readonly [string, string])[];
 }
-export type DesignKey = 'headFont' | 'textFont' | 'headWeight' | 'headSize' | 'headSpacing' | 'headCaps' | 'card' | 'corners' | 'photoShape' | 'photoFrame' | 'titles' | 'dividers' | 'header' | 'buttons' | 'spacing' | 'background';
+export type DesignKey = 'headFont' | 'textFont' | 'headWeight' | 'headSize' | 'headSpacing' | 'headCaps' | 'card' | 'corners' | 'photoShape' | 'photoFrame' | 'titles' | 'dividers' | 'header' | 'buttons' | 'spacing' | 'background' | MotionKey;
+export type MotionKey = 'moStill' | 'moEnter' | 'moWords' | 'moSettle' | 'moDrift' | 'moHover' | 'moGrow';
 /** Only what differs from today's look. */
 export type Design = Partial<Record<DesignKey, string>>;
 
@@ -38,6 +43,14 @@ export const DESIGN_FIELDS: readonly DesignField[] = [
   { key: 'buttons', attr: 'buttons', label: 'Links and buttons', group: 'styles', options: [['', 'Today’s'], ['pill', 'Pill'], ['outline', 'Outline'], ['under', 'Underlined words'], ['block', 'Solid with a hard shadow']] },
   { key: 'spacing', attr: 'spacing', label: 'Space between parts', group: 'styles', options: [['cozy', 'Cozy'], ['', 'Today’s'], ['airy', 'Airy']] },
   { key: 'background', attr: 'bg', label: 'Page background', group: 'styles', options: [['white', 'White'], ['', 'Today’s paper'], ['tint', 'Light tint of the site color']] },
+  // Motion (issue #283). These become data-mo-* attributes, never data-sd-*, so choosing one changes no font or style.
+  { key: 'moStill', attr: 'still', label: 'All movement', group: 'motion', options: [['', 'Allowed'], ['still', 'Off: a still page']] },
+  { key: 'moEnter', attr: 'enter', label: 'How page parts come in', group: 'motion', options: [['', 'Today’s'], ['none', 'Just appearing'], ['fade', 'Fading in'], ['rise', 'Rising'], ['slide', 'Sliding in'], ['grow', 'Growing']] },
+  { key: 'moWords', attr: 'words', label: 'Headline arrives word by word', group: 'motion', options: [['', 'No'], ['on', 'Yes']] },
+  { key: 'moSettle', attr: 'settle', label: 'Main photo slowly settles', group: 'motion', options: [['', 'Today’s (feature stories only)'], ['on', 'Every main photo'], ['none', 'Never']] },
+  { key: 'moDrift', attr: 'drift', label: 'Photos drift as you scroll', group: 'motion', options: [['', 'No'], ['on', 'Yes']] },
+  { key: 'moHover', attr: 'hover', label: 'When pointing at or pressing a story', group: 'motion', options: [['', 'Today’s'], ['none', 'Nothing'], ['line', 'Underline it'], ['lift', 'Lift it'], ['zoom', 'Zoom the photo']] },
+  { key: 'moGrow', attr: 'grow', label: 'Story photo grows into the story', group: 'motion', options: [['', 'Yes (today’s)'], ['off', 'No']] },
 ];
 const FIELD = new Map(DESIGN_FIELDS.map((f) => [f.key as string, f]));
 export const isOption = (key: string, value: unknown) => typeof value === 'string' && !!FIELD.get(key)?.options.some(([v]) => v === value);
@@ -53,8 +66,29 @@ export const STYLE_SETS: readonly { key: string; label: string; hint: string; de
   { key: 'bookish', label: 'Bookish', hint: 'Book faces, centered titles, plenty of air.', design: { headFont: 'libre-baskerville', textFont: 'lora', headSize: 'smaller', card: 'plain', corners: 'square', titles: 'center', dividers: 'dots', header: 'center', buttons: 'under', spacing: 'airy' } },
   { key: 'scrapbook', label: 'Scrapbook', hint: 'Handwritten headlines and tilted snapshots.', design: { headFont: 'caveat', textFont: 'atkinson-hyperlegible', headWeight: 'bold', headSize: 'larger', card: 'plain', corners: 'soft', photoShape: 'standard', photoFrame: 'tilt', titles: 'under', dividers: 'zig', buttons: 'pill', background: 'tint' } },
 ];
-export const designSame = (a: Design, b: Design) => DESIGN_FIELDS.every((f) => (a[f.key] ?? '') === (b[f.key] ?? ''));
+/** Motion choices (issue #283): "None", "Gentle", "Lively", "Cinematic" and today's. Each fills in the fields below it. */
+export const MOTION_SETS: readonly { key: string; label: string; hint: string; design: Design }[] = [
+  { key: 'today', label: 'As it is today', hint: 'The small movements the site has now.', design: {} },
+  { key: 'none', label: 'None', hint: 'A still page. Nothing moves, not even buttons.', design: { moStill: 'still' } },
+  { key: 'gentle', label: 'Gentle', hint: 'Parts fade in; a pointed-at story is underlined.', design: { moEnter: 'fade', moHover: 'line' } },
+  { key: 'lively', label: 'Lively', hint: 'Parts rise, headlines arrive word by word, stories lift.', design: { moEnter: 'rise', moWords: 'on', moHover: 'lift' } },
+  { key: 'cinematic', label: 'Cinematic', hint: 'Parts grow in, photos settle and drift.', design: { moEnter: 'grow', moWords: 'on', moSettle: 'on', moDrift: 'on', moHover: 'zoom' } },
+];
+const same = (a: Design, b: Design, group: (g: DesignField['group']) => boolean) => DESIGN_FIELDS.every((f) => !group(f.group) || (a[f.key] ?? '') === (b[f.key] ?? ''));
+const isStyle = (g: DesignField['group']) => g !== 'motion';
+/** The fonts and styles are the same (motion is chosen separately). */
+export const designSame = (a: Design, b: Design) => same(a, b, isStyle);
 export const setOf = (design: Design) => STYLE_SETS.find((s) => designSame(s.design, design))?.key ?? (designSame({}, design) ? 'today' : '');
+export const motionSetOf = (design: Design) => MOTION_SETS.find((s) => same(s.design, design, (g) => g === 'motion'))?.key ?? '';
+/** `design` with its motion choices kept and its fonts and styles replaced by `styles`, or the other way round. */
+export function mergeGroup(design: Design, chosen: Design, motion: boolean): Design {
+  const out: Design = {};
+  for (const f of DESIGN_FIELDS) {
+    const v = ((f.group === 'motion') === motion ? chosen : design)[f.key];
+    if (v) out[f.key] = v;
+  }
+  return out;
+}
 
 export interface StoredDesign {
   design: Design;
@@ -91,30 +125,48 @@ export function designJson(design: Design, unknown: Record<string, unknown>, rep
   return Object.keys(all).length ? JSON.stringify(all) : '';
 }
 
+const chosenOnes = (design: Design | undefined, motion: boolean) => DESIGN_FIELDS.filter((f) => (f.group === 'motion') === motion && !!design?.[f.key] && isOption(f.key, design[f.key]));
 /** The attributes of <html>; none at all for today's look. */
 export function designAttrs(design: Design | undefined): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const f of DESIGN_FIELDS) {
-    const v = design?.[f.key];
-    if (v && isOption(f.key, v)) out[`data-sd-${f.attr}`] = v;
+  for (const [motion, mark] of [[false, 'sd'], [true, 'mo']] as const) {
+    const fields = chosenOnes(design, motion);
+    if (!fields.length) continue;
+    out[`data-${mark}`] = '1';
+    for (const f of fields) out[`data-${mark}-${f.attr}`] = design![f.key]!;
   }
-  return Object.keys(out).length ? { 'data-sd': '1', ...out } : out;
+  return out;
 }
 /** True when a font is chosen: then every font of the page comes from this server, and the Google links are left out. */
 export const ownFonts = (design: Design | undefined) => !!(design?.headFont || design?.textFont);
 /** The stylesheets a page with this design needs, in order; none for today's look. */
 export function designStylesheets(design: Design | undefined): string[] {
-  if (!Object.keys(designAttrs(design)).length) return [];
   const font = (key: string | undefined, file: 'head' | 'text', list: typeof HEAD_FONTS) => (list.some((f) => f.key === key) ? [`/site-design/fonts/${key}/${file}.css`] : []);
   return [
-    `/site-design/site-design.css?v=${DESIGN_CSS_VERSION}`,
-    ...(ownFonts(design) ? ['/site-design/fonts/today.css', ...font(design!.headFont, 'head', HEAD_FONTS), ...font(design!.textFont, 'text', TEXT_FONTS)] : []),
+    ...(chosenOnes(design, false).length ? [
+      `/site-design/site-design.css?v=${DESIGN_CSS_VERSION}`,
+      ...(ownFonts(design) ? ['/site-design/fonts/today.css', ...font(design!.headFont, 'head', HEAD_FONTS), ...font(design!.textFont, 'text', TEXT_FONTS)] : []),
+    ] : []),
+    ...(chosenOnes(design, true).length ? [`/site-design/motion.css?v=${MOTION_CSS_VERSION}`] : []),
   ];
 }
-/** The same on a built page: the stylesheets before </head>, and no Google font links once a font is chosen. */
+/** The motion script a page with motion choices loads (plain, before any other script), or nothing. */
+export const motionScript = (design: Design | undefined): string | undefined => (chosenOnes(design, true).length ? `/site-design/motion.js?v=${MOTION_JS_VERSION}` : undefined);
+/** Which of the site's own movements a choice replaces (issue #283). All false for today's look. */
+export const motionReplaces = (design: Design | undefined) => {
+  const still = design?.moStill === 'still';
+  return { entrances: still || !!design?.moEnter, transitions: still, photoGrow: still || design?.moGrow === 'off' };
+};
+/** The same on a built page: the stylesheets before </head>, no Google font links once a font is chosen, and without the site's own movement scripts that a motion choice replaces. */
 export function designHead(html: string, design: Design | undefined): string {
-  const links = designStylesheets(design).map((h) => `<link rel="stylesheet" href="${h}">`).join('');
+  const script = motionScript(design);
+  const links = designStylesheets(design).map((h) => `<link rel="stylesheet" href="${h}">`).join('') + (script ? `<script src="${script}"></script>` : '');
   if (!links) return html;
-  const out = ownFonts(design) ? html.replace(/<link\b[^>]*\bhref="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>\s*/g, '') : html;
+  let out = ownFonts(design) ? html.replace(/<link\b[^>]*\bhref="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^"]*"[^>]*>\s*/g, '') : html;
+  const replaced = motionReplaces(design);
+  const without = (mark: string, find: RegExp) => { out = out.replace(find, (tag) => (tag.includes(mark) ? '' : tag)); };
+  if (replaced.photoGrow) without("'story-photo'", /<script>(?:(?!<\/script>)[\s\S])*<\/script>/g);
+  if (replaced.entrances) without('[data-reveal]', /<script type="module">(?:(?!<\/script>)[\s\S])*<\/script>/g);
+  if (replaced.transitions) without('@view-transition', /<style>(?:(?!<\/style>)[\s\S])*<\/style>/g);
   return out.replace('</head>', () => `${links}</head>`);
 }

@@ -15,6 +15,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 25700);
@@ -508,7 +509,7 @@ async function dashboard({ id, file }) {
 async function offAndOld() {
   const PUBLIC = ['/', '/news/', '/submit/', '/stories.json', '/rss.xml', '/sitemap.xml', '/robots.txt', '/api/navigation', '/family-notices/', '/family-notices/send/', '/family-notices/births/', '/family-notices/photo/1/x.png'];
   const PRIVATE = ['/admin/family-notices', '/admin/family-notices/1', '/admin/magazine/notices', '/admin/magazine', '/admin/content'];
-  const plain = (s) => s.replace(/<style[^>]*>[\s\S]*?<\/style>/g, '').replace(/\/_astro\/[^"')\s]+/g, '/_astro/x').replace(/data-astro-cid-[a-z0-9]+(="")?/g, '').replace(/astro-[a-z0-9]{8}/g, 'astro-x').replace(/\b\d{13}\b/g, 'T').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T').replace(/[ \t]+/g, ' ');
+  const plain = (s) => withoutEntranceScript(s).replace(/<style[^>]*>[\s\S]*?<\/style>/g, '').replace(/\/_astro\/[^"')\s]+/g, '/_astro/x').replace(/data-astro-cid-[a-z0-9]+(="")?/g, '').replace(/astro-[a-z0-9]{8}/g, 'astro-x').replace(/\b\d{13}\b/g, 'T').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, 'T').replace(/[ \t]+/g, ' ');
   setFeature(false);
   await restart();
   const mine = new Map();

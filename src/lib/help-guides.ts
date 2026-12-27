@@ -338,6 +338,11 @@ export const GUIDES: Guide[] = [
     'Fill in its fields under its row. Choose each photo and describe it.',
     'Move it where you want it, press “Preview” to look, then “Save layout”.',
   ], 'homepage.manage'),
+  g('interactive-parts', 'homepage', 'Add a poll, quiz, slider or map to the home page', 'interactive reader poll bible quiz story slider magazine page turn map before after timeline votes reset', '/admin/homepage#design-help', [
+    'Open “Add a part” and choose one under “Interactive”, such as a reader poll or a Bible quiz.',
+    'Type its questions or entries, or choose its photos, then press “Preview” and “Save layout”.',
+    'A poll keeps only the number of votes for each answer. To start again, press “Reset the votes” in its fields. Removing the poll deletes its votes when you save.',
+  ], 'homepage.manage'),
   g('style-guide', 'style-guide', 'Make a style guide', 'brand voice wording words colors lettering logo copy print public link', '/admin/style-guide', [
     'Tick “Use a style guide” and press “Save”. Colors and lettering fill themselves in.',
     'Change the suggested words to yours, and add preferred wording under “Write this” and “Instead of”.',
@@ -359,6 +364,11 @@ export const GUIDES: Guide[] = [
     'Press a style set, or choose fonts and styles one by one.',
     'Check the live preview (on a phone, press “Show preview”).',
     'Press “Save appearance”. “Back to today’s look” puts the fonts and styles back.',
+  ]),
+  g('motion', 'appearance', 'Choose how the public site moves', 'motion animation movement still calm cinematic lively gentle', '/admin/appearance', [
+    'Under “Motion”, press None, Gentle, Lively or Cinematic, or set each effect on its own.',
+    'Use a Preview button to watch it (the side preview holds still).',
+    'Press “Save appearance”. “As it is today” brings back the movement the site started with.',
   ]),
   g('backups', 'backups', 'Check that backups are on', 'backup copy google drive safe restore', '/admin/backups', [
     'This page says whether backups are on, and when the last one worked.',

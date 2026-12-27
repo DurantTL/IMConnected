@@ -11,8 +11,8 @@ import { sections, getSection, hasDefaultName, sectionBlurb, visibleAreas } from
 import { homepageStories, HOMEPAGE_RECENT_DAYS, type getPublicStories } from '../lib/public-stories';
 import { archiveRail, ARCHIVE_LINK, ARCHIVE_LINK_LABEL } from '../lib/archive-rail';
 import { bySection } from '../lib/stories';
-import { oneOfEach, shareFeatured, storyKey } from '../lib/one-per-story';
-import { featuredPanelStory, statline } from '../lib/home-featured';
+import { shareFeatured, storyKey } from '../lib/one-per-story';
+import { statline, topStories } from '../lib/home-featured';
 import { latestIssue, issueHref, PREVIEW_COUNT } from '../lib/issue-pages';
 import { isPartKey } from '../lib/homepage-parts';
 import { isRailKey, railMoreLabel, railSkipsShown, type HomepageBlock, type HomepageDesign } from '../lib/homepage-layout';
@@ -36,16 +36,8 @@ const layout = { blocks: props.blocks };
 const on = (key: string) => layout.blocks.some((b) => b.key === key && b.visible);
 
 // Featured panel (issue #119): the newest live featured story (not an announcement) gets its own panel, so the hero and the lists skip it.
-// When the panel is hidden, that story is an ordinary story again.
-const panel = on('featured') ? featuredPanelStory(stories) : undefined;
+const { panel, lead, side } = topStories(stories, on);
 const statlineText = statline(allStories, organization().areaServed, inPlaceWords);
-// Hero: other featured stories first, then newest
-const heroStories = oneOfEach(stories, (s) => !panel || storyKey(s) !== storyKey(panel));
-const featured = heroStories.filter((s) => s.data.featured);
-const heroPool = [...featured, ...heroStories.filter((s) => !s.data.featured)];
-const [heroLead, ...rest] = heroPool;
-const lead = on('hero') ? heroLead : undefined;
-const side = on('hero') ? rest.slice(0, 3) : [];
 const used = new Set([panel, lead, ...side].filter(Boolean).map((s) => storyKey(s)));
 const fresh = (list: typeof stories) => list.filter((s) => !used.has(storyKey(s)));
 
@@ -119,6 +111,10 @@ for (const b of layout.blocks) {
   else if (groups.at(-1)?.kind === 'run') groups.at(-1)!.keys.push(b.key);
   else groups.push({ kind: 'run', keys: [b.key] });
 }
+// Issue #283: a poll and a quiz (or two of either) one after the other share a row on a wide screen.
+const pairs = new Map<string, string>(), paired = new Set<string>();
+const askType = (key?: string) => !!key && ['poll', 'quiz'].includes(parts.get(key)?.part.type ?? '');
+for (const g of groups) for (let i = 0; i < g.keys.length - 1; i++) if (askType(g.keys[i]) && askType(g.keys[i + 1])) { pairs.set(g.keys[i], g.keys[i + 1]); paired.add(g.keys[++i]); }
 // With the introduction hidden the page still has exactly one h1, a screen-reader-only one before every block (even when only the spotlight shows).
 const srTitle = !groups.some((g) => g.keys.includes('intro'));
 // One photo loads first (fetchpriority high), decided from the real block order: the featured panel's or the lead's, whichever
@@ -247,7 +243,9 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
     </div>
     <a class="btn accent" href="/submit/">Submit a Story</a>
   </section>
-  )}{parts.has(key) && <HomePart id={key} shown={parts.get(key)!} />}
+  )}{parts.has(key) && !paired.has(key) && (pairs.has(key)
+    ? <div class="ip-two"><HomePart id={key} shown={parts.get(key)!} /><HomePart id={pairs.get(key)!} shown={parts.get(pairs.get(key)!)!} /></div>
+    : <HomePart id={key} shown={parts.get(key)!} />)}
     </>
   ))}
 </div>

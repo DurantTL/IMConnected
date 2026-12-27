@@ -1,0 +1,52 @@
+/* Motion choices (issue #283). Linked only when something differs from "As it is today". Each block follows one data-mo
+   attribute on <html>. Only transform, translate, scale and opacity move; never the element that takes the click; nothing
+   is ever invisible; the movement is off under prefers-reduced-motion and in print. The dashboard is left alone. */
+
+/* Off: a still page. Color changes on hover and focus stay; nothing slides, sweeps, zooms or settles. motion.js also tells
+   the site's own scripts to behave as for a reader who asked for less motion. */
+html[data-mo-still] *, html[data-mo-still] *::before, html[data-mo-still] *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+html[data-mo-still] body:not(.admin) .reading-progress { display: none; }
+html[data-mo-still] body:not(.admin) :is(.card, .featured-link):is(:hover, :focus-visible, :active) :is(.card-read svg, span[aria-hidden=true]),
+html[data-mo-still] body:not(.admin) :is(.intro-link, .spotlight-read, .home-news-heading > a, .board-read, .topic-directory > a):is(:hover, :focus-visible) :is(.card-read svg, span[aria-hidden=true]) { translate: none; }
+
+/* Pointing at or pressing a story. These replace today's zoom and bar. */
+html:is([data-mo-still], [data-mo-hover='none'], [data-mo-hover='line'], [data-mo-hover='lift']) body:not(.admin) :is(.card, .featured-link):is(:hover, :focus-visible, :active) .media img { transform: none; opacity: 1; }
+html:is([data-mo-hover='none'], [data-mo-hover='line'], [data-mo-hover='lift']) body:not(.admin) :is(.card, .featured-link)::after { display: none; }
+html:is([data-mo-hover='none'], [data-mo-hover='line'], [data-mo-hover='lift']) body:not(.admin) :is(.card, .featured-link):is(:hover, :focus-visible, :active) :is(.card-read svg, span[aria-hidden=true]) { translate: none; }
+html[data-mo-hover='none'] body:not(.admin) :is(.card, .featured-link):hover :is(h2, h3) { text-decoration: none; }
+html[data-mo-hover='line'] body:not(.admin) :is(.card, .featured-link):is(:hover, :focus-visible, :active) :is(h2, h3) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Lift: what is inside the card rises; the card itself, which takes the click, stays where it is. */
+  html[data-mo-hover='lift'] body:not(.admin) :is(.card, .featured-link) > * { transition: translate var(--dur-quick) var(--ease-out); }
+  html[data-mo-hover='lift'] body:not(.admin) :is(.card, .featured-link):focus-visible > * { translate: 0 -5px; }
+  html[data-mo-hover='lift'] body:not(.admin) :is(.card, .featured-link):active > * { translate: 0 -1px; }
+  html[data-mo-hover='zoom'] body:not(.admin) :is(.card, .featured-link):is(:focus-visible, :active) .media:not([data-fit=contain]) img { transform: scale(1.09); }
+
+  /* Headline, word by word (motion.js wraps the words and takes the wrapping off again). A fade only, on plain inline
+     words, so the headline keeps its exact lines and height. */
+  html[data-mo-words] .mo-word { animation: mo-word var(--dur-enter) var(--ease-out) backwards; animation-delay: calc(var(--i) * 70ms); }
+  html[data-mo-words] .mo-said .mo-word { animation: none; }
+
+  /* The main photo settles once, from very slightly larger, inside its own frame. A whole-photo fit never moves. */
+  html[data-mo-settle='on']:not(.imc-return) body:not(.admin) :is(.featured-link, .card.lead) .media:not([data-fit=contain]) > img,
+  html[data-mo-settle='on']:not(.imc-return) body:not(.admin) .article > figure:not(.design-opener) > a:not([data-fit=contain]) > img { animation: mo-settle 2.4s var(--ease-out) backwards; }
+  html[data-mo-settle='on'] body:not(.admin) .article > figure:not(.design-opener) > a { display: block; overflow: clip; }
+  html[data-mo-settle='none'] body:not(.admin) .design-opener img { animation: none !important; }
+}
+@media screen and (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html[data-mo-hover='lift'] body:not(.admin) :is(.card, .featured-link):hover:not(:active) > * { translate: 0 -5px; }
+  html[data-mo-hover='zoom'] body:not(.admin) :is(.card, .featured-link):hover .media:not([data-fit=contain]) img { transform: scale(1.09); }
+}
+
+/* Photos drift a little as the page is scrolled: the picture is a touch taller than its frame and slides inside it. */
+@supports (animation-timeline: view()) {
+  @media screen and (prefers-reduced-motion: no-preference) {
+    html[data-mo-drift] body:not(.admin) .card:not(.lead) .media:not([data-fit=contain]) { view-timeline-name: --mo-media; view-timeline-inset: 0px; }
+    html[data-mo-drift] body:not(.admin) .card:not(.lead) .media:not([data-fit=contain]) > img { position: relative; top: -6%; height: 112%; animation-name: mo-drift; animation-timing-function: linear; animation-fill-mode: both; animation-timeline: --mo-media; animation-range: cover; }
+  }
+}
+
+@keyframes mo-word { from { opacity: .2; } }
+@keyframes mo-settle { from { transform: scale(1.07); } }
+@keyframes mo-drift { from { translate: 0 -5%; } to { translate: 0 5%; } }

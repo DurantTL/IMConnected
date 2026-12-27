@@ -4,7 +4,7 @@ import { getSection, areaLabel } from '../lib/sections';
 import { langAttrs, storyUrl, type PublicStory } from '../lib/stories';
 import { ownName } from '../lib/languages';
 import { TYPE_BADGE } from '../lib/content-types';
-import { isFitWhole, photoFocusStyle, photoFrameAttrs } from '../lib/story-blocks';
+import { photoFocusStyle, photoFrameAttrs, wholeCrop } from '../lib/story-blocks';
 
 interface Props {
   story: PublicStory;
@@ -53,7 +53,7 @@ if (kickerMode === 'area') {
 }
 // A flyer shown whole uses the saved crop's whole-photo fit when there is one, else a plain paper-filled frame.
 const crop = d.photoFocus?.[0];
-const frameCrop = whole && !isFitWhole(crop) ? { ...(crop ?? { focalX: 50, focalY: 50 }), fit: 'contain' as const, fitFill: 'paper' as const } : crop;
+const frameCrop = whole ? wholeCrop(crop) : crop;
 const kickerShown = showKicker && !!(kickerSection || kickerSub);
 const typeMark = d.contentType ? TYPE_BADGE[d.contentType] : ''; // issue #259
 // Issue #267: the group's name, where the area label is shown.

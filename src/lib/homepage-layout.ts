@@ -99,9 +99,10 @@ function fillMissing(blocks: HomepageBlock[]): HomepageBlock[] {
 /**
  * `next` (checked by normalizeHomepageBlocks) with the stored blocks this version does not know put back where they were:
  * rails for a section a newer version added, blocks it added, parts beyond this version's limit, and fields it added to a
- * block or a part. No form here shows them, so no save may remove them.
+ * block or a part. No form here shows them, so no save may remove them; only “Restore default layout”, which says so first,
+ * drops the parts (`dropParts`).
  */
-export function keepUnknownBlocks(stored: unknown, next: readonly HomepageBlock[]): HomepageBlock[] {
+export function keepUnknownBlocks(stored: unknown, next: readonly HomepageBlock[], dropParts = false): HomepageBlock[] {
   const out = [...next], shown = new Set(readableHomepageBlocks(stored).map((b) => b.key));
   let after = -1;
   for (const raw of Array.isArray(stored) ? stored : []) {
@@ -117,11 +118,17 @@ export function keepUnknownBlocks(stored: unknown, next: readonly HomepageBlock[
     const unknown = isRailKey(block.key)
       ? typeof section === 'string' && !!section && !sections().some((s) => s.key === section)
       // A page part the editor showed and that is left out was removed by the person; one it did not show is kept.
-      : isPartKey(block.key) ? !shown.has(block.key)
+      : isPartKey(block.key) ? !dropParts && !shown.has(block.key)
       : !(FIXED_BLOCKS as readonly string[]).includes(block.key);
     if (unknown) out.splice(++after, 0, block);
   }
   return out;
+}
+
+/** The stored page parts this version does not show: over its limit, or of a kind it does not know. */
+export function keptPartKeys(stored: unknown): string[] {
+  const shown = new Set(readableHomepageBlocks(stored).map((b) => b.key));
+  return [...new Set((Array.isArray(stored) ? stored : []).map((b) => (b as HomepageBlock | null)?.key).filter((k): k is string => typeof k === 'string' && isPartKey(k) && !shown.has(k)))];
 }
 
 /** Strict: for saving. Refuses anything unknown, repeated, over the rail limit, or with an invalid section. Missing fixed blocks are added. */

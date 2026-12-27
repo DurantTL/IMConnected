@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import * as G from '../src/lib/style-guide.ts';
 import { findWording, inertInMarkdown, occurrences } from '../src/lib/wording.ts';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 18260), OLD_PORT = PORT + 1;
@@ -166,7 +167,7 @@ function rules() {
 
 // ---------- the same as the release before ----------
 const PUBLIC = ['/', '/news/', '/stories/synthetic-story/', '/stories.json', '/rss.xml', '/api/navigation', '/api/churches', '/submit/', '/search/', '/confirm/', '/churches/', '/issues/', '/style-guide/', '/no-such-page/'];
-const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+const same = (s) => withoutEntranceScript(withoutSearchDetails(s)).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
 /** The dashboard: also without the new menu and tab links, stylesheets and bundled script names (their hashes move). */
 // (Uploaded video, issue #258, added a Media storage link and a second upload form; issue #304 the Publishing rules link; issue #262 the Reader search link. That release's own tests look at them.)
 const sameAdmin = (s) => same(s).replaceAll('Feature, Photo essay and Scroll scenes', 'Feature and Photo essay').replace(/<label class="ed-design"><input[^>]*value="scrollScenes"(?:(?!<\/label>)[\s\S])*<\/label>/g, '').replace(/<li[^>]*>(?:(?!<\/li>)[\s\S])*\/admin\/(?:storage|publishing-rules|search|google|redirects|site-check)(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<form\b[^>]*action="\/api\/admin\/drafts\/\d+\/video"[^>]*>[\s\S]*?<\/form>/g, '').replace(/<li[^>]*>(?:(?!<\/li>)[\s\S])*\/admin\/style-guide(?:(?!<\/li>)[\s\S])*<\/li>/g, '').replace(/<a [^>]*href="\/admin\/style-guide[^"]*"[^>]*>(?:(?!<\/a>)[\s\S])*<\/a>/g, '')

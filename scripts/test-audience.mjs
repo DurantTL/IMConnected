@@ -22,6 +22,7 @@ import { COUNT_SCRIPT, stampCounting } from '../src/lib/audience-script.ts';
 import { FEATURE_KEYS, STARTS_OFF } from '../src/lib/features-rules.ts';
 import { featureOn, featuresOff, forgetFeatures } from '../src/lib/features.ts';
 import * as P7 from '../src/lib/permissions.ts';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 28450), BASE = `http://localhost:${PORT}`;
@@ -184,14 +185,14 @@ async function off() {
   await seedStories();
   const pages = [...PUBLIC, `/stories/${slugs().at(-1)}/`];
   // The one thing that is the time of asking.
-  const same = (r) => r.text.replace(/"generated":\s*"[^"]*"/, '');
+  const same = (r) => withoutEntranceScript(r.text).replace(/"generated":\s*"[^"]*"/, '');
   await start(base, dir);
   const was = {};
   for (const p of pages) was[p] = await get(p);
   await start(ROOT, dir);
   for (const p of pages) {
     const now = await get(p);
-    check(`${p} is byte for byte the same`, now.status === was[p].status && same(now) === same(was[p]) && (p === '/stories.json' || now.bytes.equals(was[p].bytes)), `${was[p].status} ${now.status} ${was[p].bytes.length} ${now.bytes.length}`);
+    check(`${p} is byte for byte the same`, now.status === was[p].status && same(now) === same(was[p]) && (p === '/stories.json' || withoutEntranceScript(now.bytes.toString('latin1')) === withoutEntranceScript(was[p].bytes.toString('latin1'))), `${was[p].status} ${now.status} ${was[p].bytes.length} ${now.bytes.length}`);
     check(`${p} has no counting script`, !now.text.includes('/api/count'));
   }
   check('the counting address is not there', (await count({ p: '/' })).status === 404 && (await get('/api/count')).status === 404);

@@ -1,0 +1,193 @@
+/* The parts a reader can use (issue #283). Linked only on a home page that shows one. Complete without parts.js; the
+   .is-* classes are added by it. Colors are tokens, so every color theme works; nothing moves by itself. */
+html body:not(.admin) .ip { container-type: inline-size; min-width: 0; overflow-wrap: anywhere; scroll-margin-top: 16px; }
+html body:not(.admin) .ip :is(ul, ol) { list-style: none; margin: 0; padding: 0; }
+html body:not(.admin) .ip :is(h3, p) { margin: 0; }
+html body:not(.admin) .ip .ip-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+html body:not(.admin) .ip .ip-count { margin: 0 auto 0 0; font-weight: 600; color: var(--ink-2); }
+html body:not(.admin) .ip .ip-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 48px; min-width: 48px; padding: 10px 20px; border: 2px solid var(--field-line); border-radius: var(--sd-r, 6px); background: var(--surface); color: var(--ink); font: 600 1rem/1.3 var(--sans); text-align: start; cursor: pointer; }
+html body:not(.admin) .ip .ip-btn:hover { border-color: var(--brand-text); }
+html body:not(.admin) .ip .ip-btn.ip-main { border-color: var(--brand-text); background: var(--brand-text); color: #fff; }
+html body:not(.admin) .ip .ip-btn:is([aria-disabled='true'], :disabled) { cursor: default; border-style: dashed; border-color: var(--line); background: var(--surface); color: var(--ink-3); }
+html body:not(.admin) .ip :is(.ip-btn, .ip-row, a, summary, input):focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+html body:not(.admin) .ip .ip-small { margin-top: 12px; font-size: .95rem; color: var(--ink-3); }
+
+/* A row readers swipe: the slider, and the magazine before its pages turn. */
+html body:not(.admin) .ip ul.ip-row, html body:not(.admin) .ip ol.ip-row { display: grid; grid-auto-flow: column; grid-auto-columns: min(82%, 340px); gap: 20px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scroll-padding-inline: 4px; scroll-behavior: auto; padding: 4px 4px 14px; margin: 0 -4px; }
+html body:not(.admin) .ip .ip-row > li { min-width: 0; scroll-snap-align: start; }
+html body:not(.admin) .part-slider .ip-row a { display: flex; flex-direction: column; gap: 10px; height: 100%; color: var(--ink); text-decoration: none; }
+html body:not(.admin) .part-slider .ip-shot { display: block; aspect-ratio: 4 / 3; overflow: clip; border-radius: var(--sd-r, 4px); background: var(--surface-2); }
+html body:not(.admin) .part-slider .ip-shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+html body:not(.admin) .part-slider .ip-title { font: 700 1.3rem/1.25 var(--serif); }
+html body:not(.admin) .part-slider a:is(:hover, :focus-visible) .ip-title { text-decoration: underline; text-underline-offset: 4px; }
+html body:not(.admin) .part-slider .ip-dek { color: var(--ink-2); font-size: 1rem; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+
+/* The magazine: paper pages in a row; with the script, one page on a phone and a spread on a wider screen. */
+html body:not(.admin) .part-flipbook .ip-book { align-items: stretch; }
+html body:not(.admin) .part-flipbook .ip-page { box-sizing: border-box; aspect-ratio: 3 / 4; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding: 24px; background: var(--surface); border: 1px solid var(--line); overflow: auto; }
+html body:not(.admin) .part-flipbook :is(.ip-cover, .ip-end) { background: var(--ink); border-color: var(--ink); color: #fff; align-items: center; text-align: center; }
+html body:not(.admin) .part-flipbook .ip-shot { display: block; min-height: 0; width: 100%; height: 100%; overflow: clip; }
+html body:not(.admin) .part-flipbook .ip-shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+html body:not(.admin) .part-flipbook .ip-shot[data-fit-fill='paper'] { background: var(--surface-2); }
+html body:not(.admin) .part-flipbook .ip-cover .ip-shot { flex: 1 1 0; height: auto; }
+html body:not(.admin) .part-flipbook .ip-cover .ip-shot[data-fit-fill='navy'] { background: none; }
+html body:not(.admin) .part-flipbook .ip-mast { font: 700 clamp(1.6rem, 3.2vw, 2.4rem)/1.1 var(--serif); text-wrap: balance; }
+html body:not(.admin) .part-flipbook .ip-line { font-weight: 600; letter-spacing: .06em; }
+html body:not(.admin) .part-flipbook .ip-end a { display: inline-flex; align-items: center; min-height: 44px; color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+html body:not(.admin) .part-flipbook .ip-plate { padding: 0; }
+/* An album of wide photos on tall pages would be mostly paper: its pages are square, each photo mounted on one. */
+html body:not(.admin) .part-flipbook .is-album .ip-page { aspect-ratio: 1; }
+html body:not(.admin) .part-flipbook .is-album .ip-plate { padding: clamp(12px, 3vw, 28px); }
+html body:not(.admin) .part-flipbook .is-album .ip-plate .ip-shot[data-fit-fill] { background: none; }
+html body:not(.admin) .part-flipbook .ip-words h3 { font: 700 clamp(1.4rem, 2.6vw, 2rem)/1.2 var(--serif); text-wrap: balance; }
+html body:not(.admin) .part-flipbook .ip-words p { color: var(--ink-2); line-height: 1.6; }
+html body:not(.admin) .part-flipbook .ip-words a { display: inline-flex; align-items: center; min-height: 44px; color: var(--brand-text); font-weight: 600; text-underline-offset: 4px; }
+@media screen {
+  html body:not(.admin) .part-flipbook ol.ip-row.is-book { grid-auto-flow: row; --page: min(480px, 66vh); grid-template-columns: minmax(0, var(--page)); justify-content: center; gap: 0; overflow: visible; padding: 0; margin: 0; perspective: 1600px; touch-action: pan-y; }
+  html body:not(.admin) .part-flipbook .is-book .ip-off { display: none; }
+  /* The browser keeps up and down; a sideways swipe turns the page. Each page can scroll, so each says so too. */
+  html body:not(.admin) .part-flipbook .is-book .ip-page { touch-action: pan-y; }
+  html body:not(.admin) .part-flipbook .is-book + .ip-controls { justify-content: center; }
+  html body:not(.admin) .part-flipbook .is-book + .ip-controls .ip-count { margin: 0; flex: 1 1 5.5rem; max-width: 9.5rem; text-align: center; }
+  html body:not(.admin) .part-flipbook .is-book + .ip-controls .ip-btn { padding-inline: 14px; white-space: nowrap; }
+}
+@media screen and (min-width: 700px) {
+  html body:not(.admin) .part-flipbook ol.ip-row.is-book { grid-template-columns: repeat(2, minmax(0, var(--page))); }
+  html body:not(.admin) .part-flipbook .is-book .ip-alone { grid-column: 1 / -1; justify-self: center; width: min(50%, var(--page)); } /* as large as a page of a spread, so the buttons stay put */
+  html body:not(.admin) .part-flipbook .is-book li:not(.ip-alone, .ip-off, .ip-right) { border-right: 0; }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  html body:not(.admin) .part-flipbook .is-book .ip-turn-on { animation: ip-turn-on var(--dur-medium) var(--ease-out); transform-origin: left center; }
+  html body:not(.admin) .part-flipbook .is-book .ip-turn-back { animation: ip-turn-back var(--dur-medium) var(--ease-out); transform-origin: right center; }
+}
+@keyframes ip-turn-on { from { transform: rotateY(-55deg); opacity: .4; } }
+@keyframes ip-turn-back { from { transform: rotateY(55deg); opacity: .4; } }
+
+/* Story map: a tile for each place, states in their true place among their neighbors (no borders are drawn or claimed). The
+   steps are one color of the theme; the count is always written. --u is one tile: as large as the board allows. */
+html body:not(.admin) .part-map .ip-map { display: grid; gap: 28px; grid-template-columns: minmax(0, 1fr); }
+html body:not(.admin) .part-map .ip-mapside { min-width: 0; }
+html body:not(.admin) .part-map .ip-mapbox { container-type: inline-size; overflow-x: auto; overscroll-behavior-x: contain; padding: 4px; margin: -4px; }
+html body:not(.admin) .part-map .ip-board { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+html body:not(.admin) .part-map .ip-tiles { --u: clamp(46px, calc((100cqi - var(--gaps)) / var(--n)), 210px); --h: max(46px, calc(var(--u) * .8)); --low: max(24px, calc(var(--u) * .34)); gap: 4px; justify-content: start; }
+html body:not(.admin) .part-map .ip-board > li { container-type: inline-size; min-width: 0; }
+html body:not(.admin) .part-map .ip-near { display: grid; place-items: center; background: var(--surface-2); border-radius: var(--sd-r, 4px); color: var(--ink-3); font-size: .8rem; font-weight: 600; line-height: 1; overflow: hidden; overflow-wrap: normal; }
+html body:not(.admin) .part-map .ip-board :is(a, button) { display: grid; align-content: space-between; justify-items: start; gap: 2px; box-sizing: border-box; width: 100%; height: 100%; min-height: 112px; margin: 0; padding: 14px 16px; border: 2px solid var(--field-line); border-radius: var(--sd-r, 4px); color: var(--ink); font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+html body:not(.admin) .part-map .ip-tiles :is(a, button) { min-height: 46px; }
+html body:not(.admin) .part-map :is(.ip-board, .ip-key) [data-level='1'] { background: color-mix(in srgb, var(--brand-text) 10%, var(--surface)); }
+html body:not(.admin) .part-map :is(.ip-board, .ip-key) [data-level='2'] { background: color-mix(in srgb, var(--brand-text) 24%, var(--surface)); }
+html body:not(.admin) .part-map :is(.ip-board, .ip-key) [data-level='3'] { background: color-mix(in srgb, var(--brand-text) 40%, var(--surface)); }
+html body:not(.admin) .part-map :is(.ip-board, .ip-key) [data-level='4'] { background: var(--brand-text); border-color: var(--brand-text); color: #fff; }
+html body:not(.admin) .part-map .ip-board .ip-place { font-weight: 700; font-size: 1.05rem; line-height: 1.2; }
+html body:not(.admin) .part-map .ip-board strong { font: 700 2.8rem/1 var(--serif); }
+html body:not(.admin) .part-map .ip-board .ip-unit { font-size: .95rem; }
+html body:not(.admin) .part-map .ip-code { display: none; font-weight: 700; font-size: min(.95rem, 48cqi); line-height: 1.1; white-space: nowrap; }
+/* A small tile: the two letters and the number; the whole name is still read out. */
+@container (max-width: 131px) {
+  html body:not(.admin) .part-map .ip-tiles :is(a, button) { padding: 4px 2px; align-content: center; justify-items: center; gap: 1px; }
+  html body:not(.admin) .part-map .ip-tiles .ip-code { display: block; }
+  html body:not(.admin) .part-map .ip-tiles :is(.ip-place, .ip-unit) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  html body:not(.admin) .part-map .ip-tiles strong { font-size: min(1.3rem, 60cqi); white-space: nowrap; }
+}
+html body:not(.admin) .part-map .ip-board :is(a, button) { position: relative; }
+html body:not(.admin) .part-map .ip-board button[aria-pressed='true'] { border-color: var(--ink); box-shadow: inset 0 0 0 3px var(--surface); }
+html body:not(.admin) .part-map .ip-board :is(a, button):hover { border-color: var(--ink); }
+html body:not(.admin) .part-map .ip-board :is(a, button):hover .ip-place { text-decoration: underline; text-underline-offset: 4px; }
+html body:not(.admin) .part-map .ip-key { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: .95rem; color: var(--ink-3); }
+html body:not(.admin) .part-map .ip-swatches { display: flex; gap: 3px; }
+html body:not(.admin) .part-map .ip-swatches i { width: 22px; height: 14px; border-radius: 2px; box-sizing: border-box; border: 1px solid var(--field-line); }
+html body:not(.admin) .part-map .ip-places { min-width: 0; display: grid; align-content: start; gap: 28px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+html body:not(.admin) .part-map .ip-placelist { min-width: 0; }
+html body:not(.admin) .part-map h3 { font: 700 1.5rem/1.2 var(--serif); margin-bottom: 12px; }
+html body:not(.admin) .part-map h3 span { font: 400 1rem var(--sans); color: var(--ink-3); }
+html body:not(.admin) .part-map .ip-placelist li { border-top: 1px solid var(--line); }
+html body:not(.admin) .part-map .ip-placelist a { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; align-items: center; min-height: 52px; padding: 10px 0; color: var(--ink); text-decoration: none; }
+html body:not(.admin) .part-map .ip-placelist .ip-shot { display: block; aspect-ratio: 4 / 3; overflow: clip; border-radius: var(--sd-r, 3px); background: var(--surface-2); }
+html body:not(.admin) .part-map .ip-placelist .ip-shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+html body:not(.admin) .part-map .ip-line-words { display: grid; gap: 3px; min-width: 0; }
+html body:not(.admin) .part-map .ip-placelist .ip-title { font: 700 1.1rem/1.3 var(--serif); }
+html body:not(.admin) .part-map .ip-placelist time { font-size: .9rem; color: var(--ink-3); }
+html body:not(.admin) .part-map .ip-placelist a:is(:hover, :focus-visible) .ip-title { text-decoration: underline; text-underline-offset: 4px; }
+@media screen { html body:not(.admin) .part-map .is-picking .ip-off { display: none; } }
+@container (min-width: 820px) {
+  html body:not(.admin) .part-map .ip-map.is-picking { grid-template-columns: minmax(0, min(54%, var(--w, 46%))) minmax(0, 1fr); gap: 48px; align-items: start; }
+}
+
+/* Before and after. */
+html body:not(.admin) .part-compare .ip-pair { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+html body:not(.admin) .part-compare figure { margin: 0; position: relative; min-width: 0; }
+html body:not(.admin) .part-compare img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--sd-r, 4px); }
+html body:not(.admin) .part-compare figcaption { margin-top: 8px; font-weight: 700; }
+@media screen {
+  html body:not(.admin) .part-compare .is-slide { position: relative; max-width: 960px; margin-inline: auto; --at: 50%; }
+  html body:not(.admin) .part-compare .is-slide .ip-pair { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  html body:not(.admin) .part-compare .is-slide figure { grid-area: 1 / 1; }
+  html body:not(.admin) .part-compare .is-slide figure + figure { clip-path: inset(0 0 0 var(--at)); }
+  html body:not(.admin) .part-compare .is-slide figcaption { position: absolute; left: 12px; top: 12px; margin: 0; padding: 4px 12px; background: var(--ink); color: #fff; border-radius: 4px; }
+  html body:not(.admin) .part-compare .is-slide figure + figure figcaption { left: auto; right: 12px; }
+  html body:not(.admin) .part-compare .ip-split { position: absolute; top: 0; bottom: 0; left: var(--at); width: 4px; margin-left: -2px; background: #fff; box-shadow: 0 0 0 1px var(--ink); pointer-events: none; }
+  html body:not(.admin) .part-compare .ip-split::after { content: '↔'; position: absolute; top: 50%; left: 50%; translate: -50% -50%; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); box-sizing: border-box; color: var(--ink); font-weight: 700; }
+  html body:not(.admin) .part-compare input[type='range'] { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: transparent; cursor: ew-resize; touch-action: pan-y; border: 0; padding: 0; border-radius: var(--sd-r, 4px); }
+  html body:not(.admin) .part-compare input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; width: 44px; height: 88px; opacity: 0; }
+  html body:not(.admin) .part-compare input[type='range']::-moz-range-thumb { width: 44px; height: 88px; opacity: 0; border: 0; }
+  html body:not(.admin) .part-compare .is-slide input:focus-visible ~ .ip-split::after { outline: 3px solid var(--focus); outline-offset: 2px; }
+}
+
+/* Timeline: a rail with the dates on it. Few and short entries step across a wide screen; more of them run in two columns. */
+html body:not(.admin) .part-timeline .ip-time { margin-left: 7px; }
+html body:not(.admin) .part-timeline .ip-time > li { position: relative; display: grid; gap: 6px; padding: 0 0 32px 28px; border-left: 2px solid var(--field-line); break-inside: avoid; }
+html body:not(.admin) .part-timeline .ip-time > li:last-child { padding-bottom: 0; }
+html body:not(.admin) .part-timeline .ip-time > li::before { content: ''; position: absolute; left: -8px; top: 8px; width: 14px; height: 14px; border-radius: 50%; background: var(--brand-text); }
+html body:not(.admin) .part-timeline .ip-when { font: 700 1.7rem/1.1 var(--serif); color: var(--brand-text); }
+html body:not(.admin) .part-timeline h3 { font: 700 1.2rem/1.35 var(--serif); }
+html body:not(.admin) .part-timeline p { color: var(--ink-2); max-width: 60ch; }
+@container (min-width: 820px) {
+  html body:not(.admin) .part-timeline .ip-columns { columns: 2; column-gap: 64px; }
+  html body:not(.admin) .part-timeline .ip-columns > li { margin-left: 1px; }
+  html body:not(.admin) .part-timeline .ip-steps { margin: 0; display: grid; grid-template-columns: repeat(var(--steps), minmax(0, 1fr)); }
+  html body:not(.admin) .part-timeline .ip-steps > li { align-content: start; padding: 30px 28px 0 0; border-left: 0; border-top: 2px solid var(--field-line); }
+  html body:not(.admin) .part-timeline .ip-steps > li::before { left: 0; top: -9px; width: 16px; height: 16px; }
+  html body:not(.admin) .part-timeline .ip-steps .ip-when { font-size: 2.1rem; margin-bottom: 4px; }
+}
+
+/* Poll and quiz: one card, the question large, answers as wide buttons. With room, the question stands on the left and the
+   answers on the right; two of them one after the other share a row. */
+html body:not(.admin) :is(.ip-poll, .ip-quiz) { box-sizing: border-box; padding: clamp(18px, 4vw, 40px); background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--brand-text); border-radius: var(--sd-r, 8px); }
+html body:not(.admin) .ip .ip-question { font: 700 clamp(1.3rem, 2.6vw, 1.75rem)/1.3 var(--serif); text-wrap: balance; }
+html body:not(.admin) .ip-poll form { margin: 16px 0 0; min-width: 0; }
+html body:not(.admin) .ip-poll form .ip-btn { margin-top: 6px; }
+html body:not(.admin) .ip-poll .ip-choice { display: flex; align-items: center; gap: 14px; min-height: 52px; box-sizing: border-box; padding: 10px 14px; margin-bottom: 10px; border: 2px solid var(--field-line); border-radius: var(--sd-r, 6px); cursor: pointer; font-weight: 600; }
+html body:not(.admin) .ip-poll .ip-choice:has(input:checked) { border-color: var(--brand-text); background: var(--brand-soft); color: var(--ink); }
+html body:not(.admin) .ip-poll input { width: 24px; height: 24px; margin: 0; flex: none; accent-color: var(--brand-text); }
+html body:not(.admin) .ip-poll .ip-results { margin-top: 18px; display: grid; gap: 14px; }
+html body:not(.admin) .ip-poll .ip-results li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; font-weight: 600; }
+html body:not(.admin) .ip-poll .ip-bar { grid-column: 1 / -1; display: block; height: 12px; background: var(--surface-2); border-radius: 6px; overflow: clip; }
+html body:not(.admin) .ip-poll .ip-bar i { display: block; height: 100%; background: var(--brand-text); transform: scaleX(var(--w)); transform-origin: left; }
+html body:not(.admin) .ip-quiz .ip-questions > li { padding: 0 0 24px; margin-bottom: 24px; border-bottom: 1px solid var(--line); }
+html body:not(.admin) .ip-quiz .ip-questions > li:last-child { border: 0; margin: 0; padding: 0; }
+html body:not(.admin) .ip-quiz .ip-questions ul { list-style: disc; padding-left: 24px; margin: 10px 0; }
+html body:not(.admin) .ip-quiz summary { min-height: 44px; padding: 10px 0; box-sizing: border-box; font-weight: 600; cursor: pointer; color: var(--brand-text); }
+html body:not(.admin) .ip-quiz .ip-note { display: block; color: var(--ink-3); font-size: .95rem; }
+@media screen { html body:not(.admin) .ip-quiz.is-playing .ip-questions { display: none; } }
+html body:not(.admin) .ip-quiz .ip-answers { display: grid; gap: 10px; margin-top: 16px; }
+html body:not(.admin) .ip-quiz .ip-answers .ip-btn { justify-content: space-between; gap: 12px; width: 100%; }
+html body:not(.admin) .ip-quiz .ip-answers .ip-btn.ip-right-answer { border-style: solid; border-color: var(--brand-text); background: var(--brand-soft); color: var(--ink); }
+html body:not(.admin) .ip-quiz .ip-answers .ip-btn.ip-wrong-answer { border-style: solid; border-color: var(--ink); background: var(--surface); color: var(--ink); }
+html body:not(.admin) .ip-quiz .ip-said { margin-top: 14px; font-weight: 700; min-height: 1.5em; }
+html body:not(.admin) .ip-quiz .ip-score { font: 700 clamp(2.6rem, 8vw, 4rem)/1.1 var(--serif); color: var(--brand-text); }
+
+@container (min-width: 820px) {
+  html body:not(.admin) :is(.ip-poll, .ip-play) { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-template-rows: auto 1fr; column-gap: 56px; }
+  html body:not(.admin) .ip :is(.ip-poll > .ip-question, .ip-asked .ip-question) { font-size: clamp(1.75rem, 3cqi, 2.4rem); line-height: 1.2; }
+  html body:not(.admin) .ip-poll > :is(form, .ip-results) { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; align-content: start; }
+  html body:not(.admin) .ip-poll > :is(.ip-question, .ip-small), html body:not(.admin) .ip-play > :is(.ip-asked, .ip-after) { grid-column: 1; }
+  html body:not(.admin) .ip-play > .ip-answers { grid-column: 2; grid-row: 1 / span 2; margin-top: 0; align-content: start; }
+}
+html body:not(.admin) .ip-asked > .ip-small { margin: 0 0 6px; }
+@media (min-width: 900px) {
+  html body:not(.admin) .ip-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto 1fr; column-gap: 32px; }
+  html body:not(.admin) .ip-two > .ip { container-type: normal; display: grid; grid-row: 1 / span 2; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; row-gap: 0; }
+  html body:not(.admin) .ip-two > .ip > :is(.ip-poll, .ip-quiz) { grid-row: 2; }
+}
+
+@media print { html body:not(.admin) .ip :is(.ip-controls, input[type='range'], .ip-split, .ip-play, form button) { display: none !important; } html body:not(.admin) .ip .ip-row { grid-auto-flow: row !important; overflow: visible !important; } html body:not(.admin) .part-map .ip-board :is(a, button) { background: none; border: 1px solid #000; color: #000; box-shadow: none; } html body:not(.admin) .part-map .ip-key { display: none; } }

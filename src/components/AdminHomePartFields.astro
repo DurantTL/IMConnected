@@ -7,9 +7,11 @@ export interface Picking { slot: number; q: string; page: number; pages: number;
 interface Props {
   part: HomePart; i: number; k: string; canPick: boolean; picking?: Picking;
   authors: { id: number; name: string; visible: boolean }[];
+  /** A saved reader poll's totals, and whether "Reset" is waiting for its second press. */
+  votes?: { totals: number[]; choices: string[]; confirming: boolean };
   /** Photos the library no longer offers. */ gone: Set<string>;
 }
-const { part, i, k, canPick, picking, authors, gone } = Astro.props;
+const { part, i, k, canPick, picking, authors, votes, gone } = Astro.props;
 const f = PART_FIELDS[part.type];
 const n = (name: string) => `p.${i}.${name}`;
 const act = (value: string) => ({ type: 'submit' as const, name: 'action', value, formnovalidate: true, formaction: `/admin/homepage#block-${k}` });
@@ -22,8 +24,12 @@ const rows = <T,>(filled: T[], limit: number, blank: T) => {
 const links = f.links ? rows(part.links ?? [], f.links, { label: '', href: '' }) : null;
 const questions = f.questions ? rows(part.questions ?? [], f.questions, { q: '', a: '' }) : null;
 const chosen = (part.photos ?? []).filter((p) => p.sha);
-const slots = f.photos ? [...chosen, ...(chosen.length < f.photos ? [{ sha: '', alt: '' }] : [])] : [];
+// A comparison always has its two places, so taking “Before” off leaves “After” where it is.
+const slots = part.type === 'compare' ? [0, 1].map((j) => part.photos?.[j] ?? { sha: '', alt: '' }) : f.photos ? [...chosen, ...(chosen.length < f.photos ? [{ sha: '', alt: '' }] : [])] : [];
 const ticked = new Set(part.people ?? []);
+const entries = f.entries ? rows(part.entries ?? [], f.entries, { when: '', title: '', text: '' }) : null;
+const quiz = f.quiz ? rows(part.quiz ?? [], f.quiz, { q: '', answers: [] as string[], right: 0, note: '' }) : null;
+const all = votes?.totals.reduce((a, b) => a + b, 0) ?? 0;
 const offered = authors.filter((a) => a.visible);
 // Hidden since they were chosen. Kept until removed (a profile can come back) and counted, so they are always mentioned.
 const kept = authors.filter((a) => !a.visible && ticked.has(a.id)).map((a) => a.id);
@@ -51,11 +57,46 @@ const kept = authors.filter((a) => !a.visible && ticked.has(a.id)).map((a) => a.
   </fieldset>;
   return <>{questions.open.map(row)}{questions.more.length > 0 && <details class="pf-more"><summary>More questions</summary>{questions.more.map((q, j) => row(q, j + questions.from))}</details>}</>;
 })()}
+{f.mapBy && <label class="pf">Group the stories by<select id={`first-${k}-by`} name={n('mapBy')}><option value="state" selected={part.mapBy !== 'group'}>State of the church</option><option value="group" selected={part.mapBy === 'group'}>Group</option></select><span class="pf-hint">Stories count where their church page, or their group, says they are. States are drawn as tiles where they are on a map; groups are a row of tiles. Places with no story are not counted.</span></label>}
+{part.type === 'compare' && <p class="admin-note">Choose two photos of the same view: the first is “Before”, the second is “After”. Both are needed.</p>}
+{part.type === 'flipbook' && <p class="admin-note">Leave the photos empty to turn the pages of the latest issue and its stories. Or choose two or more photos for an album.</p>}
+{part.type === 'slider' && <p class="admin-note">The newest stories with a photo are shown, up to ten. Stories the featured panel and the top stories already show are skipped when enough others remain. When there are fewer than two, this part is not shown.</p>}
+{f.poll && <>
+  <label class="pf">Question<input name={n('question')} value={part.question ?? ''} /></label>
+  <label class="pf">Answers, one on each line<span class="pf-hint">Two to {f.poll} answers. Changing the question or the answers starts the count again.</span><textarea name={n('choices')} rows="4">{(part.choices ?? []).join('\n')}</textarea></label>
+  <label class="pf">Last day to vote <span class="pf-hint">(optional, Central Time)</span><input type="date" name={n('closes')} value={part.closes ?? ''} /></label>
+  <p class="admin-note">Only the number of votes for each answer is kept: no names, addresses or cookies. Each browser is asked to vote once, which a person can get around, so treat the result as a conversation starter, not a ballot.</p>
+  {votes && <div class="pf-votes" id={`votes-${k}`} tabindex="-1">
+    <p><strong>Votes so far: {all}</strong> <span class="pf-hint">(for the question as it is saved)</span></p>
+    {all > 0 && <ul>{votes.choices.map((c, j) => <li>{c}: {votes.totals[j]}</li>)}</ul>}
+    {votes.confirming ? <><p role="alert">Set every count of this poll to zero? People who voted can then vote again. This cannot be undone.</p><div class="pf-photo-buttons"><button class="cms-btn" {...act(`poll-reset-yes:${i}`)}>Yes, reset the votes</button><button class="cms-btn secondary" {...act('close')}>Keep them</button></div></>
+      : <button class="cms-btn secondary" {...act(`poll-reset:${i}`)}>Reset the votes</button>}
+  </div>}
+</>}
+{entries && (() => {
+  const row = (e: { when: string; title: string; text: string }, j: number) => <fieldset class="pf-question">
+    <legend>Entry {j + 1}</legend>
+    <label class="pf">Date or year<input name={n(`when.${j}`)} value={e.when} /></label>
+    <label class="pf">What happened<input name={n(`title.${j}`)} value={e.title} /></label>
+    <label class="pf">A few words <span class="pf-hint">(optional)</span><textarea name={n(`words.${j}`)} rows="2">{e.text}</textarea></label>
+  </fieldset>;
+  return <>{entries.open.map(row)}{entries.more.length > 0 && <details class="pf-more"><summary>More entries</summary>{entries.more.map((e, j) => row(e, j + entries.from))}</details>}</>;
+})()}
+{quiz && (() => {
+  const row = (q: { q: string; answers: string[]; right: number; note?: string }, j: number) => <fieldset class="pf-question">
+    <legend>Question {j + 1}</legend>
+    <label class="pf">Question<input name={n(`qq.${j}`)} value={q.q} /></label>
+    <label class="pf">Answers, one on each line<span class="pf-hint">Two to four.</span><textarea name={n(`qa.${j}`)} rows="4">{q.answers.join('\n')}</textarea></label>
+    <label class="pf">Which one is right?<select name={n(`qr.${j}`)}><option value="">Choose</option>{[1, 2, 3, 4].map((v) => <option value={v} selected={q.right === v}>Answer {v}</option>)}</select></label>
+    <label class="pf">Note after answering <span class="pf-hint">(optional, for example a verse to read)</span><input name={n(`qn.${j}`)} value={q.note ?? ''} /></label>
+  </fieldset>;
+  return <>{quiz.open.map(row)}{quiz.more.length > 0 && <details class="pf-more"><summary>More questions</summary>{quiz.more.map((q, j) => row(q, j + quiz.from))}</details>}<p class="admin-note">A reader’s answers and score stay in their browser. Nothing is sent or saved.</p></>;
+})()}
 {f.photos && <div class="pf-photos">
   {slots.map((p, j) => <div class="pf-photo">
     <input type="hidden" name={n(`sha.${j}`)} value={p.sha} />
     {gone.has(p.sha) ? <span class="pf-nophoto">No longer in the library</span> : p.sha ? <img src={`/api/admin/media/${p.sha}`} alt="" loading="lazy" /> : <span class="pf-nophoto" aria-hidden="true">No photo</span>}
-    <label class="pf">Describe {f.photos === 1 ? 'the photo' : `photo ${j + 1}`} for people who can’t see it<input name={n(`alt.${j}`)} value={p.alt} /></label>
+    <label class="pf">Describe {part.type === 'compare' ? (j ? 'the “After” photo' : 'the “Before” photo') : f.photos === 1 ? 'the photo' : `photo ${j + 1}`} for people who can’t see it<input name={n(`alt.${j}`)} value={p.alt} /></label>
     <div class="pf-photo-buttons">
       {canPick && <button class="cms-btn secondary" {...act(`pick:${i}:${j}`)}>{p.sha ? 'Change photo' : 'Choose a photo'}<span class="sr-only"> {j + 1}</span></button>}
       {p.sha && <button class="cms-btn secondary" {...act(`unpick:${i}:${j}`)}>Remove photo<span class="sr-only"> {j + 1}</span></button>}

@@ -2,7 +2,8 @@
 // One page part of the home page (issue #282, part two). Every word is the person's own plain text, escaped here by Astro.
 // Its CSS is public/site-design/home.css, linked only when the page has a part.
 import { formatDate } from '../lib/site';
-import { PART_INFO } from '../lib/homepage-parts';
+import { INTERACTIVE_TYPES, PART_INFO } from '../lib/homepage-parts';
+import InteractivePart from './InteractivePart.astro';
 import type { ShownPart } from '../lib/homepage-data';
 
 interface Props { id: string; shown: ShownPart }
@@ -12,7 +13,7 @@ const heading = part.heading ?? '';
 const headingId = `${id}-title`;
 const paragraphs = (part.text ?? '').split(/\n+/).filter(Boolean);
 ---
-<section class={`block home-part part-${part.type}`} aria-labelledby={heading ? headingId : undefined} aria-label={heading ? undefined : PART_INFO[part.type].label}>
+{INTERACTIVE_TYPES.includes(part.type) ? <InteractivePart id={id} shown={shown} /> : <section class={`block home-part part-${part.type}`} aria-labelledby={heading ? headingId : undefined} aria-label={heading ? undefined : PART_INFO[part.type].label}>
   {part.type === 'quote' ? (
     <figure class="part-quote-figure">
       <blockquote><p>{part.text}</p></blockquote>
@@ -45,4 +46,4 @@ const paragraphs = (part.text ?? '').split(/\n+/).filter(Boolean);
       {part.type === 'people' && <ul class="part-faces">{people.map((p) => <li>{p.photo ? <img src={p.photo.src} alt={p.photo.alt} loading="lazy" decoding="async" /> : <span class="part-initial" aria-hidden="true">{[...p.name][0]}</span>}<a href={p.href}>{p.name}</a>{p.title && <span>{p.title}</span>}</li>)}</ul>}
     </>
   )}
-</section>
+</section>}

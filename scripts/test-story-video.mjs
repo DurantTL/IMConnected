@@ -21,6 +21,7 @@ import { normalizeStoryBlocks, escapeStoryBlocks, unescapeStoryBlockPlainText, s
 import { allowSlowUploads } from '../src/lib/slow-uploads.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { createMediaArchive, extractMediaArchive } from '../src/lib/db/backup-core.mjs';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
@@ -637,7 +638,7 @@ try {
   if (process.env.MAIN_DIR) {
     const old = await start(PORT + 3, {}, path.resolve(process.env.MAIN_DIR));
     const swap = (s) => s.replaceAll(old.base, BASE).replaceAll(`localhost:${PORT + 3}`, `localhost:${PORT}`);
-    const bare = (s) => s.replace(/(\/_astro\/[\w@.-]+?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2');
+    const bare = (s) => withoutEntranceScript(s).replace(/(\/_astro\/[\w@.-]+?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2');
     const mine = await page(plainSlug);
     const theirs = swap(await (await get(`/stories/${plainSlug}/`, null, {}, 'GET', old.base)).text());
     check('a story without video renders byte for byte as the previous release renders it (built file hashes aside)', bare(mine) === bare(theirs), `${mine.length} ${theirs.length}`);
