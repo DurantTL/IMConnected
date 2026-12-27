@@ -715,7 +715,7 @@ async function reviewTests() {
     mock.next('name', { error });
     await req('admin', 'POST', '/admin/social/connect', formWith(await connectPage(), 'value="check"'));
     o = await (async () => { const p = await create('editor'); const up = await upload('editor', p); mock.next('photo', { error }); await confirm('editor', p, up.batch); return { s: (await wait(p))[0] }; })();
-    check(`${JSON.stringify(error)} ends nothing`, o.s.state === 'failed' && sends(kept_)[0].state === 'waiting' && !(await connectPage()).includes('data-again'), `${o.s.state} ${sends(kept_)[0].code}`);
+    check(`${JSON.stringify(error)} ends nothing`, o.s?.state === 'failed' && sends(kept_)[0].state === 'waiting' && !(await connectPage()).includes('data-again'), `${o.s?.state} ${sends(kept_)[0].code}`);
   }
   // The app's details are missing for a moment (kept only in the server's environment, say).
   const had = token();
