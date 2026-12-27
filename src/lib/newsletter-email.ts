@@ -136,18 +136,27 @@ const TILES = ['#d6f0ea', '#ffe58a', '#ffd9cc', '#d9e8ff'];
 // The longest word must fit on one line, also where the look's own font is missing and a wider one stands in (no phone has
 // Impact, for one), so letters are counted wide. Outlook for Windows widens the whole email instead of breaking a word.
 const WIDE: Record<string, number> = { poster: 0.78, bold: 0.74, letter: 0.62 };
-function wordFit(text: string, size: number, room: number, wide: number): number {
-  const longest = Math.max(1, ...text.split(/[\s-]+/).map((w) => w.length));
-  return Math.max(12, Math.min(size, Math.floor(room / (longest * wide))));
+/** The longest run of letters a browser would not break. Scripts written without spaces and web addresses don't count. */
+function longestWord(text: string): number {
+  const plain = text.replace(/\S+:\/\/\S+|www\.\S+|\S+@\S+/g, ' ').replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/gu, ' ');
+  return Math.max(1, ...plain.split(/[\s/\-\u2010-\u2015|]+/).map((w) => w.length));
 }
+/** Never under `least`: past that a word breaks instead. */
+function wordFit(text: string, size: number, room: number, wide: number, least = 12): number {
+  return Math.max(Math.min(least, size), Math.min(size, Math.floor(room / (longestWord(text) * wide))));
+}
+/** Large words may go on a new line after a slash, which browsers don't do by themselves. */
+const large = (text: string): string => words(text).replace(/\/(?=[^\s/<])/g, '/<wbr>');
+/** A headline stays clearly larger than the words under it. */
+const LEAST = 19;
 const nameSize = (look: string, name: string, size: number, line: number): number => wordFit(name, size, line, look === 'calm' ? 1.1 : WIDE[look] ?? 0.66);
 /** `caps`: set in capitals, and in some looks spaced out. */
-const headSize = (look: string, text: string, size: number, room: number, caps = false): number => wordFit(text, size, room, look === 'poster' ? WIDE.poster : caps ? 0.94 : WIDE[look] ?? 0.6);
-/** Large words get a phone size of their own, in four steps. */
-const PHONE = [36, 30, 24, 20, 17, 14];
+const headSize = (look: string, text: string, size: number, room: number, caps = false): number => wordFit(text, size, room, look === 'poster' ? WIDE.poster : caps ? 0.94 : WIDE[look] ?? 0.6, LEAST);
+/** Large words get a phone size of their own, in steps. */
+const PHONE = [36, 30, 24, 21, LEAST];
 function phoneClass(look: string, text: string, size: number, caps = false): string {
   const fits = headSize(look, text, 36, look === 'hand' || look === 'bright' || look === 'poster' ? 236 : 264, caps);
-  const step = PHONE.find((x) => x <= fits) ?? 14;
+  const step = PHONE.find((x) => x <= fits) ?? LEAST;
   return size > step ? ` class="b${step}"` : '';
 }
 
@@ -233,7 +242,7 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
     const when = story.eventDate ? eventLine(story.eventDate, story.lang || lang) : '';
     return {
       head: (story.groupName ? p(words(story.groupName), `${letters(body, 14, 20, align, `font-weight:bold;${key === 'classic' || key === 'calm' ? 'text-transform:uppercase;letter-spacing:2px;' : ''}`)}${say(key === 'classic' && !b.color ? on(s.accent, bg, quiet) : quiet, bg)}`, 8) : '')
-        + `<h2${phoneClass(key, w.title, size)} style="margin:0 0 ${lead ? 14 : 8}px;${letters(font, size, Math.round(size * H.line), align, H.more)}"><a href="${esc(url)}" style="${say(titleInk, bg, 'the title')}text-decoration:${under};">${words(w.title)}</a></h2>`,
+        + `<h2${phoneClass(key, w.title, size)} style="margin:0 0 ${lead ? 14 : 8}px;${letters(font, size, Math.round(size * H.line), align, H.more)}"><a href="${esc(url)}" style="${say(titleInk, bg, 'the title')}text-decoration:${under};">${large(w.title)}</a></h2>`,
       rest: (when ? p(words(when), `${letters(body, 16, 24, align, 'font-weight:bold;')}${say(b.color || on(key === 'poster' ? s.color : L.ink, bg), bg)}`, 8) : '')
         + (w.summary ? p(words(w.summary), `${letters(body, lead && key !== 'letter' ? L.size + 1 : L.size, L.line, align)}${say(ink, bg)}`, 14) : '')
         + storyLink(w.button, url, bg, align, b.color),
@@ -319,7 +328,7 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
       if (!b.text) return '';
       const caps = !b.bg && (key === 'classic' || key === 'bold' || key === 'letter');
       const size = headSize(key, b.text, b.size || H.heading, room - (key === 'bright' || key === 'hand' ? 70 : 0), caps);
-      const h2 = (color: string, back: string, where: Side, more = '') => `<h2${phoneClass(key, b.text, size, caps)} style="margin:0;${letters(font, size, Math.round(size * (key === 'calm' ? 1.3 : H.line + 0.06)), where, H.more + more)}${say(b.color || color, back)}">${words(b.text)}</h2>`;
+      const h2 = (color: string, back: string, where: Side, more = '') => `<h2${phoneClass(key, b.text, size, caps)} style="margin:0;${letters(font, size, Math.round(size * (key === 'calm' ? 1.3 : H.line + 0.06)), where, H.more + more)}${say(b.color || color, back)}">${large(b.text)}</h2>`;
       if (b.bg) return put(h2(ink, bg, align));
       if (key === 'classic') return put(box(h2(on(s.color, bg), bg, side(b, 'center'), 'text-transform:uppercase;letter-spacing:3px;'), `border-top:1px solid ${s.color};border-bottom:1px solid ${s.color};padding:9px 0;`));
       if (key === 'bright') return put(`<table ${OPEN} align="${align}"><tr>${cell(h2(textOn(s.accent), s.accent, align), 'padding:9px 20px 10px;border-radius:0 22px 22px 0;', s.accent)}</tr></table>`);
@@ -333,7 +342,7 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
     if (b.type === 'quote') {
       if (!b.text) return '';
       const size = headSize(key, b.text, b.size || H.quote, room - 60);
-      const said = (color: string, back: string, where: Side, more = '') => p(words(b.text).replace(/\n/g, '<br>'), `${letters(font, size, Math.round(size * (H.line + 0.16)), where, more)}${say(b.color || color, back)}`, b.who ? 10 : 0, phoneClass(key, b.text, size))
+      const said = (color: string, back: string, where: Side, more = '') => p(large(b.text).replace(/\n/g, '<br>'), `${letters(font, size, Math.round(size * (H.line + 0.16)), where, more)}${say(b.color || color, back)}`, b.who ? 10 : 0, phoneClass(key, b.text, size))
         + (b.who ? p(`&#8212;&nbsp;${words(b.who)}`, `${letters(body, 16, 24, where)}${say(b.color || on(L.muted, back, color), back)}`, 0) : '');
       if (b.bg) return put(said(ink, bg, align));
       if (key === 'classic') return put(box(said(on(s.accent, bg), bg, side(b, 'center'), 'font-style:italic;'), `border-top:3px double ${s.accent};border-bottom:3px double ${s.accent};padding:20px 24px;`));

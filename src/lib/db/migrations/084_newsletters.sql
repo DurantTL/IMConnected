@@ -33,11 +33,13 @@ CREATE TABLE newsletter_pictures (
 
 -- Which editions mention which picture: a picture has a public address only while a row here names it.
 -- `kept` = 1: the edition was done or exported with it, so it may be in an email already sent and stays whatever the edition
--- becomes. `story` is the slug its photo was copied from, or ''.
+-- becomes. `story` is the slug its photo was copied from, or ''. `whole` is the uncut copy a cut one was made from (or the
+-- file itself), so both are taken down together.
 CREATE TABLE newsletter_edition_pictures (
   edition_id INTEGER NOT NULL REFERENCES newsletter_editions(id) ON DELETE CASCADE,
   file TEXT NOT NULL,
   story TEXT NOT NULL DEFAULT '',
+  whole TEXT NOT NULL DEFAULT '',
   kept INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (edition_id, file, story)
 ) STRICT;

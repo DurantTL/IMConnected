@@ -6,12 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDb } from './db';
 import { audit } from './auth/audit';
-import { newsletterReach, type Actor } from './permissions';
+import { can, newsletterReach, type Actor } from './permissions';
 import { loadActor } from './draft-access';
 import { tx } from './drafts';
 import { mediaDir, resolveMediaFile } from './media';
 import { getStoryBySlug, type Story } from './story-store';
-import { hiddenKindSql } from './features';
+import { featureOn, hiddenKindSql } from './features';
 import { mainLanguage } from './translations';
 import { languageName } from './languages';
 import { currentGroups, groupNames, groupsOn } from './groups';
@@ -89,14 +89,16 @@ export function openEditions(actor: Actor | null): { id: number; name: string }[
 }
 
 /** The newsletter editions that hold a copy of a story's photo: by name where the person may open them, else only counted. */
-export interface PhotoCopies { names: string[]; kept: boolean; others: number }
+export interface PhotoCopies { names: string[]; kept: boolean; others: number; off: boolean }
 export function editionsWithPhotosOf(actor: Actor | null, slugs: readonly string[]): Map<string, PhotoCopies> {
   const out = new Map<string, PhotoCopies>();
   if (!slugs.length) return out;
+  // With newsletters off nobody opens an edition; someone who can turn them on is told that.
+  const off = !featureOn('newsletters') && can(actor, 'features.manage');
   const rows = getDb().prepare(`SELECT p.story, e.id, e.name, e.group_key, MAX(p.kept) AS kept FROM newsletter_edition_pictures p JOIN newsletter_editions e ON e.id = p.edition_id
     WHERE p.story IN (${slugs.map(() => '?').join(',')}) GROUP BY p.story, e.id ORDER BY e.updated_at DESC, e.id DESC`).all(...slugs) as Row[];
   for (const r of rows) {
-    const copies = out.get(String(r.story)) ?? { names: [], kept: false, others: 0 };
+    const copies = out.get(String(r.story)) ?? { names: [], kept: false, others: 0, off };
     if (visible(actor, String(r.group_key))) { copies.names.push(String(r.name)); copies.kept ||= r.kept === 1; } else copies.others++;
     out.set(String(r.story), copies);
   }
@@ -105,9 +107,9 @@ export function editionsWithPhotosOf(actor: Actor | null, slugs: readonly string
 /** What someone about to unpublish a story should know about its photo in newsletters, or ''. */
 export function photoCopyNote(copies: PhotoCopies | undefined): string {
   if (!copies) return '';
-  const { names, kept, others } = copies, more = names.length - 3;
+  const { names, kept, others, off } = copies, more = names.length - 3;
   const mine = !names.length ? '' : `A copy of its photo stays in the newsletter ${names.length === 1 ? 'edition' : 'editions'} ${names.slice(0, 3).map((n) => `“${n}”`).join(', ')}${more > 0 ? ` and ${more} more` : ''}. If the photo should go, remove the story there too${kept ? ', then use “Take down” under Send, because a finished newsletter keeps its photos' : ''}.`;
-  const theirs = !others ? '' : `${names.length ? 'So does' : 'A copy of its photo stays in'} ${others === 1 ? 'a newsletter edition' : `${others} newsletter editions`} you can’t open here. Ask an administrator if the photo should go.`;
+  const theirs = !others ? '' : `${names.length ? 'So does' : 'A copy of its photo stays in'} ${others === 1 ? 'a newsletter edition' : `${others} newsletter editions`}${off ? '. If the photo should go, turn Email newsletters on under Features and take it down there.' : ' you can’t open here. Ask an administrator if the photo should go.'}`;
   return [mine, theirs].filter(Boolean).join(' ');
 }
 
@@ -292,8 +294,8 @@ const picturesOf = (data: EditionData): string[] => [...new Set(data.blocks.flat
 function mention(id: number, data: EditionData, done: boolean): void {
   const db = getDb();
   db.prepare('DELETE FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 0').run(id);
-  const add = db.prepare('INSERT INTO newsletter_edition_pictures (edition_id, file, story, kept) VALUES (?, ?, ?, ?) ON CONFLICT (edition_id, file, story) DO UPDATE SET kept = MAX(kept, excluded.kept)');
-  for (const { pic } of data.blocks) for (const file of new Set([pic.file, pic.full])) if (file) add.run(id, file, /^story:([^:]+):/.exec(pic.from)?.[1] ?? '', done ? 1 : 0);
+  const add = db.prepare('INSERT INTO newsletter_edition_pictures (edition_id, file, story, whole, kept) VALUES (?, ?, ?, ?, ?) ON CONFLICT (edition_id, file, story) DO UPDATE SET kept = MAX(kept, excluded.kept)');
+  for (const { pic } of data.blocks) for (const file of new Set([pic.file, pic.full])) if (file) add.run(id, file, /^story:([^:]+):/.exec(pic.from)?.[1] ?? '', pic.full || pic.file, done ? 1 : 0);
 }
 /** The email was taken out to be sent: its pictures must last. */
 export function keepPictures(id: number): void {
@@ -301,31 +303,37 @@ export function keepPictures(id: number): void {
 }
 export const exportedBefore = (id: number): boolean => !!getDb().prepare('SELECT 1 FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 1 LIMIT 1').get(id);
 
-/** Photos an edition no longer shows but keeps for an email that may have been sent. One entry is a story's photos, or a file. */
-export interface KeptPhoto { key: string; story: string; files: string[] }
+/** Photos an edition no longer shows but keeps for an email that may have been sent. One entry is a story's photos, or one photo. */
+export interface KeptPhoto { key: string; name: string; story: string; files: string[] }
 export function keptPhotos(id: number, data: EditionData): KeptPhoto[] {
   const now = new Set(picturesOf(data)), out = new Map<string, KeptPhoto>();
-  for (const r of getDb().prepare('SELECT file, story FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 1 ORDER BY story, file').all(id) as Row[]) {
-    const file = String(r.file), story = String(r.story), key = story ? `story:${story}` : `file:${file}`;
+  for (const r of getDb().prepare('SELECT file, story, whole FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 1 ORDER BY story, whole, file').all(id) as Row[]) {
+    const file = String(r.file), story = String(r.story), key = story ? `story:${story}` : `file:${String(r.whole) || file}`;
     if (now.has(file)) continue;
-    const held = out.get(key) ?? { key, story, files: [] };
+    const held = out.get(key) ?? { key, story, files: [], name: story ? getStoryBySlug(story)?.title || story : 'an uploaded or library photo' };
     held.files.push(file);
     out.set(key, held);
   }
   return [...out.values()];
 }
-/** On purpose, after a confirmation: the photo's address closes, also for emails already sent. `value`: another edition still has it. */
-export function takeDownPhoto(userId: number, id: number, key: string, ip?: string): Result<boolean> {
+/**
+ * On purpose, after a confirmation: the photo's address closes, also for emails already sent. `value`: who still has it, if
+ * anyone. The version moves, so a builder left open can't put the photo back by undoing and saving.
+ */
+export function takeDownPhoto(userId: number, id: number, key: string, ip?: string): Result<'gone' | 'here' | 'elsewhere'> {
   return tx(() => {
     const held = getEdition(loadActor(userId), id);
     if (!held) return fail('hidden');
     if (held.newer) return fail('newer');
     const photo = keptPhotos(id, held.data).find((x) => x.key === key);
     if (!photo) return fail('invalid', 'That photo was taken down already, or is still in the edition. Remove it from the edition first.');
-    const drop = getDb().prepare('DELETE FROM newsletter_edition_pictures WHERE edition_id = ? AND file = ? AND story = ?');
+    const db = getDb();
+    const drop = db.prepare('DELETE FROM newsletter_edition_pictures WHERE edition_id = ? AND file = ? AND story = ?');
     for (const file of photo.files) drop.run(id, file, photo.story);
+    db.prepare('UPDATE newsletter_editions SET version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?').run(userId, Date.now(), id);
     audit('newsletter.photo_down', { userId, target: String(id), detail: { files: photo.files.length }, ip });
-    return { ok: true, value: photo.files.some(pictureMentioned) };
+    const other = db.prepare('SELECT 1 FROM newsletter_edition_pictures WHERE file = ? AND edition_id <> ? LIMIT 1');
+    return { ok: true, value: photo.files.some((file) => other.get(file, id)) ? 'elsewhere' : photo.files.some(pictureMentioned) ? 'here' : 'gone' };
   });
 }
 
@@ -422,7 +430,7 @@ export function duplicateEdition(userId: number, id: number, ip?: string): Resul
       .run(name, String(held.subject), String(held.preview), String(held.group_key), held.issue == null ? null : Number(held.issue), date, String(held.data), userId, now, userId, now).lastInsertRowid);
     const { newer, ...data } = readData(String(held.data));
     // Only what the copy itself shows; everything noted when this version can't read all of it.
-    if (newer) getDb().prepare('INSERT INTO newsletter_edition_pictures (edition_id, file, story) SELECT ?, file, story FROM newsletter_edition_pictures WHERE edition_id = ?').run(copy, id);
+    if (newer) getDb().prepare('INSERT INTO newsletter_edition_pictures (edition_id, file, story, whole) SELECT ?, file, story, whole FROM newsletter_edition_pictures WHERE edition_id = ?').run(copy, id);
     else mention(copy, data, false);
     audit('newsletter.duplicate', { userId, target: String(copy), detail: { from: id }, ip });
     return { ok: true, value: copy };

@@ -116,3 +116,9 @@ export const trayHtml = (items: readonly TrayStory[], used: ReadonlySet<string>,
 export const trayCount = (from: number, to: number, total: number, searched: boolean): string => (total === 0
   ? (searched ? 'No story on the site matches.' : 'No story is on the site yet.')
   : `Showing ${from === 1 ? '' : `${from} to `}${to} of ${total} ${total === 1 ? 'story' : 'stories'}${searched ? ' that match' : ' on the site'}.`);
+
+/** Send: photos the edition no longer shows but keeps for emails already sent, each with a way to take it down. */
+export function keptHtml(id: number, pictures: string, kept: readonly { key: string; name: string; files: string[] }[]): string {
+  if (!kept.length) return '';
+  return `<h3>Photos kept for sent emails</h3><p class="nl-hint">These are not in the edition any more, but an email already sent may show them.</p><ul class="nl-kept-photos">${kept.map((k) => `<li><img class="nl-kept" src="${esc(`${pictures}${k.files[0]}`)}" alt="" loading="lazy"><span>From ${esc(k.name)}</span> <a class="nl-link" href="/admin/newsletters/${id}?confirm=${esc(encodeURIComponent(`photo:${k.key}`))}">Take down<span class="nl-sr"> the photo from ${esc(k.name)}</span>…</a></li>`).join('')}</ul>`;
+}
