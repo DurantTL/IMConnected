@@ -22,6 +22,7 @@ import { COUNT_SCRIPT, stampCounting } from '../src/lib/audience-script.ts';
 import { FEATURE_KEYS, STARTS_OFF } from '../src/lib/features-rules.ts';
 import { featureOn, featuresOff, forgetFeatures } from '../src/lib/features.ts';
 import * as P7 from '../src/lib/permissions.ts';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 28450), BASE = `http://localhost:${PORT}`;
@@ -184,7 +185,7 @@ async function off() {
   await seedStories();
   const pages = [...PUBLIC, `/stories/${slugs().at(-1)}/`];
   // The one thing that is the time of asking.
-  const same = (r) => r.text.replace(/"generated":\s*"[^"]*"/, '');
+  const same = (r) => withoutEntranceScript(r.text).replace(/"generated":\s*"[^"]*"/, '');
   await start(base, dir);
   const was = {};
   for (const p of pages) was[p] = await get(p);

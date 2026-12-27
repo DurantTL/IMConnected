@@ -75,11 +75,11 @@ function start(): void {
   document.addEventListener('visibilitychange', () => { if (document.hidden) for (const animation of running.values()) animation.finish(); });
   // A block being pressed stays where it is until the click, or its link would slide out from under the pointer.
   let pressed: Node | null = null, byPointer = false, letGo = 0;
-  const released = (wait: number) => { clearTimeout(letGo); letGo = window.setTimeout(() => { pressed = null; for (const animation of running.values()) if (animation.playState === 'paused') animation.play(); }, wait); };
-  addEventListener('pointerdown', (event) => { clearTimeout(letGo); pressed = event.target as Node; byPointer = true; for (const [el, animation] of running) if (el.contains(pressed)) { const now = animation.currentTime; animation.pause(); animation.currentTime = now; } }, true); // set again, as pause() alone takes hold a frame later
+  const released = (wait: number) => { clearTimeout(letGo); letGo = window.setTimeout(() => { letGo = 0; pressed = null; for (const animation of running.values()) if (animation.playState === 'paused') animation.play(); }, wait); };
+  addEventListener('pointerdown', (event) => { clearTimeout(letGo); letGo = 0; pressed = event.target as Node; byPointer = true; for (const [el, animation] of running) if (el.contains(pressed)) { const now = animation.currentTime; animation.pause(); animation.currentTime = now; } }, true); // set again, as pause() alone takes hold a frame later
   addEventListener('click', () => { if (pressed) released(0); }, true);
   for (const type of ['pointerup', 'pointercancel', 'dragend']) addEventListener(type, () => { if (pressed) released(350); }, true);
-  addEventListener('pointermove', (event) => { if (pressed && !event.buttons) released(350); }, true); // released outside the window
+  addEventListener('pointermove', (event) => { if (pressed && !event.buttons && !letGo) released(350); }, true); // released outside the window; further moves don't put it off
   addEventListener('keydown', () => { byPointer = false; }, true);
   // Keyboard focus is shown in place at once, never on a waiting or moving item. Focus from a press is left alone.
   document.addEventListener('focusin', (event) => {

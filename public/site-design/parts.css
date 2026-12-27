@@ -53,7 +53,7 @@ html body:not(.admin) .part-flipbook .ip-words a { display: inline-flex; align-i
 }
 @media screen and (min-width: 700px) {
   html body:not(.admin) .part-flipbook ol.ip-row.is-book { grid-template-columns: repeat(2, minmax(0, var(--page))); }
-  html body:not(.admin) .part-flipbook .is-book .ip-alone { grid-column: 1 / -1; justify-self: center; width: min(100%, var(--page)); }
+  html body:not(.admin) .part-flipbook .is-book .ip-alone { grid-column: 1 / -1; justify-self: center; width: min(50%, var(--page)); } /* as large as a page of a spread, so the buttons stay put */
   html body:not(.admin) .part-flipbook .is-book li:not(.ip-alone, .ip-off, .ip-right) { border-right: 0; }
 }
 @media screen and (prefers-reduced-motion: no-preference) {
@@ -81,13 +81,13 @@ html body:not(.admin) .part-map :is(.ip-board, .ip-key) [data-level='4'] { backg
 html body:not(.admin) .part-map .ip-board .ip-place { font-weight: 700; font-size: 1.05rem; line-height: 1.2; }
 html body:not(.admin) .part-map .ip-board strong { font: 700 2.8rem/1 var(--serif); }
 html body:not(.admin) .part-map .ip-board .ip-unit { font-size: .95rem; }
-html body:not(.admin) .part-map .ip-code { display: none; font-weight: 700; font-size: .95rem; line-height: 1.1; }
+html body:not(.admin) .part-map .ip-code { display: none; font-weight: 700; font-size: min(.95rem, 48cqi); line-height: 1.1; white-space: nowrap; }
 /* A small tile: the two letters and the number; the whole name is still read out. */
 @container (max-width: 131px) {
   html body:not(.admin) .part-map .ip-tiles :is(a, button) { padding: 4px 2px; align-content: center; justify-items: center; gap: 1px; }
   html body:not(.admin) .part-map .ip-tiles .ip-code { display: block; }
   html body:not(.admin) .part-map .ip-tiles :is(.ip-place, .ip-unit) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  html body:not(.admin) .part-map .ip-tiles strong { font-size: 1.3rem; }
+  html body:not(.admin) .part-map .ip-tiles strong { font-size: min(1.3rem, 60cqi); white-space: nowrap; }
 }
 html body:not(.admin) .part-map .ip-board :is(a, button) { position: relative; }
 html body:not(.admin) .part-map .ip-board button[aria-pressed='true'] { border-color: var(--ink); box-shadow: inset 0 0 0 3px var(--surface); }

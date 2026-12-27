@@ -28,12 +28,12 @@
   /* What the reader is doing with the pointer: a pressed word or block stays where it is until the press is over. */
   let pressed = null, byPointer = false, letGo = 0;
   const onRelease = new Set();
-  const released = (wait) => { clearTimeout(letGo); letGo = setTimeout(() => { pressed = null; for (const run of [...onRelease]) run(); }, wait); };
-  addEventListener('pointerdown', (e) => { clearTimeout(letGo); pressed = e.target; byPointer = true; }, true);
+  const released = (wait) => { clearTimeout(letGo); letGo = setTimeout(() => { letGo = 0; pressed = null; for (const run of [...onRelease]) run(); }, wait); };
+  addEventListener('pointerdown', (e) => { clearTimeout(letGo); letGo = 0; pressed = e.target; byPointer = true; }, true);
   // The click comes just after the release (a little later by touch), so the release waits for it.
   addEventListener('click', () => { if (pressed) released(0); }, true);
   for (const type of ['pointerup', 'pointercancel', 'dragend']) addEventListener(type, () => { if (pressed) released(350); }, true);
-  addEventListener('pointermove', (e) => { if (pressed && !e.buttons) released(350); }, true); // released outside the window
+  addEventListener('pointermove', (e) => { if (pressed && !e.buttons && !letGo) released(350); }, true); // released outside the window; further moves don't put it off
   addEventListener('keydown', () => { byPointer = false; }, true);
 
   // Languages written without spaces between words have no words to show one by one.

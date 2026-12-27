@@ -30,7 +30,7 @@ export default async function review(browser) {
   let server = await site(browser, 'review');
   check('review: the parts are saved', (await saveParts()).status === 200);
   // STEPS=swipes,resets runs only those. With KEEP_GOING a step that stops is one failed check, and the next one runs.
-  for (const step of [presses, headlines, swipes, setUp, photos, languages, resets, editor, map, looks]) {
+  for (const step of [presses, headlines, swipes, steadyButtons, setUp, photos, languages, resets, editor, map, looks]) {
     if (process.env.STEPS && !process.env.STEPS.split(',').includes(step.name)) continue;
     try { await step(browser); } catch (e) { if (!process.env.KEEP_GOING) throw e; check(`${step.name} runs to its end`, false, String(e).slice(0, 200)); }
   }
@@ -98,6 +98,23 @@ async function presses(browser) {
       await context.close();
     }
     check(`arriving, ${name}: every press on a link or button counts and the block holds still under it`, !lost.length && !moved.length && pressed === 9, [...lost, ...moved].join(' | '));
+  }
+  // Pressed, dragged off and let go without a click: the block goes on, however long the mouse keeps moving.
+  for (const [name, design] of [['today’s movement', {}], ['lively', set('lively')]]) {
+    await save(design);
+    const { context, page } = await visit(browser);
+    await delay(400);
+    await page.evaluate(() => document.querySelector('.cta a').scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await delay(80);
+    const held = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'paused' && a.effect?.target?.contains(document.querySelector('.cta a')) && a.effect.target.matches('[data-motion]')).length);
+    const r = await page.evaluate(() => { const b = document.querySelector('.cta a').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height * 0.75]; });
+    await page.mouse.move(...r); await page.mouse.down(); await delay(60);
+    const during = await held();
+    await page.mouse.move(r[0], r[1] + 150, { steps: 3 }); await page.mouse.up();
+    for (let i = 0; i < 25; i++) { await page.mouse.move(r[0] + (i % 2) * 6, r[1] + 150); await delay(40); }
+    const after = await held();
+    check(`arriving, ${name}: a press let go elsewhere holds the block only a moment, even while the mouse keeps moving`, during === 1 && after === 0, `held while pressed ${during}, a second after ${after}`);
+    await context.close();
   }
   // Keyboard focus still ends an entrance at once.
   for (const [name, design] of [['today’s movement', {}], ['lively', set('lively')]]) {
@@ -201,6 +218,20 @@ async function swipes(browser) {
     const y = await page.evaluate(() => scrollY);
     await drag(4, -220);
     check(`touch ${width}: a finger moving up scrolls the page and turns nothing`, await where() === back && (await page.evaluate(() => scrollY)) > y + 80, `${await where()} ${y} > ${await page.evaluate(() => scrollY)}`);
+    await context.close();
+  }
+}
+
+/* The page buttons stay under the pointer from the cover to the last page. */
+async function steadyButtons(browser) {
+  for (const width of [720, 768, 1024, 1280]) {
+    const { context, page } = await visit(browser, '/', { width, height: 1000, reduce: true });
+    const book = page.locator(`#${KEYS.flipbook}`), next = book.getByRole('button', { name: 'Turn page' });
+    await next.scrollIntoViewIfNeeded();
+    const top = () => next.evaluate((b) => Math.round(b.getBoundingClientRect().top + scrollY));
+    const seen = [await top()];
+    while (seen.length < 40 && await next.evaluate((b) => !b.disabled && b.getAttribute('aria-disabled') !== 'true')) { await next.click(); await delay(60); seen.push(await top()); }
+    check(`magazine, ${width}: the buttons stay in place on every page`, seen.length > 3 && Math.max(...seen) - Math.min(...seen) <= 1, seen.join(' '));
     await context.close();
   }
 }
@@ -424,6 +455,13 @@ async function map(browser) {
       check(`map, ${states.length} states, ${width}: darker for more, and the stories ${width > 1000 ? 'beside' : 'below'} it`, every.every((a) => every.every((b) => a.count <= b.count || a.level >= b.level)) && (width > 1000 ? m.list.left >= m.board.right && Math.abs(m.list.top - m.board.top) < 40 : m.list.top > m.board.top + m.board.h - 60), JSON.stringify([m.list, m.board]));
       await context.close();
     }
+  }
+  {
+    const { context, page } = await visit(browser, '/', { width: 390, reduce: true });
+    await page.addStyleTag({ content: 'html{font-size:200%}' });
+    const broken = await page.evaluate((k) => [...document.querySelectorAll(`#${k} [data-place] :is(.ip-code, strong)`)].filter((e) => { const r = document.createRange(); r.selectNodeContents(e); return new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size !== 1 || r.getBoundingClientRect().width > e.closest('[data-place]').getBoundingClientRect().width; }).map((e) => e.textContent), KEYS.map);
+    check('map, 390 and 200% text: the two letters and the number stay on one line inside their tile', !broken.length, broken.join(' '));
+    await context.close();
   }
   link(['IA', 'MO']);
   // By group: not states, so a tidy row of tiles.
