@@ -193,7 +193,7 @@ const sent = edition.status === 'done' || exportedBefore(id);
         <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={edition.version} />
         <h2>Delete “{edition.name}”?</h2>
         <p>This cannot be undone. Emails already sent from it will lose their pictures.</p>
-        <button type="submit" name="do" value="delete" class="danger">Delete the edition</button>
+        <button type="submit" name="do" value="delete" class="cms-btn danger">Delete the edition</button>
         <a class="nl-link" href={`/admin/newsletters/${id}`}>Keep it</a>
       </form>
     )}
@@ -203,7 +203,7 @@ const sent = edition.status === 'done' || exportedBefore(id);
         <h2>{goes.files.length === 1 ? 'Take this photo down?' : `Take down these ${goes.files.length} pictures?`}</h2>
         <div class="nl-goes">{goes.files.map((file, i) => <img class="nl-kept" src={`${PICTURES}${file}`} alt={`Picture ${i + 1} from ${goes.name}`} />)}</div>
         <p>From {goes.name}. Emails already sent will show an empty space there. This cannot be undone.</p>
-        <button type="submit" name="do" value="takedown" class="danger">Take it down</button>
+        <button type="submit" name="do" value="takedown" class="cms-btn danger">Take it down</button>
         <a class="nl-link" href={`/admin/newsletters/${id}`}>Keep it</a>
       </form>
     )}
