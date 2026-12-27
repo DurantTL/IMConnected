@@ -128,6 +128,12 @@ export const GUIDES: Guide[] = [
     'Nothing is sent from here. Your email service fills the unsubscribe link and postal address.',
     'If an administrator has connected a newsletter service, “Create a draft” under “Send” puts it there for you to check and send.',
   ]),
+  g('social', 'social', 'Make pictures and words for social networks', 'social facebook instagram threads linkedin post story square carousel video quote event share caption plan', '/admin/social', [
+    'Press “New post”, choose a story, event or newsletter and what to make, then “Make the pictures”.',
+    'Change the words, photos and colours of each picture and press “Save changes”. Under “Words”, check the words for each network.',
+    'Press “Save every picture, both sizes” for a ZIP file, or make a video under “Video”.',
+    'Under “Post”, copy the words, open the network, add the pictures yourself, then press “I posted it”. The site posts nothing.',
+  ]),
   g('newsletter-services', 'newsletter-services', 'Connect a newsletter service', 'mailchimp constant contact brevo kit resend connect key audience sender draft', '/admin/newsletter-services', [
     'Under “Connect”, enter the key from your newsletter service and press “Save”. You will be asked for your second step.',
     'Under “Choose”, pick the service, the audience and the sender that editions should use, then press “Save choice”.',
@@ -325,7 +331,7 @@ export const GUIDES: Guide[] = [
 /** The screens of this person's menu, under the names guides use. */
 export function openScreens(actor: Actor): Set<string> {
   // The Newsletter group is one of two screens (issue #275): with one of them it stands for that one only.
-  const names = (group: { key: string; href: string }) => (group.key === 'photos' ? 'media' : group.key !== 'newsletter' ? group.key : group.href === '/admin/issues' ? 'issues' : 'newsletters');
+  const names = (group: { key: string; href: string }) => (group.key === 'photos' ? 'media' : group.key !== 'newsletter' ? group.key : group.href === '/admin/issues' ? 'issues' : group.href === '/admin/social' ? 'social' : 'newsletters');
   return new Set(newMenu(actor).flatMap((group) => [names(group), ...group.items.map((i) => i.key)]));
 }
 

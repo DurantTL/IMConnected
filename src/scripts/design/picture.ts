@@ -149,6 +149,8 @@ interface Piece {
   photo: { key: string; px: number; py: number } | null;
   words: Words[];
   parts: Piece[];
+  /** The content of a phone screen, which a video may move (PaintOptions.roll). */
+  rolls: boolean;
 }
 
 const EMPTY = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
@@ -234,7 +236,7 @@ function readPiece(element: Element, root: ShadowRoot, turns: Map<Element, Piece
     dash: style.borderTopStyle === 'dashed' ? { width: px(style.borderTopWidth), color: style.borderTopColor } : null,
     shape: null,
     photo: isImage ? { key: element.getAttribute('data-key') ?? '', px: atX, py: atY } : null,
-    words: [], parts: [],
+    words: [], parts: [], rolls: element.classList.contains('ds-scroll'),
   };
   if (element instanceof SVGElement) {
     const path = element.querySelector(':scope > path');
@@ -309,6 +311,8 @@ export interface PaintOptions {
   background?: boolean;
   /** The one layer as if it did not blend (the video lays it on itself). */
   plain?: boolean;
+  /** How far the content of phone screens has moved up, as a share of its height (social videos, issue #277). */
+  roll?: number;
 }
 
 /** A design ready to be drawn, as often as needed. */
@@ -385,6 +389,8 @@ export async function prepare(source: Source, size: SizeKey, width: number, sign
       ctx.translate(-p.turn.x, -p.turn.y);
     }
     if (p.cut) ctx.clip(p.cut);
+    // Inside the phone screen's own clip, so the glass stays still and what is on it moves.
+    if (p.rolls && options.roll) ctx.translate(0, -options.roll * p.h);
     if (p.op < 1) ctx.globalAlpha = p.op;
     if (p.fill && !(p === top && options.background === false)) {
       ctx.save();

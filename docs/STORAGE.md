@@ -90,6 +90,8 @@ Migration `061_email_settings.sql` (additive; only `src/lib/mail/` reads or writ
 
 ## Rolling back
 
+**Social posts** (issue #277, migration `088_social_posts.sql`, additive): `social_posts` (name, source, group, set, data JSON, planned time, version), `social_marks` ("I posted it", per network) and `social.edit` seeded for administrators, Editors and Conference communicators. No photo is copied and no story, draft or edition column changes. **Rolling back** to the release before it is safe: it ignores the tables and the permission, and everything returns after updating again. See [SOCIAL.md](SOCIAL.md).
+
 **Studio designs** (issue #273, migration `083_designs.sql`, additive): `designs` (one story's design: name, version, data JSON; deleted with its draft row), `design_templates`, and `design.use` / `design.manage` seeded for the built-in roles. The release before ignores the tables and permissions; designs return after updating again. See [STUDIO.md](STUDIO.md).
 
 **Site check** (issue #265, migration `078_site_check.sql`, additive): stores nothing of its own; it only seeds `sitecheck.view` for the built-in Administrator and Editor roles. The release before ignores the permission: its Roles screen says the Editor role has one it doesn't know, and saving there keeps it.

@@ -1,0 +1,381 @@
+// Social posts (issue #277): the only reader and writer of `social_posts` and `social_marks`, and the one answer to who
+// may see a post and which photos it may still show. Nothing here writes to a story, a draft or an edition, no photo is
+// copied, and nothing is ever posted or sent. Every write checks the person and the version again inside its transaction
+// and audits ids and network keys only (never words or links).
+import { getDb } from './db';
+import { audit } from './auth/audit';
+import { can, socialReach, type Actor } from './permissions';
+import { loadActor } from './draft-access';
+import { tx } from './drafts';
+import { resolveMediaFile } from './media';
+import { getStoryBySlug, type Story } from './story-store';
+import { featureOn, hiddenKindSql } from './features';
+import { currentGroups, groupNames, groupsOn } from './groups';
+import { getSection } from './sections';
+import { organization } from './organization';
+import { siteUrl } from './draft-http';
+import { shownName } from './last-change';
+import { libraryFile, getLibraryItem, listLibrary, parseLibraryFilter } from './media-library';
+import { getEdition, listEditions } from './newsletter-store';
+import { chicagoLocalToMs } from './scheduled-publish';
+import { NETWORKS, NET_KEYS, SOCIAL_SETS, TONES, WORDS_MAX, isColors, isNet, isSet, postLink, startWords, type ColorKey, type NetKey, type SetKey, type ToneKey, type WordsFrom } from './social-rules';
+import { ADDABLE, SOCIAL_LIMITS, emptyData, makeSet, makeSlide, photoBoxes, readData, recolor, setPhoto, setWords, slideKeys, wordBoxes, writeData, type PhotoRef, type PostData, type SetWords, type Slide } from './social-sets';
+
+export type PostError = 'hidden' | 'forbidden' | 'invalid' | 'conflict' | 'newer';
+export type Result<T> = { ok: true; value: T } | { ok: false; error: PostError; message: string };
+export const MESSAGES: Record<PostError, string> = {
+  hidden: 'That post was not found.', forbidden: 'You don’t have permission to do that.', invalid: 'That could not be saved.',
+  conflict: 'Someone else saved this post first. What you have here was not saved.',
+  newer: 'This post was made by a newer version of the site, so it can be looked at but not changed.',
+};
+const fail = <T>(error: PostError, message = ''): Result<T> => ({ ok: false, error, message: message || MESSAGES[error] });
+type Row = Record<string, unknown>;
+
+export interface Mark { network: NetKey; at: number; by: string; link: string }
+export interface Post {
+  id: number; title: string; sourceKind: 'story' | 'edition'; sourceRef: string; group: string; set: SetKey;
+  data: PostData; newer: boolean; planAt: number | null; version: number; updatedAt: number; updatedByName: string; marks: Mark[];
+}
+
+const marksOf = (id: number): Mark[] =>
+  (getDb().prepare('SELECT m.network, m.posted_at, m.link, u.name FROM social_marks m LEFT JOIN users u ON u.id = m.posted_by WHERE m.post_id = ?').all(id) as Row[])
+    .flatMap((r) => (isNet(r.network) ? [{ network: r.network, at: Number(r.posted_at), by: shownName(r.name), link: String(r.link) }] : []))
+    .sort((a, b) => NET_KEYS.indexOf(a.network) - NET_KEYS.indexOf(b.network));
+
+function fromRow(r: Row): Post {
+  const read = readData(String(r.data));
+  const known = isSet(r.set_kind) && (r.source_kind === 'story' || r.source_kind === 'edition');
+  return {
+    id: Number(r.id), title: String(r.title), sourceKind: r.source_kind === 'edition' ? 'edition' : 'story', sourceRef: String(r.source_ref), group: String(r.group_key),
+    set: isSet(r.set_kind) ? r.set_kind : 'news', data: read.data, newer: read.newer || !known, planAt: r.plan_at == null ? null : Number(r.plan_at), version: Number(r.version),
+    updatedAt: Number(r.updated_at), updatedByName: shownName(r.by_name), marks: marksOf(Number(r.id)),
+  };
+}
+const SELECT = 'SELECT p.*, u.name AS by_name FROM social_posts p LEFT JOIN users u ON u.id = p.updated_by';
+const visible = (actor: Actor | null, group: string): boolean => {
+  const reach = socialReach(actor);
+  return reach === null || (group !== '' && reach.includes(group));
+};
+/** null = no such post for this person (the page answers 404). */
+export function getPost(actor: Actor | null, id: number): Post | null {
+  const r = getDb().prepare(`${SELECT} WHERE p.id = ?`).get(id) as Row | undefined;
+  return r && visible(actor, String(r.group_key)) ? fromRow(r) : null;
+}
+
+export const PAGE_SIZE = 30;
+export const FILTERS = [{ key: 'all', label: 'All' }, { key: 'planned', label: 'Planned' }, { key: 'posted', label: 'Posted' }, { key: 'unplanned', label: 'Not planned' }] as const;
+export type FilterKey = (typeof FILTERS)[number]['key'];
+export const readFilter = (v: unknown): FilterKey => FILTERS.find((f) => f.key === v)?.key ?? 'all';
+const FILTER_SQL: Record<FilterKey, string> = {
+  all: '', planned: 'p.plan_at IS NOT NULL', posted: 'EXISTS (SELECT 1 FROM social_marks m WHERE m.post_id = p.id)', unplanned: 'p.plan_at IS NULL',
+};
+function scope(actor: Actor | null): { sql: string; args: string[] } | null {
+  const reach = socialReach(actor);
+  if (reach === null) return { sql: '', args: [] };
+  return reach.length ? { sql: `p.group_key IN (${reach.map(() => '?').join(',')})`, args: reach } : null;
+}
+export function listPosts(actor: Actor | null, filter: FilterKey, page: number): { items: Post[]; total: number; page: number; pages: number } {
+  const own = scope(actor);
+  if (!own) return { items: [], total: 0, page: 1, pages: 1 };
+  const where = [own.sql, FILTER_SQL[filter]].filter(Boolean).join(' AND ');
+  const sql = where ? ` WHERE ${where}` : '';
+  const total = Number((getDb().prepare(`SELECT COUNT(*) AS n FROM social_posts p${sql}`).get(...own.args) as { n: number }).n);
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const at = Math.min(Math.max(1, Math.floor(page) || 1), pages);
+  const order = filter === 'planned' ? 'p.plan_at, p.id' : 'p.updated_at DESC, p.id DESC';
+  const rows = getDb().prepare(`${SELECT}${sql} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...own.args, PAGE_SIZE, (at - 1) * PAGE_SIZE) as Row[];
+  return { items: rows.map(fromRow), total, page: at, pages };
+}
+/** For the calendar: the planned posts this person may see, from `from` to before `to` (ms). */
+export function plannedPosts(actor: Actor | null, from: number, to: number, group: string | null): { id: number; title: string; planAt: number; posted: boolean }[] {
+  const own = scope(actor);
+  if (!own) return [];
+  const where = ['p.plan_at >= ?', 'p.plan_at < ?', own.sql, group === null ? '' : 'p.group_key = ?'].filter(Boolean).join(' AND ');
+  const rows = getDb().prepare(`SELECT p.id, p.title, p.plan_at, EXISTS (SELECT 1 FROM social_marks m WHERE m.post_id = p.id) AS posted FROM social_posts p WHERE ${where} ORDER BY p.plan_at, p.id LIMIT 2000`)
+    .all(from, to, ...own.args, ...(group === null ? [] : [group])) as Row[];
+  return rows.map((r) => ({ id: Number(r.id), title: String(r.title), planAt: Number(r.plan_at), posted: r.posted === 1 }));
+}
+
+/** The groups a new post may be for: '' (everyone) only for someone who reaches every post. */
+export function groupChoices(actor: Actor | null): { key: string; name: string }[] {
+  const reach = socialReach(actor);
+  const list = !groupsOn() ? [] : currentGroups().filter((g) => reach === null || reach.includes(g.key)).map((g) => ({ key: g.key, name: g.name }));
+  return reach === null ? [{ key: '', name: 'Everyone' }, ...list] : list;
+}
+
+// ---------- the source ----------
+const liveStory = (slug: string): Story | null =>
+  getDb().prepare(`SELECT 1 FROM stories WHERE slug = ? AND status = 'live' AND draft = 0${hiddenKindSql()}`).get(slug) ? getStoryBySlug(slug) ?? null : null;
+
+export interface SourcePhoto { slug: string; sha: string; alt: string; label: string }
+export interface Source {
+  title: string; summary: string; link: string; day: string; place: string; section: string; group: string; isEvent: boolean; inside: string[]; photos: SourcePhoto[];
+}
+const eventDay = (date: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(`${date}T12:00:00Z`)) : '');
+const photosOf = (story: Story): SourcePhoto[] => story.photoRows.flatMap((row, i) => (row.path && row.sha256 ? [{ slug: story.slug, sha: row.sha256, alt: row.alt, label: `${story.title}: photo ${i + 1}` }] : []));
+
+/** The story or edition a post is made from, as this person may open it now; null when they may not or it is gone. */
+export function sourceOf(actor: Actor | null, kind: string, ref: string): Source | null {
+  if (kind === 'story') {
+    const story = /^[a-z0-9][a-z0-9-]{0,199}$/.test(ref) ? liveStory(ref) : null;
+    if (!story) return null;
+    const a = story.announcement;
+    return {
+      title: story.title, summary: story.dek ?? '', link: `${siteUrl()}/stories/${story.slug}/`, day: a?.kind === 'event' ? eventDay(a.eventDate ?? '') : '', place: a?.kind === 'event' ? a.location ?? '' : '',
+      section: getSection(story.section)?.label ?? '', group: story.groupKey ?? '', isEvent: a?.kind === 'event', inside: [], photos: photosOf(story),
+    };
+  }
+  if (kind !== 'edition' || !/^\d{1,12}$/.test(ref) || !featureOn('newsletters')) return null;
+  const edition = getEdition(actor, Number(ref));
+  if (!edition) return null;
+  const stories = edition.data.blocks.flatMap((b) => (b.type === 'story' && b.slug ? liveStory(b.slug) ?? [] : []));
+  return {
+    title: edition.subject || edition.name, summary: edition.preview, link: `${siteUrl()}/`, day: '', place: '', section: '', group: edition.group, isEvent: false,
+    inside: stories.map((s) => s.title), photos: stories.flatMap((s) => photosOf(s).slice(0, 1)),
+  };
+}
+const domain = (): string => { try { return new URL(siteUrl()).host; } catch { return ''; } };
+export const setWordsOf = (s: Source): SetWords => ({ title: s.title, summary: s.summary, site: organization().name, domain: domain(), section: s.section, day: s.day, place: s.place, inside: s.inside });
+export const wordsFrom = (s: Source): WordsFrom => ({ title: s.title, summary: s.summary, link: s.link, day: s.day, place: s.place, tags: [s.section, organization().name] });
+
+/** What may be chosen as a post's source. */
+export function sourceChoices(actor: Actor | null, q: string): { value: string; label: string; group: string }[] {
+  const out: { value: string; label: string; group: string }[] = [];
+  if (featureOn('newsletters')) for (const e of listEditions(actor, 1).items.slice(0, 10)) out.push({ value: `edition:${e.id}`, label: `Newsletter: ${e.name}`, group: e.group });
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = getDb().prepare(`SELECT slug, title, group_key, announcement FROM stories WHERE status = 'live' AND draft = 0${hiddenKindSql()}${q ? " AND (title LIKE ? ESCAPE '\\' OR slug LIKE ? ESCAPE '\\')" : ''} ORDER BY date DESC, published_at DESC, slug LIMIT 60`)
+    .all(...(q ? [like, like] : [])) as Row[];
+  for (const r of rows) {
+    let kind = 'Story';
+    try { const k = (JSON.parse(String(r.announcement ?? 'null')) as { kind?: string } | null)?.kind; if (k === 'event') kind = 'Event'; else if (k === 'announcement') kind = 'Announcement'; } catch { /* a story */ }
+    out.push({ value: `story:${String(r.slug)}`, label: `${kind}: ${String(r.title)}`, group: String(r.group_key ?? '') });
+  }
+  return out;
+}
+
+// ---------- photos ----------
+/** The file behind a post's photo, only while it may still be shown to this person; null otherwise. */
+export function photoFile(actor: Actor | null, source: Source | null, ref: PhotoRef): string | null {
+  if (ref.from === 'library') return can(actor, 'media.use') ? libraryFile(ref.sha)?.file ?? null : null;
+  // A story photo goes with its source: not shown once the story (or edition) is gone, unpublished or closed to them.
+  if (!source) return null;
+  const row = liveStory(ref.slug)?.photoRows.find((p) => p.sha256 === ref.sha && p.path);
+  return row?.path ? resolveMediaFile(row.path.split('/').map(encodeURIComponent).join('/'))?.file ?? null : null;
+}
+export function photoUrls(actor: Actor | null, post: Post, source: Source | null): Record<string, string | null> {
+  return Object.fromEntries(post.data.photos.map((ref) => [ref.key, photoFile(actor, source, ref) ? `/api/admin/social/${post.id}/photo/${ref.key}?v=${ref.sha.slice(0, 12)}` : null]));
+}
+export const leadKey = (post: Post): string => post.data.photos[0]?.key ?? '';
+/** The photos a picture needs that may not be shown now. */
+export const goneOn = (slide: Slide, post: Post, urls: Record<string, string | null>): number => slideKeys(slide, leadKey(post)).filter((k) => !urls[k]).length;
+
+/** Every photo that may be put on a picture, for its menu. */
+export function photoChoices(actor: Actor | null, post: Post, source: Source | null, search: string): { value: string; label: string }[] {
+  const out: { value: string; label: string }[] = [];
+  const have = new Set(post.data.photos.map((p) => p.sha));
+  post.data.photos.forEach((p, i) => {
+    if (!photoFile(actor, source, p)) return;
+    const alt = p.from === 'library' ? getLibraryItem(p.sha)?.alt ?? '' : source?.photos.find((s) => s.sha === p.sha)?.alt ?? '';
+    out.push({ value: p.key, label: `Photo ${i + 1}${alt ? `: ${alt.slice(0, 50)}` : ''}` });
+  });
+  for (const p of source?.photos ?? []) if (!have.has(p.sha)) out.push({ value: `story:${p.slug}:${p.sha}`, label: p.label.slice(0, 80) });
+  if (can(actor, 'media.use')) {
+    const found = listLibrary(parseLibraryFilter(new URLSearchParams(search ? { q: search } : {}))).items;
+    for (const item of found.slice(0, 24)) if (!have.has(item.sha)) out.push({ value: `library:${item.sha}`, label: `Library: ${(item.alt || item.caption || item.sha.slice(0, 8)).slice(0, 60)}` });
+  }
+  return out;
+}
+
+// ---------- writes ----------
+export interface NewPost { source: unknown; set: unknown; group: unknown; colors?: unknown }
+
+function newData(source: Source, set: SetKey, colors: ColorKey): PostData {
+  const data = emptyData();
+  data.photos = source.photos.slice(0, 8).map((p, i) => ({ key: `p${i + 1}`, from: 'story', slug: p.slug, sha: p.sha }));
+  data.next = data.photos.length + 1;
+  data.slides = makeSet(set, colors, setWordsOf(source), data.photos.map((p) => p.key));
+  const from = wordsFrom(source);
+  for (const net of NET_KEYS) data.words[net] = startWords(net, 'short', from);
+  data.nets = ['fb', 'ig'];
+  return data;
+}
+const parseSource = (value: unknown): { kind: 'story' | 'edition'; ref: string } | null => {
+  const m = /^(story|edition):([a-z0-9-]{1,200})$/.exec(typeof value === 'string' ? value : '');
+  return m ? { kind: m[1] as 'story' | 'edition', ref: m[2] } : null;
+};
+const NO_SOURCE = 'Choose a story or newsletter that you can open.';
+const NO_EVENT = 'An event invitation needs an event with a date. Choose an event, or another set.';
+
+export function createPost(userId: number, input: NewPost, ip?: string): Result<number> {
+  return tx((): Result<number> => {
+    const actor = loadActor(userId);
+    if (!can(actor, 'social.edit')) return fail('forbidden');
+    const groups = groupChoices(actor);
+    const group = typeof input.group === 'string' ? input.group : '';
+    if (!groups.some((g) => g.key === group)) return fail('invalid', 'Choose who the post is for.');
+    const picked = parseSource(input.source);
+    const source = picked && sourceOf(actor, picked.kind, picked.ref);
+    if (!picked || !source) return fail('invalid', NO_SOURCE);
+    if (!isSet(input.set)) return fail('invalid', 'Choose what to make.');
+    if (input.set === 'event' && !source.isEvent) return fail('invalid', NO_EVENT);
+    const colors: ColorKey = isColors(input.colors) ? input.colors : 'navy';
+    const data = newData(source, input.set, colors);
+    const now = Date.now();
+    const id = Number(getDb().prepare('INSERT INTO social_posts (title, source_kind, source_ref, group_key, set_kind, data, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(source.title.slice(0, 120) || 'Untitled post', picked.kind, picked.ref, group, input.set, writeData(data), userId, now, userId, now).lastInsertRowid);
+    audit('social.create', { userId, target: String(id), ip });
+    return { ok: true, value: id };
+  });
+}
+
+/** Where to go after a change: the picture to show. */
+export interface Done { slide: number; note: string }
+const text = (form: FormData, name: string): string | null => { const v = form.get(name); return typeof v === 'string' ? v : null; };
+
+/** What the pictures form says for the picture it shows. */
+function takeSlide(actor: Actor | null, post: Post, source: Source | null, data: PostData, slide: Slide, form: FormData): string | null {
+  for (const box of wordBoxes(slide)) {
+    const typed = text(form, `t${box.id}`);
+    if (typed !== null && typed.replace(/\r\n?/g, '\n') !== box.text) setWords(slide, box.id, typed);
+  }
+  for (const box of photoBoxes(slide)) {
+    const value = text(form, `photo_${box.id}`);
+    if (value === null || value === box.key) continue;
+    if (value === '' || data.photos.some((p) => p.key === value)) { setPhoto(slide, box.id, value); continue; }
+    const story = /^story:([a-z0-9-]+):([0-9a-f]{64})$/.exec(value);
+    const library = /^library:([0-9a-f]{64})$/.exec(value);
+    let ref: Omit<PhotoRef, 'key'> | null = null;
+    if (story && source?.photos.some((p) => p.slug === story[1] && p.sha === story[2])) ref = { from: 'story', slug: story[1], sha: story[2] };
+    else if (library && can(actor, 'media.use') && libraryFile(library[1])) ref = { from: 'library', slug: '', sha: library[1] };
+    if (!ref) return 'That photo is not available. Choose another.';
+    let found = data.photos.find((p) => p.from === ref!.from && p.sha === ref!.sha && p.slug === ref!.slug);
+    if (!found) {
+      if (data.photos.length >= SOCIAL_LIMITS.photos) return 'This post has too many photos.';
+      found = { key: `p${data.next++}`, ...ref };
+      data.photos.push(found);
+    }
+    setPhoto(slide, box.id, found.key);
+  }
+  const colors = text(form, 'colors');
+  if (colors !== null && isColors(colors)) {
+    if (form.get('every') === '1') for (const s of data.slides) recolor(s, colors);
+    else recolor(slide, colors);
+  }
+  return null;
+}
+
+/**
+ * One change from a form: `action` is the button pressed. The post form of a tab is applied first, so what was typed is
+ * never lost by pressing Move, Add or Remove.
+ */
+export function changePost(userId: number, id: number, expected: number, action: string, form: FormData, ip?: string): Result<Done> {
+  return tx((): Result<Done> => {
+    const actor = loadActor(userId);
+    const post = getPost(actor, id);
+    if (!post) return fail('hidden');
+    if (post.newer) return fail('newer');
+    if (post.version !== expected) return fail('conflict');
+    const source = sourceOf(actor, post.sourceKind, post.sourceRef);
+    const data = structuredClone(post.data);
+    const [verb, arg = '', extra = ''] = action.split(':');
+    let at = Math.max(0, data.slides.findIndex((s) => String(s.id) === text(form, 'slide')));
+    let title = post.title, planAt = post.planAt, sourceKind = post.sourceKind, sourceRef = post.sourceRef, note = 'saved';
+    const typedTitle = text(form, 'title');
+    if (typedTitle !== null) {
+      title = typedTitle.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();
+      if (!title || title.length > 120) return fail('invalid', 'Give the post a name of up to 120 characters.');
+    }
+    const slide = data.slides[at];
+    if (form.has('slidefields') && slide) {
+      const problem = takeSlide(actor, post, source, data, slide, form);
+      if (problem) return fail('invalid', problem);
+    }
+    if (form.has('wordfields')) {
+      for (const net of NET_KEYS) {
+        const typed = text(form, `words_${net}`);
+        if (typed === null) continue;
+        const value = typed.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ');
+        if (value.length > WORDS_MAX) return fail('invalid', 'Those words are too long to keep.');
+        data.words[net] = value;
+      }
+      data.nets = NET_KEYS.filter((k) => form.get(`net_${k}`) === '1');
+    }
+    if (verb === 'up' || verb === 'down') {
+      const to = at + (verb === 'up' ? -1 : 1);
+      if (to >= 0 && to < data.slides.length) { [data.slides[at], data.slides[to]] = [data.slides[to], data.slides[at]]; at = to; }
+      note = 'moved';
+    } else if (verb === 'remove') {
+      if (data.slides.length <= 1) return fail('invalid', 'A post keeps at least one picture.');
+      data.slides.splice(at, 1);
+      at = Math.max(0, at - 1);
+      note = 'removed';
+    } else if (verb === 'add') {
+      if (!(ADDABLE as readonly string[]).includes(arg)) return fail('invalid');
+      if (data.slides.length >= SOCIAL_LIMITS.slides) return fail('invalid', `A post can have ${SOCIAL_LIMITS.slides} pictures.`);
+      if (!source) return fail('invalid', 'The story is not there any more, so a new picture can’t be made from it.');
+      const next = Math.max(0, ...data.slides.map((s) => s.id)) + 1;
+      data.slides.splice(at + 1, 0, makeSlide(next, arg, slide?.colors ?? 'navy', setWordsOf(source), data.photos.map((p) => p.key)));
+      at = Math.min(at + 1, data.slides.length - 1);
+      note = 'added';
+    } else if (verb === 'tone') {
+      const net = extra;
+      if (!source || !TONES.some((t) => t.key === arg) || !isNet(net)) return fail('invalid', 'The story is not there any more, so the words can’t be started again.');
+      data.words[net] = startWords(net, arg as ToneKey, wordsFrom(source));
+      note = 'words';
+    } else if (verb === 'source') {
+      const picked = parseSource(text(form, 'source'));
+      const next = picked && sourceOf(actor, picked.kind, picked.ref);
+      if (!picked || !next) return fail('invalid', NO_SOURCE);
+      if (post.set === 'event' && !next.isEvent) return fail('invalid', NO_EVENT);
+      const fresh = newData(next, post.set, data.slides[0]?.colors ?? 'navy');
+      data.slides = fresh.slides; data.photos = fresh.photos; data.words = fresh.words; data.next = fresh.next;
+      sourceKind = picked.kind; sourceRef = picked.ref; title = next.title.slice(0, 120) || title; at = 0; note = 'source';
+    } else if (verb === 'plan') {
+      const typed = text(form, 'plan') ?? '';
+      const ms = chicagoLocalToMs(typed);
+      if (ms === null) return fail('invalid', 'Choose a date and time.');
+      planAt = ms; note = 'planned';
+    } else if (verb === 'unplan') { planAt = null; note = 'unplanned'; }
+    else if (verb !== 'save') return fail('invalid');
+
+    // Photos no picture shows are forgotten, except the first (a phone screen shows it).
+    const used = new Set(data.slides.flatMap((s) => slideKeys(s, '')));
+    data.photos = data.photos.filter((p, i) => i === 0 || used.has(p.key));
+    const json = writeData(data);
+    if (Buffer.byteLength(json) > SOCIAL_LIMITS.bytes) return fail('invalid', 'This post is too large to save. Remove a picture.');
+    getDb().prepare('UPDATE social_posts SET title = ?, source_kind = ?, source_ref = ?, data = ?, plan_at = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?')
+      .run(title, sourceKind, sourceRef, json, planAt, userId, Date.now(), id);
+    audit(verb === 'plan' || verb === 'unplan' ? `social.${verb}` : 'social.save', { userId, target: String(id), ip });
+    return { ok: true, value: { slide: data.slides[at]?.id ?? 0, note } };
+  });
+}
+
+/** "I posted it" and its undo. A second press leaves the first note as it is. */
+export function markPosted(userId: number, id: number, network: string, link: unknown, posted: boolean, ip?: string): Result<null> {
+  return tx((): Result<null> => {
+    if (!getPost(loadActor(userId), id)) return fail('hidden');
+    if (!isNet(network)) return fail('invalid');
+    if (posted) {
+      const clean = postLink(link);
+      if (clean === null) return fail('invalid', 'The link must be a web address that starts with https://, or left empty.');
+      getDb().prepare('INSERT INTO social_marks (post_id, network, posted_by, posted_at, link) VALUES (?, ?, ?, ?, ?) ON CONFLICT (post_id, network) DO NOTHING').run(id, network, userId, Date.now(), clean);
+    } else getDb().prepare('DELETE FROM social_marks WHERE post_id = ? AND network = ?').run(id, network);
+    audit(posted ? 'social.posted' : 'social.unposted', { userId, target: String(id), detail: { network }, ip });
+    return { ok: true, value: null };
+  });
+}
+
+export function deletePost(userId: number, id: number, expected: number, ip?: string): Result<null> {
+  return tx((): Result<null> => {
+    const post = getPost(loadActor(userId), id);
+    if (!post) return fail('hidden');
+    if (post.version !== expected) return fail('conflict', 'Someone else saved this post since you looked. It was not deleted.');
+    getDb().prepare('DELETE FROM social_posts WHERE id = ?').run(id);
+    audit('social.delete', { userId, target: String(id), ip });
+    return { ok: true, value: null };
+  });
+}
+
+export const setLabel = (key: SetKey): string => SOCIAL_SETS.find((s) => s.key === key)!.label;
+export const netLabel = (key: NetKey): string => NETWORKS.find((n) => n.key === key)!.label;
+export const groupLabel = (key: string): string => (key ? groupNames().get(key) ?? key : '');

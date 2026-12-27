@@ -31,9 +31,10 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
       ...when(may('media.use'), 'media', '/admin/media', 'Photo library'),
       ...when(may('design.use'), 'designs', '/admin/designs', 'Studio'),
     ] },
-    { label: may('newsletter.edit') ? 'Newsletter and social' : 'Newsletter', items: [
+    { label: may('newsletter.edit') || may('social.edit') ? 'Newsletter and social' : 'Newsletter', items: [
       ...when(may('magazine.view'), 'magazine', '/admin/magazine', 'Magazine'),
       ...when(may('newsletter.edit'), 'newsletters', '/admin/newsletters', 'Email newsletters'),
+      ...when(may('social.edit'), 'social', '/admin/social', 'Social'),
       ...when(may('issue.manage'), 'issues', '/admin/issues', 'Newsletter issues'),
     ] },
     { label: 'Site', items: [
@@ -93,7 +94,7 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
   const single = (key: NewKey, label: string, item: string): NewGroup[] => pick([item]).map((i) => ({ key, label, href: i.href, items: [] }));
   const settings = pick(SETTINGS_GROUPS.flatMap((g) => g.keys));
   // Email editions (issue #275) and newsletter issues share one group; with one of them it is just that screen.
-  const mail = pick(['newsletters', 'issues']);
+  const mail = pick(['newsletters', 'social', 'issues']);
   return [
     { key: 'home' as const, label: 'Home', href: '/admin/home', items: pick(['my-work']) },
     ...(mayReview(actor) ? [{ key: 'review' as const, label: 'Review', href: REVIEW_HREF, items: [] }] : []),
@@ -102,7 +103,7 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
     ...single('photos', 'Photos', 'media'),
     ...single('designs', 'Studio', 'designs'),
     ...single('magazine', 'Magazine', 'magazine'),
-    ...(mail.length ? [{ key: 'newsletter' as const, label: 'Newsletter', href: mail[0].href, items: mail.length > 1 ? mail : [] }] : []),
+    ...(mail.length ? [{ key: 'newsletter' as const, label: mail.length === 1 && mail[0].key === 'social' ? 'Social' : 'Newsletter', href: mail[0].href, items: mail.length > 1 ? mail : [] }] : []),
     ...(settings.length ? [{ key: 'settings' as const, label: 'Settings', href: '/admin/settings', items: settings }] : []),
   ];
 }
@@ -116,7 +117,7 @@ export function newGroupOf(current: string | undefined, reviewing: boolean): New
   if (CONTENT_KEYS.includes(current)) return 'content';
   if (current === 'media') return 'photos';
   if (current === 'designs') return 'designs';
-  if (current === 'issues' || current === 'newsletters') return 'newsletter';
+  if (current === 'issues' || current === 'newsletters' || current === 'social') return 'newsletter';
   if (current === 'magazine') return 'magazine';
   if (current === 'calendar') return 'calendar';
   return 'settings';
