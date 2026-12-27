@@ -32,3 +32,44 @@ How it is built:
   invisible: without JavaScript, when the script fails and in print the page is complete. Under
   `prefers-reduced-motion: reduce` the page is still. The dashboard never gets any of it.
 - The live preview beside the screen runs no scripts and so holds still; the Preview buttons open the real page.
+
+## Parts a reader can use
+
+Seven page parts, added like the others under **Home page → Add a part → Interactive** (permission `homepage.manage`).
+Nothing appears until someone adds one. They are on the home page only, like all page parts.
+
+| Part | Without JavaScript | With it |
+| --- | --- | --- |
+| Story slider (newest stories with a photo, up to 10) | a row to scroll | Previous, Next, arrow keys, "2 of 10" |
+| Page-turn magazine (latest issue, or 2 to 8 library photos) | a row of pages | one page on a phone, two from 700px; buttons, arrow keys, swipe |
+| Story map (by the church page's state, or by conference or group) | counts and every list | choose a place |
+| Before and after photo | both photos | a slider over one frame |
+| Timeline | a list | the same |
+| Reader poll | a form that posts to `/api/poll` | results in place |
+| Bible quiz | questions, answers in "Show the answer" | one question at a time and a score |
+
+Nothing moves by itself, so none has a pause button. The map is a board of places: no borders are drawn or claimed
+and no map service is asked. A part with too little to show (one story for the slider, one photo for a comparison)
+is left off the page.
+
+**Why no React.** The owner's decision allows it for these parts, but each is complete in the server's HTML and the
+script only adds sliding, turning and answering. `public/site-design/parts.js` (about 10 KB, no dependency) does that,
+is linked only on a home page that shows such a part, and sets each part up as it comes near the screen. Its styles are
+`parts.css`. Change either and update the matching version in `src/lib/interactive-parts.ts`.
+
+## Poll data
+
+`poll_votes` (migration `093_poll_votes.sql`) holds `part_key`, `poll` (a hash of the question and answers), `choice`
+and `votes`. No name, address, cookie or time of a vote is stored. So changing the wording starts a new count, and
+putting the old wording back shows the old count.
+
+- `POST /api/poll` (`part`, `poll`, `choice`): the poll must be on the saved, shown layout; 409 for an old wording or a
+  closed poll; same-origin only; at most 40 votes in 10 minutes from one address and 3,000 in all (kept in memory).
+- `GET /api/poll?part=` returns the totals, never cached. The page shows them after voting or once the poll is closed;
+  they are not secret.
+- One vote per browser is a mark in that browser's `localStorage`. It can be cleared or skipped; the editor says so.
+- A vote never clears the page cache. An open poll's page carries no totals.
+- **Reset the votes** (two presses) deletes the counts and is audited `poll.reset` with the part's key only.
+- The optional last day is an America/Chicago day; the poll is open through it.
+
+The quiz sends and stores nothing.

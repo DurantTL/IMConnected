@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import * as fx from './motion-parts-fixture.mjs';
 
 const { want, scratch, stopAll, closeData } = fx;
-const GROUPS = ['rules', 'motion'];
+const GROUPS = ['rules', 'motion', 'data', 'parts'];
 let browser;
 try {
   if (want('motion') || GROUPS.some((g) => g !== 'rules' && want(g))) browser = await fx.chromium();

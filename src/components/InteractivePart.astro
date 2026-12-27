@@ -1,0 +1,103 @@
+---
+// The parts a reader can use (issue #283): story slider, page-turn magazine, story map, before and after, timeline,
+// reader poll and quiz. What is written here is the whole part and works without JavaScript; public/site-design/parts.js
+// only adds the sliding, turning and answering. Every word is plain text, escaped by Astro.
+import { PART_INFO } from '../lib/homepage-parts';
+import type { ShownPart } from '../lib/homepage-data';
+
+interface Props { id: string; shown: ShownPart }
+const { id, shown } = Astro.props;
+const { part, photos, slides = [], book, places = [], poll } = shown;
+const heading = part.heading ?? '';
+const headingId = `${id}-title`;
+const total = poll?.totals?.reduce((a, b) => a + b, 0) ?? 0;
+const share = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+const lines = (v: string) => v.split(/\n+/).filter(Boolean);
+---
+<section class={`block home-part ip part-${part.type}`} id={id} data-ip={part.type} aria-labelledby={heading ? headingId : undefined} aria-label={heading ? undefined : PART_INFO[part.type].label}>
+  {heading && <div class="block-head"><div><h2 id={headingId}>{heading}</h2></div></div>}
+
+  {part.type === 'slider' && (
+    <ul class="ip-row" tabindex="0" aria-label="Stories, scroll sideways" data-ip-row>
+      {slides.map((s) => <li><a href={s.href} lang={s.lang}>
+        {s.photo && <span class="ip-shot"><img src={s.photo.src} alt={s.photo.alt} loading="lazy" decoding="async" /></span>}
+        <span class="ip-title">{s.title}</span>{s.dek && <span class="ip-dek">{s.dek}</span>}
+      </a></li>)}
+    </ul>
+  )}
+
+  {part.type === 'flipbook' && book && (
+    <ol class="ip-row ip-book" tabindex="0" aria-label="Magazine pages, scroll sideways" data-ip-row data-ip-book>
+      <li class="ip-page ip-cover">
+        <span class="ip-mast">{book.title}</span>
+        {book.cover ? <img src={book.cover.src} alt={book.cover.alt} loading="lazy" decoding="async" /> : slides[0]?.photo ? <img src={slides[0].photo.src} alt="" loading="lazy" decoding="async" /> : photos[0] && <img src={photos[0].src} alt={photos[0].alt} loading="lazy" decoding="async" />}
+        {book.line && <span class="ip-line">{book.line}</span>}
+      </li>
+      {slides.length > 0 ? slides.flatMap((s) => [
+        s.photo && <li class="ip-page ip-plate"><img src={s.photo.src} alt={s.photo.alt} loading="lazy" decoding="async" /></li>,
+        <li class="ip-page ip-words"><h3 lang={s.lang}>{s.title}</h3>{s.dek && <p lang={s.lang}>{s.dek}</p>}<p><a href={s.href}>Read the story</a></p></li>,
+      ]) : photos.slice(book.cover ? 0 : 1).map((p) => <li class="ip-page ip-plate"><img src={p.src} alt={p.alt} loading="lazy" decoding="async" /></li>)}
+      <li class="ip-page ip-end"><span class="ip-mast">The end</span>{book.href && <a href={book.href}>See the whole issue</a>}</li>
+    </ol>
+  )}
+
+  {part.type === 'map' && (
+    <div class="ip-map">
+      <ul class="ip-board" data-ip-board>
+        {places.map((p, i) => <li><a href={`#${id}-place-${i}`} data-place={i}><span class="ip-place">{p.name}</span><strong>{p.count}</strong><span class="ip-unit">{p.count === 1 ? 'story' : 'stories'}</span></a></li>)}
+      </ul>
+      <div class="ip-places">
+        {places.map((p, i) => <div class="ip-placelist" id={`${id}-place-${i}`} data-placelist={i} tabindex="-1">
+          <h3>{p.name} <span>({p.count})</span></h3>
+          <ul>{p.stories.map((s) => <li><a href={s.href} lang={s.lang}>{s.title}</a></li>)}</ul>
+          {p.count > p.stories.length && <p class="ip-small">The {p.stories.length} newest are shown.</p>}
+        </div>)}
+      </div>
+    </div>
+  )}
+
+  {part.type === 'compare' && (
+    <div class="ip-compare" data-ip-compare>
+      <div class="ip-pair">
+        {photos.map((p, i) => <figure><img src={p.src} alt={p.alt} loading="lazy" decoding="async" /><figcaption>{i ? 'After' : 'Before'}</figcaption></figure>)}
+      </div>
+    </div>
+  )}
+
+  {part.type === 'timeline' && (
+    <ol class="ip-time">{part.entries!.map((e) => <li><span class="ip-when">{e.when}</span><h3>{e.title}</h3>{lines(e.text).map((t) => <p>{t}</p>)}</li>)}</ol>
+  )}
+
+  {part.type === 'poll' && poll && (
+    <div class="ip-poll" data-ip-poll={poll.id} data-part={id} data-closed={poll.closed ? '' : undefined}>
+      {poll.closed ? (
+        <>
+          <p class="ip-question">{part.question}</p>
+          <ul class="ip-results">{part.choices!.map((c, i) => <li><span>{c}</span><strong>{share(poll.totals![i])}%</strong><span class="ip-bar" aria-hidden="true"><i style={`--w:${share(poll.totals![i]) / 100}`}></i></span></li>)}</ul>
+          <p class="ip-small">This poll is closed. {total} vote{total === 1 ? '' : 's'}.</p>
+        </>
+      ) : (
+        <>
+          <form method="post" action="/api/poll">
+            <input type="hidden" name="part" value={id} /><input type="hidden" name="poll" value={poll.id} />
+            <fieldset><legend class="ip-question">{part.question}</legend>
+              {part.choices!.map((c, i) => <label class="ip-choice"><input type="radio" name="choice" value={i} required /><span>{c}</span></label>)}
+            </fieldset>
+            <button type="submit" class="ip-btn ip-main" disabled={poll.preview}>Vote</button>
+          </form>
+          <p class="ip-small" role="status" data-poll-status>{poll.preview ? 'Voting is off in a preview.' : 'Vote to see the results.'}</p>
+        </>
+      )}
+    </div>
+  )}
+
+  {part.type === 'quiz' && (
+    <div class="ip-quiz" data-ip-quiz>
+      <ol class="ip-questions">{part.quiz!.map((q) => <li data-right={q.right - 1}>
+        <p class="ip-question">{q.q}</p>
+        <ul>{q.answers.map((a) => <li>{a}</li>)}</ul>
+        <details><summary>Show the answer</summary><p>{q.answers[q.right - 1]}{q.note && <span class="ip-note">{q.note}</span>}</p></details>
+      </li>)}</ol>
+    </div>
+  )}
+</section>

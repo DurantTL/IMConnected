@@ -100,7 +100,7 @@ export const SETTINGS: Setting[] = [
   s('header-footer', 'Contact email on the site', '/admin/header-footer', 'footer contact address'),
   s('header-footer', 'Top line and masthead note beside the logo', '/admin/header-footer', 'logo header banner tagline'),
   s('homepage', 'Front page design', '/admin/homepage#design-help', 'homepage newspaper cover classic mosaic full screen print issue headline half top stories layout'),
-  s('homepage', 'Home page parts', '/admin/homepage#design-help', 'homepage add quote verse quick links photo text gallery questions faq countdown donate giving button people'),
+  s('homepage', 'Home page parts', '/admin/homepage#design-help', 'homepage add quote verse quick links photo text gallery questions faq countdown donate giving button people interactive poll quiz slider magazine map before after timeline'),
   s('homepage', 'Event spotlight on the home page', '/admin/homepage#block-spotlight', 'homepage events show hide', undefined, 'events'),
   s('homepage', 'Featured story on the home page', '/admin/homepage#block-featured', 'homepage feature show hide'),
   s('editors', 'Invite someone', '/admin/editors#inv-name', 'add new person user editor invitation', 'people.manage'),

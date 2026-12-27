@@ -332,6 +332,11 @@ export const GUIDES: Guide[] = [
     'Fill in its fields under its row. Choose each photo and describe it.',
     'Move it where you want it, press “Preview” to look, then “Save layout”.',
   ], 'homepage.manage'),
+  g('interactive-parts', 'homepage', 'Add a poll, quiz, slider or map to the home page', 'interactive reader poll bible quiz story slider magazine page turn map before after timeline votes reset', '/admin/homepage#design-help', [
+    'Open “Add a part” and choose one under “Interactive”, such as a reader poll or a Bible quiz.',
+    'Type its questions or entries, or choose its photos, then press “Preview” and “Save layout”.',
+    'A poll keeps only the number of votes for each answer. To start again, press “Reset the votes” in its fields.',
+  ], 'homepage.manage'),
   g('style-guide', 'style-guide', 'Make a style guide', 'brand voice wording words colors lettering logo copy print public link', '/admin/style-guide', [
     'Tick “Use a style guide” and press “Save”. Colors and lettering fill themselves in.',
     'Change the suggested words to yours, and add preferred wording under “Write this” and “Instead of”.',

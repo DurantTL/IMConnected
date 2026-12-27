@@ -6,7 +6,8 @@ import { readHomepageLayout, saveHomepageLayout } from '../../lib/homepage-layou
 import { inPlaceWords } from '../../lib/organization';
 import { defaultBlocks, newRailKey, isRailKey, BLOCK_INFO, DESIGNS, DESIGN_INFO, DEFAULT_DESIGN, RAIL_LIMIT, normalizeHomepageDesign, type HomepageBlock, type HomepageDesign, type FixedBlockKey } from '../../lib/homepage-layout';
 import { readHomepageBlocks, readHomepageDesignField, HOMEPAGE_FORM_MAX_BYTES } from '../../lib/homepage-form';
-import { isPartKey, isPartType, newPartKey, partName, PART_INFO, PART_TYPES, PART_FIELDS, PART_LIMIT } from '../../lib/homepage-parts';
+import { isPartKey, isPartType, newPartKey, partName, PART_INFO, PART_TYPES, PART_FIELDS, PART_LIMIT, INTERACTIVE_TYPES, type PartType } from '../../lib/homepage-parts';
+import { pollTotals, resetPoll, shownPoll } from '../../lib/poll';
 import { listAuthors } from '../../lib/authors';
 import { getLibraryItem, listLibrary } from '../../lib/media-library';
 import { parseLibraryFilter } from '../../lib/media-library-query';
@@ -27,6 +28,7 @@ let layout = readHomepageLayout(), blocks: HomepageBlock[] = layout.blocks, vers
 let error = '', status = '', staged = false, focusId = '', submitted = false;
 // A design from a newer version shows as Classic, which is selected: saving that keeps the newer one.
 let keepDesign = !!layout.unknownDesign;
+let confirmReset = '';
 let openKey = '', picking: (Picking & { key: string }) | undefined;
 if (Astro.request.method === 'POST') {
   // Only "Save layout" saves. Every other button re-renders the page with the changed, unsaved layout carried in the form.
@@ -101,6 +103,12 @@ if (Astro.request.method === 'POST') {
         openKey = b.key;
         b.part!.photos?.splice(slot, 1);
         status = 'Photo removed from this part. The photo stays in the library.'; focusId = `part-${b.key}`;
+      } else if (verb === 'poll-reset' || verb === 'poll-reset-yes') {
+        const b = blocks[i];
+        if (b?.part?.type !== 'poll') throw new Error('Choose a layout action.');
+        openKey = b.key; focusId = `votes-${b.key}`;
+        if (verb === 'poll-reset') confirmReset = b.key;
+        else { resetPoll(b.key, user.id, clientIp(Astro.request, Astro.clientAddress)); status = 'The votes of this poll are now zero.'; }
       } else if (verb === 'close') { focusId = 'staged-status'; }
       else if (verb === 'reset') { status = 'Default layout and the Classic design restored here.'; focusId = 'staged-status'; }
       else if (verb !== 'save') throw new Error('Choose a layout action.');
@@ -129,6 +137,13 @@ const railCount = blocks.filter((b) => isRailKey(b.key)).length;
 const offeredSections = sections();
 const partCount = blocks.filter((b) => isPartKey(b.key)).length;
 const authors = blocks.some((b) => b.part?.type === 'people') ? listAuthors().map((a) => ({ id: a.id, name: a.name, visible: a.visible })) : [];
+// A saved poll's totals, shown beside its fields.
+const votes = (key: string) => {
+  const saved = shownPoll(key);
+  return saved ? { totals: pollTotals(key, saved), choices: saved.choices!, confirming: confirmReset === key } : undefined;
+};
+const offeredTypes = { plain: PART_TYPES.filter((t) => !INTERACTIVE_TYPES.includes(t)), interactive: PART_TYPES.filter((t) => INTERACTIVE_TYPES.includes(t)) };
+const firstField = (t: PartType) => (PART_FIELDS[t].heading || PART_FIELDS[t].text);
 const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) && b.section === s.key));
 ---
 <Admin title="Home page layout" current="homepage" wide>
@@ -166,7 +181,10 @@ const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) &
     <details class="homepage-parts" open={partCount === 0}>
       <summary>Add a part</summary>
       <p class="admin-note">{partCount} of {PART_LIMIT} parts used. A new part goes near the bottom; move it up to where you want it. A part with nothing to show is left off the page.</p>
-      <div class="part-add">{PART_TYPES.map((t) => <button type="submit" name="action" value={`add-part:${t}`} formnovalidate formaction="/admin/homepage" disabled={partCount >= PART_LIMIT}><strong>{PART_INFO[t].label}</strong><span>{PART_INFO[t].note}</span></button>)}</div>
+      {[{ title: '', types: offeredTypes.plain }, { title: 'Interactive', types: offeredTypes.interactive }].map((group) => <>
+        {group.title && <><h3 class="part-add-title">{group.title}</h3><p class="admin-note">Parts readers can swipe, turn or answer. Each one also works without JavaScript.</p></>}
+        <div class="part-add">{group.types.map((t) => <button type="submit" name="action" value={`add-part:${t}`} formnovalidate formaction="/admin/homepage" disabled={partCount >= PART_LIMIT}><strong>{PART_INFO[t].label}</strong><span>{PART_INFO[t].note}</span></button>)}</div>
+      </>)}
     </details>
     <ol class="homepage-rows">{blocks.map((b, i) => {
       const rail = isRailKey(b.key), part = b.part, name = nameOf(b);
@@ -182,7 +200,7 @@ const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) &
         </div>
         {part && <details class="part-fields" open={openKey === b.key}>
           <summary id={`part-${b.key}`}>Edit this part<span class="sr-only">: {name}</span></summary>
-          <div class="part-body"><AdminHomePartFields part={part} i={i} k={b.key} canPick={canPick} authors={authors} picking={picking?.key === b.key ? picking : undefined} /></div>
+          <div class="part-body"><AdminHomePartFields part={part} i={i} k={b.key} canPick={canPick} authors={authors} picking={picking?.key === b.key ? picking : undefined} votes={part.type === 'poll' ? votes(b.key) : undefined} /></div>
         </details>}
       </li>;
     })}</ol>
@@ -228,12 +246,14 @@ const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) &
   .part-add{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px;padding:0 18px 18px}
   .part-add button{display:grid;gap:4px;align-content:start;min-height:44px;padding:12px 14px;text-align:left;border:1px solid var(--adm-field,var(--line));border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
   .part-add button:hover{border-color:var(--adm-step,var(--navy,#143f48))}.part-add button:disabled{cursor:default;opacity:.55}.part-add span{font-size:.82rem;color:var(--ink-3,inherit)}
+  .part-add-title{margin:0 18px 4px;padding-top:14px;border-top:1px solid var(--line);font-size:1.05rem}
+  .part-body :global(.pf-votes){display:grid;gap:8px;justify-items:start;padding:12px 14px;border:1px solid var(--line);border-radius:8px}.part-body :global(.pf-votes :is(p,ul)){margin:0}
   .part-fields{grid-column:1/-1;min-width:0;border-top:1px solid var(--line)}
   .part-fields>summary{display:list-item;box-sizing:border-box;min-height:44px;padding:11px 2px 4px;font-weight:600;cursor:pointer}
   .part-body{display:grid;gap:14px;max-width:760px;min-width:0;padding-top:10px}
   .part-body :global(.pf){display:grid;gap:6px;min-width:0;font-size:.88rem;font-weight:600}
   .part-body :global(.pf-hint){font-weight:400;font-size:.8rem}
-  .part-body :global(:is(.pf input,.pf textarea)){box-sizing:border-box;width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400;font-size:1rem}
+  .part-body :global(:is(.pf input,.pf textarea,.pf select)){box-sizing:border-box;width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400;font-size:1rem}
   .part-body :global(.pf-pair){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
   .part-body :global(.pf-more){display:grid;gap:12px}.part-body :global(.pf-more>summary){min-height:44px;padding:11px 0;font-weight:600;cursor:pointer}.part-body :global(.pf-more>*+*){margin-top:12px}
   .part-body :global(.pf-question){display:grid;gap:10px;min-width:0;margin:0;padding:10px 14px 14px;border:1px solid var(--line);border-radius:8px}

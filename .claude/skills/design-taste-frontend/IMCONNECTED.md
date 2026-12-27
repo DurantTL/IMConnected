@@ -94,6 +94,10 @@ all movement off. The same rules hold: transform, translate, scale and opacity o
 the click, nothing hidden while waiting, and still under reduced motion and in print. Details:
 `docs/MOTION-AND-PARTS.md`.
 
+Interactive home page parts (issue #283, only when someone adds one): the magazine page turns (rotate and fade, the
+medium duration) and nothing else in them moves unless a reader presses, scrolls or drags; no autoplay, and no turn
+under reduced motion.
+
 ## Identity that stays
 
 - Navy and the existing colour tokens in `src/styles/global.css` `:root` (the **Current** theme); the current type system
