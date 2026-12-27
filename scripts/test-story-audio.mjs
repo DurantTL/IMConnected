@@ -18,6 +18,7 @@ import { allowSlowUploads } from '../src/lib/slow-uploads.ts';
 import { readWithin } from '../src/lib/multipart-stream.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { createMediaArchive, extractMediaArchive, snapshotDatabase } from '../src/lib/db/backup-core.mjs';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
@@ -506,7 +507,7 @@ try {
     const oldGet = (u, who = null) => get(u, who, hdr, 'GET', old.base);
     const swap = (s) => s.replaceAll(old.base, BASE).replaceAll(`localhost:${PORT + 3}`, `localhost:${PORT}`);
     // Built file names carry a hash of their contents, which any change to shared code moves; the page itself must not differ.
-    const bare = (s) => s.replace(/(\/_astro\/[\w@.-]+?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2');
+    const bare = (s) => withoutEntranceScript(s).replace(/(\/_astro\/[\w@.-]+?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2');
     const mine = await (await get(`/stories/${plainSlug}/`, null)).text();
     const theirs = swap(await (await oldGet(`/stories/${plainSlug}/`)).text());
     check('a story without audio renders byte for byte as main renders it (built file hashes aside)', bare(mine) === bare(theirs), `${mine.length} ${theirs.length}`);

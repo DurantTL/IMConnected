@@ -19,6 +19,7 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { THEME_KEYS, THEME_INFO, DEFAULT_THEME, normalizeTheme, readableTheme, appearanceAttrs, stampHtml } from '../src/lib/themes.ts';
 import { SECTION_KEYS, DEFAULT_SECTIONS as SECTIONS } from '../src/lib/site.ts';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd(), PORT = Number(process.env.PORT || 5800), BASE = `http://localhost:${PORT}`, OLD = `http://localhost:${PORT + 1}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-themes-'));
@@ -378,7 +379,7 @@ const saved = () => db.prepare('SELECT version,theme,section_accents FROM site_a
 const save = async (theme, accents) => { const r = await post('/admin/appearance', { version: String(saved().version), theme, ...(accents ? { section_accents: 'on' } : {}) }); assert.equal(r.status, 200, `save ${theme}: ${r.status}`); return r; };
 const htmlTag = (html) => /<html\b[^>]*>/i.exec(html)?.[0] ?? '';
 const tagFor = (theme, accents) => `<html lang="en"${theme === 'current' ? '' : ` data-theme="${theme}"`}${accents ? ' data-section-accents="on"' : ''}>`;
-const normalize = (s) => s.replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js').replaceAll(OLD, BASE).replace(/"generated": "[^"]+"/, '"generated": ""');
+const normalize = (s) => withoutEntranceScript(s).replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js').replaceAll(OLD, BASE).replace(/"generated": "[^"]+"/, '"generated": ""');
 const AUDIT_COUNT = () => db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action='appearance.update'").get().c;
 
 try {

@@ -14,6 +14,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 25600);
@@ -164,7 +165,7 @@ async function upgradeAndOff() {
   await get('/api/search?q=harvest'); await sleep(300);
   const after = await snapshot();
   // A script or stylesheet has its content in its file name, and those change with every release.
-  const bare = (html) => html.replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2');
+  const bare = (html) => withoutEntranceScript(html).replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2');
   if (before) {
     for (const u of PUBLIC) {
       if (process.env.DUMP) { fs.writeFileSync(`${process.env.DUMP}/${encodeURIComponent(u)}.a`, before[u].replaceAll('><', '>\n<')); fs.writeFileSync(`${process.env.DUMP}/${encodeURIComponent(u)}.b`, after[u].replaceAll('><', '>\n<')); }

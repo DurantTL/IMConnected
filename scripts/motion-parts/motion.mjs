@@ -6,8 +6,8 @@ import { MOTION_SETS, DESIGN_FIELDS } from '../../src/lib/site-design.ts';
 
 const PAGES = ['/', '/news/', '/news/churches/', '/features/', '/stories/sample-story/', '/issues/', '/issues/1/', '/submit/', '/submit/thanks/', '/search/?q=sample', '/confirm/?t=synthetic', '/no-such-page/'];
 const version = async () => /name="version" value="(\d+)"/.exec((await get('/admin/appearance', 'admin')).text)[1];
-const save = async (design, who = 'admin', extra = {}) => post('/admin/appearance', { version: await version(), page_user: String(sessions[who].id), design_present: '1', theme: 'current', ...Object.fromEntries(DESIGN_FIELDS.map((f) => [`sd_${f.key}`, design[f.key] ?? ''])), ...extra }, who);
-const set = (key) => MOTION_SETS.find((s) => s.key === key).design;
+export const save = async (design, who = 'admin', extra = {}) => post('/admin/appearance', { version: await version(), page_user: String(sessions[who].id), design_present: '1', theme: 'current', ...Object.fromEntries(DESIGN_FIELDS.map((f) => [`sd_${f.key}`, design[f.key] ?? ''])), ...extra }, who);
+export const set = (key) => MOTION_SETS.find((s) => s.key === key).design;
 const SHOTS = process.env.SHOTS;
 
 export default async function motion(browser) {

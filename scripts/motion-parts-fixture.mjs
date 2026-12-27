@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 export const ROOT = process.cwd();
 export const PORT = Number(process.env.PORT || 29300);
@@ -66,7 +67,7 @@ export async function post(url, fields, who, base = BASE) {
 }
 export const signIn = async (context, who, base = BASE) => context.addCookies([{ name: '__Host-imc_session', value: sessions[who].token, url: base.replace('http://', 'https://'), secure: true, httpOnly: true }]);
 /** Markup with build hashes and the generation time taken out, so two builds can be compared. */
-export const normalize = (s) => s.replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js').replaceAll(OLD, BASE).replace(/"generated": "[^"]+"/, '"generated": ""');
+export const normalize = (s) => withoutEntranceScript(s).replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js').replaceAll(OLD, BASE).replace(/"generated": "[^"]+"/, '"generated": ""');
 
 /** A made-up picture drawn in the browser: a sky, hills and a simple building. */
 export async function picture(page, seed, portrait) {

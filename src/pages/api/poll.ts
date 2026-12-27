@@ -5,7 +5,8 @@ import type { APIRoute } from 'astro';
 import { escapeHtml } from '../../lib/markdown';
 import { clientIp, originAllowed } from '../../lib/request';
 import { readFormLimited } from '../../lib/draft-http';
-import { mayVote, pollClosed, pollTotals, shownPoll, vote } from '../../lib/poll';
+import { pollClosed, pollResets, pollTotals, shownPoll, vote } from '../../lib/poll';
+import { mayAsk } from '../../lib/poll-limits';
 import { isPartKey, type HomePart } from '../../lib/homepage-parts';
 
 export const prerender = false;
@@ -23,7 +24,7 @@ export const GET: APIRoute = ({ url }) => {
   try {
     const key = url.searchParams.get('part') ?? '', part = isPartKey(key) ? shownPoll(key) : null;
     if (!part) return json(404, { ok: false });
-    return json(200, { ok: true, closed: pollClosed(part.closes), totals: pollTotals(key, part) });
+    return json(200, { ok: true, closed: pollClosed(part.closes), totals: pollTotals(key, part), resets: pollResets(key) });
   } catch {
     return json(503, { ok: false });
   }
@@ -34,6 +35,7 @@ const WORDS = {
   changed: [409, 'The question has changed since you opened the page. Go back and reload it.'],
   closed: [409, 'This poll is closed.'],
   bad: [400, 'Choose one of the answers.'],
+  busy: [429, 'Very many people are voting right now, so your vote was not counted. Try again in a few minutes.'],
 } as const;
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
@@ -41,7 +43,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   const refuse = (status: number, words: string, key = '') => (wantsJson ? json(status, { ok: false, message: words }) : page(status, 'Your vote was not counted', words, key));
   const site = request.headers.get('sec-fetch-site');
   if (!originAllowed(request) || (site && site !== 'same-origin' && site !== 'none')) return refuse(403, 'Votes are only taken from this site.');
-  if (!mayVote(clientIp(request, clientAddress))) return refuse(429, 'Too many votes from this connection. Try again in a few minutes.');
+  if (!mayAsk(clientIp(request, clientAddress))) return refuse(429, 'Too many votes from this connection. Try again in a few minutes.');
   try {
     const form = await readFormLimited(request, 2048);
     if (!form || form === 'too_big') return refuse(400, 'Choose one of the answers.');
@@ -49,7 +51,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     if (!isPartKey(key)) return refuse(400, 'Choose one of the answers.');
     const done = vote(key, String(form.get('poll') ?? ''), typeof choice === 'string' && /^\d{1,2}$/.test(choice) ? Number(choice) : -1);
     if (done.result !== 'ok') return refuse(WORDS[done.result][0], WORDS[done.result][1], key);
-    return wantsJson ? json(200, { ok: true, totals: done.totals }) : page(200, 'Thank you for voting', 'Your vote was counted.', key, done.part, done.totals);
+    return wantsJson ? json(200, { ok: true, totals: done.totals, resets: done.resets }) : page(200, 'Thank you for voting', 'Your vote was counted.', key, done.part, done.totals);
   } catch {
     return refuse(503, 'The vote could not be counted. Please try again.');
   }

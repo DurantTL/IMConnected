@@ -17,6 +17,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { FEATURE_KEYS } from '../src/lib/features-rules.ts';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 27310), OLD_PORT = PORT + 1;
@@ -213,7 +214,7 @@ async function probe() {
 
 /** Everything a visitor or a program can read, for "identical again". */
 const PAGES = ['/', '/news/', '/news/churches/', `/stories/${STORY}/`, `/stories/${EVENT}/`, `/stories/${NOTICE}/`, '/announcements/', '/issues/', '/issues/1/', '/churches/', '/churches/synthetic-hill/', '/topics/synthetic-topic/', '/series/synthetic-series/', '/stories.json', '/rss.xml', '/api/navigation', '/api/churches', '/submit/', '/submit/thanks/', '/search/', '/confirm/', '/no-such-page/', '/api/search?q=synthetic'];
-const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+const same = (s) => withoutEntranceScript(withoutSearchDetails(s)).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
 async function snapshot(base = BASE) {
   const out = {};
   for (const url of PAGES) { const r = await get(url, null, { base }); out[url] = `${r.status} ${same(r.text)}`; }

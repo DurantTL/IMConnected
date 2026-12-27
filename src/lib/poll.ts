@@ -5,9 +5,9 @@ import { getDb } from './db';
 import { tx } from './drafts';
 import { audit } from './auth/audit';
 import { conferenceDay } from './event-spotlight';
-import { readHomepageLayout } from './homepage-layout-store';
+import { loadHomepageLayout, readHomepageLayout } from './homepage-layout-store';
 import { invalidateStories } from './public-cache';
-import { takeSlot } from './rate-window.ts';
+import { mayCount } from './poll-limits.ts';
 import type { HomePart } from './homepage-parts';
 
 /** A fingerprint of the wording: a changed question or choice starts a new count, and changing back brings the old one. */
@@ -27,7 +27,15 @@ export function shownPoll(key: string): HomePart | null {
   return part?.type === 'poll' && part.question && (part.choices?.length ?? 0) >= 2 ? part : null;
 }
 
-export type Voted = { result: 'gone' | 'changed' | 'closed' | 'bad' } | { result: 'ok'; part: HomePart; totals: number[] };
+/** Any saved poll, a hidden one too: the editor shows its totals. */
+export function savedPoll(key: string): HomePart | null {
+  const part = loadHomepageLayout().blocks.find((b) => b.key === key)?.part;
+  return part?.type === 'poll' && part.question && (part.choices?.length ?? 0) >= 2 ? part : null;
+}
+/** How many times this poll was set back to zero: a browser that voted before that is asked again. */
+export const pollResets = (key: string): number => (getDb().prepare('SELECT resets FROM poll_resets WHERE part_key=?').get(key) as { resets: number } | undefined)?.resets ?? 0;
+
+export type Voted = { result: 'gone' | 'changed' | 'closed' | 'bad' | 'busy' } | { result: 'ok'; part: HomePart; totals: number[]; resets: number };
 export function vote(key: string, poll: string, choice: number): Voted {
   return tx((): Voted => {
     const part = shownPoll(key);
@@ -35,29 +43,22 @@ export function vote(key: string, poll: string, choice: number): Voted {
     if (pollId(part.question!, part.choices!) !== poll) return { result: 'changed' };
     if (pollClosed(part.closes)) return { result: 'closed' };
     if (!Number.isInteger(choice) || choice < 0 || choice >= part.choices!.length) return { result: 'bad' };
+    if (!mayCount()) return { result: 'busy' };
     getDb().prepare('INSERT INTO poll_votes(part_key,poll,choice,votes) VALUES(?,?,?,1) ON CONFLICT(part_key,poll,choice) DO UPDATE SET votes = votes + 1').run(key, poll, choice);
-    return { result: 'ok', part, totals: pollTotals(key, part) };
+    return { result: 'ok', part, totals: pollTotals(key, part), resets: pollResets(key) };
   });
 }
 
-/** Sets a poll's totals to zero, for every wording it has had. */
-export function resetPoll(key: string, userId: number, ip: string): number {
-  const removed = tx(() => {
-    const changes = Number(getDb().prepare('DELETE FROM poll_votes WHERE part_key=?').run(key).changes);
+/** Sets a poll's totals to zero, for every wording it has had. False when the layout was saved since `expected`. */
+export function resetPoll(key: string, expected: number, userId: number, ip: string): boolean {
+  const done = tx(() => {
+    if (loadHomepageLayout().version !== expected) return false;
+    getDb().prepare('DELETE FROM poll_votes WHERE part_key=?').run(key);
+    getDb().prepare('INSERT INTO poll_resets(part_key,resets) VALUES(?,1) ON CONFLICT(part_key) DO UPDATE SET resets = resets + 1').run(key);
     audit('poll.reset', { userId, target: `homepage-part:${key}`, detail: {}, ip });
-    return changes;
+    return true;
   });
   // A closed poll prints its totals in the cached home page.
-  invalidateStories();
-  return removed;
-}
-
-// In memory only, never written or logged. Generous: a church's shared connection may send several.
-const byAddress = new Map<string, number[]>(), inAll: number[] = [];
-const WINDOW = 10 * 60_000, PER_ADDRESS = 40, IN_ALL = 3000, ADDRESSES = 10_000;
-export function mayVote(address: string, now = Date.now()): boolean {
-  if (byAddress.size >= ADDRESSES && !byAddress.has(address)) byAddress.clear();
-  let hits = byAddress.get(address);
-  if (!hits) byAddress.set(address, (hits = []));
-  return takeSlot(hits, now, PER_ADDRESS, WINDOW) && takeSlot(inAll, now, IN_ALL, WINDOW);
+  if (done) invalidateStories();
+  return done;
 }

@@ -25,20 +25,33 @@
   /** Once per page view: going back, forward or reloading restores the reader's place, so nothing replays. */
   const fresh = () => { const n = performance.getEntriesByType('navigation')[0]; return !n || n.type === 'navigate'; };
 
+  /* What the reader is doing with the pointer: a pressed word or block stays where it is until the press is over. */
+  let pressed = null, byPointer = false, letGo = 0;
+  const onRelease = new Set();
+  const released = (wait) => { clearTimeout(letGo); letGo = setTimeout(() => { pressed = null; for (const run of [...onRelease]) run(); }, wait); };
+  addEventListener('pointerdown', (e) => { clearTimeout(letGo); pressed = e.target; byPointer = true; }, true);
+  // The click comes just after the release (a little later by touch), so the release waits for it.
+  addEventListener('click', () => { if (pressed) released(0); }, true);
+  for (const type of ['pointerup', 'pointercancel', 'dragend']) addEventListener(type, () => { if (pressed) released(350); }, true);
+  addEventListener('pointermove', (e) => { if (pressed && !e.buttons) released(350); }, true); // released outside the window
+  addEventListener('keydown', () => { byPointer = false; }, true);
+
+  // Languages written without spaces between words have no words to show one by one.
+  const NO_SPACES = /[\u0E00-\u0EFF\u1000-\u109F\u1780-\u17FF\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF]/;
+
   function headline() {
     const found = Array.from(document.querySelectorAll('main h1:not(.sr-only), main .featured-copy h2, main .card.lead h2'))
-      .filter((h) => { const box = h.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight; }).slice(0, 2);
+      .filter((h) => { const box = h.getBoundingClientRect(); return box.height > 0 && box.top < innerHeight && !NO_SPACES.test(h.textContent); }).slice(0, 2);
     for (const heading of found) {
-      const before = Array.from(heading.childNodes).map((n) => n.cloneNode(true));
       let i = 0;
       const texts = [];
       const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
       while (walker.nextNode()) texts.push(walker.currentNode);
       for (const text of texts) {
-        const parts = text.data.split(/(\s+)/);
         const out = document.createDocumentFragment();
-        for (const part of parts) {
+        for (const part of text.data.split(/(\s+)/)) {
           if (!part || /^\s+$/.test(part)) { out.append(part); continue; }
+          // An ordinary inline span: it only fades, so every line breaks exactly where it did.
           const span = document.createElement('span');
           span.className = 'mo-word';
           span.style.setProperty('--i', String(Math.min(i++, 14)));
@@ -47,13 +60,22 @@
         }
         text.replaceWith(out);
       }
-      const last = heading.querySelectorAll('.mo-word');
-      if (!last.length) continue;
-      let done = false;
-      const restore = () => { if (done) return; done = true; heading.replaceChildren(...before); };
-      last[last.length - 1].addEventListener('animationend', restore);
-      setTimeout(restore, 2000);
-      addEventListener('beforeprint', restore);
+      const all = Array.from(heading.querySelectorAll('.mo-word'));
+      if (!all.length) continue;
+      const selected = () => { const s = getSelection(); return !!s && !s.isCollapsed && s.rangeCount > 0 && s.getRangeAt(0).intersectsNode(heading); };
+      // Taken off again word by word, never while the pointer is down or the reader has some of it selected.
+      let over = false;
+      const tidy = () => {
+        if (over) return;
+        if (pressed || selected()) { setTimeout(tidy, 400); return; }
+        over = true;
+        for (const span of all) if (span.isConnected) span.replaceWith(...span.childNodes);
+        heading.normalize();
+      };
+      // A press anywhere shows every word at once; the spans stay until it is over.
+      addEventListener('pointerdown', () => { heading.classList.add('mo-said'); setTimeout(tidy, 400); }, { once: true, capture: true });
+      all[all.length - 1].addEventListener('animationend', tidy);
+      setTimeout(tidy, 2000);
     }
   }
 
@@ -70,8 +92,12 @@
     const movers = (el) => (el.matches('a, button, summary') ? Array.from(el.children) : [el]);
     const waiting = new Map();
     const running = new Set();
+    // A block the reader is pressing stays put until the press is over, or the link would slide out from under the pointer.
+    // At this exact moment: a plain pause() only takes hold a frame later.
+    const hold = (animation) => { const now = animation.currentTime; animation.pause(); animation.currentTime = now; };
+    const touches = (animation) => !!pressed && (animation.effect.target.contains(pressed) || pressed.contains(animation.effect.target));
     const release = (el) => {
-      for (const [mover, hold] of waiting.get(el) || []) { if (hold) hold.cancel(); mover.removeAttribute('data-motion'); }
+      for (const [mover, wait] of waiting.get(el) || []) { if (wait) wait.cancel(); mover.removeAttribute('data-motion'); }
       waiting.delete(el);
     };
     const observer = new IntersectionObserver((entries) => {
@@ -82,14 +108,17 @@
         observer.unobserve(el);
         release(el);
         if (!STILL_HERE() || at >= 5) continue;
-        const delay = at++ * 90;
+        // Only what has just come over the edge fades: something already well on screen (after a jump) never dims.
         const near = (entry.rootBounds ? entry.rootBounds.bottom : innerHeight) - entry.boundingClientRect.top < 120;
+        if (!near && !from) continue;
+        const delay = at++ * 90;
         for (const mover of movers(el)) {
           mover.setAttribute('data-motion', '');
-          // Fading starts faint but never invisible; other ways fade only what has just come over the edge.
+          // Faint at first, never invisible.
           const start = enter === 'fade' ? 0.15 : near ? 0.35 : 1;
           const animation = mover.animate([{ transform: from || 'none', opacity: start }, { transform: 'none', opacity: 1 }], { duration, delay, easing, fill: 'backwards' });
           running.add(animation);
+          if (touches(animation)) hold(animation);
           const over = () => { running.delete(animation); mover.removeAttribute('data-motion'); };
           animation.finished.then(over, over);
         }
@@ -98,10 +127,10 @@
     for (const el of below) {
       const held = movers(el).map((mover) => {
         if (!from) return [mover, null];
-        const hold = mover.animate([{ transform: from }, { transform: from }], { duration: 1, fill: 'both' });
-        hold.pause();
+        const wait = mover.animate([{ transform: from }, { transform: from }], { duration: 1, fill: 'both' });
+        wait.pause();
         mover.setAttribute('data-motion', '');
-        return [mover, hold];
+        return [mover, wait];
       });
       waiting.set(el, held);
       observer.observe(el);
@@ -115,8 +144,11 @@
     reduce.addEventListener('change', () => { if (reduce.matches) stop(); });
     addEventListener('beforeprint', stop);
     document.addEventListener('visibilitychange', () => { if (document.hidden) for (const animation of running) animation.finish(); });
-    // Keyboard focus is shown in place at once, never on a waiting or moving item.
+    addEventListener('pointerdown', () => { for (const animation of running) if (touches(animation)) hold(animation); }, true);
+    onRelease.add(() => { for (const animation of running) if (animation.playState === 'paused') animation.play(); });
+    // Keyboard focus is shown in place at once, never on a waiting or moving item. Focus from a press is left alone.
     document.addEventListener('focusin', (event) => {
+      if (byPointer || !event.target.matches(':focus-visible')) return;
       for (const el of Array.from(waiting.keys())) if (el.contains(event.target)) { observer.unobserve(el); release(el); }
       for (const animation of running) if (animation.effect.target.contains(event.target) || event.target.contains(animation.effect.target)) animation.finish();
     });

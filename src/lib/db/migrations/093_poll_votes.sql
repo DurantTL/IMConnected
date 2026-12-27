@@ -8,3 +8,9 @@ CREATE TABLE poll_votes (
   votes INTEGER NOT NULL CHECK (votes >= 0),
   PRIMARY KEY (part_key, poll, choice)
 ) WITHOUT ROWID;
+-- How many times a poll's votes were set back to zero. A browser that voted remembers the number it voted under, so after a
+-- reset it is asked again. Nothing about who voted.
+CREATE TABLE poll_resets (
+  part_key TEXT PRIMARY KEY,
+  resets INTEGER NOT NULL CHECK (resets >= 0)
+) WITHOUT ROWID;

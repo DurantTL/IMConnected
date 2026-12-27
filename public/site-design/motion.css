@@ -23,8 +23,10 @@ html[data-mo-hover='line'] body:not(.admin) :is(.card, .featured-link):is(:hover
   html[data-mo-hover='lift'] body:not(.admin) :is(.card, .featured-link):active > * { translate: 0 -1px; }
   html[data-mo-hover='zoom'] body:not(.admin) :is(.card, .featured-link):is(:focus-visible, :active) .media:not([data-fit=contain]) img { transform: scale(1.09); }
 
-  /* Headline, word by word (motion.js wraps the words, then puts the headline back as it was). */
-  html[data-mo-words] .mo-word { display: inline-block; animation: mo-word var(--dur-enter) var(--ease-out) backwards; animation-delay: calc(var(--i) * 70ms); }
+  /* Headline, word by word (motion.js wraps the words and takes the wrapping off again). A fade only, on plain inline
+     words, so the headline keeps its exact lines and height. */
+  html[data-mo-words] .mo-word { animation: mo-word var(--dur-enter) var(--ease-out) backwards; animation-delay: calc(var(--i) * 70ms); }
+  html[data-mo-words] .mo-said .mo-word { animation: none; }
 
   /* The main photo settles once, from very slightly larger, inside its own frame. A whole-photo fit never moves. */
   html[data-mo-settle='on']:not(.imc-return) body:not(.admin) :is(.featured-link, .card.lead) .media:not([data-fit=contain]) > img,
@@ -45,6 +47,6 @@ html[data-mo-hover='line'] body:not(.admin) :is(.card, .featured-link):is(:hover
   }
 }
 
-@keyframes mo-word { from { opacity: .2; transform: translateY(.25em); } }
+@keyframes mo-word { from { opacity: .2; } }
 @keyframes mo-settle { from { transform: scale(1.07); } }
 @keyframes mo-drift { from { translate: 0 -5%; } to { translate: 0 5%; } }

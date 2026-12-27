@@ -226,7 +226,7 @@ As before, disable Contributor, Section editor **and custom-role** accounts befo
 
 **Motion choices** (issue #283, no migration): `moStill`, `moEnter`, `moWords`, `moSettle`, `moDrift`, `moHover` and `moGrow` inside `site_appearance.design`. **Rolling back** to a release without them is safe: the public site moves as it used to and nothing is lost. A release that has site designs (#282) but not these keeps the values when it saves and names them as newer choices; an earlier one ignores the column. The choices return after updating again.
 
-**Interactive page parts** (issue #283, migration `093_poll_votes.sql`, additive): `poll_votes` (totals per part, wording and answer) and new part types inside `homepage_layout.blocks`. **Rolling back** to a release without them is safe: it ignores the table. A release that has page parts (#282) does not show a type it does not know and keeps it when a layout is saved; one without page parts keeps unknown blocks too. Votes wait for this release.
+**Interactive page parts** (issue #283, migration `093_poll_votes.sql`, additive): `poll_votes` (totals per part, wording and answer), `poll_resets` (how often each poll was set back to zero) and new part types inside `homepage_layout.blocks`. **Rolling back** to a release without them is safe: it ignores the table. A release that has page parts (#282) does not show a type it does not know and keeps it when a layout is saved; one without page parts keeps unknown blocks too. Votes wait for this release. Saving a layout without a poll deletes that poll's rows in both tables (the editor says so first); an older release leaves them.
 
 ## Writing stories directly
 

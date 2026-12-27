@@ -1,7 +1,8 @@
 # Site design: fonts, styles and style sets (issue #282, part one)
 
 Administrators change these at `/admin/appearance`, the same screen as the color theme (`appearance.manage`).
-With nothing chosen, every public page is byte for byte what it was before.
+With nothing chosen, every public page is byte for byte what it was before (since #283 except the site's own entrance
+script, see `docs/MOTION-AND-PARTS.md`).
 
 ## Choices
 - **Fonts:** headlines (23) and text (13), headline weight, size, letter spacing and capitals.

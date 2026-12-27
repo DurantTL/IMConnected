@@ -68,11 +68,15 @@ export default async function parts(browser) {
     const count = () => text(page, `#${KEYS.slider} .ip-count`);
     await slider.scrollIntoViewIfNeeded();
     const total = await slider.locator('.ip-row > li').count();
-    check(`${width} slider: starts at 1 of ${total}, Previous is off`, await count() === `1 of ${total}` && await slider.getByRole('button', { name: 'Previous' }).getAttribute('aria-disabled') === 'true');
+    const words = (from) => (width >= 1000 ? `Stories ${from} to ${from + 2} of ${total}` : `Story ${from} of ${total}`);
+    check(`${width} slider: starts at the first of ${total}, Previous is off`, total === 10 && await count() === words(1) && await slider.getByRole('button', { name: 'Previous' }).getAttribute('aria-disabled') === 'true');
     await slider.getByRole('button', { name: 'Next' }).focus(); await page.keyboard.press('Enter'); await delay(700);
-    check(`${width} slider: Next by keyboard moves on`, await count() === `2 of ${total}`, await count());
+    check(`${width} slider: Next by keyboard moves on`, await count() === words(2), await count());
     await slider.locator('.ip-row').focus(); await page.keyboard.press('ArrowLeft'); await delay(700);
-    check(`${width} slider: arrow keys move too`, await count() === `1 of ${total}`, await count());
+    check(`${width} slider: arrow keys move too`, await count() === words(1), await count());
+    for (let i = 0; i < 12; i++) { await slider.getByRole('button', { name: 'Next' }).click({ force: true }); await delay(90); }
+    await delay(700);
+    check(`${width} slider: ends on the last story, with the right words, and Next is off`, await count() === (width >= 1000 ? 'Stories 8 to 10 of 10' : 'Story 10 of 10') && await slider.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled') === 'true' && await slider.locator('.ip-row > li').last().evaluate((li) => { const a = li.getBoundingClientRect(), b = li.parentElement.getBoundingClientRect(); return a.right <= b.right + 1; }), await count());
 
     // Page-turn magazine.
     const book = page.locator(`#${KEYS.flipbook}`);

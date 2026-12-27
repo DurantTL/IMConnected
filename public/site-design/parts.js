@@ -1,5 +1,6 @@
 // The parts a reader can use (issue #283): the sliding, turning and answering. Loaded only on a page that shows one, and
-// each part is set up as it comes near the screen. The page is complete without this file. Nothing moves by itself.
+// all of them are set up at once, before a reader gets to them, so nothing on the page jumps later. The page is complete
+// without this file. Nothing moves by itself.
 (() => {
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   const make = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text !== undefined) el.textContent = text; return el; };
@@ -7,7 +8,9 @@
   // Kept focusable at the ends, so keyboard focus is never lost.
   const off = (b, is) => b.setAttribute('aria-disabled', String(is));
   const controls = (section, back, on) => { const bar = make('div', 'ip-controls'); const count = make('p', 'ip-count'); count.setAttribute('role', 'status'); bar.append(count, back, on); section.append(bar); return count; };
-  const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k) => { try { localStorage.setItem(k, '1'); } catch { /* private window: asked again next time */ } } };
+  /** Said by a screen reader, seen by nobody. */
+  const quiet = (section) => { const p = make('p', 'sr-only'); p.setAttribute('role', 'status'); section.append(p); return (words) => { p.textContent = words; }; };
+  const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window: asked again next time */ } }, drop: (k) => { try { localStorage.removeItem(k); } catch { /* nothing kept */ } } };
   /** A sideways swipe by touch or pen. */
   const swipe = (el, turn) => {
     let x = null, y = 0;
@@ -23,26 +26,32 @@
     const left = (i) => items[i].offsetLeft - items[0].offsetLeft;
     const back = button('Previous', () => to(at - 1)), on = button('Next', () => to(at + 1));
     const count = controls(section, back, on);
-    const atEnd = () => row.scrollLeft >= row.scrollWidth - row.clientWidth - 2;
+    // How many are whole on the screen; one that only peeks in is not counted.
+    const fit = () => { const step = items.length > 1 ? left(1) : 1; return Math.max(1, Math.min(items.length, Math.floor((row.clientWidth + step - items[0].offsetWidth) / step + .02))); };
+    const last = () => items.length - fit();
     const show = () => {
-      const words = `${at + 1} of ${items.length}`;
+      const many = fit(), end = Math.min(items.length, at + many);
+      const words = many > 1 ? `Stories ${at + 1} to ${end} of ${items.length}` : `Story ${at + 1} of ${items.length}`;
       if (count.textContent !== words) count.textContent = words;
       off(back, at === 0);
-      off(on, at === items.length - 1 || atEnd());
+      off(on, at >= last());
     };
     function to(i) {
-      if (i < 0 || i >= items.length || (i > at && atEnd())) return;
+      if (i < 0 || i > last()) return;
       at = aimed = i;
       row.scrollTo({ left: left(i), behavior: reduced() ? 'auto' : 'smooth' });
       show();
     }
-    row.addEventListener('scroll', () => {
+    const atEnd = () => row.scrollLeft >= row.scrollWidth - row.clientWidth - 2;
+    const settle = () => {
       if (aimed >= 0) { if (Math.abs(row.scrollLeft - left(aimed)) < 3 || atEnd()) aimed = -1; else return; }
       let best = 0;
       items.forEach((_, i) => { if (Math.abs(left(i) - row.scrollLeft) < Math.abs(left(best) - row.scrollLeft)) best = i; });
-      at = best;
+      at = atEnd() ? last() : Math.min(best, last());
       show();
-    }, { passive: true });
+    };
+    row.addEventListener('scroll', settle, { passive: true });
+    addEventListener('resize', () => { aimed = -1; settle(); });
     for (const type of ['pointerdown', 'wheel']) row.addEventListener(type, () => { aimed = -1; }, { passive: true });
     row.addEventListener('keydown', (e) => {
       if (e.target !== row || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
@@ -59,6 +68,7 @@
     let spreads = [], at = 0;
     const back = button('Turn back', () => turn(-1)), on = button('Turn page', () => turn(1));
     const count = controls(section, back, on);
+    back.after(count); // the place in the magazine stands between the two buttons, under the book
     function lay() {
       const first = spreads[at] ? spreads[at][0] : 0;
       // The cover and the last page stand alone; between them a wide screen shows two.
@@ -96,24 +106,28 @@
   }
 
   function map(section) {
-    const board = section.querySelector('[data-ip-board]');
+    const board = section.querySelector('[data-ip-board]'), box = section.querySelector('[data-ip-mapbox]'), say = quiet(section);
     const lists = [...section.querySelectorAll('[data-placelist]')];
     const buttons = [...board.querySelectorAll('[data-place]')].map((link) => {
       const b = make('button');
       b.type = 'button';
       b.dataset.place = link.dataset.place;
+      b.dataset.level = link.dataset.level;
       b.append(...link.childNodes);
       link.replaceWith(b);
-      b.addEventListener('click', () => pick(b.dataset.place));
+      b.addEventListener('click', () => { pick(b.dataset.place); say(`Showing ${b.querySelector('.ip-place').textContent}`); });
       return b;
     });
     board.setAttribute('aria-label', 'Choose a place');
     function pick(which) {
       for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.place === which));
-      for (const l of lists) { l.classList.toggle('ip-off', l.dataset.placelist !== which); l.setAttribute('aria-live', 'polite'); }
+      for (const l of lists) l.classList.toggle('ip-off', l.dataset.placelist !== which);
     }
     section.querySelector('.ip-map').classList.add('is-picking');
     pick('0');
+    // On a phone a wide map is moved sideways inside its own box: start where the most stories are.
+    const chosen = buttons.find((b) => b.dataset.place === '0');
+    if (box.scrollWidth > box.clientWidth) box.scrollLeft = chosen.getBoundingClientRect().left - box.getBoundingClientRect().left - (box.clientWidth - chosen.offsetWidth) / 2;
   }
 
   function compare(section) {
@@ -134,7 +148,7 @@
     const box = section.querySelector('[data-ip-poll]');
     const form = box.querySelector('form');
     if (!form || form.querySelector('button').disabled) return;
-    const status = box.querySelector('[data-poll-status]');
+    const status = box.querySelector('[data-poll-status]'), question = box.querySelector('.ip-question');
     const choices = [...form.querySelectorAll('.ip-choice span')].map((s) => s.textContent);
     const key = `imc.poll.${box.dataset.part}.${box.dataset.ipPoll}`;
     function results(totals, words) {
@@ -149,9 +163,10 @@
         li.append(make('span', '', c), make('strong', '', `${percent}%`), bar);
         list.append(li);
       });
-      const question = make('p', 'ip-question', form.querySelector('legend').textContent);
       const held = form.contains(document.activeElement);
-      form.replaceWith(question, list);
+      box.style.minHeight = `${box.offsetHeight}px`; // the page below stays where it is
+      addEventListener('resize', () => { box.style.minHeight = ''; }, { once: true });
+      form.replaceWith(list);
       status.textContent = `${words} ${all} vote${all === 1 ? '' : 's'}.`;
       if (held) { question.tabIndex = -1; question.focus({ preventScroll: true }); }
     }
@@ -160,7 +175,13 @@
       return answer.ok ? answer : null;
     };
     // One vote for each browser, remembered here only (this is a courtesy, not a lock).
-    if (store.get(key)) totals().then((a) => { if (a) results(a.totals, a.closed ? 'This poll is closed.' : 'You have voted.'); }, () => {});
+    // The mark is the number of times the poll had been set back to zero: after another reset the browser is asked again.
+    const mark = store.get(key);
+    if (mark !== null) totals().then((a) => {
+      if (!a) return;
+      if (String(a.resets) !== mark) store.drop(key);
+      else results(a.totals, a.closed ? 'This poll is closed.' : 'You have voted.');
+    }, () => {});
     let busy = false;
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -170,7 +191,7 @@
       try {
         const response = await fetch('/api/poll', { method: 'POST', headers: { accept: 'application/json' }, body: new URLSearchParams(new FormData(form)) });
         const answer = await response.json();
-        if (answer.ok) { store.set(key); results(answer.totals, 'Thank you for voting.'); }
+        if (answer.ok) { store.set(key, String(answer.resets)); results(answer.totals, 'Thank you for voting.'); }
         else status.textContent = answer.message || 'The vote could not be counted. Please try again.';
       } catch {
         status.textContent = 'The vote could not be counted. Please try again.';
@@ -210,7 +231,10 @@
       list.setAttribute('role', 'group');
       list.setAttribute('aria-label', 'Answers');
       list.append(...buttons);
-      play.replaceChildren(make('p', 'ip-small', `Question ${at + 1} of ${questions.length}`), heading, list, said, bar);
+      const asked = make('div', 'ip-asked'), after = make('div', 'ip-after');
+      asked.append(make('p', 'ip-small', `Question ${at + 1} of ${questions.length}`), heading);
+      after.append(said, bar);
+      play.replaceChildren(asked, list, after);
       if (focus) heading.focus({ preventScroll: true });
     }
     function end() {
@@ -228,9 +252,5 @@
   const PARTS = { slider, flipbook, map, compare, poll, quiz };
   const sections = [...document.querySelectorAll('[data-ip]')].filter((s) => PARTS[s.dataset.ip]);
   const setUp = (section) => { try { PARTS[section.dataset.ip](section); } catch (e) { console.error(e); } };
-  if (typeof IntersectionObserver !== 'function') { sections.forEach(setUp); return; }
-  const near = new IntersectionObserver((entries) => {
-    for (const entry of entries) if (entry.isIntersecting) { near.unobserve(entry.target); setUp(entry.target); }
-  }, { rootMargin: '600px 0px' });
-  sections.forEach((s) => near.observe(s));
+  sections.forEach(setUp);
 })();

@@ -18,6 +18,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase } from '../src/lib/db/db-core.mjs';
 import { needsAnotherPerson, readRulesRow, RULE_KEYS } from '../src/lib/publishing-rules.ts';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 32310), OLD_PORT = PORT + 1;
@@ -155,7 +156,7 @@ function table() {
 // ---------- 2. nothing saved: what the release before sends ----------
 // (Reader search, issue #262, and Old links, issue #263, added menu links after the rules.)
 // (Reader search, issue #262, added a menu link after the rules.)
-const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
+const same = (s) => withoutEntranceScript(withoutSearchDetails(s)).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`)
   .replace(/<li[^>]*>\s*<a[^>]*href="\/admin\/(?:publishing-rules|search|google|redirects|site-check)"[\s\S]*?<\/li>/g, '').replace(/<a[^>]*href="\/admin\/(?:publishing-rules|search|google|redirects|site-check)"[\s\S]*?<\/a>/g, '')
   // The Scroll scenes choice came with #274; the release before has no such label, and its note names two designs.
   .replace(/<label class="ed-design"><input[^>]*value="scrollScenes"[^>]*>[\s\S]*?<\/label>/g, '').replaceAll('Feature, Photo essay and Scroll scenes', 'Feature and Photo essay')

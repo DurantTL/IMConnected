@@ -3,16 +3,39 @@
 // reader poll and quiz. What is written here is the whole part and works without JavaScript; public/site-design/parts.js
 // only adds the sliding, turning and answering. Every word is plain text, escaped by Astro.
 import { PART_INFO } from '../lib/homepage-parts';
-import type { ShownPart } from '../lib/homepage-data';
+import type { ShownPart, ShownSlide } from '../lib/homepage-data';
+import { photoFocusStyle, photoFrameAttrs, wholeCrop, type PhotoCrop } from '../lib/story-blocks';
+import { formatDate } from '../lib/site';
 
 interface Props { id: string; shown: ShownPart }
 const { id, shown } = Astro.props;
-const { part, photos, slides = [], book, places = [], poll } = shown;
+const { part, photos, slides = [], book, places = [], tiles, morePlaces, poll } = shown;
 const heading = part.heading ?? '';
 const headingId = `${id}-title`;
 const total = poll?.totals?.reduce((a, b) => a + b, 0) ?? 0;
 const share = (n: number) => (total ? Math.round((n / total) * 100) : 0);
 const lines = (v: string) => v.split(/\n+/).filter(Boolean);
+/** The saved crop, as on a story card; an announcement's flyer is shown whole. */
+const cropOf = (p: NonNullable<ShownSlide['photo']>) => (p.whole ? wholeCrop(p.crop) : p.crop);
+const WHOLE: PhotoCrop = { fit: 'contain', fitFill: 'paper' }, ON_COVER: PhotoCrop = { fit: 'contain', fitFill: 'navy' };
+const first = slides.find((s) => s.photo)?.photo;
+const front = book?.cover ? { ...book.cover, crop: ON_COVER } : first ? { src: first.src, alt: '', crop: cropOf(first) } : photos[0] && { ...photos[0], crop: ON_COVER };
+
+// The story map: a column or row with stories is one full tile wide, the others are narrow, so near places stay near.
+const NARROW = 0.45, tileSum = (all: boolean[]) => all.reduce((n, on) => n + (on ? 1 : NARROW), 0);
+const track = (all: boolean[], on: string, off: string) => all.map((x) => (x ? on : off)).join(' ');
+const board = tiles && {
+  style: `--n:${tileSum(tiles.columns).toFixed(2)};--gaps:${(tiles.columns.length - 1) * 4}px;grid-template-columns:${track(tiles.columns, 'var(--u)', 'calc(var(--u) * .45)')};grid-template-rows:${track(tiles.rows, 'minmax(var(--h), auto)', 'minmax(var(--low), auto)')}`,
+  width: `--w:${Math.ceil(tileSum(tiles.columns) * 210) + (tiles.columns.length - 1) * 4 + 8}px`,
+};
+// Read across and down, so the keyboard goes the way the eye does; the lists keep the most stories first.
+const spot = (code?: string) => tiles?.at.get(code ?? '');
+const onBoard = places.map((p, i) => ({ p, i, at: spot(p.code) })).sort((a, b) => (a.at && b.at ? a.at[1] - b.at[1] || a.at[0] - b.at[0] : 0));
+const levels = [...new Set(places.map((p) => p.level))].sort();
+
+// The timeline: steps across a wide screen when they are few and short, else two columns; always one column on a phone.
+const entries = part.entries ?? [];
+const steps = entries.length >= 3 && entries.length <= 6 && entries.every((e) => e.title.length <= 60 && e.text.length <= 140);
 ---
 <section class={`block home-part ip part-${part.type}`} id={id} data-ip={part.type} aria-labelledby={heading ? headingId : undefined} aria-label={heading ? undefined : PART_INFO[part.type].label}>
   {heading && <div class="block-head"><div><h2 id={headingId}>{heading}</h2></div></div>}
@@ -20,36 +43,46 @@ const lines = (v: string) => v.split(/\n+/).filter(Boolean);
   {part.type === 'slider' && (
     <ul class="ip-row" tabindex="0" aria-label="Stories, scroll sideways" data-ip-row>
       {slides.map((s) => <li><a href={s.href} lang={s.lang}>
-        {s.photo && <span class="ip-shot"><img src={s.photo.src} alt={s.photo.alt} loading="lazy" decoding="async" /></span>}
+        {s.photo && <span class="ip-shot" {...(photoFrameAttrs(cropOf(s.photo), s.photo.src) ?? {})}><img src={s.photo.src} alt={s.photo.alt} loading="lazy" decoding="async" style={photoFocusStyle(cropOf(s.photo))} /></span>}
         <span class="ip-title">{s.title}</span>{s.dek && <span class="ip-dek">{s.dek}</span>}
       </a></li>)}
     </ul>
   )}
 
   {part.type === 'flipbook' && book && (
-    <ol class="ip-row ip-book" tabindex="0" aria-label="Magazine pages, scroll sideways" data-ip-row data-ip-book>
+    <ol class:list={['ip-row', 'ip-book', { 'is-album': !book.href }]} tabindex="0" aria-label="Magazine pages, scroll sideways" data-ip-row data-ip-book>
       <li class="ip-page ip-cover">
         <span class="ip-mast">{book.title}</span>
-        {book.cover ? <img src={book.cover.src} alt={book.cover.alt} loading="lazy" decoding="async" /> : slides[0]?.photo ? <img src={slides[0].photo.src} alt="" loading="lazy" decoding="async" /> : photos[0] && <img src={photos[0].src} alt={photos[0].alt} loading="lazy" decoding="async" />}
+        {front && <span class="ip-shot" {...(photoFrameAttrs(front.crop, front.src) ?? {})}><img src={front.src} alt={front.alt} loading="lazy" decoding="async" style={photoFocusStyle(front.crop)} /></span>}
         {book.line && <span class="ip-line">{book.line}</span>}
       </li>
       {slides.length > 0 ? slides.flatMap((s) => [
-        s.photo && <li class="ip-page ip-plate"><img src={s.photo.src} alt={s.photo.alt} loading="lazy" decoding="async" /></li>,
+        s.photo && <li class="ip-page ip-plate"><span class="ip-shot" {...(photoFrameAttrs(cropOf(s.photo), s.photo.src) ?? {})}><img src={s.photo.src} alt={s.photo.alt} loading="lazy" decoding="async" style={photoFocusStyle(cropOf(s.photo))} /></span></li>,
         <li class="ip-page ip-words"><h3 lang={s.lang}>{s.title}</h3>{s.dek && <p lang={s.lang}>{s.dek}</p>}<p><a href={s.href}>Read the story</a></p></li>,
-      ]) : photos.slice(book.cover ? 0 : 1).map((p) => <li class="ip-page ip-plate"><img src={p.src} alt={p.alt} loading="lazy" decoding="async" /></li>)}
+      ]) : photos.slice(book.cover ? 0 : 1).map((p) => <li class="ip-page ip-plate"><span class="ip-shot" {...(photoFrameAttrs(WHOLE, p.src) ?? {})}><img src={p.src} alt={p.alt} loading="lazy" decoding="async" style={photoFocusStyle(WHOLE)} /></span></li>)}
       <li class="ip-page ip-end"><span class="ip-mast">The end</span>{book.href && <a href={book.href}>See the whole issue</a>}</li>
     </ol>
   )}
 
   {part.type === 'map' && (
-    <div class="ip-map">
-      <ul class="ip-board" data-ip-board>
-        {places.map((p, i) => <li><a href={`#${id}-place-${i}`} data-place={i}><span class="ip-place">{p.name}</span><strong>{p.count}</strong><span class="ip-unit">{p.count === 1 ? 'story' : 'stories'}</span></a></li>)}
-      </ul>
+    <div class="ip-map" style={board ? board.width : undefined}>
+      <div class="ip-mapside">
+        <div class="ip-mapbox" data-ip-mapbox>
+          <ul class:list={['ip-board', { 'ip-tiles': !!tiles }]} style={board ? board.style : undefined} data-ip-board>
+            {tiles?.around.map((t) => <li class="ip-near" aria-hidden="true" style={`grid-area:${t.row}/${t.column}`}>{t.code}</li>)}
+            {onBoard.map(({ p, i, at }) => <li style={at && `grid-area:${at[1]}/${at[0]}`}><a href={`#${id}-place-${i}`} data-place={i} data-level={p.level}>{p.code && <span class="ip-code" aria-hidden="true">{p.code}</span>} <span class="ip-place">{p.name}</span> <strong>{p.count}</strong> <span class="ip-unit">{p.count === 1 ? 'story' : 'stories'}</span></a></li>)}
+          </ul>
+        </div>
+        {levels.length > 1 && <p class="ip-key"><span class="ip-swatches" aria-hidden="true">{levels.map((l) => <i data-level={l}></i>)}</span>Darker means more stories.</p>}
+        {morePlaces && <p class="ip-small">The {places.length} with the most stories are shown; {morePlaces} more {morePlaces === 1 ? 'has' : 'have'} fewer.</p>}
+      </div>
       <div class="ip-places">
         {places.map((p, i) => <div class="ip-placelist" id={`${id}-place-${i}`} data-placelist={i} tabindex="-1">
           <h3>{p.name} <span>({p.count})</span></h3>
-          <ul>{p.stories.map((s) => <li><a href={s.href} lang={s.lang}>{s.title}</a></li>)}</ul>
+          <ul>{p.stories.map((s) => <li><a href={s.href} lang={s.lang}>
+            {s.photo ? <span class="ip-shot" {...(photoFrameAttrs(cropOf(s.photo), s.photo.src) ?? {})}><img src={s.photo.src} alt="" loading="lazy" decoding="async" style={photoFocusStyle(cropOf(s.photo))} /></span> : <span class="ip-shot" aria-hidden="true"></span>}
+            <span class="ip-line-words"><span class="ip-title">{s.title}</span> <time datetime={s.date.toISOString().slice(0, 10)} lang="en">{formatDate(s.date)}</time></span>
+          </a></li>)}</ul>
           {p.count > p.stories.length && <p class="ip-small">The {p.stories.length} newest are shown.</p>}
         </div>)}
       </div>
@@ -65,7 +98,7 @@ const lines = (v: string) => v.split(/\n+/).filter(Boolean);
   )}
 
   {part.type === 'timeline' && (
-    <ol class="ip-time">{part.entries!.map((e) => <li><span class="ip-when">{e.when}</span><h3>{e.title}</h3>{lines(e.text).map((t) => <p>{t}</p>)}</li>)}</ol>
+    <ol class:list={['ip-time', { 'ip-steps': steps, 'ip-columns': !steps && entries.length > 1 }]} style={steps ? `--steps:${entries.length}` : undefined}>{entries.map((e) => <li><span class="ip-when">{e.when}</span><h3>{e.title}</h3>{lines(e.text).map((t) => <p>{t}</p>)}</li>)}</ol>
   )}
 
   {part.type === 'poll' && poll && (
@@ -78,14 +111,15 @@ const lines = (v: string) => v.split(/\n+/).filter(Boolean);
         </>
       ) : (
         <>
+          <p class="ip-question" id={`${id}-question`}>{part.question}</p>
           <form method="post" action="/api/poll">
             <input type="hidden" name="part" value={id} /><input type="hidden" name="poll" value={poll.id} />
-            <fieldset><legend class="ip-question">{part.question}</legend>
+            <div role="radiogroup" aria-labelledby={`${id}-question`}>
               {part.choices!.map((c, i) => <label class="ip-choice"><input type="radio" name="choice" value={i} required /><span>{c}</span></label>)}
-            </fieldset>
+            </div>
             <button type="submit" class="ip-btn ip-main" disabled={poll.preview}>Vote</button>
           </form>
-          <p class="ip-small" role="status" data-poll-status>{poll.preview ? 'Voting is off in a preview.' : 'Vote to see the results.'}</p>
+          <p class="ip-small" role="status" data-poll-status>{poll.preview ? 'Voting is off in a preview.' : 'Vote, then see the results.'}</p>
         </>
       )}
     </div>

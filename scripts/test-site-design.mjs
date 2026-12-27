@@ -21,6 +21,7 @@ import { HEAD_FONTS, TEXT_FONTS } from '../src/lib/site-fonts.ts';
 import { THEME_KEYS, stampHtml, appearanceAttrs } from '../src/lib/themes.ts';
 import { DESIGNS, EXTRA_DESIGNS, HOME_CSS_VERSION, needsHomeCss, defaultBlocks, normalizeHomepageBlocks, readableHomepageBlocks, keepUnknownBlocks } from '../src/lib/homepage-layout.ts';
 import { PART_TYPES, INTERACTIVE_TYPES, PART_LIMIT, normalizePart, readPartForm } from '../src/lib/homepage-parts.ts';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 /** The parts of issue #282; the interactive ones (#283) have their own suite, test-motion-parts.mjs. */
 const PLAIN_TYPES = PART_TYPES.filter((t) => !INTERACTIVE_TYPES.includes(t));
 
@@ -248,7 +249,7 @@ const row = () => db.prepare('SELECT * FROM site_appearance WHERE id=1').get() ?
 const fields = (design, extra = {}) => ({ version: String(row().version), theme: 'current', design_present: '1', ...Object.fromEntries(DESIGN_FIELDS.map((f) => [`sd_${f.key}`, design[f.key] ?? ''])), ...extra });
 const save = async (design, extra = {}) => { const r = await post('/admin/appearance', fields(design, extra)); assert.equal(r.status, 200, `save: ${r.status} ${r.text.slice(0, 200)}`); return r; };
 const htmlTag = (html) => /<html\b[^>]*>/i.exec(html)?.[0] ?? '';
-const normalize = (s) => s.replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js').replaceAll(OLD, BASE).replace(/"generated": "[^"]+"/, '"generated": ""');
+const normalize = (s) => withoutEntranceScript(s).replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js').replaceAll(OLD, BASE).replace(/"generated": "[^"]+"/, '"generated": ""');
 const audits = () => db.prepare("SELECT detail FROM audit_log WHERE action='appearance.update' ORDER BY id").all().map((r) => r.detail);
 const setAttrs = (page, attrs) => page.evaluate((attrs) => {
   const h = document.documentElement;

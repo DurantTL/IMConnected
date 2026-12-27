@@ -19,6 +19,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'vite';
 import { TOTP, Secret } from 'otpauth';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { withoutEntranceScript } from './without-entrance-script.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 18255), OLD_PORT = PORT + 1, MAIL_PORT = PORT + 2;
@@ -141,7 +142,7 @@ function seed() {
 }
 
 /** Built assets carry a hash of their own code, which changed; nothing else may. */
-const same = (s) => withoutSearchDetails(s).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
+const same = (s) => withoutEntranceScript(withoutSearchDetails(s)).replace(/("generated":\s*)"[^"]*"/g, '$1""').replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2').replaceAll(`localhost:${OLD_PORT}`, `localhost:${PORT}`);
 /** The dashboard: also without its new menu link, stylesheets and the dashboard's own script names. */
 // Issue #260 adds one menu entry, the Style guide screen.
 // Issue #296 added one menu link, Features.

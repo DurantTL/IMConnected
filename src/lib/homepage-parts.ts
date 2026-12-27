@@ -21,7 +21,7 @@ export const PART_INFO: Record<PartType, { label: string; note: string }> = {
   people: { label: 'People', note: 'Author profiles that are already public, with their photos and titles.' },
   slider: { label: 'Story slider', note: 'Recent stories in a row readers swipe or page through.' },
   flipbook: { label: 'Page-turn magazine', note: 'Turn the pages of the latest issue, or of photos from the library.' },
-  map: { label: 'Story map', note: 'Stories by group or by state, as a board of places.' },
+  map: { label: 'Story map', note: 'A simple map of tiles: where the stories come from, by state or by group.' },
   compare: { label: 'Before and after photo', note: 'Two photos readers slide between.' },
   timeline: { label: 'Timeline', note: 'Dates and what happened, in order.' },
   poll: { label: 'Reader poll', note: 'One question. Only the number of votes is kept.' },
@@ -125,11 +125,17 @@ function clean(raw: Record<string, unknown>, type: PartType, strict: boolean): H
   if (f.photos) {
     const rows: PartPhoto[] = [];
     list(raw.photos).forEach((r, i) => {
-      const sha = typeof r.sha === 'string' && SHA.test(r.sha) ? r.sha : '', alt = fit(line(r.alt), PART_TEXT.alt, `The description of photo ${i + 1}`);
-      if (!sha) { if (strict && alt) fail(`choose a photo for the description of photo ${i + 1}, or clear it.`); return; }
-      if (strict && !alt) fail(`describe photo ${i + 1} for people who can’t see it.`);
+      const which = type === 'compare' ? (i ? 'the “After” photo' : 'the “Before” photo') : `photo ${i + 1}`;
+      const sha = typeof r.sha === 'string' && SHA.test(r.sha) ? r.sha : '', alt = fit(line(r.alt), PART_TEXT.alt, `The description of ${which}`);
+      if (!sha) {
+        if (strict && alt) fail(`choose a photo for the description of ${which}, or clear it.`);
+        if (type === 'compare') rows.push({ sha: '', alt: '' }); // an empty “Before” keeps its place, so “After” stays “After”
+        return;
+      }
+      if (strict && !alt) fail(`describe ${which} for people who can’t see it.`);
       rows.push({ sha, alt });
     });
+    while (rows.length && !rows.at(-1)!.sha) rows.pop();
     if (strict && rows.length > f.photos) fail(`use at most ${f.photos} photos.`);
     if (rows.length) out.photos = rows.slice(0, f.photos);
   }
@@ -189,7 +195,7 @@ export function readablePart(value: unknown): HomePart | null {
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 /** What tells the rows of each list apart, so a later release's extra field stays with the row it belongs to. */
-const ROWS = { links: ['href', 'label'], photos: ['sha', 'alt'], questions: ['q', 'a'] } as const;
+const ROWS = { links: ['href', 'label'], photos: ['sha', 'alt'], questions: ['q', 'a'], entries: ['title', 'when', 'text'], quiz: ['q', 'answers', 'right', 'note'] } as const;
 /**
  * `next` (checked by normalizePart) with whatever a later release stored in the same part that this one has no field for,
  * on the part and on its rows. No form here shows it, so no save may remove it.
@@ -197,10 +203,13 @@ const ROWS = { links: ['href', 'label'], photos: ['sha', 'alt'], questions: ['q'
 export function keepPartFields(stored: unknown, next: HomePart): HomePart {
   if (!record(stored) || stored.type !== next.type) return next;
   const f = PART_FIELDS[next.type];
-  const mine = new Set(['type', ...(f.button ? ['label', 'href'] : []), ...Object.keys(f)]);
+  const mine = new Set(['type', ...(f.button ? ['label', 'href'] : []), ...(f.poll ? ['question', 'choices', 'closes'] : []), ...Object.keys(f)]);
   const extra = (from: Record<string, unknown>, known: (key: string) => boolean) => Object.fromEntries(Object.entries(from).filter(([k]) => !known(k)));
   const out: Record<string, unknown> = { ...next, ...extra(stored, (k) => mine.has(k)) };
-  for (const [name, [id, words]] of Object.entries(ROWS)) {
+  // A way of grouping this release does not know reads as “state” in the form; it stays until another is chosen.
+  if (f.mapBy && !next.mapBy && typeof stored.mapBy === 'string' && !(MAP_BY as readonly string[]).includes(stored.mapBy)) out.mapBy = stored.mapBy;
+  for (const [name, fields] of Object.entries(ROWS)) {
+    const id = fields[0];
     const rows = out[name], before = stored[name];
     if (!mine.has(name) || !Array.isArray(rows) || !Array.isArray(before)) continue;
     const left = before.filter(record);
@@ -208,7 +217,7 @@ export function keepPartFields(stored: unknown, next: HomePart): HomePart {
       const at = left.findIndex((r) => r[id] === row[id]);
       if (at < 0) return row;
       const [was] = left.splice(at, 1);
-      return { ...row, ...extra(was, (k) => k === id || k === words) };
+      return { ...row, ...extra(was, (k) => (fields as readonly string[]).includes(k)) };
     });
   }
   return out as unknown as HomePart;

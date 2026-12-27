@@ -8,8 +8,8 @@ import { HEAD_FONTS, TEXT_FONTS } from './site-fonts.ts';
 export const DESIGN_CSS_VERSION = 'c8d99863';
 
 /** Raise when public/site-design/motion.css or motion.js changes (the test holds them together). */
-export const MOTION_CSS_VERSION = '670ac228';
-export const MOTION_JS_VERSION = '4ba31c95';
+export const MOTION_CSS_VERSION = 'f56abae6';
+export const MOTION_JS_VERSION = '945403bd';
 
 export interface DesignField {
   key: DesignKey;

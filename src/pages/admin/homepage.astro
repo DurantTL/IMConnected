@@ -2,12 +2,12 @@
 import { can } from '../../lib/permissions';
 import { featureOn } from '../../lib/features';
 import Admin from '../../layouts/Admin.astro';
-import { readHomepageLayout, saveHomepageLayout } from '../../lib/homepage-layout-store';
+import { keptPartCount, pollsLost, readHomepageLayout, saveHomepageLayout } from '../../lib/homepage-layout-store';
 import { inPlaceWords } from '../../lib/organization';
 import { defaultBlocks, newRailKey, isRailKey, BLOCK_INFO, DESIGNS, DESIGN_INFO, DEFAULT_DESIGN, RAIL_LIMIT, normalizeHomepageDesign, type HomepageBlock, type HomepageDesign, type FixedBlockKey } from '../../lib/homepage-layout';
 import { readHomepageBlocks, readHomepageDesignField, HOMEPAGE_FORM_MAX_BYTES } from '../../lib/homepage-form';
 import { isPartKey, isPartType, newPartKey, partName, PART_INFO, PART_TYPES, PART_FIELDS, PART_LIMIT, INTERACTIVE_TYPES, type PartType } from '../../lib/homepage-parts';
-import { pollTotals, resetPoll, shownPoll } from '../../lib/poll';
+import { pollTotals, resetPoll, savedPoll } from '../../lib/poll';
 import { listAuthors } from '../../lib/authors';
 import { getLibraryItem, libraryFile, listLibrary } from '../../lib/media-library';
 import { parseLibraryFilter } from '../../lib/media-library-query';
@@ -31,7 +31,12 @@ let error = '', status = '', staged = false, focusId = '', submitted = false;
 // A design from a newer version shows as Classic, which is selected: saving that keeps the newer one.
 let keepDesign = !!layout.unknownDesign;
 let confirmReset = '';
+// “Restore default layout” was pressed: saving then also removes the parts of a newer version that are kept but not shown.
+let dropKept = false;
 let openKey = '', wrongKey = '', picking: (Picking & { key: string }) | undefined;
+let kept = 0;
+try { kept = keptPartCount(); } catch { /* the page still opens; nothing is said about them */ }
+const keptWords = (n: number, then: string) => `${n === 1 ? 'One part' : `${n} parts`} from a newer version of this site ${n === 1 ? 'is' : 'are'} saved but not shown, and ${then}.`;
 if (Astro.request.method === 'POST') {
   // Only the "Save layout" buttons save. Every other button re-renders the page with the changed, unsaved layout carried in the form.
   const fail = (code: number, message: string) => { Astro.response.status = code; error = message; };
@@ -42,6 +47,7 @@ if (Astro.request.method === 'POST') {
     if (!/^\d{1,12}$/.test(sent)) throw new Error('Reload the layout before saving.');
     version = Number(sent);
     let action = String(form.get('action') ?? 'stage');
+    dropKept = action === 'reset' || form.has('drop_kept');
     // Enter in a field presses the form's first button, the unseen one that only stages. While the photo library is open that
     // is its search box, so it searches (the script does the same without this).
     if (action === 'stage' && form.has('pick_at')) action = `pick:${String(form.get('pick_at'))}`;
@@ -106,19 +112,23 @@ if (Astro.request.method === 'POST') {
         openKey = b.key;
         if (!item) throw Object.assign(new Error('That photo is no longer in the library. Choose another.'), { blockKey: b.key });
         const photos = b.part!.photos ??= [];
+        for (let n = 0; n < slot; n++) photos[n] ??= { sha: '', alt: '' };
         photos[slot] = { sha: item.sha, alt: photos[slot]?.alt.trim() || item.alt.slice(0, 300) };
         status = 'Photo chosen. Check its description, then Save layout.'; focusId = `block-${b.key}-alt-${slot}`;
       } else if (verb === 'unpick') {
         const b = partAt();
         openKey = b.key;
-        b.part!.photos?.splice(slot, 1);
+        // The other photo of a comparison keeps its place: “After” stays “After”.
+        if (b.part!.type === 'compare' && b.part!.photos?.[slot]) b.part!.photos[slot] = { sha: '', alt: '' };
+        else b.part!.photos?.splice(slot, 1);
         status = 'Photo removed from this part. The photo stays in the library.'; focusId = `part-${b.key}`;
       } else if (verb === 'poll-reset' || verb === 'poll-reset-yes') {
         const b = blocks[i];
         if (b?.part?.type !== 'poll') throw new Error('Choose a layout action.');
         openKey = b.key; focusId = `votes-${b.key}`;
         if (verb === 'poll-reset') confirmReset = b.key;
-        else { resetPoll(b.key, user.id, clientIp(Astro.request, Astro.clientAddress)); status = 'The votes of this poll are now zero.'; }
+        else if (resetPoll(b.key, version, user.id, clientIp(Astro.request, Astro.clientAddress))) status = 'The votes of this poll are now zero.';
+        else fail(409, 'Someone else changed this layout since you opened it, so the votes were not reset. Reload to see the current layout.');
       } else if (verb === 'drop-people') {
         const b = blocks[i];
         if (!b?.part?.people) throw new Error('Choose a layout action.');
@@ -127,10 +137,11 @@ if (Astro.request.method === 'POST') {
         openKey = b.key; status = 'Removed the people who are no longer shown.'; focusId = `part-${b.key}`;
       } else if (verb === 'close') { focusId = 'staged-status'; }
       else if (verb === 'stage') { status = 'Nothing was saved yet.'; focusId = 'staged-status'; }
-      else if (verb === 'reset') { status = 'Default layout and the Classic design restored here.'; focusId = 'staged-status'; }
+      else if (verb === 'reset') { status = `Default layout and the Classic design restored here.${kept ? ` ${keptWords(kept, 'will be removed when you save')}` : ''}`; focusId = 'staged-status'; }
       else if (verb !== 'save') throw new Error('Choose a layout action.');
     if (action === 'save') {
-      if (saveHomepageLayout(blocks, keepDesign ? null : design, version, user.id, clientIp(Astro.request, Astro.clientAddress))) {
+      if (saveHomepageLayout(blocks, keepDesign ? null : design, version, user.id, clientIp(Astro.request, Astro.clientAddress), dropKept)) {
+        dropKept = false; kept = keptPartCount();
         layout = readHomepageLayout(); blocks = layout.blocks; version = layout.version; design = layout.design; keepDesign = !!layout.unknownDesign; staged = false;
         status = 'Home page layout saved. The home page will use it on the next visit.'; focusId = 'staged-status';
       } else { staged = true; fail(409, 'Someone else changed this layout, so nothing was saved. Your changes are shown below; reload to see the current layout and apply them again.'); }
@@ -163,7 +174,7 @@ const partCount = blocks.filter((b) => isPartKey(b.key)).length;
 const authors = blocks.some((b) => b.part?.type === 'people') ? listAuthors().map((a) => ({ id: a.id, name: a.name, visible: a.visible })) : [];
 // A saved poll's totals, shown beside its fields.
 const votes = (key: string) => {
-  const saved = shownPoll(key);
+  const saved = savedPoll(key);
   return saved ? { totals: pollTotals(key, saved), choices: saved.choices!, confirming: confirmReset === key } : undefined;
 };
 const offeredTypes = { plain: PART_TYPES.filter((t) => !INTERACTIVE_TYPES.includes(t)), interactive: PART_TYPES.filter((t) => INTERACTIVE_TYPES.includes(t)) };
@@ -175,10 +186,13 @@ const unseen = (b: HomepageBlock): string[] => {
   const part = b.part, out: string[] = [];
   const links = [...(part?.links ?? []), ...(part?.href ? [{ label: part.label ?? '', href: part.href }] : [])].filter((l) => l.href.trim() && dead(l.href.trim()));
   if (links.length) out.push(`${links.map((l) => `“${l.label.trim() || l.href}”`).join(', ')} ${links.length === 1 ? 'points' : 'point'} to a page that is not on the site, so visitors don’t see ${part!.type === 'button' ? 'this part' : links.length === 1 ? 'that link' : 'those links'}. Publish the page, or change the address.`);
-  const lost = (part?.photos ?? []).filter((p) => gone.has(p.sha)).length;
-  if (lost) out.push(`${lost === 1 ? 'One photo is' : `${lost} photos are`} no longer in the photo library, so visitors don’t see ${lost === 1 ? 'it' : 'them'}.`);
+  const lost = (part?.photos ?? []).filter((p) => gone.has(p.sha)).length, left = (part?.photos ?? []).filter((p) => p.sha && !gone.has(p.sha)).length;
+  if (lost && (part!.type === 'compare' || (part!.type === 'flipbook' && left < 2))) out.push(`${lost === 1 ? 'One photo is' : `${lost} photos are`} no longer in the photo library, so visitors don’t see this part.`);
+  else if (lost) out.push(`${lost === 1 ? 'One photo is' : `${lost} photos are`} no longer in the photo library, so visitors don’t see ${lost === 1 ? 'it' : 'them'}.`);
   return out;
 };
+// Saving a layout without a poll deletes its votes, so that is said while it can still be put back.
+const lostVotes = (() => { try { return staged ? pollsLost(blocks, dropKept) : []; } catch { return []; } })();
 const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) && b.section === s.key));
 ---
 <Admin title="Home page layout" current="homepage" wide>
@@ -187,12 +201,14 @@ const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) &
   <div id="staged-status" tabindex="-1" role="status" class="homepage-status">
     {status && <p class={staged ? 'admin-note' : 'admin-ok'}>{status}</p>}
     {staged && <p class="homepage-unsaved"><strong>Unsaved changes</strong> — Save layout to put them on the home page.</p>}
+    {lostVotes.map((p) => <p class="homepage-unsaved homepage-votes-lost">Saving will also delete the {p.votes === 1 ? 'one vote' : `${p.votes} votes`} of “{p.name}”, because that poll is no longer in this layout. This cannot be undone.</p>)}
   </div>
   <form method="post" class="homepage-editor" action="/admin/homepage" data-focus={focusId || undefined}>
     <input type="hidden" name="version" value={version} />
     <input type="hidden" name="page_user" value={user.id} />
     <button class="layout-default" type="submit" name="action" value="stage" formnovalidate tabindex="-1" aria-hidden="true">Keep editing</button>
     <p class="homepage-unsaved" role="status" data-typed hidden></p>
+    {dropKept && <input type="hidden" name="drop_kept" value="1" />}
     <SendLost href="/admin/login" />
     <fieldset class="homepage-designs">
       <legend>Front page design</legend>
@@ -216,9 +232,10 @@ const spare = offeredSections.some((s) => !blocks.some((b) => isRailKey(b.key) &
     </fieldset>
     <div class="homepage-actions"><button class="cms-btn" type="submit" name="action" value="save">Save layout</button><button class="cms-btn secondary" type="submit" name="action" value="preview" formaction="/admin/homepage/preview" formtarget="_blank" formnovalidate>Preview<span class="sr-only"> the home page with this layout and design, not saved, in a new tab</span></button><button class="cms-btn secondary" type="submit" name="action" value="reset" formnovalidate formaction="/admin/homepage#staged-status">Restore default layout</button><button class="cms-btn secondary" type="submit" name="action" value="add" formnovalidate formaction="/admin/homepage#staged-status" disabled={railCount >= RAIL_LIMIT || !spare}>Add section rail</button></div>
     <p class="admin-note">{railCount} of {RAIL_LIMIT} section rails used, one per section. Restore, Add, Remove and Move only change this page until you Save.</p>
-    <details class="homepage-parts" open={partCount === 0}>
+    <details class="homepage-parts" open={partCount === 0 || kept > 0}>
       <summary>Add a part</summary>
       <p class="admin-note">{partCount} of {PART_LIMIT} parts used. A new part goes near the bottom; move it up to where you want it. A part with nothing to show is left off the page.</p>
+      {kept > 0 && <p class="admin-note homepage-kept"><strong>{dropKept ? keptWords(kept, 'will be removed when you save') : keptWords(kept, `${kept === 1 ? 'stays' : 'stay'} as ${kept === 1 ? 'it is' : 'they are'}`)}</strong> {!dropKept && `“Restore default layout” removes ${kept === 1 ? 'it' : 'them'}.`}</p>}
       {[{ title: '', types: offeredTypes.plain }, { title: 'Interactive', types: offeredTypes.interactive }].map((group) => <>
         {group.title && <><h2 class="part-add-title">{group.title}</h2><p class="admin-note">Parts readers can swipe, turn or answer. Each one also works without JavaScript.</p></>}
         <div class="part-add">{group.types.map((t) => <button type="submit" name="action" value={`add-part:${t}`} formnovalidate formaction="/admin/homepage" disabled={partCount >= PART_LIMIT}><strong>{PART_INFO[t].label}</strong><span>{PART_INFO[t].note}</span></button>)}</div>
