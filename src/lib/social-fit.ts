@@ -55,9 +55,13 @@ const fits = (text: string, style: TextStyle, size: number, width: number, room:
 
 /** The biggest size up to `most` at which the words fit without a word broken in two. `line`: on one line. */
 export function fitWords(text: string, style: TextStyle, width: number, room: number, most: number, line = false): number {
-  let size = most;
-  while (size > 1.2 && !fits(text, style, size, width, room, line)) size -= 0.05;
-  return Math.max(1.2, Math.round(size * 100 - 0.5) / 100);
+  // Smaller words never need more lines, so the first step that fits is found by halves.
+  let low = 0, high = Math.max(0, Math.ceil((most - 1.2) / 0.05));
+  while (low < high) {
+    const step = (low + high) >> 1;
+    if (fits(text, style, most - step * 0.05, width, room, line)) high = step; else low = step + 1;
+  }
+  return Math.max(1.2, Math.floor((most - low * 0.05) * 100 + 1e-6) / 100);
 }
 
 /** The words, or as many of them as fit every box at the readable size: whole sentences if that is most of it, else words and "…". */

@@ -312,6 +312,8 @@ function secondReview() {
   for (const [name, text] of [['brackets', `x.com/${')'.repeat(63000)}`], ['open brackets', `x.com/${'('.repeat(63000)}`], ['pairs', `x.com/${'()'.repeat(31000)}!`], ['underscores', '_a'.repeat(31500)], ['dashes', 'a-'.repeat(31500)], ['dots', 'a.'.repeat(31500)], ['stops', `x.com/a${'.'.repeat(63000)}`], ['questions', `x.com/a?${'?.'.repeat(31000)}`], ['slashes', '/a.'.repeat(21000)], ['https', 'https://'.repeat(7800)], ['spaces', ' '.repeat(63000)], ['emoji', '👍'.repeat(31000)]])
     for (const net of R.NET_KEYS) { const t = performance.now(); R.countLetters(net, text, 'news.example.org'); R.otherLimits(net, text); const ms = performance.now() - t; if (ms > 250) slow.push(`${net} ${name} ${Math.round(ms)}ms`); }
   check('no words take long to count', slow.length === 0, slow.join(', '));
+  const broken = ['\udc00\udc00\udc00', '\ud800\ud800', 'a\udc00\ud83d\udc4d\ud83d', '\ud83d\udc4d\udc4d\udc4d'];
+  check('half emoji never stop a network from opening', broken.every((t) => { try { return R.openUrl('x', t, '').startsWith('https://x.com/') && R.openUrl('th', t, '').startsWith('https://www.threads.com/'); } catch { return false; } }) && R.openUrl('x', broken[2], '').endsWith('=a%F0%9F%91%8D'));
   check('brackets after a link are still told apart', R.countLetters('x', 'https://a.example.org/b_(c)') === 23 && R.countLetters('x', 'https://a.example.org/b)') === 24 && R.countLetters('x', 'https://a.example.org/b_(c)).') === 25);
   const locked = [];
   for (const shape of [0.004, 0.01, 0.4, 1, 2.9, 3, 3.01, 3.5, 8, 40, 99]) for (const whole of [true, false]) for (const set of ['news', 'phone', 'event', 'quote']) for (const n of [1, 2, 4]) {

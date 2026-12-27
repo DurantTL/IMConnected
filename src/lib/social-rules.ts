@@ -88,7 +88,7 @@ export function otherLimits(net: NetKey, text: string): string {
 /** The network's public page that opens with the words or link filled in, or its front page where there is none. */
 export function openUrl(net: NetKey, words: string, link: string): string {
   // A half emoji (from an old cut, or pasted) would make encodeURIComponent throw, and nothing would open.
-  const e = (v: string) => encodeURIComponent(v.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/g, '$1'));
+  const e = (v: string) => encodeURIComponent(v.replace(/[\ud800-\udbff][\udc00-\udfff]|[\ud800-\udfff]/g, (found) => (found.length === 2 ? found : '')));
   if (net === 'fb') return link ? `https://www.facebook.com/sharer/sharer.php?u=${e(link)}` : 'https://www.facebook.com/';
   if (net === 'ig') return 'https://www.instagram.com/';
   if (net === 'th') return `https://www.threads.com/intent/post?text=${e(cutWhole(words, 2000))}`;
