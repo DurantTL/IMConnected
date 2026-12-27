@@ -67,7 +67,12 @@ export function guardSend({ form, lost, words, ask, unsent, keep }: Guard): void
       if (signIn) signIn.hidden = !helps;
       lost.hidden = !why;
       lost.querySelector('[data-lost-text]')!.textContent = why;
-      if (why) return;
+      if (why) {
+        // The button may be far from the message: a refusal nobody sees looks like a dead button.
+        const at = lost.getBoundingClientRect();
+        if (at.top < 0 || at.bottom > window.innerHeight * 0.85) lost.scrollIntoView({ block: 'center' });
+        return;
+      }
       keep();
       sending = true;
       form.requestSubmit(button); // the submit event is sent before this returns

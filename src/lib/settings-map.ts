@@ -25,7 +25,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 /** Each screen: what it is for, and the everyday words people might search for. */
 export const SCREENS: Record<string, { hint: string; words: string }> = {
   'publishing-rules': { hint: 'What has to happen before readers see a story', words: 'publish rules second person approve approval required summary description alt transcript confirm ask before two editors' },
-  features: { hint: 'Which parts of the site are on', words: 'turn on off switch hide disable enable modules parts announcements events public submit form listen churches schools topics series calendar newsletter issues' },
+  features: { hint: 'Which parts of the site are on', words: 'turn on off switch hide disable enable modules parts announcements events public submit form listen churches schools topics series calendar newsletter issues social posts' },
   'magazine-sections': { hint: 'The sections of the print magazine', words: 'monthly print magazine sections order cover story back page' },
   'family-settings': { hint: 'Which notices families can send, and the rules for them', words: 'family notices obituary obituaries wedding anniversary birthday birth new member minimum search engines' },
   google: { hint: 'AI crawlers, sitemaps and Google Search Console', words: 'google sharing seo sitemap robots crawler ai training search console' },

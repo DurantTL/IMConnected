@@ -1,0 +1,108 @@
+/* Social posts (issue #277). Everything is under .so-page; colors are the dashboard's tokens, so dark mode follows. */
+.so-page { max-width: 68rem; min-width: 0; overflow-wrap: anywhere; }
+.so-page [hidden] { display: none !important; }
+.so-page h2 { font-size: 1.15rem; margin: 8px 0; }
+.so-page h3 { font-size: 1.05rem; margin: 0; }
+.so-back { margin: 0; }
+.so-back a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+.so-hint { margin: 4px 0; font-size: .88rem; color: var(--adm-muted, var(--adm-ink)); }
+.so-warn { padding: 10px 12px; border: 1px solid var(--adm-gold); border-radius: 8px; }
+.so-sr, .so-enter { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.admin .so-page button.so-enter { position: absolute; width: 1px; min-width: 0; min-height: 0; height: 1px; padding: 0; border: 0; margin: -1px; }
+
+.so-field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; min-width: 0; }
+.so-field > label, .so-label, .so-find > label { font-weight: 700; }
+.admin .so-page :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), select, textarea) { box-sizing: border-box; width: 100%; max-width: 100%; min-width: 0; min-height: 44px; margin: 0; padding: 8px 10px; font: inherit; font-weight: 400; border: 1px solid var(--adm-field); border-radius: var(--adm-field-radius); background: var(--adm-card); color: var(--adm-ink); }
+.admin .so-page textarea { resize: vertical; line-height: 1.45; }
+.admin .so-page .cms-btn, .admin .so-page .so-step { min-height: 44px; min-width: 44px; margin: 0; }
+.admin .so-page .so-new > form > .cms-btn, .admin .so-page .so-plan .cms-btn { margin-top: 4px; }
+.so-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
+.so-check input { width: 22px; height: 22px; flex: none; margin: 0; }
+.so-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
+.so-row .so-label { flex-basis: 100%; }
+.so-find { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin: 0 0 16px; }
+.so-find > label { flex-basis: 100%; }
+.admin .so-page .so-find input { flex: 1; width: auto; }
+.so-page summary { display: list-item; min-height: 44px; padding: 10px 0; box-sizing: border-box; font-weight: 700; cursor: pointer; }
+
+/* ---------- the list ---------- */
+.so-new { border: 1px solid var(--adm-line); border-radius: 12px; padding: 4px 16px; margin: 0 0 20px; background: var(--adm-card); max-width: 46rem; }
+.so-new > summary { font-size: 1.1rem; }
+.so-sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 8px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.so-sets legend { font-weight: 700; margin-bottom: 4px; }
+.so-set { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border: 1px solid var(--adm-field); border-radius: 10px; cursor: pointer; }
+.so-set input { width: 22px; height: 22px; flex: none; margin: 0; }
+.so-set span { display: flex; flex-direction: column; }
+.so-set:has(input:checked) { outline: 3px solid var(--adm-gold); outline-offset: -1px; }
+.so-filters, .so-tabs, .so-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.so-filters a, .so-chips a, .admin .so-page .so-chips button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border: 1px solid var(--adm-field); border-radius: 999px; font-weight: 700; text-decoration: none; color: var(--adm-ink); background: var(--adm-card); }
+.so-filters a[aria-current], .so-chips a[aria-current], .admin .so-page .so-chips button[aria-pressed="true"] { border: 3px solid var(--adm-gold); }
+.so-list { list-style: none; margin: 0; padding: 0; }
+.so-list li { display: flex; flex-direction: column; gap: 4px; padding: 10px 0; border-top: 1px solid var(--adm-line); }
+.so-title { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; font-size: 1.05rem; }
+.so-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.so-tag { padding: 2px 10px; border: 1px solid var(--adm-line); border-radius: 999px; font-size: .85rem; }
+.so-tag-ok { border-color: var(--adm-ok-ink, var(--adm-field)); }
+.so-tag-plan { border-color: var(--adm-gold); }
+.so-pager { display: flex; gap: 16px; align-items: center; }
+.so-pager a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* ---------- one post ---------- */
+.so-tabs { gap: 4px; border-bottom: 1px solid var(--adm-line); }
+.so-tabs a { display: inline-flex; align-items: center; justify-content: center; flex: 1; max-width: 10rem; min-height: 44px; border-bottom: 3px solid transparent; font-weight: 700; text-decoration: none; color: var(--adm-ink); }
+.so-tabs a[aria-current] { border-bottom-color: var(--adm-gold); }
+.so-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 24px; align-items: start; }
+.so-stage { min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.so-side { min-width: 0; }
+.so-feed { width: 100%; max-width: 25rem; border: 1px solid var(--adm-line); border-radius: 14px; overflow: hidden; background: var(--adm-card); }
+.so-feed-head { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 12px; }
+.so-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--adm-gold); color: var(--adm-on-gold, var(--adm-navy-deep)); font-weight: 800; }
+.so-picture { width: 100%; }
+/* A tall or square picture keeps to the window: never taller than most of it. */
+.so-picture[data-size="tall"] { max-width: 17rem; margin: 0 auto; }
+.so-caption { margin: 0; padding: 10px 12px; white-space: pre-line; font-size: .92rem; max-height: 8.5em; overflow: auto; }
+.so-where { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.so-step { display: inline-grid; place-items: center; font-size: 1.5rem; text-decoration: none; color: var(--adm-ink); border: 1px solid var(--adm-field); border-radius: 50%; width: 44px; height: 44px; }
+.so-off { opacity: .4; }
+.so-strip { display: flex; gap: 10px; list-style: none; margin: 0; padding: 4px; max-width: 100%; overflow-x: auto; }
+.so-strip li { flex: none; position: relative; width: 72px; padding: 3px; }
+.so-strip a { position: absolute; inset: 0; border: 3px solid transparent; border-radius: 8px; }
+.so-strip a[aria-current] { border-color: var(--adm-gold); }
+.so-thumb { display: block; border-radius: 5px; overflow: hidden; }
+.so-flag { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--adm-danger, var(--adm-coral)); color: var(--adm-on-fill, #fff); font-weight: 800; font-size: .8rem; }
+.so-typed { border: 1px solid var(--adm-gold); border-radius: 12px; padding: 4px 16px; margin: 0 0 20px; max-width: 46rem; }
+.so-look { margin: -8px 0 12px; }
+.admin .so-page .so-look input[type="range"] { padding: 0; border: 0; background: none; accent-color: var(--adm-gold); }
+[data-dialog-bar] { margin: 0 0 12px; font-size: 1.4rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.so-count:empty { display: none; }
+.so-save-box { border-top: 1px solid var(--adm-line); margin-top: 16px; padding-top: 8px; }
+.so-other { border-top: 1px solid var(--adm-line); margin: 12px 0; }
+.so-nets { display: flex; flex-wrap: wrap; column-gap: 16px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.so-nets legend { font-weight: 700; }
+.so-nets .so-hint { flex-basis: 100%; }
+.so-net { margin: 0 0 20px; }
+.so-count { margin: -6px 0 12px; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.so-over { font-weight: 700; color: var(--adm-bad-ink, #8a2f25); }
+.so-posts { list-style: none; margin: 0 0 16px; padding: 0; }
+.so-posts li { border: 1px solid var(--adm-line); border-radius: 12px; padding: 12px; margin: 0 0 12px; background: var(--adm-card); }
+.so-mark { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.so-mark label { font-size: .9rem; }
+.so-words-peek .so-caption { padding: 0 0 10px; max-height: 14em; }
+.so-plan { border-top: 1px solid var(--adm-line); padding-top: 8px; }
+.so-dialog { width: min(32rem, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; border: 1px solid var(--adm-field); border-radius: 14px; padding: 16px; background: var(--adm-card); color: var(--adm-ink); }
+.so-dialog::backdrop { background: rgb(0 0 0 / .55); }
+.so-dialog video, .so-dialog canvas, .so-dialog img { display: block; max-width: 100%; max-height: 55dvh; margin: 0 auto 12px; }
+.so-dialog a[download] { display: inline-flex; align-items: center; min-height: 44px; font-weight: 700; }
+
+/* On a narrow screen the fields come soon: a smaller picture, and beside words, video and posting only the row of little ones. */
+@media (max-width: 60rem) {
+  .so-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .so-feed { width: auto; border: 0; border-radius: 0; background: none; }
+  .so-feed-head, .so-feed .so-caption, .so-where { display: none; }
+  .so-stage .so-chips { margin-bottom: 8px; }
+  .so-picture { width: min(calc(100vw - 48px), calc(36vh * .8)); width: min(calc(100vw - 48px), calc(36svh * .8)); }
+  .so-picture[data-size="tall"] { width: calc(36vh * .5625); width: calc(36svh * .5625); }
+  .so-picture[data-size="square"] { width: min(calc(100vw - 48px), 36vh); width: min(calc(100vw - 48px), 36svh); }
+  .so-page:not([data-tab="pictures"]) .so-feed { display: none; }
+  .so-page:is([data-tab="words"], [data-tab="post"]) .so-stage .so-chips { display: none; }
+}

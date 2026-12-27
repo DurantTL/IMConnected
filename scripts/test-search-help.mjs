@@ -159,7 +159,7 @@ async function run_() {
   runMigrations(db, readMigrationsFromDir(path.join(ROOT, 'src/lib/db/migrations')));
   run('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, 1)', 'git_adopted_at', '1');
   // Conferences or groups (#267) and the magazine (#269) start off; on here so their screens and guides are checked.
-  run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["groups","magazine","familynotices","languages","designs","newsletters","visitors"]}', 1)`);
+  run(`INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, '{"on":["groups","magazine","familynotices","languages","designs","newsletters","social","visitors"]}', 1)`);
   fill();
   if (!(await start())) throw new Error('server did not start\n' + logs.join(''));
   const everyone = Object.keys(P).filter((k) => k !== 'old');
