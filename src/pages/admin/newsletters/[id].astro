@@ -161,7 +161,7 @@ const tokens = themeTokens(globalCss, readAppearance().theme, false);
 const colors = [...new Map([['#13294b', 'Navy'], [tokens['--brand'], 'Site color'], [tokens['--accent'], 'Accent']].flatMap(([value, name]) => (/^#[0-9a-f]{6}$/i.test(value ?? '') ? [[value!.toLowerCase(), name!] as const] : []))).entries()];
 const n = Astro.url.searchParams.get('n');
 const notice = n === 'saved' ? 'Saved.' : n === 'added' ? 'Added to the edition.' : n === 'copied' ? 'This is the copy.'
-  : n === 'down' ? 'The photo was taken down. Its address closes within about 5 minutes. Email apps may keep a copy of their own.'
+  : n === 'down' ? 'The photo was taken down. Its address closes within about 5 minutes. Email apps may keep a copy of their own.' + (keptPhotos(id, edition.data).some((k) => !k.story) ? ' Other photos are still kept: see Send if one of them shows the same picture.' : '')
   : n === 'downhere' ? 'Taken down, but this edition still has the same photo from another place, so its address stays open. Take that one down too: see Send.'
   : n === 'downelse' ? 'The photo was taken down from this edition. Another edition still has it, so its address stays open until it goes there too.' : '';
 const without = Number(/^\d{1,3}$/.exec(Astro.url.searchParams.get('nophoto') ?? '')?.[0] ?? 0);

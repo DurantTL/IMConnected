@@ -340,6 +340,10 @@ function looksAndOutlook() {
   const navy = { ...D.newBlock('heading', 1), text: 'Navy on navy', color: '#13294b', bg: '#13294b' };
   check('words in the color of their own band are pointed out', E.hardToRead(one(navy), calmContext()).length === 1);
 
+  {
+    const lines = [1, 3, 7].flatMap((n) => Array.from({ length: 30 }, (_, i) => E.emailHtml(one({ ...D.newBlock('quote', 1), text: `${'a'.repeat(i)}${`/${'b'.repeat(n)}`.repeat(Math.floor(590 / (n + 1)))}` }), calmContext()))).flatMap((html) => html.split('\n'));
+    check('a long line is never cut inside a tag', !lines.some((l) => /<(w|wb|wbr)?$/.test(l)), lines.find((l) => /<(w|wb|wbr)?$/.test(l))?.slice(-40));
+  }
   // L8
   const spanish = E.emailHtml(doc('classic'), calmContext({ lang: 'en' }, { lang: 'es', title: 'Cena de cosecha' }));
   check('the email is in the site’s language', /<html[^>]*\slang="es"/.test(E.emailHtml(doc('classic'), calmContext({ lang: 'es' }))) && /<html[^>]*\slang="en"/.test(spanish));
@@ -1312,10 +1316,13 @@ async function browserChecks() {
     await p.goto(`${BASE}/admin/newsletters/${k.id}`);
     await ready(p);
     await p.click(`button[value="remove:${blocksOf(k.id)[0].id}"]`);
+    unpublish('synthetic-second-webp');
     await p.click('[data-save]');
     await until(p, async () => (await p.textContent('[data-status]')) === 'Saved.');
+    run("UPDATE stories SET status = 'live', rev = rev + 1 WHERE slug = 'synthetic-second-webp'");
     await p.click('[role=tab][data-tab=Send]');
     check('Take down appears without a reload', await p.isVisible('#nl-kept-list a'));
+    check('and names an unpublished story by its title', (await p.textContent('#nl-kept-list')).includes('Another made-up harvest'));
     await p.click('#nl-kept-list a');
     await p.waitForSelector('#nl-takedown');
     await axeCheck(p, 'the take-down question');
