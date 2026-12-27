@@ -36,16 +36,20 @@ export function cutWhole(text: string, max: number): string {
 /** The endings X links without "https://" in front. X knows them all; these are the ones people here write. */
 const ENDINGS = 'com|org|net|edu|gov|mil|int|info|biz|name|pro|io|co|us|ca|mx|uk|au|nz|de|fr|es|it|nl|be|ch|at|ie|br|ar|cl|pe|in|ph|jp|kr|cn|za|ke|ng|rw|eu|tv|me|ly|gl|fm|am|to|cc|ai|app|dev|page|site|online|website|blog|news|media|press|live|video|photo|photos|events|community|church|faith|bible|school|academy|college|university|education|foundation|charity|ngo|ong|camp|life|family|world|today|link|store|shop|studio|design|email|group|team|center|global|health|care';
 const LETTER = 'a-z0-9\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f';
-const FOUND = new RegExp(`(^|[^A-Za-z0-9@\uff20$#\uff03])((https?://)?((?:[${LETTER}](?:[${LETTER}_-]*[${LETTER}])?\\.)*[${LETTER}-]+)(?::[0-9]+)?(/[${LETTER}\u0400-\u04ff!*';:=+,.$/%#\\[\\]\u2013_~@|&()-]*)?(\\?[a-z0-9!?*'();:&=+$/%#\\[\\]_.,~|@-]*[a-z0-9_&=#/-])?)`, 'gi');
+// A part of a host name has at most 63 letters: with that limit a long run of words is read once, not once for each word.
+const FOUND = new RegExp(`(^|[^A-Za-z0-9@\uff20$#\uff03])((https?://)?((?:[${LETTER}](?:[${LETTER}_-]{0,61}[${LETTER}])?\\.)*[${LETTER}-]+)(?::[0-9]+)?(/[${LETTER}\u0400-\u04ff!*';:=+,.$/%#\\[\\]\u2013_~@|&()-]*)?(\\?[a-z0-9!?*'();:&=+$/%#\\[\\]_.,~|@-]*[a-z0-9_&=#/-])?)`, 'gi');
 /** A path without the punctuation after it: "/a." is "/a", and a closing bracket stays only when it was opened inside. */
 function pathEnd(path: string): string {
-  let out = path;
-  while (out.length > 1) {
-    const last = out[out.length - 1];
-    if (last === ')' ? out.split('(').length === out.split(')').length : /[^!*';:,.$%[\]\u2013~@|&(]/.test(last)) break;
-    out = out.slice(0, -1);
+  // Counted once and kept up to date while letters are taken off, so a path of brackets costs no more than any other.
+  let end = path.length, open = 0;
+  for (const ch of path) open += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+  while (end > 1) {
+    const last = path[end - 1];
+    if (last === ')' ? open === 0 : /[^!*';:,.$%[\]\u2013~@|&(]/.test(last)) break;
+    open -= last === '(' ? 1 : last === ')' ? -1 : 0;
+    end--;
   }
-  return out;
+  return path.slice(0, end);
 }
 /** The text without its links, and how many there were. `own` is this site's host, which is a link whatever its ending. */
 function takeLinks(text: string, own: string): { rest: string; links: number } {
@@ -144,7 +148,7 @@ export function startWords(net: NetKey, tone: ToneKey, from: WordsFrom, own = ''
   // The short networks keep the link: the words before it are cut at a word instead.
   if (countLetters(net, text, own) <= network(net).limit) return text;
   const tail = link ? `\n\n${link}` : '';
-  let head = [from.title, from.summary].filter(Boolean).join('\n\n');
+  let head = cutWhole([from.title, from.summary].filter(Boolean).join('\n\n'), network(net).limit + 200).trim();
   while (head && countLetters(net, `${head}…${tail}`, own) > network(net).limit) head = head.replace(/\s*\S+$/, '') || cutWhole(head, head.length - 10);
   return head ? `${head}…${tail}` : link;
 }

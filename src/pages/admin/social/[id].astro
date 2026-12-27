@@ -4,7 +4,7 @@
 // copying the words and the small conveniences. Nothing here posts to any network.
 import Admin from '../../../layouts/Admin.astro';
 import { MESSAGES, changePost, deletePost, domain, getPost, goneOn, groupLabel, markPosted, netLabel, photoChoices, photoUrls, setLabel, sliderValue, sourceChoices, sourceOf, type PostError } from '../../../lib/social-store';
-import { ADDABLE, SLIDE_KINDS, SOCIAL_LIMITS, drawable, labelsOf, photoBoxes, screenOf, smallWords, wordBoxes } from '../../../lib/social-sets';
+import { TALLEST, ADDABLE, SLIDE_KINDS, SOCIAL_LIMITS, drawable, labelsOf, photoBoxes, screenOf, smallWords, wordBoxes } from '../../../lib/social-sets';
 import { COLOR_SETS, NETWORKS, SOCIAL_SIZES, TONES, countLetters, isSize, otherLimits, type NetKey, type SocialSize } from '../../../lib/social-rules';
 import { renderDesign } from '../../../lib/design-render';
 import { OTHER_USER, otherUser } from '../../../lib/page-user';
@@ -230,7 +230,7 @@ const state = {
                     <summary>Move or zoom<span class="so-sr"> {b.label.toLowerCase()}</span></summary>
                     <input type="hidden" name={`look_${b.id}`} value="1" />
                     <label class="so-check"><input type="checkbox" name={`whole_${b.id}`} value="1" checked={mine && typed!.has(`look_${b.id}`) ? typed!.get(`whole_${b.id}`) === '1' : b.whole} disabled={readOnly} />Show the whole photo, uncut</label>
-                    <p class="so-hint">When it is not shown whole, choose which part shows.</p>
+                    <p class="so-hint">When it is not shown whole, choose which part shows.<span data-js hidden> Press Save to see it whole here.</span>{(post.data.photos.find((p) => p.key === b.key)?.r ?? 0) > TALLEST && ' This photo is so tall that its top and bottom are cut even then.'}</p>
                     <div class="so-field"><label for={`so-px${b.id}`}>Left to right</label><input id={`so-px${b.id}`} type="range" name={`px_${b.id}`} min="0" max="100" step="0.1" value={wasOn(`px_${b.id}`, String(sliderValue(b.px)))} data-look={b.id} disabled={readOnly} /></div>
                     <div class="so-field"><label for={`so-py${b.id}`}>Top to bottom</label><input id={`so-py${b.id}`} type="range" name={`py_${b.id}`} min="0" max="100" step="0.1" value={wasOn(`py_${b.id}`, String(sliderValue(b.py)))} data-look={b.id} disabled={readOnly} /></div>
                     {b.id !== 'screen' && <div class="so-field"><label for={`so-z${b.id}`}>Zoom</label><input id={`so-z${b.id}`} type="range" name={`z_${b.id}`} min="1" max="4" step="0.1" value={wasOn(`z_${b.id}`, String(sliderValue(b.z)))} data-look={b.id} disabled={readOnly} /></div>}

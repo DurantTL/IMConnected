@@ -61,7 +61,9 @@ export function fitWords(text: string, style: TextStyle, width: number, room: nu
 }
 
 /** The words, or as many of them as fit every box at the readable size: whole sentences if that is most of it, else words and "…". */
-export function shortened(text: string, style: TextStyle, boxes: { w: number; room: number }[], line = false): string {
+export function shortened(full: string, style: TextStyle, boxes: { w: number; room: number }[], line = false): string {
+  // Without the space a cut may have left at the end, each step below takes something away, so the loop always ends.
+  const text = full.trim();
   const good = (t: string) => boxes.every((b) => fits(t, style, READABLE, b.w, b.room, line));
   if (good(text)) return text;
   const ends = [...text.matchAll(/[.!?]["”’)]?(?=\s)/g)].map((m) => m.index + m[0].length).reverse();

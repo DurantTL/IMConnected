@@ -300,8 +300,31 @@ async function fixedRules(link) {
   }
   check('the fixed phrases follow the story’s language', !languages.length && R.eventDay('2027-09-22', 'es') === 'Miércoles, 22 de septiembre' && /septembre/.test(R.eventDay('2027-09-22', 'fr')) && /minuto/.test(R.startWords('fb', 'invite', { title: 'T', summary: 'S', link, day: '', place: '', tags: [], lang: 'es' })) && S.makeSlide(1, 'savedate', 'navy', { ...WORDS, lang: 'so' }, []).design.layers.some((l) => l.text === 'Save the date'), languages.join());
 }
+/** Things that once held up the server, or locked a post (the second review). A loop that never ends shows as this suite's own time running out. */
+function secondReview() {
+  const shots = refs(2);
+  const spaces = `${'word '.repeat(99)}last5 ${'more words here '.repeat(3)}`;
+  let ended = 0;
+  for (const cut of [499, 500, 501]) for (const text of [spaces.slice(0, cut), `${'a'.repeat(cut - 1)} b`, `${'x '.repeat(cut / 2)}   `]) for (const set of ['news', 'phone', 'quote']) ended += S.makeSet(set, 'navy', { ...WORDS, summary: text }, shots, 1).length > 0 ? 1 : 0;
+  check('a long summary cut just after a space is shortened', ended === 27, String(ended));
+  check('words for X from a summary that ends in spaces', R.countLetters('x', R.startWords('x', 'short', { title: 'T', summary: `${'word '.repeat(9000)}   `, link: 'https://news.example.org/a', day: '', place: '', tags: [] })) <= 280);
+  const slow = [];
+  for (const [name, text] of [['brackets', `x.com/${')'.repeat(63000)}`], ['open brackets', `x.com/${'('.repeat(63000)}`], ['pairs', `x.com/${'()'.repeat(31000)}!`], ['underscores', '_a'.repeat(31500)], ['dashes', 'a-'.repeat(31500)], ['dots', 'a.'.repeat(31500)], ['stops', `x.com/a${'.'.repeat(63000)}`], ['questions', `x.com/a?${'?.'.repeat(31000)}`], ['slashes', '/a.'.repeat(21000)], ['https', 'https://'.repeat(7800)], ['spaces', ' '.repeat(63000)], ['emoji', '👍'.repeat(31000)]])
+    for (const net of R.NET_KEYS) { const t = performance.now(); R.countLetters(net, text, 'news.example.org'); R.otherLimits(net, text); const ms = performance.now() - t; if (ms > 250) slow.push(`${net} ${name} ${Math.round(ms)}ms`); }
+  check('no words take long to count', slow.length === 0, slow.join(', '));
+  check('brackets after a link are still told apart', R.countLetters('x', 'https://a.example.org/b_(c)') === 23 && R.countLetters('x', 'https://a.example.org/b)') === 24 && R.countLetters('x', 'https://a.example.org/b_(c)).') === 25);
+  const locked = [];
+  for (const shape of [0.004, 0.01, 0.4, 1, 2.9, 3, 3.01, 3.5, 8, 40, 99]) for (const whole of [true, false]) for (const set of ['news', 'phone', 'event', 'quote']) for (const n of [1, 2, 4]) {
+    const photos = refs(n, { r: shape, whole }).map((p) => ({ ...p, from: 'story', slug: 'a', sha: 'a'.repeat(64) }));
+    const data = { ...S.emptyData(), slides: S.makeSet(set, 'navy', WORDS, photos, 1), photos };
+    if (S.readData(S.writeData(data)).newer) locked.push(`${set} ${n} ${shape} ${whole}`);
+  }
+  check('a photo of any shape makes a post that stays open', locked.length === 0, locked.slice(0, 6).join(', '));
+  check('a post stays open after ten thousand photo changes', !S.readData(S.writeData({ ...S.emptyData(), next: 10001, photos: [{ ...ref('p10000'), from: 'story', slug: 'a', sha: 'a'.repeat(64) }] })).newer);
+}
 async function rules() {
   section('the rules');
+  secondReview();
   const link = 'https://news.example.invalid/stories/a-very-long-address-that-would-not-fit-otherwise/';
   check('X counts any link as 23', R.countLetters('x', `Read ${link}`) === 28, R.countLetters('x', `Read ${link}`));
   check('X counts an emoji as 2, joined ones too, and Chinese as 2', R.countLetters('x', 'a👍') === 3 && R.countLetters('x', '👨‍👩‍👧') === 2 && R.countLetters('x', '中') === 2 && R.countLetters('x', '’é') === 2);
@@ -687,6 +710,14 @@ async function fixedOnServer() {
   check('a different story’s pictures have new numbers', r.status === 303 && data(cr.id).slides.every((s) => !before.includes(s.id)), data(cr.id).slides.map((s) => s.id).join());
 
   // Spelling.
+  // A flyer far taller than it is wide (the second review: such a post opened read only).
+  story('synthetic-tall-flyer', 'A made-up tall flyer', { photo: png(600, 2100, '', 60), announcement: JSON.stringify({ kind: 'event', eventDate: '2027-04-10', location: 'Hill Hall', links: [] }) });
+  for (const set of ['event', 'news', 'phone']) {
+    const tall = await create('editor', 'story:synthetic-tall-flyer', set);
+    const saved = await press('editor', tall.id, 'pictures', 'save', { title: `Tall ${set}` });
+    check(`a very tall flyer: the ${set} post can be changed`, tall.id > 0 && saved.status === 303 && row(tall.id).title === `Tall ${set}`, `${saved.status}`);
+    if (set === 'event') check('and it says that the photo is cut a little', /so tall that its top and bottom are cut/.test(await page(tall.id)));
+  }
   const read = (await Promise.all(['pictures', 'words', 'video', 'post'].map((t) => page(cr.id, t)))).join('') + (await get('/admin/social', 'editor')).text;
   const doc = fs.readFileSync(path.join(ROOT, 'docs/SOCIAL.md'), 'utf8');
   check('American spelling on the pages and in the guide', !/colou?rs?\b/i.test((read.replace(/<[^>]*>/g, ' ') + doc).replace(/colors?\b/gi, '')) && /Colors/.test(read));
@@ -1000,6 +1031,21 @@ async function fixedInBrowser({ open, settled, shot, id, sets }) {
     await page.click('.so-form button[value=save]:not(.so-enter)');
     await page.waitForSelector('[data-send-lost]:not([hidden])', { timeout: 10_000 }).catch(() => {});
     check('someone else signed in: the words stay and nothing is sent', /Someone else is signed in/.test(await page.textContent('[data-lost-text]')) && await page.inputValue('textarea[name^=words_]:visible').catch(() => '') === typed && row(id).version === before);
+    await context.close();
+  }
+  // A refusal is seen, wherever the pressed button is.
+  for (const [width, height] of [[390, 844], [1280, 720]]) {
+    const { context, page } = await open('editor');
+    await page.setViewportSize({ width, height });
+    await page.goto(`${BASE}/admin/social/${id}?tab=pictures`);
+    await settled(page);
+    await page.route('**/api/admin/profile/check', (route) => route.fulfill({ status: 404, contentType: 'text/html', body: 'A proxy’s own page' }));
+    const button = page.locator('.so-side button[value^="add:"]').first();
+    await button.scrollIntoViewIfNeeded();
+    await button.click();
+    await page.waitForSelector('[data-send-lost]:not([hidden])', { timeout: 10_000 }).catch(() => {});
+    const seen = await page.$eval('[data-lost-text]', (el) => { const b = el.getBoundingClientRect(); return { ok: b.top >= 0 && b.bottom <= innerHeight && el.contains(document.elementFromPoint(b.left + 5, (b.top + b.bottom) / 2)), top: b.top, h: innerHeight, text: el.textContent }; });
+    check(`${width}px: a refusal is brought into view`, seen.ok && /could not be reached/.test(seen.text), JSON.stringify(seen));
     await context.close();
   }
   // Moving a photo shows at once.

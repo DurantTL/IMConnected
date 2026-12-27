@@ -2,11 +2,14 @@
 // (design-data.ts), drawn by design-render.ts and saved by scripts/design/picture.ts; there is no second drawing engine.
 // A picture is always laid out afresh from its words, photos and colors (`lay`), so an empty box leaves no hole.
 // Pure: no database, so the tests can import it. Only the story's own words are used; nothing is made up.
-import { DESIGN_VERSION, SHADE, WHITE, cleanWords, readDesign, sameNumbers, type Design, type FontKey, type Layer, type Place, type ShapeKey, type TextLayer } from './design-data.ts';
+import { DESIGN_VERSION, RANGES, SHADE, WHITE, cleanWords, readDesign, sameNumbers, type Design, type FontKey, type Layer, type Place, type ShapeKey, type TextLayer } from './design-data.ts';
 import { tallness } from './design-layout.ts';
 import type { ScreenLook } from './design-render.ts';
 import { READABLE, fitWords, linesOf, shortened, widthOf } from './social-fit.ts';
 import { COLOR_SETS, SOCIAL_SIZES, WORDS_MAX, cutWhole, isColors, isNet, phrase, type ColorKey, type NetKey, type SetKey, type SocialSize } from './social-rules.ts';
+
+/** The tallest a photo can be shown whole: its height over its width. */
+export const TALLEST = RANGES.h[1];
 
 export const SOCIAL_LIMITS = { slides: 10, photos: 60, bytes: 500_000 } as const;
 
@@ -106,8 +109,10 @@ class Sheet {
       const [x, y, w, end] = (uncut ? whole : fill)[size];
       const tall = tallness(size), high = (end - y) * tall;
       if (!uncut) { at[size] = { x, y, w, r: 0, h: round(high / w) }; continue; }
-      const own = Math.min(w, high / shot.r);
-      at[size] = { x: round(x + (w - own) / 2), y: round(y + (high - own * shot.r) / 2 / tall), w: round(own), r: 0, h: round(shot.r) };
+      // A box can't be taller than a design allows: of a photo taller still, the middle shows.
+      const shape = Math.min(TALLEST, Math.max(RANGES.h[0], shot.r));
+      const own = Math.max(RANGES.w[0], Math.min(w, high / shape));
+      at[size] = { x: round(x + (w - own) / 2), y: round(y + (high - own * shape) / 2 / tall), w: round(own), r: 0, h: round(shape) };
     }
     if (uncut && mat) this.shape('rect', mat, fill);
     this.push({ type: 'photo', key: shot.key, z: uncut ? 1 : shot.z, px: shot.px, py: shot.py, mask: uncut ? 'rect' : mask, border: 0 }, PHOTO_ID + slot, at);
@@ -461,7 +466,7 @@ export function readData(json: string): { data: PostData; newer: boolean } {
   if (!isBag(v) || v.v !== 1 || !Array.isArray(v.slides) || !Array.isArray(v.photos)) return { data, newer: true };
   let newer = !only(v, ['v', 'slides', 'photos', 'words', 'nets', 'next']) || v.slides.length > SOCIAL_LIMITS.slides || v.photos.length > SOCIAL_LIMITS.photos;
   for (const p of v.photos.slice(0, SOCIAL_LIMITS.photos)) {
-    const known = isBag(p) && only(p, ['key', 'from', 'slug', 'sha', 'r', 'px', 'py', 'z', 'whole']) && typeof p.key === 'string' && /^p\d{1,4}$/.test(p.key) && (p.from === 'story' || p.from === 'library')
+    const known = isBag(p) && only(p, ['key', 'from', 'slug', 'sha', 'r', 'px', 'py', 'z', 'whole']) && typeof p.key === 'string' && /^p\d{1,9}$/.test(p.key) && (p.from === 'story' || p.from === 'library')
       && typeof p.slug === 'string' && typeof p.sha === 'string' && /^[0-9a-f]{64}$/.test(p.sha) && between(p.r, 0, 100) && between(p.px, 0, 100) && between(p.py, 0, 100) && between(p.z, 1, 4) && typeof p.whole === 'boolean'
       && !data.photos.some((other) => other.key === p.key);
     if (known) data.photos.push(p as unknown as PhotoRef); else newer = true;

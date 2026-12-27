@@ -218,6 +218,8 @@ const parseSource = (value: unknown): { kind: 'story' | 'edition'; ref: string }
   return m ? { kind: m[1] as 'story' | 'edition', ref: m[2] } : null;
 };
 const NO_SOURCE = 'Choose a story or newsletter that you can open.';
+/** Never store what this version would then open read only. */
+const UNREADABLE = 'These pictures could not be kept as they are, so nothing was saved. Undo the last change and try again.';
 const NO_EVENT = 'An event invitation needs an event with a date. Choose an event, or another set.';
 
 export function createPost(userId: number, input: NewPost, ip?: string): Result<number> {
@@ -234,9 +236,11 @@ export function createPost(userId: number, input: NewPost, ip?: string): Result<
     if (input.set === 'event' && !source.isEvent) return fail('invalid', NO_EVENT);
     const colors: ColorKey = isColors(input.colors) ? input.colors : 'navy';
     const data = newData(source, input.set, colors);
+    const json = writeData(data);
+    if (readData(json).newer) return fail('invalid', UNREADABLE);
     const now = Date.now();
     const id = Number(getDb().prepare('INSERT INTO social_posts (title, source_kind, source_ref, group_key, set_kind, data, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(cutWhole(source.title, 120) || 'Untitled post', picked.kind, picked.ref, group, input.set, writeData(data), userId, now, userId, now).lastInsertRowid);
+      .run(cutWhole(source.title, 120) || 'Untitled post', picked.kind, picked.ref, group, input.set, json, userId, now, userId, now).lastInsertRowid);
     audit('social.create', { userId, target: String(id), ip });
     return { ok: true, value: id };
   });
@@ -392,6 +396,7 @@ export function changePost(userId: number, id: number, expected: number, action:
     data.photos = data.photos.filter((p) => used.has(p.key));
     const json = writeData(data);
     if (Buffer.byteLength(json) > SOCIAL_LIMITS.bytes) return fail('invalid', 'This post is too large to save. Remove a picture.');
+    if (readData(json).newer) return fail('invalid', UNREADABLE);
     getDb().prepare('UPDATE social_posts SET title = ?, source_kind = ?, source_ref = ?, data = ?, plan_at = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?')
       .run(title, sourceKind, sourceRef, json, planAt, userId, Date.now(), id);
     audit(verb === 'plan' || verb === 'unplan' ? `social.${verb}` : 'social.save', { userId, target: String(id), ip });
