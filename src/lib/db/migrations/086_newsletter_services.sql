@@ -47,10 +47,20 @@ INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('communicator', 'newsletter.draft', 'group');
 
 -- As in 080, 083 and 084: people whose custom role runs other people's accounts and held everything a built-in role holds
--- must go on being able to give that role. First a Conference communicator's (for their group), then an Editor's (for all).
+-- must go on being able to give that role. First a Conference communicator's (with the reach of its newsletter.edit), then an Editor's (for all).
 -- newsletter.connect is for administrators only and is never given.
+-- A role that holds a communicator's other rights everywhere, not for its own groups, needs these everywhere too: its people
+-- may be in no group at all. 084 gave such a role newsletter.edit for its groups only, so that is put right first.
+UPDATE role_permissions SET scope = 'all'
+WHERE permission = 'newsletter.edit' AND scope = 'group'
+  AND role_id IN (SELECT r.id FROM roles r JOIN role_permissions m ON m.role_id = r.id AND m.permission = 'people.manage' WHERE r.builtin = 0)
+  AND NOT EXISTS (
+    SELECT 1 FROM role_permissions e
+    WHERE e.role_id = 'communicator' AND e.permission NOT IN ('newsletter.edit', 'newsletter.draft')
+      AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = role_permissions.role_id AND h.permission = e.permission AND h.scope = CASE e.scope WHEN 'group' THEN 'all' ELSE e.scope END));
+
 INSERT OR IGNORE INTO role_permissions (role_id, permission, scope)
-SELECT m.role_id, 'newsletter.draft', 'group'
+SELECT m.role_id, 'newsletter.draft', (SELECT CASE h.scope WHEN 'all' THEN 'all' ELSE 'group' END FROM role_permissions h WHERE h.role_id = m.role_id AND h.permission = 'newsletter.edit')
 FROM role_permissions m JOIN roles r ON r.id = m.role_id AND r.builtin = 0
 WHERE m.permission = 'people.manage' AND NOT EXISTS (
   SELECT 1 FROM role_permissions e

@@ -8,7 +8,7 @@ import { getDb } from './db';
 import { audit } from './auth/audit';
 import { tx } from './drafts';
 import { adapterFor, adapters } from './newsletter-services';
-import { connected, connection, draftsLink } from './newsletter-services/connect';
+import { connected, connection, draftsLink, ownSenderName } from './newsletter-services/connect';
 import { ServiceProblem, type Adapter, type Audience, type Connection, type DraftMail, type Sender } from './newsletter-services/types';
 import { byteSize, checklist, emailHtml, emailText, type Check } from './newsletter-email';
 import { noMergeTags } from './newsletter-data';
@@ -27,9 +27,16 @@ export interface Target {
   /** The connection, or a name there, changed since: nothing is made until someone chooses again. */
   again: boolean;
 }
+/** A sender as it is shown and stored. */
+export const senderLabel = (x: Pick<Sender, 'name' | 'email'>): string => (x.name === x.email ? x.email : `${x.name} <${x.email}>`);
+/** Where the name is the organization's own, it is today's: renaming the organization is not another sender. */
+const senderNow = (r: Row): string => {
+  const email = String(r.sender_id);
+  return adapterFor(String(r.service))?.namedHere ? senderLabel({ name: ownSenderName() || email, email }) : String(r.sender_name);
+};
 const toTarget = (r: Row): Target => ({
   group: String(r.group_key), service: String(r.service), audienceId: String(r.audience_id), audienceName: String(r.audience_name),
-  senderId: String(r.sender_id), senderName: String(r.sender_name), version: Number(r.version),
+  senderId: String(r.sender_id), senderName: senderNow(r), version: Number(r.version),
   account: String(r.account), again: r.again === 1,
 });
 export const targets = (): Target[] => (getDb().prepare('SELECT * FROM newsletter_targets').all() as Row[]).map(toTarget);
@@ -48,23 +55,28 @@ export const connectedServices = (): Adapter[] => adapters().filter(connected);
 
 const said = (err: unknown): string => (err instanceof ServiceProblem ? redactSecrets(err.message) : 'Something went wrong while asking the service.');
 
+/** Stands for the lists a person chose from, on this connection. The same number is another list in another account. */
+const offerMark = (stamp: number, audiences: Audience[], senders: Sender[]): string =>
+  createHash('sha256').update(JSON.stringify([stamp, audiences.map((a) => [a.id, a.name]), senders.map((x) => [x.id, senderLabel(x)])])).digest('base64url').slice(0, 22);
+
 /** The audiences and senders a service has now, or why they can't be read. */
-export async function choicesOf(service: string): Promise<{ ok: true; audiences: Audience[]; senders: Sender[] } | { ok: false; error: string }> {
+export async function choicesOf(service: string): Promise<{ ok: true; audiences: Audience[]; senders: Sender[]; offer: string } | { ok: false; error: string }> {
   const adapter = adapterFor(service);
   if (!adapter) return { ok: false, error: 'That service is not known.' };
   try {
     const c = connection(adapter);
-    return { ok: true, audiences: await adapter.audiences(c), senders: await adapter.senders(c) };
+    const audiences = await adapter.audiences(c), senders = await adapter.senders(c);
+    return { ok: true, audiences, senders, offer: offerMark(c.stamp, audiences, senders) };
   } catch (err) {
     return { ok: false, error: said(err) };
   }
 }
 
-/** Which account this connection is in: the service's own id, or what stands for the key where it gives none. */
+/** Which account this connection is in: the service's own id, or what stands for the key where it has none. */
 async function accountOf(adapter: Adapter, c: Connection): Promise<string> {
   const id = await adapter.check(c);
   if (id) return `id:${id}`;
-  if (c.mark) return `key:${c.mark}`;
+  if (adapter.noAccountId && c.mark) return `key:${c.mark}`;
   throw new ServiceProblem('unknown', `${adapter.label} did not say which account this is.`);
 }
 
@@ -102,32 +114,33 @@ export async function connectionChanged(adapter: Adapter, removed: boolean, user
   return out.ok && out.changed;
 }
 
-/** A sender as it is shown and stored. */
-const senderLabel = (x: Sender): string => (x.name === x.email ? x.email : `${x.name} <${x.email}>`);
-
-export type TargetResult = { ok: true } | { ok: false; status: number; error: string };
+/** `lists`: what the person chose from is not what is there now, so nothing they picked may be filled in again. */
+export type TargetResult = { ok: true } | { ok: false; status: number; error: string; lists?: true };
 
 /** Save which service, audience and sender a group (or the default) uses, checked against the service as it is now. */
-export async function saveTarget(group: string, service: string, audienceId: string, senderId: string, expected: number, userId: number, ip: string): Promise<TargetResult> {
+export async function saveTarget(group: string, service: string, audienceId: string, senderId: string, offer: string, expected: number, userId: number, ip: string): Promise<TargetResult> {
   const adapter = adapterFor(service);
   if (!adapter) return { ok: false, status: 400, error: 'That service is not known.' };
-  let account: string, stamp: number, audience: Audience | undefined, sender: Sender | undefined;
+  let account: string, stamp: number, audience: Audience | undefined, sender: Sender | undefined, seen: boolean;
   try {
     const c = connection(adapter);
     stamp = c.stamp;
     account = await accountOf(adapter, c);
-    audience = (await adapter.audiences(c)).find((a) => a.id === audienceId);
-    sender = (await adapter.senders(c)).find((x) => x.id === senderId);
+    const audiences = await adapter.audiences(c), senders = await adapter.senders(c);
+    seen = offer === offerMark(stamp, audiences, senders);
+    audience = audiences.find((a) => a.id === audienceId);
+    sender = senders.find((x) => x.id === senderId);
   } catch (err) {
     return { ok: false, status: 502, error: said(err) };
   }
+  if (!seen) return { ok: false, status: 409, lists: true, error: `The connection to ${adapter.label}, or its audiences and senders, changed since this page was opened, so nothing was saved. Choose from the lists as they are now.` };
   if (!audience || !sender) return { ok: false, status: 400, error: `Choose an audience and a sender from the list. ${!audience ? 'The audience' : 'The sender'} you chose is not there.` };
   const { id, name } = audience, from = sender;
   return tx((): TargetResult => {
     if (!can(loadActor(userId), 'newsletter.connect')) return { ok: false, status: 403, error: 'You may not change this.' };
     const now = targetOf(group);
     if ((now?.version ?? 0) !== expected) return { ok: false, status: 409, error: 'Someone else changed this choice first, so nothing was saved.' };
-    if (serviceVersion(service) !== stamp) return { ok: false, status: 409, error: `The connection to ${adapter.label} was changed just now, so nothing was saved. Choose again.` };
+    if (serviceVersion(service) !== stamp) return { ok: false, status: 409, lists: true, error: `The connection to ${adapter.label} was changed just now, so nothing was saved. Choose again.` };
     getDb().prepare(`INSERT INTO newsletter_targets (group_key, service, audience_id, audience_name, sender_id, sender_name, account, again, version, updated_by, updated_at) VALUES (?,?,?,?,?,?,?,0,?,?,?)
       ON CONFLICT (group_key) DO UPDATE SET service = excluded.service, audience_id = excluded.audience_id, audience_name = excluded.audience_name, sender_id = excluded.sender_id, sender_name = excluded.sender_name, account = excluded.account, again = 0, version = excluded.version, updated_by = excluded.updated_by, updated_at = excluded.updated_at`)
       .run(group, service, id, name, from.id, senderLabel(from), account, expected + 1, userId, Date.now());
@@ -174,6 +187,9 @@ export function draftOf(editionId: number): DraftRecord | null {
     account: String(r.account), attempt: Number(r.attempt),
   };
 }
+
+/** Nobody knows whether this draft was made: someone must have looked before another is. Also after a new key. */
+export const mayExist = (d: { state: DraftState; madeAt: number | null } | null | undefined): boolean => !!d && (d.state === 'unknown' || (d.state === 'left' && !d.madeAt));
 
 /** What must be put right before a draft is made at a service; the rest of the checklist is advice. */
 export function mustFix(edition: Edition): Check[] {

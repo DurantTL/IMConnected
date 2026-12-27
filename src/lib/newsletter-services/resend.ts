@@ -46,6 +46,7 @@ export const resendBroadcasts: Adapter = {
     /^(GET|PATCH) \/broadcasts\/[A-Za-z0-9-]{1,100}$/,
   ],
   draftsLink: () => LINK,
+  noAccountId: true,
   async check(c) { await c.send({ method: 'GET', path: '/domains' }); return ''; },
   async audiences(c): Promise<Audience[]> {
     return (await pages(c, '/segments')).flatMap((s) => (idOf(s.id) ? [{ id: idOf(s.id), name: nameOf(s.name) }] : []));

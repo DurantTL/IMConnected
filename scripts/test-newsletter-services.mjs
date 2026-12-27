@@ -327,11 +327,16 @@ async function oldRelease() {
   custom('lead-communicator', 'communicator');
   custom('nearly-editor', 'editor', 'media.manage');
   custom('small', '');
+  custom('wide-communicator', 'communicator');
+  d.exec("UPDATE role_permissions SET scope = 'all' WHERE role_id = 'wide-communicator' AND scope = 'group' AND permission <> 'newsletter.edit'");
   runMigrations(d, MIGRATIONS);
   const scope = (role, p = 'newsletter.draft') => d.prepare('SELECT scope FROM role_permissions WHERE role_id = ? AND permission = ?').get(role, p)?.scope ?? '';
   check('the built-in roles are seeded', scope('admin') === 'all' && scope('editor') === 'all' && scope('communicator') === 'group' && !scope('contributor') && !scope('section'));
   check('custom roles that could give them get what they need', scope('lead-editor') === 'all' && scope('lead-communicator') === 'group', `${scope('lead-editor')} ${scope('lead-communicator')}`);
-  check('other custom roles get nothing', !scope('small') && scope('nearly-editor') !== 'all');
+  check('a role with a communicator’s rights everywhere gets these everywhere', scope('wide-communicator') === 'all' && scope('wide-communicator', 'newsletter.edit') === 'all' && scope('lead-communicator', 'newsletter.edit') === 'group', `${scope('wide-communicator')} ${scope('wide-communicator', 'newsletter.edit')}`);
+  // It holds newsletter.edit everywhere and all of a communicator's rights, so it can go on giving that role.
+  check('one that misses an editor’s right keeps what it could give', scope('nearly-editor') === 'all', scope('nearly-editor'));
+  check('other custom roles get nothing', !scope('small') && !scope('small', 'newsletter.edit'));
   check('only administrators connect services', scope('admin', 'newsletter.connect') === 'all' && ['editor', 'communicator', 'lead-editor', 'lead-communicator', 'small'].every((r) => !scope(r, 'newsletter.connect')));
   d.close();
 
@@ -897,6 +902,67 @@ async function safetyChecks() {
   await stop();
   await start();
   await connect('admin', 'constantcontact', SERVICE.constantcontact.fields);
+
+  section('choosing from lists that changed');
+  clear();
+  const open1 = async (service) => fieldsOf(formsOf(await screen('admin', `?for=default&service=${service}`)).find((f) => f.includes('value="choose"')));
+  const save = (form, audience, sender) => { form.set('audience', audience); form.set('sender', sender); return req('admin', 'POST', '/admin/newsletter-services', form); };
+  run("DELETE FROM newsletter_targets");
+  await connect('admin', 'brevo', SERVICE.brevo.fields);
+  const opened = await open1('brevo');
+  await connect('admin', 'brevo', { api_key: OTHER_KEYS.brevo });
+  r = await save(opened, '7', '3');
+  check('a list picked in one account is not saved for another', r.status === 409 && !target() && r.text.includes('Choose from the lists as they are now'), `${say(r)} ${JSON.stringify(target())}`);
+  check('and nothing is filled in then', !/<option value="[^"]+"[^>]* selected[^>]*>[^<]*(Unrelated|Synthetic list)/.test(r.text) && r.text.includes('Unrelated'));
+  await connect('admin', 'brevo', { api_key: KEYS.brevo });
+  const older = await open1('mailchimp');
+  mock.state.mc.audiences[0].name = 'Renamed readers';
+  r = await save(older, 'list-a', SERVICE.mailchimp.sender);
+  check('nor a list renamed since', r.status === 409 && !target(), say(r));
+  mock.state.mc.audiences[0].name = 'Synthetic readers';
+  const bare = await open1('mailchimp'); bare.delete('offer');
+  check('nor one without what was shown', (await save(bare, 'list-a', SERVICE.mailchimp.sender)).status === 409 && !target());
+
+  section('an answer without an account');
+  for (const [id, m, match] of [['brevo', 'brevo', /^GET \/account$/], ['mailchimp', 'mc', /^GET \/$/], ['kit', 'kit', /^GET \/account$/]]) {
+    await connect('admin', id, SERVICE[id].fields);
+    await choose('admin', '', id, SERVICE[id].audience, SERVICE[id].sender);
+    const odd = await ready('editor', `Odd ${id}`);
+    await makeDraft('editor', odd);
+    mock.fail({ service: m, match, status: 200, body: {} });
+    const c1 = await req('admin', 'POST', '/admin/newsletter-services', await checkForm(id));
+    check(`${id}: one odd answer loses nothing`, !c1.text.includes('The connection works') && target().again === 0 && record(odd).state === 'made', `${say(c1)} ${target().again} ${record(odd)?.state}`);
+  }
+
+  section('a renamed organization');
+  if (tokens().length === 0) await finish(await signIn());
+  await useCc();
+  const named = await ready('editor', 'Own name');
+  const org = one('SELECT * FROM organization_settings WHERE id = 1');
+  const askedAs = await ask('editor', named);
+  const config = JSON.stringify({ ...(org ? JSON.parse(org.config) : {}), name: 'Synthetic Fellowship' });
+  run('INSERT INTO organization_settings (id, config, version, updated_at) VALUES (1, ?, 1, 1) ON CONFLICT (id) DO UPDATE SET config = excluded.config, version = version + 1', config);
+  await sleep(1500);
+  const oldName = await send('editor', named, askedAs);
+  check('the new name is shown before it is used', oldName.status === 409 && !record(named), say(oldName));
+  const newName = await makeDraft('editor', named);
+  check('and nobody has to choose again', newName.status === 303 && draftsOf('constantcontact').at(-1).activity.from_name === 'Synthetic Fellowship' && target().again === 0, say(newName));
+  if (org) run('UPDATE organization_settings SET config = ?, version = version + 1 WHERE id = 1', org.config); else run('DELETE FROM organization_settings');
+  await sleep(1500);
+
+  section('an unclear draft and a new key');
+  clear();
+  await connect('admin', 'resend_broadcasts', SERVICE.resend_broadcasts.fields);
+  await choose('admin', '', 'resend_broadcasts', 'seg-1', SERVICE.resend_broadcasts.sender);
+  const hazy = await ready('editor', 'Hazy');
+  mock.fail({ service: 'resend', match: /^POST \/broadcasts$/, status: 502 });
+  await makeDraft('editor', hazy);
+  const wasUnknown = record(hazy)?.state;
+  await connect('admin', 'resend_broadcasts', { api_key: OTHER_KEYS.resend });
+  await choose('admin', '', 'resend_broadcasts', 'seg-1', SERVICE.resend_broadcasts.sender);
+  const unticked = await makeDraft('editor', hazy);
+  check('the tick is still asked for', wasUnknown === 'unknown' && record(hazy).state === 'left' && unticked.status === 400 && (await builder('editor', hazy, '?confirm=draft')).includes('name="sure"'), `${wasUnknown} ${record(hazy).state} ${say(unticked)}`);
+  check('and with it a new one is made', (await makeDraft('editor', hazy, { extra: { sure: 'yes' } })).status === 303 && record(hazy).state === 'made');
 
   section('test addresses in production');
   const warned = async (env) => {

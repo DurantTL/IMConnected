@@ -59,6 +59,10 @@ export interface Adapter {
   draftsLink(connection: { key: string }): string;
   /** A call that only shows the key works. Gives the service's own id of the account, or '' when it has none. */
   check(c: Connection): Promise<string>;
+  /** The service has no id for an account, so the key stands for it. Without this, an answer with no id settles nothing. */
+  noAccountId?: true;
+  /** The sender's name is this organization's own (connection setting `from_name`), not one kept at the service. */
+  namedHere?: true;
   audiences(c: Connection): Promise<Audience[]>;
   senders(c: Connection): Promise<Sender[]>;
   /** Put this service's own unsubscribe and address fields where the generator's markers are. */

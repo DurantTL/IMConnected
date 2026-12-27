@@ -71,6 +71,7 @@ export const constantContact: Adapter = {
   draftsLink: () => LINK,
   lookAt: 'Check that the unsubscribe link shows before you send.',
   sizeNote: (html) => (html.length > SURE_HTML ? large(html) : ''),
+  namedHere: true,
   async check(c) { return idOf((await c.send({ method: 'GET', path: '/account/summary' })).encoded_account_id); },
   async audiences(c): Promise<Audience[]> {
     const out = await c.send({ method: 'GET', path: '/contact_lists', query: { limit: 1000 } });

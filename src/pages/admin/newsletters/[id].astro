@@ -11,7 +11,7 @@ import { blocksHtml, keptHtml, trayCount, trayHtml, type PictureChoice } from '.
 import { currentGroups, groupsOn } from '../../../lib/groups';
 import { listLibrary } from '../../../lib/media-library';
 import { parseLibraryFilter } from '../../../lib/media-library-query';
-import { choiceMark, connectedServices, draftOf, lookFor, makeDraft, mustFix, pictureWarning, sizeWarning, targetFor } from '../../../lib/newsletter-services-store';
+import { choiceMark, connectedServices, draftOf, lookFor, makeDraft, mayExist, mustFix, pictureWarning, sizeWarning, targetFor } from '../../../lib/newsletter-services-store';
 import { adapterFor } from '../../../lib/newsletter-services';
 import { mayDraftNewsletter } from '../../../lib/permissions';
 import { themeTokens } from '../../../lib/style-guide';
@@ -67,7 +67,7 @@ if (Astro.request.method === 'POST') {
       } else if (version !== edition.version) { Astro.response.status = 409; error = 'This edition was saved again since you were asked, so nothing was made. Check it and try again.'; }
       else {
         const before = draftOf(id);
-        if (action === 'draft' && before?.state === 'unknown' && form.get('sure') !== 'yes') { Astro.response.status = 400; error = 'Tick the box to say there is no draft there, then make a new one.'; }
+        if (action === 'draft' && mayExist(before) && form.get('sure') !== 'yes') { Astro.response.status = 400; error = 'Tick the box to say there is no draft there, then make a new one.'; }
         else {
           const done = await makeDraft(user.id, edition, action === 'draft' ? 'new' : 'update', { seen: String(form.get('seen') ?? ''), choice: String(form.get('choice') ?? '') }, ip);
           if (done.ok) return Astro.redirect(`/admin/newsletters/${id}?n=${action === 'draft' ? 'drafted' : 'redrafted'}`, 303);
@@ -271,7 +271,7 @@ const sent = edition.status === 'done' || exportedBefore(id);
         ) : (
           <>
             <p>{updating ? `The draft there is replaced with this saved edition. Changes made to it in ${service.label} are lost.` : 'This makes a draft only. You check it and send it in the service.'}{service.lookAt && <> <strong>{service.lookAt}</strong></>}</p>
-            {!updating && made?.state === 'unknown' && <label class="nl-check"><input type="checkbox" name="sure" value="yes" required /> I looked in {made.label} and there is no draft named with {made.ref}</label>}
+            {!updating && made && mayExist(made) && <label class="nl-check"><input type="checkbox" name="sure" value="yes" required /> I looked in {made.label} and there is no draft named with {made.ref}</label>}
             <button type="submit" name="do" value={updating ? 'draft-update' : 'draft'} class="cms-btn">{updating ? 'Update the draft' : 'Create the draft'}</button>
           </>
         )}

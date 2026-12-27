@@ -59,10 +59,10 @@ if (Astro.request.method === 'POST') {
         fail(done.status, done.error);
       } else if (!def) fail(400, 'That service is not known.');
       else {
-        const done = await saveTarget(place, def.id, text('audience'), text('sender'), Number(version), user.id, ip);
+        const done = await saveTarget(place, def.id, text('audience'), text('sender'), text('offer'), Number(version), user.id, ip);
         if (done.ok) return Astro.redirect('/admin/newsletter-services?n=chosen#nls-choose', 303);
         fail(done.status, done.error);
-        posted = { place, service: def.id, audience: text('audience'), sender: text('sender') };
+        posted = { place, service: def.id, audience: done.lists ? '' : text('audience'), sender: done.lists ? '' : text('sender') };
       }
     } else if (!def) fail(400, 'That action is not recognized.');
     else if (action === 'check') {
@@ -200,7 +200,7 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
         {got && !got.ok && <p class="admin-error" role="alert">{got.error}</p>}
         {got?.ok && (
           <form method="post" action="/admin/newsletter-services">
-            <input type="hidden" name="action" value="choose" /><input type="hidden" name="place" value={place} /><input type="hidden" name="service" value={serviceId} />
+            <input type="hidden" name="action" value="choose" /><input type="hidden" name="place" value={place} /><input type="hidden" name="service" value={serviceId} /><input type="hidden" name="offer" value={got.offer} />
             <input type="hidden" name="version" value={current?.version ?? 0} /><input type="hidden" name="page_user" value={user.id} />
             {gone.length > 0 && <div class="admin-error" role="alert">{gone.map((g) => <p>{g} Nothing was changed; choose another.</p>)}</div>}
             <label for="nls-audience">Audience</label>

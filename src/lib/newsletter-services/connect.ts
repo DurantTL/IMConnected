@@ -18,6 +18,9 @@ export function connected(a: Adapter): boolean {
 /** The service's list of drafts, for when we can't say which one. */
 export const draftsLink = (a: Adapter): string => a.draftsLink({ key: keyOf(a) });
 
+/** The organization's name as a sender's name. */
+export const ownSenderName = (): string => organization().name.replace(/[<>",;:@()[\]\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+
 export function connection(a: Adapter): Connection {
   if (!connected(a)) throw new ServiceProblem('setup', `${a.label} is not connected. An administrator connects it under Newsletter services.`);
   const oauth = a.id === 'constantcontact';
@@ -26,7 +29,7 @@ export function connection(a: Adapter): Connection {
   if (!base) throw new ServiceProblem('setup', `The key for ${a.label} is not in the shape it gives. Enter it again.`);
   const setting = (field: string) => {
     if (field === 'dc') return /-(us[1-9]\d{0,2})$/.exec(key)?.[1] ?? '';
-    if (field === 'from_name') return organization().name.replace(/[<>",;:@()[\]\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (field === 'from_name') return ownSenderName();
     const f = serviceDef(a.id)?.fields.find((x) => x.id === field);
     return f && !f.secret ? serviceValue(a.id, field) ?? '' : '';
   };
