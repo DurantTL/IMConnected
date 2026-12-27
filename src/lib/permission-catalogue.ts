@@ -51,6 +51,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'issue.manage', group: 'Newsletter and social', label: 'Newsletter issues' },
   { key: 'newsletter.edit', group: 'Newsletter and social', label: 'Make email newsletters', hint: 'Build editions from live stories. Nothing is sent from here', scoped: true, scopes: ['all', 'group'] },
   { key: 'newsletter.draft', group: 'Newsletter and social', label: 'Make drafts in a newsletter service', hint: 'Sends an edition to the connected service as a draft. Sending it is done there, by a person', scoped: true, scopes: ['all', 'group'] },
+  { key: 'social.edit', group: 'Newsletter and social', label: 'Make social posts', hint: 'Picture sets and words from live stories. The site posts nothing; a person posts by hand', scoped: true, scopes: ['all', 'group'] },
   { key: 'design.use', group: 'Content', label: 'Use Studio', hint: 'Make designs for a story they may edit, and save layouts as templates' },
   { key: 'design.manage', group: 'Content', label: 'Manage design templates', hint: 'Rename and delete the saved templates' },
   { key: 'family.manage', group: 'Content', label: 'Family notices', hint: 'Read, approve and take down notices sent by families. Who sent one is shown only to those who may also see contact details' },
@@ -61,6 +62,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'audience.view', group: 'Audience', label: 'Visitor numbers', hint: 'Page views of the public site. With sections or groups: the stories of those only', scoped: true, scopes: ['all', 'sections', 'group'] },
   { key: 'audience.links', group: 'Audience', label: 'Campaign links', hint: 'Named links and QR codes, and what each brought. Needs “Visitor numbers”. With sections or groups: links to their stories only', scoped: true, scopes: ['all', 'sections', 'group'] },
   { key: 'audience.manage', group: 'Audience', label: 'Visitor numbers settings', hint: 'How long the numbers are kept, and deleting them', adminOnly: true },
+  { key: 'searchconsole.view', group: 'Audience', label: 'Google search words', hint: 'The words people searched on Google, from Search Console, for the whole site. Needs “Visitor numbers” for everything' },
+  { key: 'searchconsole.connect', group: 'Private and sensitive', label: 'Connect Google Search Console', hint: 'The Google app’s details, the sign-in and which website property is read', adminOnly: true },
   { key: 'navigation.manage', group: 'Site', label: 'Website menu' },
   { key: 'sections.manage', group: 'Site', label: 'Sections and categories' },
   { key: 'groups.manage', group: 'Site', label: 'Conferences and groups', hint: 'The list of groups that share this site, and what one is called' },
@@ -114,10 +117,10 @@ const STORY_RIGHTS = ['stories.edit', 'stories.publish', 'stories.reject', 'stor
 /** The built-in roles: the four fixed levels of before (migration 059 seeds the same rows) and the Communicator (077). */
 export const BUILTIN_ROLES: Readonly<Record<BuiltinRoleId, { name: string; grants: readonly Grant[] }>> = {
   admin: { name: 'Administrator', grants: at('all', ...PERMISSIONS.map((p) => p.key)) },
-  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links')] },
+  editor: { name: 'Editor', grants: [...CONTRIBUTOR, ...at('all', ...STORY_RIGHTS, 'stories.feature', 'media.manage', 'author.manage', 'church.manage', 'topic.manage', 'page.manage', 'design.manage', 'editors.view', 'translation.check', 'magazine.view', 'magazine.manage', 'sitecheck.view', 'family.manage', 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links', 'searchconsole.view', 'social.edit')] },
   section: { name: 'Section editor', grants: [...CONTRIBUTOR, ...at('sections', ...STORY_RIGHTS, 'audience.view', 'audience.links')] },
   contributor: { name: 'Contributor', grants: CONTRIBUTOR },
-  communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS, 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links')] },
+  communicator: { name: 'Conference communicator', grants: [...CONTRIBUTOR, ...at('group', ...STORY_RIGHTS, 'newsletter.edit', 'audience.view', 'newsletter.draft', 'audience.links', 'social.edit')] },
 };
 
 const all = (...keys: string[]): Grant[] => keys.map((k) => [k, 'all'] as const);

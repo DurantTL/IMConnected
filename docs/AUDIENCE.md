@@ -160,3 +160,7 @@ so they can't find out which tags others use. Contributors have none. There can 
 
 The table is `audience_links` (migration 089). Deleting a link empties its name and page and keeps its words. The audit
 log holds the link's number and the names of changed fields, never a name, address or tag.
+
+## Google search
+
+The **Google search** tab shows the words people searched on Google, from Search Console. It is not counted by this site, and it is for people who see the numbers of the whole site. **Delete all numbers** also deletes the search words kept here; see [SEARCH-CONSOLE.md](SEARCH-CONSOLE.md).

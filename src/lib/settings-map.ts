@@ -16,7 +16,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
   { id: 'publishing', label: 'Publishing', keys: ['publishing-rules', 'homepage', 'podcast'] },
   { id: 'features', label: 'Features', keys: ['features', 'magazine-sections', 'family-settings'] },
   { id: 'search', label: 'Google and search', keys: ['google', 'search', 'redirects'] },
-  { id: 'connections', label: 'Connections', keys: ['services', 'newsletter-services'] },
+  { id: 'connections', label: 'Connections', keys: ['services', 'newsletter-services', 'search-console'] },
   { id: 'upkeep', label: 'Backups and upkeep', keys: ['backups', 'storage', 'audience-settings', 'site-check', 'audit'] },
   // A person's own things, apart from the organization's.
   { id: 'you', label: 'Just for you', keys: ['account', 'profile'], personal: true },
@@ -25,7 +25,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
 /** Each screen: what it is for, and the everyday words people might search for. */
 export const SCREENS: Record<string, { hint: string; words: string }> = {
   'publishing-rules': { hint: 'What has to happen before readers see a story', words: 'publish rules second person approve approval required summary description alt transcript confirm ask before two editors' },
-  features: { hint: 'Which parts of the site are on', words: 'turn on off switch hide disable enable modules parts announcements events public submit form listen churches schools topics series calendar newsletter issues' },
+  features: { hint: 'Which parts of the site are on', words: 'turn on off switch hide disable enable modules parts announcements events public submit form listen churches schools topics series calendar newsletter issues social posts' },
   'magazine-sections': { hint: 'The sections of the print magazine', words: 'monthly print magazine sections order cover story back page' },
   'family-settings': { hint: 'Which notices families can send, and the rules for them', words: 'family notices obituary obituaries wedding anniversary birthday birth new member minimum search engines' },
   google: { hint: 'AI crawlers, sitemaps and Google Search Console', words: 'google sharing seo sitemap robots crawler ai training search console' },
@@ -44,6 +44,7 @@ export const SCREENS: Record<string, { hint: string; words: string }> = {
   security: { hint: 'How people sign in', words: 'login signin sign in password passkey google microsoft safety two step factor 2fa mfa' },
   services: { hint: 'Keys for email and other services', words: 'api key secret resend amazon ses smtp microsoft gmail integration' },
   'newsletter-services': { hint: 'Make drafts in Mailchimp, Constant Contact, Brevo, Kit or Resend', words: 'newsletter mailchimp constant contact brevo kit convertkit resend broadcasts draft campaign audience list sender' },
+  'search-console': { hint: 'Read the words people search on Google', words: 'google search console connect words queries property client id secret sign in disconnect' },
   podcast: { hint: 'The feed for Apple Podcasts and Spotify', words: 'rss itunes spotify apple episodes show audio subscribe' },
   storage: { hint: 'How much room photos, audio and video take', words: 'media storage disk space full limit uploads files size' },
   'audience-settings': { hint: 'How long page view totals are kept, and deleting them', words: 'audience visitors visitor numbers views statistics analytics privacy retention months delete cookies' },
@@ -120,6 +121,7 @@ export const SETTINGS: Setting[] = [
   s('audience-settings', 'Delete all visitor numbers', '/admin/audience/settings#au-delete', 'erase clear remove statistics'),
   s('newsletter-services', 'Connect a newsletter service', '/admin/newsletter-services#nls-connect', 'mailchimp constant contact brevo kit resend api key'),
   s('newsletter-services', 'Newsletter audience and sender', '/admin/newsletter-services#nls-choose', 'list segment from address default group'),
+  s('search-console', 'Connect Google Search Console', '/admin/audience/search/connect', 'search words sign in google app client id secret property disconnect'),
   s('redirects', 'Add a forward', '/admin/redirects#add', 'redirect old address new page'),
   s('redirects', 'Import forwards from a file', '/admin/redirects#import', 'csv upload wordpress old website redirect'),
   s('redirects', 'Missed addresses', '/admin/redirects#missed', 'not found 404 broken links people followed'),

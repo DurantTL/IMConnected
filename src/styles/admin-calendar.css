@@ -22,6 +22,7 @@
 .cal-t-due { --cal-c: var(--adm-warn-ink, #7a5200); }
 .cal-t-event, .cal-t-draft-event { --cal-c: var(--adm-purple); }
 .cal-t-issue { --cal-c: var(--adm-ink); }
+.cal-t-social { --cal-c: var(--adm-cal-blue, #00507d); }
 .cal-t-magazine { --cal-c: var(--adm-warn-ink, #7a5200); }
 .cal-t-published { --cal-c: var(--adm-ok-ink, #1c5a43); }
 .cal-entries { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }

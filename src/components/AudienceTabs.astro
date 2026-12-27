@@ -1,15 +1,16 @@
 ---
-// The two audience screens (issues #279, #280), as the prototype's tabs: links, so they work without JavaScript.
+// The audience screens (issues #279, #280, #281), as the prototype's tabs: links, so they work without JavaScript.
 import { can } from '../lib/permissions';
-interface Props { current: 'results' | 'links' }
+interface Props { current: 'results' | 'links' | 'search' }
 const { current } = Astro.props;
 const user = Astro.locals.user!;
 ---
-{can(user, 'audience.links') && (
+{(can(user, 'audience.links') || can(user, 'searchconsole.view')) && (
   <nav class="au-tabs" aria-label="Audience tools">
     <ul>
       <li><a href="/admin/audience" aria-current={current === 'results' ? 'page' : undefined}>Results</a></li>
-      <li><a href="/admin/audience/links" aria-current={current === 'links' ? 'page' : undefined}>Campaign links</a></li>
+      {can(user, 'searchconsole.view') && <li><a href="/admin/audience/search" aria-current={current === 'search' ? 'page' : undefined}>Google search</a></li>}
+      {can(user, 'audience.links') && <li><a href="/admin/audience/links" aria-current={current === 'links' ? 'page' : undefined}>Campaign links</a></li>}
     </ul>
   </nav>
 )}

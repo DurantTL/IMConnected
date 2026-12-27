@@ -43,10 +43,10 @@ function unit() {
   }
   for (const actor of [admin, editor, writer]) for (const action of ['draft.destroy', 'admin', '', 'toString', 'constructor', '__proto__']) check(`unknown action ${JSON.stringify(action)} is refused (${actor.id})`, !P.can(actor, action, own));
   for (const actor of [admin, editor, writer]) for (const action of [...P.DRAFT_ACTIONS, ...P.STORY_ACTIONS]) check(`${action} without an item is refused (${actor.id})`, !P.can(actor, action) && !P.can(actor, action, null));
-  const OFF_AT_FIRST = ['groups.manage', 'magazine.view', 'magazine.manage', 'family.manage', 'family.settings', 'language.manage', 'design.use', 'design.manage', 'newsletter.edit', 'audience.view', 'audience.manage', 'audience.links', 'newsletter.connect', 'newsletter.draft'];
+  const OFF_AT_FIRST = ['groups.manage', 'magazine.view', 'magazine.manage', 'family.manage', 'family.settings', 'language.manage', 'design.use', 'design.manage', 'newsletter.edit', 'audience.view', 'audience.manage', 'audience.links', 'newsletter.connect', 'newsletter.draft', 'searchconsole.view', 'searchconsole.connect', 'social.edit'];
   check('administrators may do every action (the groups, languages and magazine screens only while those features are on; they start off)', P.ACTIONS.every((a) => P.can(admin, a, own) === !OFF_AT_FIRST.includes(a)));
   // Issue #244 named each administrator area; an Editor holds none of them (only the calendar, which everyone has).
-  const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'family.settings', 'audience.manage', 'newsletter.connect'];
+  const ADMINS_ONLY = ['admin.manage', 'author.link', 'church.link', 'correction.remove', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'family.settings', 'audience.manage', 'newsletter.connect', 'searchconsole.connect'];
   check('editors may do everything but what only administrators may', P.ACTIONS.every((a) => P.can(editor, a, own) === !(ADMINS_ONLY.includes(a) || OFF_AT_FIRST.includes(a))), P.ACTIONS.filter((a) => !P.can(editor, a, own)).join());
   // Issue #244: roles are data. A role's screens open only with that screen's permission; the built-in proof and the
   // store's rules are in test-roles.mjs.
@@ -477,6 +477,9 @@ async function routeMatrix() {
     // Newsletter services (issue #276): part of the same switch.
     'admin/newsletter-services/index.astro': ['/admin/newsletter-services', s('login', 404, 404, 404)],
     'admin/newsletter-services/constant-contact/callback.astro': ['/admin/newsletter-services/constant-contact/callback', s('login', 404, 404, 404)],
+    // Social posts (issue #277) start off too; the rest is in test-social.mjs.
+    'admin/social/index.astro': ['/admin/social', s('login', 404, 404, 404)],
+    'admin/social/[id].astro': ['/admin/social/1', s('login', 404, 404, 404)],
     // Family notices start off (issue #270); the rest is in test-family-notices.mjs.
     'admin/family-notices/index.astro': ['/admin/family-notices', s('login', 404, 404, 404)],
     'admin/family-notices/new.astro': ['/admin/family-notices/new', s('login', 404, 404, 404)],
@@ -491,6 +494,9 @@ async function routeMatrix() {
     'admin/audience/index.astro': ['/admin/audience', s('login', 404, 404, 404)],
     'admin/audience/settings.astro': ['/admin/audience/settings', s('login', 404, 404, 404)],
     'admin/audience/links/index.astro': ['/admin/audience/links', s('login', 404, 404, 404)],
+    'admin/audience/search/index.astro': ['/admin/audience/search', s('login', 404, 404, 404)],
+    'admin/audience/search/connect.astro': ['/admin/audience/search/connect', s('login', 404, 404, 404)],
+    'admin/audience/search/callback.astro': ['/admin/audience/search/callback', s('login', 404, 404, 404)],
     'admin/audience/links/[id]/index.astro': ['/admin/audience/links/1', s('login', 404, 404, 404)],
     'admin/audience/links/[id]/print.astro': ['/admin/audience/links/1/print', s('login', 404, 404, 404)],
     'admin/audience/links/[id]/qr.svg.ts': ['/admin/audience/links/1/qr.svg', s('login', 404, 404, 404)],
@@ -545,6 +551,7 @@ async function routeMatrix() {
 
   const emptyForm = () => { const f = new FormData(); f.set('a', '1'); return f; };
   const API = {
+    'api/admin/audience/search.ts': [['GET', '/api/admin/audience/search?period=28d', null, s(401, 404, 404, 404)]], // starts off (issue #281)
     'api/admin/magazine/place.ts': [['POST', '/api/admin/magazine/place', { do: 'set' }, s(401, 404, 404, 404)]], // starts off (issue #269)
     'api/admin/[...path].ts': [['GET', '/api/admin/nothing', null, s(401, 403, 404, 404)], ['POST', '/api/admin/nothing', { a: '1' }, s(401, 403, 404, 404)]],
     'api/admin/drafts/new.ts': [['POST', '/api/admin/drafts/new', { kind: 'event' }, s(401, 303, 303, 303), true]],
@@ -608,6 +615,7 @@ async function routeMatrix() {
     'api/admin/newsletters/stories.ts': [['GET', '/api/admin/newsletters/stories', null, s(401, 404, 404, 404)]],
     'api/admin/newsletters/pictures.ts': [['POST', '/api/admin/newsletters/pictures', null, s(401, 404, 404, 404)]],
     'api/admin/newsletters/picture/[file].ts': [['GET', `/api/admin/newsletters/picture/${'0'.repeat(64)}.png`, null, s(401, 404, 404, 404)]],
+    'api/admin/social/[id]/photo/[key].ts': [['GET', '/api/admin/social/1/photo/p1', null, s(401, 404, 404, 404)]],
     'api/admin/media/[sha].ts': [
       ['GET', `/api/admin/media/${LIB}`, null, all(401, 200)],
       ['GET', `/api/admin/media/${'0'.repeat(64)}`, null, s(401, 404, 404, 404)],
@@ -772,7 +780,8 @@ function guard(covered) {
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
     'admin/magazine/text.ts': 'GET', 'api/admin/magazine/place.ts': 'POST', 'api/admin/family-notices/[id]/photo.ts': 'GET',
     'api/admin/newsletters/[id]/save.ts': 'POST', 'api/admin/newsletters/[id]/export.ts': 'GET', 'api/admin/newsletters/pictures.ts': 'POST', 'api/admin/newsletters/stories.ts': 'GET', 'api/admin/newsletters/picture/[file].ts': 'GET',
-    'admin/audience/links/[id]/qr.svg.ts': 'GET',
+    'api/admin/audience/search.ts': 'GET', 'admin/audience/links/[id]/qr.svg.ts': 'GET',
+    'api/admin/social/[id]/photo/[key].ts': 'GET,HEAD',
   };
   const wrong = files.filter((f) => f.endsWith('.ts')).filter((f) => {
     const text = fs.readFileSync(path.join(ROOT, 'src/pages', f), 'utf8');
