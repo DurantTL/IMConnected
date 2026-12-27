@@ -107,7 +107,7 @@ export function foldLines(html: string): string {
       if (bytes < 900) continue;
       // A space outside a quoted value first, then any space, then (one endless word) right here.
       const cut = safe > from ? safe : space > from ? space : -1;
-      if (cut < 0 && (/&[^;\s]{0,8}$/.test(line.slice(from, i + 1)) || (c >= 0xd800 && c < 0xdc00))) continue;
+      if (cut < 0 && (tag || /&[^;\s]{0,8}$/.test(line.slice(from, i + 1)) || (c >= 0xd800 && c < 0xdc00))) continue;
       out.push(line.slice(from, cut < 0 ? i + 1 : cut));
       from = cut < 0 ? i + 1 : cut + 1;
       bytes = new TextEncoder().encode(line.slice(from, i + 1)).length;

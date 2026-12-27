@@ -310,7 +310,7 @@ export function keptPhotos(id: number, data: EditionData): KeptPhoto[] {
   for (const r of getDb().prepare('SELECT file, story, whole FROM newsletter_edition_pictures WHERE edition_id = ? AND kept = 1 ORDER BY story, whole, file').all(id) as Row[]) {
     const file = String(r.file), story = String(r.story), key = story ? `story:${story}` : `file:${String(r.whole) || file}`;
     if (now.has(file)) continue;
-    const held = out.get(key) ?? { key, story, files: [], name: story ? getStoryBySlug(story)?.title || story : 'an uploaded or library photo' };
+    const held = out.get(key) ?? { key, story, files: [], name: story ? getStoryBySlug(story, { includeUnpublished: true })?.title || story : 'an uploaded or library photo' };
     held.files.push(file);
     out.set(key, held);
   }

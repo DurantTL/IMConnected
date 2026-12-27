@@ -185,7 +185,7 @@ const tokens = themeTokens(globalCss, readAppearance().theme, false);
 const colors = [...new Map([['#13294b', 'Navy'], [tokens['--brand'], 'Site color'], [tokens['--accent'], 'Accent']].flatMap(([value, name]) => (/^#[0-9a-f]{6}$/i.test(value ?? '') ? [[value!.toLowerCase(), name!] as const] : []))).entries()];
 const n = Astro.url.searchParams.get('n');
 const notice = n === 'saved' ? 'Saved.' : n === 'added' ? 'Added to the edition.' : n === 'copied' ? 'This is the copy.'
-  : n === 'down' ? 'The photo was taken down. Its address closes within about 5 minutes. Email apps may keep a copy of their own.'
+  : n === 'down' ? 'The photo was taken down. Its address closes within about 5 minutes. Email apps may keep a copy of their own.' + (keptPhotos(id, edition.data).some((k) => !k.story) ? ' Other photos are still kept: see Send if one of them shows the same picture.' : '')
   : n === 'downhere' ? 'Taken down, but this edition still has the same photo from another place, so its address stays open. Take that one down too: see Send.'
   : n === 'drafted' ? 'Draft created. Nothing has been sent.' : n === 'redrafted' ? 'The draft was updated. Nothing has been sent.' : n === 'found' ? 'The draft was found.'
   : n === 'downelse' ? 'The photo was taken down from this edition. Another edition still has it, so its address stays open until it goes there too.' : '';
@@ -229,7 +229,7 @@ const sent = edition.status === 'done' || exportedBefore(id);
         <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="version" value={edition.version} />
         <h2>Delete “{edition.name}”?</h2>
         <p>This cannot be undone. Emails already sent from it will lose their pictures.</p>
-        <button type="submit" name="do" value="delete" class="danger">Delete the edition</button>
+        <button type="submit" name="do" value="delete" class="cms-btn danger">Delete the edition</button>
         <a class="nl-link" href={`/admin/newsletters/${id}`}>Keep it</a>
       </form>
     )}
@@ -239,7 +239,7 @@ const sent = edition.status === 'done' || exportedBefore(id);
         <h2>{goes.files.length === 1 ? 'Take this photo down?' : `Take down these ${goes.files.length} pictures?`}</h2>
         <div class="nl-goes">{goes.files.map((file, i) => <img class="nl-kept" src={`${PICTURES}${file}`} alt={`Picture ${i + 1} from ${goes.name}`} />)}</div>
         <p>From {goes.name}. Emails already sent will show an empty space there. This cannot be undone.</p>
-        <button type="submit" name="do" value="takedown" class="danger">Take it down</button>
+        <button type="submit" name="do" value="takedown" class="cms-btn danger">Take it down</button>
         <a class="nl-link" href={`/admin/newsletters/${id}`}>Keep it</a>
       </form>
     )}
