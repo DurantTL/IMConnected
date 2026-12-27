@@ -57,7 +57,7 @@ const said = (err: unknown): string => (err instanceof ServiceProblem ? redactSe
 
 /** Stands for the lists a person chose from, on this connection. The same number is another list in another account. */
 const offerMark = (stamp: number, audiences: Audience[], senders: Sender[]): string =>
-  createHash('sha256').update(JSON.stringify([stamp, audiences.map((a) => [a.id, a.name]), senders.map((x) => [x.id, senderLabel(x)])])).digest('base64url').slice(0, 22);
+  createHash('sha256').update(JSON.stringify([stamp, audiences.map((a) => `${a.id}\n${a.name}`).sort(), senders.map((x) => `${x.id}\n${senderLabel(x)}`).sort()])).digest('base64url').slice(0, 22);
 
 /** The audiences and senders a service has now, or why they can't be read. */
 export async function choicesOf(service: string): Promise<{ ok: true; audiences: Audience[]; senders: Sender[]; offer: string } | { ok: false; error: string }> {
@@ -166,7 +166,7 @@ export function removeTarget(group: string, expected: number, userId: number, ip
 export type DraftState = 'sending' | 'made' | 'partial' | 'unknown' | 'closed' | 'left';
 export interface DraftRecord {
   service: string; label: string; remoteId: string; link: string; ref: string; state: DraftState; editionVersion: number;
-  audienceName: string; senderName: string; madeBy: string; madeAt: number | null; draftsLink: string;
+  audienceName: string; senderName: string; madeBy: string; madeById: number | null; madeAt: number | null; draftsLink: string;
   account: string; attempt: number;
 }
 /** A draft being made longer than this was cut off (a restart), so whether it exists is not known. */
@@ -183,7 +183,7 @@ export function draftOf(editionId: number): DraftRecord | null {
     service: String(r.service), label: adapter?.label ?? String(r.service), remoteId: String(r.remote_id), link: state === 'left' ? '' : String(r.link) || list, ref: String(r.ref),
     state: state === 'sending' && Date.now() - Number(r.updated_at) > STALE_MS ? 'unknown' : state,
     editionVersion: Number(r.edition_version), audienceName: String(r.audience_name), senderName: String(r.sender_name),
-    madeBy: shownName(r.by_name), madeAt: r.made_at == null ? null : Number(r.made_at), draftsLink: list,
+    madeBy: shownName(r.by_name), madeById: r.made_by == null ? null : Number(r.made_by), madeAt: r.made_at == null ? null : Number(r.made_at), draftsLink: list,
     account: String(r.account), attempt: Number(r.attempt),
   };
 }
@@ -301,7 +301,7 @@ export async function makeDraft(userId: number, edition: Edition, mode: MakeMode
     if (update) getDb().prepare("UPDATE newsletter_drafts SET state = 'sending', attempt = ?, updated_at = ? WHERE edition_id = ?").run(at.attempt, Date.now(), edition.id);
     else {
       getDb().prepare(`INSERT INTO newsletter_drafts (edition_id, service, remote_id, link, ref, account, attempt, state, edition_version, audience_name, sender_name, made_by, made_at, updated_at) VALUES (?,?,'','',?,?,?,'sending',?,?,?,?,NULL,?)
-        ON CONFLICT (edition_id) DO UPDATE SET service = excluded.service, remote_id = '', link = '', ref = excluded.ref, account = excluded.account, attempt = excluded.attempt, state = 'sending', edition_version = excluded.edition_version, audience_name = excluded.audience_name, sender_name = excluded.sender_name, updated_at = excluded.updated_at`)
+        ON CONFLICT (edition_id) DO UPDATE SET service = excluded.service, remote_id = '', link = '', ref = excluded.ref, account = excluded.account, attempt = excluded.attempt, state = 'sending', edition_version = excluded.edition_version, audience_name = excluded.audience_name, sender_name = excluded.sender_name, made_by = excluded.made_by, made_at = NULL, updated_at = excluded.updated_at`)
         .run(edition.id, adapter.id, at.ref, account, at.attempt, edition.version, target.audienceName, target.senderName, userId, Date.now());
     }
     return { at, before };
@@ -348,7 +348,7 @@ export async function makeDraft(userId: number, edition: Edition, mode: MakeMode
     if (kind !== 'unknown') {
       // Nothing was made: leave things as they were.
       if (!before) getDb().prepare("DELETE FROM newsletter_drafts WHERE edition_id = ? AND ref = ? AND attempt = ? AND state = 'sending'").run(edition.id, at.ref, at.attempt);
-      else write(at, { service: before.service, remote_id: before.remoteId, link: before.link, ref: before.ref, account: before.account, state: before.state, edition_version: before.editionVersion, audience_name: before.audienceName, sender_name: before.senderName });
+      else write(at, { service: before.service, remote_id: before.remoteId, link: before.link, ref: before.ref, account: before.account, state: before.state, edition_version: before.editionVersion, audience_name: before.audienceName, sender_name: before.senderName, made_by: before.madeById, made_at: before.madeAt });
       return no(400, `${why} No draft was made.`);
     }
     if (!done('unknown', { made_by: userId, made_at: null })) return no(502, `${why} ${apart} A draft named with ${at.ref} may have been made in the account that was connected then.`);

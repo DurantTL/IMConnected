@@ -50,10 +50,12 @@ INSERT INTO role_permissions (role_id, permission, scope) VALUES
 -- must go on being able to give that role. First a Conference communicator's (with the reach of its newsletter.edit), then an Editor's (for all).
 -- newsletter.connect is for administrators only and is never given.
 -- A role that holds a communicator's other rights everywhere, not for its own groups, needs these everywhere too: its people
--- may be in no group at all. 084 gave such a role newsletter.edit for its groups only, so that is put right first.
+-- may be in no group at all. 084 gave such a role newsletter.edit for its groups only, so that is put right first, unless
+-- someone has changed the role since.
 UPDATE role_permissions SET scope = 'all'
 WHERE permission = 'newsletter.edit' AND scope = 'group'
-  AND role_id IN (SELECT r.id FROM roles r JOIN role_permissions m ON m.role_id = r.id AND m.permission = 'people.manage' WHERE r.builtin = 0)
+  AND role_id IN (SELECT r.id FROM roles r JOIN role_permissions m ON m.role_id = r.id AND m.permission = 'people.manage'
+    WHERE r.builtin = 0 AND r.updated_at < (SELECT applied_at FROM schema_migrations WHERE name = '084_newsletters.sql'))
   AND NOT EXISTS (
     SELECT 1 FROM role_permissions e
     WHERE e.role_id = 'communicator' AND e.permission NOT IN ('newsletter.edit', 'newsletter.draft')

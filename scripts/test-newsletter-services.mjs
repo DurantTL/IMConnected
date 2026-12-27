@@ -327,13 +327,15 @@ async function oldRelease() {
   custom('lead-communicator', 'communicator');
   custom('nearly-editor', 'editor', 'media.manage');
   custom('small', '');
-  custom('wide-communicator', 'communicator');
-  d.exec("UPDATE role_permissions SET scope = 'all' WHERE role_id = 'wide-communicator' AND scope = 'group' AND permission <> 'newsletter.edit'");
+  for (const id of ['wide-communicator', 'chosen-since']) custom(id, 'communicator');
+  d.exec("UPDATE roles SET updated_at = 1 WHERE id = 'wide-communicator'");
+  d.exec("UPDATE role_permissions SET scope = 'all' WHERE role_id IN ('wide-communicator', 'chosen-since') AND scope = 'group' AND permission <> 'newsletter.edit'");
   runMigrations(d, MIGRATIONS);
   const scope = (role, p = 'newsletter.draft') => d.prepare('SELECT scope FROM role_permissions WHERE role_id = ? AND permission = ?').get(role, p)?.scope ?? '';
   check('the built-in roles are seeded', scope('admin') === 'all' && scope('editor') === 'all' && scope('communicator') === 'group' && !scope('contributor') && !scope('section'));
   check('custom roles that could give them get what they need', scope('lead-editor') === 'all' && scope('lead-communicator') === 'group', `${scope('lead-editor')} ${scope('lead-communicator')}`);
   check('a role with a communicator’s rights everywhere gets these everywhere', scope('wide-communicator') === 'all' && scope('wide-communicator', 'newsletter.edit') === 'all' && scope('lead-communicator', 'newsletter.edit') === 'group', `${scope('wide-communicator')} ${scope('wide-communicator', 'newsletter.edit')}`);
+  check('what someone chose for a role since is left alone', scope('chosen-since', 'newsletter.edit') === 'group' && scope('chosen-since') === 'group', `${scope('chosen-since', 'newsletter.edit')} ${scope('chosen-since')}`);
   // It holds newsletter.edit everywhere and all of a communicator's rights, so it can go on giving that role.
   check('one that misses an editor’s right keeps what it could give', scope('nearly-editor') === 'all', scope('nearly-editor'));
   check('other custom roles get nothing', !scope('small') && !scope('small', 'newsletter.edit'));
@@ -963,6 +965,25 @@ async function safetyChecks() {
   const unticked = await makeDraft('editor', hazy);
   check('the tick is still asked for', wasUnknown === 'unknown' && record(hazy).state === 'left' && unticked.status === 400 && (await builder('editor', hazy, '?confirm=draft')).includes('name="sure"'), `${wasUnknown} ${record(hazy).state} ${say(unticked)}`);
   check('and with it a new one is made', (await makeDraft('editor', hazy, { extra: { sure: 'yes' } })).status === 303 && record(hazy).state === 'made');
+  const was = record(hazy);
+  mock.fail({ service: 'resend', match: /^POST \/broadcasts$/, status: 422 });
+  await makeDraft('editor', hazy);
+  check('a refused new one leaves the last draft’s person and time', record(hazy).ref === was.ref && record(hazy).made_at === was.made_at && record(hazy).made_by === was.made_by && record(hazy).state === 'made');
+  // A second attempt cut off, with a finished draft before it, and then another account.
+  mock.fail({ service: 'resend', match: /^POST \/broadcasts$/, status: 502 });
+  await makeDraft('editor', hazy);
+  check('an unclear second one does not carry the first one’s time', record(hazy).state === 'unknown' && record(hazy).made_at === null);
+  mock.slow({ service: 'resend', match: /^POST \/broadcasts$/, ms: 1500 });
+  const third = makeDraft('editor', hazy, { extra: { sure: 'yes' } });
+  let midway;
+  for (let i = 0; i < 100 && midway?.state !== 'sending'; i++) { await sleep(20); midway = record(hazy); }
+  check('nor one that is cut off', midway.state === 'sending' && midway.made_at === null, JSON.stringify(midway));
+  await third;
+  // The same lists in another order are the same lists.
+  const listed = await open1('mailchimp');
+  mock.state.mc.audiences.reverse();
+  check('the order of the lists does not matter', mock.state.mc.audiences.length > 1 && (await save(listed, 'list-a', SERVICE.mailchimp.sender)).status === 303);
+  mock.state.mc.audiences.reverse();
 
   section('test addresses in production');
   const warned = async (env) => {
