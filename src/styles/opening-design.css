@@ -33,7 +33,7 @@ body:not(.admin) .article .opening-ordinary > .opening-words { font: 400 1.0625r
   .opening-design .ds-canvas { display: none !important; }
   .opening-ordinary > .on-whole:not(.on-paper) { display: none !important; }
   .opening-ordinary > .on-paper { display: block !important; }
-  body:not(.admin) .article .opening-ordinary > p { max-width: none; color: #000 !important; }
+  body:not(.admin) .article .opening-ordinary > p { max-width: none; color: inherit !important; }
   .opening-ordinary > img { break-inside: avoid; }
   .opening-notes { margin: 0 0 16px; }
 }

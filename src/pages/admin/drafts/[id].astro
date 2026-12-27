@@ -223,7 +223,9 @@ const heldNow = !!draft && open && mayPublish && secondPersonNeeded(draft.id, As
 const mayHold = !!draft && open && mayPublish && soleIfEdited(draft.id, Astro.locals.user!.id);
 // Story design (issue #193): whether Feature and Photo essay can be used with the saved draft, and why not. Every save
 // answers with the same state (draftDesignState), which the page script applies.
-const opening = draft ? openingState(draft.id) : null; // issue #274; with Studio off it still offers the ordinary opening
+// Issue #274. With Studio off only a story that has a design gets this, so that the ordinary opening can still be chosen.
+const openingNow = draft ? openingState(draft.id) : null;
+const opening = openingNow && (featureOn('designs') || openingNow.choices.length > 0) ? openingNow : null;
 const design = draft ? await draftDesignState({ chosen: draft.storyDesign, announcement: !!draft.announcement, typed: !!draft.contentType, body: draft.body, storyBlocks: draft.storyBlocks, photos, slug: draft.slug }) : null;
 const hasNotes = !!draft && maySeePrivate && (isAgent || !!draft.agentNote || hasSubmitter);
 // The compact line under the headline (kept in step by the page script as the Story settings change).
