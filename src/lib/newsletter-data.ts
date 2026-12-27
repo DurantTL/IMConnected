@@ -1,10 +1,10 @@
 // What an email edition is (issue #275): its settings and blocks, their limits, the ready-made looks and every change the
 // builder makes. Pure, for the server and the browser. A block is data, never HTML: newsletter-email.ts draws it.
-import { contrast, textOn } from './design-color.ts';
+import { contrast, textOn as usualTextOn } from './design-color.ts';
 
 export const LIMITS = {
   blocks: 40, bytes: 200_000, name: 80, subject: 150, preview: 150, text: 4000, heading: 200, label: 60, url: 500,
-  quote: 600, who: 80, alt: 300, title: 200, summary: 600, links: 6,
+  quote: 600, who: 80, alt: 300, title: 200, summary: 600, links: 6, date: 60, size: 60,
 } as const;
 /** Above this Gmail cuts a message at 102 KB. */
 export const SIZE_WARNING = 100 * 1024;
@@ -18,23 +18,40 @@ export const DESIGN_LATER = 'Pictures from Studio arrive with the next update.';
 
 export const PLACES = { auto: 'Automatic', top: 'Above', left: 'Left', right: 'Right', none: 'No photo' } as const;
 export type Place = keyof typeof PLACES;
-export const ALIGNS = { left: 'Left', center: 'Center', right: 'Right' } as const;
+export const ALIGNS = { auto: 'As the look does', left: 'Left', center: 'Center', right: 'Right' } as const;
 export type Align = keyof typeof ALIGNS;
-export const STYLES = { classic: 'Classic', cards: 'Cards', plain: 'Plain' } as const;
+/** How the stories after the first are laid out. */
+export const STYLES = {
+  rows: 'Photo beside the words', columns: 'Two side by side', headline: 'Headline first', zigzag: 'Photos left and right in turn',
+  numbered: 'Numbered', stacked: 'Photo above the words', letter: 'Like a letter',
+} as const;
 export type LayoutStyle = keyof typeof STYLES;
+// The first name in each list is on Windows, where Outlook takes only the first; the others are for Apple and Android.
 export const FONTS = {
-  serif: { label: 'Book (Georgia)', stack: "Georgia, 'Times New Roman', Times, serif" },
+  serif: { label: 'Newspaper (Georgia)', stack: "Georgia, 'Times New Roman', Times, serif" },
+  elegant: { label: 'Fine book (Palatino)', stack: "'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif" },
   sans: { label: 'Modern (Arial)', stack: 'Arial, Helvetica, sans-serif' },
-  condensed: { label: 'Poster (Arial Narrow)', stack: "'Arial Narrow', 'Helvetica Neue', Arial, sans-serif" },
+  heavy: { label: 'Extra bold (Arial Black)', stack: "'Arial Black', 'Helvetica Neue', Arial, sans-serif" },
+  poster: { label: 'Tall (Impact)', stack: "Impact, Haettenschweiler, 'Arial Narrow', sans-serif" },
+  slab: { label: 'Sturdy (Rockwell)', stack: "Rockwell, 'Roboto Slab', 'Courier New', Georgia, serif" },
+  rounded: { label: 'Rounded (Arial Rounded)', stack: "'Arial Rounded MT Bold', 'Trebuchet MS', Arial, sans-serif" },
   friendly: { label: 'Friendly (Trebuchet)', stack: "'Trebuchet MS', Verdana, sans-serif" },
+  hand: { label: 'Handwritten (Segoe Print)', stack: "'Segoe Print', 'Bradley Hand', Noteworthy, 'Comic Sans MS', cursive" },
+  typewriter: { label: 'Typewriter (Courier)', stack: "'Courier New', Courier, monospace" },
 } as const;
 export type Font = keyof typeof FONTS;
 export const SHAPES = { original: 'As it is', wide: 'Wide', square: 'Square' } as const;
 export type Shape = keyof typeof SHAPES;
 
-/** A picture's copy for email. `full` is the whole copy, `file` the one shown (cut to the edition's photo shape). */
-export interface Pic { full: string; file: string; w: number; h: number; from: string }
-export const NO_PIC: Pic = { full: '', file: '', w: 0, h: 0, from: '' };
+/**
+ * A picture's copy for email. `full` is the whole copy, `file` the one shown (cut to the edition's photo shape), `w` and `h`
+ * its true size and `alt` the description that came with the photo. `raw`: kept as it came because no browser has made an
+ * email copy yet (too large, or turned by a camera note Outlook ignores). The store sets size and `raw` from its own table.
+ */
+export interface Pic { full: string; file: string; w: number; h: number; from: string; alt: string; raw: boolean }
+export const NO_PIC: Pic = { full: '', file: '', w: 0, h: 0, from: '', alt: '', raw: false };
+/** The widest copy: twice the email's 600 pixels. */
+export const PICTURE_WIDTH = 1200;
 export const PICTURE_FILE = /^[0-9a-f]{64}\.(?:jpg|png)$/;
 export const PICTURE_FROM = /^(?:|upload|story:[a-z0-9][a-z0-9-]{0,199}:\d{1,2}|library:[0-9a-f]{64})$/;
 
@@ -51,15 +68,28 @@ export interface Block {
   alt: string; place: Place; pic: Pic; links: Link[]; design: number;
   bg: string; color: string; align: Align; size: number; space: number;
 }
-export interface Settings { look: string; style: LayoutStyle; font: Font; color: string; button: string; lead: boolean; photos: boolean; shape: Shape }
-export interface EditionData { settings: Settings; blocks: Block[] }
+export interface Settings {
+  look: string; style: LayoutStyle; font: Font; color: string; accent: string;
+  /** The colors were chosen here, so another look keeps them. */
+  own: boolean;
+  button: string; lead: boolean; photos: boolean; shape: Shape;
+}
+/** `next` is the number the next block gets. It only grows, so the number of a removed block never comes back. */
+export interface EditionData { settings: Settings; blocks: Block[]; next: number }
 
-export const DEFAULT_SETTINGS: Settings = { look: 'classic', style: 'classic', font: 'serif', color: '#13294b', button: 'Read the story', lead: true, photos: true, shape: 'original' };
+export const DEFAULT_SETTINGS: Settings = { look: 'classic', style: 'rows', font: 'serif', color: '#13294b', accent: '#9a3324', own: false, button: 'Read the story', lead: true, photos: true, shape: 'original' };
 export const newBlock = (type: BlockType, id: number): Block => ({
   id, type, text: '', label: '', url: '', who: '', slug: '', title: '', summary: '', alt: '', place: 'auto', pic: { ...NO_PIC }, links: [], design: 0,
-  bg: '', color: '', align: 'left', size: 0, space: 14,
+  bg: '', color: '', align: 'auto', size: 0, space: 14,
 });
-export const nextId = (blocks: readonly Block[]): number => Math.max(0, ...blocks.map((b) => b.id)) + 1;
+/** The number for a new block: never one that is, or was, in this edition. */
+export const nextId = (data: { blocks: readonly { id: number }[]; next?: number }): number => Math.max(data.next ?? 1, ...data.blocks.map((b) => b.id + 1));
+/** A block added at the end or after place `at`, and the number after it noted. */
+export function withBlock(data: EditionData, block: Block, at = data.blocks.length): EditionData {
+  const blocks = data.blocks.slice();
+  blocks.splice(at, 0, block);
+  return { ...data, blocks, next: Math.max(nextId(data), block.id + 1) };
+}
 
 /** The fields each type keeps, beyond its place in the list and its style. */
 export const FIELDS: Record<BlockType, readonly (keyof Block)[]> = {
@@ -77,17 +107,30 @@ export const oneLine = (value: unknown): string => (typeof value === 'string' ? 
 export const manyLines = (value: unknown): string => (typeof value === 'string' ? value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, ' ').replace(/^\n+|\s+$/g, '') : '');
 export const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/.test(v);
 
+const plainAddress = (s: string): string => s.replace(/\[/g, '%5B').replace(/\]/g, '%5D').replace(/%(?![0-9a-f]{2})/gi, '%25');
+
+/**
+ * Words with no email service's merge tag in them: `{{x}}`, `{%x%}`, `{$x}`, `*|X|*`, `[[x]]`, `%%x%%` and `%X%` get a space
+ * inside the marks, so people read the same words and no service fills them in. Everything a person or a story wrote goes
+ * through this on its way into an email, the subject and preview line too (#276 must use it for those).
+ */
+export const noMergeTags = (words: string): string => words
+  .replace(/\{(?=[{%#$])|[}%#](?=\})|\*(?=\|)|\|(?=\*)|\[(?=\[)|\](?=\])|%(?=%)/g, '$& ')
+  // Inside an address %E2 is a letter's code: there only a stray percent sign is changed.
+  .replace(/https?:\/\/[^\s<>"']+|%([A-Za-z][A-Za-z0-9_.-]*)%/g, (all: string, name?: string) => (name === undefined ? plainAddress(all) : `% ${name} %`));
+
 /**
  * The one checker for every link in a newsletter: an absolute http, https or mailto address, or ''. Nothing with spaces,
- * quotes, brackets or braces (a service's merge fields are written with braces).
+ * quotes, angle brackets or braces. An address can hold no service's merge tag: square brackets and stray percent signs are
+ * written as their codes.
  */
 export function safeLink(value: unknown): string {
   if (typeof value !== 'string') return '';
   const url = value.trim();
   if (!url || url.length > 2000 || /[\s<>"'`\\{}|^\u0000-\u001f\u007f]/.test(url)) return '';
-  if (/^mailto:/i.test(url)) return /^mailto:[^@/?#]+@[^@/?#]+\.[^@/?#]+(\?.*)?$/i.test(url) ? url : '';
+  if (/^mailto:/i.test(url)) return /^mailto:[^@/?#]+@[^@/?#]+\.[^@/?#]+(\?.*)?$/i.test(url) ? plainAddress(url) : '';
   if (!/^https?:\/\/[^/?#]/i.test(url)) return '';
-  try { const at = new URL(url); return (at.protocol === 'http:' || at.protocol === 'https:') && !at.username && !at.password ? at.href : ''; } catch { return ''; }
+  try { const at = new URL(url); return (at.protocol === 'http:' || at.protocol === 'https:') && !at.username && !at.password ? at.origin + plainAddress(at.href.slice(at.origin.length)) : ''; } catch { return ''; }
 }
 
 /** A video block's link: YouTube, Vimeo or a page of this site. */
@@ -100,56 +143,46 @@ export function videoLink(value: unknown, site: string): string {
 }
 
 // ---------- looks ----------
-export interface Look { key: string; name: string; note: string; settings: Partial<Settings>; paint?: (block: Block, main: string) => void }
-const warm = '#fdf3d7';
+/** What a look is made of. How each part is drawn is in newsletter-email.ts. */
+export interface Look {
+  key: string; name: string; note: string;
+  settings: Pick<Settings, 'style' | 'font' | 'color' | 'accent' | 'lead'>;
+  /** Around the email, behind its words, its words, and its quiet words. */
+  page: string; paper: string; ink: string; muted: string;
+  /** Lettering of ordinary words, their size and line height, and the space at the sides. */
+  body: Font; size: number; line: number; pad: number;
+}
 export const LOOKS: readonly Look[] = [
-  { key: 'classic', name: 'Classic', note: 'Centered name band and ruled headings', settings: { style: 'classic', font: 'serif', lead: true } },
-  { key: 'bright', name: 'Bright magazine', note: 'Cards, big pictures, warm text boxes', settings: { style: 'cards', font: 'sans', lead: true }, paint: (b) => { if (b.type === 'text') b.bg = warm; } },
-  { key: 'bold', name: 'Big headline', note: 'Large words first', settings: { style: 'plain', font: 'sans', lead: true }, paint: (b) => { if (b.type === 'heading') { b.size = 36; b.color = ''; } } },
-  { key: 'hand', name: 'Handmade', note: 'Friendly lettering on warm paper', settings: { style: 'plain', font: 'friendly', lead: false }, paint: (b) => { if (b.type === 'text' || b.type === 'quote') b.bg = warm; if (b.type === 'heading') b.align = 'center'; } },
-  { key: 'poster', name: 'Poster', note: 'Tall headings on your main color', settings: { style: 'classic', font: 'condensed', lead: true }, paint: (b, main) => { if (b.type === 'heading') { b.bg = main; b.color = textOn(main); b.align = 'center'; b.size = 30; } } },
-  { key: 'calm', name: 'Quiet', note: 'Plain and open', settings: { style: 'plain', font: 'serif', lead: true }, paint: (b) => { if (b.type === 'heading') b.align = 'center'; } },
-  { key: 'letter', name: 'Plain letter', note: 'Reads like a letter', settings: { style: 'plain', font: 'serif', lead: false } },
+  { key: 'classic', name: 'Classic', note: 'A newspaper: ruled name line, one big story, then rows', settings: { style: 'rows', font: 'serif', color: '#13294b', accent: '#9a3324', lead: true }, page: '#e7e3da', paper: '#ffffff', ink: '#1b2430', muted: '#56606b', body: 'serif', size: 17, line: 28, pad: 36 },
+  { key: 'bright', name: 'Bright magazine', note: 'Sunny color blocks, stories two by two', settings: { style: 'columns', font: 'rounded', color: '#0a5f5a', accent: '#ffd23f', lead: true }, page: '#fff3c9', paper: '#ffffff', ink: '#1d2b2a', muted: '#4d5c5a', body: 'sans', size: 17, line: 27, pad: 20 },
+  { key: 'bold', name: 'Big headline', note: 'Black, white and one hot color; words before pictures', settings: { style: 'headline', font: 'heavy', color: '#c81e0e', accent: '#111111', lead: true }, page: '#ffffff', paper: '#ffffff', ink: '#111111', muted: '#555555', body: 'sans', size: 17, line: 27, pad: 28 },
+  { key: 'hand', name: 'Handmade', note: 'Handwriting, taped headings and snapshots on craft paper', settings: { style: 'zigzag', font: 'hand', color: '#2c5a38', accent: '#f4b8a4', lead: false }, page: '#cda877', paper: '#fff9ec', ink: '#3b2f24', muted: '#6b5842', body: 'friendly', size: 17, line: 28, pad: 34 },
+  { key: 'poster', name: 'Poster', note: 'Dark, tall lettering and numbered bands', settings: { style: 'numbered', font: 'poster', color: '#ff7a2f', accent: '#fff1dc', lead: true }, page: '#120e0c', paper: '#1e1815', ink: '#fff1dc', muted: '#cbb9a4', body: 'sans', size: 17, line: 27, pad: 28 },
+  { key: 'calm', name: 'Quiet', note: 'Soft stone paper, fine lettering, lots of room', settings: { style: 'stacked', font: 'elegant', color: '#45604f', accent: '#b9a88a', lead: true }, page: '#efebe2', paper: '#f8f5ee', ink: '#34393a', muted: '#62645d', body: 'elegant', size: 18, line: 31, pad: 60 },
+  { key: 'letter', name: 'Plain letter', note: 'Typed on plain paper in an airmail envelope, signed at the end', settings: { style: 'letter', font: 'typewriter', color: '#1d3f8f', accent: '#c0392b', lead: false }, page: '#d9e2ea', paper: '#fffefa', ink: '#22252b', muted: '#5a5f68', body: 'typewriter', size: 16, line: 27, pad: 48 },
 ];
+export const lookOf = (s: Pick<Settings, 'look'>): Look => LOOKS.find((l) => l.key === s.look) ?? LOOKS[0];
 
-/** A look sets the style, lettering and block styles, replacing the block styles chosen before. */
+/**
+ * A look sets the layout, lettering and colors and clears the block styles chosen before. Words and pictures stay, and so do
+ * colors the person chose (`own`).
+ */
 export function wearLook(data: EditionData, key: string): EditionData {
   const look = LOOKS.find((l) => l.key === key);
   if (!look) return data;
-  const settings = { ...data.settings, ...look.settings, look: key };
-  const blocks = data.blocks.map((b) => {
-    const next: Block = { ...b, bg: '', color: '', align: 'left', size: 0, space: 14 };
-    look.paint?.(next, settings.color);
-    return next;
-  });
-  return { settings, blocks };
+  const { color, accent, own } = data.settings;
+  const settings = { ...data.settings, ...look.settings, look: key, ...(own ? { color, accent } : {}) };
+  return { ...data, settings, blocks: data.blocks.map((b) => ({ ...b, bg: '', color: '', align: 'auto' as const, size: 0, space: 14 })) };
 }
 
 export const BACKGROUNDS = ['', '#f7f3ea', '#e8f4f3', '#fdf3d7', '#fbe9e4'] as const;
-export const BACKGROUND_NAMES: Record<string, string> = { '': 'None', '#f7f3ea': 'Cream', '#e8f4f3': 'Mint', '#fdf3d7': 'Butter', '#fbe9e4': 'Blush' };
-export const INK = '#1b2430';
-export const PAPER = '#ffffff';
+export const BACKGROUND_NAMES: Record<string, string> = { '': 'As the look does', '#f7f3ea': 'Cream', '#e8f4f3': 'Mint', '#fdf3d7': 'Butter', '#fbe9e4': 'Blush' };
 
-/** The word color a block is drawn with. */
-export const wordColor = (b: Block): string => b.color || (b.bg ? textOn(b.bg) : INK);
+/** Words on a solid color: the site's white or dark, or black on the few middle colors where neither is clear enough. */
+export const textOn = (bg: string): string => { const usual = usualTextOn(bg); return contrast(usual, bg) >= 4.5 ? usual : '#000000'; };
 
-export interface Readability { where: string; block: number; ratio: number }
-/** Pairs of word and background colors that are hard to read (under 4.5 to 1). */
-export function hardToRead(data: EditionData): Readability[] {
-  const out: Readability[] = [];
-  const main = data.settings.color;
-  const add = (where: string, block: number, fg: string, bg: string) => { const ratio = contrast(fg, bg); if (ratio < 4.5) out.push({ where, block, ratio: Math.round(ratio * 10) / 10 }); };
-  if (data.settings.style === 'plain') add('The main color on white', 0, main, PAPER);
-  else add('The name band', 0, textOn(main), main);
-  data.blocks.forEach((b, i) => {
-    const name = `Block ${i + 1} (${TYPE_NAMES[b.type]})`;
-    const bg = b.bg || PAPER;
-    if (b.type === 'button') add(name, b.id, textOn(b.color || main), b.color || main);
-    else if (b.type === 'story') { add(name, b.id, b.color || (b.bg ? textOn(b.bg) : INK), bg); if (data.settings.style === 'plain') add(name, b.id, main, bg); }
-    else if (b.type !== 'divider' && b.type !== 'design' && b.type !== 'picture') add(name, b.id, wordColor(b), bg);
-  });
-  return out;
-}
+/** The word color a block starts with. */
+export const wordColor = (b: Block, s: Settings): string => b.color || (b.bg ? textOn(b.bg) : lookOf(s).ink);
 
 // ---------- reading ----------
 type Bad = { ok: false; error: string };
@@ -162,7 +195,8 @@ function readPic(v: unknown): Pic {
   const file = typeof v.file === 'string' && PICTURE_FILE.test(v.file) ? v.file : '';
   const full = typeof v.full === 'string' && PICTURE_FILE.test(v.full) ? v.full : file;
   const from = typeof v.from === 'string' && PICTURE_FROM.test(v.from) ? v.from : '';
-  return file ? { full, file, w: whole(v.w, 1, 1200, 1200), h: whole(v.h, 1, 4000, 675), from } : { ...NO_PIC, from };
+  const alt = oneLine(v.alt).slice(0, LIMITS.alt);
+  return file ? { full, file, w: whole(v.w, 1, 100_000, PICTURE_WIDTH), h: whole(v.h, 1, 100_000, 675), from, alt, raw: v.raw === true } : { ...NO_PIC, from, alt };
 }
 
 /** One block as stored or posted. `strict` refuses what is too long or unknown; otherwise it is cut and `odd` is set. */
@@ -182,7 +216,7 @@ function readBlock(v: unknown, strict: boolean, note: () => void): Block | Bad {
   expect('bg', colored, 'that background isn’t a color.');
   expect('color', colored, 'that color isn’t a color.');
   expect('align', (x) => typeof x === 'string' && (x === '' || Object.hasOwn(ALIGNS, x)), 'choose how to line it up from the list.');
-  expect('size', (x) => x === 0 || between(13, 44)(x), 'the size is from 13 to 44.');
+  expect('size', (x) => x === 0 || between(13, LIMITS.size)(x), `the size is from 13 to ${LIMITS.size}.`);
   expect('space', between(0, 50), 'the space around it is from 0 to 50.');
   if (FIELDS[type].includes('pic')) expect('pic', (x) => obj(x) && (['file', 'full'] as const).every((k) => x[k] === undefined || x[k] === '' || (typeof x[k] === 'string' && PICTURE_FILE.test(x[k] as string))), 'that picture can’t be used.');
   if (FIELDS[type].includes('place')) expect('place', (x) => typeof x === 'string' && (x === '' || Object.hasOwn(PLACES, x)), 'choose the photo place from the list.');
@@ -208,8 +242,8 @@ function readBlock(v: unknown, strict: boolean, note: () => void): Block | Bad {
   }
   block.bg = isColor(v.bg) ? v.bg : '';
   block.color = isColor(v.color) ? v.color : '';
-  block.align = typeof v.align === 'string' && Object.hasOwn(ALIGNS, v.align) ? (v.align as Align) : 'left';
-  block.size = whole(v.size, 13, 44, 0);
+  block.align = typeof v.align === 'string' && Object.hasOwn(ALIGNS, v.align) ? (v.align as Align) : 'auto';
+  block.size = whole(v.size, 13, LIMITS.size, 0);
   block.space = whole(v.space, 0, 50, 14);
   return block;
 }
@@ -222,18 +256,20 @@ function readSettings(v: unknown, note: () => void): Settings {
     if (value !== undefined) note();
     return fallback;
   };
-  if (s.color !== undefined && !isColor(s.color)) note();
+  for (const c of [s.color, s.accent]) if (c !== undefined && !isColor(c)) note();
+  const look = typeof s.look === 'string' && LOOKS.some((l) => l.key === s.look) ? s.look : DEFAULT_SETTINGS.look;
+  if (s.look !== undefined && s.look !== look) note();
   return {
-    look: typeof s.look === 'string' && (s.look === '' || LOOKS.some((l) => l.key === s.look)) ? s.look : '',
+    look,
     style: pick(s.style, STYLES, DEFAULT_SETTINGS.style), font: pick(s.font, FONTS, DEFAULT_SETTINGS.font),
-    color: isColor(s.color) ? s.color : DEFAULT_SETTINGS.color, button: oneLine(s.button).slice(0, LIMITS.label) || DEFAULT_SETTINGS.button,
+    color: isColor(s.color) ? s.color : DEFAULT_SETTINGS.color, accent: isColor(s.accent) ? s.accent : DEFAULT_SETTINGS.accent, own: s.own === true, button: oneLine(s.button).slice(0, LIMITS.label) || DEFAULT_SETTINGS.button,
     lead: typeof s.lead === 'boolean' ? s.lead : DEFAULT_SETTINGS.lead, photos: typeof s.photos === 'boolean' ? s.photos : DEFAULT_SETTINGS.photos,
     shape: pick(s.shape, SHAPES, DEFAULT_SETTINGS.shape),
   };
 }
 
 export const serializeData = (data: EditionData): string => JSON.stringify({
-  v: 1, settings: data.settings,
+  v: 1, next: nextId(data), settings: data.settings,
   blocks: data.blocks.map((b) => Object.fromEntries((['id', 'type', ...FIELDS[b.type], ...STYLE_FIELDS] as const).map((k) => [k, b[k as keyof Block]]))),
 });
 
@@ -253,7 +289,7 @@ export function checkData(value: unknown): { ok: true; data: EditionData } | Bad
     blocks.push(block);
   }
   let odd = false;
-  const data = { settings: readSettings(value.settings, () => { odd = true; }), blocks };
+  const data: EditionData = { settings: readSettings(value.settings, () => { odd = true; }), blocks, next: nextId({ blocks, next: whole(value.next, 1, 1_000_001, 1) }) };
   if (odd) return bad('One of the design choices isn’t offered. Choose it again.');
   return bytesOf(serializeData(data)) > LIMITS.bytes ? bad('This edition is too large to save. Shorten some blocks.') : { ok: true, data };
 }
@@ -263,7 +299,7 @@ export function readData(json: string): EditionData & { newer: boolean } {
   let newer = false;
   const note = () => { newer = true; };
   let v: unknown;
-  try { v = JSON.parse(json); } catch { return { settings: { ...DEFAULT_SETTINGS }, blocks: [], newer: true }; }
+  try { v = JSON.parse(json); } catch { return { settings: { ...DEFAULT_SETTINGS }, blocks: [], next: 1, newer: true }; }
   if (!obj(v) || v.v !== 1 || !Array.isArray(v.blocks)) note();
   const source = obj(v) ? v : {};
   const blocks: Block[] = [];
@@ -271,13 +307,13 @@ export function readData(json: string): EditionData & { newer: boolean } {
     const block = readBlock(raw, false, note);
     if ('ok' in block || blocks.some((b) => b.id === block.id)) note(); else blocks.push(block);
   }
-  return { settings: readSettings(source.settings, note), blocks, newer };
+  return { settings: readSettings(source.settings, note), blocks, next: nextId({ blocks, next: whole(source.next, 1, 1_000_001, 1) }), newer };
 }
 
 // ---------- changes ----------
 /**
  * One button of the builder: 'up:3', 'down:3', 'remove:3', 'copy:3', 'words:3' (use the story's words again), 'nopic:3', 'move:3:0',
- * 'add:text', 'look:bright' or 'site:#rrggbb' (the main color of the site's theme).
+ * 'add:text', 'look:bright', 'site:#rrggbb' (the main color of the site's theme) or 'palette' (the look's own colors again).
  */
 export function applyOp(data: EditionData, op: string): EditionData {
   const [what, arg = '', to = ''] = op.split(':');
@@ -288,20 +324,20 @@ export function applyOp(data: EditionData, op: string): EditionData {
     blocks.splice(Math.max(0, Math.min(place, blocks.length)), 0, b);
   };
   if (what === 'look') return wearLook(data, arg);
-  if (what === 'site') return isColor(arg) ? { settings: { ...data.settings, color: arg }, blocks } : data;
+  if (what === 'site') return isColor(arg) ? { ...data, settings: { ...data.settings, color: arg, own: true } } : data;
+  if (what === 'palette') { const { color, accent } = lookOf(data.settings).settings; return { ...data, settings: { ...data.settings, color, accent, own: false } }; }
   if (what === 'add') {
     if (!(OFFERED as readonly string[]).includes(arg) || blocks.length >= LIMITS.blocks) return data;
-    blocks.push(newBlock(arg as BlockType, nextId(blocks)));
-    return { ...data, blocks };
+    return withBlock(data, newBlock(arg as BlockType, nextId(data)));
   }
   if (at < 0) return data;
   if (what === 'up' && at > 0) move(at, at - 1);
   else if (what === 'down' && at < blocks.length - 1) move(at, at + 1);
   else if (what === 'move' && /^\d{1,3}$/.test(to)) move(at, Number(to));
   else if (what === 'remove') blocks.splice(at, 1);
-  else if (what === 'copy' && blocks.length < LIMITS.blocks) blocks.splice(at + 1, 0, { ...structuredClone(blocks[at]), id: nextId(blocks) });
+  else if (what === 'copy' && blocks.length < LIMITS.blocks) return withBlock(data, { ...structuredClone(blocks[at]), id: nextId(data) }, at + 1);
   else if (what === 'words') blocks[at] = { ...blocks[at], title: '', summary: '', label: '' };
-  else if (what === 'nopic') blocks[at] = { ...blocks[at], pic: { ...NO_PIC } };
+  else if (what === 'nopic') blocks[at] = { ...blocks[at], pic: { ...NO_PIC }, alt: '' };
   else return data;
   return { ...data, blocks };
 }
@@ -311,7 +347,8 @@ export interface FormLike { get(name: string): unknown; getAll(name: string): un
 
 /**
  * The settings and blocks as the builder's form holds them: `b` names each block in order, `b<id>_<field>` its fields.
- * `held` is the stored edition: what a form can't carry (a picture, a story's address) comes from there.
+ * `held` is the stored edition: a picture comes from there, and only while the block is still the same kind for the same
+ * story. (After someone else's save, the same number may be another block.)
  */
 export function dataFromForm(form: FormLike, held: EditionData): unknown {
   const str = (name: string, fallback = ''): string => { const v = form.get(name); return typeof v === 'string' ? v : fallback; };
@@ -319,13 +356,15 @@ export function dataFromForm(form: FormLike, held: EditionData): unknown {
   const before = new Map(held.blocks.map((b) => [b.id, b]));
   const blocks = form.getAll('b').slice(0, LIMITS.blocks + 1).map((raw) => {
     const id = Number(raw);
-    const old = before.get(id);
-    const type = old?.type ?? (str(`b${id}_type`) as BlockType);
     const p = `b${id}_`;
+    const at = before.get(id);
+    const type = (form.has(`${p}type`) ? str(`${p}type`) : at?.type ?? '') as BlockType;
+    const slug = form.has(`${p}slug`) ? str(`${p}slug`) : at?.type === type ? at.slug : '';
+    const old = at && at.type === type && at.slug === slug ? at : undefined;
     const out: Record<string, unknown> = { id, type, bg: str(`${p}bg`), color: form.has(`${p}colorOn`) ? str(`${p}color`) : '', align: str(`${p}align`), size: num(`${p}size`), space: form.has(`${p}space`) ? num(`${p}space`) : 14 };
-    for (const field of FIELDS[type] ?? []) {
+    for (const field of Object.hasOwn(FIELDS, type) ? FIELDS[type] : []) {
       if (field === 'pic') out.pic = old?.pic ?? NO_PIC;
-      else if (field === 'slug') out.slug = old?.slug ?? str(`${p}slug`);
+      else if (field === 'slug') out.slug = slug;
       else if (field === 'design') out.design = old?.design ?? 0;
       else if (field === 'links') out.links = Array.from({ length: LIMITS.links }, (_, i) => ({ label: str(`${p}ln${i}`), url: str(`${p}lu${i}`) }));
       else out[field] = str(`${p}${field}`);
@@ -334,7 +373,7 @@ export function dataFromForm(form: FormLike, held: EditionData): unknown {
   });
   const s = held.settings;
   return {
-    settings: form.has('s_style') ? { look: str('s_look'), style: str('s_style'), font: str('s_font'), color: str('s_color'), button: str('s_button'), lead: form.has('s_lead'), photos: form.has('s_photos'), shape: str('s_shape') } : s,
-    blocks,
+    settings: form.has('s_style') ? { look: str('s_look'), style: str('s_style'), font: str('s_font'), color: str('s_color'), accent: str('s_accent'), own: form.has('s_own'), button: str('s_button'), lead: form.has('s_lead'), photos: form.has('s_photos'), shape: str('s_shape') } : s,
+    blocks, next: held.next,
   };
 }
