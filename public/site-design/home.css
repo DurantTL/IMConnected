@@ -15,6 +15,8 @@
 #main .tile-over .card-copy :is(h2, h3, .kicker, .sep, .meta, .card-note, .dek) { color: #fff; }
 #main .tile-over > .card::after { bottom: 0; z-index: 2; background: var(--accent); }
 #main .tile-over .card-read { display: none; }
+/* A lead without a photo is on the page's own background here, so its focus bar needs the darker color. */
+html body:not(.admin) :is(.top-mosaic, .top-screen, .top-issue, .top-headline) .card.lead.without-photo::after { background: var(--sec, var(--brand-text)); }
 /* A label of two lines ("Section / Category" in a narrow tile) keeps room between them. */
 #main :is(.top-mosaic, .top-screen, .top-issue, .top-headline, .top-split) .kicker { line-height: 1.4; }
 

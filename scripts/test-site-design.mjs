@@ -376,9 +376,15 @@ async function homeGroups() {
   const shas = db.prepare("SELECT DISTINCT sp.sha256 AS s FROM story_photos sp JOIN stories st ON st.id=sp.story_id WHERE st.announcement IS NULL ORDER BY st.published_at DESC LIMIT 8").all().map((r) => r.s);
   const server = start(ROOT, PORT, HOME, 'home'); check('home: the server starts', await server.ready);
   if (want('home')) await homeBehavior({ author, quiet, shas, HOME, server });
-  if (want('layouts')) await homeLooks({ author, shas });
+  if (want('layouts') && !want('home')) await homeLooks({ author, shas });
   if (db?.isOpen) db.close();
   await stop(server);
+  if (want('layouts') && want('home')) { // the group above leaves its data without photos: the looks get fresh data
+    const LOOKS = path.join(scratch, 'looks-data'); await seed(drawing, LOOKS);
+    const again = start(ROOT, PORT, LOOKS, 'layouts'); check('layouts: the server starts', await again.ready);
+    await homeLooks({ author, shas });
+    db.close(); await stop(again);
+  }
   if (want('editor')) await homeEditor(drawing);
 }
 
@@ -756,6 +762,17 @@ async function homeLooks({ author, shas }) {
       await setAttrs(p, {});
       if (SHOTS && width === 390) await p.locator('.top-stories').screenshot({ path: path.join(SHOTS, `photo-led-${where}-390.png`), animations: 'disabled' });
     }
+    // and led by a story with no photo (one with a photo is preferred, so none has one)
+    const lead = db.prepare('SELECT id, image FROM stories').all();
+    db.prepare('UPDATE stories SET image=NULL, rev=rev+1').run();
+    await editorPost(defaultBlocks(), where); await open();
+    if (!await p.locator('.card.lead.without-photo').count()) faults.push(`${where}: no lead without a photo to look at`);
+    for (const theme of THEME_KEYS) for (const accents of [false, true]) {
+      await setAttrs(p, { ...(theme === 'current' ? {} : { 'data-theme': theme }), ...(accents ? { 'data-section-accents': 'on' } : {}) });
+      for (const s of ['rest', 'focus']) note(await audited(p, cdp, s), `${where} led without a photo 390 ${theme}${accents ? ' accents' : ''} ${s}`);
+    }
+    await setAttrs(p, {});
+    for (const r of lead) db.prepare('UPDATE stories SET image=?, rev=rev+1 WHERE id=?').run(r.image, r.id);
     await p.setViewportSize({ width: 1280, height: 900 });
     db.prepare("UPDATE stories SET featured=0, rev=rev+1 WHERE slug IN ('sample-story','sample-youth','sample-schools')").run();
     await editorPost(defaultBlocks(), where); await open();

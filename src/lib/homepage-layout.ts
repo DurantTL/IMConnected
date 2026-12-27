@@ -32,7 +32,7 @@ export const EXTRA_DESIGNS: readonly HomepageDesign[] = ['mosaic', 'screen', 'is
 /** True when the page needs home.css: a newer design or a shown page part. Otherwise it is byte for byte what it was. */
 export const needsHomeCss = (blocks: readonly HomepageBlock[], design: HomepageDesign) => EXTRA_DESIGNS.includes(design) || blocks.some((b) => b.visible && !!b.part);
 /** Raise when public/site-design/home.css changes (the test holds them together). */
-export const HOME_CSS_VERSION = '1ac27eaf';
+export const HOME_CSS_VERSION = '9ddf46da';
 /** Strict: for saving. An unknown design is refused (never silently replaced). */
 export function normalizeHomepageDesign(value: unknown): HomepageDesign {
   if (typeof value !== 'string' || !(DESIGNS as readonly string[]).includes(value)) throw new Error('Choose one of the front page designs.');
