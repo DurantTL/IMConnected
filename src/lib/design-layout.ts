@@ -73,7 +73,8 @@ export function countLines(text: string, style: Style, size: number, width: numb
   for (const paragraph of text.split('\n')) {
     let used = 0;
     lines++;
-    for (const word of paragraph.split(/(?<=[\s-])/)) {
+    // Each word with the space or hyphen after it. No lookbehind: Safari before 16.4 can't read a script that has one.
+    for (const word of paragraph.match(/[^\s-]*[\s-]|[^\s-]+$/g) ?? ['']) {
       const length = word.trimEnd().length;
       if (used && used + length > perLine) { lines++; used = 0; }
       if (length > perLine) { lines += Math.ceil(length / perLine) - 1; used = length % perLine || perLine; continue; }
