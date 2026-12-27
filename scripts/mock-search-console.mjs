@@ -8,7 +8,8 @@
 //   https://developers.google.com/webmaster-tools/v1/errors              (error body and reasons)
 // Assumptions the documentation does not settle: the exact status and words of a token error (400 `invalid_grant`, 401
 // `invalid_client` are the usual OAuth ones); that a property the account can't read answers 403 `forbidden`; that
-// `rows` is left out when there are none.
+// `rows` is left out when there are none. Rows come sorted by clicks, most first, and are cut at rowLimit (1,000 when it
+// is not said, 25,000 at most) after startRow, as the query page says; the order of equal clicks is Google's own.
 //   node scripts/mock-search-console.mjs <port> <site address>
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -48,11 +49,14 @@ export function createMock(site) {
       [`far too long ${'x '.repeat(120)}`, 1, 25, 12, '/'],
     ],
     rules: [], delay: 0, empty: false, running: 0, most: 0,
+    /** For tests: 429 from the token address, a slow revoke, a slow list of properties, a slow renewal, and rows of the test's own. */
+    token429: false, revokeDelay: 0, sitesDelay: 0, renewDelay: 0, hostile: null,
   };
   const json = (res, status, body, headers = {}) => { res.writeHead(status, { 'Content-Type': 'application/json', ...headers }); res.end(JSON.stringify(body)); };
   const fail = (res, code, reason, headers) => json(res, code, { error: { errors: [{ domain: 'global', reason, message: 'Synthetic error' }], code, message: 'Synthetic error' } }, headers);
 
   function token(res, form) {
+    if (state.token429) return json(res, 429, { error: 'rate_limit_exceeded' });
     if (form.get('client_id') !== APP.client_id || form.get('client_secret') !== APP.client_secret) return json(res, 401, { error: 'invalid_client' });
     const give = (refresh) => {
       const access = `synthetic-gsc-access-${++state.issued}`;
@@ -70,8 +74,8 @@ export function createMock(site) {
       return give(refresh);
     }
     if (form.get('grant_type') === 'refresh_token') {
-      if (!state.refresh.has(form.get('refresh_token'))) return json(res, 400, { error: 'invalid_grant' });
-      return give(null);
+      const ok = state.refresh.has(form.get('refresh_token'));
+      return void setTimeout(() => (ok ? give(null) : json(res, 400, { error: 'invalid_grant' })), state.renewDelay);
     }
     return json(res, 400, { error: 'unsupported_grant_type' });
   }
@@ -81,6 +85,7 @@ export function createMock(site) {
     const dims = body.dimensions ?? [];
     const now = body.endDate >= lastDay;
     const filter = body.dimensionFilterGroups?.[0]?.filters?.[0];
+    if (state.hostile) return state.hostile(body);
     if (dims[0] === 'date') {
       const out = [];
       for (let d = body.startDate; d <= body.endDate && d <= lastDay; d = addDays(d, 1)) out.push({ keys: [d], clicks: 1, impressions: 10, ctr: 0.1, position: 9 });
@@ -136,7 +141,9 @@ export function createMock(site) {
         state.problems.push(`bad query ${raw.slice(0, 200)}`);
         return fail(res, 400, 'invalidParameter');
       }
-      const rows = rowsFor(body, property);
+      let rows = rowsFor(body, property);
+      if (body.dimensions?.length && body.dimensions[0] !== 'date') rows = [...rows].sort((a, b) => (b.clicks ?? 0) - (a.clicks ?? 0));
+      rows = rows.slice(body.startRow ?? 0, (body.startRow ?? 0) + (body.rowLimit ?? 1000));
       return json(res, 200, { ...(rows.length ? { rows } : {}), responseAggregationType: 'byProperty' });
     }
     state.problems.push(`unknown ${req.method} ${url.pathname}`);
@@ -172,10 +179,10 @@ export function createMock(site) {
         if (url.pathname === '/revoke' && req.method === 'POST') {
           const t = new URLSearchParams(raw).get('token');
           state.revoked.push(t);
-          return state.refresh.delete(t) || state.access.delete(t) ? json(res, 200, {}) : json(res, 400, { error: 'invalid_token' });
+          return void setTimeout(() => (state.refresh.delete(t) || state.access.delete(t) ? json(res, 200, {}) : json(res, 400, { error: 'invalid_token' })), state.revokeDelay);
         }
         state.most = Math.max(state.most, ++state.running);
-        setTimeout(() => { state.running--; api(req, res, url, raw); }, state.delay);
+        setTimeout(() => { state.running--; api(req, res, url, raw); }, url.pathname.endsWith('/sites') && state.sitesDelay ? state.sitesDelay : state.delay);
       } catch (err) {
         state.problems.push(`mock crashed: ${err.stack}`);
         json(res, 500, { error: { code: 500 } });

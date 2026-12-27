@@ -115,6 +115,7 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
     <meta name="robots" content="noindex, nofollow" />
     <title>{title} | {org.name} editors</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <slot name="head" />
     {isNew && <style is:inline set:html={newCss} />}
     {dark && <style is:inline data-dark={scheme} set:html={dark} />}
   </head>

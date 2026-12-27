@@ -6,8 +6,9 @@ import FreshField from '../../../../components/FreshField.astro';
 import { can } from '../../../../lib/permissions';
 import { planService, removeService, saveService, serviceDef, serviceView } from '../../../../lib/service-secrets';
 import { beginSc, refreshToken, revokeSc, SC_SERVICE, scConfigured, scConnected, scRedirectUri, ScProblem } from '../../../../lib/search-console-auth';
-import { chooseProperty, disconnect, listProperties, noteEnded, scState, signInChanged, type Property } from '../../../../lib/search-console';
-import { COVER_WHY } from '../../../../lib/search-console-rules';
+import { chooseProperty, canDisconnect, disconnect, listProperties, PAGE_WAIT_MS, scState, signInChanged, type Property } from '../../../../lib/search-console';
+import { COVER_WHY, SC_SCOPE } from '../../../../lib/search-console-rules';
+import { tx } from '../../../../lib/drafts';
 import { isFresh, requireFresh } from '../../../../lib/auth/fresh';
 import { hasPasskey, passkeysEnabled } from '../../../../lib/auth/passkeys';
 import { OTHER_USER, otherUser } from '../../../../lib/page-user';
@@ -28,11 +29,14 @@ const def = serviceDef(SC_SERVICE)!;
 
 const DONE: Record<string, string> = {
   saved: 'Saved.', removed: 'The saved details were removed and the connection ended.', signed: 'Google is connected.', chosen: 'The property was saved.',
-  disconnected: 'Disconnected. Google was asked to end the sign-in.', forgotten: 'Disconnected here. Google could not be told, so also remove the app’s access in your Google account.',
+  disconnected: 'Disconnected. Google ended the sign-in.', forgotten: 'Disconnected, and everything kept here was removed. Google did not confirm that it ended the sign-in, so also remove the app’s access in your Google account.',
+  cleared: 'Disconnected, and everything kept here was removed.',
 };
 const n = Astro.url.searchParams.get('n') ?? '';
 let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
 let typed: Record<string, string> = {};
+// Google may be slow or not answer: this page never waits longer than this for the list of properties.
+const until = Date.now() + PAGE_WAIT_MS;
 
 if (Astro.request.method === 'POST') {
   const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
@@ -46,7 +50,7 @@ if (Astro.request.method === 'POST') {
     if (action === 'property') {
       if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
       else {
-        const done = await chooseProperty(text('property'), Number(version), user.id, ip);
+        const done = await chooseProperty(text('property'), Number(version), user.id, ip, until);
         if (done.ok) return Astro.redirect(`${PATH}?n=chosen`, 303);
         fail(done.status, done.error);
       }
@@ -62,7 +66,7 @@ if (Astro.request.method === 'POST') {
         if (!scConfigured()) fail(400, 'Save the client ID and client secret first.');
         else ready = true;
       } else if (action === 'disconnect') {
-        if (!scConnected()) fail(400, 'Google is not connected.');
+        if (!canDisconnect()) fail(400, 'Google is not connected.');
         else ready = true;
       } else if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
       else if (current.version !== Number(version)) fail(409, conflict);
@@ -88,7 +92,7 @@ if (Astro.request.method === 'POST') {
             fail(400, 'The Google app’s details are not complete.');
           } else if (action === 'disconnect') {
             const { revoked } = await disconnect(user.id, ip);
-            return Astro.redirect(`${PATH}?n=${revoked ? 'disconnected' : 'forgotten'}`, 303);
+            return Astro.redirect(`${PATH}?n=${revoked === null ? 'cleared' : revoked ? 'disconnected' : 'forgotten'}`, 303);
           } else {
             // Changed or removed details end the sign-in made with the old ones.
             const token = refreshToken();
@@ -97,8 +101,8 @@ if (Astro.request.method === 'POST') {
             else if (out.result === 'invalid') { keep(); fail(400, out.error); }
             else {
               if (refreshToken() !== token || out.result === 'removed') {
+                tx(() => signInChanged('gone', user.id));
                 await revokeSc(token);
-                signInChanged('gone', user.id);
               }
               return Astro.redirect(`${PATH}?n=${out.result === 'removed' ? 'removed' : 'saved'}`, 303);
             }
@@ -116,14 +120,14 @@ let state = scState();
 let properties: Property[] | null = null, listError = '';
 const choosing = connected && (!state.property || Astro.url.searchParams.get('change') === '1' || Astro.request.method === 'POST') && !viewingNow();
 if (choosing) {
-  try { properties = await listProperties(); }
+  try { properties = await listProperties(until); }
   catch (err) {
-    if (err instanceof ScProblem && err.kind === 'ended') noteEnded();
     listError = err instanceof ScProblem ? err.message : 'Google could not be asked. Try again in a few minutes.';
   }
   state = scState();
 }
 const signedIn = scConnected();
+const removable = canDisconnect();
 const open = view.fields.filter((f) => f.source !== 'server');
 const needFresh = !isFresh(session);
 const hasPk = hasPasskey(user.id) && passkeysEnabled();
@@ -137,7 +141,7 @@ const configured = scConfigured();
   <p class="au-save"><a href="/admin/audience/search">Back to Google search</a></p>
   {success && <p class="admin-ok" role="status">{success}</p>}
   {error && <p class="admin-error" role="alert" tabindex="-1" autofocus>{error}</p>}
-  {state.ended && <p class="admin-error" role="alert">Google ended the connection. Connect again with the button below. While your Google app is in testing, this happens every 7 days.</p>}
+  {state.ended && <p class="admin-error" role="alert">Google ended the connection. Connect again with the button below. If your Google app is “External” and still in testing, this happens every 7 days.</p>}
 
   <section class="admin-card gs-card" aria-labelledby="gs-is">
     <h2 id="gs-is">Connection</h2>
@@ -173,11 +177,12 @@ const configured = scConfigured();
         <button type="submit" class:list={['gs-button', signedIn && 'secondary']}>{signedIn ? 'Sign in with Google again' : 'Sign in with Google'}</button>
       </form>
     )}
-    {signedIn && (
+    {configured && <p class="admin-note">If you sign in with a different Google account, the old one keeps its permission. Remove this app there: <a class="gs-link" href="https://myaccount.google.com/connections" rel="noreferrer">connections of a Google account</a>.</p>}
+    {removable && (
       <form method="post" action={PATH} class="gs-part" {...freshAttrs}>
         <input type="hidden" name="action" value="disconnect" /><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
         <h3>Disconnect</h3>
-        <p class="admin-note">Ends the sign-in and removes the figures kept here. The app’s details stay, so you can sign in again.</p>
+        <p class="admin-note">{signedIn ? 'Ends the sign-in and removes the property and the figures kept here.' : 'Removes the property and the figures kept here. The sign-in has already ended.'} The app’s details stay, so you can sign in again.</p>
         {needFresh && <FreshField id="gs-off-code" hasPasskeys={hasPk} />}
         <button type="submit" class="gs-button secondary">Disconnect</button>
       </form>
@@ -186,19 +191,17 @@ const configured = scConfigured();
 
   <details class="admin-card gs-card" open={!signedIn}>
     <summary><h2>Set up your Google app</h2></summary>
-    <p>You make this app yourself, once, in your own Google account. It takes a few minutes.</p>
+    <p>You make this app yourself, once. Use the Google account that already sees this website in Search Console: with a “Personal” app only that account can sign in.</p>
     <ol class="gs-steps">
       <li>In <a href="https://search.google.com/search-console" rel="noreferrer">Google Search Console</a>, check that this website is added and verified.</li>
-      <li>Open the <a href="https://console.cloud.google.com/" rel="noreferrer">Google Cloud console</a> and make a new project.</li>
-      <li>Under “APIs &amp; Services”, open “Library” and turn on the “Google Search Console API”.</li>
-      <li>Open “Google Auth Platform” and fill in the app’s name and your email address.</li>
-      <li>Under “Audience”, choose “Internal” if your organization uses Google Workspace. Otherwise choose “External” and then “Publish app”. While an app is in testing, its sign-in ends after 7 days.</li>
-      <li>Under “Data access”, add the scope <code class="gs-wrap">https://www.googleapis.com/auth/webmasters.readonly</code> and no other.</li>
-      <li>Under “Clients”, make a client of the type “Web application” and add this redirect address exactly:
+      <li>With the same account, open <a href="https://console.cloud.google.com/auth/overview/personal" rel="noreferrer">Google’s page for a Personal app</a> and let it make a new project.</li>
+      <li>Choose “Web application” and add this authorized redirect URI exactly:
         <code class="gs-address">{scRedirectUri()}</code></li>
-      <li>Copy the client ID and the client secret into the form below, save, then press “Sign in with Google”.</li>
+      <li>Accept the terms and press “Continue”. Copy the client ID and the client secret into the form below and save. Google shows the secret only once.</li>
+      <li>In the same project, turn on the <a href="https://console.cloud.google.com/apis/library/searchconsole.googleapis.com" rel="noreferrer">Google Search Console API</a>.</li>
+      <li>Press “Sign in with Google” above, with that same account, and allow it to see your Search Console data. It asks only to read (<code class="gs-wrap">{SC_SCOPE}</code>).</li>
     </ol>
-    <p class="admin-note">Google may warn that it has not checked your app. It is your own app; you can continue.</p>
+    <p class="admin-note">Should someone else in your organization sign in? With Google Workspace or Cloud Identity, make the app under “Google Auth Platform” instead and choose “Internal”: only accounts of that organization can use it. Choose “External” only if neither fits, and then press “Publish app”: while it is in testing, the sign-in ends after 7 days. <a class="gs-link" href="https://support.google.com/cloud/answer/15549945" rel="noreferrer">Google explains the kinds of app</a>.</p>
   </details>
 
   <section class="admin-card gs-card" aria-labelledby="gs-app">

@@ -164,13 +164,13 @@ export const GUIDES: Guide[] = [
   ], 'audience.links'),
   g('google-search', 'audience', 'See what people search on Google', 'search console words queries google clicks position page one improve story', '/admin/audience/search', [
     'Open Audience, then “Google search”. Choose 28 days, 3 months or 12 months.',
-    '“Close to page one” lists words that show this site just below the top. Press “Improve this story” to edit the live story, or “Write a story” to start a draft with the words saved as a private note.',
-    'Google’s figures arrive 2 to 3 days late. Press “Get the latest” to ask again. Nothing is published or changed by itself.',
+    '“Close to the top of Google” lists words that show this site near the end of page one or on page two. Press “Improve this story” to edit the live story, or “Write a story” to start a draft with the words saved as a private note.',
+    'Google’s figures arrive 2 to 3 days late, and reading them can take a minute or two. Press “Get the latest” to ask again. Nothing is published or changed by itself.',
   ], 'searchconsole.view'),
   g('search-console-connect', 'audience', 'Connect Google Search Console', 'google search console connect app client id secret sign in property', '/admin/audience/search/connect', [
-    'Open Settings, then Search Console. The screen lists the steps at Google: make your own app, turn on the Search Console API and add the redirect address shown.',
+    'Open Settings, then Search Console. The screen lists the steps at Google: make your own “Personal” app with the Google account that sees this website in Search Console, add the redirect address shown and turn on the Search Console API.',
     'Paste the client ID and client secret, press “Save”, then “Sign in with Google”.',
-    'Choose the property for this website. It can only read; “Disconnect” ends the sign-in.',
+    'Choose the property for this website. It can only read; “Disconnect” ends the sign-in and removes the figures kept here.',
   ], 'searchconsole.connect'),
   g('calendar', 'calendar', 'See what is coming up', 'calendar dates schedule due events month', '/admin/calendar', [
     'The calendar shows one month: what will publish, what is due, events and published stories.',

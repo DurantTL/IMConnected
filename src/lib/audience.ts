@@ -21,6 +21,7 @@ import { markScrub, scrubPending, scrubWithRetry } from './db-scrub';
 import { viewingNow } from './view-context';
 import { zoneDay } from './organization';
 import { audit } from './auth/audit';
+import { forgetFigures } from './search-console';
 import { tx } from './drafts';
 import {
   addDays, CAMPAIGNS_A_DAY, cleanHost, cleanTags, DEFAULT_MONTHS, HOSTS_A_DAY, KEEP_MONTHS, keptFrom, readPagePath,
@@ -279,12 +280,13 @@ export function saveAudienceSettings(months: number, expected: number, userId: n
 }
 
 /**
- * Remove every number, also from the write-ahead log. What was counted before this moment and not yet written goes with
+ * Remove every number, also from the write-ahead log, and the words from Google search kept here (issue #281). What was counted before this moment and not yet written goes with
  * it, but only once the deletion is certain; nothing else runs in between, so a view reported later is a new number.
  */
 export function deleteAllNumbers(userId: number, ip: string): void {
   tx(() => {
     for (const table of [...TOTALS, 'audience_days']) getDb().exec(`DELETE FROM ${table}`);
+    forgetFigures();
     audit('audience.delete_all', { userId, target: 'site:audience', ip });
     markScrub('audience_scrub_pending');
   });

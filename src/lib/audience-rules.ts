@@ -110,12 +110,20 @@ export function cleanTags(source: unknown, medium: unknown, campaign: unknown): 
   return LONG_NUMBER.test([s, m, c].filter(Boolean).join('-')) || LONG_NUMBER.test(`${s}-${c}`) ? ['', '', ''] : tags;
 }
 
+// The endings an address written with words is recognised by. Spelled out ("example dot org") only the common ones: "in",
+// "me" and "is" are words too.
+const DOT_WORD = /[^a-z0-9]{1,3}dot[^a-z0-9]{1,3}(?=(?:com|net|org|edu|gov|mil|info|biz|church|io|us|co|uk|ca)(?![a-z0-9]))/g;
+/** "jane at example.org", "jane(at)example.org": something, "at" on its own, then a name with a dot and an ending. */
+const AT_WORD = /\S[^a-z0-9]{1,3}at[^a-z0-9]{1,3}[^\s@]*\.(?:com|net|org|edu|gov|mil|info|biz|church|school|app|dev|[a-z]{2})(?![a-z0-9])/;
+
 /**
  * Words typed into Google (issue #281) that are clearly an email address or a telephone number, so they are never kept.
- * The same idea as for campaign tags, for words with spaces. A safety net: it can't know a name.
+ * The same idea as for campaign tags, for words with spaces. A safety net: it can't know a name, and "look at" before a
+ * website's name is left out with the addresses.
  */
 export function privateWords(words: string): boolean {
-  const text = words.normalize('NFKC').toLowerCase();
+  const text = words.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
+  if (AT_WORD.test(text.replace(DOT_WORD, '.'))) return true;
   // jane@example.org, jane @ example dot org, jane at example dot org, jane at gmail.com
   if (/[^\s@]\s?@\s?[a-z0-9-]+\s?(?:\.|\s(?:dot|\(dot\))\s)\s?[a-z]{2}/.test(text)) return true;
   if (/\S\s+(?:at|\(at\)|\[at\])\s+\S+\s+(?:dot|\(dot\)|\[dot\])\s+(?:com|net|org|edu|gov|info|io|us|co)\b/.test(text)) return true;

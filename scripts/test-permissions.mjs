@@ -548,6 +548,7 @@ async function routeMatrix() {
 
   const emptyForm = () => { const f = new FormData(); f.set('a', '1'); return f; };
   const API = {
+    'api/admin/audience/search.ts': [['GET', '/api/admin/audience/search?period=28d', null, s(401, 404, 404, 404)]], // starts off (issue #281)
     'api/admin/magazine/place.ts': [['POST', '/api/admin/magazine/place', { do: 'set' }, s(401, 404, 404, 404)]], // starts off (issue #269)
     'api/admin/[...path].ts': [['GET', '/api/admin/nothing', null, s(401, 403, 404, 404)], ['POST', '/api/admin/nothing', { a: '1' }, s(401, 403, 404, 404)]],
     'api/admin/drafts/new.ts': [['POST', '/api/admin/drafts/new', { kind: 'event' }, s(401, 303, 303, 303), true]],
@@ -775,7 +776,7 @@ function guard(covered) {
     'admin/oauth/[provider]/index.ts': 'GET', 'admin/oauth/[provider]/callback.ts': 'GET',
     'admin/magazine/text.ts': 'GET', 'api/admin/magazine/place.ts': 'POST', 'api/admin/family-notices/[id]/photo.ts': 'GET',
     'api/admin/newsletters/[id]/save.ts': 'POST', 'api/admin/newsletters/[id]/export.ts': 'GET', 'api/admin/newsletters/pictures.ts': 'POST', 'api/admin/newsletters/stories.ts': 'GET', 'api/admin/newsletters/picture/[file].ts': 'GET',
-    'admin/audience/links/[id]/qr.svg.ts': 'GET',
+    'api/admin/audience/search.ts': 'GET', 'admin/audience/links/[id]/qr.svg.ts': 'GET',
   };
   const wrong = files.filter((f) => f.endsWith('.ts')).filter((f) => {
     const text = fs.readFileSync(path.join(ROOT, 'src/pages', f), 'utf8');

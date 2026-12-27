@@ -446,7 +446,7 @@ export const serviceVersion = (service: string): number => storedRow(service)?.v
  * `now.version` is for a new sign-in by a person: the connection must still be that version, and gets a new one. It may be
  * the first thing saved, when the server's environment holds the rest. False when it is no longer so; nothing is written.
  */
-export function storeHidden(def: ServiceDef, values: Record<string, string | null>, now: { field: string; is: string } | { version: number; userId: number }): boolean {
+export function storeHidden(def: ServiceDef, values: Record<string, string | null>, now: { field: string; is: string } | { version: number; userId: number }, also?: () => void): boolean {
   return transaction(() => {
     const row = storedRow(def.id);
     if ('version' in now) {
@@ -467,14 +467,16 @@ export function storeHidden(def: ServiceDef, values: Record<string, string | nul
     }
     if ('version' in now) writeRow(def.id, config, secrets, now.version + 1, now.userId);
     else writeRow(def.id, config, secrets, row!.version, row!.updatedBy, row!.updatedAt);
+    also?.();
     return true;
   });
 }
 
-/** Remove what the site itself got from a service (its tokens), whether or not it still reads. Typed details stay. */
-export function dropHidden(service: string, userId: number): void {
+/** Remove what the site itself got from a service (its tokens), whether or not it still reads. Typed details stay. `also` is written in the same transaction, whether or not there was anything. */
+export function dropHidden(service: string, userId: number, also?: () => void): void {
   const def = serviceDef(service)!;
   const dropped = transaction(() => {
+    also?.();
     const row = storedRow(service);
     if (!row?.config || !row.secrets) return false;
     const config = { ...row.config }, secrets = { ...row.secrets };
@@ -488,7 +490,7 @@ export function dropHidden(service: string, userId: number): void {
     markScrub('service_keys_scrub_pending');
     return true;
   });
-  if (dropped) scrubWithRetry();
+  if (dropped || also) scrubWithRetry();
 }
 
 /** Remove everything saved for a service (the server's own settings are not touched). */

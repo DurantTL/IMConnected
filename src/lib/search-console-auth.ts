@@ -115,10 +115,19 @@ async function tokenRequest(form: Record<string, string>): Promise<Tokens> {
   };
 }
 
-/** Ask Google to end a sign-in. Best effort: the token is removed here whatever it answers. True when Google said yes. */
+/** How long a person waits to hear whether Google ended a sign-in. The request itself may go on a little longer. */
+const REVOKE_WAIT_MS = 3_000;
+/**
+ * Ask Google to end a sign-in. Best effort, and the last thing done: what is kept here is removed before, whatever Google
+ * answers. True when Google said yes in time.
+ */
 export async function revokeSc(token: string | undefined): Promise<boolean> {
   const url = revokeUrl();
   if (!token || !url) return false;
+  const asked = askRevoke(url, token);
+  return withDeadline(REVOKE_WAIT_MS, () => asked).catch(() => false);
+}
+async function askRevoke(url: string, token: string): Promise<boolean> {
   try {
     return await withDeadline(SC_TIMEOUT_MS, async (signal) => {
       const res = await fetch(url, { method: 'POST', signal, redirect: 'manual', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ token }).toString() });
@@ -133,8 +142,11 @@ export const refreshToken = (): string | undefined => value('refresh_token');
 
 const fields = (t: Tokens, refresh: string) => ({ refresh_token: refresh, access_token: t.access, access_expires: String(Math.floor(t.expires)) });
 
-/** Trade the code from the callback for tokens and keep them, unless the app's details changed meanwhile. */
-export async function exchangeSc(code: string, flow: { verifier: string; version: number }, userId: number): Promise<void> {
+/**
+ * Trade the code from the callback for tokens and keep them, unless the connection changed meanwhile (someone disconnected
+ * or changed the app's details): then all of it is refused. `also` is written in the same transaction as the tokens.
+ */
+export async function exchangeSc(code: string, flow: { verifier: string; version: number }, userId: number, also: () => void): Promise<void> {
   const client = value('client_id');
   let t: Tokens;
   try {
@@ -149,7 +161,7 @@ export async function exchangeSc(code: string, flow: { verifier: string; version
     throw new ScProblem('setup', 'Permission to see Search Console was not given, so nothing was connected. Start again and tick it.');
   }
   if (!t.refresh) throw new ScProblem('setup', 'Google gave no lasting sign-in. Start again.');
-  if (value('client_id') !== client || !storeHidden(service(), fields(t, t.refresh), { version: flow.version, userId })) {
+  if (value('client_id') !== client || !storeHidden(service(), fields(t, t.refresh), { version: flow.version, userId }, also)) {
     await revokeSc(t.refresh);
     throw new ScProblem('setup', 'The connection was changed while you were signing in, so nothing was connected. Start again.');
   }
@@ -158,13 +170,21 @@ export async function exchangeSc(code: string, flow: { verifier: string; version
 // ---------- renewing ----------
 
 const CLAIM = 'searchconsole_renewing';
-/** Longer than a token request may take, so a claim this old belongs to a process that stopped. */
-const CLAIM_MS = 20_000;
+/**
+ * Whoever renews says so every second, so a claim nobody has touched for this long belongs to a process that stopped. If
+ * one is ever taken from a server that only stood still, two ask Google at once, which Google allows, and the tokens are
+ * kept only if the sign-in is still the same one.
+ */
+const CLAIM_MS = 5_000;
+const BEAT_MS = 1_000;
+/** How long to wait for another process that is renewing. */
+const WAIT_MS = SC_TIMEOUT_MS + 1_000;
 function claim(mine: string): boolean {
   const now = Date.now();
   return getDb().prepare('INSERT INTO app_state (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE app_state.updated_at < ? OR app_state.updated_at > ?')
     .run(CLAIM, mine, now, now - CLAIM_MS, now + CLAIM_MS).changes === 1;
 }
+const beat = (mine: string) => { try { getDb().prepare('UPDATE app_state SET updated_at = ? WHERE key = ? AND value = ?').run(Date.now(), CLAIM, mine); } catch { /* busy: the next one does it */ } };
 const release = (mine: string) => { getDb().prepare('DELETE FROM app_state WHERE key = ? AND value = ?').run(CLAIM, mine); };
 
 /** The saved access token, unless it is the one Google just refused or is about to end. */
@@ -185,12 +205,14 @@ export function scAccessToken(refused = ''): Promise<string> {
 
 async function renew(refused: string): Promise<string> {
   const mine = randomBytes(12).toString('hex');
-  for (const until = Date.now() + CLAIM_MS + 5_000; !claim(mine);) {
+  for (const until = Date.now() + WAIT_MS; !claim(mine);) {
     if (Date.now() > until) throw new ScProblem('failed', 'Google is being asked for a new sign-in. Try again in a minute.');
     await new Promise((done) => setTimeout(done, 200));
     const theirs = usable(refused);
     if (theirs) return theirs;
   }
+  const beats = setInterval(() => beat(mine), BEAT_MS);
+  beats.unref?.();
   try {
     const theirs = usable(refused);
     if (theirs) return theirs;
@@ -208,6 +230,7 @@ async function renew(refused: string): Promise<string> {
     if (!storeHidden(service(), fields(t, t.refresh ?? refresh), { field: 'refresh_token', is: refresh })) throw new ScProblem('failed', 'The connection was changed just now. Try again.');
     return t.access;
   } finally {
+    clearInterval(beats);
     release(mine);
   }
 }

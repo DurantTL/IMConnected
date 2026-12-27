@@ -61,7 +61,7 @@ export const PERMISSIONS: readonly Permission[] = [
   { key: 'audience.view', group: 'Audience', label: 'Visitor numbers', hint: 'Page views of the public site. With sections or groups: the stories of those only', scoped: true, scopes: ['all', 'sections', 'group'] },
   { key: 'audience.links', group: 'Audience', label: 'Campaign links', hint: 'Named links and QR codes, and what each brought. Needs “Visitor numbers”. With sections or groups: links to their stories only', scoped: true, scopes: ['all', 'sections', 'group'] },
   { key: 'audience.manage', group: 'Audience', label: 'Visitor numbers settings', hint: 'How long the numbers are kept, and deleting them', adminOnly: true },
-  { key: 'searchconsole.view', group: 'Audience', label: 'Google search words', hint: 'The words people searched on Google, from Search Console. Needs “Visitor numbers”' },
+  { key: 'searchconsole.view', group: 'Audience', label: 'Google search words', hint: 'The words people searched on Google, from Search Console, for the whole site. Needs “Visitor numbers” for everything' },
   { key: 'searchconsole.connect', group: 'Private and sensitive', label: 'Connect Google Search Console', hint: 'The Google app’s details, the sign-in and which website property is read', adminOnly: true },
   { key: 'navigation.manage', group: 'Site', label: 'Website menu' },
   { key: 'sections.manage', group: 'Site', label: 'Sections and categories' },

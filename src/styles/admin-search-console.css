@@ -8,6 +8,8 @@
 .gs-asked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; max-width: 52rem; margin: 0 0 12px; }
 .gs-asked p { margin: 0; flex: 1 1 20rem; }
 .gs-asked form { margin: 0; }
+.gs-asked p.gs-newer { flex: 0 1 auto; font-weight: 600; color: var(--adm-ink); }
+.admin-main .gs-link { display: inline-block; min-height: 24px; }
 .gs-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 12px; margin: 8px 0; }
 .gs-totals div { min-width: 0; }
 .gs-totals dt { color: var(--adm-muted); font-size: .85rem; font-weight: 600; }

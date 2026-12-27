@@ -163,4 +163,4 @@ log holds the link's number and the names of changed fields, never a name, addre
 
 ## Google search
 
-The **Google search** tab shows the words people searched on Google, from Search Console. It is not counted by this site; see [SEARCH-CONSOLE.md](SEARCH-CONSOLE.md).
+The **Google search** tab shows the words people searched on Google, from Search Console. It is not counted by this site, and it is for people who see the numbers of the whole site. **Delete all numbers** also deletes the search words kept here; see [SEARCH-CONSOLE.md](SEARCH-CONSOLE.md).

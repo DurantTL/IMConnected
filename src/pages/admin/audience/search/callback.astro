@@ -21,8 +21,7 @@ else {
   if (query.get('error') || !code || code.length > 2000) error = 'Google did not give permission, so nothing was connected.';
   else {
     try {
-      await exchangeSc(code, flow, user.id);
-      signInChanged('new', user.id);
+      await exchangeSc(code, flow, user.id, () => signInChanged('new', user.id));
       audit('service.update', { userId: user.id, target: `service:${SC_SERVICE}`, detail: { service: SC_SERVICE, fields: ['sign-in'] }, ip: clientIp(Astro.request, Astro.clientAddress) });
       return Astro.redirect('/admin/audience/search/connect?n=signed', 303);
     } catch (err) {

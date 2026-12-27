@@ -2,24 +2,22 @@
 // Audience, Google search (issue #281): the words people searched on Google before they found this site, from Search
 // Console, read only. Every change is a form post, so it works without JavaScript. The words are written by strangers:
 // they are only ever escaped text here, and are never logged or audited. Nothing is published or changed by this screen.
+import { randomUUID } from 'node:crypto';
 import Admin from '../../../../layouts/Admin.astro';
 import AudienceTabs from '../../../../components/AudienceTabs.astro';
-import { can, groupsOf, sectionsOf } from '../../../../lib/permissions';
+import { can } from '../../../../lib/permissions';
 import { OTHER_USER, otherUser } from '../../../../lib/page-user';
 import { readFormLimited } from '../../../../lib/draft-http';
 import { clientIp } from '../../../../lib/request';
-import { audit } from '../../../../lib/auth/audit';
-import { createDraft } from '../../../../lib/drafts';
-import { addNote } from '../../../../lib/draft-work';
+import { isFormId, storyFromWords } from '../../../../lib/search-story';
 import { namePages } from '../../../../lib/audience';
 import { csvFile } from '../../../../lib/audience-rules';
-import { defaultArea, getSection, inSectionOrder } from '../../../../lib/sections';
 import { getStoryBySlug } from '../../../../lib/story-store';
 import { storyItem } from '../../../../lib/draft-access';
 import { viewingNow } from '../../../../lib/view-context';
 import { centralTime } from '../../../../lib/central-time';
 import { scConnected } from '../../../../lib/search-console-auth';
-import { keptFigures, refresh, rowKey, scState, wordsFor } from '../../../../lib/search-console';
+import { asking, begin, due, keptFigures, rowKey, scState, wordsFor } from '../../../../lib/search-console';
 import { CLOSE_PLACE, CLOSE_SHOWN, readScPeriod, SC_PERIOD_LABEL, SC_PERIODS, type CloseLine, type Numbers, type ScPeriod } from '../../../../lib/search-console-rules';
 import '../../../../styles/admin-audience.css';
 import '../../../../styles/admin-search-console.css';
@@ -37,35 +35,41 @@ if (Astro.request.method === 'POST') {
   if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The form is unreadable or too large.'; }
   else if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
   else if (form.get('action') === 'latest') {
-    const asked = await refresh(period, true);
-    return Astro.redirect(`${PATH}?period=${period}${asked ? '' : '&n=soon'}`, 303);
+    // The reading goes on after this answer; the screen shows that it does.
+    return Astro.redirect(`${PATH}?period=${period}${begin(period, true) ? '' : '&n=soon'}`, 303);
   } else if (form.get('action') === 'write') {
-    const words = wordsFor(period, String(form.get('row') ?? ''));
+    const words = wordsFor(period, String(form.get('row') ?? '')), once = String(form.get('once') ?? '');
     if (!can(user, 'draft.create')) { Astro.response.status = 403; error = 'You don’t have permission to write a story.'; }
     else if (words === null) { Astro.response.status = 409; error = 'The figures changed since this page was opened. Choose the words again.'; }
+    else if (!isFormId(once)) { Astro.response.status = 400; error = 'Reload the page before starting a story.'; }
     else {
-      // An ordinary new draft, as “New story” makes it. The words go in a private note to the writer, never in the text.
-      const mine = getSection(inSectionOrder(sectionsOf(user))[0] ?? '');
-      const groups = groupsOf(user);
-      const id = createDraft({ source: 'editor', userId: user.id, fields: { ...(groups.length === 1 ? { groupKey: groups[0] } : {}), ...(mine ? { section: mine.key, area: defaultArea(mine.key) } : {}) } });
-      const ip = clientIp(Astro.request, Astro.clientAddress);
-      audit('draft.create', { userId: user.id, target: `draft:${id}`, detail: { source: 'editor', kind: 'story' }, ip });
-      addNote(id, user.id, `People searched Google for these words: “${words}”. Write a story that answers them. This note is private.`, ip);
-      return Astro.redirect(`/admin/drafts/${id}`, 303);
+      const id = storyFromWords(words, once, user, clientIp(Astro.request, Astro.clientAddress));
+      if (id) return Astro.redirect(`/admin/drafts/${id}`, 303);
+      Astro.response.status = 503;
+      error = 'No story was started, because the note with these words could not be saved. Try again in a moment.';
     }
   } else { Astro.response.status = 400; error = 'That action is not recognized.'; }
 }
 
-// Google is asked only here (someone opened the screen) and by “Get the latest”. Looking as another role writes nothing.
-let state = scState();
-if (Astro.request.method === 'GET' && scConnected() && state.property && !viewingNow()) await refresh(period);
-state = scState();
+// Google is asked only here (someone opened the screen) and by “Get the latest”, and in the background: with kept figures
+// they are shown at once, and without any the page says so and looks again. Looking as another role writes nothing.
+const what = params.get('download') ?? '';
+const job = Astro.request.method === 'GET' && !what && !viewingNow() ? begin(period) : null;
+// A quick answer saves a first-time reader the waiting page.
+if (job && !keptFigures(period)) await Promise.race([job, new Promise((done) => setTimeout(done, 1_000))]);
+// Still due after its turn: another server on this database was reading something else, so it is tried again.
+const waiting = asking(period) || (!!job && due(period));
+const state = scState();
 const connected = scConnected();
 const ready = connected && !!state.property && !state.ended;
 const kept = keptFigures(period);
 const figures = state.property ? kept?.figures ?? null : null;
 const mayConnect = can(user, 'searchconsole.connect');
-const what = params.get('download') ?? '';
+// Without JavaScript the waiting page opens itself again every few seconds, but not for ever.
+const LOOKS = 40;
+const looked = /^\d{1,3}$/.test(params.get('w') ?? '') ? Number(params.get('w')) : 0;
+const first = waiting && ready && !figures;
+const again = `${PATH}?period=${period}&w=${looked + 1}`;
 const may = (action: Parameters<typeof can>[1]) => can(user, action);
 const rate = (n: Numbers) => (n.shown ? `${((n.clicks / n.shown) * 100).toFixed(1)}%` : '0%');
 const place = (n: number) => (n ? n.toFixed(1) : '');
@@ -101,6 +105,7 @@ const advice = (c: CloseLine) => {
   const found = c.path ? names.get(c.path) : null;
   if (storyFor(c.path)) return 'This story already shows for these words. Use them where they fit in its title, summary or a subheading.';
   if (/^\/stories\//.test(c.path) && found?.href) return 'A story already shows for these words. Ask someone who edits it to use them in its title, summary or a subheading.';
+  if (!found && figures?.pairsCut) return 'We could not tell which page shows for these words, because Google gives only part of a list this long. Look for a story that answers them, or write one.';
   if (found) return `“${found.title}” shows for these words. A story that answers them could do better.`;
   return 'No page of this site stands out for these words. Write a story that answers them.';
 };
@@ -122,6 +127,7 @@ const age = (at: number) => {
 const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ period, ...(all ? { all: '1' } : {}), ...over })}`;
 ---
 <Admin title="Google search" current="audience">
+  {first && looked < LOOKS && <Fragment slot="head"><noscript><meta http-equiv="refresh" content={`5;url=${again}`} /></noscript></Fragment>}
   <p class="admin-eyebrow">Audience</p>
   <h1>Audience</h1>
   <AudienceTabs current="search" />
@@ -129,16 +135,18 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
   {error && <p class="admin-error" role="alert" tabindex="-1" autofocus>{error}</p>}
   {params.get('n') === 'soon' && Astro.request.method === 'GET' && <p class="admin-note" role="status">Google was asked just now. Try again in a minute.</p>}
 
+  <p class="gs-sr" role="status" data-gs-said></p>
+  <div data-gs-figures data-user={user.id} data-period={period} data-waiting={waiting && ready ? '' : undefined}>
   {state.ended ? (
     <section class="admin-card gs-state" role="alert">
       <h2>Connect again</h2>
-      <p>Google ended the connection. This can happen when access is taken back, when a sign-in is not used for months, or after 7 days while the Google app is still in testing.</p>
+      <p>Google ended the connection. This can happen when access is taken back, when a sign-in is not used for months, or after 7 days while an “External” Google app is still in testing.</p>
       {mayConnect ? <p><a class="gs-button" href="/admin/audience/search/connect">Connect again</a></p> : <p>Ask an administrator to connect it again.</p>}
     </section>
   ) : !connected ? (
     <section class="admin-card gs-state">
       <h2>Not connected yet</h2>
-      <p>Connect Google Search Console to see the words people search, where this site shows for them, and which stories are close to page one. It can only read.</p>
+      <p>Connect Google Search Console to see the words people search, where this site shows for them, and which stories are close to the top. It can only read.</p>
       {mayConnect ? <p><a class="gs-button" href="/admin/audience/search/connect">Connect Google Search Console</a></p> : <p>An administrator connects it.</p>}
     </section>
   ) : !state.property ? (
@@ -154,7 +162,7 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
       <nav class="au-periods" aria-label="Time">
         <ul>{SC_PERIODS.map((p) => <li><a href={`${PATH}?period=${p}`} aria-current={p === period ? 'page' : undefined}>{SC_PERIOD_LABEL[p]}</a></li>)}</ul>
       </nav>
-      {ready && state.problem && <p class="admin-error" role="alert">{state.problem}{figures && ` These are the figures from ${age(kept!.fetchedAt)}.`}</p>}
+      {ready && state.problem && !waiting && <p class="admin-error" role="alert">{state.problem}{figures && ` These are the figures from ${age(kept!.fetchedAt)}.`}</p>}
     </>
   )}
 
@@ -162,7 +170,9 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
     <>
       <div class="gs-asked">
         <p class="admin-note">{date(figures.now.from)} to {date(figures.now.to)}. Google’s figures arrive 2 to 3 days late, so they go to {date(figures.now.to)} (Pacific Time). Asked {age(kept!.fetchedAt)}, on {centralTime(kept!.fetchedAt)}.</p>
-        {ready && (
+        {ready && waiting ? (
+          <p class="gs-newer">Getting newer figures…<noscript> Open this page again in a minute to see them.</noscript></p>
+        ) : ready && (
           <form method="post" action={`${PATH}?period=${period}`}>
             <input type="hidden" name="action" value="latest" /><input type="hidden" name="page_user" value={user.id} />
             <button type="submit" class="gs-button secondary">Get the latest</button>
@@ -176,9 +186,9 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
       </section>
 
       <section class="admin-card au-card" aria-labelledby="gs-close">
-        <h2 id="gs-close">Close to page one</h2>
-        <p class="admin-note">These words show this site just below the top of Google (places {CLOSE_PLACE[0]} to {CLOSE_PLACE[1]}). The ones shown most often without a click come first.</p>
-        {close.length === 0 ? <p>No words are close to page one in these {label}.</p> : (
+        <h2 id="gs-close">Close to the top of Google</h2>
+        <p class="admin-note">These words show this site near the end of page one or on page two (places {CLOSE_PLACE[0]} to {CLOSE_PLACE[1]}). The ones shown most often without a click come first.</p>
+        {close.length === 0 ? <p>No words are close to the top of Google in these {label}.</p> : (
           <ul class="gs-close">
             {close.map((c) => {
               const story = storyFor(c.path);
@@ -198,7 +208,7 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
                     )}
                     {mayWrite && (
                       <form method="post" action={`${PATH}?period=${period}`}>
-                        <input type="hidden" name="action" value="write" /><input type="hidden" name="row" value={rowKey(c.words)} /><input type="hidden" name="page_user" value={user.id} />
+                        <input type="hidden" name="action" value="write" /><input type="hidden" name="row" value={rowKey(c.words)} /><input type="hidden" name="once" value={randomUUID()} /><input type="hidden" name="page_user" value={user.id} />
                         <button type="submit" class:list={['gs-button', story && 'secondary']}>Write a story<span class="gs-sr"> about {c.words}</span></button>
                       </form>
                     )}
@@ -218,7 +228,7 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
             <tbody>
               {words.map((w) => (
                 <tr>
-                  <th scope="row"><bdi dir="auto">{w.words}</bdi>{isClose(w) && <small>Close to page one</small>}</th>
+                  <th scope="row"><bdi dir="auto">{w.words}</bdi>{isClose(w) && <small>Close to the top</small>}</th>
                   <td class="au-num" data-label="Shown">{number(w.shown)}</td>
                   <td class="au-num" data-label="Clicks">{number(w.clicks)}{w.before && <small>was {number(w.before.clicks)}</small>}</td>
                   <td class="au-num" data-label="Click rate">{rate(w)}</td>
@@ -229,6 +239,7 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
           </table>
         )}
         {figures.leftOut > 0 && <p class="admin-note">{number(figures.leftOut)} {figures.leftOut === 1 ? 'search is' : 'searches are'} left out because they look like an email address or a telephone number.</p>}
+        {figures.wordsCut && <p class="admin-note">There were more searches than Google gives. Those with the fewest clicks are missing.</p>}
         <p class="admin-note">Google leaves out searches made by very few people, so the rows do not add up to the totals.</p>
         {!all && figures.words.length > words.length && <p class="au-save"><a href={href({ all: '1' })}>Show all {number(figures.words.length)} search words</a></p>}
         {figures.words.length > 0 && <p class="au-save"><a href={`${PATH}?period=${period}&download=words`}>Save the search words as a spreadsheet</a></p>}
@@ -258,6 +269,12 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
         {figures.pages.length > 0 && <p class="au-save"><a href={`${PATH}?period=${period}&download=pages`}>Save every page as a spreadsheet</a></p>}
       </section>
     </>
+  ) : first ? (
+    <section class="admin-card gs-state">
+      <h2>Getting your figures from Google…</h2>
+      <p>The first time can take a minute or two. You can leave this page; the figures are kept here when they arrive.</p>
+      <p><a class="gs-button secondary" href={`${PATH}?period=${period}`}>Look again</a></p>
+    </section>
   ) : ready && (
     <section class="admin-card gs-state">
       <h2>No figures yet</h2>
@@ -268,5 +285,7 @@ const href = (over: Record<string, string>) => `${PATH}?${new URLSearchParams({ 
       </form>
     </section>
   )}
-  {mayConnect && connected && <p class="au-save"><a href="/admin/audience/search/connect">The Google connection</a></p>}
+  </div>
+  {mayConnect && (connected || state.property || figures) && <p class="au-save"><a href="/admin/audience/search/connect">The Google connection</a></p>}
 </Admin>
+<script>import '../../../../scripts/search-figures';</script>

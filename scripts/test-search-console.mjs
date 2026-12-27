@@ -2,9 +2,10 @@
 // Issue #281: Google Search Console. The BUILT server on a throwaway DATA_DIR with synthetic data only, and a local mock
 // of Google's sign-in and Search Console API (mock-search-console.mjs). Google is never asked and no real key is used.
 // (1) the rules alone, (2) the release before: upgrade, custom roles, and that release still running (OLD_ROOT=<its built
-// checkout>), (3) the server: connecting, the property, the figures, stories, rights, (4) Google failing, (5) a browser.
+// checkout>), (3) the server: connecting, the property, the figures, stories, rights, (4) Google failing, (5) Google slow, long lists,
+// and what happens meanwhile, (6) a browser.
 //   npm run build && node scripts/test-search-console.mjs     # from the repo root; PORT (default 31610), MOCK_PORT
-// SHOTS=<folder> saves screenshots. PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1, AXE_JS. ONLY=rules,old,server,safety,browser
+// SHOTS=<folder> saves screenshots. PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1, AXE_JS. ONLY=rules,old,server,safety,slow,browser
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +32,7 @@ const MOCK_PORT = Number(process.env.MOCK_PORT || PORT + 1);
 const BASE = `http://localhost:${PORT}`;
 const OLD_ROOT = process.env.OLD_ROOT ? path.resolve(process.env.OLD_ROOT) : '';
 const SHOTS = process.env.SHOTS || '';
-const ONLY = (process.env.ONLY || 'rules,old,server,safety,browser').split(',');
+const ONLY = (process.env.ONLY || 'rules,old,server,safety,slow,browser').split(',');
 let dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-searchconsole-'));
 const made = [dataDir];
 let passes = 0, fails = 0, server, second, browser;
@@ -177,22 +178,39 @@ function people() {
 function rulesChecks() {
   section('the rules');
   const { spans, propertyCovers, pathOn, tidyWords, figuresOf } = rules;
+  const spanDays = (x) => Math.round((Date.parse(x.to) - Date.parse(x.from)) / 86400000) + 1;
   const s = spans('28d', '2026-12-24');
   check('28 days and the 28 before', s.now.from === '2026-11-27' && s.before.from === '2026-10-30' && s.before.to === '2026-11-26', JSON.stringify(s));
   const m = spans('3m', '2026-12-24');
-  check('3 months and the 3 before', m.now.from === '2026-09-25' && m.before.to === '2026-09-24' && m.before.from === '2026-06-25', JSON.stringify(m));
+  check('3 months and as many days before', m.now.from === '2026-09-25' && m.before.to === '2026-09-24' && m.before.from === '2026-06-26' && spanDays(m.now) === 91 && spanDays(m.before) === 91, JSON.stringify(m));
   check('12 months have nothing before (Google keeps 16)', spans('12m', '2026-12-24').before === null);
   const site = 'https://www.example.org';
   const cases = [['https://www.example.org/', 'ok'], ['sc-domain:example.org', 'ok'], ['sc-domain:www.example.org', 'ok'], ['http://www.example.org/', 'not-https'], ['https://example.org/', 'other-site'], ['https://www.example.org/blog/', 'part'], ['sc-domain:ample.org', 'other-site'], ['sc-domain:news.example.org', 'other-site'], ['sc-creator-profile:x', 'kind'], ['https://www.example.org.evil.example/', 'other-site']];
   for (const [property, want] of cases) check(`property ${property}`, propertyCovers(property, site) === want, propertyCovers(property, site));
   check('an unverified property is refused', propertyCovers('sc-domain:example.org', site, 'siteUnverifiedUser') === 'unverified');
   check('only this site’s pages are read', pathOn(site, 'https://www.example.org/stories/a?x=1#y') === '/stories/a' && pathOn(site, 'https://blog.example.org/stories/a') === '' && pathOn(site, 'javascript:alert(1)') === '' && pathOn(site, 'https://www.example.org/admin') === '');
-  for (const words of ['jane@example.org', 'jane at example dot org', 'jane [at] example [dot] org', 'jane.doe at gmail.com', 'call 515-555-0142', 'phone 5155550142', '(515) 555 0142']) check(`private words are left out: ${words}`, privateWords(words) && tidyWords(words).words === '');
-  for (const words of ['camp meeting 2026', 'sabbath school at 9', 'church at des moines', 'john 3:16', 'events december 14 2026', 'the man at the gate dot the i', 'look at the dot on the map', 'church picnic 2025 2026 schedule']) check(`ordinary words stay: ${words}`, !privateWords(words));
+  for (const words of ['jane@example.org', 'jane at example dot org', 'jane [at] example [dot] org', 'jane.doe at gmail.com', 'jane at example.org', 'jane(at)example.org', 'jane (at) example.org', 'jane[at]example[dot]org', 'jane[at]example.org', 'jane at  example.church', 'mail jane at example.co.uk', 'jane at example dot org bulletin', 'call 515-555-0142', 'phone 5155550142', '(515) 555 0142']) check(`private words are left out: ${words}`, privateWords(words) && tidyWords(words).words === '');
+  for (const words of ['camp meeting 2026', 'sabbath school at 9', 'church at des moines', 'john 3:16', 'events december 14 2026', 'the man at the gate dot the i', 'look at the dot on the map', 'church picnic 2025 2026 schedule', 'camp at 9.30', 'meet at st. louis church', 'potluck at noon', 'worship at 10 a.m. sunday', 'john 3.16 at church']) check(`ordinary words stay: ${words}`, !privateWords(words));
+  {
+    const long = ['a at '.repeat(20000), 'at x.'.repeat(20000), `x at ${'y'.repeat(100000)}`, `x at ${'y.'.repeat(50000)}`, ' dot '.repeat(20000), 'x at a@'.repeat(15000)];
+    const t = performance.now();
+    long.forEach((w) => privateWords(w));
+    check('long text is checked in no time', performance.now() - t < 500, `${Math.round(performance.now() - t)} ms`);
+  }
   check('control and direction characters are taken out', tidyWords('a\u202e b\u0000c\nd').words === 'a b c d');
   const f = figuresOf('28d', '2026-12-24', { total: [{ clicks: 5, impressions: 50, position: 3.14 }], totalBefore: [], words: [{ keys: ['a  b'], clicks: 1, impressions: 30, position: 10 }, { keys: ['a b'], clicks: 1, impressions: 10, position: 20 }, { keys: [7], clicks: 'x', impressions: -4, position: NaN }], wordsBefore: null, pages: [], pagesBefore: null, pairs: [] }, site);
   check('rows that come to the same words are one, places weighed', f.words.length === 1 && f.words[0].shown === 40 && f.words[0].place === 12.5 && f.close[0]?.words === 'a b', JSON.stringify(f.words));
   check('odd values from outside become nothing', f.total.place === 3.1 && f.totalBefore.clicks === 0);
+}
+
+/** Open the screen and wait, as a person would, until what is being read has arrived. The page as it is then. */
+async function open(who = 'editor', url = PAGE) {
+  for (let i = 0; i < 240; i++) {
+    const page = (await get(url, who)).text;
+    if (!/<div data-gs-figures[^>]*data-waiting/.test(page)) return page;
+    await sleep(50);
+  }
+  throw new Error('the figures never came');
 }
 
 async function oldRelease() {
@@ -232,14 +250,14 @@ async function oldRelease() {
     await saveApp('oldadmin');
     await finish(await signIn('oldadmin'), 'oldadmin');
     await chooseProperty(`${BASE}/`, 'oldadmin');
-    check('it connects on the upgraded database', (await get(PAGE, 'oldadmin')).text.includes('synthetic church picnic'));
+    check('it connects on the upgraded database', (await open('oldadmin')).includes('synthetic church picnic'));
     await stop();
     await start(OLD_ROOT);
     const home = await get('/');
     check('the release before still runs on it', home.status === 200 && (await get('/admin', 'oldadmin')).status === 200 && (await get('/admin/services', 'oldadmin')).status === 200 && (await get('/admin/editors', 'oldadmin')).status === 200 && (await get('/admin/roles', 'oldadmin')).status === 200);
     await stop();
     await start();
-    check('and the connection is still there after it', (await get(PAGE, 'oldadmin')).text.includes('synthetic church picnic'));
+    check('and the connection is still there after it', (await open('oldadmin')).includes('synthetic church picnic'));
     await stop();
   } finally { dataDir = keep; delete PEOPLE.oldadmin; }
 }
@@ -271,6 +289,7 @@ async function serverChecks() {
   check('nothing is asked of Google before connecting', mock.state.requests.length === 0);
   const empty = (await get(CONNECT, 'admin')).text;
   check('the steps show the redirect address and the scope', empty.includes(`${BASE}${PAGE}/callback`) && empty.includes(SCOPE) && empty.includes('7 days'));
+  check('the steps recommend a Personal app, made with the account that sees the website', empty.includes('console.cloud.google.com/auth/overview/personal') && empty.includes('only accounts of that organization') && empty.includes('support.google.com/cloud/answer/15549945'));
   check('no sign-in button before the details', !empty.includes('value="start"'));
 
   const noFactor = await saveApp('stale');
@@ -332,7 +351,7 @@ async function serverChecks() {
   section('the figures');
   mock.state.requests.length = 0;
   mock.state.most = 0;
-  const page = (await get(PAGE, 'editor')).text;
+  const page = await open();
   check('opening the screen asks Google, one request at a time', apiCalls() === 8 && mock.state.most === 1, `${apiCalls()} ${mock.state.most}`);
   check('a domain property is filtered to this site', !page.includes('synthetic other subdomain') && mock.state.requests.some((x) => x.raw.includes('"dimensionFilterGroups"')));
   check('the figures show and say to which day they go', page.includes('synthetic church picnic') && page.includes(new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${mock.lastDay}T00:00:00Z`))) && page.includes('2 to 3 days late'));
@@ -340,9 +359,10 @@ async function serverChecks() {
   for (const secret of ['jane.synthetic@', 'jane synthetic at example', '555 0142', 'far too long']) check(`left out and never kept: ${secret}`, !page.includes(secret) && !JSON.stringify(q('SELECT data FROM searchconsole_reports')).includes(secret));
   check('it says how many were left out', page.includes('3 searches are left out'));
   const close = kept().close;
-  check('close to page one: places 8 to 20 with enough showings, most to gain first', close[0].words === 'youth retreat iowa synthetic' && close.every((c) => c.place >= 8 && c.place <= 20 && c.shown >= 20) && !close.some((c) => c.words === 'too few to matter' || c.words === 'synthetic church picnic'), JSON.stringify(close.map((c) => c.words)));
+  check('close to the top: places 8 to 20 with enough showings, most to gain first', close[0].words === 'youth retreat iowa synthetic' && close.every((c) => c.place >= 8 && c.place <= 20 && c.shown >= 20) && !close.some((c) => c.words === 'too few to matter' || c.words === 'synthetic church picnic'), JSON.stringify(close.map((c) => c.words)));
   check('each with its page', close[0].path === '/stories/synthetic-one' && page.includes('A made-up retreat story'));
   check('an editor can improve the story', page.includes('action="/api/admin/stories/edit"') && page.includes('Improve this story'));
+  check('it says where those places are', page.includes('Close to the top of Google') && page.includes('near the end of page one or on page two') && !page.includes('lose to page one'));
   const looker = (await get(PAGE, 'looker')).text;
   // Every role may write its own drafts, so “Write a story” is there; editing the live story is not.
   check('someone who may not edit stories gets no “Improve” button', looker.includes('youth retreat iowa synthetic') && !looker.includes('/api/admin/stories/edit') && looker.includes('value="write"'));
@@ -350,9 +370,10 @@ async function serverChecks() {
   await get(PAGE, 'editor');
   check('the kept answer is used for some hours', apiCalls() === 0);
   r = await form('editor', PAGE, ['value="latest"']);
+  await open();
   check('“Get the latest” asks again', r.status === 303 && apiCalls() === 8, `${r.status} ${apiCalls()}`);
   mock.state.requests.length = 0;
-  const year = (await get(`${PAGE}?period=12m`, 'editor')).text;
+  const year = await open('editor', `${PAGE}?period=12m`);
   check('12 months have no comparison, and say why', year.includes('16 months') && apiCalls() === 5, String(apiCalls()));
   const csv = await get(`${PAGE}?period=28d&download=words`, 'editor');
   check('the spreadsheet is safe', csv.headers.get('content-type').startsWith('text/csv') && csv.text.includes('"\'=HYPERLINK') && !csv.text.includes('@example') && !csv.text.includes('0142'), csv.text.slice(0, 200));
@@ -369,6 +390,16 @@ async function serverChecks() {
   const draft = one('SELECT * FROM drafts WHERE id = ?', id);
   check('the words are not in any text readers could see', !JSON.stringify(draft).includes('youth retreat') && draft.source === 'editor');
   check('they are a private note to the writer', one('SELECT body FROM draft_notes WHERE draft_id = ?', id).body.includes('youth retreat iowa synthetic'));
+  // A double press, or the button pressed again after Back: the same form is one story.
+  const twice = fieldsOf(formsOf((await get(PAGE, 'editor')).text).find((x) => x.includes('value="write"')));
+  const both = await Promise.all([req('editor', 'POST', PAGE, twice), req('editor', 'POST', PAGE, twice)]);
+  check('a double press makes one story', both[0].status === 303 && both[0].loc === both[1].loc && drafts() === n + 2, `${both.map((x) => x.loc)} ${drafts() - n}`);
+  check('and another form another one', (await form('editor', PAGE, ['value="write"'])).loc !== both[0].loc && drafts() === n + 3);
+  run("CREATE TRIGGER synthetic_no_notes BEFORE INSERT ON draft_notes BEGIN SELECT RAISE(ABORT, 'synthetic'); END");
+  r = await form('editor', PAGE, ['value="write"']);
+  run('DROP TRIGGER synthetic_no_notes');
+  check('when the note can’t be saved, no story is made and it says so', r.status === 503 && r.text.includes('No story was started') && drafts() === n + 3, `${r.status} ${drafts() - n}`);
+  run('DELETE FROM draft_notes WHERE draft_id > ?', id); run('DELETE FROM drafts WHERE id > ?', id);
   r = await form('editor', PAGE, ['value="write"'], { row: 'not-a-row' });
   check('only words that are in the figures', r.status === 409 && drafts() === n + 1);
   check('a writer, who may not see the words, cannot post', (await req('writer', 'POST', PAGE, { action: 'write', row: 'x', page_user: String(PEOPLE.writer.id) })).status === 403 && drafts() === n + 1);
@@ -387,7 +418,6 @@ async function serverChecks() {
 
 async function safetyChecks() {
   section('when Google fails');
-  const open = async () => (await get(PAGE, 'editor')).text;
   const hasFigures = (t) => t.includes('synthetic church picnic');
 
   age(); mock.failNext({ status: 500 });
@@ -418,6 +448,16 @@ async function safetyChecks() {
   page = await open();
   check('401: a new token is asked for once and the figures come', hasFigures(page) && mock.state.requests.filter((x) => x.path === '/token').length === 1 && state().problem === '');
 
+  // Google says no to the renewal itself: that has to be waited out as well.
+  age(); mock.state.access.clear(); mock.state.token429 = true;
+  page = await open();
+  check('429 from the sign-in address: told to wait', page.includes('role="alert"') && state().wait_until - Date.now() > 14 * 60_000, state().problem);
+  mock.state.requests.length = 0;
+  run('UPDATE searchconsole_settings SET asked_at = 0');
+  const again = await form('editor', PAGE, ['value="latest"']);
+  await open();
+  check('“Get the latest” waits that out too', mock.state.requests.length === 0 && again.loc.includes('n=soon'), `${mock.state.requests.length} ${again.loc}`);
+  mock.state.token429 = false;
   // Two screens at once: one reading, one renewal.
   age(); mock.state.access.clear(); mock.state.requests.length = 0; mock.state.delay = 40; mock.state.most = 0;
   await Promise.all([open(), open(), open()]);
@@ -426,7 +466,7 @@ async function safetyChecks() {
 
   age(); mock.state.empty = true;
   page = await open();
-  check('no rows: says so', page.includes('Google has no search words') && page.includes('No words are close to page one'));
+  check('no rows: says so', page.includes('Google has no search words') && page.includes('No words are close to the top of Google'));
   mock.state.empty = false;
 
   age(); await open();
@@ -473,7 +513,13 @@ async function safetyChecks() {
   check('environment variables win and the secret is not shown', env.includes('Set by the server') && env.includes('value="start"') && !env.includes(APP.client_secret));
   done = await finish(await signIn());
   check('signing in works with nothing typed', done.loc.includes('n=signed') && (await chooseProperty(`${BASE}/`)).loc.includes('n=chosen') && hasFigures(await open()), done.text.slice(0, 200));
-  await form('admin', CONNECT, ['value="disconnect"']);
+  // Google ends that sign-in: the words kept here can still be removed.
+  mock.state.access.clear(); mock.state.refresh.clear(); age();
+  await open();
+  check('ended: the words are still kept', state().ended === 1 && !!kept());
+  const off = await form('admin', CONNECT, ['value="disconnect"']);
+  check('and Disconnect removes them', off.loc.includes('n=cleared') && !kept() && !state().property, `${off.status} ${off.loc}`);
+  check('then there is nothing left to disconnect', !(await get(CONNECT, 'admin')).text.includes('value="disconnect"'));
   await stop();
   await start(ROOT, { NODE_ENV: 'production' });
   check('test addresses are refused in production', logs.join('').includes('[searchconsole] WARNING'));
@@ -482,6 +528,194 @@ async function safetyChecks() {
   check('and the sign-in goes to Google’s own address', sent.loc.startsWith('https://accounts.google.com/o/oauth2/v2/auth?'), sent.loc.slice(0, 80));
   await stop();
   await start();
+}
+
+/** How long something took, in milliseconds, and what it gave. */
+const timed = async (work) => { const t = Date.now(); const out = await work(); return [Date.now() - t, out]; };
+const waits = (t) => /<div data-gs-figures[^>]*data-waiting/.test(t);
+const settle = async (ms = 60_000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (!mock.state.running && !waits((await get(PAGE, 'editor')).text)) return; };
+const secrets = () => one("SELECT secrets FROM service_secrets WHERE service = 'searchconsole'")?.secrets ?? '';
+
+async function slowChecks() {
+  section('Google slow');
+  feature('visitors');
+  await sleep(1200);
+  await saveApp();
+  await finish(await signIn());
+  await chooseProperty(`${BASE}/`);
+
+  // Nothing kept yet, three periods at once, 1.5 s a request.
+  mock.state.delay = 1500;
+  const PERIODS = ['28d', '3m', '12m'];
+  const firsts = await Promise.all(PERIODS.map((p) => timed(() => get(`${PAGE}?period=${p}`, 'editor'))));
+  check('without figures the screen answers quickly, also three at once', firsts.every(([ms]) => ms < 4000), firsts.map(([ms]) => ms).join(' '));
+  check('and says it is getting them', firsts.every(([, r]) => r.text.includes('Getting your figures from Google…') && waits(r.text)));
+  const meta = /<noscript><meta http-equiv="refresh" content="(\d+);url=([^"]+)"/.exec(firsts[0][1].text);
+  check('without JavaScript it looks again by itself', meta?.[1] === '5' && unescape(meta[2]).endsWith('period=28d&w=1'), String(meta));
+  const last = (await get(`${PAGE}?w=40`, 'editor')).text;
+  check('but not for ever: then there is a link', !last.includes('http-equiv="refresh"') && last.includes('Look again'));
+  const asks = (who, headers = {}) => get('/api/admin/audience/search?period=28d', who, headers);
+  let api = await asks('editor', { 'X-Page-User': String(PEOPLE.editor.id) });
+  check('the page can ask whether they are here', api.status === 200 && JSON.parse(api.text).waiting === true, `${api.status} ${api.text.slice(0, 80)}`);
+  check('nobody else can', (await asks(null)).status === 401 && (await asks('writer')).status >= 403 && (await asks('editor', { 'X-Page-User': '99999' })).status === 409);
+  run('UPDATE sessions SET last_seen_at = last_seen_at - 600000 WHERE user_id = ?', PEOPLE.editor.id);
+  const seen = one('SELECT last_seen_at FROM sessions WHERE user_id = ?', PEOPLE.editor.id).last_seen_at;
+  await asks('editor');
+  check('asking is not activity', one('SELECT last_seen_at FROM sessions WHERE user_id = ?', PEOPLE.editor.id).last_seen_at === seen);
+  mock.state.delay = 20;
+  for (let i = 0; i < 300 && !PERIODS.every((p) => kept(p)); i++) await sleep(100);
+  check('the figures of all three arrive with nobody waiting', PERIODS.every((p) => kept(p)) && mock.state.most === 1, String(mock.state.most));
+
+  // Kept figures: shown at once.
+  mock.state.delay = 1000; age();
+  const at = one("SELECT fetched_at FROM searchconsole_reports WHERE period = '28d'").fetched_at;
+  let [ms, r] = await timed(() => get(PAGE, 'editor'));
+  check('kept figures are shown at once', ms < 1500 && r.text.includes('synthetic church picnic'), `${ms} ms`);
+  check('and it says newer ones are coming', r.text.includes('Getting newer figures…') && waits(r.text) && !r.text.includes('value="latest"'));
+  mock.state.delay = 0;
+  await settle();
+  check('they are newer afterwards', one("SELECT fetched_at FROM searchconsole_reports WHERE period = '28d'").fetched_at > at && !(await get(PAGE, 'editor')).text.includes('Getting newer figures'));
+  mock.state.delay = 500;
+  [ms, r] = await timed(() => form('editor', PAGE, ['value="latest"']));
+  check('“Get the latest” does not hold the page either', ms < 1500 && r.status === 303 && (await get(PAGE, 'editor')).text.includes('Getting newer figures…'), `${ms} ms ${r.status}`);
+  mock.state.delay = 0;
+  await settle();
+
+  // What a stopped process left behind.
+  age(); mock.state.access.clear();
+  run("INSERT OR REPLACE INTO app_state (key, value, updated_at) VALUES ('searchconsole_renewing', 'synthetic-stopped', ?)", Date.now());
+  [ms] = await timed(async () => { await get(PAGE, 'editor'); await settle(); });
+  check('a renewal claim left by a stopped process costs a few seconds', ms < 9000 && state().problem === '' && state().asked_at > 0, `${ms} ms ${state().problem}`);
+
+  mock.state.sitesDelay = 20_000;
+  [ms, r] = await timed(() => get(`${CONNECT}?change=1`, 'admin'));
+  check('the list of properties is not waited for longer than 15 s', ms < 15_500 && r.status === 200 && r.text.includes('did not answer'), `${ms} ms`);
+  mock.state.sitesDelay = 0;
+
+  section('long lists');
+  // 6,000 searches with more clicks than the one worth working on, which Google puts last.
+  const day = mock.lastDay;
+  const many = (count, extra = []) => (body) => {
+    const dims = body.dimensions ?? [];
+    if (dims[0] === 'date') return [{ keys: [day], clicks: 1, impressions: 1, position: 1 }];
+    if (!dims.length) return [{ clicks: 9, impressions: 99, position: 5 }];
+    const rows = Array.from({ length: count }, (_, i) => ({ keys: [`made up popular words ${i}`, `${BASE}/stories/synthetic-two`], clicks: 3, impressions: 4, position: 2 }));
+    for (const [words, page] of extra) rows.push({ keys: [words, `${BASE}${page}`], clicks: 0, impressions: 700, position: 11 });
+    const seen = new Set();
+    return rows.map((x) => ({ ...x, keys: dims.join() === 'query' ? [x.keys[0]] : dims.join() === 'page' ? [x.keys[1]] : x.keys })).filter((x) => { const k = x.keys.join('\n'); return !seen.has(k) && seen.add(k); });
+  };
+  mock.state.hostile = many(6000, [['few clicks but often shown', '/stories/synthetic-one']]);
+  age();
+  let page = await open();
+  check('words with few clicks are found behind thousands with more', page.includes('few clicks but often shown') && kept().close[0]?.words === 'few clicks but often shown', JSON.stringify(kept().close.slice(0, 2)));
+  check('with their page', kept().close[0]?.path === '/stories/synthetic-one' && page.includes('This story already shows for these words'));
+  check('only what the screen needs is kept', JSON.stringify(kept()).length < 300 * 1024 && kept().words.length <= 500);
+  // More pairs than Google gives: 24,999 pages of popular words come before.
+  mock.state.hostile = (body) => {
+    const dims = (body.dimensions ?? []).join();
+    return dims === 'query,page' ? many(30_000, [['cut off words', '/stories/synthetic-one']])(body) : dims === 'query' ? many(10, [['cut off words', '/x']])(body) : many(10)(body);
+  };
+  age();
+  let worst = 0, enough = false;
+  const pinging = (async () => { while (!enough) { const t = performance.now(); await get('/admin/login'); worst = Math.max(worst, performance.now() - t); await sleep(5); } })();
+  page = await open();
+  enough = true; await pinging;
+  check('when the pairs were cut it says it could not tell', page.includes('cut off words') && page.includes('We could not tell which page shows for these words') && !page.includes('No page of this site stands out'));
+  console.log(`   the slowest other request while 25,000 rows were read: ${Math.round(worst)} ms`);
+  check('and other requests get their turn', worst < 400, `${Math.round(worst)} ms`);
+  for (const bad of ['9999-99-99', '2999-12-31', 'not-a-day']) {
+    mock.state.hostile = (body) => (body.dimensions?.[0] === 'date' ? [{ keys: [bad] }] : []);
+    age(); await open();
+    check(`a last day of ${bad} is not believed`, state().problem === '' && kept().now.to <= day && kept().now.to > '2026-01-01', JSON.stringify(kept().now));
+  }
+  mock.state.hostile = null;
+  age(); await open();
+
+  section('changed meanwhile');
+  // Disconnect while a reading is going on.
+  age(); mock.state.delay = 400; mock.state.requests.length = 0;
+  const reading = get(PAGE, 'editor'); await sleep(900);
+  await req('admin', 'POST', CONNECT, { action: 'disconnect', page_user: String(PEOPLE.admin.id) });
+  const asked = apiCalls();
+  await reading; await sleep(1500);
+  page = (await get(PAGE, 'editor')).text;
+  check('disconnected during a reading: gone, and not “ended by Google”', !kept() && state().ended === 0 && state().problem === '' && page.includes('Not connected yet') && !page.includes('Google ended the connection'), JSON.stringify(state()));
+  check('and the reading stopped', apiCalls() - asked <= 1, String(apiCalls() - asked));
+  mock.state.delay = 0;
+  await finish(await signIn()); await chooseProperty(`${BASE}/`);
+  // The same while the list of properties is still coming.
+  mock.state.access.clear(); mock.state.sitesDelay = 1000;
+  const coming = get(`${CONNECT}?change=1`, 'admin');
+  await sleep(300);
+  await req('admin', 'POST', CONNECT, { action: 'disconnect', page_user: String(PEOPLE.admin.id) });
+  await coming;
+  mock.state.sitesDelay = 0;
+  check('disconnected while the properties are read: not “ended by Google” either', state().ended === 0 && (await get(PAGE, 'editor')).text.includes('Not connected yet'), JSON.stringify(state()));
+  await finish(await signIn()); await chooseProperty(`${BASE}/`);
+  // Google refuses the old sign-in just after a new one is finished.
+  let b = await signIn();
+  mock.state.refresh.clear(); mock.state.access.clear(); mock.state.renewDelay = 1200;
+  const list = get(`${CONNECT}?change=1`, 'admin');
+  await sleep(300);
+  r = await finish(b);
+  await list;
+  mock.state.renewDelay = 0;
+  check('a new sign-in is never marked ended by the old one', r.loc.includes('n=signed') && state().ended === 0 && (await open()).includes('synthetic church picnic'), `${r.loc} ended ${state().ended}`);
+  // A disconnect, and the property chosen by someone whose list was still coming.
+  mock.state.sitesDelay = 1200;
+  const version = String(state().version);
+  const choosing = req('admin', 'POST', CONNECT, { action: 'property', property: `${BASE}/`, version, page_user: String(PEOPLE.admin.id) });
+  await sleep(300);
+  run('UPDATE searchconsole_settings SET generation = generation + 1');
+  r = await choosing;
+  mock.state.sitesDelay = 0;
+  check('a property is not saved for a connection that changed', r.status === 409, `${r.status} ${r.loc}`);
+
+  // Google takes its time to end the sign-in.
+  b = await signIn();
+  mock.state.revokeDelay = 6000;
+  const going = timed(() => req('admin', 'POST', CONNECT, { action: 'disconnect', page_user: String(PEOPLE.admin.id) }));
+  await sleep(500);
+  check('the tokens and words are gone before Google answers', !secrets().includes('refresh') && !kept() && !state().property);
+  mock.state.revokeDelay = 0;
+  r = await finish(b);
+  const [took, done] = await going;
+  check('nobody waits long for it', took < 5000 && done.loc.includes('n=forgotten'), `${took} ms ${done.loc}`);
+  check('a sign-in that finishes meanwhile is refused as a whole', r.status === 400 && !secrets().includes('refresh') && !state().property && (await get(PAGE, 'editor')).text.includes('Not connected yet'), `${r.status} ${r.loc}`);
+  await sleep(3500);
+  check('and none of its access is left at Google', mock.state.refresh.size === 0, String(mock.state.refresh.size));
+
+  section('who, and for how long');
+  await finish(await signIn()); await chooseProperty(`${BASE}/`); await open();
+  withDb((d) => {
+    const now = Date.now();
+    d.prepare("INSERT INTO roles (id, name, builtin, version, created_at, updated_at) VALUES ('narrow', 'Narrow', 0, 1, ?, ?)").run(now, now);
+    d.exec("INSERT INTO role_permissions (role_id, permission, scope) VALUES ('narrow', 'audience.view', 'sections'), ('narrow', 'searchconsole.view', 'all')");
+    person(d, 'narrow', { role: 'narrow' });
+    d.prepare("INSERT INTO user_sections (user_id, section) VALUES (?, 'news')").run(PEOPLE.narrow.id);
+  });
+  const own = await get('/admin/audience', 'narrow');
+  check('someone with the numbers of their sections only', own.status === 200 && !own.text.includes(`href="${PAGE}"`), String(own.status));
+  const tried = [await get(PAGE, 'narrow'), await get(`${PAGE}?download=words`, 'narrow'), await req('narrow', 'POST', PAGE, { action: 'latest', page_user: String(PEOPLE.narrow.id) }), await get('/api/admin/audience/search', 'narrow')];
+  check('does not see the whole site’s words: page, spreadsheet, action, question', tried.every((x) => x.status === 403 || x.status === 404), tried.map((x) => x.status).join(' '));
+  const signed = (await get(CONNECT, 'admin')).text;
+  check('signing in as someone else: told to remove the old access', signed.includes('sign in with a different Google account') && signed.includes('myaccount.google.com/connections'));
+
+  const confirm = (await get('/admin/audience/settings?confirm=delete', 'admin')).text;
+  check('deleting all visitor numbers says the search words go too', confirm.includes('Google search words kept here'));
+  r = await req('admin', 'POST', '/admin/audience/settings', { action: 'delete', page_user: String(PEOPLE.admin.id) });
+  check('and they do', r.loc.includes('n=deleted') && !kept(), r.loc);
+  await open();
+  await open('editor', `${PAGE}?period=3m`);
+  run("UPDATE searchconsole_reports SET fetched_at = ? WHERE period = '28d'", Date.now() - 31 * 86400000);
+  await stop(); await start();
+  await get(PAGE, 'writer');
+  for (let i = 0; i < 100 && kept(); i++) await sleep(100);
+  check('the daily cleanup drops figures older than 30 days, and only those', !kept() && !!kept('3m'));
+  check('the features screen says what stays', (await get('/admin/features', 'admin')).text.includes('the Google sign-in stays until an administrator disconnects it'));
+  check('the log holds no words or tokens', !/popular words|few clicks|synthetic-gsc/.test(logs.join('')));
+  check('the mock saw nothing odd', mock.state.problems.length === 0, mock.state.problems.join('; '));
+  await form('admin', CONNECT, ['value="remove"'], { confirm: 'yes' });
 }
 
 async function browserChecks() {
@@ -518,7 +752,7 @@ async function browserChecks() {
     const found = await page.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => ({ id: v.id, nodes: v.nodes.slice(0, 3).map((n) => n.target.join(' ')) })));
     check(`axe: ${name}`, found.length === 0, JSON.stringify(found).slice(0, 600));
   };
-  const views = [[1280, false, '1280'], [1280, true, '1280-dark'], [390, false, '390'], [360, false, '360']];
+  const views = [[1280, false, '1280'], [1280, true, '1280-dark'], [390, false, '390'], [390, true, '390-dark'], [360, false, '360']];
   const each = async (name, url, extra) => {
     for (const [width, dark, tag] of views) {
       const { context, page } = await openPage('admin', { width, dark });
@@ -532,21 +766,68 @@ async function browserChecks() {
     }
   };
   await each('not-connected', PAGE);
+  for (const width of [360, 390]) {
+    const { context, page } = await openPage('admin', { width });
+    await page.goto(BASE + PAGE);
+    const tops = await page.$$eval('.au-tabs a', (els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+    check(`the three tabs are on one line at ${width}`, tops.length === 3 && new Set(tops).size === 1, tops.join(' '));
+    await context.close();
   await each('connect-empty', CONNECT);
   await saveApp();
   await finish(await signIn());
   await each('choose-property', CONNECT);
+  {
+    // The first figures, watched: the screen fills itself.
+    await chooseProperty(`${BASE}/`);
+    mock.state.delay = 60_000;
+    await each('waiting-first', PAGE);
+    const { context, page } = await openPage('admin');
+    await page.goto(BASE + PAGE);
+    check('waiting for the first figures', await page.locator('text=Getting your figures from Google…').isVisible());
+    await stop(); mock.state.delay = 700; await start();
+    run("DELETE FROM app_state WHERE key LIKE 'searchconsole%'");
+    const plain = await openPage('admin', { js: false });
+    await plain.page.goto(BASE + PAGE);
+    await page.goto(BASE + PAGE);
+    check('it waits again', await page.locator('text=Getting your figures from Google…').isVisible());
+    await page.waitForSelector('text=synthetic church picnic', { timeout: 30_000 }).catch(() => {});
+    check('the figures appear by themselves', await page.locator('.gs-table >> text=synthetic church picnic').count() === 1 && await page.locator('text=Getting your figures').count() === 0);
+    check('and it is said to a screen reader', (await page.locator('[data-gs-said]').textContent()).includes('newest figures are shown'));
+    await plain.page.waitForSelector('text=synthetic church picnic', { timeout: 30_000 }).catch(() => {});
+    check('also without JavaScript', await plain.page.locator('.gs-table >> text=synthetic church picnic').count() === 1);
+    await plain.context.close();
+
+    // Newer figures: the old ones stay until then.
+    age(); run("UPDATE searchconsole_reports SET data = replace(data, 'synthetic church picnic', 'synthetic older words')");
+    await page.goto(BASE + PAGE);
+    check('kept figures show while newer ones are read', await page.locator('.gs-table >> text=synthetic older words').count() === 1 && await page.locator('text=Getting newer figures…').isVisible());
+    await page.waitForSelector('.gs-table >> text=synthetic church picnic', { timeout: 30_000 }).catch(() => {});
+    check('then the newer ones take their place', await page.locator('.gs-table >> text=synthetic older words').count() === 0 && await page.locator('text=Getting newer figures…').count() === 0);
+    // Nothing moves under someone who is using it.
+    age(); await page.goto(BASE + PAGE);
+    await page.focus('.gs-close button >> nth=0');
+    await page.waitForSelector('text=Google answered. Show the result', { timeout: 30_000 }).catch(() => {});
+    check('someone using a button there keeps it and gets a link', await page.evaluate(() => document.activeElement?.closest('.gs-close') !== null && document.querySelector('.gs-newer a') !== null));
+    await context.close();
+    mock.state.delay = 60_000; age();
+    await each('newer', PAGE);
+    await stop(); mock.state.delay = 0; await start();
+    run("DELETE FROM app_state WHERE key LIKE 'searchconsole%'");
+    await open('admin');
+  }
+  }
 
   // The whole flow by keyboard without JavaScript.
   {
     const { context, page } = await openPage('admin', { js: false });
-    await page.goto(BASE + CONNECT);
+    await page.goto(`${BASE}${CONNECT}?change=1`);
     await page.focus(`input[value="${BASE}/"]`);
     await page.keyboard.press('Space');
     await page.focus('button:has-text("Use this property")');
     await page.keyboard.press('Enter');
     await page.waitForSelector('text=The property was saved.');
     check('choosing works by keyboard without JavaScript', state().property === `${BASE}/`);
+    await open('admin');
     await page.goto(BASE + PAGE);
     const drafts = one('SELECT COUNT(*) AS n FROM drafts').n;
     await page.focus('.gs-close button:has-text("Write a story")');
@@ -570,7 +851,7 @@ async function browserChecks() {
     await context.close();
   }
   mock.state.access.clear(); mock.state.refresh.clear(); age();
-  await get(PAGE, 'admin');
+  await open('admin');
   await each('ended', PAGE);
   await each('ended-connect', CONNECT);
   check('no errors in the browser', errors.length === 0, errors.slice(0, 3).join(' | '));
@@ -582,6 +863,7 @@ try {
   if (ONLY.includes('old')) await oldRelease();
   if (ONLY.includes('server')) await serverChecks();
   if (ONLY.includes('safety')) await safetyChecks();
+  if (ONLY.includes('slow')) { if (!server) await start(); if (!PEOPLE.admin) { people(); story('synthetic-one', 'A made-up retreat story'); story('synthetic-two', 'A made-up pantry story'); } await slowChecks(); }
   if (ONLY.includes('browser')) await browserChecks();
 } finally {
   await browser?.close();

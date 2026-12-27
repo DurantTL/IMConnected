@@ -356,8 +356,8 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     if (action === 'audience.view') return somewhere(h, 'audience.view');
     // A link's results are visitor numbers, so both are needed.
     if (action === 'audience.links') return somewhere(h, 'audience.links') && somewhere(h, 'audience.view');
-    // The search words sit under Audience, so visitor numbers are needed too.
-    if (action === 'searchconsole.view') return has(h, 'searchconsole.view') && somewhere(h, 'audience.view');
+    // The search words are the whole site's, so the whole site's visitor numbers are needed too.
+    if (action === 'searchconsole.view') return has(h, 'searchconsole.view') && scoped(h, 'audience.view', 'all');
     // Lists, bulk actions and submission notices, each still checked per item.
     if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
     // Planning the magazine shows it, and so does editing other people's items anywhere (section editors, Communicators):
@@ -641,7 +641,7 @@ const ROUTES: Route[] = [
   route(/^\/admin\/storage$/, ['storage.view']),
   route(/^\/admin\/audience$/, ['audience.view']),
   route(/^\/admin\/audience\/settings$/, ['audience.manage']),
-  route(/^\/admin\/audience\/search$/, ['searchconsole.view']),
+  route(/^(\/api)?\/admin\/audience\/search$/, ['searchconsole.view']),
   route(/^\/admin\/audience\/search\/(connect|callback)$/, ['searchconsole.connect']),
   route(/^\/admin\/audience\/links(\/\d{1,12}(\/print|\/qr\.svg)?)?$/, ['audience.links']),
   route(/^\/admin\/redirects$/, ['redirects.manage']),

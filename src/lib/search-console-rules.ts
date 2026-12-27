@@ -12,15 +12,15 @@ export const readScPeriod = (v: unknown): ScPeriod => SC_PERIODS.find((p) => p =
 
 export interface Span { from: string; to: string }
 /**
- * The days asked for, ending on the last day Google has figures for, and the same length before them. Twelve months have
+ * The days asked for, ending on the last day Google has figures for, and as many days before them. Twelve months have
  * nothing before them: Google keeps 16 months.
  */
 export function spans(period: ScPeriod, to: string): { now: Span; before: Span | null } {
-  const startOf = (end: string) => (period === '28d' ? addDays(end, -27) : addDays(keptFrom(end, period === '3m' ? 3 : 12), 1));
-  const from = startOf(to);
+  const from = period === '28d' ? addDays(to, -27) : addDays(keptFrom(to, period === '3m' ? 3 : 12), 1);
   if (period === '12m') return { now: { from, to }, before: null };
-  const end = addDays(from, -1);
-  return { now: { from, to }, before: { from: startOf(end), to: end } };
+  // Months differ in length, so the days are counted: the same number before.
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+  return { now: { from, to }, before: { from: addDays(from, -days), to: addDays(from, -1) } };
 }
 
 /** Today where Google counts its days (Pacific Time). */
@@ -94,13 +94,16 @@ export interface Figures {
   close: CloseLine[];
   /** Searches left out because they look like an email address or a telephone number. */
   leftOut: number;
+  /** Google had more searches, or more pairs of a search and a page, than it gives in one go: the least clicked are missing. */
+  wordsCut: boolean;
+  pairsCut: boolean;
 }
 
 export const WORDS_KEPT = 500;
 export const PAGES_KEPT = 200;
 export const CLOSE_KEPT = 20;
 export const WORDS_MAX = 200;
-/** "Close to page one": about the bottom of page one and the whole of page two. */
+/** "Close to the top of Google": near the end of page one or on page two. */
 export const CLOSE_PLACE = [8, 20] as const;
 /** How often a search must have shown the site before it is worth working on. */
 export const CLOSE_SHOWN: Record<ScPeriod, number> = { '28d': 20, '3m': 50, '12m': 150 };
@@ -121,10 +124,12 @@ export function tidyWords(v: string): { words: string; isPrivate: boolean } {
   return privateWords(words) ? { words: '', isPrivate: true } : { words, isPrivate: false };
 }
 
+const STEP = 100;
 /** Rows that come to the same key are one: places are weighed by how often each was shown. */
-function merge(rows: ApiRow[], keyOf: (r: ApiRow) => string): Map<string, Numbers> {
+function* merge(rows: ApiRow[], keyOf: (r: ApiRow) => string): Generator<void, Map<string, Numbers>> {
   const out = new Map<string, Numbers>();
-  for (const r of rows) {
+  for (const [i, r] of rows.entries()) {
+    if (i % STEP === 0) yield;
     const k = keyOf(r);
     if (!k) continue;
     const n = numbers(r), had = out.get(k);
@@ -137,21 +142,32 @@ function merge(rows: ApiRow[], keyOf: (r: ApiRow) => string): Map<string, Number
   return out;
 }
 
-export interface Answers { total: ApiRow[]; totalBefore: ApiRow[] | null; words: ApiRow[]; wordsBefore: ApiRow[] | null; pages: ApiRow[]; pagesBefore: ApiRow[] | null; pairs: ApiRow[] }
+export interface Answers { total: ApiRow[]; totalBefore: ApiRow[] | null; words: ApiRow[]; wordsBefore: ApiRow[] | null; pages: ApiRow[]; pagesBefore: ApiRow[] | null; pairs: ApiRow[]; wordsCut?: boolean; pairsCut?: boolean }
 
-export function figuresOf(period: ScPeriod, to: string, a: Answers, site: string): Figures {
+/**
+ * The figures as they are kept, from Google's rows. In steps, because there can be tens of thousands of rows and the
+ * server has one thread: whoever runs it may let others in between. figuresOf() does it in one go.
+ */
+export function* figuresInSteps(period: ScPeriod, to: string, a: Answers, site: string): Generator<void, Figures> {
   const hidden = new Set<string>();
+  const tidied = new Map<string, string>();
   const wordsOf = (r: ApiRow) => {
-    const t = tidyWords(key(r, 0));
-    if (t.isPrivate) hidden.add(key(r, 0));
-    return t.words;
+    const raw = key(r, 0);
+    let words = tidied.get(raw);
+    if (words === undefined) {
+      const t = tidyWords(raw);
+      if (t.isPrivate) hidden.add(raw);
+      tidied.set(raw, (words = t.words));
+    }
+    return words;
   };
-  const words = merge(a.words, wordsOf), wordsBefore = a.wordsBefore && merge(a.wordsBefore, wordsOf);
+  const words = yield* merge(a.words, wordsOf), wordsBefore = a.wordsBefore && (yield* merge(a.wordsBefore, wordsOf));
   const pageOf = (r: ApiRow) => pathOn(site, key(r, 0));
-  const pages = merge(a.pages, pageOf), pagesBefore = a.pagesBefore && merge(a.pagesBefore, pageOf);
+  const pages = yield* merge(a.pages, pageOf), pagesBefore = a.pagesBefore && (yield* merge(a.pagesBefore, pageOf));
   // The page that shows most often for each search.
   const best = new Map<string, { path: string; shown: number }>();
-  for (const r of a.pairs) {
+  for (const [i, r] of a.pairs.entries()) {
+    if (i % STEP === 0) yield;
     const w = wordsOf(r), path = pathOn(site, key(r, 1)), shown = count(r.impressions);
     if (w && path && shown > (best.get(w)?.shown ?? -1)) best.set(w, { path, shown });
   }
@@ -171,5 +187,11 @@ export function figuresOf(period: ScPeriod, to: string, a: Answers, site: string
     pages: [...pages].map(([path, n]) => ({ path, ...n, before: pagesBefore?.get(path) ?? null })).sort(byUse).slice(0, PAGES_KEPT),
     close,
     leftOut: hidden.size,
+    wordsCut: !!a.wordsCut,
+    pairsCut: !!a.pairsCut,
   };
+}
+export function figuresOf(period: ScPeriod, to: string, a: Answers, site: string): Figures {
+  const steps = figuresInSteps(period, to, a, site);
+  for (;;) { const step = steps.next(); if (step.done) return step.value; }
 }

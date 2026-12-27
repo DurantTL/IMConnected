@@ -10,6 +10,8 @@ CREATE TABLE searchconsole_settings (
   -- 1: Google ended the sign-in.
   ended INTEGER NOT NULL DEFAULT 0,
   wait_until INTEGER NOT NULL DEFAULT 0,
+  -- What went wrong last: the kind for the code, the words for people.
+  problem_kind TEXT NOT NULL DEFAULT '',
   problem TEXT NOT NULL DEFAULT '',
   asked_at INTEGER NOT NULL DEFAULT 0,
   updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,

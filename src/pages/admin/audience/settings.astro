@@ -21,7 +21,7 @@ let error = '', success = '';
 let typed: number | null = null;
 if (Astro.request.method === 'GET') {
   const n = Astro.url.searchParams.get('n');
-  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : n === 'deleted' ? 'All visitor numbers were deleted.' : '';
+  success = n === 'saved' ? 'Saved.' : n === 'unchanged' ? 'No changes to save.' : n === 'deleted' ? 'All visitor numbers and the Google search words kept here were deleted.' : '';
 } else if (Astro.request.method === 'POST') {
   const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
   const form = await readFormLimited(Astro.request, 4 * 1024);
@@ -65,7 +65,8 @@ const confirming = Astro.request.method === 'GET' && Astro.url.searchParams.get(
   {confirming ? (
     <section class="admin-card au-card" aria-labelledby="au-confirm">
       <h2 id="au-confirm">Delete all visitor numbers?</h2>
-      <p>Every total is removed, for every day and page. This can’t be undone. Counting goes on from now.</p>
+      <p>Every total is removed, for every day and page, and so are the Google search words kept here. This can’t be undone. Counting goes on from now.</p>
+      <p class="admin-note">While Google is connected, its figures are read again when someone opens Google search. To stop that, disconnect it under Google search.</p>
       <p class="admin-note">Copies in backups made before today stay until those backups are removed.</p>
       <form method="post" action={PATH}>
         <input type="hidden" name="page_user" value={user.id} />
@@ -92,7 +93,7 @@ const confirming = Astro.request.method === 'GET' && Astro.url.searchParams.get(
       </section>
       <section class="admin-card au-card" aria-labelledby="au-delete">
         <h2 id="au-delete">Delete all numbers</h2>
-        <p>Start again from nothing.</p>
+        <p>Start again from nothing. The Google search words kept here are deleted too.</p>
         <p class="au-save"><a href={`${PATH}?confirm=delete`}>Delete all numbers</a></p>
       </section>
       <p class="au-save"><a href="/admin/features#feature-visitors">Turn visitor numbers off</a></p>
