@@ -1,4 +1,5 @@
 ---
+import { editionsWithPhotosOf, photoCopyNote } from '../../lib/newsletter-store';
 import GroupFilter from '../../components/GroupFilter.astro';
 import { groupChip, groupPrefixes } from '../../lib/groups';
 import { CONTENT_TYPES, TYPE_BADGE, TYPE_LABEL, TYPE_PLURAL, isContentType } from '../../lib/content-types';
@@ -36,10 +37,12 @@ let kindCounts = { all: 0, story: 0, announcement: 0, event: 0 };
 let sectionCounts: Record<string, number> = {};
 let loadFailed = false;
 // Issue #191: administrators get a link to a story's public corrections.
+let copies = new Map<string, string[]>(); // newsletter editions that keep a copy of a photo (issue #275)
 let corrections = new Map<string, { storyId: number; n: number }>();
 try {
   const res = listStoriesPage(f, scope);
   ({ items, total, page, pages } = res);
+  copies = editionsWithPhotosOf(Astro.locals.user!, items.map((r) => r.slug));
   if (can(Astro.locals.user!, 'correction.remove')) corrections = correctionCounts(items.map((r) => r.slug));
   counts = publishedCounts(scope, Date.now(), f.kind);
   facets = publishedFacets(scope);
@@ -232,7 +235,8 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
                   <input type="hidden" name="slug" value={r.slug} />
                   <button class="cms-btn" type="submit">Edit<span class="adm-sr"> {r.title || r.slug}</span></button>
                 </form>
-                <form method="post" action="/api/admin/stories/unpublish" data-confirm={`Unpublish "${r.title || r.slug}"? It will be hidden from the public site, and its photo addresses close within 5 minutes. Copies that people or email services already saved can last longer.`}>
+                {copies.has(r.slug) && <span class="adm-sub" data-photo-copy>{photoCopyNote(copies.get(r.slug))}</span>}
+                <form method="post" action="/api/admin/stories/unpublish" data-confirm={`Unpublish "${r.title || r.slug}"? It will be hidden from the public site, and its photo addresses close within 5 minutes. Copies that people or email services already saved can last longer.${copies.has(r.slug) ? ` ${photoCopyNote(copies.get(r.slug))}` : ''}`}>
                   <input type="hidden" name="slug" value={r.slug} />
                   <input type="hidden" name="back" value={backValue} />
                   <button class="cms-btn danger" type="submit">Unpublish<span class="adm-sr"> {r.title || r.slug}</span></button>

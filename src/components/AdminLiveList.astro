@@ -2,6 +2,7 @@
 // "Live on the site" on /admin/announcements and /admin/events (issue #168): every live, non-draft item of the page's type,
 // straight from the stories table through listStoriesPage() (the same type rule and rows as /admin/published). It has its
 // own page parameter, `livePage`, so it never disturbs the drafts table's `page`.
+import { editionsWithPhotosOf, photoCopyNote } from '../lib/newsletter-store';
 import '../styles/admin-lists.css';
 import { listStoriesPage, parsePublishedFilter, type PublishedRow } from '../lib/story-store';
 import { listHref, pageWindow, type ListView } from '../lib/draft-list-ui';
@@ -27,6 +28,8 @@ try { ({ items, total, page, pages } = listStoriesPage(f, storyScope(Astro.local
   failed = true;
   console.error('[admin] could not read the live list', err instanceof Error ? err.message.slice(0, 200) : 'unknown error');
 }
+// Newsletter editions that keep a copy of a photo (issue #275).
+const copies = editionsWithPhotosOf(Astro.locals.user!, items.map((r) => r.slug));
 const live = (p: number) => `${listHref(view, { livePage: p })}#live`;
 const first = total === 0 ? 0 : (page - 1) * f.perPage + 1;
 const last = Math.min(total, page * f.perPage);
@@ -83,7 +86,8 @@ const barId = `bulk-live-${kind}`;
                 <input type="hidden" name="slug" value={r.slug} />
                 <button class="cms-btn" type="submit">Edit<span class="visually-hidden"> {title}</span></button>
               </form>
-              <form method="post" action="/api/admin/stories/unpublish" data-confirm={`Unpublish "${title}"? It will be hidden from the public site, and its photo addresses close within 5 minutes. Copies that people or email services already saved can last longer.`}>
+              {copies.has(r.slug) && <span class="adm-sub" data-photo-copy>{photoCopyNote(copies.get(r.slug))}</span>}
+              <form method="post" action="/api/admin/stories/unpublish" data-confirm={`Unpublish "${title}"? It will be hidden from the public site, and its photo addresses close within 5 minutes. Copies that people or email services already saved can last longer.${copies.has(r.slug) ? ` ${photoCopyNote(copies.get(r.slug))}` : ''}`}>
                 <input type="hidden" name="slug" value={r.slug} />
                 <input type="hidden" name="back" value={back} />
                 <button class="cms-btn danger" type="submit">Unpublish<span class="visually-hidden"> {title}</span></button>
