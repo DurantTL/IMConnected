@@ -75,7 +75,7 @@ export interface StoryItem {
 /** Actions that need no item. */
 export const GLOBAL_ACTIONS = [
   'admin.manage', 'editors.view', 'account.manage', 'draft.create', 'bulk.use', 'story.list', 'submission.notify', 'media.use', 'media.manage', 'author.manage', 'author.link', 'church.manage', 'church.link', 'correction.remove', 'page.manage', 'topic.manage', 'profile.edit',
-  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'translation.check', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'newsletter.connect', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
+  'calendar.view', 'notes.moderate', 'issue.manage', 'navigation.manage', 'sections.manage', 'groups.manage', 'language.manage', 'translation.check', 'homepage.manage', 'chrome.manage', 'appearance.manage', 'backups.manage', 'people.manage', 'roles.manage', 'activity.view', 'services.manage', 'newsletter.connect', 'social.connect', 'security.manage', 'notices.manage', 'organization.manage', 'features.manage', 'publishing.manage', 'storage.view', 'guide.manage', 'redirects.manage', 'search.manage', 'google.manage', 'podcast.manage', 'sitecheck.view',
   'magazine.view', 'magazine.manage', 'family.manage', 'family.settings',
   // Studio designs (issue #273): which drafts they may be used on is decided by the draft (design-store.ts).
   'design.use', 'design.manage',
@@ -83,6 +83,8 @@ export const GLOBAL_ACTIONS = [
   'newsletter.edit', 'newsletter.draft',
   // Social posts (issue #277): every post, or those for one's own groups (socialReach below).
   'social.edit',
+  // Posting to Facebook and Instagram (issue #284): every post, or those for one's own groups (maySocialPost below).
+  'social.post',
   // Visitor numbers (issue #279): all of them, or the stories of one's own sections or groups (audienceReach below).
   'audience.view', 'audience.manage',
 ] as const;
@@ -221,6 +223,13 @@ export function socialReach(actor: Actor | null | undefined): string[] | null {
   return scoped(h, 'social.edit', 'group') ? [...h.groups] : [];
 }
 
+/** May this person post a social post for this group ('' = no group) to the connected accounts? Issue #284. */
+export function maySocialPost(actor: Actor | null | undefined, group: string): boolean {
+  const h = holder(actor);
+  if (!h || actionOff('social.post')) return false;
+  return scoped(h, 'social.post', 'all') || (group !== '' && scoped(h, 'social.post', 'group') && h.groups.includes(group));
+}
+
 /**
  * Whose visitor numbers (issue #279) this person may see: null = the whole site's, else only those of the stories of
  * these sections and groups. Both lists empty is nothing.
@@ -343,7 +352,7 @@ export function can(actor: Actor | null | undefined, action: string, item?: Draf
     if (action === 'account.manage' || action === 'profile.edit') return h.rights.size > 0;
     if (action === 'draft.create') return has(h, 'stories.write');
     // A group scope with no group (or with groups off) reaches no edition at all.
-    if (action === 'newsletter.edit' || action === 'newsletter.draft' || action === 'social.edit') return somewhere(h, action);
+    if (action === 'newsletter.edit' || action === 'newsletter.draft' || action === 'social.edit' || action === 'social.post') return somewhere(h, action);
     if (action === 'audience.view') return somewhere(h, 'audience.view');
     // Lists, bulk actions and submission notices, each still checked per item.
     if (action === 'bulk.use' || action === 'story.list' || action === 'submission.notify') return editorial(h);
@@ -598,6 +607,10 @@ const ROUTES: Route[] = [
   // Social posts (issue #277): which post is the store's to decide (another group's answers 404).
   route(/^\/admin\/social(\/\d{1,12})?$/, ['social.edit']),
   route(/^\/api\/admin\/social\/\d{1,12}\/photo\/[a-z0-9]{1,16}$/, ['social.edit']),
+  // Posting straight to Facebook and Instagram (issue #284).
+  route(/^\/admin\/social\/connect(\/callback)?$/, ['social.connect']),
+  route(/^\/admin\/social\/\d{1,12}\/post$/, ['social.post']),
+  route(/^\/api\/admin\/social\/\d{1,12}\/pictures(\/[A-Za-z0-9_-]{24}\/\d)?$/, ['social.post']),
   route(/^\/admin\/issues$/, ['issue.manage']),
   route(/^\/admin\/magazine\/sections$/, ['magazine.manage']),
   route(/^(\/api\/admin\/magazine\/place|\/admin\/magazine(\/text)?)$/, ['magazine.view', 'magazine.manage']),
@@ -637,7 +650,7 @@ const ROUTES: Route[] = [
 ];
 
 /** The addresses whose permission nobody but an administrator can hold, so a refusal may truthfully say so. */
-export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || /^\/admin\/newsletter-services(\/constant-contact\/callback)?$/.test(path) || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings' || path === '/admin/audience/settings';
+export const isAdminOnlyPath = (path: string): boolean => path === '/admin/services' || path === '/admin/services/email' || /^\/admin\/newsletter-services(\/constant-contact\/callback)?$/.test(path) || /^\/admin\/social\/connect(\/callback)?$/.test(path) || path === '/admin/security' || path === '/admin/notices' || path === '/admin/organization' || path === '/admin/features' || path === '/admin/publishing-rules' || path === '/admin/storage' || path === '/admin/style-guide' || path === '/admin/podcast' || path === '/admin/family-notices/settings' || path === '/admin/audience/settings';
 
 /** Addresses that answer "not found", never "not allowed", to someone without the permission (issue #270). */
 export const isHiddenPath = (path: string): boolean => /^(\/api)?\/admin\/(family-notices|magazine\/notices)(\/|$)/.test(path);

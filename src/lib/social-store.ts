@@ -17,6 +17,7 @@ import { shownName } from './last-change';
 import { libraryFile, getLibraryItem, listLibrary, parseLibraryFilter } from './media-library';
 import { getEdition, listEditions } from './newsletter-store';
 import { chicagoLocalToMs, isChicagoGap } from './scheduled-publish';
+import { cancelWaiting, hasUnsettled } from './social-queue';
 import { effective } from './translations';
 import { imageSize } from './image-size';
 import { chicagoDay } from './work-sql';
@@ -94,8 +95,10 @@ export function listPosts(actor: Actor | null, filter: FilterKey, page: number):
 export function plannedPosts(actor: Actor | null, from: number, to: number, group: string | null): { id: number; title: string; planAt: number; posted: boolean }[] {
   const own = scope(actor);
   if (!own) return [];
-  const where = ['p.plan_at >= ?', 'p.plan_at < ?', own.sql, group === null ? '' : 'p.group_key = ?'].filter(Boolean).join(' AND ');
-  const rows = getDb().prepare(`SELECT p.id, p.title, p.plan_at, EXISTS (SELECT 1 FROM social_marks m WHERE m.post_id = p.id) AS posted FROM social_posts p WHERE ${where} ORDER BY p.plan_at, p.id LIMIT 2000`)
+  // A time set for posting (issue #284) shows in place of the reminder.
+  const at = "COALESCE((SELECT MIN(s.at) FROM social_sends s WHERE s.post_id = p.id AND s.state = 'waiting' AND s.timed = 1), p.plan_at)";
+  const where = [`${at} >= ?`, `${at} < ?`, own.sql, group === null ? '' : 'p.group_key = ?'].filter(Boolean).join(' AND ');
+  const rows = getDb().prepare(`SELECT p.id, p.title, ${at} AS plan_at, EXISTS (SELECT 1 FROM social_marks m WHERE m.post_id = p.id) AS posted FROM social_posts p WHERE ${where} ORDER BY plan_at, p.id LIMIT 2000`)
     .all(from, to, ...own.args, ...(group === null ? [] : [group])) as Row[];
   return rows.map((r) => ({ id: Number(r.id), title: String(r.title), planAt: Number(r.plan_at), posted: r.posted === 1 }));
 }
@@ -400,6 +403,10 @@ export function changePost(userId: number, id: number, expected: number, action:
     getDb().prepare('UPDATE social_posts SET title = ?, source_kind = ?, source_ref = ?, data = ?, plan_at = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?')
       .run(title, sourceKind, sourceRef, json, planAt, userId, Date.now(), id);
     audit(verb === 'plan' || verb === 'unplan' ? `social.${verb}` : 'social.save', { userId, target: String(id), ip });
+    // What was confirmed for posting is no longer what the post says (issue #284).
+    if (writeData(post.data) !== json || sourceKind !== post.sourceKind || sourceRef !== post.sourceRef) {
+      if (cancelWaiting(id, 'changed')) { audit('social.cancel', { userId, target: String(id), detail: { why: 'changed' }, ip }); note = 'cancelledsend'; }
+    }
     return { ok: true, value: { slide: data.slides[at]?.id ?? 0, note } };
   });
 }
@@ -424,6 +431,7 @@ export function deletePost(userId: number, id: number, expected: number, ip?: st
     const post = getPost(loadActor(userId), id);
     if (!post) return fail('hidden');
     if (post.version !== expected) return fail('conflict', 'Someone else saved this post since you looked. It was not deleted.');
+    if (hasUnsettled(id)) return fail('invalid', 'This post is going out, or waiting for you to say whether it was posted. Settle that on the Post tab first.');
     getDb().prepare('DELETE FROM social_posts WHERE id = ?').run(id);
     audit('social.delete', { userId, target: String(id), ip });
     return { ok: true, value: null };

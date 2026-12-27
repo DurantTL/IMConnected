@@ -1,0 +1,165 @@
+---
+// The confirmation before anything is posted to Facebook or Instagram (issue #284): the exact pictures, words and
+// account, what can't be undone here, and then the second press. Only confirming posts; opening this page does not.
+import Admin from '../../../../layouts/Admin.astro';
+import { getPost, photoUrls, sourceOf } from '../../../../lib/social-store';
+import { drawable, screenOf } from '../../../../lib/social-sets';
+import { renderDesign } from '../../../../lib/design-render';
+import { LATE_MS, accounts, batchFor, confirm, kick, mayPostIt, publicBase, wordsFor } from '../../../../lib/social-send';
+import { POST_NET_LABEL, POST_SIZES, isPostSize, postProblem, type PostNet, type PostSize } from '../../../../lib/social-send-rules';
+import { connection } from '../../../../lib/meta/connect';
+import { chicagoLocalToMs, fmtChicago, isChicagoGap, msToChicagoInput } from '../../../../lib/scheduled-publish';
+import { OTHER_USER, otherUser } from '../../../../lib/page-user';
+import { readFormLimited, siteUrl } from '../../../../lib/draft-http';
+import { zoneWords } from '../../../../lib/organization';
+import { clientIp } from '../../../../lib/request';
+import '../../../../styles/admin-design-fonts.css';
+import '../../../../styles/design-canvas.css';
+import '../../../../styles/admin-social.css';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+const notFound = () => new Response('Not found.', { status: 404 });
+const rawId = String(Astro.params.id);
+const post = /^\d{1,12}$/.test(rawId) ? getPost(user, Number(rawId)) : null;
+if (!post) return notFound();
+if (!mayPostIt(user, post)) return new Response('You don’t have permission to post this.', { status: 403 });
+const back = `/admin/social/${post.id}?tab=post`;
+const url = Astro.url;
+const AHEAD_MS = 90 * 24 * 3600_000;
+
+let error = '';
+let when = 'now', atTyped = '';
+let form: FormData | null = null;
+if (Astro.request.method === 'POST') {
+  const read = await readFormLimited(Astro.request, 16 * 1024);
+  if (!read || read === 'too_big') { error = 'The form is unreadable or too large.'; Astro.response.status = 400; }
+  else if (otherUser(read.get('page_user'), user.id)) { error = OTHER_USER; Astro.response.status = 409; }
+  else form = read;
+} else if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405 });
+
+const wantRaw = String(form?.get('to') ?? url.searchParams.get('to') ?? '');
+const want: PostNet[] = wantRaw === 'both' ? ['fb', 'ig'] : wantRaw === 'ig' ? ['ig'] : ['fb'];
+const to = want.length > 1 ? 'both' : want[0];
+
+if (form) {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  when = form.get('when') === 'later' ? 'later' : 'now';
+  atTyped = String(form.get('at') ?? '').slice(0, 30);
+  let at: number | null = null;
+  if (when === 'later') {
+    at = chicagoLocalToMs(atTyped);
+    if (isChicagoGap(atTyped)) fail(400, `That time does not exist: clocks in ${zoneWords()} go forward then. Choose a time an hour later.`);
+    else if (at === null) fail(400, 'Choose a date and time.');
+    else if (at < Date.now() + 60_000) fail(400, `Choose a time that is still ahead, in ${zoneWords()}.`);
+    else if (at > Date.now() + AHEAD_MS) fail(400, 'Choose a time within the next 90 days.');
+    else if (connection().endsAt !== null && at > connection().endsAt!) fail(400, 'The Facebook sign-in ends before then. Choose an earlier time, or have an administrator sign in again.');
+  }
+  if (!error) {
+    const done = confirm(user.id, post.id, String(form.get('batch') ?? ''), want, at, clientIp(Astro.request, Astro.clientAddress));
+    if (!done.ok) fail(done.status, done.message);
+    else if (at !== null) return Astro.redirect(`${back}&n=scheduled`, 303);
+    else {
+      // Wait a little, so the next page usually says how it went. The posting goes on whatever happens here.
+      await Promise.race([kick(), new Promise((r) => setTimeout(r, 25_000))]);
+      return Astro.redirect(`${back}&n=sent`, 303);
+    }
+  }
+}
+
+const source = sourceOf(user, post.sourceKind, post.sourceRef);
+const urls = photoUrls(user, post, source);
+const slides = post.data.slides;
+const size: PostSize = isPostSize(url.searchParams.get('size')) ? (url.searchParams.get('size') as PostSize) : 'phone';
+const where = accounts();
+const rows = want.map((net) => {
+  const account = where.find((a) => a.net === net);
+  const words = wordsFor(post, net);
+  const problem = !account ? `${POST_NET_LABEL[net]} is not connected.`
+    : net === 'ig' && !publicBase() ? `Instagram fetches the pictures from your site, and the site’s address (${siteUrl()}) can’t be reached from outside.`
+      : post.marks.some((m) => m.network === net) ? `This post is already marked as posted on ${POST_NET_LABEL[net]}. To post it again, remove that mark first.`
+        : postProblem(net, words, slides.length);
+  return { net, account, words, problem };
+});
+const missing = !source || post.data.photos.some((p) => !urls[p.key]);
+const blocked = rows.some((r) => r.problem) || missing || post.newer;
+const batch = url.searchParams.get('batch') ?? String(form?.get('batch') ?? '');
+const ready = batch ? batchFor(user.id, post, batch) : null;
+const names = rows.map((r) => POST_NET_LABEL[r.net]).join(' and ');
+const yes = rows.length > 1 ? `Yes, post to ${rows.length} accounts` : `Yes, post to ${names}`;
+const state = {
+  post: post.id, user: user.id, version: post.version, size, next: `/admin/social/${post.id}/post?to=${to}&size=${size}`, photos: urls,
+  slides: slides.map((s) => ({ design: drawable(s), story: screenOf(s, post.data.photos, source?.title ?? post.title, source?.summary ?? '') })),
+};
+const sizeName: Record<PostSize, string> = { phone: 'Post (4:5)', square: 'Square' };
+---
+<Admin title={`Post to ${names}`} current="social">
+  <div class="so-page so-confirm" data-social-post>
+    <p class="so-back"><a href={back}>Back to the post</a></p>
+    <h1>Post to {names}?</h1>
+    <p>{post.title}</p>
+    {error && <p class="admin-error" role="alert">{error}</p>}
+    {missing && <p class="so-warn">The story is not live, or a photo in this post is no longer available. Fix the pictures before posting.</p>}
+    <ul class="so-posts" aria-label="Where it goes">
+      {rows.map((r) => (
+        <li>
+          <h2>{POST_NET_LABEL[r.net]}</h2>
+          <p data-account={r.net}>{r.account ? <>Account: <strong>{r.net === 'ig' ? '@' : ''}{r.account.name}</strong></> : 'Not connected.'}</p>
+          {r.problem && <p class="admin-error" data-problem={r.net}>{r.problem}</p>}
+          <p class="so-label">The words</p>
+          <p class="so-words" tabindex="0" role="group" aria-label={`Words for ${POST_NET_LABEL[r.net]}`}>{r.words || 'No words: only the pictures are posted.'}</p>
+        </li>
+      ))}
+    </ul>
+
+    <h2>The pictures ({slides.length})</h2>
+    {ready ? (
+      <ol class="so-shots" data-made>
+        {Array.from({ length: ready.pictures }, (_, i) => <li><img src={`/api/admin/social/${post.id}/pictures/${ready.id}/${i}`} alt={`Picture ${i + 1} of ${ready.pictures}, as it will be posted`} width="1080" height={ready.size === 'square' ? 1080 : 1350} /></li>)}
+      </ol>
+    ) : (
+      <Fragment>
+        <nav class="so-chips" aria-label="Size">
+          {POST_SIZES.map((s) => <a href={`/admin/social/${post.id}/post?to=${to}&size=${s}`} aria-current={size === s ? 'true' : undefined}>{sizeName[s]}</a>)}
+        </nav>
+        <ol class="so-shots">
+          {slides.map((s, i) => <li><span class="so-thumb" role="img" aria-label={`Picture ${i + 1} of ${slides.length}`}><span aria-hidden="true" set:html={renderDesign(drawable(s), size, { id: `p${s.id}`, story: screenOf(s, post.data.photos, source?.title ?? post.title, source?.summary ?? ''), photo: (key) => urls[key] ?? null, lazy: true })} /></span></li>)}
+        </ol>
+        {batch && <p class="so-warn" data-again>Those pictures were already used, the post changed, or too much time passed. Make them again.</p>}
+      </Fragment>
+    )}
+
+    {ready ? (
+      <form method="post" action={`/admin/social/${post.id}/post?to=${to}&size=${ready.size}&batch=${ready.id}`} class="so-go">
+        <input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="to" value={to} /><input type="hidden" name="batch" value={ready.id} />
+        <fieldset>
+          <legend>When</legend>
+          <label class="so-check"><input type="radio" name="when" value="now" checked={when === 'now'} />Now</label>
+          <label class="so-check"><input type="radio" name="when" value="later" checked={when === 'later'} />At a set time</label>
+          <div class="so-field"><label for="so-at">Date and time ({zoneWords()})</label><input id="so-at" type="datetime-local" name="at" value={atTyped} min={msToChicagoInput(Date.now())} max={msToChicagoInput(Date.now() + AHEAD_MS)} /></div>
+          <p class="so-hint">At a set time the site posts by itself, once, if you may still post it, the post has not changed and the story is still live. More than {LATE_MS / 3600_000} hours late, it gives up and says so.</p>
+        </fieldset>
+        <div class="so-warn" data-undo>
+          <p><strong>What can’t be undone here:</strong> once it is posted, this site can’t change it or take it down. To remove or edit it, go to {names}. Changing the post before a set time cancels that time.</p>
+        </div>
+        <div class="so-row">
+          <button class="cms-btn" type="submit" disabled={blocked}>{yes}</button>
+          <a class="cms-btn secondary" href={back}>Not now</a>
+        </div>
+      </form>
+    ) : (
+      <div class="so-go">
+        <p class="so-hint">The pictures are made on this device and shown to you before anything is posted.</p>
+        <noscript><p class="admin-error">Making the pictures needs JavaScript. Turn it on, or post by hand from the Post tab.</p></noscript>
+        <p data-make-say role="status"></p>
+        <p class="admin-error" data-make-error role="alert" hidden></p>
+        <div class="so-row">
+          {!blocked && <button class="cms-btn" type="button" data-make hidden>Make the pictures and continue</button>}
+          <a class="cms-btn secondary" href={back}>Not now</a>
+        </div>
+      </div>
+    )}
+    {!ready && !blocked && <script type="application/json" id="social-post-state" set:html={JSON.stringify(state).replace(/</g, '\\u003c')} />}
+  </div>
+</Admin>
+<script>import '../../../../scripts/social/post';</script>

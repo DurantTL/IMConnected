@@ -106,3 +106,22 @@
   .so-page:not([data-tab="pictures"]) .so-feed { display: none; }
   .so-page:is([data-tab="words"], [data-tab="post"]) .so-stage .so-chips { display: none; }
 }
+
+/* ---------- posting (issue #284) ---------- */
+.so-confirm { max-width: 46rem; }
+.so-confirm h2 { font-size: 1.1rem; }
+.so-words { margin: 4px 0 0; white-space: pre-wrap; max-height: 16em; overflow: auto; padding: 10px 12px; border: 1px solid var(--adm-line); border-radius: 8px; }
+.so-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 10px; list-style: none; margin: 0 0 16px; padding: 0; }
+.so-shots li { min-width: 0; }
+.so-shots img { display: block; width: 100%; height: auto; border: 1px solid var(--adm-line); border-radius: 8px; }
+.so-shots .so-thumb { border: 1px solid var(--adm-line); }
+.so-go .so-row { margin-top: 12px; }
+.so-go fieldset { margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.so-go legend { font-weight: 700; }
+.admin .so-page .so-go input[type="radio"] { width: 22px; height: 22px; flex: none; margin: 0; }
+.admin .so-page .so-go a.cms-btn { display: inline-flex; align-items: center; justify-content: center; }
+.so-live { border: 1px solid var(--adm-line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.so-live p { margin: 4px 0; }
+.so-bad { font-weight: 700; color: var(--adm-bad-ink, #8a2f25); }
+.so-conn { display: inline-block; padding: 2px 10px; margin-left: 8px; border: 1px solid var(--adm-line); border-radius: 999px; font-size: .85rem; font-weight: 400; vertical-align: middle; }
+.admin .so-page a.so-postbtn { display: inline-flex; align-items: center; justify-content: center; margin: 0 8px 8px 0; }

@@ -1,6 +1,6 @@
 # Social posts
 
-Issue #277. Picture sets and words made from a live story, an event or announcement, or a newsletter edition. A person posts them by hand: **the site posts nothing**, holds no network keys and calls no network. Off until the **Social** feature is turned on.
+Issue #277. Picture sets and words made from a live story, an event or announcement, or a newsletter edition. A person posts them by hand, or, once an administrator connects the organization's Meta app, straight to its Facebook Page and Instagram ([SOCIAL-POSTING.md](SOCIAL-POSTING.md)). Without that the site posts nothing. Off until the **Social** feature is turned on.
 
 ## Using it
 
@@ -14,7 +14,7 @@ Saving pictures and video needs JavaScript. Everything else works without it.
 
 ## Who may do what
 
-`social.edit`: Administrators and Editors for every post, a Conference communicator for their own group's posts. A post of another group answers "not found". A library photo also needs `media.use`.
+`social.edit`: Administrators and Editors for every post, a Conference communicator for their own group's posts. `social.post` (posting to connected accounts; needs `social.edit` too): Administrators and Editors. `social.connect`: administrators only. A post of another group answers "not found". A library photo also needs `media.use`.
 
 ## Photos
 
@@ -54,4 +54,5 @@ The browser makes the video: MP4 in Safari and in an up to date Chrome or Edge o
 - `readData()` treats every key, kind and number it does not know as a newer release's: the post is then read only, so nothing is lost.
 - `src/lib/social-store.ts` is the only reader and writer of `social_posts` and `social_marks` (migration 088).
 - Slides are Studio designs (`design-data.ts`), drawn and saved by `src/scripts/design/picture.ts`; `src/scripts/social/` adds the ZIP and the video.
-- Test: `scripts/test-social.mjs`.
+- Posting to connected accounts: [SOCIAL-POSTING.md](SOCIAL-POSTING.md).
+- Test: `scripts/test-social.mjs`, `scripts/test-social-posting.mjs`.

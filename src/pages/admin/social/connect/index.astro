@@ -1,0 +1,287 @@
+---
+// Connected accounts (issue #284): the organization's own Meta app, signing in with Facebook, and choosing the one Page
+// (with its linked Instagram account) that posts go to. Plain form posts; works without JavaScript. Keys and tokens are
+// only ever written (service-secrets.ts), and changing anything needs a fresh second factor.
+import Admin from '../../../../layouts/Admin.astro';
+import FreshField from '../../../../components/FreshField.astro';
+import { can } from '../../../../lib/permissions';
+import { planService, removeService, saveService, serviceDef, serviceValue, serviceVersion, serviceView } from '../../../../lib/service-secrets';
+import { FACEBOOK_PERMISSIONS, INSTAGRAM_PERMISSIONS, appKeys, beginLogin, checkConnection, choosePage, connection, disconnect, listPages, metaRedirectUri, revoke, signedInUser, type Page } from '../../../../lib/meta/connect';
+import { MetaProblem } from '../../../../lib/meta/api';
+import { publicBase } from '../../../../lib/social-send';
+import { cancelWaiting } from '../../../../lib/social-queue';
+import { audit } from '../../../../lib/auth/audit';
+import { isFresh, requireFresh } from '../../../../lib/auth/fresh';
+import { hasPasskey, passkeysEnabled } from '../../../../lib/auth/passkeys';
+import { OTHER_USER, otherUser } from '../../../../lib/page-user';
+import { readFormLimited, siteUrl } from '../../../../lib/draft-http';
+import { inZone } from '../../../../lib/organization';
+import { clientIp } from '../../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'social.connect')) return new Response('Administrators only.', { status: 403 });
+let session = Astro.locals.session!;
+const ip = clientIp(Astro.request, Astro.clientAddress);
+const def = serviceDef('meta')!;
+
+const DONE: Record<string, string> = {
+  saved: 'Saved.', removed: 'The app’s details and the connection were removed.', removedkept: 'Removed here. Facebook did not confirm that it forgot the app: remove it under Facebook’s Settings, Business integrations.',
+  signedin: 'You’re signed in to Facebook. Choose the Page below.', chosen: 'The Page is connected.',
+  disconnected: 'Disconnected.', disconnectedkept: 'Disconnected here. Facebook did not confirm that it forgot the app: remove it under Facebook’s Settings, Business integrations.',
+};
+const n = Astro.url.searchParams.get('n') ?? '';
+let error = '', success = Astro.request.method === 'GET' && Object.hasOwn(DONE, n) ? DONE[n] : '';
+let typed: Record<string, string> = {};
+
+if (Astro.request.method === 'POST') {
+  const fail = (status: number, text: string) => { Astro.response.status = status; error = text; };
+  const form = await readFormLimited(Astro.request, 32 * 1024);
+  if (!form || form === 'too_big') fail(400, 'The form is unreadable or too large.');
+  else if (otherUser(form.get('page_user'), user.id)) fail(409, OTHER_USER);
+  else {
+    const text = (name: string) => { const v = form.get(name); return typeof v === 'string' ? v : ''; };
+    const action = text('action');
+    const version = text('version');
+    const conflict = 'Someone else changed this connection, so nothing was saved. What is saved now is shown; make your change again.';
+    const current = serviceView(def);
+    const input: Record<string, string> = {};
+    for (const f of def.fields) if (!f.hidden && form.has(`field_${f.id}`)) input[f.id] = text(`field_${f.id}`);
+    const keep = () => { for (const f of def.fields) if (!f.secret && f.id in input) typed[f.id] = input[f.id].slice(0, 400); };
+    // Everything that can be checked without a factor is checked first, so a refused form never uses up a code.
+    let ready = false;
+    if (action === 'check') {
+      try {
+        const got = await checkConnection();
+        audit('social.check', { userId: user.id, target: 'service:meta', ip });
+        success = `Facebook answered. Page: ${got.page}.${got.instagram ? ` Instagram: ${got.instagram}.` : ''} Nothing was posted.`;
+      } catch (err) {
+        fail(502, err instanceof MetaProblem ? err.message : 'The check did not work. Try again.');
+      }
+    } else if (!['save', 'remove', 'start', 'choose', 'disconnect'].includes(action)) fail(400, 'That action is not recognized.');
+    else if (action === 'start') {
+      if (!appKeys()) fail(400, 'Save the app ID and app secret first.');
+      else ready = true;
+    } else if (!/^\d{1,12}$/.test(version)) fail(400, 'Reload the page before saving.');
+    else if (current.version !== Number(version)) fail(409, conflict);
+    else if (action === 'save') {
+      const planned = planService(def, input);
+      if (!planned.ok) { keep(); fail(400, planned.error); }
+      else if (!planned.change) success = 'No changes to save.';
+      else ready = true;
+    } else if (action === 'choose') {
+      if (!/^\d{1,30}$/.test(text('page'))) fail(400, 'Choose a Page.');
+      else ready = true;
+    } else if (text('confirm') !== 'yes') fail(400, 'Tick the box to confirm.');
+    else ready = true;
+
+    if (ready) {
+      const fresh = await requireFresh(user, session, form, ip, Astro.cookies);
+      if (!fresh.ok) {
+        if (fresh.expired) return Astro.redirect('/admin/login', 303);
+        keep();
+        fail(fresh.status, fresh.error);
+      } else {
+        session = fresh.session;
+        if (action === 'start') {
+          const to = beginLogin(Astro.cookies, { userId: user.id, session: session.id }, form.get('portfolio') === '1');
+          if (to) return Astro.redirect(to, 303);
+          fail(400, 'The app’s details are not complete.');
+        } else if (action === 'choose') {
+          try {
+            await choosePage(text('page'), Number(version), user.id, ip);
+            return Astro.redirect('/admin/social/connect?n=chosen', 303);
+          } catch (err) {
+            fail(err instanceof MetaProblem ? 502 : 500, err instanceof MetaProblem ? err.message : 'That did not work. Try again.');
+          }
+        } else if (action === 'disconnect') {
+          const out = await disconnect(Number(version), user.id, ip);
+          if (out.result === 'conflict') fail(409, conflict);
+          else { cancelWaiting(null, 'disconnected'); return Astro.redirect(`/admin/social/connect?n=${out.revoked ? 'disconnected' : 'disconnectedkept'}`, 303); }
+        } else {
+          const keys = appKeys(), who = signedInUser();
+          const out = action === 'save' ? saveService(def, input, Number(version), user.id, ip) : removeService(def, Number(version), user.id, ip);
+          if (out.result === 'conflict') fail(409, conflict);
+          else if (out.result === 'invalid') { keep(); fail(400, out.error); }
+          else if (action === 'remove') {
+            cancelWaiting(null, 'disconnected');
+            const revoked = !who || (!!keys && (await revoke(keys, who)));
+            return Astro.redirect(`/admin/social/connect?n=${revoked ? 'removed' : 'removedkept'}`, 303);
+          } else return Astro.redirect('/admin/social/connect?n=saved', 303);
+        }
+      }
+    }
+  }
+}
+
+const view = serviceView(def);
+const c = connection();
+const keys = appKeys();
+const open = view.fields.filter((f) => f.source !== 'server');
+const config = !!serviceValue('meta', 'config_id');
+const picking = c.signedIn && (!c.connected || Astro.url.searchParams.get('pages') === '1') && !c.ended;
+let pages: Page[] = [], pagesProblem = '';
+if (picking) {
+  try { pages = await listPages(); } catch (err) { pagesProblem = err instanceof MetaProblem ? err.message : 'Facebook could not be asked for your Pages. Try again.'; }
+}
+const day = (ms: number) => inZone(ms, { year: 'numeric', month: 'long', day: 'numeric' });
+const soon = c.connected && !c.ended && c.endsAt !== null && c.endsAt - Date.now() < 14 * 24 * 3600_000;
+const over = c.connected && c.endsAt !== null && c.endsAt < Date.now();
+const again = c.ended || over;
+const reachable = !!publicBase();
+const needFresh = !isFresh(session);
+const hasPk = hasPasskey(user.id) && passkeysEnabled();
+const freshAttrs: Record<string, string> = needFresh ? { 'data-fresh-form': '', ...(hasPk ? { 'data-has-passkeys': '' } : {}) } : {};
+const version = serviceVersion('meta');
+---
+<Admin title="Connected accounts" current="social-connect">
+  <div class="smc">
+    <p class="so-back"><a href="/admin/social">Social</a></p>
+    <h1>Connected accounts</h1>
+    <p>Connect your organization’s Facebook Page and the Instagram account linked to it, and a person can post to them from a social post, after seeing exactly what will go out. Every other network stays by hand.</p>
+    {success && <p class="admin-ok" role="status">{success}</p>}
+    {error && <p class="admin-error" role="alert" tabindex="-1" autofocus>{error}</p>}
+    {again && <p class="admin-error" data-again><strong>Connect again.</strong> {c.ended ? 'Facebook ended the sign-in.' : 'The sign-in has reached its end date.'} Nothing is posted until you do.</p>}
+    {soon && !again && <p class="smc-warn" data-soon>Access ends on {day(c.endsAt!)}. Sign in with Facebook again before then.</p>}
+
+    <ul class="smc-list" aria-label="Accounts">
+      <li><h2>Facebook Page</h2><p data-status="fb">{c.connected && !again ? <><strong>Connected:</strong> {c.pageName}</> : again ? <><strong>Connect again:</strong> {c.pageName}</> : <><strong>Not connected.</strong> You need to manage the Page.</>}</p></li>
+      <li><h2>Instagram</h2><p data-status="ig">{c.igId && !again ? <><strong>Connected:</strong> {c.igName || 'the account linked to the Page'}</> : c.igId ? <><strong>Connect again:</strong> {c.igName}</> : c.connected ? <><strong>By hand.</strong> No Instagram business or creator account linked to this Page, or Instagram was not allowed. A personal account can’t be posted to.</> : <><strong>Not connected.</strong> Needs a business or creator account linked to the Page.</>}</p></li>
+    </ul>
+    {c.connected && !reachable && <p class="smc-warn" data-unreachable>Instagram fetches the pictures from your site, and the site’s address ({siteUrl()}) can’t be reached from outside, so posting to Instagram won’t work. Facebook still does.</p>}
+
+    {c.connected && (
+      <div class="smc-row">
+        {!again && (
+          <form method="post" action="/admin/social/connect">
+            <input type="hidden" name="action" value="check" /><input type="hidden" name="page_user" value={user.id} />
+            <button type="submit" class="cms-btn secondary">Send a check</button>
+          </form>
+        )}
+        {!again && <a class="smc-link" href="/admin/social/connect?pages=1#smc-pages">Choose another Page</a>}
+        <p class="admin-note">The check only reads the account names. It posts nothing.</p>
+      </div>
+    )}
+
+    {picking && (
+      <section class="admin-card smc-card" id="smc-pages" aria-labelledby="smc-pages-h">
+        <h2 id="smc-pages-h">Choose the Page</h2>
+        {pagesProblem ? <p class="admin-error" role="alert">{pagesProblem}</p> : pages.length === 0 ? <p>That Facebook account manages no Page that was allowed. Sign in again and choose your Page when Facebook asks.</p> : (
+          <form method="post" action="/admin/social/connect" {...freshAttrs}>
+            <input type="hidden" name="action" value="choose" /><input type="hidden" name="version" value={version} /><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
+            <fieldset>
+              <legend class="smc-sr">Your Pages</legend>
+              {pages.map((p) => (
+                <label class="smc-page">
+                  <input type="radio" name="page" value={p.id} required checked={p.id === c.pageId} disabled={!p.canPost} />
+                  <span><strong>{p.name}</strong>
+                    <span>{!p.canPost ? 'You may not make posts on this Page.' : p.igId ? `Instagram: ${p.igName || 'linked'}` : 'No Instagram business or creator account is linked to this Page.'}</span></span>
+                </label>
+              ))}
+            </fieldset>
+            {needFresh && <FreshField id="smc-choose-code" hasPasskeys={hasPk} />}
+            <button type="submit">Use this Page</button>
+          </form>
+        )}
+      </section>
+    )}
+
+    <section class="admin-card smc-card" aria-labelledby="smc-app-h">
+      <h2 id="smc-app-h">Your Meta app</h2>
+      {view.status === 'reenter' && <p class="admin-error">Something saved here can’t be read any more, for example after the server’s sign-in secret changed. Enter it again, or remove it.</p>}
+      <p>In the Meta App Dashboard, under Facebook Login, Settings, add this to <strong>Valid OAuth redirect URIs</strong> exactly:</p>
+      <p><input class="smc-copy" type="text" readonly value={metaRedirectUri()} aria-label="Redirect address for your Meta app" /></p>
+      {view.fields.filter((f) => f.source === 'server').map((f) => <p><strong>{f.def.label}:</strong> Set by the server (<code>{f.def.env}</code>){!f.def.secret && <>: {f.value}</>}.</p>)}
+      {open.length > 0 && (
+        <form method="post" action="/admin/social/connect" autocomplete="off" {...freshAttrs}>
+          <input type="hidden" name="action" value="save" /><input type="hidden" name="version" value={view.version} /><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
+          {open.map((f) => (
+            <>
+              <label for={`smc-${f.def.id}`}>{f.def.label}{!f.def.required && ' (optional)'}</label>
+              {f.def.secret
+                ? <input id={`smc-${f.def.id}`} name={`field_${f.def.id}`} type="password" autocomplete="new-password" spellcheck="false" aria-describedby={`smc-${f.def.id}-help`} data-lpignore="true" data-1p-ignore />
+                : <input id={`smc-${f.def.id}`} name={`field_${f.def.id}`} type="text" maxlength={f.def.max} spellcheck="false" autocapitalize="none" autocomplete="off" value={f.def.id in typed ? typed[f.def.id] : f.value} aria-describedby={`smc-${f.def.id}-help`} />}
+              <p class="admin-note" id={`smc-${f.def.id}-help`}>{f.def.secret && (f.source === 'saved' ? 'A secret is saved. Leave this empty to keep it, or enter a new one. ' : f.source === 'reenter' ? 'Enter it again. ' : '')}{f.def.help}</p>
+            </>
+          ))}
+          {needFresh && <FreshField id="smc-save-code" hasPasskeys={hasPk} />}
+          <button type="submit">Save</button>
+        </form>
+      )}
+      {keys && (
+        <form method="post" action="/admin/social/connect" {...freshAttrs}>
+          <input type="hidden" name="action" value="start" /><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
+          {!config && (
+            <>
+              <p class="admin-note">Facebook will ask you to allow: <code>{[...FACEBOOK_PERMISSIONS, ...INSTAGRAM_PERMISSIONS].join(', ')}</code>.</p>
+              <label class="smc-check"><input type="checkbox" name="portfolio" value="1" /><span>Our Page is managed through a Meta business portfolio (also asks for <code>business_management, ads_read</code>)</span></label>
+            </>
+          )}
+          {needFresh && <FreshField id="smc-start-code" hasPasskeys={hasPk} />}
+          <button type="submit">{c.signedIn ? 'Sign in with Facebook again' : 'Connect with Facebook'}</button>
+        </form>
+      )}
+      {(c.signedIn || c.connected) && (
+        <form method="post" action="/admin/social/connect" class="smc-remove" {...freshAttrs}>
+          <input type="hidden" name="action" value="disconnect" /><input type="hidden" name="version" value={version} /><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
+          <h3>Disconnect</h3>
+          <label class="smc-check"><input type="checkbox" name="confirm" value="yes" required />Forget the Facebook sign-in and cancel times set for posting</label>
+          {needFresh && <FreshField id="smc-off-code" hasPasskeys={hasPk} />}
+          <button type="submit" class="cms-btn secondary">Disconnect</button>
+        </form>
+      )}
+      {view.kept && (
+        <details class="smc-remove">
+          <summary>Remove the app’s details</summary>
+          <form method="post" action="/admin/social/connect" {...freshAttrs}>
+            <input type="hidden" name="action" value="remove" /><input type="hidden" name="version" value={view.version} /><input type="hidden" name="page_user" value={user.id} /><input type="hidden" name="assertion" value="" />
+            <label class="smc-check"><input type="checkbox" name="confirm" value="yes" required />Remove everything saved here</label>
+            {needFresh && <FreshField id="smc-remove-code" hasPasskeys={hasPk} />}
+            <button type="submit" class="cms-btn secondary">Remove</button>
+          </form>
+        </details>
+      )}
+    </section>
+
+    <section class="admin-card smc-card" aria-labelledby="smc-steps-h">
+      <h2 id="smc-steps-h">Making the Meta app</h2>
+      <ol>
+        <li>At <a href="https://developers.facebook.com/apps/" target="_blank" rel="noopener noreferrer">developers.facebook.com</a>, someone who manages your Page makes an app of type Business and adds Facebook Login.</li>
+        <li>Add the redirect address above, then copy the app ID and app secret here.</li>
+        <li>While the app is in <strong>development mode</strong> you can try it with your own Page, but <strong>only people with a role on the app can see what it posts</strong>. Switch the app to Live before posting for real.</li>
+        <li>Meta asks for App Review and business verification when an app is used by people who have no role on it. Check Meta’s current rules before relying on this.</li>
+      </ol>
+      <p class="admin-note">The full steps, with links to Meta’s pages, are in <code>docs/SOCIAL-POSTING.md</code>.</p>
+    </section>
+  </div>
+</Admin>
+<script>import '../../../../scripts/passkeys';</script>
+<style>
+  .smc{max-width:46rem;min-width:0;overflow-wrap:anywhere}
+  .smc .so-back a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+  .smc-list{list-style:none;margin:0 0 16px;padding:0;border-top:1px solid var(--adm-line)}
+  .smc-list li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;padding:10px 0;border-bottom:1px solid var(--adm-line)}
+  .smc-list h2{font-size:1.05rem;margin:0;flex:0 0 9rem}
+  .smc-list p{margin:0;flex:1 1 14rem}
+  .smc-card{margin-bottom:12px}
+  .smc-warn{padding:10px 12px;border:1px solid var(--adm-gold);border-radius:8px}
+  .smc-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-bottom:16px}
+  .smc-row form,.smc-row p{margin:0}
+  .smc-link{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+  .smc input[type="text"],.smc input[type="password"]{display:block;box-sizing:border-box;width:100%;max-width:520px;min-width:0;min-height:44px}
+  .smc button{min-height:44px}
+  .smc button.cms-btn.secondary{border:1px solid var(--adm-field)}
+  .smc label{display:block;margin:8px 0 4px;font-weight:700}
+  .smc form{margin:0 0 12px}
+  .smc form > button{margin-top:8px}
+  .smc fieldset{margin:0 0 8px;padding:0;border:0;min-width:0}
+  .smc label.smc-page,.smc label.smc-check{display:flex;align-items:center;gap:10px;min-height:44px}
+  .smc label.smc-check{font-weight:400}
+  .smc label.smc-check span{min-width:0}
+  .smc-page span{display:flex;flex-direction:column;font-weight:400;min-width:0}
+  .smc-page strong{font-weight:700}
+  .smc input[type="radio"],.smc input[type="checkbox"]{width:22px;height:22px;flex:none;margin:0}
+  .smc summary{min-height:44px;display:list-item;padding:10px 0;box-sizing:border-box;cursor:pointer;font-weight:700}
+  .smc-remove{margin-top:16px;padding-top:8px;border-top:1px solid var(--adm-line)}
+  .smc-sr{position:absolute!important;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>

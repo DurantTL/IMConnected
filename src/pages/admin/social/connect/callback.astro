@@ -1,0 +1,37 @@
+---
+// Where Facebook sends the administrator back (issue #284). Only the person and session that started, with the state that
+// was sent, can finish; the code is traded once and the tokens are kept encrypted.
+import Admin from '../../../../layouts/Admin.astro';
+import { can } from '../../../../lib/permissions';
+import { exchangeCode, finishLogin } from '../../../../lib/meta/connect';
+import { MetaProblem } from '../../../../lib/meta/api';
+import { audit } from '../../../../lib/auth/audit';
+import { clientIp } from '../../../../lib/request';
+export const prerender = false;
+
+const user = Astro.locals.user!;
+if (!can(user, 'social.connect')) return new Response('Administrators only.', { status: 403 });
+const session = Astro.locals.session!;
+const query = Astro.url.searchParams;
+let error = '';
+if (!finishLogin(Astro.cookies, { userId: user.id, session: session.id }, query.get('state') ?? '')) error = 'That sign-in has expired or was not started here. Start again from Connected accounts.';
+else {
+  const code = query.get('code') ?? '';
+  if (query.get('error') || !code || code.length > 2000) error = 'Facebook did not give permission, so nothing was connected.';
+  else {
+    try {
+      await exchangeCode(code, user.id);
+      audit('service.update', { userId: user.id, target: 'service:meta', detail: { service: 'meta', fields: ['sign-in'] }, ip: clientIp(Astro.request, Astro.clientAddress) });
+      return Astro.redirect('/admin/social/connect?n=signedin', 303);
+    } catch (err) {
+      error = err instanceof MetaProblem ? err.message : 'Connecting did not work. Start again.';
+    }
+  }
+}
+Astro.response.status = 400;
+---
+<Admin title="Connected accounts" current="social">
+  <h1>Facebook was not connected</h1>
+  <p class="admin-error" role="alert">{error}</p>
+  <p><a href="/admin/social/connect">Back to Connected accounts</a></p>
+</Admin>
