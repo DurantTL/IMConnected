@@ -158,8 +158,9 @@ export const GUIDES: Guide[] = [
   g('campaign-links', 'audience', 'Make a link and QR code for a poster or email', 'campaign links qr code poster bulletin email social utm print arrivals track', '/admin/audience/links', [
     'Under “New link”, give it a name, choose the page it goes to and where it will be used, then press “Make the link”.',
     'Press “Copy link” to paste it into an email or post. For paper, open the link and press “Download SVG (for print)” or “Download PNG”, or “Printable page”.',
+    'Print a code at least 1 inch wide, larger for a poster read from a distance, and keep its white edge.',
     'Scan a printed code with a phone before you make many copies. The code keeps working even if the link is archived or deleted here.',
-    'Open a link to see its arrivals. An arrival is one opening of the link, not a person.',
+    'Open a link to see its arrivals. An arrival is one opening of the link, not a person. Numbers under 3 are not given exactly, also when there were none.',
   ], 'audience.links'),
   g('google-search', 'audience', 'See what people search on Google', 'search console words queries google clicks position page one improve story', '/admin/audience/search', [
     'Open Audience, then “Google search”. Choose 28 days, 3 months or 12 months.',

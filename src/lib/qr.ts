@@ -233,9 +233,9 @@ const escape = (v: string): string => v.replace(/[&<>"]/g, (c) => ({ '&': '&amp;
 
 /**
  * The code as an SVG picture: always black on white with the four module quiet zone, whatever the page around it.
- * `px` is the width and height written into it (for a download or a print); without it the page's styles size it.
+ * `width` is the width and height written into it (for a download: "50mm"); without it the page's styles size it.
  */
-export function qrSvg(qr: Qr, title: string, px?: number): string {
+export function qrSvg(qr: Qr, title: string, width?: string): string {
   const all = qr.size + QUIET * 2;
   let d = '';
   qr.modules.forEach((row, r) => {
@@ -247,7 +247,7 @@ export function qrSvg(qr: Qr, title: string, px?: number): string {
       c = end - 1;
     }
   });
-  const sized = px ? ` width="${px}" height="${px}"` : '';
+  const sized = width ? ` width="${width}" height="${width}"` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${all} ${all}"${sized} shape-rendering="crispEdges" role="img" aria-label="${escape(title)}"><title>${escape(title)}</title><rect width="${all}" height="${all}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
 

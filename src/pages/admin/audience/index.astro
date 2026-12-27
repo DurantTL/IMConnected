@@ -3,9 +3,9 @@
 // Read only, plain links, works without JavaScript; the script only adds a readout to the chart.
 import Admin from '../../../layouts/Admin.astro';
 import { audienceReach, can } from '../../../lib/permissions';
-import { linksByWords, wordsKey } from '../../../lib/campaign-links';
+import { linksByWords, wordsKey, type Link } from '../../../lib/campaign-links';
 import AudienceTabs from '../../../components/AudienceTabs.astro';
-import { report, type Comparison, type PageRow } from '../../../lib/audience';
+import { report, type CampaignRow, type Comparison, type PageRow } from '../../../lib/audience';
 import { countingTrouble } from '../../../lib/audience-limit';
 import { csvFile, PERIODS, periodLabel, readPeriod, SMALL_CAMPAIGN, sourceGroup, SOURCE_LABEL } from '../../../lib/audience-rules';
 import '../../../styles/admin-audience.css';
@@ -24,8 +24,9 @@ const compared = typeof data.compared === 'string' ? null : data.compared;
 const manages = can(user, 'audience.manage');
 const trouble = countingTrouble(data.to);
 // Issue #280: a campaign made as a campaign link goes by its name, for those who may see the link.
-const links = data.campaigns ? linksByWords(user) : new Map();
-const linkOf = (c: { source: string; medium: string; campaign: string }) => links.get(wordsKey(c));
+// Not when some of these arrivals are from before the link was made: its own page would give another number.
+const links = data.campaigns ? linksByWords(user) : new Map<string, Link>();
+const linkOf = (c: CampaignRow) => { const link = links.get(wordsKey(c)); return link && c.first >= link.since ? link : undefined; };
 
 if (what) {
   const files: Record<string, () => unknown[][]> = {
@@ -154,7 +155,7 @@ const tables: { id: string; title: string; first: string; rows: PageRow[]; empty
               <tbody>
                 {t.rows.map((r) => (
                   <tr>
-                    <th scope="row">{r.href ? <a href={r.href}>{r.title}</a> : <span>{r.title} <small>(not on the site now)</small></span>}</th>
+                    <th scope="row">{r.href ? <a href={r.href}>{r.title}</a> : <span>{r.title} <small>{r.opens ? <>now opens <a href={r.opens.href}>{r.opens.title}</a></> : '(not on the site now)'}</small></span>}</th>
                     <td class="au-num">{number(r.views)}</td>
                     {compared && <td class="au-num">{difference(r)}</td>}
                   </tr>

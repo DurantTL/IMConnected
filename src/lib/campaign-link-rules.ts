@@ -23,6 +23,13 @@ export const cleanName = (v: unknown): string => String(v ?? '').replace(/[\u000
 export const slugTag = (name: string): string =>
   name.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '').slice(0, TAG_MAX).replace(/-+$/, '');
 
+export const daysOff = (n: number): string => `${n === 1 ? 'One of these days was' : `${n} of these days were`} not counted, because counting was off.`;
+/** Said where a code can be printed. */
+export const GONE = 'The page this link opens is not on the site now, so its code leads to “page not found”. Put the page back before you print or share it.';
+
+/** The next tag to try after one that is taken: winter-2, then winter-3. */
+export const tagWith = (tag: string, n: number): string => `${tag.slice(0, TAG_MAX - String(n).length - 1).replace(/[._-]+$/, '')}-${n}`;
+
 /** Why this tag can't be used, or null. A tag that passes is stored by the counter exactly as written. */
 export function tagProblem(place: Place, tag: string): string | null {
   if (!tag) return 'Give the link a campaign tag, with letters or numbers.';
@@ -65,5 +72,8 @@ export function linkAddress(base: string, path: string, source: string, medium: 
 /** Short enough to type from paper: the host and the page, without the campaign words. */
 export const shortAddress = (base: string, path: string): string => `${base.replace(/^https?:\/\/(www\.)?/, '')}${path === '/' ? '' : path}`;
 
-/** The arrivals of one link as they are said: small numbers are not given (SMALL_CAMPAIGN). */
-export const arrivalsWords = (n: number, small: number): string => (n <= 0 ? 'No arrivals yet' : n < small ? `Fewer than ${small}` : n.toLocaleString('en-US'));
+/**
+ * The arrivals of one link as they are said. Small numbers are not given (SMALL_CAMPAIGN), none included: if "none" had
+ * words of its own, "Fewer than 3" would say that a link made for one person was opened.
+ */
+export const arrivalsWords = (n: number, small: number): string => (n < small ? `Fewer than ${small}` : n.toLocaleString('en-US'));

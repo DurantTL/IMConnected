@@ -13,6 +13,12 @@ export const pageCount = (total: number): number => Math.max(1, Math.ceil(total 
 /** The address of page `n` of the list at `base` (ends with a slash, e.g. "/news/"). Page 1 is `base` itself. */
 export const pageHref = (base: string, n: number): string => (n <= 1 ? base : `${base}page/${n}/`);
 
+/**
+ * Where the site itself sends an address on to, with the words after its "?" kept: a printed campaign link (issue #280)
+ * is still counted when its page has moved. `to` is a path made here, so the query never chooses where it goes.
+ */
+export const keepQuery = (to: string, url: URL): string => to + url.search;
+
 /** Numbers to link: all of them up to 7 pages, else first, last and the neighbours of the current page, with null for a gap. */
 export function pageWindow(current: number, total: number): (number | null)[] {
   if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);

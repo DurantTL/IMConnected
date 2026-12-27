@@ -244,7 +244,7 @@ const fmtStoryDate = (d: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec
                   <input type="hidden" name="back" value={backValue} />
                   <button class="cms-btn danger" type="submit">Unpublish<span class="adm-sr"> {r.title || r.slug}</span></button>
                 </form>
-                {linkable.has(r.slug) && kindOn(r.kind) && <a class="cms-btn" href={`/admin/audience/links?page=/stories/${r.slug}/#new`}>Make a campaign link<span class="adm-sr"> {r.title || r.slug}</span></a>}
+                {linkable.has(r.slug) && kindOn(r.kind) && <div class="adm-own-line"><a class="cms-btn secondary" href={`/admin/audience/links?page=/stories/${r.slug}/#new`}>Campaign link<span class="adm-sr"> for {r.title || r.slug}</span></a></div>}
               </td>
             </tr>
           ))}

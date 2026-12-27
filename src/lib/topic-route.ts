@@ -1,7 +1,7 @@
 // What the topic and series page routes do (issue #190). Hidden, unknown, empty and malformed addresses get the same 404,
 // never kept. A merged topic's old address answers 301 to the topic it was merged into, only when that one has a page.
 import { asUnavailable, getPublicTag } from './public-stories';
-import { PAGE_SIZE, pageCount, pageHref } from './pagination';
+import { keepQuery, PAGE_SIZE, pageCount, pageHref } from './pagination';
 import { mergedInto, type TagKind } from './topics';
 
 export const tagNotFound = () => new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
@@ -9,13 +9,13 @@ const moved = (to: string) => new Response(null, { status: 301, headers: { Locat
 
 export const TAG_BASE = { topic: '/topics/', series: '/series/' } as const;
 
-export async function tagPage(kind: TagKind, slug: string | undefined, n: number) {
+export async function tagPage(kind: TagKind, slug: string | undefined, n: number, url: URL) {
   let found: Awaited<ReturnType<typeof getPublicTag>>;
   try {
     found = await getPublicTag(kind, slug);
     if (!found && kind === 'topic') {
       const target = mergedInto(slug);
-      if (target && (await getPublicTag('topic', target.slug))) return moved(pageHref(`/topics/${target.slug}/`, n));
+      if (target && (await getPublicTag('topic', target.slug))) return moved(keepQuery(pageHref(`/topics/${target.slug}/`, n), url));
     }
   } catch (err) {
     return asUnavailable(err);

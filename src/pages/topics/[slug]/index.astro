@@ -5,7 +5,7 @@ import { tagPage } from '../../../lib/topic-route';
 // Rendered on the server; the middleware caches the result (issue #190).
 export const prerender = false;
 
-const view = await tagPage('topic', Astro.params.slug, 1);
+const view = await tagPage('topic', Astro.params.slug, 1, Astro.url);
 if (view instanceof Response) return view;
 ---
 <TagPage {...view} />

@@ -2,8 +2,9 @@
 // One code to print (issue #280): the code, the name and the short address, black on white in every color setting.
 import { can } from '../../../../../lib/permissions';
 import { siteUrl } from '../../../../../lib/draft-http';
+import { namePages } from '../../../../../lib/audience';
 import { getLink } from '../../../../../lib/campaign-links';
-import { linkAddress, shortAddress } from '../../../../../lib/campaign-link-rules';
+import { GONE, linkAddress, shortAddress } from '../../../../../lib/campaign-link-rules';
 import { encodeQr, qrSvg } from '../../../../../lib/qr';
 import { organization } from '../../../../../lib/organization';
 export const prerender = false;
@@ -15,6 +16,7 @@ if (!link) return new Response('Not found.', { status: 404 });
 const base = siteUrl();
 const url = linkAddress(base, link.path, link.source, link.medium, link.campaign);
 const org = organization();
+const page = (await namePages([link.path], (action) => can(user, action))).get(link.path)!;
 ---
 <!doctype html>
 <html lang="en">
@@ -29,6 +31,7 @@ const org = organization();
       <a href={`/admin/audience/links/${link.id}`}>Back to the link</a>
       <button type="button" id="print" hidden>Print</button>
     </nav>
+    {!page.href && !page.opens && <p class="gone" role="note">{GONE}</p>}
     <main>
       <h1>{link.name}</h1>
       <div class="code" set:html={qrSvg(encodeQr(url), `QR code for ${link.name}`)} />
@@ -47,11 +50,12 @@ const org = organization();
   .bar { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; align-items: center; }
   .bar a, .bar button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; font: inherit; font-weight: 700; color: #000; background: #fff; border: 2px solid #000; border-radius: 8px; text-decoration: none; cursor: pointer; }
   .bar [hidden] { display: none; }
+  .gone { max-width: 34em; margin: 16px auto 0; padding: 12px 16px; border: 2px solid #a11; border-radius: 8px; color: #a11; font-weight: 700; }
   h1 { max-width: 24em; margin: 32px auto 16px; font-size: 1.8rem; overflow-wrap: anywhere; }
   .code { width: min(100%, 120mm); margin: 0 auto; }
   .code :global(svg) { display: block; width: 100%; height: auto; }
   .address { margin: 16px 0 4px; font-size: 1.25rem; font-weight: 700; overflow-wrap: anywhere; }
   .how { margin: 0; }
   @page { margin: 15mm; }
-  @media print { .bar { display: none; } body { padding: 0; } h1 { margin-top: 0; } }
+  @media print { .bar, .gone { display: none; } body { padding: 0; } h1 { margin-top: 0; } }
 </style>
