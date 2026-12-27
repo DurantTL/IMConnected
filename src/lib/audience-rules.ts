@@ -38,12 +38,16 @@ export function readPagePath(v: unknown): string | null {
   return path.split('/').some((p) => p === '.' || p === '..') ? null : path;
 }
 
-/** A host name as it is kept, or null. Only real names: no address numbers, ports, user names or single words. */
+/** Names used inside a home or an office: they can name a person or a computer, and mean nothing to anyone else. */
+const PRIVATE_HOST = /\.(?:local|localhost|localdomain|home|lan|internal|intranet|private|corp|domain|workgroup|host|router|box|arpa)$/;
+/** An address number written into a name, as home connections have them (adsl-203-0-113-7.example.net). */
+const NUMBERED_HOST = /(?:^|[^0-9])\d{1,3}(?:[.-]\d{1,3}){3}(?:[^0-9]|$)/;
+/** A host name as it is kept, or null. Only public names: no address numbers, ports, user names or single words. */
 export function cleanHost(v: unknown): string | null {
   if (typeof v !== 'string' || v.length > 120) return null;
   const host = v.toLowerCase().replace(/\.$/, '').replace(/^www\./, '');
   if (host.length > 100 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})$/.test(host)) return null;
-  return host;
+  return PRIVATE_HOST.test(host) || NUMBERED_HOST.test(host) ? null : host;
 }
 
 export const SOURCE_GROUPS = ['direct', 'search', 'social', 'email', 'sites', 'other'] as const;
@@ -60,21 +64,48 @@ export function sourceGroup(host: string): SourceGroup {
   return EMAIL.test(host) ? 'email' : SEARCH.test(host) ? 'search' : SOCIAL.test(host) ? 'social' : 'sites';
 }
 
+// Mailbox services. The first list is distinctive enough to be found without anything between it and the name before it.
+const MAIL = 'gmail|googlemail|hotmail|yahoo|ymail|rocketmail|outlook|icloud|aol|protonmail|comcast|sbcglobal|bellsouth|verizon|mchsi|mediacombb|netins|centurylink';
+const MAIL_WORDS = 'live|msn|me|mac|mail|att|gmx|proton|fastmail|zoho|yandex|cox|charter';
+const ADDRESSES = [
+  // jane.doe.gmail.com, jane-doe-gmail-com
+  new RegExp(`[a-z0-9][._-]*(?:${MAIL})[._-](?:com|net|org|me|co|ca)(?:$|[._-])`),
+  new RegExp(`[a-z0-9][._-]+(?:${MAIL_WORDS})[._-](?:com|net|me|de|org)(?:$|[._-])`),
+  // janedoe_at_gmail, janedoeatgmail
+  new RegExp(`at[._-]*(?:${MAIL})(?:$|[._-])`), new RegExp(`(?:^|[._-])at[._-]+(?:${MAIL_WORDS})$`),
+  // jane.at.example.co.uk, jane-at-example-org
+  /(?:^|[._-])at[._-].*(?:[._-](?:com|org|net|edu|gov|mil|info|biz|church|co)|\.[a-z]{2})(?:$|[._-])/,
+];
+const DATE = /(^|[._a-z-])(?:(?:19|20)\d\d([._-]?)(?:0[1-9]|1[0-2])(?:\2(?:0[1-9]|[12]\d|3[01]))?|(?:0?[1-9]|1[0-2])([._-])(?:0?[1-9]|[12]\d|3[01])\3(?:19|20)\d\d|(?:0?[1-9]|1[0-2])[._-](?:19|20)\d\d)(?=$|[._a-z-])/g;
+const YEARS = /(^|[a-z][._-]*)(?:19|20)\d\d(?:[._-](?:(?:19|20)\d\d|\d\d))?(?=[._-]*(?:[a-z]|$))/g;
+/** A tag with its dates and years (ordinary in campaign names) set aside, so that any long number left is something else. */
+const withoutDates = (tag: string): string => tag.replace(DATE, '$1x').replace(YEARS, '$1x');
+const LONG_NUMBER = /(?:\d[._-]*){6}/;
+
 /**
  * One campaign tag: lower case, spaces become dashes, and only letters, numbers, dot, dash and underscore. Anything
- * else is dropped whole, and so is what looks like an email address or a telephone number.
+ * else is dropped whole, and so is what is clearly an email address or a telephone number. This can't know every name or
+ * code, so docs/AUDIENCE.md and the screen say never to put one in a link.
  */
 export function cleanTag(v: unknown): string {
   if (typeof v !== 'string' || v.length > 100) return '';
   const tag = v.trim().toLowerCase().replace(/\s+/g, '-');
   if (!tag || tag.length > TAG_MAX || !/^[a-z0-9._-]+$/.test(tag)) return '';
-  // Dates are ordinary in campaign names, so they are set aside before looking for a long number.
-  const rest = tag.replace(/(^|[._a-z-])(?:19|20)\d\d([._-]?)(?:0[1-9]|1[0-2])\2(?:0[1-9]|[12]\d|3[01])(?=$|[._a-z-])/g, '$1x');
-  if (/(?:\d[._-]*){7}/.test(rest)) return '';
-  // "name.at.example.com" and the like.
-  if (/(?:^|[._-])at[._-].*[._-](?:com|org|net|edu)(?:$|[._-])/.test(tag)) return '';
-  return tag;
+  if (LONG_NUMBER.test(withoutDates(tag))) return '';
+  // A mail site as the source ("mail.yahoo.com") is no one's address.
+  const rest = tag.replace(/^(?:mail|www|m|search|news)\./, '');
+  return ADDRESSES.some((re) => re.test(rest)) ? '' : tag;
 }
+
+/** The three tags of one arrival. A number split over them is found too, and then none of them is kept. */
+export function cleanTags(source: unknown, medium: unknown, campaign: unknown): [string, string, string] {
+  const tags: [string, string, string] = [cleanTag(source), cleanTag(medium), cleanTag(campaign)];
+  const [s, m, c] = tags.map(withoutDates);
+  return LONG_NUMBER.test([s, m, c].filter(Boolean).join('-')) || LONG_NUMBER.test(`${s}-${c}`) ? ['', '', ''] : tags;
+}
+
+/** A campaign with fewer arrivals than this in a period is only counted, not named: it may have been one person's link. */
+export const SMALL_CAMPAIGN = 3;
 
 /** One cell of a spreadsheet file. A value a spreadsheet would read as a formula starts with an apostrophe. */
 export function csvCell(v: unknown): string {

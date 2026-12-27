@@ -4,7 +4,7 @@ for (const figure of document.querySelectorAll<HTMLElement>('.au-chart')) {
   const plot = figure.querySelector<HTMLElement>('.au-plot')!;
   const cross = figure.querySelector<HTMLElement>('.au-cross')!;
   const out = figure.parentElement!.querySelector<HTMLElement>('.au-read')!;
-  const points = JSON.parse(figure.dataset.points || '[]') as [string, number][];
+  const points = JSON.parse(figure.dataset.points || '[]') as [string, number | null][];
   if (!points.length) continue;
   let at = points.length - 1;
   const show = (i: number): void => {
@@ -12,8 +12,9 @@ for (const figure of document.querySelectorAll<HTMLElement>('.au-chart')) {
     const [day, views] = points[at];
     cross.hidden = false;
     cross.style.left = `${points.length > 1 ? (at / (points.length - 1)) * 100 : 50}%`;
-    cross.style.setProperty('--au-y', `${(196 - (views / Number(figure.dataset.max)) * 192) / 2}%`);
-    out.textContent = `${day}: ${views.toLocaleString('en-US')} ${views === 1 ? 'page view' : 'page views'}`;
+    cross.style.setProperty('--au-y', `${(196 - ((views ?? 0) / Number(figure.dataset.max)) * 192) / 2}%`);
+    cross.classList.toggle('au-off', views === null);
+    out.textContent = views === null ? `${day}: not counted` : `${day}: ${views.toLocaleString('en-US')} ${views === 1 ? 'page view' : 'page views'}${at === points.length - 1 ? ' so far' : ''}`;
   };
   const from = (e: PointerEvent): void => {
     const box = plot.getBoundingClientRect();

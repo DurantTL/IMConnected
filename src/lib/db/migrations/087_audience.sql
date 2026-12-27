@@ -35,6 +35,13 @@ CREATE TABLE audience_campaigns (
   PRIMARY KEY (day, source, medium, campaign)
 ) STRICT, WITHOUT ROWID;
 
+-- The days the server was counting, so a day without readers and a day counting was off are not taken for each other.
+-- `kept` = 0: that day's totals are past the time they are kept, and gone.
+CREATE TABLE audience_days (
+  day TEXT PRIMARY KEY,
+  kept INTEGER NOT NULL DEFAULT 1
+) STRICT, WITHOUT ROWID;
+
 INSERT INTO role_permissions (role_id, permission, scope) VALUES
   ('admin', 'audience.view', 'all'),
   ('admin', 'audience.manage', 'all'),
@@ -44,9 +51,13 @@ INSERT INTO role_permissions (role_id, permission, scope) VALUES
 
 -- As in 084: people whose custom role runs other people's accounts and held everything a built-in role holds must go on
 -- being able to give that role. A Conference communicator's (their group), a Section editor's (their sections), then an
--- Editor's (all). A role has one scope for a permission, so one that held both of the first two is given 'all'.
+-- Editor's (all). The narrower scope is enough only for a role that held some right at that scope, so could give it only
+-- within its own group or sections; one that held those rights for all could give it for any, so it gets 'all'. A role has
+-- one scope for a permission, so one that would need both narrower scopes is given 'all'.
 INSERT OR IGNORE INTO role_permissions (role_id, permission, scope)
-SELECT m.role_id, 'audience.view', 'group'
+SELECT m.role_id, 'audience.view', CASE WHEN EXISTS (
+    SELECT 1 FROM role_permissions e JOIN role_permissions h ON h.role_id = m.role_id AND h.permission = e.permission AND h.scope = 'group'
+    WHERE e.role_id = 'communicator' AND e.scope = 'group') THEN 'group' ELSE 'all' END
 FROM role_permissions m JOIN roles r ON r.id = m.role_id AND r.builtin = 0
 WHERE m.permission = 'people.manage' AND NOT EXISTS (
   SELECT 1 FROM role_permissions e
@@ -54,7 +65,9 @@ WHERE m.permission = 'people.manage' AND NOT EXISTS (
     AND NOT EXISTS (SELECT 1 FROM role_permissions h WHERE h.role_id = m.role_id AND h.permission = e.permission AND h.scope IN ('all', e.scope)));
 
 INSERT INTO role_permissions (role_id, permission, scope)
-SELECT m.role_id, 'audience.view', 'sections'
+SELECT m.role_id, 'audience.view', CASE WHEN EXISTS (
+    SELECT 1 FROM role_permissions e JOIN role_permissions h ON h.role_id = m.role_id AND h.permission = e.permission AND h.scope = 'sections'
+    WHERE e.role_id = 'section' AND e.scope = 'sections') THEN 'sections' ELSE 'all' END
 FROM role_permissions m JOIN roles r ON r.id = m.role_id AND r.builtin = 0
 WHERE m.permission = 'people.manage' AND NOT EXISTS (
   SELECT 1 FROM role_permissions e

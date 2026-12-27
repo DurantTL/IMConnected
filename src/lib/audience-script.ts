@@ -1,8 +1,9 @@
 // Visitor numbers (issue #279): the one small script a public page carries while the feature is on. It sets no cookie and
 // keeps nothing in the browser. After a page has been in front of someone for a second it says which page, and for an
 // arrival the other site's host name and any campaign tags. It says nothing for a browser that asks not to be followed
-// (Do Not Track, Global Privacy Control), a driven browser, a frame, or a page only loaded ahead of time.
-export const COUNT_SCRIPT = `(function(){var n=navigator,d=document,t,done,back;
+// (Do Not Track, Global Privacy Control), a driven browser, a frame, or a page only loaded ahead of time. A reload, Back or
+// Forward and a restored tab are page views but never a second arrival (`back`).
+export const COUNT_SCRIPT = `(function(){var n=navigator,d=document,t,done,back=d.wasDiscarded||!/^(nav|pre)/.test((performance.getEntriesByType('navigation')[0]||{}).type);
 if(n.doNotTrack==='1'||n.globalPrivacyControl||n.webdriver||self!==top)return;
 function send(){done=1;var o={p:location.pathname},q=new URLSearchParams(location.search);
 if(!back){o.r='';try{var u=new URL(d.referrer);if(/^https?:$/.test(u.protocol))o.r=u.hostname}catch(e){}
