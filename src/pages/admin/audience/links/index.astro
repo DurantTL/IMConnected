@@ -3,14 +3,15 @@
 // Every change is a form post, so it works without JavaScript.
 import Admin from '../../../../layouts/Admin.astro';
 import AudienceTabs from '../../../../components/AudienceTabs.astro';
+import CopyButton from '../../../../components/CopyButton.astro';
 import { can, linkReach } from '../../../../lib/permissions';
 import { OTHER_USER, otherUser } from '../../../../lib/page-user';
 import { readFormLimited, siteUrl } from '../../../../lib/draft-http';
 import { clientIp } from '../../../../lib/request';
-import { linkArrivals, namePages, ownHosts } from '../../../../lib/audience';
-import { csvFile, PERIODS, periodLabel, readPeriod, SMALL_CAMPAIGN } from '../../../../lib/audience-rules';
+import { linkArrivals, linkCover, namePages, ownHosts, type Named } from '../../../../lib/audience';
+import { addDays, csvFile, PERIODS, periodLabel, readPeriod, SMALL_CAMPAIGN } from '../../../../lib/audience-rules';
 import { createLink, listLinks, pageChoices } from '../../../../lib/campaign-links';
-import { arrivalsWords, linkAddress, NAME_MAX, pageAddress, PER_PAGE, PLACES, readPlace, readSiteAddress } from '../../../../lib/campaign-link-rules';
+import { arrivalsWords, daysOff, linkAddress, NAME_MAX, pageAddress, PER_PAGE, PLACES, readPlace, readSiteAddress } from '../../../../lib/campaign-link-rules';
 import { encodeQr, qrSvg } from '../../../../lib/qr';
 import { zoneDay } from '../../../../lib/organization';
 import '../../../../styles/admin-audience.css';
@@ -37,7 +38,7 @@ if (Astro.request.method === 'POST') {
       const chosen = typed.address.trim() || typed.page;
       const saved = await createLink(user, { name: typed.name, path: readSiteAddress(chosen, own), place: typed.place, tag: typed.tag }, clientIp(Astro.request, Astro.clientAddress));
       if (saved.ok) return Astro.redirect(`${PATH}/${saved.id}?n=made`, 303);
-      Astro.response.status = saved.status; error = saved.error; wrong = saved.field ?? '';
+      Astro.response.status = saved.status; error = saved.error; wrong = saved.field === 'page' && typed.address.trim() ? 'address' : saved.field ?? '';
     }
   }
 }
@@ -52,14 +53,17 @@ const fold = (v: string) => v.normalize('NFKC').toLocaleLowerCase('en-US');
 const matching = all.filter((l) => l.archived === archived && (!place || l.place === place) && (!q || fold(l.name).includes(fold(q))));
 const arrivals = linkArrivals(days);
 const may = (action: Parameters<typeof can>[1]) => can(user, action);
+const cover = linkCover(days);
+const date = (day: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+const where = (page: Named) => `${page.title}${page.href ? '' : page.opens ? ` (now opens ${page.opens.title})` : ' (not on the site now)'}`;
 const placeLabel = (key: string) => readPlace(key)?.label ?? key;
 
 if (params.get('download') === '1') {
   const names = await namePages(matching.map((l) => l.path), may);
   return new Response(csvFile([
-    ['Name', 'Used on', 'Campaign tag', 'Source', 'Medium', 'Page', 'Link', `Arrivals, ${periodLabel(days)}`, 'Made on', 'Archived'],
-    ...matching.map((l) => [l.name, placeLabel(l.place), l.campaign, l.source, l.medium, names.get(l.path)?.title ?? l.path, linkAddress(base, l.path, l.source, l.medium, l.campaign),
-      arrivalsWords(arrivals.get(l.id) ?? 0, SMALL_CAMPAIGN).replace(/,/g, ''), l.since, l.archived ? 'Yes' : 'No']),
+    ['Name', 'Used on', 'Campaign tag', 'Source', 'Medium', 'Page', 'Link', `Arrivals in the last ${periodLabel(days)}`, 'Counted from', 'Days not counted', 'Made on', 'Archived'],
+    ...matching.map((l) => { const c = cover(l.since); return [l.name, placeLabel(l.place), l.campaign, l.source, l.medium, where(names.get(l.path)!), linkAddress(base, l.path, l.source, l.medium, l.campaign),
+      arrivalsWords(arrivals.get(l.id) ?? 0, SMALL_CAMPAIGN).replace(/,/g, ''), c.from, c.off, l.since, l.archived ? 'Yes' : 'No']; }),
   ]), { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="campaign-links-${zoneDay()}.csv"` } });
 }
 
@@ -89,6 +93,12 @@ const view = (over: Record<string, string | number>) => {
   const text = new URLSearchParams(Object.entries(all).filter(([, v]) => v)).toString();
   return text ? `${PATH}?${text}` : PATH;
 };
+const overall = cover('');
+// The first field with an error, for its message, and to begin at.
+const field = (key: string, help = '') => ({
+  'aria-invalid': wrong === key ? 'true' as const : undefined, autofocus: wrong === key,
+  'aria-describedby': [wrong === key && `cl-${key}-error`, help].filter(Boolean).join(' ') || undefined,
+});
 const gone = params.get('n') === 'deleted';
 ---
 <Admin title="Campaign links" current="audience">
@@ -97,7 +107,7 @@ const gone = params.get('n') === 'deleted';
   <AudienceTabs current="links" />
   <p class="au-intro">Give each poster, bulletin, email or post its own link and QR code, and see which one brings people in.</p>
   {gone && <p class="admin-ok" role="status">The link was deleted. A printed code still opens its page.</p>}
-  {error && <p class="admin-error" role="alert">{error}</p>}
+  {error && !wrong && <p class="admin-error" role="alert">{error}</p>}
 
   <section class="admin-card au-card cl-card" aria-labelledby="new">
     <h2 id="new">New link</h2>
@@ -106,28 +116,33 @@ const gone = params.get('n') === 'deleted';
         <input type="hidden" name="page_user" value={user.id} />
         <div>
           <label for="cl-name">Name</label>
-          <input id="cl-name" name="name" required maxlength={NAME_MAX} value={typed.name} placeholder="Winter concert poster" autocomplete="off" aria-invalid={wrong === 'name' ? 'true' : undefined} />
+          <input id="cl-name" name="name" required maxlength={NAME_MAX} value={typed.name} placeholder="Winter concert poster" autocomplete="off" {...field('name')} />
+          {wrong === 'name' && <p class="admin-error" role="alert" id="cl-name-error">{error}</p>}
         </div>
         <div>
           <label for="cl-place">Used on</label>
-          <select id="cl-place" name="place">{PLACES.map((p) => <option value={p.key} selected={p.key === typed.place}>{p.label}</option>)}</select>
+          <select id="cl-place" name="place" {...field('place')}>{PLACES.map((p) => <option value={p.key} selected={p.key === typed.place}>{p.label}</option>)}</select>
+          {wrong === 'place' && <p class="admin-error" role="alert" id="cl-place-error">{error}</p>}
         </div>
         <div>
           <label for="cl-page">Goes to</label>
-          <select id="cl-page" name="page" aria-invalid={wrong === 'page' ? 'true' : undefined}>
+          <select id="cl-page" name="page" {...field('page')}>
             {extra && <option value={pageAddress(extra.path)} selected>{extra.label}</option>}
             {choices.home && <option value="/" selected={selected === '/'}>Home page</option>}
             {groups.map((g) => <optgroup label={g.label}>{g.list.map((c) => <option value={pageAddress(c.path)} selected={c.path === selected}>{c.label}</option>)}</optgroup>)}
           </select>
+          {wrong === 'page' && <p class="admin-error" role="alert" id="cl-page-error">{error}</p>}
         </div>
         <div>
           <label for="cl-address">Or paste an address of this site</label>
-          <input id="cl-address" name="address" value={typed.address} inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="cl-address-help" />
+          <input id="cl-address" name="address" value={typed.address} inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" {...field('address', 'cl-address-help')} />
+          {wrong === 'address' && <p class="admin-error" role="alert" id="cl-address-error">{error}</p>}
           <p class="admin-note" id="cl-address-help">Used instead of the list. Anything after “?” is left out.</p>
         </div>
         <div>
           <label for="cl-tag">Campaign tag</label>
-          <input id="cl-tag" name="tag" value={typed.tag} maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="cl-tag-help" aria-invalid={wrong === 'tag' ? 'true' : undefined} />
+          <input id="cl-tag" name="tag" value={typed.tag} maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" {...field('tag', 'cl-tag-help')} />
+          {wrong === 'tag' && <p class="admin-error" role="alert" id="cl-tag-error">{error}</p>}
           <p class="admin-note" id="cl-tag-help">Made from the name if left empty. It is part of the link everyone sees, so never put a person’s name, address or number in it.</p>
         </div>
         <div class="cl-go"><button class="cms-btn" type="submit">Make the link</button></div>
@@ -147,12 +162,12 @@ const gone = params.get('n') === 'deleted';
           <button class="cms-btn secondary" type="submit">Show</button>
         </form>
         <nav class="au-periods" aria-label="Time"><ul>{PERIODS.map((p) => <li><a href={view({ days: p === 28 ? '' : p })} aria-current={p === days ? 'page' : undefined}>{periodLabel(p)}</a></li>)}</ul></nav>
-        <p class="admin-note">{matching.length === 1 ? '1 link' : `${matching.length} links`}. Arrivals are for the last {periodLabel(days)}.</p>
+        <p class="admin-note">{matching.length === 1 ? '1 link' : `${matching.length} links`}. Arrivals are for the last {periodLabel(days)}, from the day each link was made.{overall.from > addDays(zoneDay(), 1 - days) && ` Numbers are kept from ${date(overall.from)}.`}{overall.off > 0 && ` ${daysOff(overall.off)}`} Below {SMALL_CAMPAIGN}, the exact number is not given, not even when it is none.</p>
         <p class="au-save cl-more">
           {matching.length > 0 && <a href={view({ download: 1 })}>Save as a spreadsheet</a>}
           {(archived || all.some((l) => l.archived)) && <a href={view({ show: archived ? '' : 'archived' })}>{archived ? 'Back to the links in use' : `Archived links (${all.filter((l) => l.archived).length})`}</a>}
         </p>
-        <p class="cl-said" id="cl-said" role="status"></p>
+        <p class="visually-hidden" id="cl-said" role="status"></p>
       </section>
       {rows.length === 0 ? <p class="admin-note">{q || place ? 'No link matches.' : archived ? 'No link is archived.' : 'No link is in use.'}</p> : (
         <ul class="cl-list">
@@ -164,11 +179,11 @@ const gone = params.get('n') === 'deleted';
                 <div class="cl-code" set:html={qrSvg(encodeQr(url), `QR code for ${l.name}`)} />
                 <div>
                   <h3><a href={`${PATH}/${l.id}`}>{l.name}</a></h3>
-                  <p class="cl-meta">{placeLabel(l.place)} · {page.title}{!page.href && ' (not on the site now)'}</p>
-                  <p class="cl-result">{arrivalsWords(arrivals.get(l.id) ?? 0, SMALL_CAMPAIGN)}{(arrivals.get(l.id) ?? 0) >= SMALL_CAMPAIGN && ' arrivals'}</p>
-                  <code class="cl-address">{url}</code>
+                  <p class="cl-meta">{placeLabel(l.place)} · {where(page)}</p>
+                  <p class="cl-result">{arrivalsWords(arrivals.get(l.id) ?? 0, SMALL_CAMPAIGN)}{(arrivals.get(l.id) ?? 0) >= SMALL_CAMPAIGN && ' arrivals'} in the last {periodLabel(days)}</p>
+                  <code class="cl-address" id={`cl-url-${l.id}`}>{url}</code>
                   <div class="cl-actions">
-                    <button class="cms-btn secondary" type="button" data-copy={url} hidden>Copy link<span class="visually-hidden"> {l.name}</span></button>
+                    <CopyButton url={url} address={`cl-url-${l.id}`} name={l.name} />
                     <a class="cms-btn secondary" href={`${PATH}/${l.id}/qr.svg`} download>Download code<span class="visually-hidden"> of {l.name}</span></a>
                     <a class="cms-btn secondary" href={`${PATH}/${l.id}/print`}>Print<span class="visually-hidden"> {l.name}</span></a>
                   </div>

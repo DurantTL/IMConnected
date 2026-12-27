@@ -7,7 +7,7 @@
 //   npm run build
 //   node scripts/test-campaign-links.mjs     # from the repo root; PORT (default 28460)
 // OLD_ROOT is an already built earlier release (for the comparison and the upgrade). Browser parts need playwright
-// (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1) and AXE_JS. SHOTS=<folder> saves screenshots.
+// (PLAYWRIGHT_ROOT, CHROMIUM_PATH, CHROMIUM_NO_SANDBOX=1) and AXE_JS. SHOTS=<folder> saves screenshots and the codes.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -231,7 +231,8 @@ function rules() {
   }
   check('the link is a plain address with the three words', C.linkAddress('https://s.example.org', '/stories/a', 'poster', 'print', 'fall') === 'https://s.example.org/stories/a/?utm_source=poster&utm_medium=print&utm_campaign=fall' && C.linkAddress('https://s.example.org', '/', 'link', 'other', 'x') === 'https://s.example.org/?utm_source=link&utm_medium=other&utm_campaign=x');
   check('the short address is host and page', C.shortAddress('https://www.s.example.org', '/stories/a') === 's.example.org/stories/a' && C.shortAddress('https://s.example.org', '/') === 's.example.org');
-  check('small numbers are not given', C.arrivalsWords(0, 3) === 'No arrivals yet' && C.arrivalsWords(1, 3) === 'Fewer than 3' && C.arrivalsWords(2, 3) === 'Fewer than 3' && C.arrivalsWords(3, 3) === '3' && C.arrivalsWords(1234, 3) === '1,234');
+  check('the next tag to try stays a tag', C.tagWith('winter', 2) === 'winter-2' && C.tagWith('a'.repeat(40), 12) === `${'a'.repeat(37)}-12` && C.tagWith(`${'a'.repeat(37)}-bb`, 2) === `${'a'.repeat(37)}-2`, C.tagWith(`${'a'.repeat(37)}-bb`, 2));
+  check('small numbers are not given, and none reads as one or two do', C.arrivalsWords(0, 3) === 'Fewer than 3' && C.arrivalsWords(1, 3) === 'Fewer than 3' && C.arrivalsWords(2, 3) === 'Fewer than 3' && C.arrivalsWords(3, 3) === '3' && C.arrivalsWords(1234, 3) === '1,234');
 }
 
 // ================= the QR maker =================
@@ -274,8 +275,8 @@ function codes() {
   }
   check('the mask chosen has the lowest penalty', wrong.length === 0, wrong.join(' ; '));
   const qr = encodeQr('https://example.org/?a=1&b=2');
-  const svg = qrSvg(qr, 'QR code for <“A & B”>', 2000);
-  check('the SVG is black on white with its quiet zone, and reads back', typeof reads(matrixOfSvg(svg), 'https://example.org/?a=1&b=2') === 'object' && svg.includes(`viewBox="0 0 ${qr.size + 8} ${qr.size + 8}"`) && svg.includes('width="2000"'));
+  const svg = qrSvg(qr, 'QR code for <“A & B”>', '50mm');
+  check('the SVG is black on white with its quiet zone, and reads back', typeof reads(matrixOfSvg(svg), 'https://example.org/?a=1&b=2') === 'object' && svg.includes(`viewBox="0 0 ${qr.size + 8} ${qr.size + 8}"`) && svg.includes('width="50mm" height="50mm"'));
   check('a name in it is escaped', svg.includes('&lt;“A &amp; B”&gt;') && !svg.includes('<“'));
   check('the rows the page draws from are the modules', qrRows(qr).split(',').every((row, r) => row === qr.modules[r].map(Number).join('')));
 }
@@ -401,11 +402,11 @@ async function links() {
   check('a link is made, its tag from the name', a.status === 303 && row?.path === `/stories/${S.news}` && row.campaign === 'winter-concert-poster' && row.source === 'poster' && row.medium === 'print' && row.since === today() && row.version === 1, JSON.stringify(row));
   const url = `${BASE}/stories/${S.news}/?utm_source=poster&utm_medium=print&utm_campaign=winter-concert-poster`;
   r = await get(`${LINKS}/${a.id}?n=made`, 'admin');
-  check('its page shows the link, a code of it, the downloads and no arrivals yet', r.status === 200 && unescape(r.text).includes(url) && r.text.includes('Download SVG (for print)') && r.text.includes('Download PNG') && r.text.includes('Printable page') && r.text.includes('No arrivals yet') && r.text.includes('not a person'));
+  check('its page shows the link, a code of it, the downloads and its results', r.status === 200 && unescape(r.text).includes(url) && r.text.includes('Download SVG (for print)') && r.text.includes('Download PNG') && r.text.includes('Printable page') && r.text.includes('Fewer than 3') && !r.text.includes('No arrivals') && r.text.includes('not a person'));
   const drawn = /<svg [\s\S]*?<\/svg>/g.exec(r.text.slice(r.text.indexOf('id="cl-qr"')))[0];
   check('the code on the page reads as the link', typeof reads(matrixOfSvg(drawn), url) === 'object', reads(matrixOfSvg(drawn), url));
   r = await get(`${LINKS}/${a.id}/qr.svg`, 'admin');
-  check('the SVG download reads as the link', r.status === 200 && r.headers.get('content-type').startsWith('image/svg+xml') && r.headers.get('content-disposition') === 'attachment; filename="qr-winter-concert-poster.svg"' && r.headers.get('cache-control').includes('no-store') && typeof reads(matrixOfSvg(r.text), url) === 'object', `${r.status} ${r.headers.get('content-disposition')} ${reads(matrixOfSvg(r.text), url)}`);
+  check('the SVG download reads as the link', r.status === 200 && r.headers.get('content-type').startsWith('image/svg+xml') && r.headers.get('content-disposition') === 'attachment; filename="qr-winter-concert-poster.svg"' && r.headers.get('cache-control').includes('no-store') && r.text.includes('width="50mm" height="50mm"') && typeof reads(matrixOfSvg(r.text), url) === 'object', `${r.status} ${r.headers.get('content-disposition')} ${reads(matrixOfSvg(r.text), url)}`);
   r = await get(`${LINKS}/${a.id}/print`, 'admin');
   check('the printable page has the code, the name and the short address', r.status === 200 && /<h1[^>]*>Winter concert poster<\/h1>/.test(r.text) && r.text.includes(`localhost:${PORT}/stories/${S.news}<`) && typeof reads(matrixOfSvg(/<svg [\s\S]*?<\/svg>/.exec(r.text)[0]), url) === 'object');
   check('the link itself is a page that opens', (await get(url.slice(BASE.length))).status === 200);
@@ -518,7 +519,7 @@ async function reach(adminLink) {
   check('rows offer it on their stories only', (await get('/admin/published', 'youth')).text.includes(`page=/stories/${S.youth}/#new`) && !(await get('/admin/published', 'youth')).text.includes(`page=/stories/${S.news}/#new`));
   arrive(today(), 'poster', 'print', 'made-elsewhere', 40);
   r = await make({ name: 'Made elsewhere', address: `/stories/${S.youth}/` }, 'youth');
-  check('they can’t read another link’s arrivals by taking its words', r.status === 409 && alertOf(r).includes('made elsewhere'), `${r.status} ${alertOf(r)}`);
+  check('they can’t read another link’s arrivals by taking its words', r.status === 409 && alertOf(r).includes('can’t be used here'), `${r.status} ${alertOf(r)}`);
   const y = await make({ name: 'Youth flyer', address: `/stories/${S.youth}/` }, 'youth');
   check('they make a link to their own story and see it', y.id > 0 && (await get(`${LINKS}/${y.id}`, 'youth')).status === 200 && (await get(LINKS, 'youth')).text.includes('Youth flyer'));
   r = await get(`${LINKS}?download=1`, 'youth');
@@ -549,7 +550,7 @@ async function results(adminLink) {
   // Some page views, so the Audience screen has numbers to show at all.
   run("INSERT OR REPLACE INTO audience_pages (day, path, views) VALUES (?, '/', 50)", today());
   run('UPDATE audience_links SET since = ? WHERE id = ?', addDays(today(), -400), adminLink);
-  check('none', (await shown()) === 'No arrivals yet');
+  check('none reads as one or two do', (await shown()) === 'Fewer than 3');
   arrive(today(), ...w, 2);
   check('two are fewer than 3', (await shown()) === 'Fewer than 3');
   arrive(addDays(today(), -3), ...w, 5);
@@ -563,7 +564,7 @@ async function results(adminLink) {
   check('only from the day the link was made', (await shown(90)) === '7', await shown(90));
   run('UPDATE audience_links SET since = ? WHERE id = ?', addDays(today(), -90), adminLink);
   let r = await get(`${LINKS}?days=7`, 'admin');
-  check('the list shows them', new RegExp('Winter concert, lobby[\\s\\S]{0,400}<p class="cl-result">7 arrivals</p>').test(r.text) && r.text.includes('No arrivals yet'));
+  check('the list shows them', new RegExp('Winter concert, lobby[\\s\\S]{0,400}<p class="cl-result">7 arrivals in the last 7 days</p>').test(r.text) && r.text.includes('>Fewer than 3 in the last 7 days<') && !r.text.includes('No arrivals'));
   r = await get('/admin/audience?days=7', 'admin');
   check('the campaign table of the Audience screen names it, linked, with its words', r.text.includes(`href="/admin/audience/links/${adminLink}?days=7">Winter concert, lobby</a>`) && r.text.includes('Campaign: winter-concert-poster') && r.text.includes('another-poster'));
   r = await get('/admin/audience?days=7&download=campaigns', 'admin');
@@ -572,7 +573,7 @@ async function results(adminLink) {
   check('without the right to links only the words are shown', r.status === 200 && r.text.includes('winter-concert-poster') && !r.text.includes('Winter concert') && !(await get('/admin/audience?days=7&download=campaigns', 'numbers')).text.includes('Winter'));
   const formula = await make({ name: '=HYPERLINK("http://example.org","x")', tag: 'formula-check' });
   r = await get(`${LINKS}?download=1&days=7`, 'admin');
-  check('the spreadsheet of links: names, links, arrivals, and no formula', r.status === 200 && r.headers.get('content-disposition').includes('campaign-links-') && r.text.startsWith('\uFEFFName,Used on,Campaign tag,') && r.text.includes("\"'=HYPERLINK(\"\"http://example.org\"\",\"\"x\"\")\"") && r.text.includes('"Winter concert, lobby",Poster,winter-concert-poster,poster,print,synthetic harvest') && r.text.includes(',No arrivals yet,'), r.text.slice(0, 600));
+  check('the spreadsheet of links: names, links, arrivals, and no formula', r.status === 200 && r.headers.get('content-disposition').includes('campaign-links-') && r.text.startsWith('\uFEFFName,Used on,Campaign tag,') && r.text.includes("\"'=HYPERLINK(\"\"http://example.org\"\",\"\"x\"\")\"") && r.text.includes('"Winter concert, lobby",Poster,winter-concert-poster,poster,print,synthetic harvest') && r.text.includes(',Fewer than 3,') && !r.text.includes('No arrivals'), r.text.slice(0, 600));
   run('DELETE FROM audience_links WHERE id = ?', formula.id);
   run("UPDATE stories SET draft = 1, rev = rev + 1 WHERE slug = ?", S.news);
   await start(ROOT, path.join(scratch, 'data'));
@@ -633,6 +634,7 @@ async function inBrowser(adminLink) {
       await context.close();
     }
   }
+  await layout(open, shot, adminLink);
   for (const width of [360, 390]) {
     const context = await open(width), tab = await context.newPage();
     for (const [name, url] of [...SCREENS.slice(0, 3), ['print', `${LINKS}/${adminLink}/print`]]) {
@@ -653,7 +655,7 @@ async function inBrowser(adminLink) {
   if (axe) { const bad = await violations(tab, 'body'); check('axe: the print page', bad.length === 0, bad.join(' ; ')); }
   await shot(tab, 'print-1280');
   await tab.emulateMedia({ media: 'print' });
-  check('on paper the buttons are gone', !(await tab.isVisible('.bar')) && (await tab.isVisible('.code svg')));
+  check('on paper the buttons are gone', !(await tab.isVisible('.bar')) && !(await tab.isVisible('.gone')) && (await tab.isVisible('.code svg')));
   await shot(tab, 'print-on-paper');
   await tab.emulateMedia({ media: 'screen' });
 
@@ -665,9 +667,11 @@ async function inBrowser(adminLink) {
   check('the PNG is at least 1000px, with a clear quiet zone, and reads as the link', png.name === 'qr-winter-concert-poster.png' && typeof got === 'object', `${png.name} ${got}`);
   const svg = await download(() => tab.click('a:has-text("Download SVG")'));
   check('the SVG saved by the browser reads as the link', svg.name === 'qr-winter-concert-poster.svg' && typeof reads(matrixOfSvg(svg.bytes.toString()), url) === 'object', svg.name);
+  if (SHOTS) for (const file of [png, svg]) fs.writeFileSync(path.join(SHOTS, file.name), file.bytes); // to read with another program
   await tab.click('button:has-text("Copy link")');
-  check('Copy puts the link on the clipboard and says so', (await tab.evaluate(() => navigator.clipboard.readText())) === url && (await tab.textContent('#cl-said')) === 'Link copied.');
+  check('Copy puts the link on the clipboard and says so', (await tab.evaluate(() => navigator.clipboard.readText())) === url && await until(async () => (await tab.textContent('#cl-said')) === 'Link copied.', 2000));
 
+  await copying(tab, adminLink);
   await tab.goto(BASE + LINKS);
   await tab.fill('#cl-name', 'Camp Meeting Poster!');
   check('the tag follows the name', (await tab.inputValue('#cl-tag')) === 'camp-meeting-poster');
@@ -705,6 +709,224 @@ async function inBrowser(adminLink) {
   await tab.goto(`${BASE}${LINKS}`);
   await shot(tab, 'list-section-editor-1280');
   await context.close();
+}
+
+/** What pressing Copy says: on the button, without moving anything, and to a screen reader each time. */
+async function copying(tab, adminLink) {
+  for (const [where, url, nth] of [['the link’s page', `${LINKS}/${adminLink}`, 0], ['the list', LINKS, 2]]) {
+    await tab.goto(BASE + url);
+    const button = tab.locator('button[data-copy]').nth(nth);
+    await button.scrollIntoViewIfNeeded();
+    const place = () => button.evaluate((b) => { const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height, document.documentElement.scrollHeight].map(Math.round).join(); });
+    const words = () => button.evaluate((b) => [...b.querySelectorAll('[data-when]')].filter((e) => getComputedStyle(e).visibility === 'visible').map((e) => e.textContent).join());
+    const before = await place(), label = await words();
+    await tab.evaluate(() => { window.heard = []; new MutationObserver(() => window.heard.push(document.querySelector('#cl-said').textContent)).observe(document.querySelector('#cl-said'), { childList: true, characterData: true, subtree: true }); });
+    await button.click();
+    check(`${where}: the button itself says “Copied”, and nothing moved`, label === 'Copy link' && await until(async () => (await words()) === 'Copied', 1500) && (await place()) === before, `${await words()} ${before} ${await place()}`);
+    await sleep(300);
+    await button.click();
+    await sleep(400);
+    check(`${where}: a second copy is said again`, (await tab.evaluate(() => window.heard.join('|'))) === 'Link copied.||Link copied.', await tab.evaluate(() => window.heard.join('|')));
+    await tab.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('synthetic')); });
+    await button.click();
+    check(`${where}: a refused copy is said there too, with the address selected`, await until(async () => (await words()) === 'Not copied', 1500) && (await place()) === before && await until(async () => (await tab.textContent('#cl-said')).includes('could not be copied'), 1500) && (await tab.evaluate(() => getSelection().toString().trim())) === (await button.getAttribute('data-copy')), await tab.evaluate(() => getSelection().toString()));
+  }
+}
+
+// ================= after the review =================
+const alertAt = (r, id) => unescape(new RegExp(`<p class="admin-error" role="alert" id="${id}"[^>]*>([^<]*)</p>`).exec(r.text)?.[1] ?? '');
+const plain = (r) => unescape(r.text.replace(/<(script|svg|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ');
+const longDay = (day) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+
+/** Pages that move: the words of a printed link go along, and the screens say where it leads now. */
+async function moving() {
+  section('a page that moves');
+  const now = Date.now(), dir = path.join(scratch, 'data');
+  const content = JSON.stringify({ title: 'Visit us', body: 'Synthetic text of a page.', photos: [] });
+  run("INSERT INTO pages (id, slug, live_slug, live, content, live_content, created_at, updated_at, published_at) VALUES (77, 'visit-us', 'visit-us', 1, ?1, ?1, ?2, ?2, ?2)", content, now);
+  const slugs = q('PRAGMA table_info(page_slugs)').map((c) => c.name);
+  const slug = (v) => run(`INSERT INTO page_slugs (${slugs.join()}) VALUES (${slugs.map(() => '?').join()})`, ...slugs.map((c) => (c === 'slug' ? v : c === 'page_id' ? 77 : now)));
+  slug('visit-us');
+  run("INSERT INTO topics (id, slug, name, name_key, created_at, updated_at) VALUES (71, 'synthetic-music', 'Synthetic music', 'synthetic music', 1, 1)");
+  run("INSERT INTO profile_slugs (kind, slug, profile_id) VALUES ('topic', 'synthetic-music', 71), ('topic', 'synthetic-songs', 71)");
+  run("UPDATE stories SET topics = '[71]', rev = rev + 1 WHERE slug = ?", S.features);
+  await start(ROOT, dir);
+  const card = await make({ name: 'Visit card', address: '/pages/visit-us/' });
+  const songs = await make({ name: 'Song sheet', address: '/topics/synthetic-music/' });
+  const words = 'utm_source=poster&utm_medium=print&utm_campaign=visit-card';
+  check('both links are made', card.id > 0 && songs.id > 0, `${alertOf(card)} ${alertOf(songs)}`);
+  run("UPDATE pages SET slug = 'plan-a-visit', live_slug = 'plan-a-visit', content = ?1, live_content = ?1 WHERE id = 77", content.replace('Visit us', 'Plan a visit'));
+  slug('plan-a-visit');
+  run("UPDATE audience_links SET path = '/topics/synthetic-songs' WHERE id = ?", songs.id);
+  run("INSERT INTO redirects (source, source_key, folder, target, permanent, created_at, updated_at) VALUES ('/old-notice', '/old-notice', 0, '/news/', 1, 1, 1)");
+  const moved = { '/pages/visit-us/': '/pages/plan-a-visit/', '/topics/synthetic-songs/': '/topics/synthetic-music/', '/topics/synthetic-music/page/1/': '/topics/synthetic-music/', '/columns/': '/features/', '/news/page/1/': '/news/', '/news/conference/page/1/': '/news/conference/', '/old-notice/': '/news/' };
+  for (const [from, to] of Object.entries(moved)) {
+    const bare = await get(from), full = await get(`${from}?${words}`), odd = await get(`${from}?//evil.example/&x=%0d%0aSet-Cookie:a`);
+    check(`${from} moves to ${to}, with the words kept`, bare.status === 301 && bare.loc === to && full.status === 301 && full.loc === `${to}?${words}` && full.headers.get('cache-control') === bare.headers.get('cache-control'), `${bare.status} ${bare.loc} ${full.loc} ${full.headers.get('cache-control')}`);
+    check(`${from}: a query never chooses where`, odd.loc.startsWith(`${to}?`) && !odd.headers.get('set-cookie')?.startsWith('a'), odd.loc);
+  }
+  // Every other redirect of a public page is written the same way (the reply to a sent notice is not a page's address).
+  const bare = fs.readdirSync(path.join(ROOT, 'src/pages'), { recursive: true }).filter((f) => f.endsWith('.astro') && !f.startsWith('admin') && f !== path.join('family-notices', 'send.astro'))
+    .flatMap((f) => fs.readFileSync(path.join(ROOT, 'src/pages', f), 'utf8').split('\n').filter((l) => /Astro\.redirect\(|Location:/.test(l) && !/keepQuery\(|Astro\.url\.search/.test(l)).map((l) => `${f}: ${l.trim()}`));
+  check('no public page moves without its words', bare.length === 0, bare.join(' | '));
+  let r = await get(`${LINKS}/${card.id}`, 'admin');
+  check('the link’s page says what its address opens now, without a warning', plain(r).includes('now opens Plan a visit') && r.text.includes('href="/pages/plan-a-visit/"') && !plain(r).includes('not on the site now'), plain(r).slice(0, 900));
+  check('so does the print page: no warning', !(await get(`${LINKS}/${card.id}/print`, 'admin')).text.includes('not on the site now'));
+  r = await get(LINKS, 'admin');
+  check('and the list, a merged topic too', plain(r).includes('(now opens Plan a visit)') && plain(r).includes('(now opens Topic: Synthetic music)'));
+  run("UPDATE audience_links SET path = '/columns' WHERE id = ?", songs.id);
+  check('a section that was merged', plain(await get(`${LINKS}/${songs.id}`, 'admin')).includes('now opens Features'));
+  run("UPDATE audience_links SET path = '/old-notice' WHERE id = ?", songs.id);
+  check('a page someone set a forward for', plain(await get(`${LINKS}/${songs.id}`, 'admin')).includes('now opens News'));
+  run("INSERT OR REPLACE INTO audience_pages (day, path, views) VALUES (?, '/pages/visit-us', 12)", today());
+  check('the Audience screen says it as well', /\/pages\/visit-us\/ now opens Plan a visit/.test(plain(await get('/admin/audience?days=7', 'admin'))));
+  // Gone for good.
+  run('UPDATE pages SET live = 0 WHERE id = 77');
+  const gone = await get(`${LINKS}/${card.id}`, 'admin'), print = await get(`${LINKS}/${card.id}/print`, 'admin');
+  check('a page that is gone: a warning on the link’s page and the print page', plain(gone).includes('so its code leads to') && plain(print).includes('so its code leads to'));
+  run('UPDATE pages SET live = 1 WHERE id = 77');
+  run('DELETE FROM audience_links WHERE id IN (?, ?)', card.id, songs.id);
+  run('DELETE FROM audience_pages'); run('DELETE FROM redirects');
+}
+
+/** What the numbers say and what they cover. */
+async function saying(adminLink) {
+  section('what the results say');
+  const w = ['poster', 'print', 'winter-concert-poster'], page = (days = 7) => get(`${LINKS}/${adminLink}?days=${days}`, 'admin');
+  const keepDay = (n, kept = 1) => run('INSERT OR REPLACE INTO audience_days (day, kept) VALUES (?, ?)', addDays(today(), n), kept);
+  for (const t of ['campaigns', 'pages', 'days']) run(`DELETE FROM audience_${t}`);
+  const since = linkRow(adminLink).since;
+  run('UPDATE audience_links SET since = ? WHERE id = ?', addDays(today(), -40), adminLink);
+  for (let i = 40; i >= 0; i--) keepDay(-i);
+  arrive(addDays(today(), -20), ...w, 500);
+  let r = await page();
+  check('500 arrivals three weeks ago: nothing says there were none yet', plain(r).includes('Fewer than 3 arrivals in the last 7 days') && !/No arrivals|\byet\b/.test(plain(r)) && plain(await page(28)).includes('500 arrivals in the last 28 days'), plain(r).slice(0, 700));
+  check('it is counted from the day the link was made', plain(r).includes(`Counted from ${longDay(addDays(today(), -40))}, the day the link was made`) && !plain(r).includes('counting was off'));
+  // One person opens a link with their name on it: nothing changes on any screen.
+  const before = [await page(), await get(`${LINKS}?days=7`, 'admin'), await get(`${LINKS}?days=7&download=1`, 'admin')].map((x) => x.text);
+  arrive(today(), ...w, 1);
+  const after = [await page(), await get(`${LINKS}?days=7`, 'admin'), await get(`${LINKS}?days=7&download=1`, 'admin')].map((x) => x.text);
+  check('one opening changes nothing on the page, the list or the spreadsheet', before.every((t, i) => t === after[i]));
+  for (const n of [-1, -2]) run('DELETE FROM audience_days WHERE day = ?', addDays(today(), n));
+  check('days that were not counted are said', plain(await page()).includes('2 of these days were not counted') && plain(await get(`${LINKS}?days=7`, 'admin')).includes('2 of these days were not counted'));
+  // Kept for a shorter time: the first day still kept is the one to name.
+  run('UPDATE audience_days SET kept = 0 WHERE day < ?', addDays(today(), -10));
+  r = await page(28);
+  check('after a shorter time of keeping, the later day is named', plain(r).includes(`Numbers are kept from ${longDay(addDays(today(), -10))}`) && !plain(r).includes('the day the link was made'), plain(r).slice(0, 900));
+  r = await get(`${LINKS}?days=28&download=1`, 'admin');
+  check('and in the spreadsheet', r.text.includes('Arrivals in the last 28 days,Counted from,Days not counted') && r.text.includes(`,501,${addDays(today(), -10)},2,`), r.text.slice(0, 500));
+  for (const t of ['campaigns', 'pages', 'days']) run(`DELETE FROM audience_${t}`);
+  r = await page(365);
+  check('after every number was deleted it counts from today', plain(r).includes(`Numbers are kept from ${longDay(today())}`) && plain(await get(`${LINKS}?days=28`, 'admin')).includes(`Numbers are kept from ${longDay(today())}`), plain(r).slice(0, 900));
+
+  section('a new link starts clean');
+  arrive(addDays(today(), -5), 'bulletin', 'print', 'by-hand', 90);
+  arrive(addDays(today(), -5), 'bulletin', 'print', 'by-hand-2', 1);
+  const count = live();
+  r = await make({ name: 'By hand', place: 'bulletin' });
+  check('words that already have visits are refused, with a free tag to try', r.status === 409 && live() === count && alertAt(r, 'cl-tag-error').includes('already has visits') && alertAt(r, 'cl-tag-error').includes('“by-hand-3”'), `${r.status} ${alertOf(r)}`);
+  // As a row from before this rule, or after a change of time zone: the name only where both screens say the same.
+  const own = await make({ name: 'By hand', place: 'bulletin', tag: 'by-hand-3' });
+  run("UPDATE audience_links SET campaign = 'by-hand' WHERE id = ?", own.id);
+  run("INSERT OR REPLACE INTO audience_pages (day, path, views) VALUES (?, '/', 50)", today());
+  arrive(today(), 'bulletin', 'print', 'by-hand', 4);
+  const table = async () => (await get('/admin/audience?days=28', 'admin')).text.includes('>By hand</a>') || (await get('/admin/audience?days=28&download=campaigns', 'admin')).text.includes('By hand');
+  check('a campaign with visits from before the link does not go by its name', !(await table()));
+  run('UPDATE audience_links SET since = ? WHERE id = ?', addDays(today(), -5), own.id);
+  check('one with all of them since then does', await table());
+  run('DELETE FROM audience_links WHERE id = ?', own.id);
+
+  section('someone who sees only their own');
+  arrive(today(), 'email', 'email', 'used-elsewhere', 5);
+  const mine = { address: `/stories/${S.youth}/` };
+  await make({ name: 'Theirs', tag: 'taken-link', place: 'email' });
+  const gone = await make({ name: 'Theirs, deleted', tag: 'taken-deleted', place: 'email' });
+  await post(`${LINKS}/${gone.id}`, { action: 'delete', version: '1' });
+  const said = [];
+  for (const tag of ['taken-link', 'taken-deleted', 'used-elsewhere']) { const x = await make({ name: 'x', tag, place: 'email', ...mine }, 'youth'); said.push(`${x.status} ${alertOf(x).replace(tag, 'TAG')}`); }
+  check('the same sentence whatever is in the way', new Set(said).size === 1 && said[0].startsWith('409 The tag “TAG” can’t be used here'), said.join(' | '));
+  await make({ name: 'My own card', tag: 'my-own', place: 'email', ...mine }, 'youth');
+  r = await make({ name: 'x', tag: 'my-own', place: 'email', ...mine }, 'youth');
+  check('their own is named', alertOf(r).includes('Your link “My own card”'), alertOf(r));
+
+  section('a busy day');
+  const hit = (campaign, i, medium = 'print', source = 'poster') => fetch(`${BASE}/api/count`, { method: 'POST', headers: { Origin: BASE, 'User-Agent': AGENT_UA, 'X-Forwarded-For': `198.51.100.${i % 200}` }, body: JSON.stringify({ p: '/', r: '', source, medium, campaign }) });
+  const busy = await make({ name: 'Busy day poster' });
+  const other = () => Number(one("SELECT COALESCE(SUM(views), 0) n FROM audience_campaigns WHERE source = 'other'").n), of = (c) => Number(one('SELECT COALESCE(SUM(views), 0) n FROM audience_campaigns WHERE campaign = ?', c).n);
+  // Stored already, then waiting in memory together (the server writes only when a screen asks).
+  run('DELETE FROM audience_campaigns');
+  for (let i = 0; i < 100; i++) arrive(today(), 'x', 'y', `c${i}`, 1);
+  for (let i = 0; i < 5; i++) await hit('busy-day-poster', i);
+  await hit('one-more', 9);
+  await until(() => of('busy-day-poster') === 5 && other() === 1);
+  check('with 100 others stored, a link’s arrivals are still its own', of('busy-day-poster') === 5 && other() === 1, `${of('busy-day-poster')} ${other()}`);
+  await start(ROOT, path.join(scratch, 'data'), { AUDIENCE_FLUSH_MS: '600000' });
+  run('DELETE FROM audience_campaigns');
+  await hit('busy-day-poster', 1);
+  for (let i = 0; i < 101; i++) await hit(`made-up-${i}`, i);
+  for (let i = 0; i < 3; i++) await hit('my-own', i, 'email', 'email');
+  await get(LINKS, 'admin');
+  check('nor in memory; the links take no room from the others', of('busy-day-poster') === 1 && of('my-own') === 3 && of('made-up-99') === 1 && of('made-up-100') === 0 && other() === 1, `${of('busy-day-poster')} ${of('my-own')} ${of('made-up-99')} ${other()}`);
+  await start(ROOT, path.join(scratch, 'data'));
+  for (const name of ['Theirs', 'My own card', 'Busy day poster', 'x']) run('DELETE FROM audience_links WHERE name = ?', name);
+  for (const t of ['campaigns', 'days']) run(`DELETE FROM audience_${t}`);
+  run('UPDATE audience_links SET since = ? WHERE id = ?', since, adminLink);
+
+  section('errors at their field');
+  for (const [id, fields] of [['cl-name', { name: ' ' }], ['cl-page', { page: '/stories/made-up/' }], ['cl-address', { address: 'https://example.org/' }], ['cl-tag', { tag: 'two words' }], ['cl-place', { place: 'radio' }]]) {
+    r = await make(fields);
+    const tag = new RegExp(`<(?:input|select) id="${id}"[^>]*>`).exec(r.text)?.[0] ?? '';
+    check(`${id}: the message is at the field, which is marked and begun at`, alertAt(r, `${id}-error`) !== '' && tag.includes('aria-invalid="true"') && new RegExp(`aria-describedby="${id}-error`).test(tag) && /\sautofocus/.test(tag) && (r.text.match(/aria-invalid="true"/g) ?? []).length === 1 && (r.text.match(/\sautofocus/g) ?? []).length === 1, tag);
+  }
+  r = await post(`${LINKS}/${adminLink}`, { action: 'rename', name: ' ', version: String(linkRow(adminLink).version) });
+  check('renaming too', alertAt(r, 'cl-rename-error') !== '' && /<input id="cl-rename"[^>]*aria-invalid="true"/.test(r.text));
+}
+
+/** Long names, the width of the Published list, what a phone shows first, and where the page begins after an error. */
+async function layout(open, shot, adminLink) {
+  section('names, widths and what comes first');
+  const long = await make({ name: `Synthetic ${'verylongunbrokenname'.repeat(5)} poster`, page: `/stories/${S.news}/`, tag: 'long-name' });
+  arrive(today(), 'poster', 'print', 'long-name', 9);
+  for (const newer of [0, 1]) {
+    run('UPDATE users SET new_dashboard = ? WHERE id = ?', newer, P.admin.id);
+    for (const width of [360, 390]) {
+      const context = await open(width), tab = await context.newPage();
+      for (const url of [LINKS, `${LINKS}?q=synthetic`, `${LINKS}/${long.id}`, `${LINKS}/${long.id}?confirm=delete`, `${LINKS}/${long.id}/print`, '/admin/audience?days=7']) {
+        await tab.goto(BASE + url);
+        const wide = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        check(`${width}px, ${newer ? 'new' : 'old'}: a long name does not scroll ${url.replace(/\d+/, 'n')} sideways`, wide <= 0 && (await tab.content()).includes('verylongunbroken'), wide);
+      }
+      await context.close();
+    }
+    for (const width of [1280, 1440]) {
+      const context = await open(width), tab = await context.newPage();
+      await tab.goto(`${BASE}/admin/published`);
+      const m = await tab.evaluate(() => {
+        const table = document.querySelector('.adm-table'), links = [...table.querySelectorAll('a[href*="audience/links"]')];
+        const first = links[0]?.getBoundingClientRect(), others = [...(links[0]?.closest('td').querySelectorAll('form button') ?? [])].map((b) => b.getBoundingClientRect());
+        const gap = first ? first.top - Math.max(...others.map((b) => b.bottom)) : -1;
+        const room = table.parentElement.clientWidth, now = table.scrollWidth;
+        links.forEach((a) => (a.closest('.adm-own-line') ?? a).remove());
+        return { links: links.length, now, without: table.scrollWidth, room, gap };
+      });
+      check(`${width}px, ${newer ? 'new' : 'old'}: the Published list is no wider for the link, which stands apart from Unpublish`, m.links > 0 && m.now <= m.without && m.gap >= 6, JSON.stringify(m));
+      if (width === 1280 && newer) { await tab.reload(); await shot(tab, 'published-1280'); }
+      await context.close();
+    }
+  }
+  const context = await open(390), tab = await context.newPage();
+  await tab.setViewportSize({ width: 390, height: 844 });
+  await tab.goto(`${BASE}${LINKS}/${adminLink}`);
+  const at = await tab.evaluate(() => Object.fromEntries([['code', '.cl-big'], ['svg', 'a[href$="qr.svg"]'], ['result', '.au-number'], ['address', '#cl-url'], ['details', '.cl-meta:last-of-type']].map(([k, sel]) => [k, Math.round(document.querySelector(sel).getBoundingClientRect().bottom)])));
+  check('on a phone the code, its buttons and the result are seen without scrolling', at.code < at.svg && at.svg < at.result && at.result <= 844 && at.address > at.result, JSON.stringify(at));
+  await tab.goto(BASE + LINKS);
+  await tab.fill('#cl-name', 'Wrong address');
+  await tab.fill('#cl-address', 'https://example.org/');
+  await Promise.all([tab.waitForEvent('load'), tab.click('button:has-text("Make the link")')]);
+  check('after an error the page begins at the field', (await tab.evaluate(() => { const b = document.activeElement.getBoundingClientRect(); return document.activeElement.id === 'cl-address' && b.top >= 0 && b.bottom <= innerHeight; })), await tab.evaluate(() => document.activeElement.id));
+  await shot(tab, 'error-390');
+  await context.close();
+  run('DELETE FROM audience_links WHERE id = ?', long.id);
 }
 
 // ================= the migration =================
@@ -782,6 +1004,8 @@ try {
   const adminLink = await links();
   await reach(adminLink);
   await results(adminLink);
+  await moving();
+  await saying(adminLink);
   await inBrowser(adminLink);
   await stop();
   seeding();

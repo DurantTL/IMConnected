@@ -3,7 +3,11 @@
 // who looked is kept anywhere: there is no address, browser, cookie or time in any of it.
 import { getDb } from './db';
 import { featureOn, sitePathOff } from './features';
-import { getSection } from './sections';
+import { getSection, movedSectionPath } from './sections';
+import { mergedInto } from './topics';
+import { findPublicPage } from './pages';
+import { findForward } from './redirect-store';
+import { readPath } from './redirect-rules';
 import { kindBySlug } from './family-rules';
 import { familyPagesOn, publicCounts } from './family-notices';
 import { languageBySlug } from './languages';
@@ -85,11 +89,19 @@ const flushMs = (): number => {
   return Number.isFinite(n) && n >= 50 ? n : 30_000;
 };
 
-/** Add one to a row; a new row past `most` of its day goes to `over` instead. */
-function add(map: Map<string, number>, key: string, most = WAITING_MAX, day = '', over = ''): void {
+/**
+ * The three words of every campaign link that is not deleted (500 at most, issue #280). They have room of their own
+ * beside the day's limit. Read once and kept until a link is made or deleted, or the totals are written.
+ */
+let linkWords: Set<string> | null = null;
+export const forgetLinkWords = (): void => { linkWords = null; };
+const knownLinks = (): Set<string> => (linkWords ??= new Set((getDb().prepare('SELECT source, medium, campaign FROM audience_links WHERE deleted_at IS NULL').all() as unknown as { source: string; medium: string; campaign: string }[]).map((l) => [l.source, l.medium, l.campaign].join(SEP))));
+
+/** Add one to a row; a new row past `most` of its day goes to `over` instead. Rows in `free` don't count toward it. */
+function add(map: Map<string, number>, key: string, most = WAITING_MAX, day = '', over = '', free?: ReadonlySet<string>): void {
   if (!map.has(key) && day) {
     let sameDay = 0;
-    for (const k of map.keys()) if (k.startsWith(day + SEP)) sameDay++;
+    for (const k of map.keys()) if (k.startsWith(day + SEP) && !free?.has(k.slice(day.length + 1))) sameDay++;
     if (sameDay >= most) key = over;
   }
   if (!map.has(key) && map.size >= WAITING_MAX) return;
@@ -135,7 +147,11 @@ export async function record(hit: Hit): Promise<boolean> {
     add(sources, day + SEP + host, HOSTS_A_DAY, day, day + SEP + 'other');
   }
   const tags = cleanTags(hit.source, hit.medium, hit.campaign);
-  if (tags.some(Boolean)) add(campaigns, [day, ...tags].join(SEP), CAMPAIGNS_A_DAY, day, [day, 'other', '', ''].join(SEP));
+  if (tags.some(Boolean)) {
+    const known = knownLinks(), key = [day, ...tags].join(SEP);
+    if (known.has(tags.join(SEP))) add(campaigns, key);
+    else add(campaigns, key, CAMPAIGNS_A_DAY, day, [day, 'other', '', ''].join(SEP), known);
+  }
   return true;
 }
 
@@ -201,10 +217,13 @@ export function flush(): void {
         }
         const campaign = db.prepare('INSERT INTO audience_campaigns (day, source, medium, campaign, views) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day, source, medium, campaign) DO UPDATE SET views = views + excluded.views');
         const hasCampaign = db.prepare('SELECT 1 FROM audience_campaigns WHERE day = ? AND source = ? AND medium = ? AND campaign = ?');
-        const countCampaigns = db.prepare('SELECT COUNT(*) n FROM audience_campaigns WHERE day = ?');
+        const isLink = 'SELECT 1 FROM audience_links l WHERE l.source = c.source AND l.medium = c.medium AND l.campaign = c.campaign AND l.deleted_at IS NULL';
+        const countCampaigns = db.prepare(`SELECT COUNT(*) n FROM audience_campaigns c WHERE day = ? AND NOT EXISTS (${isLink})`);
+        forgetLinkWords();
+        const known = knownLinks();
         for (const [key, n] of campaigns) {
           let [day, s, m, c] = key.split(SEP);
-          if (!hasCampaign.get(day, s, m, c) && Number((countCampaigns.get(day) as { n: number }).n) >= CAMPAIGNS_A_DAY) [s, m, c] = ['other', '', ''];
+          if (!known.has([s, m, c].join(SEP)) && !hasCampaign.get(day, s, m, c) && Number((countCampaigns.get(day) as { n: number }).n) >= CAMPAIGNS_A_DAY) [s, m, c] = ['other', '', ''];
           campaign.run(day, s, m, c, n);
         }
       });
@@ -296,7 +315,12 @@ export interface PageRow {
   path: string; title: string; href: string | null; views: number;
   /** Views on the days that are compared, and on the same days of the period before (Compared). */
   now: number; before: number;
+  /** Where an address that is not there any more leads now. */
+  opens?: Opens;
 }
+/** A page by its name and its address. */
+export interface Opens { title: string; href: string }
+export interface Named { title: string; href: string | null; opens?: Opens }
 /** May the person reading open the list something is managed in? Then its name is shown also while it is hidden. */
 export type May = (action: 'author.manage' | 'church.manage' | 'topic.manage' | 'groups.manage' | 'page.manage') => boolean;
 const OTHER_PAGES: Record<string, string> = {
@@ -334,8 +358,43 @@ function named(path: string, live: Shown, may: May): { title: string; href: stri
   return { title: address, href: null };
 }
 
+/** An address the site or a forward sends elsewhere: the page it opens in the end, or null when that is none. */
+async function whereTo(path: string, live: Shown, may: May): Promise<Opens | null> {
+  let at = path;
+  for (let hop = 0; hop < 4; hop++) {
+    const [, first, second, ...rest] = at.split('/');
+    let next: string | null = null;
+    // In the order the site answers: its own moves, then a forward of an address that would not be found.
+    if (!sitePathOff(at)) {
+      next = movedSectionPath(`${at}/`);
+      if (!next && first === 'pages' && second && !rest.length) { const found = findPublicPage(second); if (found?.kind === 'redirect') next = `/pages/${found.slug}/`; }
+      if (!next && first === 'topics' && second && !rest.length) { const topic = mergedInto(second); if (topic && live.topics.has(topic.slug)) next = `/topics/${topic.slug}/`; }
+    }
+    if (!next) {
+      const read = readPath(at);
+      next = read ? findForward(read, '')?.location ?? null : null;
+      if (!next) return null;
+      if (!next.startsWith('/')) return { title: next, href: next };
+    }
+    const to = readPagePath(next.split(/[?#]/)[0]);
+    if (!to || to === at) return null;
+    if (await exists(to)) { const page = named(to, live, may); return { title: page.title, href: page.href ?? next }; }
+    at = to;
+  }
+  return null;
+}
+
+/** The name of a page, and its address or else where that leads now. */
+async function described(path: string, live: Shown, may: May): Promise<Named> {
+  const page = named(path, live, may);
+  // A page that is there but gone from the site (a switched off feature, a deleted section) has no address to open.
+  if (page.href && !sitePathOff(path)) return page;
+  const opens = await whereTo(path, live, may);
+  return { title: page.title, href: null, ...(opens ? { opens } : {}) };
+}
+
 /** The most read pages between two days, with their views on the compared days. `limit` 0 = all of them. */
-function topPages(from: string, to: string, days: Compared, reach: Reach, storiesOnly: boolean, limit: number, live: Shown, may: May): PageRow[] {
+async function topPages(from: string, to: string, days: Compared, reach: Reach, storiesOnly: boolean, limit: number, live: Shown, may: May): Promise<PageRow[]> {
   const s = seen(reach);
   const only = storiesOnly ? " AND path LIKE '/stories/%'" : '';
   const oldest = days.before[0] ?? from;
@@ -343,14 +402,20 @@ function topPages(from: string, to: string, days: Compared, reach: Reach, storie
   const rows = getDb().prepare(`SELECT path, SUM(CASE WHEN day >= ? THEN views ELSE 0 END) AS n, SUM(CASE WHEN day IN (SELECT value FROM json_each(?)) THEN views ELSE 0 END) AS now, SUM(CASE WHEN day IN (SELECT value FROM json_each(?)) THEN views ELSE 0 END) AS before
     FROM audience_pages WHERE day >= ? AND day <= ? AND ${s.sql}${only} GROUP BY path HAVING n > 0 ORDER BY n DESC, path${limit ? ` LIMIT ${Math.floor(limit)}` : ''}`)
     .all(from, JSON.stringify(days.now), JSON.stringify(days.before), oldest, to, ...s.args) as unknown as { path: string; n: number; now: number; before: number }[];
-  return rows.map((r) => ({ path: r.path, views: Number(r.n), now: Number(r.now), before: Number(r.before), ...named(r.path, live, may) }));
+  const out: PageRow[] = [];
+  for (const r of rows) out.push({ path: r.path, views: Number(r.n), now: Number(r.now), before: Number(r.before), ...await described(r.path, live, may) });
+  return out;
 }
 
-export interface CampaignRow { source: string; medium: string; campaign: string; views: number }
+export interface CampaignRow {
+  source: string; medium: string; campaign: string; views: number;
+  /** The first day of these arrivals. */
+  first: string;
+}
 /** Arrivals by campaign tags between two days, both included (issue #280 builds its links on these). Every one: a screen that names them leaves out the small ones, as report() does. */
 export function campaignTotals(from: string, to: string): CampaignRow[] {
-  return (getDb().prepare('SELECT source, medium, campaign, SUM(views) AS views FROM audience_campaigns WHERE day >= ? AND day <= ? GROUP BY source, medium, campaign ORDER BY views DESC, source, medium, campaign')
-    .all(from, to) as unknown as CampaignRow[]).map((r) => ({ source: r.source, medium: r.medium, campaign: r.campaign, views: Number(r.views) }));
+  return (getDb().prepare('SELECT source, medium, campaign, SUM(views) AS views, MIN(day) AS first FROM audience_campaigns WHERE day >= ? AND day <= ? GROUP BY source, medium, campaign ORDER BY views DESC, source, medium, campaign')
+    .all(from, to) as unknown as CampaignRow[]).map((r) => ({ source: r.source, medium: r.medium, campaign: r.campaign, views: Number(r.views), first: r.first }));
 }
 
 /**
@@ -365,14 +430,45 @@ export function linkArrivals(length: number): Map<number, number> {
     WHERE l.deleted_at IS NULL AND c.day >= ? AND c.day <= ? GROUP BY l.id`).all(from, to) as unknown as { id: number; views: number }[]).map((r) => [Number(r.id), Number(r.views)]));
 }
 
+/** Were visits with these three words ever counted, written or still waiting? */
+export function hasArrivals(source: string, medium: string, campaign: string): boolean {
+  const words = SEP + [source, medium, campaign].join(SEP);
+  return [...campaigns.keys()].some((key) => key.endsWith(words))
+    || !!getDb().prepare('SELECT 1 FROM audience_campaigns WHERE source = ? AND medium = ? AND campaign = ?').get(source, medium, campaign);
+}
+
+/** Each day of counting up to `to`, and whether its numbers are still here. */
+const countedDays = (to: string): Map<string, boolean> =>
+  new Map((getDb().prepare('SELECT day, MAX(kept) AS kept FROM (SELECT day, kept FROM audience_days UNION ALL SELECT DISTINCT day, 1 FROM audience_pages) WHERE day <= ? GROUP BY day ORDER BY day').all(to) as unknown as { day: string; kept: number }[]).map((r) => [r.day, Number(r.kept) === 1]));
+
+/** What the arrivals of a link in a period can cover. */
+export interface Cover {
+  /** The first day that counts: the link's own, or the first one numbers are still kept of when that is later. */
+  from: string;
+  /** It is the later one: earlier arrivals may have been removed. */
+  later: boolean;
+  /** Days of the period, from then on, that counting was off. */
+  off: number;
+}
+/** What the last `length` days cover, for a link made on a day ('' = for all of them together). */
+export function linkCover(length: number): (made: string) => Cover {
+  const to = zoneDay(), start = addDays(to, 1 - length), counted = countedDays(to);
+  // These screens are only there while counting is on, so today is counted, also when nothing else is left.
+  counted.set(to, true);
+  const first = [...counted].find(([, kept]) => kept)![0];
+  return (made) => {
+    const from = made > first ? made : first;
+    let off = 0;
+    for (let day = from > start ? from : start; day <= to; day = addDays(day, 1)) if (!counted.get(day)) off++;
+    return { from, later: from !== made, off };
+  };
+}
+
 /** The names of pages, as the Audience screen shows them, for other screens of numbers. */
-export async function namePages(paths: string[], may: May): Promise<Map<string, { title: string; href: string | null }>> {
-  const live = await shown();
-  return new Map([...new Set(paths)].map((path) => {
-    const page = named(path, live, may);
-    // A page that is there but gone from the site (a switched off feature, a deleted section) has no address to open.
-    return [path, sitePathOff(path) ? { title: page.title, href: null } : page];
-  }));
+export async function namePages(paths: string[], may: May): Promise<Map<string, Named>> {
+  const live = await shown(), out = new Map<string, Named>();
+  for (const path of new Set(paths)) out.set(path, await described(path, live, may));
+  return out;
 }
 
 export interface SourceRow { group: SourceGroup; label: string; views: number }
@@ -422,7 +518,7 @@ export async function report(length: number, reach: Reach, may: May, limit = 50)
   const db = getDb(), { months } = audienceSettings();
   const to = zoneDay(), from = addDays(to, 1 - length), prevFrom = addDays(from, -length), cutoff = keptFrom(to, months);
   // Each day of counting, and whether its numbers are still here. Today is one: this screen is only there while counting is on.
-  const counted = new Map((db.prepare('SELECT day, MAX(kept) AS kept FROM (SELECT day, kept FROM audience_days UNION ALL SELECT DISTINCT day, 1 FROM audience_pages) WHERE day <= ? GROUP BY day ORDER BY day').all(to) as unknown as { day: string; kept: number }[]).map((r) => [r.day, Number(r.kept) === 1]));
+  const counted = countedDays(to);
   const any = !!db.prepare('SELECT 1 FROM audience_pages LIMIT 1').get();
   if (any) counted.set(to, true);
   const started = [...counted.keys()][0] ?? null;
@@ -452,8 +548,8 @@ export async function report(length: number, reach: Reach, may: May, limit = 50)
       : !enough(finished.filter((day) => addDays(day, -length) >= cutoff).length) ? 'kept'
       : !started || !enough(finished.filter((day) => addDays(day, -length) > started).length) ? 'new' : 'gap',
     days,
-    pages: pagesOf(false),
-    stories: pagesOf(true),
+    pages: await pagesOf(false),
+    stories: await pagesOf(true),
     sources: reach ? null : sourceTotals(from, to),
     campaigns: reach ? null : { rows: all.filter((c) => c.views >= SMALL_CAMPAIGN), small: all.filter((c) => c.views < SMALL_CAMPAIGN).length },
   };

@@ -2,14 +2,15 @@
 // One campaign link (issue #280): its address, its code, what it brought, and renaming, archiving or deleting it.
 import Admin from '../../../../../layouts/Admin.astro';
 import AudienceTabs from '../../../../../components/AudienceTabs.astro';
+import CopyButton from '../../../../../components/CopyButton.astro';
 import { can } from '../../../../../lib/permissions';
 import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 import { readFormLimited, siteUrl } from '../../../../../lib/draft-http';
 import { clientIp } from '../../../../../lib/request';
-import { linkArrivals, namePages } from '../../../../../lib/audience';
+import { linkArrivals, linkCover, namePages } from '../../../../../lib/audience';
 import { PERIODS, periodLabel, readPeriod, SMALL_CAMPAIGN } from '../../../../../lib/audience-rules';
 import { archiveLink, deleteLink, getLink, renameLink, type Saved } from '../../../../../lib/campaign-links';
-import { arrivalsWords, linkAddress, NAME_MAX, readPlace, shortAddress } from '../../../../../lib/campaign-link-rules';
+import { arrivalsWords, daysOff, GONE, linkAddress, NAME_MAX, readPlace, shortAddress } from '../../../../../lib/campaign-link-rules';
 import { encodeQr, qrRows, qrSvg } from '../../../../../lib/qr';
 import '../../../../../styles/admin-audience.css';
 import '../../../../../styles/admin-campaigns.css';
@@ -23,7 +24,7 @@ const notFound = () => new Response('Not found.', { status: 404 });
 if (!getLink(user, id)) return notFound();
 const PATH = '/admin/audience/links';
 
-let error = '';
+let error = '', wrongName = false;
 let typed: string | null = null;
 if (Astro.request.method === 'POST') {
   const form = await readFormLimited(Astro.request, 4 * 1024);
@@ -40,7 +41,7 @@ if (Astro.request.method === 'POST') {
     if (!saved) { Astro.response.status = 400; error = 'That was not understood.'; }
     else if (saved.ok) return Astro.redirect(action === 'delete' ? `${PATH}?n=deleted` : `${PATH}/${id}?n=${action}`, 303);
     else if (saved.status === 404) return notFound();
-    else { Astro.response.status = saved.status; error = saved.error; }
+    else { Astro.response.status = saved.status; error = saved.error; wrongName = saved.field === 'name'; }
   }
 }
 
@@ -54,15 +55,16 @@ const url = linkAddress(base, link.path, link.source, link.medium, link.campaign
 const qr = encodeQr(url);
 const page = (await namePages([link.path], (action) => can(user, action))).get(link.path)!;
 const arrivals = linkArrivals(days).get(link.id) ?? 0;
-const made = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${link.since}T00:00:00Z`));
+const cover = linkCover(days)(link.since);
+const date = (day: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
 const self = `${PATH}/${link.id}`;
 ---
 <Admin title={link.name} current="audience">
   <p class="admin-eyebrow">Campaign link</p>
-  <h1>{link.name}</h1>
+  <h1 class="cl-name">{link.name}</h1>
   <AudienceTabs current="links" />
   {said && <p class="admin-ok" role="status">{said}</p>}
-  {error && <p class="admin-error" role="alert">{error}</p>}
+  {error && !wrongName && <p class="admin-error" role="alert">{error}</p>}
   {link.archived && <p class="admin-note">This link is archived. It still opens its page and is still counted.</p>}
 
   {confirming ? (
@@ -80,41 +82,44 @@ const self = `${PATH}/${link.id}`;
     </section>
   ) : (
     <>
+      {!page.href && !page.opens && <p class="admin-error" role="note">{GONE}</p>}
+      <div class="cl-top">
+        <section class="admin-card au-card cl-card" aria-labelledby="cl-qr">
+          <h2 id="cl-qr">QR code</h2>
+          <div class="cl-code cl-big" set:html={qrSvg(qr, `QR code for ${link.name}`)} />
+          <div class="cl-actions">
+            <a class="cms-btn" href={`${self}/qr.svg`} download>Download SVG (for print)</a>
+            <button class="cms-btn secondary" type="button" data-png={qrRows(qr)} data-file={`qr-${link.campaign}.png`} hidden>Download PNG</button>
+            <a class="cms-btn secondary" href={`${self}/print`}>Printable page</a>
+          </div>
+          <p class="cl-said" id="cl-png-said" role="alert"></p>
+        </section>
+
+        <section class="admin-card au-card cl-card" aria-labelledby="cl-results">
+          <h2 id="cl-results">Results</h2>
+          <p class="au-number">{arrivalsWords(arrivals, SMALL_CAMPAIGN)}</p>
+          <p class="cl-meta">arrivals in the last {periodLabel(days)}</p>
+          <nav class="au-periods" aria-label="Time"><ul>{PERIODS.map((p) => <li><a href={`${self}?days=${p}`} aria-current={p === days ? 'page' : undefined}>{periodLabel(p)}</a></li>)}</ul></nav>
+          <p class="admin-note">{cover.later ? `Numbers are kept from ${date(cover.from)}, so arrivals before that are not in them.` : `Counted from ${date(cover.from)}, the day the link was made.`}{cover.off > 0 && ` ${daysOff(cover.off)}`}</p>
+          <details>
+            <summary>What is counted</summary>
+            <p class="admin-note">An arrival is one opening of this link. It is not a person: someone who opens it twice counts twice, and a link passed on counts too. People who ask not to be tracked, who have JavaScript off or who are signed in here are not counted.</p>
+            <p class="admin-note">Below {SMALL_CAMPAIGN}, the exact number is not given, not even when it is none, because a link may have been meant for one person.</p>
+          </details>
+        </section>
+      </div>
+
       <section class="admin-card au-card cl-card" aria-labelledby="cl-the-link">
         <h2 id="cl-the-link">The link</h2>
-        <code class="cl-address">{url}</code>
-        <div class="cl-actions"><button class="cms-btn" type="button" data-copy={url} hidden>Copy link</button></div>
-        <dl class="cl-facts">
-          <dt>Opens</dt>
-          <dd>{page.href ? <a href={page.href}>{page.title}</a> : `${page.title} (not on the site now)`}</dd>
-          <dt>Used on</dt>
-          <dd>{readPlace(link.place)?.label ?? link.place}</dd>
-          <dt>Campaign words</dt>
-          <dd>Source: {link.source}, medium: {link.medium}, campaign: {link.campaign}</dd>
-          <dt>Made on</dt>
-          <dd>{made}</dd>
-        </dl>
-      </section>
-
-      <section class="admin-card au-card cl-card" aria-labelledby="cl-qr">
-        <h2 id="cl-qr">QR code</h2>
-        <div class="cl-code cl-big" set:html={qrSvg(qr, `QR code for ${link.name}`)} />
-        <div class="cl-actions">
-          <a class="cms-btn secondary" href={`${self}/qr.svg`} download>Download SVG (for print)</a>
-          <button class="cms-btn secondary" type="button" data-png={qrRows(qr)} data-file={`qr-${link.campaign}.png`} hidden>Download PNG</button>
-          <a class="cms-btn secondary" href={`${self}/print`}>Printable page</a>
+        <div class="cl-copyline">
+          <code class="cl-address" id="cl-url">{url}</code>
+          <CopyButton url={url} address="cl-url" />
         </div>
-        <p class="cl-said" id="cl-said" role="status"></p>
-        <p class="admin-note">Scan it with a phone before you print many. To type it from paper, use {shortAddress(base, link.path)}; visits typed that way are not counted for this link.</p>
+        <p class="cl-opens">{page.href ? <>Opens <a href={page.href}>{page.title}</a></> : page.opens ? <>Made for {page.title}. That address now opens <a href={page.opens.href}>{page.opens.title}</a>.</> : `Made for ${page.title} (not on the site now)`}</p>
+        <p class="admin-note">Print the code at least 1 inch (2.5 cm) wide, larger for a poster read from a distance, and keep its white edge. Scan it with a phone before you print many. To type the address from paper, use {shortAddress(base, link.path)}; visits typed that way are not counted for this link.</p>
+        <p class="cl-meta">Used on: {readPlace(link.place)?.label ?? link.place}. Source: {link.source}, medium: {link.medium}, campaign: {link.campaign}. Made on {date(link.since)}.</p>
       </section>
-
-      <section class="admin-card au-card cl-card" aria-labelledby="cl-results">
-        <h2 id="cl-results">Results</h2>
-        <nav class="au-periods" aria-label="Time"><ul>{PERIODS.map((p) => <li><a href={`${self}?days=${p}`} aria-current={p === days ? 'page' : undefined}>{periodLabel(p)}</a></li>)}</ul></nav>
-        <p class="au-number">{arrivalsWords(arrivals, SMALL_CAMPAIGN)}</p>
-        {arrivals >= SMALL_CAMPAIGN && <p class="cl-meta">arrivals in the last {periodLabel(days)}</p>}
-        <p class="admin-note">An arrival is one opening of this link. It is not a person: someone who opens it twice counts twice. People who ask not to be tracked, who have JavaScript off or who are signed in here are not counted, and a link passed on by email or message counts too. Fewer than {SMALL_CAMPAIGN} are not given as a number, because such a link may have been meant for one person. Counting is from {made}.</p>
-      </section>
+      <p class="visually-hidden" id="cl-said" role="status"></p>
 
       <section class="admin-card au-card cl-card" aria-labelledby="cl-manage">
         <h2 id="cl-manage">Change</h2>
@@ -124,7 +129,8 @@ const self = `${PATH}/${link.id}`;
           <input type="hidden" name="version" value={link.version} />
           <div>
             <label for="cl-rename">Name</label>
-            <input id="cl-rename" name="name" required maxlength={NAME_MAX} value={typed ?? link.name} autocomplete="off" aria-describedby="cl-rename-help" />
+            <input id="cl-rename" name="name" required maxlength={NAME_MAX} value={typed ?? link.name} autocomplete="off" aria-describedby={wrongName ? 'cl-rename-error cl-rename-help' : 'cl-rename-help'} aria-invalid={wrongName ? 'true' : undefined} autofocus={wrongName} />
+            {wrongName && <p class="admin-error" role="alert" id="cl-rename-error">{error}</p>}
             <p class="admin-note" id="cl-rename-help">Only the name can change. For another page or tag, make a new link.</p>
           </div>
           <div class="cl-go"><button class="cms-btn secondary" type="submit">Save name</button></div>

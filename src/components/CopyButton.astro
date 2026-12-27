@@ -1,0 +1,7 @@
+---
+// Copies a campaign link (issue #280). What happened is said on the button itself: its three wordings lie on top of each
+// other, so nothing moves. src/scripts/campaign-links.ts shows it and says the result to screen readers (#cl-said).
+interface Props { url: string; /** The id of the element that shows the address, selected when copying is refused. */ address: string; name?: string }
+const { url, address, name } = Astro.props;
+---
+<button class="cms-btn secondary cl-copybtn" type="button" data-copy={url} data-address={address} hidden><span data-when="idle">Copy link</span><span data-when="done">Copied</span><span data-when="refused">Not copied</span>{name && <span class="visually-hidden"> {name}</span>}</button>

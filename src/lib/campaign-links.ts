@@ -4,14 +4,14 @@
 import { getDb } from './db';
 import { audit } from './auth/audit';
 import { tx } from './drafts';
-import { exists, flush, seen, type Reach } from './audience';
+import { exists, flush, forgetLinkWords, hasArrivals, seen, type Reach } from './audience';
 import { can, linkReach, type Actor } from './permissions';
 import { getPublicStories } from './public-stories';
 import { sections } from './sections';
 import { sitePathOff } from './features';
 import { viewingNow } from './view-context';
 import { zoneDay } from './organization';
-import { LINK_MAX, NAME_MAX, cleanName, readPlace, slugTag, tagProblem } from './campaign-link-rules';
+import { LINK_MAX, NAME_MAX, cleanName, readPlace, slugTag, tagProblem, tagWith } from './campaign-link-rules';
 
 export interface Link {
   id: number; name: string; path: string; place: string; source: string; medium: string; campaign: string;
@@ -101,19 +101,30 @@ export async function createLink(actor: Actor, input: NewLink, ip: string): Prom
   if (wrong) return no(400, typed ? wrong : `No campaign tag could be made from the name. ${wrong} Type one under “Campaign tag”.`, 'tag');
   // What is still waiting in memory counts when a tag is asked about below.
   if (!viewingNow()) flush();
-  return tx((): Saved => {
+  const saved = tx((): Saved => {
     const reach = linkReach(actor);
     if (!within(reach, path)) return no(400, 'You can make links to the stories of your own sections or groups only.', 'page');
     const db = getDb();
     const { n } = db.prepare('SELECT COUNT(*) AS n FROM audience_links WHERE deleted_at IS NULL').get() as { n: number };
     if (Number(n) >= LINK_MAX) return no(409, `There are already ${LINK_MAX} links, the most there can be. Delete one you no longer need first.`);
-    const words = [place.source, place.medium, tag];
-    if (db.prepare('SELECT 1 FROM audience_links WHERE source = ? AND medium = ? AND campaign = ?').get(...words)) {
+    const words = [place.source, place.medium, tag] as const;
+    const taken = db.prepare('SELECT id FROM audience_links WHERE source = ? AND medium = ? AND campaign = ?');
+    const same = taken.get(...words) as { id: number } | undefined;
+    // Someone who sees only their own stories is told of their own links, and otherwise one thing whatever the reason, so
+    // the answer never says which tags others use, used once or counted.
+    if (reach && (same || hasArrivals(...words))) {
+      const own = same && getLink(actor, Number(same.id));
+      return no(409, own ? `Your link “${own.name}” already has the tag “${tag}” for this kind of place. Choose a different tag.` : `The tag “${tag}” can’t be used here. Choose a different one, for example with the month or the place added.`, 'tag');
+    }
+    if (same) {
       return no(409, `A link with the tag “${tag}” was already made for this kind of place, perhaps one since deleted. Its printed codes still work, so choose a different tag.`, 'tag');
     }
-    // Someone who sees only their own stories must not read, through a new link, what another link brought.
-    if (reach && db.prepare('SELECT 1 FROM audience_campaigns WHERE source = ? AND medium = ? AND campaign = ?').get(...words)) {
-      return no(409, `The tag “${tag}” is already in use on a link made elsewhere. Choose a different tag.`, 'tag');
+    // A new link starts clean, so its own page and the Audience screen always give the same number.
+    if (hasArrivals(...words)) {
+      let n = 2;
+      const free = (t: string) => !tagProblem(place, t) && !taken.get(place.source, place.medium, t) && !hasArrivals(place.source, place.medium, t);
+      while (n < 100 && !free(tagWith(tag, n))) n++;
+      return no(409, `The tag “${tag}” already has visits, from a link that was not made here. Choose a different tag${n < 100 ? `, such as “${tagWith(tag, n)}”` : ''}, so this link starts from nothing.`, 'tag');
     }
     const now = Date.now();
     const id = Number(db.prepare('INSERT INTO audience_links (name, path, place, source, medium, campaign, since, created_by, created_at, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -121,6 +132,8 @@ export async function createLink(actor: Actor, input: NewLink, ip: string): Prom
     audit('audience.link_create', { userId: actor.id, target: `audience_link:${id}`, detail: { version: 1 }, ip });
     return { ok: true, id };
   });
+  forgetLinkWords();
+  return saved;
 }
 
 /** One version-checked change to a link the person may see. */
@@ -153,9 +166,11 @@ export function archiveLink(actor: Actor, id: number, archived: boolean, version
 }
 
 export function deleteLink(actor: Actor, id: number, version: number, ip: string): Saved {
-  return change(actor, id, version, ip, 'audience.link_delete', [], (now) => {
+  const saved = change(actor, id, version, ip, 'audience.link_delete', [], (now) => {
     getDb().prepare("UPDATE audience_links SET name = '', path = '', deleted_at = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE id = ?").run(now, actor.id, now, id);
   });
+  forgetLinkWords();
+  return saved;
 }
 
 /** The key two things share when their three words are the same. */
