@@ -1,3 +1,4 @@
+import { chosenOpening } from './opening-store';
 import { parseAdditionalSections, currentPlace } from './sections';
 import { getDb } from './db';
 import { publishingRules } from './publishing';
@@ -57,6 +58,7 @@ export function editorialSnapshot(id: number, f: DraftFields, was?: number): Edi
   fields.searchTitle = search?.t ?? '';
   fields.searchDescription = search?.x ?? '';
   fields.focusWords = search?.f ?? '';
+  fields.openingDesign = chosenOpening(id); // issue #274; a revision saved before openings has no key, so it keeps the choice
   const rows = getDb().prepare('SELECT id, media_key, alt, caption, focal_x, focal_y, zoom, fit, fit_fill FROM draft_photos WHERE draft_id=? ORDER BY position, id').all(id) as Record<string, unknown>[];
   const photos = rows.map((p) => ({ id: Number(p.id), key: String(p.media_key), alt: String(p.alt), caption: String(p.caption), focalX: Number(p.focal_x), focalY: Number(p.focal_y), zoom: Number(p.zoom), fit: photoFit(p.fit), fitFill: photoFitFill(p.fit_fill) }));
   const t = draftTranslation(id, was);

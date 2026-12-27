@@ -2,7 +2,7 @@
 // add, move or undo). Pure; every value is escaped here. The field names are the ones dataFromForm() reads.
 import { esc, type StoryInfo } from './newsletter-email.ts';
 import {
-  ALIGNS, BACKGROUNDS, BACKGROUND_NAMES, DESIGN_LATER, LIMITS, PLACES, TYPE_NAMES, textLimit, wordColor,
+  ALIGNS, BACKGROUNDS, BACKGROUND_NAMES, LIMITS, PLACES, TYPE_NAMES, textLimit, wordColor,
   type Block, type EditionData,
 } from './newsletter-data.ts';
 
@@ -14,6 +14,8 @@ export interface FieldContext {
   stories: Record<string, (StoryInfo & { photos: PictureChoice[] }) | null>;
   /** Photos that can be copied: from the offered stories and the photo library. */
   choices: PictureChoice[];
+  /** Studio designs that have a picture. */
+  designs: PictureChoice[];
   readOnly?: boolean;
 }
 
@@ -74,14 +76,16 @@ function fields(b: Block, data: EditionData, ctx: FieldContext, about: string): 
     const link = b.links[i] ?? { label: '', url: '' };
     return `<div class="nl-link">${field(`${p}ln${i}`, `Name ${i + 1}`, input(`${p}ln${i}`, link.label, LIMITS.label))}${field(`${p}lu${i}`, `Link ${i + 1}`, input(`${p}lu${i}`, link.url, LIMITS.url, 'inputmode="url" placeholder="https://"'))}</div>`;
   }).join('');
-  if (b.type === 'design') return `<p class="nl-hint">${esc(DESIGN_LATER)}</p>`;
+  if (b.type === 'design') return `<div class="nl-picture"><div data-shot="${b.id}">${shotHtml(b, ctx.pictures, about)}</div>`
+    + field(`${p}source`, 'Use a design from Studio', select(`${p}source`, [['', ctx.designs.length ? 'Choose a design' : 'No design to choose'], ...ctx.designs.map((c) => [c.from, c.label] as const)], '').replace('<select ', '<select data-source '), ctx.designs.length ? 'The design as it is now, in its wide shape. A later change in Studio doesn’t change this email: choose it again.' : 'Open a design in Studio and save it. Then it is here.')
+    + '</div>' + altField(b, 'Describe the design, with the words in it') + field(`${p}url`, 'Link (optional)', input(`${p}url`, b.url, LIMITS.url, 'inputmode="url" placeholder="https://"'));
   return '<p class="nl-hint">A line between parts.</p>';
 }
 
 function styleFields(b: Block, data: EditionData): string {
   const p = `b${b.id}_`;
   const backgrounds = [...new Set([...BACKGROUNDS, data.settings.color, b.bg])];
-  const words = b.type !== 'divider' && b.type !== 'picture';
+  const words = b.type !== 'divider' && b.type !== 'picture' && b.type !== 'design';
   return `<details class="nl-style" data-keep="${b.id}"><summary>Style</summary>`
     + field(`${p}bg`, 'Background', select(`${p}bg`, backgrounds.map((c) => [c, c === data.settings.color && c ? 'Main color' : BACKGROUND_NAMES[c] ?? c] as const), b.bg))
     + (words ? `<div class="nl-field"><label class="nl-check"><input type="checkbox" name="${p}colorOn"${b.color ? ' checked' : ''}> Own ${b.type === 'button' ? 'button' : 'word'} color</label><label for="${p}color" class="nl-sr">${b.type === 'button' ? 'Button' : 'Word'} color</label><input id="${p}color" name="${p}color" type="color" value="${b.color || (b.type === 'button' ? data.settings.color : wordColor(b, data.settings))}" data-turns="${p}colorOn"></div>`

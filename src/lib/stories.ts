@@ -55,6 +55,7 @@ export interface PublicStory {
     /** How the photos are arranged on the page (src/lib/photo-layouts.ts). Missing means 'one', the original look. */
     photoLayout?: string;
     /** The page design (src/lib/story-design.ts). Missing means 'standard'. */
+    opening?: string | null;
     storyDesign?: string;
     /** Set only when the byline links to a visible author profile (issue #184): its address. Not part of any feed. */
     authorPage?: string;

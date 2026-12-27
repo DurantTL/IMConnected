@@ -132,7 +132,7 @@ function readStory(file) {
   if (!['one', 'twoUp', 'heroGrid', 'mosaic', 'stack', 'carousel', 'threeUp'].includes(photoLayout)) throw new Error(`unknown photoLayout "${photoLayout.slice(0, 40)}"`);
   // Story design (issue #193). Absent means "keep what the database has" (Standard for a new story).
   const storyDesign = fm.storyDesign === undefined || fm.storyDesign === null ? undefined : String(fm.storyDesign);
-  if (storyDesign !== undefined && !['standard', 'feature', 'photoEssay'].includes(storyDesign)) throw new Error(`unknown storyDesign "${storyDesign.slice(0, 40)}"`);
+  if (storyDesign !== undefined && !['standard', 'feature', 'photoEssay', 'scrollScenes'].includes(storyDesign)) throw new Error(`unknown storyDesign "${storyDesign.slice(0, 40)}"`);
   const dropCap = fm.dropCap === undefined || fm.dropCap === null ? undefined : fm.dropCap === true;
   // Content type (issue #259). Absent means "keep what the database has".
   const contentType = fm.contentType === undefined || fm.contentType === null ? undefined : String(fm.contentType);

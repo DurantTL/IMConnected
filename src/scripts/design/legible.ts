@@ -7,7 +7,7 @@ import { placed, tallness } from '../../lib/design-layout';
 import { contrast, toHex } from '../../lib/design-color';
 
 const WIDTH = 240;
-/** The box the renderer draws where a photo is missing (admin-design-canvas.css). */
+/** The box the renderer draws where a photo is missing (design-canvas.css). */
 const NO_PHOTO = '#dfe5e8';
 type Ctx = CanvasRenderingContext2D;
 export type Picture = HTMLImageElement | 'loading' | null;

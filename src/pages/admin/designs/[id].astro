@@ -1,20 +1,23 @@
 ---
 // One design (issue #273). The server draws it and offers a plain form that works without JavaScript; with JavaScript,
-// src/scripts/design-editor.ts takes the page over (dragging, keys, undo). Both save through design-store.ts, and a
-// design never changes its draft.
+// src/scripts/design-editor.ts takes the page over (dragging, keys, undo). Both save through design-store.ts, and
+// changing the design that opens the story counts as a change of the story (opening-store.ts).
 import Admin from '../../../layouts/Admin.astro';
 import { can } from '../../../lib/permissions';
+import DesignExport from '../../../components/DesignExport.astro';
+import { chosenOpening, setOpening } from '../../../lib/opening-store';
+import { oldWords } from '../../../lib/opening';
 import { getDraft } from '../../../lib/drafts';
-import { DESIGN_MESSAGES, deleteDesign, designAccess, designPhotos, designStory, getDesign, listTemplates, photoLookup, saveDesign, saveTemplate, type DesignError } from '../../../lib/design-store';
+import { DESIGN_MESSAGES, deleteDesign, designAccess, designPhotos, designStory, getDesign, listTemplates, photoLookup, saveDesign, savePicture, pageMark, saveTemplate, designPicture, SMALL, type DesignError } from '../../../lib/design-store';
 import { DESIGN_LIMITS, EDITOR_SIZES, IDEAS, SHAPES, SIZES, parseDesign, type Design, type IdeaKey, type SizeKey } from '../../../lib/design-data';
 import { FULL, NO_PHOTOS, PHOTO_LEFT, addLayer, bgFields, copyLayer, currentKeys, fieldValue, fillBackground, layerFields, moveLayer, removeLayer, setField, type Field } from '../../../lib/design-edit';
-import { fromTemplate, makeIdea } from '../../../lib/design-ideas';
+import { fromTemplate, makeIdea, withStoryWords } from '../../../lib/design-ideas';
 import { designWords, layerName, renderDesign } from '../../../lib/design-render';
 import { OTHER_USER, otherUser } from '../../../lib/page-user';
 import { jsonResponse, readFormLimited } from '../../../lib/draft-http';
 import { centralTime } from '../../../lib/central-time';
 import '../../../styles/admin-design-fonts.css';
-import '../../../styles/admin-design-canvas.css';
+import '../../../styles/design-canvas.css';
 import '../../../styles/admin-designs.css';
 export const prerender = false;
 
@@ -26,6 +29,12 @@ const stored = id ? getDesign(id) : null;
 if (!stored) return notFound();
 let access = designAccess(user, stored.draftId);
 if (access === 'hidden') return notFound();
+// The small copy for the lists (issue #274), private like the page.
+if (Astro.request.method === 'GET' && Astro.url.searchParams.has('thumb')) {
+  const small = designPicture(id);
+  if (!small) return notFound();
+  return new Response(small.bytes, { headers: { 'content-type': small.type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } });
+}
 
 const asked = Astro.url.searchParams.get('size') as SizeKey;
 const size: SizeKey = EDITOR_SIZES.includes(asked) ? asked : 'wide';
@@ -57,7 +66,22 @@ if (Astro.request.method === 'POST') {
     const posted = Number(form.get('version'));
     version = posted;
     const back = (n: string) => Astro.redirect(`/admin/designs/${id}?size=${size}&n=${n}`, 303);
-    if (verb === 'delete') {
+    if (verb === 'thumb') {
+      const file = form.get('thumb');
+      if (!(file instanceof File) || file.size > SMALL.bytes) return jsonResponse(400, { ok: false, message: 'That picture is too large.' });
+      const done = savePicture(user.id, id, posted, new Uint8Array(await file.arrayBuffer()), String(form.get('from') ?? ''));
+      return done.ok ? jsonResponse(200, { ok: true }) : jsonResponse(STATUS[done.error], { ok: false, message: done.message || DESIGN_MESSAGES[done.error] });
+    } else if (verb === 'opening') {
+      const done = setOpening(user.id, stored.draftId, arg === 'off' ? 0 : id, user);
+      if (done.ok) return back(arg === 'off' ? 'ordinary' : 'opening');
+      version = stored.version;
+      refuse(done.error, done.message);
+    } else if (verb === 'words') {
+      // The words button on its own: the saved design, with the story's title and summary as they are now.
+      const done = saveDesign(user.id, id, posted, stored.name, withStoryWords(stored.design, story));
+      if (done.ok) return back('words');
+      refuse(done.error, done.message);
+    } else if (verb === 'delete') {
       if (form.get('sure') !== '1') refuse('invalid', 'Tick “Yes, delete this design” first.');
       else {
         const done = deleteDesign(user.id, id, posted);
@@ -117,7 +141,7 @@ if (Astro.request.method === 'POST') {
   }
 } else if (Astro.request.method !== 'GET' && Astro.request.method !== 'HEAD') return new Response(null, { status: 405 });
 
-const notice = { saved: 'Design saved.', template: 'Design and template saved.', nophoto: `Design saved. ${NO_PHOTOS}`, left: PHOTO_LEFT }[Astro.url.searchParams.get('n') ?? ''] ?? '';
+const notice = { saved: 'Design saved.', words: 'The design has the story’s words now, and it is saved.', template: 'Design and template saved.', nophoto: `Design saved. ${NO_PHOTOS}`, left: PHOTO_LEFT, opening: 'This design now opens the story. Readers see it after you publish the story.', ordinary: 'The story has its ordinary opening again. Readers see it after you publish the story.' }[Astro.url.searchParams.get('n') ?? ''] ?? '';
 const draft = getDraft(stored.draftId)!;
 const editable = access === 'write' && !stored.newer;
 const lookup = photoLookup(stored.draftId);
@@ -126,6 +150,12 @@ const used = [design.bg.photo ? design.bg.key : null, ...design.layers.map((l) =
 const gone = used.filter((k) => k && !lookup(k)).length;
 const templates = editable ? listTemplates() : [];
 const state = editable ? JSON.stringify({ design, version, size, name, story, photos: photos.map((p, i) => ({ key: p.key, src: p.src, label: photoChoices[i][1] })), aliases, templates: templates.map((t) => ({ id: t.id, name: t.name, design: t.design })), user: user.id, url: `/admin/designs/${id}` }).replace(/</g, '\\u003c') : '';
+const opens = chosenOpening(stored.draftId) === id;
+// Words that are no longer the story's keep a design from opening it (issue #274).
+const old = editable ? oldWords(design, { title: draft.title, dek: draft.dek }) : [];
+const mayOpen = access === 'write' && !draft.announcement && !draft.contentType;
+// What "Save as a picture or video" draws from, for anyone who may look.
+const exported = JSON.stringify({ from: pageMark(stored.draftId), design, size, story, photos: photos.map((p) => ({ key: p.key, src: p.src })), aliases }).replace(/</g, '\\u003c');
 const value = (target: number | 'bg', key: string) => fieldValue(design, size, target, key);
 ---
 <Admin title={`Studio: ${stored.name}`} current="designs" wide>
@@ -135,7 +165,27 @@ const value = (target: number | 'bg', key: string) => fieldValue(design, size, t
       <a class="ds-story" href={`/admin/drafts/${draft.id}`} title={draft.title}>Story: {draft.title || 'Untitled story'}</a>
       <a href={`/admin/designs?draft=${draft.id}`}>This story’s designs</a>
     </p>
+    <button class="cms-btn secondary" type="button" id="ds-export-open" hidden>Save as picture or video</button>
   </div>
+  <div class="ds-opening">
+    {opens && <p class="admin-note" id="ds-opens">This design opens the story page.{editable && ' Changing it changes the story: an approval may end, and readers see it after you publish the story.'}</p>}
+    {old.length > 0 && (
+      <form method="post" action={`/admin/designs/${id}?size=${size}`} id="ds-old-words">
+        <input type="hidden" name="page_user" value={user.id} />
+        <input type="hidden" name="version" value={version} />
+        <p class="admin-note">The {old.length > 1 ? 'title and summary here are' : `${old[0]} here is`} not the story’s.{opens && ' Readers will see the ordinary opening until they match.'}</p>
+        <button class="cms-btn secondary" type="submit" name="do" value="words">Use the story’s words in the design</button>
+      </form>
+    )}
+    {mayOpen && (
+      <form method="post" action={`/admin/designs/${id}?size=${size}`}>
+        <input type="hidden" name="page_user" value={user.id} />
+        <button class="cms-btn secondary" type="submit" name="do" value={opens ? 'opening:off' : 'opening'}>{opens ? 'Use the ordinary opening' : 'Use as this story’s opening'}</button>
+      </form>
+    )}
+  </div>
+  <script type="application/json" id="ds-export" set:html={exported} />
+  <DesignExport />
   {notice && <p class="admin-ok" role="status">{notice}</p>}
   {error && <p class="admin-error" role="alert">{error} {conflict && <a href={`/admin/designs/${id}?size=${size}`} target="_blank" rel="noopener">Open the latest version</a>}</p>}
   {stored.newer && <p class="admin-error" id="ds-newer">{DESIGN_MESSAGES.newer}</p>}

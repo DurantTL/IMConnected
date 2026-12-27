@@ -140,10 +140,18 @@ export function toTemplate(design: Design): Design {
 export function fromTemplate(template: Design, story: StoryWords, photo: string): Design {
   const d = structuredClone(template);
   d.bg.key = photo;
+  for (const layer of d.layers) if (layer.type === 'photo') layer.key = photo;
+  return withStoryWords(d, story);
+}
+
+/** The design with the story's title and summary, as they are now, in the blocks made for them, sized to the room they had. */
+export function withStoryWords(design: Design, story: StoryWords): Design {
+  const d = structuredClone(design);
   for (const layer of d.layers) {
-    if (layer.type === 'photo') layer.key = photo;
     if (layer.type !== 'text') continue;
-    layer.text = roleWords(layer.role, story, layer.text);
+    const text = roleWords(layer.role, story, layer.text);
+    if (layer.text === text) continue; // blocks that already say it keep their size
+    layer.text = text;
     if (layer.role === 'other') continue;
     const fit = (spot: { w: number; s?: number; room?: number }, most: number) => (spot.room ? fitSize(layer.text, layer as TextLayer, spot.w, spot.room, most) : most);
     for (const place of Object.values(layer.at ?? {})) place.s = fit(place, place.s ?? layer.s);

@@ -125,3 +125,20 @@ body.admin .admin-main:has(> .ds-head) { padding-top: 12px; padding-bottom: 32px
 }
 @media (prefers-reduced-motion: no-preference) { .ds-chip { transition: background-color .15s; } }
 .admin :is(.ds-panel, .ds-bar) .cms-btn + .cms-btn { margin-left: 0; }
+
+/* Save as a picture or video, the story opening, and stored small copies (issue #274). */
+.ds-export { width: min(30rem, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; padding: 20px; border: 1px solid var(--adm-line); border-radius: 12px; background: var(--adm-card); color: var(--adm-ink); }
+.ds-export::backdrop { background: rgb(8 16 20 / .55); }
+.ds-export h2 { margin: 0 0 8px; font-size: 1.15rem; }
+.ds-export .ds-field, .ds-export fieldset { margin: 0 0 10px; }
+.ds-export select { width: 100%; min-height: 44px; }
+.ds-kinds { display: flex; flex-wrap: wrap; gap: 0 18px; padding: 0; border: 0; }
+.ds-kinds .ds-check { min-height: 44px; }
+.ds-export-status:empty { margin: 0; }
+.ds-export a[data-download] { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.ds-export .ds-row button { min-height: 44px; }
+.ds-opening { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 12px; }
+.ds-opening form { margin: 0; }
+.ds-opening button, .ds-head button { min-height: 44px; }
+.ds-thumb img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; }
+.ds-export [hidden] { display: none !important; }

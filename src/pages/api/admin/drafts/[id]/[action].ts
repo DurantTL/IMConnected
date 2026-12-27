@@ -32,6 +32,7 @@ import { adminPhotoSrc } from '../../../../../lib/admin-photo';
 import { forgetUpload, isUploadId, noteUpload, uploadState, type UploadReceipt } from '../../../../../lib/upload-receipts';
 import { copyToDraft } from '../../../../../lib/media-library';
 import { designProblemText, startsWithPlainLetter } from '../../../../../lib/story-design';
+import { openingState } from '../../../../../lib/opening-store';
 import { draftDesignState } from '../../../../../lib/story-design-state';
 import { renderStoryBlocksSafe } from '../../../../../lib/story-block-render';
 import { escapeHtml, restrictPreviewImages } from '../../../../../lib/markdown';
@@ -176,7 +177,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     const opener = draftPhotos[0];
     const designNote = problem ? `<p class="design-note"><strong>Shown as Standard.</strong> ${escapeHtml(designProblemText(problem, state.photo))}</p>` : '';
     let openerHtml = '', photosHtml = '', bodyClass = '';
-    if (design !== 'standard') {
+    if (design !== 'standard' && design !== 'scrollScenes') {
       const figure = (p: typeof draftPhotos[number], framed: boolean) => {
         const point = { ...p, ...focus.get(p.id) };
         const src = adminPhotoSrc(p);
@@ -190,6 +191,12 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       if (rest) photosHtml = `<section class="${design === 'photoEssay' ? 'essay' : 'others'}" aria-label="Photos">${rest}</section>`;
       bodyClass = design === 'photoEssay' ? 'design-essay' : `design-feature${(fields.dropCap ?? draft.dropCap) && startsWithPlainLetter(html) ? ' has-drop-cap' : ''}`;
     }
+    // Issue #274: the preview runs no scripts and loads no fonts, so these two are only said here.
+    const chosenOpeningId = fields.openingDesign ?? openingState(draft.id).chosen;
+    const openingNote = [
+      chosenOpeningId ? `This story opens with one of its Studio designs.${featureOn('designs') ? ' Look at it in Studio.' : ''}` : '',
+      design === 'scrollScenes' ? 'Scroll scenes are shown still here: the page has each photo stay while the words move over it.' : '',
+    ].filter(Boolean).map((words) => `<p class="design-note">${words}</p>`).join('');
     if (bulletin) {
       const first = draftPhotos[0];
       const hasFirst = fields.storyBlocks?.length ? storyBlockPhotos(fields.storyBlocks).some((p) => p.photoId === first?.id) : usedPreviewPhotos.has(0);
@@ -206,7 +213,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     const photoSize = usesPhotoSize(fields.storyBlocks);
     if (photoSize) html = `<div class="prose">${html}</div>`;
     const byline = [fields.author, fields.authorTitle, fields.church].filter(Boolean).map(escapeHtml).join(' · ');
-    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(fields.title || 'Untitled story')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:; media-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}.by{font:600 .85rem system-ui,sans-serif;color:#555}img{max-width:100%;height:auto}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}${designNote ? DESIGN_NOTE_CSS : ''}${bodyClass ? DESIGN_PREVIEW_CSS : ''}</style></head><body${bodyClass ? ` class="${bodyClass}"` : ''}><article>${designNote}<h1>${escapeHtml(fields.title || 'Untitled')}</h1>${fields.dek ? `<p class="dek">${escapeHtml(fields.dek)}</p>` : ''}${byline ? `<p class="by">${byline}</p>` : ''}${openerHtml}${bodyClass ? `<div class="text">${html}</div>` : html || '<p><em>Nothing to preview yet.</em></p>'}${photosHtml}</article></body></html>`;
+    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(fields.title || 'Untitled story')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:; media-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}.by{font:600 .85rem system-ui,sans-serif;color:#555}img{max-width:100%;height:auto}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}${designNote || openingNote ? DESIGN_NOTE_CSS : ''}${bodyClass ? DESIGN_PREVIEW_CSS : ''}</style></head><body${bodyClass ? ` class="${bodyClass}"` : ''}><article>${designNote}${openingNote}<h1>${escapeHtml(fields.title || 'Untitled')}</h1>${fields.dek ? `<p class="dek">${escapeHtml(fields.dek)}</p>` : ''}${byline ? `<p class="by">${byline}</p>` : ''}${openerHtml}${bodyClass ? `<div class="text">${html}</div>` : html || '<p><em>Nothing to preview yet.</em></p>'}${photosHtml}</article></body></html>`;
     return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}${AUDIO_CSS}${walkStoryBlocks(fields.storyBlocks ?? []).some((b) => b.type === 'clip') ? CLIP_CSS : ''}${photoSize ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : ''}</style></head>`) });
   }
 
@@ -276,7 +283,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
       note: dropped.includes(kind) ? choiceDroppedText(kind, can(user, SEES_ALL[kind])) : kind === 'topics' ? tags.topicsNote : tags.seriesNote,
       ...(dropped.includes(kind) ? { refused: true } : {}),
     });
-    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(dropped.includes('newsletter') ? { newsletter: { refused: true, note: choiceDroppedText('newsletter', false) } } : {}), ...(dropped.includes('language') ? { language: { refused: true, note: choiceDroppedText('language', false) } } : {}), ...(design ? { design } : {}) });
+    return jsonResponse(200, { ok: true, updatedAt: saved.updatedAt, savedBy: user.name, savedAt: saved.updatedAt, author: menu('author'), church: menu('church'), topics: tagMenu('topics'), series: tagMenu('series'), ...(dropped.includes('newsletter') ? { newsletter: { refused: true, note: choiceDroppedText('newsletter', false) } } : {}), ...(dropped.includes('language') ? { language: { refused: true, note: choiceDroppedText('language', false) } } : {}), ...(design ? { design } : {}), opening: (({ note, stops, fix }) => ({ note, stops, fix }))(openingState(draft.id)) });
   }
 
   // The remaining actions are plain form posts and answer with a redirect back to the editor.

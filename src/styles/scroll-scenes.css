@@ -1,0 +1,39 @@
+/* Scroll scenes (issue #274). Inlined only on a page that uses them. Still by default: each photo, then its words. Only on a
+   screen, with scripting and without a wish for less motion, does the photo stay while the words move over it (no script
+   does the moving). The words are on a solid panel in the page's own colors, so they read as well as on any story. */
+main:has(.article.design-scenes) { container-type: inline-size; }
+.scenes { margin-top: 24px; }
+.scene { margin: 0 0 40px; }
+body:not(.admin) .article figure.scene-photo { margin: 0; }
+.scene-photo a { position: relative; display: block; overflow: hidden; border-radius: var(--radius); background: var(--surface-2); cursor: zoom-in; }
+body:not(.admin) .article .prose .scene-photo img { display: block; margin: 0; width: 100%; height: auto; border-radius: 0; }
+.scene-photo figcaption { overflow-wrap: anywhere; }
+.scene-whole { display: none; }
+.scene-words { overflow-wrap: break-word; }
+.scene-words > :first-child { margin-top: 16px; }
+@media screen and (scripting: enabled) and (prefers-reduced-motion: no-preference) and (min-height: 500px) {
+  .scene { margin: 0 0 8px; }
+  body:not(.admin) .article figure.scene-photo { position: sticky; top: 0; height: 100svh; width: 100cqw; margin-left: calc(50% - 50cqw); display: flex; flex-direction: column; background: var(--surface-2); }
+  .scene-photo a { flex: 1; min-height: 0; border-radius: 0; }
+  body:not(.admin) .article .prose .scene-photo img { height: 100%; object-fit: cover; }
+  /* The site's header scrolls away, so the photo stays at the very top of the window with nothing empty above it. */
+  /* The photo fills the screen, cut around its focal point. The whole one is a press away: this is part of its link. (A photo the
+     editor set to be shown whole stays whole, by its own style, on its own background.) */
+  .scene-whole { position: absolute; top: 12px; right: 12px; display: block; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: 600 .8125rem/1.2 var(--sans); }
+  .scene-photo a[data-fit] .scene-whole { display: none; }
+  body:not(.admin) .article .scene-photo figcaption { margin: 0; padding: 8px var(--gutter); background: var(--surface); }
+  .scene-words { position: relative; z-index: 1; width: min(34rem, 100% - 8px); margin: -22svh auto 0 0; padding: 20px 22px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .scene-words > :first-child { margin-top: 0; }
+  .scene-words > :last-child { margin-bottom: 0; }
+  /* The photo stays on its own for a moment after its words have gone. */
+  .scene::after { content: ''; display: block; height: 35svh; }
+  .scene:last-child::after { height: 0; }
+}
+@media screen and (scripting: enabled) and (prefers-reduced-motion: no-preference) and (min-height: 500px) and (max-width: 767px) {
+  /* The photo shows on both sides of the words, and above them until they reach the top. */
+  .scene-words { width: calc(100% - 16px); margin-left: auto; margin-right: auto; padding: 18px; }
+}
+@media print {
+  .scene { margin: 0 0 16px; }
+  .scene-photo { break-inside: avoid; }
+}

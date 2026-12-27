@@ -520,3 +520,5 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
 .editor-studio .tr-versions li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-top: 1px solid var(--line); }
 .editor-studio .tr-versions a { display: inline-flex; align-items: center; min-height: 44px; }
 .editor-studio .tr-state { font-weight: 700; }
+.ed-sidebar .ed-opening { display: grid; gap: 4px; margin-top: 16px; }
+.ed-sidebar .ed-opening select { width: 100%; min-height: 44px; }

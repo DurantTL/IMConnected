@@ -207,6 +207,8 @@ As before, disable Contributor, Section editor **and custom-role** accounts befo
 
 **Family notices** (issue #270, migration `082_family_notices.sql`, additive): `family_notices`, `family_notice_contacts` (the sender, apart so it is read only where needed), `family_settings` (one row) and `family.manage` seeded for administrators and Editors. Photos are `DATA_DIR/uploads/family/<id>/<sha>.<ext>` (backed up, never under `media/`). The daily retention run deletes sender details 180 days after the first decision (`first_decided_at`), set-aside or taken-down notices after 30 days and undecided ones 180 days after their last change, then clears the details from the database files (`family_scrub_pending`). Custom roles that manage people and held everything the Editor role did also get `family.manage`. **Rolling back** to the release before it is safe: it ignores the tables, the folder and the permission, so `/family-notices/…` is "page not found" and nothing is deleted there. A home page layout saved here keeps its `notices` block there (hidden from view, kept by its saves). A saved menu link to `/family-notices/` leads to "page not found" there.
 
+**Story openings and scroll scenes** (issue #274, migration `085_story_openings.sql`, additive): `drafts.opening_design` (NULL keeps what the story has, 0 none), `stories.opening` (the published snapshot, JSON) and `design_thumbs` (small copies of designs). Neither is part of the story file format. **Rolling back** to the release before it is safe: it ignores them, so stories show their ordinary opening, and `scrollScenes` reads as Standard. A story that is not changed there has both again after updating. A story published there (or a draft opened or saved there) keeps its stored opening, but its **Scroll scenes become Standard for good**: that release writes the design it read. Choose Scroll scenes again after updating. Small copies of a changed or deleted photo go even while that release runs: two triggers in the migration remove them.
+
 ## Writing stories directly
 
 Write stories in the dashboard (**New story** in `/admin`). The Markdown format below is the archive format in `src/content/stories/` (frozen: the site does not read it, except once when adopting) and the format `scripts/import-git-stories.mjs` reads for a story committed by hand:
@@ -230,7 +232,7 @@ imageCaption: ""         # visible caption under the lead photo, plain text up t
 photoCaptions: []        # visible caption for each of `photos`, same order (optional)
 keyPoints: []            # optional up to three short plain-text lines shown in a "Key points" box (default none; the import script ignores it)
 photoLayout: one         # one | twoUp | heroGrid | mosaic | stack | carousel | threeUp (optional, default one): how the story page arranges the photos
-storyDesign: standard    # standard | feature | photoEssay (optional; absent keeps the database's choice, standard for a new story)
+storyDesign: standard    # standard | feature | photoEssay | scrollScenes (optional; absent keeps the database's choice, standard for a new story)
 dropCap: false           # optional, Feature only (absent keeps the database's value)
 storyBlocks: []          # optional structured modules; [] keeps the Markdown body below
 announcement: null      # optional {kind: event|announcement, eventDate, location, links: [{label,url}], videoUrl}

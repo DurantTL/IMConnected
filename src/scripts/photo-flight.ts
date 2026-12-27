@@ -26,6 +26,8 @@ window.addEventListener('pagehide', stopFlight);
  * the reader has just activated it, so what covers it is not asked (that keeps the press a short task).
  */
 export function thumbOf(link: HTMLElement, pressed = false): Thumb | null {
+  // A design's photos can be turned or cut to a shape (issue #274): the viewer only fades for them.
+  if (link.closest('.opening-design')) return null;
   const img = link.querySelector('img');
   if (!img || !img.complete || !img.naturalWidth) return null;
   const a = link.getBoundingClientRect();

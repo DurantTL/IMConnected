@@ -668,7 +668,7 @@ try {
     for (let i = 0; i < 150 && draftRow(id).story_design !== 'photoEssay'; i++) await delay(200);
     check('choosing a design in the editor autosaves it', draftRow(id).story_design === 'photoEssay', draftRow(id).story_design);
     const sizes = await page.locator('label.ed-design').evaluateAll((l) => l.map((x) => x.getBoundingClientRect().height));
-    check('the choices are at least 44px tall', sizes.length === 3 && sizes.every((h) => h >= 44));
+    check('the choices are at least 44px tall', sizes.length === 4 && sizes.every((h) => h >= 44));
     await page.locator('label', { hasText: 'Event' }).filter({ has: page.locator('input[name="announcementKind"]') }).click();
     await page.click('#studio-tab-settings');
     check('the note follows the content type without a reload', /always use Standard/.test(await page.locator('#design-note').textContent()) && await page.locator('#design-note').isVisible());
@@ -680,7 +680,7 @@ try {
     check('no script errors in the editor', errors.length === 0, errors.join());
     await context.close();
     const nojs = await open(390, `/admin/drafts/${reasons[1][1]}`, { admin: true, js: false });
-    check('without JavaScript the editor shows the choices and why the page is Standard', await nojs.page.locator('input[name="storyDesign"]').count() === 3 && /too small/.test(await nojs.page.locator('#design-note').textContent() ?? ''));
+    check('without JavaScript the editor shows the choices and why the page is Standard', await nojs.page.locator('input[name="storyDesign"]').count() === 4 && /too small/.test(await nojs.page.locator('#design-note').textContent() ?? ''));
     await nojs.context.close();
   }
 

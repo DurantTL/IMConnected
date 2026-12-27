@@ -42,6 +42,7 @@ import MagazineChoice from '../../components/MagazineChoice.astro';
 import { ERRORS, errorText, type ErrorCode } from '../../lib/messages';
 import { REVIEW_LABEL, REVIEW_NOTE_MAX } from '../../lib/review-state';
 import { siteUrl } from '../../lib/draft-http';
+import { openingState } from '../../lib/opening-store';
 import { driveConfig } from '../../lib/db/gdrive.mjs';
 export const prerender = false;
 
@@ -164,6 +165,8 @@ if (draft) {
   if (may('draft.publish') && secondPersonNeeded(draft.id, user.id)) problems.push({ text: secondPersonText(draft.id, user.id, user.id), href: '#rv-main' });
   if (draft.announcement?.kind === 'event' && !draft.announcement.eventDate) problems.push({ text: 'The event has no date.', href: editor('#settings') });
   for (const p of photos) if (!p.alt.trim()) problems.push({ text: 'A photo has no description for people who can’t see it.', href: editable ? `#rv-alt-${p.id}` : editor('#photos') });
+  const opening = openingState(draft.id); // issue #274
+  if (opening.stops) problems.push({ text: opening.note, href: opening.fix || editor('#settings') });
   const bad = modular ? 0 : [...paragraphLines(draft.body).values()].filter((l) => isMediaMarkerLine(l) && !parsePhotoMarker(l.trim(), photos.length) && !galleryMarker(l.trim(), photos.length)).length;
   if (bad) problems.push({ text: 'A photo line in the text does not match a photo.', href: words('#rv-words') });
 }

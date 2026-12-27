@@ -1,4 +1,5 @@
 import { typeProblem } from './content-types';
+import { openingForPublish } from './opening-store';
 import { translationBlocked, writeDraftLanguage, writeDraftSet } from './translations';
 import { kindOn } from './features';
 import { contentProblems, draftRuleCodes, publishingRules } from './publishing';
@@ -418,6 +419,8 @@ export async function publishDraft(draft: Draft, photos: DraftPhoto[], version: 
           story.featured = row.featured === 1;
         }
       }
+      // Issue #274: the design as it is now, with each photo's published address.
+      story.opening = openingForPublish(draft.id, !!(story.announcement || story.contentType), new Map(photos.map((p, i) => [p.id, stored.sources[i]])), { title: story.title, dek: story.dek ?? '' });
       writeStory(story, now, draft.slug ? 'upsert' : 'insert');
       // A type a later release added can't be said here; a story that is already stored keeps its own, a new one gets the draft's.
       if (draft.contentType === undefined && !row) db.prepare('UPDATE stories SET (content_type, content_details) = (SELECT d.content_type, d.content_details FROM drafts d WHERE d.id = ?), rev = rev + 1 WHERE slug = ?').run(draft.id, slug);

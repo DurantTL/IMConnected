@@ -10,7 +10,7 @@ import { keptHtml, blocksHtml, shotHtml, trayCount, trayHtml, type FieldContext,
 
 type Card = NonNullable<FieldContext['stories'][string]> & TrayStory;
 interface PageData {
-  id: number; user: number; readOnly: boolean; data: EditionData; cards: Record<string, Card | null>; choices: PictureChoice[];
+  id: number; user: number; readOnly: boolean; data: EditionData; cards: Record<string, Card | null>; choices: PictureChoice[]; designs: PictureChoice[];
   social: { label: string; url: string }[]; pictures: string; site: string; orgName: string; publisher: string; email: string; lang: string;
   tray: { page: number; pages: number }; groups: Record<string, string>; dirty: boolean;
 }
@@ -96,7 +96,7 @@ function start(form: HTMLFormElement, page: PageData): void {
   }
 
   // ---------- drawing ----------
-  const fieldContext = (): FieldContext => ({ pictures: page.pictures, stories: page.cards, choices: page.choices, readOnly: page.readOnly });
+  const fieldContext = (): FieldContext => ({ pictures: page.pictures, stories: page.cards, choices: page.choices, designs: page.designs, readOnly: page.readOnly });
   const emailCtx = (): EmailContext => ({
     site: page.site, pictures: page.pictures, orgName: page.orgName, publisher: page.publisher, email: page.email, lang: page.lang,
     month: control('date')?.value.trim() ?? '', group: page.groups[control('group')?.value ?? ''] ?? '', stories: page.cards,
@@ -494,7 +494,7 @@ function start(form: HTMLFormElement, page: PageData): void {
       if (file) void picture(block, true, () => whole(block, 'upload', '', () => Promise.resolve(file)));
       el.value = '';
     } else if (el.matches('[data-source]') && el.value) {
-      const choice = page.choices.find((c) => c.from === el.value) ?? page.cards[block.slug]?.photos.find((c) => c.from === el.value);
+      const choice = [...page.choices, ...page.designs].find((c) => c.from === el.value) ?? page.cards[block.slug]?.photos.find((c) => c.from === el.value);
       el.value = '';
       if (choice) void picture(block, true, () => whole(block, choice.from, choice.alt, () => fetchBlob(choice.src)));
     }

@@ -163,10 +163,12 @@ async function upgradeAndOff() {
   check('...marks nothing and offers nothing', !q("SELECT 1 FROM stories WHERE language <> '' OR translation_set <> ''").length && !q('SELECT 1 FROM language_settings').length);
   await get('/api/search?q=harvest'); await sleep(300);
   const after = await snapshot();
+  // A script or stylesheet has its content in its file name, and those change with every release.
+  const bare = (html) => html.replace(/(\/_astro\/[^"' )]*?)\.[A-Za-z0-9_-]{8}\.(js|css)/g, '$1.$2');
   if (before) {
     for (const u of PUBLIC) {
       if (process.env.DUMP) { fs.writeFileSync(`${process.env.DUMP}/${encodeURIComponent(u)}.a`, before[u].replaceAll('><', '>\n<')); fs.writeFileSync(`${process.env.DUMP}/${encodeURIComponent(u)}.b`, after[u].replaceAll('><', '>\n<')); }
-      check(`off: ${u} is byte for byte the release before`, after[u] === before[u], `${after[u].length} ${before[u].length}`);
+      check(`off: ${u} is byte for byte the release before`, bare(after[u]) === bare(before[u]), `${after[u].length} ${before[u].length}`);
     }
   }
   check('off: the settings screen is not there', (await get('/admin/languages', 'admin')).status === 404);

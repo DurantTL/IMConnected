@@ -71,6 +71,11 @@ Story reading and photos (issue #198), all off with reduced motion, none under `
   answers or ordinary text.
 - The Feature design's opening photo settles once from 4% larger (1.8s), inside its frame. Never a whole-photo fit.
 
+**Scroll scenes (issue #274), only on a story a person has set to that design:** each photo holds still (`position: sticky`)
+while its words scroll over it on a solid panel. Nothing is animated or scripted and scrolling is never taken over. With
+reduced motion, without JavaScript, in print and in windows under 500px high it is each photo followed by its words. This
+is the one exception to "scroll scenes" and "pinned moves" below.
+
 Timing and easing come from the tokens in `src/styles/global.css` `:root`: `--dur-press` 120ms,
 `--dur-quick` 200ms, `--dur-medium` 320ms (feedback and transitions never exceed 400ms), `--dur-enter`
 600ms (entrances only), `--ease-out`, `--ease-in-out`.

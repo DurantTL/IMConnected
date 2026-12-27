@@ -82,6 +82,7 @@ export function toPublicStory(s: Story, links: ReturnType<typeof profileTargets>
       photoAlts: s.photoAlts,
       photoLayout: s.photoLayout,
       storyDesign: s.storyDesign,
+      opening: s.opening,
       dropCap: s.dropCap,
       announcement: s.announcement,
       // Issue #259: present only for a typed item, so every other story reads exactly as before.

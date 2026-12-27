@@ -61,6 +61,10 @@ some looks, and the checklist warns from 100 KB.
 Codes such as `*|NAME|*`, `[[name]]`, `%%name%%` or `{{name}}` typed in a newsletter or in a story's title are shown with a
 space inside them, so no email service fills them in.
 
+**Studio picture** (while Studio is on): a design the person may open, in its wide shape, copied like a photo. It is listed once it
+has been saved in Studio, which keeps a 1200-pixel JPEG of it. The words in the design are offered as its description. A later
+change in Studio doesn't change an edition; choose the design again.
+
 ## Who can do it
 
 The permission "Make email newsletters" (`newsletter.edit`): Administrators and Editors for every edition, Conference
@@ -146,7 +150,3 @@ draft in a real account. The first time, with each service:
    an email made this way.
 3. In Kit, check that there are not two footers, the edition's and Kit's own. If there are, remove one there.
 4. Send yourself a test from the service, and open the unsubscribe link in it, before you send to everyone.
-
-## Not yet
-
-Pictures made in Studio.

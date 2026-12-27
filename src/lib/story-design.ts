@@ -5,6 +5,7 @@ export const STORY_DESIGNS = [
   { value: 'standard', label: 'Standard', hint: 'The usual story page.' },
   { value: 'feature', label: 'Feature', hint: 'A wide opening photo with a larger headline and summary. Optional drop cap.' },
   { value: 'photoEssay', label: 'Photo essay', hint: 'A wide opening photo, a narrower text column, then the other photos large, one after another. The photo layout is not used.' },
+  { value: 'scrollScenes', label: 'Scroll scenes', hint: 'Each photo stays on screen while the words move over it, photo by photo. It stays still for readers who ask for less motion.' },
 ] as const;
 
 export type StoryDesign = (typeof STORY_DESIGNS)[number]['value'];
@@ -36,7 +37,7 @@ export interface OpenerPhoto {
   fit?: string;
 }
 
-/** Why Feature and Photo essay cannot be used for this story, or null when they can. Announcements and events never use them. */
+/** Why Feature, Photo essay and Scroll scenes cannot be used for this story, or null when they can. Announcements and events never use them. */
 export function designProblem(isAnnouncement: boolean, photo: OpenerPhoto): DesignProblem | null {
   if (isAnnouncement) return 'announcement';
   if (!photo.present) return 'no_photo';
@@ -66,7 +67,7 @@ export function designProblemText(problem: DesignProblem, photo?: { width?: numb
   switch (problem) {
     case 'announcement': return 'Announcements and events always use Standard, so a flyer is never cropped.';
     case 'type': return 'Video, audio, photo gallery and live stream items always use Standard.';
-    case 'no_photo': return 'There is no photo yet. Feature and Photo essay open with the first photo.';
+    case 'no_photo': return 'There is no photo yet. Feature, Photo essay and Scroll scenes open with the first photo.';
     case 'video': return 'A video is shown instead of the main photo, so the page uses the Standard design.';
     case 'photo_inline': return 'The first photo is placed inside the story text. Take it out of the text so it can open the page.';
     case 'unknown_size': return 'The size of the first photo can’t be checked. Upload the photo itself instead of linking to it.';
@@ -78,7 +79,7 @@ export function designProblemText(problem: DesignProblem, photo?: { width?: numb
 /** The editor's note beside the choice; empty when nothing stops a design. */
 export function designNoteText(chosen: unknown, problem: DesignProblem | null, photo?: { width?: number; height?: number }): string {
   if (!problem) return '';
-  const lead = storyDesignOrDefault(chosen) !== 'standard' ? 'Readers will see Standard for now. ' : problem === 'announcement' || problem === 'type' ? '' : 'Feature and Photo essay can’t be used yet. ';
+  const lead = storyDesignOrDefault(chosen) !== 'standard' ? 'Readers will see Standard for now. ' : problem === 'announcement' || problem === 'type' ? '' : 'Feature, Photo essay and Scroll scenes can’t be used yet. ';
   return `${lead}${designProblemText(problem, photo)}`;
 }
 

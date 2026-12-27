@@ -22,6 +22,12 @@
   "#6b7c82",
   "#fff"
  ],
+ "src/styles/design-canvas.css": [
+  "#22303a",
+  "#7a8b92",
+  "#dfe5e8",
+  "rgb(000/.3)"
+ ],
  "src/styles/global.css": [
   "#000",
   "#072c42",

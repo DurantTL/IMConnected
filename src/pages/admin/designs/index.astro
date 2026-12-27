@@ -2,8 +2,9 @@
 // Studio's front page (issue #273): the designs this person may see, or one story's designs with the ways to start one.
 import Admin from '../../../layouts/Admin.astro';
 import { can } from '../../../lib/permissions';
+import { chosenOpening } from '../../../lib/opening-store';
 import { getDraft } from '../../../lib/drafts';
-import { DESIGN_MESSAGES, createDesign, designAccess, designStory, getDesign, listAllDesigns, listDesigns, listTemplates, photoLookup, startingDesign, storyChoices } from '../../../lib/design-store';
+import { DESIGN_MESSAGES, createDesign, designAccess, designStory, getDesign, listAllDesigns, listDesigns, listTemplates, photoLookup, pictureVersion, startingDesign, storyChoices } from '../../../lib/design-store';
 import { DESIGN_LIMITS, IDEAS, type Design, type IdeaKey } from '../../../lib/design-data';
 import { fromTemplate, makeIdea } from '../../../lib/design-ideas';
 import { renderDesign } from '../../../lib/design-render';
@@ -11,7 +12,7 @@ import { OTHER_USER, otherUser } from '../../../lib/page-user';
 import { readFormLimited } from '../../../lib/draft-http';
 import { centralTime } from '../../../lib/central-time';
 import '../../../styles/admin-design-fonts.css';
-import '../../../styles/admin-design-canvas.css';
+import '../../../styles/design-canvas.css';
 import '../../../styles/admin-designs.css';
 export const prerender = false;
 
@@ -46,18 +47,21 @@ const designs = draft ? listDesigns(draftId) : [];
 const story = draft ? designStory(draftId) : null;
 const lookup = draft ? photoLookup(draftId) : () => null;
 const thumb = (design: Design, id: string, words = story!, photo = lookup) => renderDesign(design, 'wide', { id, photo, story: words, lazy: true });
+/** The stored small copy when it is of the design as it is now; otherwise it is drawn. */
+const small = (id: number): string | null => { const version = pictureVersion(id); return version === null ? null : `<img src="/admin/designs/${id}?thumb=${version}" alt="" width="640" height="360" loading="lazy" decoding="async">`; };
+const opening = draft ? chosenOpening(draftId) : 0;
 const ideas = access === 'write' ? (Object.keys(IDEAS) as IdeaKey[]) : [];
 const templates = access === 'write' ? listTemplates() : [];
 const all = draft ? null : listAllDesigns(user, Number(Astro.url.searchParams.get('page') ?? '1'));
 const choices = draft ? [] : storyChoices(user);
 // The thumbnails of the full list. They are drawn with the photos themselves: few on a page, each asked for only when it
 // is near the screen, and a photo that several designs use has one address, so the browser fetches it once.
-const rows = all ? all.items.map((row) => { const found = getDesign(row.id)!; return { row, html: renderDesign(found.design, 'wide', { id: `list${row.id}`, photo: photoLookup(row.draftId), story: designStory(row.draftId), lazy: true }) }; }) : [];
+const rows = all ? all.items.map((row) => ({ row, html: small(row.id) ?? renderDesign(getDesign(row.id)!.design, 'wide', { id: `list${row.id}`, photo: photoLookup(row.draftId), story: designStory(row.draftId), lazy: true }) })) : [];
 ---
 <Admin title="Studio" current="designs">
   <p class="admin-eyebrow">Studio</p>
   <h1>Studio</h1>
-  <p class="ds-intro">Free designs for a story: words, photos, shapes and a phone screen. A design never changes the story.</p>
+  <p class="ds-intro">Free designs for a story: words, photos, shapes and a phone screen. Readers see one only when you choose it to open a story and publish.</p>
   <p class="ds-links"><a href="/admin/designs/templates">Saved templates</a>{draft && <a href="/admin/designs">All designs</a>}</p>
   {error && <p class="admin-error" role="alert">{error}</p>}
   {draft ? (
@@ -69,9 +73,10 @@ const rows = all ? all.items.map((row) => { const found = getDesign(row.id)!; re
         {designs.map((d) => (
           <li class="ds-item">
             <a href={`/admin/designs/${d.id}`}>
-              <span class="ds-thumb" aria-hidden="true" set:html={thumb(d.design, `d${d.id}`)} />
+              <span class="ds-thumb" aria-hidden="true" set:html={small(d.id) ?? thumb(d.design, `d${d.id}`)} />
               <span class="ds-name">{d.name}</span>
             </a>
+            {d.id === opening && <span class="admin-note ds-opens">Opens the story page</span>}
             <span class="admin-note">Saved {centralTime(d.updatedAt)} by {d.updatedByName}</span>
           </li>
         ))}

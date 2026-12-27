@@ -33,7 +33,8 @@ function photoBody(layer: PhotoLayer, ctx: DesignContext, size: SizeKey): string
   const src = layer.key ? ctx.photo(layer.key) : null;
   const id = `${ctx.id}-${size}-m${layer.id}`;
   const cut = layer.mask === 'rect' ? '' : `clip-path:url(#${id});`;
-  const frame = layer.border ? `padding:${n(layer.border)}cqw;background:${WHITE};box-shadow:0 .5cqw 1.6cqw rgb(0 0 0 / .28);` : '';
+  // A cut-out hides its shadow anyway, and Firefox would measure the cut-out on the box with the shadow.
+  const frame = layer.border ? `padding:${n(layer.border)}cqw;background:${WHITE};${layer.mask === 'rect' ? 'box-shadow:0 .5cqw 1.6cqw rgb(0 0 0 / .28);' : ''}` : '';
   return `${layer.mask === 'rect' ? '' : clip(layer.mask, id)}<div class="ds-frame" style="aspect-ratio:1/${n(layer.h)};${frame}${cut}"><div class="ds-crop">${src ? img(src, zoomed(layer.px, layer.py, layer.z), ctx) : missing(layer.key)}</div></div>`;
 }
 
@@ -70,7 +71,7 @@ export function layerHtml(source: Layer, size: SizeKey, ctx: DesignContext): str
   else if (layer.type === 'shape') body = `<div class="ds-shape" style="aspect-ratio:1/${n(layer.h)}">${shapeSvg(SHAPES[layer.shape].d, layer.color)}</div>`;
   else if (layer.type === 'photo') body = photoBody(layer, ctx, size);
   else body = phoneBody(layer, ctx, layer.w);
-  const control = ctx.editable ? ` tabindex="0" role="button" aria-label="${esc(layerName(layer))}"` : '';
+  const control = ctx.editable ? ` tabindex="0" role="button" aria-label="${esc(layer.type === 'text' && layer.text.trim() ? `Words: ${layer.text.replace(/\s+/g, ' ').trim()}` : layerName(layer))}"` : '';
   return `<div class="ds-layer" data-layer="${layer.id}"${control} style="${layerStyle(layer)}">${body}</div>`;
 }
 

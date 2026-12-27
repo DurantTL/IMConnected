@@ -7,7 +7,7 @@
 import { parseRich, type Cell } from './canvas-markdown.ts';
 import { contrast } from './design-color.ts';
 import {
-  textOn, DESIGN_LATER, FONTS, LOOKS, NO_PIC, SIZE_WARNING, TYPE_NAMES, lookOf, newBlock, noMergeTags, safeLink, videoLink, wearLook,
+  textOn, FONTS, LOOKS, NO_PIC, SIZE_WARNING, TYPE_NAMES, lookOf, newBlock, noMergeTags, safeLink, videoLink, wearLook,
   DEFAULT_SETTINGS, type Block, type EditionData, type Font, type Pic, type Settings,
 } from './newsletter-data.ts';
 
@@ -373,7 +373,7 @@ function draw(doc: EmailDoc, ctx: EmailContext): { rows: string; head: string; f
       return links.length ? put(p(links.map((l) => `<a href="${esc(l.url)}" style="display:inline-block;padding:10px 12px;${say(link, bg, 'a link')}text-decoration:underline;">${words(l.label)}</a>`).join(' '), letters(body, 17, 24, side(b, 'center'), 'font-weight:bold;'), 0)) : '';
     }
     if (b.type === 'divider') return b.bg ? put(line('part')) : row(line('part'), { top: air + 4, bottom: air + 4 });
-    if (b.type === 'picture') {
+    if (b.type === 'picture' || b.type === 'design') {
       const whole = !b.bg && (key === 'poster' || key === 'bright');
       const html = picture(b.pic, altOf(b), whole ? WIDTH : room, safeLink(b.url), 'center');
       return whole && html ? row(html, { pad: 0, top: air, bottom: air, align: 'center' }) : put(html);
@@ -503,7 +503,7 @@ export function emailText(doc: EmailDoc, ctx: EmailContext): string {
     else if (b.type === 'sponsor') part = [!!b.label && `Sponsor: ${b.label}`, !!b.label && url];
     else if (b.type === 'social') part = b.links.map((l) => !!safeLink(l.url) && !!l.label && `${l.label}: ${safeLink(l.url)}`);
     else if (b.type === 'divider') part = ['----------'];
-    else if (b.type === 'picture') part = [!!b.pic.file && !!altOf(b) && `[Picture: ${altOf(b)}]`, url];
+    else if (b.type === 'picture' || b.type === 'design') part = [!!b.pic.file && !!altOf(b) && `[Picture: ${altOf(b)}]`, url];
     const words = part.filter(Boolean).join('\n');
     if (words) out.push(noMergeTags(words));
   }
@@ -511,7 +511,7 @@ export function emailText(doc: EmailDoc, ctx: EmailContext): string {
   return out.join('\n\n') + '\n';
 }
 
-export interface Check { text: string; block: number; kind: 'subject' | 'alt' | 'story' | 'link' | 'picture' | 'size' | 'color' | 'later' | 'empty' }
+export interface Check { text: string; block: number; kind: 'subject' | 'alt' | 'story' | 'link' | 'picture' | 'size' | 'color' | 'empty' }
 export const byteSize = (html: string): number => new TextEncoder().encode(html).length;
 
 /** Pairs of word and background colors in this very email that are hard to read (under 4.5 to 1), each named once. */
@@ -544,9 +544,10 @@ export function checklist(doc: EmailDoc, ctx: EmailContext, bytes = byteSize(ema
     }
     if (shown && b.pic.raw) add('picture', 'its photo is still the full-size original, which is slow to open and can look wrong in Outlook. Open this edition with JavaScript turned on, wait for the photos to be made ready, then save.');
     if (b.type === 'picture' && !b.pic.file) add('picture', 'choose a picture.');
+    if (b.type === 'design' && !b.pic.file) add('picture', 'choose a design.');
     if (shown && !altOf(b) && !((b.type === 'sponsor' || b.type === 'video') && b.label)) add('alt', 'describe the picture for people who can’t see it.');
     if (b.type === 'button') { badLink(b.url, !!safeLink(b.url)); if (!b.label || !b.url) add('empty', 'give the button words and a link.'); }
-    if (b.type === 'picture' || b.type === 'sponsor') badLink(b.url, !!safeLink(b.url));
+    if (b.type === 'picture' || b.type === 'design' || b.type === 'sponsor') badLink(b.url, !!safeLink(b.url));
     if (b.type === 'video') {
       if (!b.url) add('link', 'add the video link.');
       else if (!videoLink(b.url, ctx.site)) add('link', 'use a YouTube or Vimeo address, or a page of this site, starting with https://.');
@@ -554,7 +555,6 @@ export function checklist(doc: EmailDoc, ctx: EmailContext, bytes = byteSize(ema
     if (b.type === 'social') b.links.forEach((l) => { badLink(l.url, !!safeLink(l.url)); if (l.url && !l.label) add('empty', 'give every link a name.'); });
     if (b.type === 'text') for (const m of b.text.matchAll(/\]\(([^)\s]*)\)/g)) if (!safeLink(m[1])) add('link', 'a link in the words is not a full address.');
     if ((b.type === 'text' || b.type === 'heading' || b.type === 'quote') && !b.text) add('empty', 'has no words yet.');
-    if (b.type === 'design') add('later', DESIGN_LATER);
   }
   for (const h of hardToRead(doc, ctx)) out.push({ kind: 'color', block: h.block, text: `${at(h.block) || 'The design'}: the colors of ${h.what} are hard to read (${h.ratio} to 1; aim for 4.5).` });
   if (bytes > SIZE_WARNING) out.push({ kind: 'size', block: 0, text: `The email is ${Math.round(bytes / 1024)} KB. Gmail cuts off messages above 102 KB, so remove some blocks.` });

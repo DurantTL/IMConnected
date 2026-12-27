@@ -2,10 +2,12 @@
 // with the same pure code the server uses, drawn with the same renderer, and saved only when the person presses Save.
 // Every change can be made with the keyboard and the fields; dragging is never the only way. The design is the big thing on
 // the page; everything else is in one panel with tabs. Focus is never dropped: a part that is drawn again gives it back.
+import { setDesignSource, pageSource } from './design/save-as';
+import { drawDesign, toBlob } from './design/picture';
 import { DESIGN_LIMITS, IDEAS, SHAPES, SIZES, INK, WHITE, DEFAULT_PALETTE, clamp, type Design, type IdeaKey, type Layer, type SizeKey, type TextLayer } from '../lib/design-data';
 import { placed, setPlace } from '../lib/design-layout';
 import { FULL, NO_PHOTOS, addLayer, bgFields, copyLayer, fieldValue, fillBackground, layerFields, moveLayer, nextId, removeLayer, roomFor, setField, withoutKeys, type Field } from '../lib/design-edit';
-import { fromTemplate, makeIdea, toTemplate } from '../lib/design-ideas';
+import { fromTemplate, makeIdea, toTemplate, withStoryWords } from '../lib/design-ideas';
 import { layerName, renderDesign, shapeSvg, layerStyle, textStyle } from '../lib/design-render';
 import { contrast } from '../lib/design-color';
 import { readColors } from './design/photo-colors';
@@ -602,6 +604,15 @@ function start(state: State, root: HTMLElement) {
   function showError(message: string, status409: boolean) {
     status.replaceChildren(el('span', { class: 'ds-warn' }, message), ...(status409 ? [' ', el('a', { href: `${state.url}?size=${size}`, target: '_blank', rel: 'noopener' }, 'Open the latest version')] : []));
   }
+  // "Use the story's words in the design": here it is an ordinary change that can be undone, saved with Save.
+  const oldWordsForm = document.getElementById('ds-old-words');
+  oldWordsForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    use(withStoryWords(design, state.story), 'The story’s words');
+    oldWordsForm.hidden = true;
+    nameInput.focus();
+    status.textContent = 'The design has the story’s words now. Press Save design to keep them.';
+  });
   async function save() {
     if (saving) return;
     saving = true;
@@ -622,8 +633,28 @@ function start(state: State, root: HTMLElement) {
         keepFocus(draw);
       }
       saved = sent;
+      void keepSmallCopy(version);
       status.textContent = answer.dropped?.length ? answer.message : dirty() ? 'Saved. You have changed it since.' : 'Design saved.';
     } else showError(answer.message, answer.status === 409);
+  }
+  /** The picture the dashboard's lists and the newsletter use (issue #274); JPEG, which every mail app shows. Without it they draw the design, so a failure says nothing. */
+  async function keepSmallCopy(of: number) {
+    try {
+      const page = pageSource();
+      if (!page) return;
+      const source = page.source();
+      let blob = await toBlob(await drawDesign(source, 'wide', 1200), 'image/jpeg', 0.85);
+      if (blob.size > 400_000) blob = await toBlob(await drawDesign(source, 'wide', 1000), 'image/jpeg', 0.7);
+      // A later change or save makes this one out of date.
+      if (version !== of || dirty()) return;
+      const body = new FormData();
+      body.set('do', 'thumb');
+      body.set('version', String(of));
+      body.set('from', page.from);
+      body.set('page_user', String(state.user));
+      body.set('thumb', blob, 'small');
+      await fetch(state.url, { method: 'POST', body, headers: { Accept: 'application/json' } });
+    } catch { /* the list draws it instead */ }
   }
   async function saveTemplate() {
     const made = structuredClone(design);
@@ -663,6 +694,7 @@ function start(state: State, root: HTMLElement) {
   new ResizeObserver(() => { fits(); mark(); }).observe(panel);
   new ResizeObserver(() => { fits(); mark(); }).observe(board);
 
+  setDesignSource(() => ({ design, size }));
   draw();
   measure();
   void document.fonts.ready.then(measure);
