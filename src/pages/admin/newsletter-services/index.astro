@@ -292,7 +292,9 @@ const badge: Record<ServiceStatus, string> = { saved: 'ok', server: 'ok', not_se
 </Admin>
 <script>import '../../../scripts/passkeys';</script>
 <style>
-  .nls{min-width:0;overflow-wrap:anywhere}
+  .nls{min-width:0;overflow-wrap:anywhere;margin-bottom:12px}
+  .nls select{font:inherit;padding:8px 10px;border:1px solid var(--adm-field);border-radius:var(--adm-field-radius);background:var(--adm-card,#fff);color:var(--adm-ink)}
+  .nls button.secondary{background:var(--adm-card,#fff);color:var(--adm-navy);border:1px solid var(--adm-field)}
   .nls summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:44px;cursor:pointer}
   .nls-name{font-weight:700;font-size:1.1rem}
   .nls summary::before{content:'\25B8'}

@@ -75,8 +75,10 @@ export type ProblemKind =
   | 'auth' | 'gone' | 'not_draft' | 'setup';
 
 export class ServiceProblem extends Error {
-  constructor(readonly kind: ProblemKind, message: string) {
+  readonly kind: ProblemKind;
+  constructor(kind: ProblemKind, message: string) {
     super(message);
+    this.kind = kind;
     this.name = 'ServiceProblem';
   }
 }

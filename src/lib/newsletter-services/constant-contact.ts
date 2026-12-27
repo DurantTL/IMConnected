@@ -23,7 +23,7 @@ const MAX_HTML = 400_000;
 const forbidden = (s: string) => s.replace(/\[#/g, '[ #').replace(/\$\{/g, '$ {').replace(/<@/g, '< @');
 const words = (mail: DraftMail) => ({
   from_name: mail.sender.name, from_email: mail.sender.email, reply_to_email: mail.sender.email,
-  subject: mail.subject, preheader: mail.preview, html_content: mail.html,
+  subject: forbidden(mail.subject), preheader: forbidden(mail.preview), html_content: mail.html,
 });
 
 async function primary(c: Connection, campaign: string): Promise<{ activity: string; status: string }> {

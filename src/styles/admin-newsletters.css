@@ -112,3 +112,7 @@ div.nl-link { display: block; }
 .nl-made p { margin: 0 0 4px; }
 .nl-confirm h2 { scroll-margin-top: 80px; }
 [data-shot] { margin: 0 0 8px; }
+.nl-confirm > button { margin: 0 12px 8px 0; }
+#nl-draft, #nl-look { border-color: var(--adm-gold); }
+#nl-service .nl-hint { margin-bottom: 8px; }
+#nl-service .nl-use { margin-bottom: 16px; }

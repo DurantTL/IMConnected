@@ -13,7 +13,7 @@ import { ServiceProblem, type Adapter, type Audience, type Connection, type Draf
 
 const LINK = 'https://resend.com/broadcasts';
 const body = (mail: DraftMail) => ({
-  name: mail.name, segment_id: mail.audience.id, from: `${mail.sender.name} <${mail.sender.email}>`, reply_to: [mail.sender.email],
+  name: mail.name, segment_id: mail.audience.id, from: mail.sender.name === mail.sender.email ? mail.sender.email : `${mail.sender.name} <${mail.sender.email}>`, reply_to: [mail.sender.email],
   subject: mail.subject, preview_text: mail.preview, html: mail.html, text: mail.text,
 });
 /** `Name <address>` or an address. */

@@ -66,6 +66,71 @@ space inside them, so no email service fills them in.
 The permission "Make email newsletters" (`newsletter.edit`): Administrators and Editors for every edition, Conference
 communicators for their own group's. Custom roles can be given it on the Roles page.
 
+## Newsletter services: a draft in Mailchimp and the like
+
+The site can hand an edition to the service that sends your newsletter as a **draft**. It never sends or schedules
+anything, and never reads or keeps your subscribers: you open the draft in the service, check it and send it there. You
+can still use "Copy the HTML" instead, with these or any other service.
+
+### Connecting (administrators, once)
+
+Open **Newsletter services** (`/admin/newsletter-services`). Keys are stored encrypted and never shown again; saving or
+removing one asks for your sign-in code or passkey again. Anything can instead be set in the server's environment, which
+wins over the screen (the names are in brackets).
+
+- **Mailchimp** (`MAILCHIMP_API_KEY`): in Mailchimp open your profile, Extras, API keys, and make a key. It ends with
+  your data center, such as `-us21`. The audience in Mailchimp needs its postal address filled in, and the sending domain
+  verified.
+- **Constant Contact** (`CONSTANTCONTACT_CLIENT_ID`, `CONSTANTCONTACT_CLIENT_SECRET`):
+  1. At the Constant Contact developer portal, make an application that uses the server (authorization code) flow with
+     rotating refresh tokens.
+  2. Copy the redirect address shown on the screen here into the application, exactly. It is your site's address followed
+     by `/admin/newsletter-services/constant-contact/callback`.
+  3. Save the API key and client secret here, then choose "Connect to Constant Contact" and sign in.
+  Verify the sender address in Constant Contact. If the sign-in ends (a long gap or a revoked access), connect again.
+- **Brevo** (`BREVO_API_KEY`, `BREVO_POSTAL_ADDRESS`): in Brevo open SMTP & API, API keys. Verify a sender. Brevo has no
+  field for your postal address, so enter it here.
+- **Kit** (`KIT_API_KEY`): in Kit open Settings, Developer, and make a version 4 API key. The sender is a sending address of
+  the account. Kit adds your address from the account.
+- **Resend Broadcasts** (`RESEND_BROADCASTS_API_KEY`, `RESEND_BROADCASTS_FROM`, `RESEND_BROADCASTS_POSTAL_ADDRESS`):
+  make an API key with full access, verify your domain, and enter the sender (`Name <news@example.org>`) and your postal
+  address here. This key is separate from the one used for the site's own emails.
+
+Then choose "Check the connection".
+
+**Amazon SES, Microsoft 365 and Google** can send the site's own notices, but not a newsletter from here: they have no
+draft to hand over and no unsubscribe handling for one, and their rules are against bulk mail sent this way. Use "Copy the
+HTML" with a newsletter service instead.
+
+### Choosing
+
+Under "Choose", pick the service, the audience and the sender by name, as the default for every edition and, with
+conferences on, for a conference that uses something else. An audience or sender that is later removed in the service is
+said, and nothing is changed until you choose another.
+
+### Making a draft
+
+Under Send, "Create a draft in <service>" saves the edition, checks it (a subject line, at least one block, working
+links), shows the audience and sender and asks once. After that the page shows who made the draft, when, and a link to
+open it. "Update the draft" replaces the same draft with the saved edition (changes made to it in the service are lost);
+"Make a new one" makes another. A draft already sent or scheduled is never changed. The unsubscribe link and postal
+address become that service's own fields; Constant Contact adds its own footer with both.
+
+If the service does not answer clearly, the draft may or may not exist. The site never tries again by itself: it looks for
+the draft by the edition's reference (`IMC-` and eight characters, at the end of the draft's name), or asks you to look in
+the service and say so before making another. A site that is not on a public `https` address is told its pictures will
+not show in the email.
+
+Who can do it: "Connect newsletter services" (`newsletter.connect`) is administrators only. "Make drafts in a newsletter service"
+(`newsletter.draft`) is for Administrators and Editors for every edition and Conference communicators for their own
+group's.
+
+### Not checked against the real services
+
+The connections follow each service's published documentation and are tested against a stand-in. Nobody has yet made a
+draft in a real account. The first time, check the draft carefully in the service, above all the footer and unsubscribe
+link, the sender and the audience (in Kit, "everyone" sends to all subscribers).
+
 ## Not yet
 
-Pictures made in Studio, and creating a draft in Mailchimp, Constant Contact and the like (#276).
+Pictures made in Studio.
