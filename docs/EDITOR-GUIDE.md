@@ -252,7 +252,7 @@ The Drafts, Announcements, Events and Published lists are still at their old add
 
 **Review** (also **Start reviewing** on Home) shows the draft that has waited longest, with the rest in a list beside it. On a phone, **Queue** shows that list.
 
-- **Fix words here:** headline, summary, a missing photo description, and the text under **Change the words**. **Save words** saves them. Stories built from modules, and photos, section and author, are changed in the full editor (**Open the full editor**).
+- **Fix words here:** type on the headline, the summary and the story itself (paragraphs and headings with a dashed edge), and describe any photo that needs it. **Save words** saves them. Lists, quotes and photo lines are changed under **Change the words as text**. Stories built from modules, and photos, section and author, are changed in the full editor (**Open the full editor**).
 - **Before publishing** lists what is missing, in plain words. Each line takes you to it.
 - **Publishing takes two presses:** **Publish**, then **Yes, publish now**. What you typed is saved first. For a story already on the site this publishes without a note; to add **Updated** or **Correction**, use the full editor.
 - **Schedule**, **Ask for changes** (with a note), **Approve** and **Reject** work as in the editor. After one, the next draft opens and a line says what happened, with a link. **Skip** moves on and does nothing.

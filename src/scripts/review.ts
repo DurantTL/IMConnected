@@ -3,6 +3,7 @@
 import { startDock } from './editor-dock';
 import { appRefused, startPresence } from './editor-presence';
 import { magazineUnsaved, saveMagazine } from './magazine-choice';
+import { typeOnStory } from './review-story';
 
 const form = document.getElementById('rv-form') as HTMLFormElement | null;
 if (form) {
@@ -16,9 +17,19 @@ if (form) {
   let dirty = false, edits = 0, leaving = false, busy = false, ours = false;
   form.addEventListener('input', (e) => { if ((e.target as Element).matches('[data-word]')) { dirty = true; edits++; } });
   // A note typed for "Ask for changes" or "Reject" is lost by leaving just as much.
+  // The headline, summary and text are typed on where they stand (issue #346). The two lines take no line breaks.
+  const story = () => typeOnStory(form, (message) => { status.textContent = message; });
+  story();
+  form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && (e.target as Element).matches('.rv-headline, textarea.rv-dek')) e.preventDefault(); });
   const noted = () => Array.from(form.querySelectorAll<HTMLTextAreaElement>('textarea[data-keep]')).some((t) => t.value.trim());
   window.addEventListener('beforeunload', (e) => { if (!leaving && (dirty || noted() || magazineUnsaved())) e.preventDefault(); });
-  const stay = () => { leaving = false; for (const f of words()) f.disabled = false; };
+  // The story's lines stop taking words while the page is on its way, as the fields do.
+  const lines = () => Array.from(form.querySelectorAll<HTMLElement>('.rv-text .rv-type'));
+  const stay = () => {
+    leaving = false;
+    for (const f of words()) f.disabled = false;
+    for (const line of lines()) if (line.dataset.held !== undefined) { delete line.dataset.held; line.setAttribute('contenteditable', 'true'); }
+  };
   window.addEventListener('pageshow', stay);
 
   /** The story and the checks as they are after a save, in place of the ones drawn before it. */
@@ -26,10 +37,14 @@ if (form) {
     try {
       const res = await fetch(`/admin/review?draft=${form!.dataset.draft}`, { credentials: 'same-origin' });
       const fresh = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector(`.rv-paper[data-shown="${form!.dataset.draft}"]`)?.closest('form');
-      if (!res.ok || !fresh || (fresh.querySelector('[name="version"]') as HTMLInputElement).value !== version.value) return;
+      // Nothing is redrawn under a page that is leaving: its lines are held.
+      if (leaving || !res.ok || !fresh || (fresh.querySelector('[name="version"]') as HTMLInputElement).value !== version.value) return;
       for (const part of ['.rv-text', '.rv-checks', '.rv-jump']) {
         const now = form!.querySelector(part), next = fresh.querySelector(part);
-        if (now && next && !now.contains(document.activeElement)) now.replaceWith(document.importNode(next, true));
+        if (!now || !next || now.contains(document.activeElement)) continue;
+        now.replaceWith(document.importNode(next, true));
+        // Only a story drawn afresh is made typable again: lines someone is in are never rebuilt under them.
+        if (part === '.rv-text') story();
       }
     } catch { /* the words are saved; the drawn story follows with the next page */ }
   }
@@ -79,13 +94,14 @@ if (form) {
         if (!typed) status.textContent = 'That could not be sent just now. Try again.';
         return;
       }
-      // Typed while that was on its way: what goes out must be what is on the screen, so the person looks and presses again.
-      if (dirty) { status.textContent = 'You typed more while this was being saved, so nothing else was done. Press the button again.'; return; }
       const filed = await saveMagazine();
       if (filed) { status.textContent = filed; return; }
+      // Typed while that was on its way: what goes out must be what is on the screen, so the person looks and presses again.
+      if (dirty) { status.textContent = 'You typed more while this was being saved, so nothing else was done. Press the button again.'; return; }
       leaving = true;
       // Nothing was left unsaved, so the words are not sent again: an unchanged draft is not saved over.
       for (const f of words()) f.disabled = true;
+      for (const line of lines()) if (line.isContentEditable) { line.dataset.held = ''; line.setAttribute('contenteditable', 'false'); }
       ours = true;
       form.requestSubmit(button);
       ours = false;
