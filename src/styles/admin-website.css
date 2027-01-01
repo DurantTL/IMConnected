@@ -1,5 +1,18 @@
 /* The Website screen (issue #351). Colors are tokens only, so dark mode follows; the picture of the page stays as the
    public site is. Without JavaScript the panels are all shown and there is no picture. */
+/* Tabs: Home page, Menu, Colors. */
+.ws-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 10px; }
+.ws-tabs a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px; color: var(--ink); text-decoration: none; }
+.ws-tabs a[aria-current] { background: var(--surface); font-weight: 700; box-shadow: inset 0 0 0 1px var(--adm-field, var(--line)); }
+.ws-list ol button { display: flex; justify-content: space-between; gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.ws-list ol button:hover { background: var(--surface); }
+.ws-list ol button[aria-current] { background: var(--surface); box-shadow: inset 3px 0 0 var(--adm-step, var(--navy, #143f48)); font-weight: 700; }
+.ws-field input { min-height: 44px; width: 100%; padding: 8px; border: 1px solid var(--adm-field, var(--line)); border-radius: 7px; background: var(--bg); color: var(--ink); font: inherit; }
+.ws-list[hidden], .ws-position[hidden], .ws-order[hidden] { display: none; }
+.ws-swatch { display: inline-flex; flex: none; }
+.ws-swatch span { width: 18px; height: 28px; background: var(--brand); }
+.ws-swatch span:first-child { border-radius: 14px 0 0 14px; }
+.ws-swatch span:last-child { border-radius: 0 14px 14px 0; background: var(--accent); }
 .ws-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .ws-head h1 { margin: 0; }
 .ws-head p { margin: 2px 0 0; }
@@ -40,12 +53,16 @@
   .ws-grid { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); grid-template-areas: 'panel view' 'list view'; grid-template-rows: auto 1fr; }
   .ws-list { grid-area: list; } .ws-panels { grid-area: panel; } .ws-view { grid-area: view; position: sticky; top: 12px; }
   .ws-stage { height: calc(100vh - 140px); }
+  /* Colors has one column of choices beside the picture. */
+  .ws-colors .ws-grid { grid-template-areas: 'panel view'; grid-template-rows: auto; }
+  .ws-colors .ws-view { position: sticky; }
 }
 @media (min-width: 1280px) {
   .ws-grid { grid-template-columns: 220px minmax(0, 1fr) 300px; grid-template-areas: 'list view panel'; grid-template-rows: auto; }
+  .ws-colors .ws-grid { grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: 'panel view'; }
 }
 /* Smaller rows where there is a mouse, as in the rest of the new dashboard (#349). */
 @media (min-width: 1024px) and (pointer: fine) {
-  body.nd .ws-list ol a { min-height: 32px; }
+  body.nd .ws-list ol a, body.nd .ws-list ol button, body.nd .ws-tabs a { min-height: 32px; }
   body.nd .ws-widths button { min-height: 28px; min-width: 72px; }
 }

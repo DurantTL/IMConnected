@@ -524,6 +524,9 @@ async function routeMatrix() {
     'admin/notices.astro': ['/admin/notices', adminOnly],
     'admin/homepage.astro': ['/admin/homepage', adminOnly],
     'admin/website.astro': ['/admin/website', adminOnly],
+    'admin/website/menu.astro': ['/admin/website/menu', adminOnly],
+    'admin/website/colors.astro': ['/admin/website/colors', adminOnly],
+    'admin/website/menu-preview.astro': ['/admin/website/menu-preview', s('login', 403, 403, 303)], // a GET goes back to the screen
     'admin/homepage/preview.astro': ['/admin/homepage/preview', s('login', 403, 403, 303)], // a GET goes back to the editor
     'admin/navigation.astro': ['/admin/navigation', adminOnly],
     'admin/sections.astro': ['/admin/sections', adminOnly],

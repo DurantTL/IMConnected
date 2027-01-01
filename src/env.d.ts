@@ -9,5 +9,7 @@ declare namespace App {
     viewAs?: { roleName: string; sections: string[] };
     /** Set only by /admin/appearance/preview: Base shows the "Preview: not saved" banner and noindex. */
     appearancePreview?: boolean;
+    /** Set only by /admin/website/menu-preview: the header draws this unsaved menu. */
+    navigationPreview?: import('./lib/site-navigation').NavigationItem[];
   }
 }

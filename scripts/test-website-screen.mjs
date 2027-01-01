@@ -72,12 +72,45 @@ try {
   check('the ordinary preview is as it was', plain.text.includes('class="preview-bar"') && !plain.text.includes('<!--b:') && !plain.text.includes('data-ws-preview'));
   check('the public page has no marks', !(await get('/', null)).text.includes('<!--b:'));
 
+  // The Menu and Colors tabs: the same stores as their Settings screens.
+  const nav = () => row('SELECT version,items FROM site_navigation WHERE id=1');
+  const menu = (version, links, more = {}) => {
+    const f = new URLSearchParams({ version: String(version), action: 'save', page_user: String(sessions.admin.id), ...more });
+    links.forEach(([label, href], i) => { f.set(`id.${i}`, `synthetic-${i}`); f.set(`label.${i}`, label); f.set(`href.${i}`, href); f.set(`order.${i}`, String(i + 1)); f.set(`visible.${i}`, 'on'); });
+    return f;
+  };
+  for (const url of ['/admin/website/menu', '/admin/website/colors']) check(`${url} is refused without its permission and needs sign-in`, (await get(url, 'editor')).status === 403 && (await get(url, null)).status === 302);
+  check('the tabs are on the Home page tab', page.text.includes('href="/admin/website/menu"') && page.text.includes('href="/admin/website/colors"'));
+  let m = await post('/admin/website/menu-preview', menu(0, [['Synthetic link', '/news/'], ['Half typed', '']]));
+  check('the menu picture draws the unsaved menu, leaves out a half typed link and saves nothing', m.status === 200 && m.text.includes('Synthetic link') && !m.text.includes('Half typed') && m.text.includes('data-ws-preview') && !nav() && !(await get('/', null)).text.includes('Synthetic link'));
+  m = await post('/admin/website/menu', menu(0, [['Synthetic link', '/news/'], ['Half typed', '']]));
+  check('a menu that cannot be saved keeps what was typed', m.status === 400 && m.text.includes('value="Half typed"') && !nav());
+  m = await post('/admin/website/menu', menu(0, [['Synthetic link', '/news/']], { page_user: '999' }));
+  check('a page opened by someone else is refused', m.status === 409 && !nav());
+  m = await post('/admin/website/menu', menu(0, [['Synthetic link', '/news/']]));
+  check('Save to website saves the menu and audits it', m.status === 200 && nav().version === 1 && (await get('/', null)).text.includes('Synthetic link') && !!row("SELECT 1 FROM audit_log WHERE action='site.navigation'"));
+  m = await post('/admin/website/menu', menu(0, [['Older typing', '/news/']]));
+  check('an old menu version is refused, keeps the typing and changes nothing', m.status === 409 && m.text.includes('value="Older typing"') && nav().version === 1);
+  const moved = menu(1, [['First', '/news/'], ['Second', 'not a link']]);
+  moved.set('order.0', '2'); moved.set('order.1', '1');
+  m = await post('/admin/website/menu', moved);
+  check('a refused save keeps the moved order', m.status === 400 && m.text.indexOf('value="Second"') < m.text.indexOf('value="First"') && nav().version === 1);
+  m = await post('/admin/website/menu', menu(1, [['Entered', '/news/']], { action: 'stage' }));
+  check('Enter in a field saves nothing and keeps the typing', m.status === 200 && nav().version === 1 && m.text.includes('value="Entered"') && m.text.includes('Unsaved changes'));
+  const colors = (version, theme) => new URLSearchParams({ version: String(version), theme, action: 'save', page_user: String(sessions.admin.id) });
+  run("INSERT INTO site_appearance(id,version,theme,section_accents,updated_at,design) VALUES(1,1,'current',0,?,?)", now, '{"synthetic":"kept"}');
+  m = await post('/admin/website/colors', colors(1, 'brick'));
+  check('Save to website saves the theme and leaves fonts and styles alone', m.status === 200 && row('SELECT theme,design FROM site_appearance').theme === 'brick' && row('SELECT design FROM site_appearance').design === '{"synthetic":"kept"}');
+  m = await post('/admin/website/colors', colors(1, 'cedar'));
+  check('an old colors version is refused and keeps the choice', m.status === 409 && /value="cedar" checked/.test(m.text) && row('SELECT theme FROM site_appearance').theme === 'brick');
+
   const pw = findPlaywright('the Website screen in a browser');
   if (pw) {
     browser = await pw.chromium.launch();
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     await context.addCookies([{ name: '__Host-imc_session', value: sessions.admin.token, domain: 'localhost', path: '/', secure: true }]);
     const p = await context.newPage(); const errors = [];
+    p.on('dialog', (d) => d.accept());
     p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); p.on('pageerror', (e) => errors.push(e.message));
     await p.goto(BASE + '/admin/website');
     const inner = p.frameLocator('.ws-stage iframe');
@@ -102,6 +135,53 @@ try {
     for (const width of [390, 1024]) {
       await p.setViewportSize({ width, height: 800 });
       check(`nothing is wider than the window at ${width}px`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await p.goto(BASE + '/admin/website/menu');
+    const head = p.frameLocator('.ws-stage iframe');
+    await head.locator('.site-header .nav [data-ws-row]').first().waitFor();
+    await head.locator('.site-header .nav [data-ws-row]').first().click();
+    check('pressing a menu link in the picture opens its fields', await p.locator('[data-row][data-current] input[name="label.0"]').isVisible() && p.url() === BASE + '/admin/website/menu');
+    await p.locator('[data-add]').click();
+    await p.locator('[data-row][data-current] input[type=text]').first().fill('Synthetic added');
+    await p.locator('[data-row][data-current] input[type=text]').nth(1).fill('/issues/');
+    await head.locator('.site-header .nav a', { hasText: 'Synthetic added' }).waitFor();
+    await p.locator('[data-row][data-current] [data-move="-1"]').click();
+    await head.locator('.site-header .nav a').first().filter({ hasText: 'Synthetic added' }).waitFor();
+    check('a new link is drawn and moved without saving', nav().version === 1 && /Save to website/.test(await p.locator('[data-typed]').textContent()));
+    await p.locator('button[data-width=phone]').click();
+    await head.locator('.mobile-nav a', { hasText: 'Synthetic added' }).waitFor({ state: 'visible' });
+    await Promise.all([p.waitForNavigation(), p.getByRole('button', { name: 'Save to website' }).click()]);
+    check('the saved order is the listed one', JSON.parse(nav().items).map((i) => i.label).join() === 'Synthetic added,Synthetic link');
+    await p.locator('[data-row][data-current] [data-remove]').click();
+    await head.locator('.site-header .nav a', { hasText: 'Synthetic added' }).waitFor({ state: 'detached' });
+    await Promise.all([p.waitForNavigation(), p.getByRole('button', { name: 'Save to website' }).click()]);
+    check('a removed link is gone once saved', JSON.parse(nav().items).map((i) => i.label).join() === 'Synthetic link');
+    // A full menu, one link swapped for another: the hidden positions stay within range, so Save works.
+    const twelve = Array.from({ length: 12 }, (_, i) => ({ id: `full-${i}`, label: `Full ${i}`, href: '/news/', visible: i !== 0 }));
+    run('UPDATE site_navigation SET items=?', JSON.stringify(twelve));
+    await p.goto(BASE + '/admin/website/menu');
+    await p.locator('[data-row][data-current] [data-remove]').click();
+    await p.locator('[data-add]').click();
+    await p.locator('[data-row][data-current] input[type=text]').first().fill('Swapped in');
+    await p.locator('[data-row][data-current] input[type=text]').nth(1).fill('/issues/');
+    await Promise.all([p.waitForNavigation(), p.getByRole('button', { name: 'Save to website' }).click()]);
+    const swapped = JSON.parse(nav().items);
+    check('a full menu can have a link swapped, and the new one is shown', swapped.length === 12 && swapped[11].label === 'Swapped in' && swapped[11].visible === true && swapped[11].id !== 'full-0');
+    await p.goto(BASE + '/admin/website/colors');
+    await p.frameLocator('.ws-stage iframe').locator('html[data-theme=brick]').waitFor();
+    await p.locator('input[value=wheat]').check();
+    await p.frameLocator('.ws-stage iframe').locator('html[data-theme=wheat]').waitFor();
+    await p.locator('.ws-stage iframe').evaluate((f) => f.contentWindow.scrollTo(0, 400));
+    await p.locator('input[value=cedar]').check();
+    await p.frameLocator('.ws-stage iframe').locator('html[data-theme=cedar]').waitFor();
+    await p.waitForFunction(() => document.querySelector('.ws-stage iframe').contentWindow.scrollY > 300);
+    check('another color keeps the place in the picture', true);
+    check('a chosen theme is drawn without saving', row('SELECT theme FROM site_appearance').theme === 'brick');
+    for (const url of ['/admin/website/menu', '/admin/website/colors']) for (const width of [390, 1024]) {
+      await p.setViewportSize({ width, height: 800 });
+      await p.goto(BASE + url);
+      check(`nothing is wider than the window at ${width}px on ${url}`, await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     check('no errors in the browser', errors.length === 0 || (console.log(errors), false));
     const still = await browser.newContext({ javaScriptEnabled: false });
