@@ -24,6 +24,8 @@ if (form) {
     // Preview opens in its own tab.
     else if (button?.formTarget === '_blank') e.stopImmediatePropagation();
   });
+  // The Website screen's Menu and Colors tabs (#351) name their own permission.
+  const need = form.dataset.need ?? 'homepage';
   const still = ' What you typed is still on this page.';
   guardSend({
     form,
@@ -32,10 +34,10 @@ if (form) {
       401: `You’re signed out, so nothing was sent.${still} Sign in with the same account, then press the button again.`,
       403: `Two-step sign-in is needed again, so nothing was sent.${still} Finish signing in, then press the button again.`,
       409: `Someone else is signed in on this computer, so nothing was sent.${still} Sign them out, sign in as yourself, then press the button again.`,
-      404: 'Your account can no longer change the home page, so nothing was sent. Copy your text before you leave.',
+      404: `Your account can no longer change ${need === 'homepage' ? 'the home page' : 'this'}, so nothing was sent. Copy your text before you leave.`,
       0: `The server could not be reached, so nothing was sent.${still} Try again in a moment.`,
     },
-    ask: () => fetch('/api/admin/profile/check', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Page-User': form.querySelector<HTMLInputElement>('[name=page_user]')!.value }, body: new URLSearchParams({ need: 'homepage' }) }),
+    ask: () => fetch('/api/admin/profile/check', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Page-User': form.querySelector<HTMLInputElement>('[name=page_user]')!.value }, body: new URLSearchParams({ need }) }),
     unsent: () => staged || dirty,
     keep: () => {},
   });

@@ -1,0 +1,41 @@
+---
+// The picture on the Website screen's Menu tab (#351): the real home page with the posted, unsaved menu in its header.
+// It saves nothing, writes no audit entry and is never cached (the middleware hardens every /admin answer).
+import { can } from '../../../lib/permissions';
+import Base from '../../../layouts/Base.astro';
+import HomePage from '../../../components/HomePage.astro';
+import { homeExtras } from '../../../lib/homepage-data';
+import { needsParts, PARTS_CSS_VERSION } from '../../../lib/interactive-parts';
+import { needsHomeCss, HOME_CSS_VERSION } from '../../../lib/homepage-layout';
+import { readHomepageLayout } from '../../../lib/homepage-layout-store';
+import { asUnavailable, getPublicStories } from '../../../lib/public-stories';
+import { normalizeNavigation, type NavigationItem } from '../../../lib/site-navigation';
+import { readFormLimited } from '../../../lib/draft-http';
+export const prerender = false;
+if (!can(Astro.locals.user, 'navigation.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
+if (Astro.request.method !== 'POST') return Astro.redirect('/admin/website/menu', 303);
+const form = await readFormLimited(Astro.request, 96 * 1024);
+if (!form || form === 'too_big') return new Response('The form is unreadable or too large.', { status: 400 });
+
+// A link that is half typed or not yet a usable address is left out of the picture; saving says what is wrong with it.
+const rows: { item: NavigationItem; order: number }[] = [];
+for (let i = 0; i < 60 && rows.length < 60; i++) {
+  if (!form.has(`visible.${i}`)) continue;
+  try {
+    const [item] = normalizeNavigation([{ id: `row-${i}`, label: form.get(`label.${i}`), href: form.get(`href.${i}`), visible: true }]);
+    rows.push({ item, order: Number(form.get(`order.${i}`)) || i + 1 });
+  } catch { /* not drawn */ }
+}
+Astro.locals.navigationPreview = rows.sort((a, b) => a.order - b.order).map((r) => r.item);
+
+let stories: Awaited<ReturnType<typeof getPublicStories>>;
+try { stories = await getPublicStories(); } catch (err) { return asUnavailable(err); }
+const layout = readHomepageLayout();
+const extras = homeExtras(layout.blocks, layout.design, stories);
+---
+<Base current="home" title="Menu preview" noindex>
+  {needsHomeCss(layout.blocks, layout.design) && <link rel="stylesheet" href={`/site-design/home.css?v=${HOME_CSS_VERSION}`} slot="head" />}
+  {needsParts(extras.parts) && <link rel="stylesheet" href={`/site-design/parts.css?v=${PARTS_CSS_VERSION}`} slot="head" />}
+  <div hidden data-ws-preview></div>
+  <HomePage stories={stories} blocks={layout.blocks} design={layout.design} extras={extras} />
+</Base>

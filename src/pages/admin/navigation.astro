@@ -4,7 +4,8 @@ import { featureOn } from '../../lib/features';
 import Admin from '../../layouts/Admin.astro';
 import { readNavigation, saveNavigation } from '../../lib/navigation-store';
 import { sections } from '../../lib/sections';
-import { fittedDefaultNavigation, newsletterSignupHref, NAVIGATION_LIMIT, type NavigationItem } from '../../lib/site-navigation';
+import { fittedDefaultNavigation, newsletterSignupHref, NAVIGATION_LIMIT } from '../../lib/site-navigation';
+import { readMenuRows } from '../../lib/navigation-rows';
 import { readFormLimited } from '../../lib/draft-http';
 import { clientIp } from '../../lib/request';
 import { randomUUID } from 'node:crypto';
@@ -24,18 +25,8 @@ if (Astro.request.method === 'POST') {
     }
     const expected = Number(form.get('version'));
     if (!form.has('version') || !String(form.get('version')).match(/^\d{1,12}$/)) throw new Error('Reload the menu before saving.');
-    const ordered: { item: NavigationItem; order: number; row: number }[] = [];
-    // Every posted row is read, however many the page showed: a link is never dropped without saying so.
-    if (form.get('action') !== 'reset') for (let i = 0; i < 60; i++) {
-      const label = form.get(`label.${i}`), href = form.get(`href.${i}`), id = form.get(`id.${i}`);
-      if ((label === '' && href === '') || (label === null && href === null)) continue;
-      if (typeof label !== 'string' || typeof href !== 'string' || typeof id !== 'string') throw new Error('Each menu link needs a label and address.');
-      const order = Number(form.get(`order.${i}`));
-      if (!Number.isSafeInteger(order) || order < 1 || order > 60) throw new Error('Menu positions must be whole numbers, 1 or more.');
-      ordered.push({ item: { id, label, href, visible: form.has(`visible.${i}`) }, order, row: i });
-    }
     const fitted = fittedDefaultNavigation(sections());
-    const items = form.get('action') === 'reset' ? fitted.items : ordered.sort((a, b) => a.order - b.order || a.row - b.row).map((r) => r.item);
+    const items = form.get('action') === 'reset' ? fitted.items : readMenuRows(form);
     if (items.length > NAVIGATION_LIMIT) throw new Error(`The menu can hold ${NAVIGATION_LIMIT} links and this has ${items.length}. Clear the label and address of ${items.length - NAVIGATION_LIMIT} and save again. Nothing was saved.`);
     if (!saveNavigation(items, expected, user.id, clientIp(Astro.request, Astro.clientAddress), form.get('action') !== 'reset' && form.has('newsletter_signup') ? String(form.get('newsletter_signup')) : undefined)) { Astro.response.status = 409; error = 'Someone else changed this menu. Review the current version below and apply your changes again.'; }
     else success = `Website menu saved. Public pages will use these links.${form.get('action') === 'reset' && fitted.leftOut.length ? ` A menu holds ${NAVIGATION_LIMIT} links, so these sections were left out: ${fitted.leftOut.map((s) => s.label).join(', ')}.` : ''}`;

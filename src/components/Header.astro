@@ -10,7 +10,8 @@ import { organizationFor } from '../lib/organization';
 const { current } = Astro.props as { current?: string };
 let items = defaultNavigation(sectionsFor(Astro.isPrerendered));
 // Prerendered submission/search/error pages never open the database during a build.
-if (!Astro.isPrerendered) { try { items = withoutDeadLinks(readNavigation().items); } catch { /* retain safe default links if settings are temporarily unavailable */ } }
+// The Website screen's menu picture (#351) sets an unsaved menu for its own render.
+if (!Astro.isPrerendered) { try { items = withoutDeadLinks(Astro.locals.navigationPreview ?? readNavigation().items); } catch { /* retain safe default links if settings are temporarily unavailable */ } }
 const org = organizationFor(Astro.isPrerendered);
 const active = currentNavigation(items, Astro.url, current);
 // Issue #156: editable text, links and visibility; prerendered pages render the defaults and refresh from the API.

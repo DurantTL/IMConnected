@@ -1,0 +1,8 @@
+---
+// The Website screen's tabs (#351). Each is its own page with its own permission and its own Save.
+import { can } from '../lib/permissions';
+interface Props { current: 'home' | 'menu' | 'colors' }
+const { current } = Astro.props;
+const tabs = ([['home', '/admin/website', 'Home page', 'homepage.manage'], ['menu', '/admin/website/menu', 'Menu', 'navigation.manage'], ['colors', '/admin/website/colors', 'Colors', 'appearance.manage']] as const).filter((t) => can(Astro.locals.user, t[3]));
+---
+{tabs.length > 1 && <nav class="ws-tabs" aria-label="What to change">{tabs.map(([key, href, label]) => <a href={href} aria-current={key === current ? 'page' : undefined}>{label}</a>)}</nav>}

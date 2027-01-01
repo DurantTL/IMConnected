@@ -334,6 +334,11 @@ export const GUIDES: Guide[] = [
     'Show or hide it, move it up or down, or change its words. “Top stories” also has the front page design.',
     'Press “Phone” to see it on a phone. Press “Save to website” when you are happy.',
   ], 'homepage.manage'),
+  g('website-menu', 'website', 'Change the menu and colors while you see them', 'navigation links header theme color website preview', '/admin/website/menu', [
+    'Open “Menu” and press a link in the list or in the picture. Change its words or address, move it, or press “Add a link”.',
+    'Open “Colors” and choose a color theme.',
+    'Press “Save to website” on each tab you changed.',
+  ], 'navigation.manage'),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
     'Press “Preview” to look, then “Save layout”.',

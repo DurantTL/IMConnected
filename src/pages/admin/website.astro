@@ -12,6 +12,7 @@ import { getSection } from '../../lib/sections';
 import '../../styles/admin-homepage-parts.css';
 import '../../styles/admin-website.css';
 import SendLost from '../../components/SendLost.astro';
+import WebsiteTabs from '../../components/WebsiteTabs.astro';
 import AdminHomePartFields from '../../components/AdminHomePartFields.astro';
 export const prerender = false;
 if (!can(Astro.locals.user, 'homepage.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
@@ -27,6 +28,7 @@ const noteOf = (key: string) => key === 'community' ? `The ${getSection('news')!
     <input type="hidden" name="selected" value={current} />
     <button class="layout-default" type="submit" name="action" value="stage" formnovalidate tabindex="-1" aria-hidden="true">Keep editing</button>
     {dropKept && <input type="hidden" name="drop_kept" value="1" />}
+    <WebsiteTabs current="home" />
     <header class="ws-head">
       <div><h1>Website</h1><p class="admin-note">Your home page. Nothing reaches readers until you choose Save to website.</p></div>
       <div class="ws-actions">
@@ -93,7 +95,7 @@ const noteOf = (key: string) => key === 'community' ? `The ${getSection('news')!
         <div class="ws-stage" data-width="computer"><iframe title="Your home page with these changes. Choose a part from the list to change it." sandbox="allow-same-origin allow-scripts"></iframe></div>
       </section>
     </div>
-    <p class="admin-note ws-old">The menu, colors and header are under Settings. <a href="/admin/homepage">Open the home page layout form</a> for the same choices as a plain form.</p>
+    <p class="admin-note ws-old">The header and footer, fonts and styles are under Settings. <a href="/admin/homepage">Open the home page layout form</a> for the same choices as a plain form.</p>
   </form>
 </Admin>
 <script>

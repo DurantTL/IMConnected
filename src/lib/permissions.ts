@@ -649,6 +649,8 @@ const ROUTES: Route[] = [
   route(/^\/admin\/appearance(\/preview)?$/, ['appearance.manage']),
   route(/^\/admin\/homepage(\/preview)?$/, ['homepage.manage']),
   route(/^\/admin\/website$/, ['homepage.manage']),
+  route(/^\/admin\/website\/menu(-preview)?$/, ['navigation.manage']),
+  route(/^\/admin\/website\/colors$/, ['appearance.manage']),
   route(/^\/admin\/header-footer$/, ['chrome.manage']),
   route(/^(\/api)?\/admin\/audit$/, ['activity.view']),
   route(/^(\/api\/admin\/backups(\/.*)?|\/admin\/backups)$/, ['backups.manage']),

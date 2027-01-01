@@ -94,7 +94,9 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
   const all = new Map(adminMenu(actor).flatMap((g) => g.items).map((i) => [i.key, i]));
   if (can(actor, 'profile.edit')) all.set('profile', { key: 'profile', href: '/admin/profile', label: 'My profile' });
   // The Website screen (#351) is in the new menu only; the current dashboard is unchanged.
-  if (can(actor, 'homepage.manage')) all.set('website', { key: 'website', href: '/admin/website', label: 'Website' });
+  // It opens on the first of its tabs (Home page, Menu, Colors) the person may use.
+  const website = ([['homepage.manage', '/admin/website'], ['navigation.manage', '/admin/website/menu'], ['appearance.manage', '/admin/website/colors']] as const).find(([permission]) => can(actor, permission));
+  if (website) all.set('website', { key: 'website', href: website[1], label: 'Website' });
   const pick = (keys: string[]) => keys.flatMap((k) => (all.has(k) ? [all.get(k)!] : []));
   /** A group that is one screen: there when that screen is. */
   const single = (key: NewKey, label: string, item: string): NewGroup[] => pick([item]).map((i) => ({ key, label, href: i.href, items: [] }));

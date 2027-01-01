@@ -9,7 +9,7 @@ import { OTHER_USER, otherUser } from '../../../../lib/page-user';
 export const prerender = false;
 
 /** What the asking screen needs, by the name it sends. */
-const NEEDS: Record<string, 'author.manage' | 'homepage.manage'> = { review: 'author.manage', homepage: 'homepage.manage' };
+const NEEDS: Record<string, 'author.manage' | 'homepage.manage' | 'navigation.manage' | 'appearance.manage'> = { review: 'author.manage', homepage: 'homepage.manage', navigation: 'navigation.manage', appearance: 'appearance.manage' };
 
 export const POST: APIRoute = async ({ request, locals }) => {
   const user = locals.user!;

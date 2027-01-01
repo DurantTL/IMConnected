@@ -1,0 +1,116 @@
+---
+// The Website screen's Menu tab (#351): the website menu form laid out beside the home page, with the unsaved menu drawn
+// in its header. Same fields, checks and store as /admin/navigation, which keeps the reset and the newsletter link.
+// Without JavaScript every link's fields are shown and "Position" sets the order.
+import { randomUUID } from 'node:crypto';
+import { can } from '../../../lib/permissions';
+import Admin from '../../../layouts/Admin.astro';
+import WebsiteTabs from '../../../components/WebsiteTabs.astro';
+import SendLost from '../../../components/SendLost.astro';
+import { readNavigation, saveNavigation } from '../../../lib/navigation-store';
+import { sections } from '../../../lib/sections';
+import { fittedDefaultNavigation, NAVIGATION_LIMIT, type NavigationItem } from '../../../lib/site-navigation';
+import { readMenuRows } from '../../../lib/navigation-rows';
+import { deadPageLinks } from '../../../lib/page-links';
+import { otherUser, OTHER_USER } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import '../../../styles/admin-website.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'navigation.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
+
+let navigation = readNavigation(), error = '', success = '';
+/** What was posted and not saved, so a refusal never loses what was typed. */
+let kept: { version: string; items: NavigationItem[] } | undefined;
+if (Astro.request.method === 'POST') {
+  const form = await readFormLimited(Astro.request, 96 * 1024);
+  if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The menu form is unreadable or too large.'; }
+  else {
+    const version = String(form.get('version') ?? '');
+    const typed: NavigationItem[] = [];
+    for (let i = 0; i < 60; i++) {
+      const label = String(form.get(`label.${i}`) ?? ''), href = String(form.get(`href.${i}`) ?? '');
+      if (label || href) typed.push({ id: String(form.get(`id.${i}`) ?? ''), label, href, visible: form.has(`visible.${i}`) });
+    }
+    try {
+      if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+      else {
+        if (!/^\d{1,12}$/.test(version)) throw new Error('Reload the menu before saving.');
+        const items = readMenuRows(form);
+        if (items.length > NAVIGATION_LIMIT) throw new Error(`The menu can hold ${NAVIGATION_LIMIT} links and this has ${items.length}. Nothing was saved.`);
+        if (!saveNavigation(items, Number(version), user.id, clientIp(Astro.request, Astro.clientAddress))) { Astro.response.status = 409; error = 'Someone else changed this menu, so nothing was saved. Your changes are still here. Copy what you need, then choose Discard changes to see theirs.'; }
+        else { success = 'Saved. The website uses this menu now.'; navigation = readNavigation(); }
+      }
+    } catch (e) { Astro.response.status = 400; error = e instanceof Error ? e.message : 'The menu could not be saved.'; }
+    if (error) kept = { version, items: typed };
+  }
+}
+const unsaved = !kept && navigation.version === 0 ? fittedDefaultNavigation(sections()) : null;
+const items = kept?.items ?? unsaved?.items ?? navigation.items;
+const version = kept?.version ?? navigation.version;
+const isDead = deadPageLinks();
+const dead = items.filter((i) => { try { return i.visible && isDead(i.href); } catch { return false; } });
+const used = new Set(items.map((i) => i.id));
+const count = Math.max(NAVIGATION_LIMIT, items.length);
+const rows = Array.from({ length: count }, (_, i) => {
+  if (items[i]) return items[i];
+  let id: string; do { id = `custom-${randomUUID()}`; } while (used.has(id));
+  used.add(id); return { id, label: '', href: '', visible: true };
+});
+---
+<Admin title="Website menu" current="website" wide>
+  <form method="post" class="homepage-editor ws ws-menu" action="/admin/website/menu" data-need="navigation" data-unsaved="Unsaved changes. Choose Save to website to change the menu.">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <WebsiteTabs current="menu" />
+    <header class="ws-head">
+      <div><h1>Website</h1><p class="admin-note">Your website menu. Nothing reaches readers until you choose Save to website.</p></div>
+      <div class="ws-actions">
+        <div class="ws-widths" role="group" aria-label="Preview width" hidden>
+          <button type="button" data-width="computer" aria-pressed="true">Computer</button>
+          <button type="button" data-width="phone" aria-pressed="false">Phone</button>
+        </div>
+        {kept && <a class="ws-discard" href="/admin/website/menu">Discard changes</a>}
+        <button class="cms-btn" type="submit">Save to website</button>
+      </div>
+    </header>
+    {error && <div class="admin-error" role="alert"><p>{error}</p></div>}
+    <div class="homepage-status" role="status">
+      {success && <p class="admin-ok">{success}</p>}
+      {kept && <p class="homepage-unsaved"><strong>Unsaved changes</strong>.</p>}
+    </div>
+    <p class="homepage-unsaved" role="status" data-typed hidden></p>
+    <SendLost href="/admin/login" />
+    {dead.length > 0 && <p class="admin-note" role="status">{dead.map((i) => `“${i.label}”`).join(', ')} {dead.length === 1 ? 'points' : 'point'} to a page that is not on the site, so visitors don’t see {dead.length === 1 ? 'it' : 'them'}.</p>}
+    {unsaved && unsaved.leftOut.length > 0 && <p class="admin-note">A saved menu holds {NAVIGATION_LIMIT} links, so this list leaves out: {unsaved.leftOut.map((s) => s.label).join(', ')}.</p>}
+    <div class="ws-grid">
+      <nav class="ws-list" aria-label="Menu links" data-menu-list hidden>
+        <ol></ol>
+        <div class="ws-more"><button class="cms-btn secondary" type="button" data-add>Add a link</button></div>
+      </nav>
+      <div class="ws-panels">{rows.map((item, i) => <section class="ws-panel" data-row aria-labelledby={`link-${i}`}>
+        <h2 id={`link-${i}`} tabindex="-1">{item.label || `Link ${i + 1}`}</h2>
+        <input type="hidden" name={`id.${i}`} value={item.id} />
+        <label class="ws-field">Words in the menu<input type="text" name={`label.${i}`} maxlength="40" value={item.label} /></label>
+        <label class="ws-field">Address<input type="text" name={`href.${i}`} maxlength="2048" value={item.href} placeholder="/announcements/ or https://…" /></label>
+        <label class="ws-check"><input type="checkbox" name={`visible.${i}`} checked={item.visible} /> Show in the menu</label>
+        <label class="ws-field ws-position">Position<input type="number" name={`order.${i}`} min="1" max={count} value={i + 1} /></label>
+        <div class="ws-order" data-moves hidden>
+          <button type="button" class="cms-btn secondary" data-move="-1">Move up</button>
+          <button type="button" class="cms-btn secondary" data-move="1">Move down</button>
+          <button type="button" class="cms-btn secondary" data-remove>Remove</button>
+        </div>
+      </section>)}</div>
+      <section class="ws-view" aria-label="Preview of the website menu" data-preview hidden>
+        <p class="admin-note" role="status" data-preview-status>Drawing your home page…</p>
+        <div class="ws-stage" data-width="computer"><iframe title="Your website menu with these changes. Choose a link from the list to change it." sandbox="allow-same-origin allow-scripts"></iframe></div>
+      </section>
+    </div>
+    <p class="admin-note ws-old">A link with no words and no address is left out. <a href="/admin/navigation">Open the menu form</a> for the newsletter signup link or to restore the default menu.</p>
+  </form>
+</Admin>
+<script>
+  import '../../../scripts/homepage-guard';
+  import '../../../scripts/website-menu';
+</script>

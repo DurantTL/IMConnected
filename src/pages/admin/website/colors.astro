@@ -1,0 +1,85 @@
+---
+// The Website screen's Colors tab (#351): the color theme and section accents beside the home page. Same store and
+// preview as /admin/appearance, which keeps the fonts, styles and movement; those stay as saved here.
+import { can } from '../../../lib/permissions';
+import Admin from '../../../layouts/Admin.astro';
+import WebsiteTabs from '../../../components/WebsiteTabs.astro';
+import SendLost from '../../../components/SendLost.astro';
+import { readAppearance, saveAppearance } from '../../../lib/appearance-store';
+import { THEME_KEYS, THEME_INFO, readableTheme } from '../../../lib/themes';
+import { otherUser, OTHER_USER } from '../../../lib/page-user';
+import { readFormLimited } from '../../../lib/draft-http';
+import { clientIp } from '../../../lib/request';
+import '../../../styles/admin-website.css';
+export const prerender = false;
+const user = Astro.locals.user!;
+if (!can(user, 'appearance.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
+
+let saved = readAppearance(), theme = saved.theme, accents = saved.sectionAccents, version = saved.version;
+let error = '', success = '', unsaved = false;
+if (Astro.request.method === 'POST') {
+  try {
+    const form = await readFormLimited(Astro.request, 1024);
+    if (!form || form === 'too_big') throw new Error('The form is unreadable or too large.');
+    theme = readableTheme(form.get('theme')); accents = form.has('section_accents');
+    const sent = String(form.get('version') ?? '');
+    if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; unsaved = true; }
+    else {
+      if (!/^\d{1,12}$/.test(sent)) throw new Error('Reload the page before saving.');
+      const result = saveAppearance(form.get('theme'), accents, Number(sent), user.id, clientIp(Astro.request, Astro.clientAddress));
+      saved = readAppearance();
+      version = saved.version;
+      // On a conflict the choices stay, so nothing has to be picked again.
+      if (result === 'conflict') { Astro.response.status = 409; unsaved = true; error = 'Someone else changed the appearance, so nothing was saved. Your choice is still selected; save again to use it.'; }
+      else { theme = saved.theme; accents = saved.sectionAccents; success = result === 'unchanged' ? 'No changes to save.' : 'Saved. The website uses these colors now.'; }
+    }
+  } catch (e) { Astro.response.status = 400; error = e instanceof Error ? e.message : 'The colors could not be saved.'; theme = saved.theme; accents = saved.sectionAccents; }
+}
+---
+<Admin title="Website colors" current="website" wide>
+  <form method="post" class="homepage-editor ws ws-colors" action="/admin/website/colors" data-need="appearance" data-unsaved="Unsaved changes. Choose Save to website to use these colors.">
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <WebsiteTabs current="colors" />
+    <header class="ws-head">
+      <div><h1>Website</h1><p class="admin-note">The colors of your whole website. Nothing changes for readers until you choose Save to website.</p></div>
+      <div class="ws-actions">
+        <div class="ws-widths" role="group" aria-label="Preview width" hidden>
+          <button type="button" data-width="computer" aria-pressed="true">Computer</button>
+          <button type="button" data-width="phone" aria-pressed="false">Phone</button>
+        </div>
+        {unsaved && <a class="ws-discard" href="/admin/website/colors">Discard changes</a>}
+        <button class="cms-btn" type="submit">Save to website</button>
+      </div>
+    </header>
+    {error && <div class="admin-error" role="alert"><p>{error}</p></div>}
+    <div class="homepage-status" role="status">
+      {success && <p class="admin-ok">{success}</p>}
+      {unsaved && <p class="homepage-unsaved"><strong>Unsaved changes</strong>.</p>}
+    </div>
+    <p class="homepage-unsaved" role="status" data-typed hidden></p>
+    <SendLost href="/admin/login" />
+    <div class="ws-grid">
+      <section class="ws-panels"><div class="ws-panel" data-current>
+        <fieldset class="ws-designs">
+          <legend>Color theme</legend>
+          {THEME_KEYS.map((key) => <label class="ws-check ws-theme">
+            <input type="radio" name="theme" value={key} checked={key === theme} />
+            <span class="ws-swatch" data-theme={key} aria-hidden="true"><span></span><span></span></span>
+            <span>{THEME_INFO[key].label}{key === saved.theme && <span class="ws-off"> · on the site now</span>}</span>
+          </label>)}
+        </fieldset>
+        <label class="ws-check"><input type="checkbox" name="section_accents" checked={accents} /> Give each section its own accent color</label>
+      </div></section>
+      <section class="ws-view" aria-label="Preview of the home page" data-preview hidden>
+        <p class="admin-note" role="status" data-preview-status>Drawing your home page…</p>
+        <div class="ws-stage" data-width="computer"><iframe title="Your home page in these colors." sandbox="allow-same-origin allow-scripts"></iframe></div>
+      </section>
+    </div>
+    <p class="admin-note ws-old"><a href="/admin/appearance">Fonts, styles and movement</a> are on the Appearance screen.</p>
+  </form>
+</Admin>
+<script>
+  import '../../../scripts/homepage-guard';
+  import '../../../scripts/website-colors';
+</script>
