@@ -39,7 +39,7 @@ fs.mkdirSync(path.join(OUT, 'files'), { recursive: true });
 fs.mkdirSync(path.join(OUT, 'licenses'), { recursive: true });
 
 /** The @font-face rules of one family (only the weights it has), copying its files. */
-function faces(key, family, weights, scale = 1) {
+function faces(key, family, weights, scale = 1, files = '../files') { // `files`: the way to the font files from the stylesheet's folder
   const dir = path.join(SRC, key, 'package');
   const css = fs.readFileSync(path.join(dir, 'index.css'), 'utf8') + weights.map(([w, s]) => { const f = path.join(dir, `${w}${s === 'italic' ? '-italic' : ''}.css`); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''; }).join('');
   let out = '';
@@ -50,7 +50,7 @@ function faces(key, family, weights, scale = 1) {
     const range = /unicode-range:\s*([^;]+);/.exec(block ?? '')?.[1];
     if (!range) throw new Error(`no unicode-range for ${file}`);
     fs.copyFileSync(path.join(dir, 'files', file), path.join(OUT, 'files', file));
-    out += `@font-face{font-family:'${family}';font-style:${style};font-weight:${weight};font-display:swap;src:url(../files/${file}) format('woff2');unicode-range:${range}${scale === 1 ? '' : `;size-adjust:${pct(scale)}`}}\n`;
+    out += `@font-face{font-family:'${family}';font-style:${style};font-weight:${weight};font-display:swap;src:url(${files}/${file}) format('woff2');unicode-range:${range}${scale === 1 ? '' : `;size-adjust:${pct(scale)}`}}\n`;
   }
   fs.copyFileSync(path.join(dir, 'LICENSE'), path.join(OUT, 'licenses', `${key}.txt`));
   return out;
@@ -70,7 +70,7 @@ const write = (key, name, text) => { fs.mkdirSync(path.join(OUT, key), { recursi
 
 for (const [key, , kind, scale] of HEAD) write(key, 'head.css', faces(key, `sd-${key}`, HEAD_WEIGHTS, scale) + await fallback(key, kind, scale) + `:root[data-sd-head='${key}']{--sd-head:${stack(key, kind)}}\n`);
 for (const [key, , kind] of TEXT) write(key, 'text.css', faces(key, `sd-${key}`, TEXT_WEIGHTS) + await fallback(key, kind) + `:root[data-sd-text='${key}']{--sans:${stack(key, kind)};--serif:${stack(key, kind)}}\n`);
-fs.writeFileSync(path.join(OUT, 'today.css'), HEADER + TODAY.map(([key, family, weights]) => faces(key, family, weights)).join(''));
+fs.writeFileSync(path.join(OUT, 'today.css'), HEADER + TODAY.map(([key, family, weights]) => faces(key, family, weights, 1, 'files')).join(''));
 
 const list = (rows) => rows.map(([key, label, kind]) => `  { key: '${key}', label: '${label}', kind: '${kind}' },`).join('\n');
 fs.writeFileSync('src/lib/site-fonts.ts', `// Made by scripts/make-site-fonts.mjs (issue #282). Do not edit by hand.

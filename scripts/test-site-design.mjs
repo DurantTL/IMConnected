@@ -906,6 +906,10 @@ try {
   check('every offered font has its files, font-display: swap, Latin and Latin Extended, a sized fallback and its license; text fonts have regular, italic and bold', !bad.length, bad.join('; '));
   const everyCss = [...fs.readdirSync(path.join(ROOT, 'public/site-design'), { recursive: true })].map(String).filter((f) => f.endsWith('.css'));
   check(`none of the ${everyCss.length} design stylesheets names another computer`, everyCss.every((f) => !/https?:\/\/(?!www\.w3\.org)|url\(\s*['"]?\/\//.test(read(`public/site-design/${f}`))) && everyCss.every((f) => !/(linear|radial|conic)-gradient/.test(read(`public/site-design/${f}`))));
+  // Read each address as a browser would, from the stylesheet's own folder (today.css sits one folder above the others).
+  const lost = everyCss.flatMap((f) => [...read(`public/site-design/${f}`).matchAll(/url\(\s*['"]?([^'")]+)/g)].map((m) => m[1]).filter((u) => !u.startsWith('data:') && !u.startsWith('#'))
+    .filter((u) => !fs.existsSync(path.join(ROOT, 'public', new URL(u, `http://site/site-design/${f}`).pathname))).map((u) => `${f}: ${u}`));
+  check('every address in a design stylesheet leads to a file', !lost.length, `${lost.length} lead nowhere, such as ${lost.slice(0, 3).join(', ')}`);
   check('every license is the SIL Open Font License', fs.readdirSync(path.join(ROOT, FONTS, 'licenses')).every((f) => /Open Font License/i.test(read(`${FONTS}/licenses/${f}`))));
 
   /* ===== servers ===== */
