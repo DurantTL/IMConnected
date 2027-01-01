@@ -109,7 +109,7 @@ body.nd .cal-title { font-weight: 500; font-size: .88rem; }
   body.nd .adm-group a, body.nd .adm-user .adm-site-link { min-height: 32px; padding-block: 4px; gap: 10px; }
   body.nd .adm-group a svg { width: 17px; height: 17px; }
   body.nd .nd-nav { gap: 1px; }
-  body.nd .adm-user .nd-scheme button { min-height: 28px; padding-block: 2px; }
+  body.nd .adm-user .nd-scheme button { min-height: 32px; padding-block: 2px; }
   body.nd:not(.adm-compact) .adm-user form:not(.nd-scheme) button { min-height: 32px; padding-block: 2px; }
   body.nd .adm-top { min-height: 48px; padding-block: 6px; }
   body.nd .nd-tool, body.nd .nd-pop > summary { min-height: 32px; }
@@ -120,7 +120,7 @@ body.nd .cal-title { font-weight: 500; font-size: .88rem; }
   body.nd .admin-main .nd-next-body h2 { font-size: 1.15rem; }
   body.nd .admin-main .cms-btn, body.nd .admin-main .admin-button, body.nd .admin-main input:not([type=checkbox]):not([type=radio]):not([type=range]), body.nd .admin-main select, body.nd .cal-nav a, body.nd .cal-filter, body.nd .ct-tabs a, body.nd .adm-kind-tabs a, body.nd .adm-stat, body.nd .admin-main .ed-tabs button, body.nd .ct-search summary, body.nd .nd-more, body.nd .nd-tabs a { min-height: 32px; padding-block: 4px; }
   body.nd .admin-main .cms-btn { padding-inline: 12px; }
-  body.nd .ct-title { min-height: 24px; }
+  body.nd .ct-title { min-height: 32px; }
   body.nd .ct-row { padding-block: 5px; }
   body.nd .ct-thumb, body.nd .ct-thumb img { width: 44px; height: 34px; }
   body.nd .ct-pick label { height: 32px; }

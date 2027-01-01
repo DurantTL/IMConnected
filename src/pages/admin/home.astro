@@ -159,7 +159,8 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
       <section class="nd-site" id="site" aria-labelledby="site-h">
         <h2 id="site-h">Your website</h2>
         {/* A small, still picture of the public home page: no scripts run in it, so it is not counted as a visit. */}
-        <div class="nd-frame" aria-hidden="true"><iframe src="/" title="The public home page" tabindex="-1" sandbox="" loading="lazy" inert></iframe></div>
+        <div class="nd-frame" aria-hidden="true"><iframe data-home-preview="/" title="The public home page" tabindex="-1" sandbox="allow-same-origin" inert></iframe></div>
+        <script>import '../../scripts/home-preview';</script>
         <div class="nd-acts">
           {editsHome && <a class="cms-btn secondary" href="/admin/homepage">Edit home page</a>}
           <a class="cms-btn secondary" href="/">View site</a>

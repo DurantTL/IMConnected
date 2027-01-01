@@ -180,7 +180,7 @@ async function agreement() {
     check(`${who}: "New" offers a page exactly to those who may make one`, start.includes('href="/admin/pages"') === nav.includes('/admin/pages'));
     check(`${who}: "New" offers a photo exactly to those with the library`, start.includes('href="/admin/media#upload"') === nav.includes('/admin/media'));
     check(`${who}: "New" offers story, announcement and event`, ['story', 'announcement', 'event'].every((k) => start.includes(`value="${k}"`)));
-    check(`${who}: Home shows the website, and "Edit home page" exactly to those with that screen`, home.text.includes('<iframe src="/"') && mainOf(home.text).includes('href="/admin/homepage"') === nav.includes('/admin/homepage'));
+    check(`${who}: Home shows the website, and "Edit home page" exactly to those with that screen`, home.text.includes('<iframe data-home-preview="/"') && mainOf(home.text).includes('href="/admin/homepage"') === nav.includes('/admin/homepage'));
     check(`${who}: no page views while counting is off`, !home.text.includes('id="views"'));
     check(`${who}: the phone bar is there with More`, home.text.includes('class="nd-bar"') && home.text.includes('All of the dashboard'));
 
@@ -223,7 +223,7 @@ async function agreement() {
   // Issue #350: pictures of the latest stories, and page views only while counting is on and only for those with Audience.
   const now = Date.now();
   const story = add("INSERT INTO stories (slug, title, dek, section, area, author, church, date, body, featured, draft, status, source, published_at, updated_at) VALUES ('synthetic-pictured', 'Synthetic pictured story', 'x', 'news', 'conference', 'Synthetic Author', '', '2026-01-02', 'Made up.', 0, 0, 'live', 'editor', ?, ?)", now, now);
-  run("INSERT INTO story_photos (story_id, position, kind, path, alt, sha256, bytes) VALUES (?, 0, 'lead', 'stories/synthetic-pictured/lead.jpg', 'Synthetic', 'aa', 1)", story);
+  run("INSERT INTO story_photos (story_id, position, kind, path, alt, sha256, bytes) VALUES (?, 0, 'lead', 'stories/synthetic-pictured/lead.jpg', 'Synthetic', ?, 1)", story, 'a'.repeat(64));
   const published = add("INSERT INTO drafts (status, source, title, dek, section, area, body, created_at, updated_at, slug, published_at, published_commit) VALUES ('published', 'editor', 'Synthetic pictured story', 'x', 'news', 'conference', 'Made up.', 1, 1, 'synthetic-pictured', ?, 'db')", now);
   check('"Latest on the site" shows the story’s picture', (await home('admin')).includes('src="/media/stories/synthetic-pictured/lead.jpg"'));
   run("INSERT OR REPLACE INTO feature_settings (id, config, version, updated_at) VALUES (1, ?, 1, 1)", JSON.stringify({ on: ['visitors'] }));

@@ -942,6 +942,8 @@ async function layout(open, shot, adminLink) {
     for (const [id, name, value] of [['cl-tag', 'A taken tag', 'winter-concert-poster'], ['cl-address', 'Wrong address', 'https://example.org/']]) {
       await page.goto(BASE + LINKS);
       await page.fill('#cl-name', name); await page.fill(`#${id}`, value);
+      // Scrolled clear of the phone's bottom bar, as a person would: the driver doesn't count what the bar covers.
+      await page.locator('button:has-text("Make the link")').evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await Promise.all([page.waitForEvent('load'), page.click('button:has-text("Make the link")')]);
       // The browser moves to the field a moment after the page has loaded.
       let r = await seen(page, id);
