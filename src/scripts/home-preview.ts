@@ -4,16 +4,21 @@
  * no visit is counted and the browser has no blocked script to report. The frame's sandbox also
  * forbids scripts; without this script the frame stays empty and "View site" is beside it.
  */
+/** The page as markup with nothing in it that can run, and `extra` added to its head. */
+export function still(page: Document, extra = ''): string {
+  page.querySelectorAll('script, link[rel="modulepreload"], link[as="script"], iframe, object, embed, meta[http-equiv]').forEach((el) => el.remove());
+  for (const el of page.querySelectorAll('*')) for (const { name } of [...el.attributes]) if (name.startsWith('on')) el.removeAttribute(name);
+  page.head.insertAdjacentHTML('afterbegin', '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'; form-action \'none\'; base-uri \'none\'">');
+  page.head.insertAdjacentHTML('beforeend', extra);
+  return `<!DOCTYPE html>${page.documentElement.outerHTML}`;
+}
+
 const frame = document.querySelector<HTMLIFrameElement>('iframe[data-home-preview]');
 if (frame) {
   fetch(frame.dataset.homePreview!, { credentials: 'omit' })
     .then((res) => (res.ok ? res.text() : ''))
     .then((html) => {
-      if (!html) return;
-      const page = new DOMParser().parseFromString(html, 'text/html');
-      page.querySelectorAll('script, link[rel="modulepreload"], link[as="script"], iframe, object, embed, meta[http-equiv]').forEach((el) => el.remove());
-      for (const el of page.querySelectorAll('*')) for (const { name } of [...el.attributes]) if (name.startsWith('on')) el.removeAttribute(name);
-      frame.srcdoc = `<!DOCTYPE html>${page.documentElement.outerHTML}`;
+      if (html) frame.srcdoc = still(new DOMParser().parseFromString(html, 'text/html'));
     })
     .catch(() => {});
 }

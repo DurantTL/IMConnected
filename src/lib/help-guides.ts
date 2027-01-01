@@ -329,6 +329,11 @@ export const GUIDES: Guide[] = [
     'A translation made by a machine can’t be published until an editor presses “I have checked this translation”. If someone else changes it after that, an editor checks it again. A copy made from it with “Make the version” is checked separately.',
     'Readers of either story see “Read this in” once both are live.',
   ]),
+  g('website', 'website', 'Change the home page while you see it', 'front page website builder preview click block phone computer hide move design', '/admin/website', [
+    'Press a part of the page in the picture, or its name in the list.',
+    'Show or hide it, move it up or down, or change its words. “Top stories” also has the front page design.',
+    'Press “Phone” to see it on a phone. Press “Save to website” when you are happy.',
+  ], 'homepage.manage'),
   g('homepage', 'homepage', 'Change the home page', 'front page layout blocks order hide design', '/admin/homepage#design-help', [
     'Choose a front page design, show or hide each block, and move blocks up or down.',
     'Press “Preview” to look, then “Save layout”.',

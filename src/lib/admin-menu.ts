@@ -79,7 +79,7 @@ export function adminMenu(actor: Actor | null | undefined): MenuGroup[] {
 // The same destinations, grouped. Every permission question is answered by adminMenu() above, so the two menus and what
 // "See the dashboard as this role" shows can't disagree; only Review is added, for people who can review.
 
-export type NewKey = 'home' | 'review' | 'content' | 'calendar' | 'photos' | 'designs' | 'magazine' | 'newsletter' | 'audience' | 'settings';
+export type NewKey = 'home' | 'review' | 'content' | 'website' | 'calendar' | 'photos' | 'designs' | 'magazine' | 'newsletter' | 'audience' | 'settings';
 export interface NewGroup { key: NewKey; label: string; href: string; items: MenuItem[] }
 
 /** The Review screen (issue #252): what is waiting for this person, oldest first. */
@@ -93,6 +93,8 @@ const CONTENT_KEYS = ['content', 'drafts', 'announcements', 'events', 'published
 export function newMenu(actor: Actor | null | undefined): NewGroup[] {
   const all = new Map(adminMenu(actor).flatMap((g) => g.items).map((i) => [i.key, i]));
   if (can(actor, 'profile.edit')) all.set('profile', { key: 'profile', href: '/admin/profile', label: 'My profile' });
+  // The Website screen (#351) is in the new menu only; the current dashboard is unchanged.
+  if (can(actor, 'homepage.manage')) all.set('website', { key: 'website', href: '/admin/website', label: 'Website' });
   const pick = (keys: string[]) => keys.flatMap((k) => (all.has(k) ? [all.get(k)!] : []));
   /** A group that is one screen: there when that screen is. */
   const single = (key: NewKey, label: string, item: string): NewGroup[] => pick([item]).map((i) => ({ key, label, href: i.href, items: [] }));
@@ -104,6 +106,7 @@ export function newMenu(actor: Actor | null | undefined): NewGroup[] {
     ...(mayReview(actor) ? [{ key: 'review' as const, label: 'Review', href: REVIEW_HREF, items: [] }] : []),
     { key: 'content' as const, label: 'Content', href: '/admin/content', items: pick(CONTENT_ITEMS) },
     ...single('calendar', 'Calendar', 'calendar'),
+    ...single('website', 'Website', 'website'),
     ...single('photos', 'Photos', 'media'),
     ...single('designs', 'Studio', 'designs'),
     ...single('magazine', 'Magazine', 'magazine'),
@@ -120,6 +123,7 @@ export function newGroupOf(current: string | undefined, reviewing: boolean): New
   if (current === 'review' || (reviewing && current === 'drafts')) return 'review';
   if (current === 'home' || current === 'my-work') return 'home';
   if (CONTENT_KEYS.includes(current)) return 'content';
+  if (current === 'website') return 'website';
   if (current === 'media') return 'photos';
   if (current === 'designs') return 'designs';
   if (current === 'issues' || current === 'newsletters' || current === 'social') return 'newsletter';

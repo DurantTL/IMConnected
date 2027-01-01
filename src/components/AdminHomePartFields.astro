@@ -10,11 +10,12 @@ interface Props {
   /** A saved reader poll's totals, and whether "Reset" is waiting for its second press. */
   votes?: { totals: number[]; choices: string[]; confirming: boolean };
   /** Photos the library no longer offers. */ gone: Set<string>;
+  /** The page the buttons post to: the layout form, or the Website screen (#351). */ action?: string;
 }
-const { part, i, k, canPick, picking, authors, votes, gone } = Astro.props;
+const { part, i, k, canPick, picking, authors, votes, gone, action = '/admin/homepage' } = Astro.props;
 const f = PART_FIELDS[part.type];
 const n = (name: string) => `p.${i}.${name}`;
-const act = (value: string) => ({ type: 'submit' as const, name: 'action', value, formnovalidate: true, formaction: `/admin/homepage#block-${k}` });
+const act = (value: string) => ({ type: 'submit' as const, name: 'action', value, formnovalidate: true, formaction: `${action}#block-${k}` });
 /** Rows that are filled in, then blank ones up to the limit; all but the first few blank ones are folded away. */
 const rows = <T,>(filled: T[], limit: number, blank: T) => {
   const all = [...filled, ...Array.from({ length: Math.max(0, limit - filled.length) }, () => blank)];

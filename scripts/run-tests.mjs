@@ -27,7 +27,7 @@ const GROUPS = {
   permissions: ['test-permissions'],
   core: [
     'test-editor-auth', 'test-editor-oauth', 'test-editor-submissions', 'test-public-pages', 'test-photo-privacy',
-    'test-backups', 'test-scheduled-publish', 'test-magazine', 'test-newsletters', 'test-social', 'test-family-notices',
+    'test-backups', 'test-scheduled-publish', 'test-magazine', 'test-website-screen', 'test-newsletters', 'test-social', 'test-family-notices',
   ],
 };
 GROUPS.browser = [...GROUPS.core, 'test-editor-accounts', 'test-editor-passkeys'];

@@ -1,0 +1,34 @@
+/* The home page parts editor, shared by /admin/homepage and /admin/website.
+   Enter in a field presses the form's first button: this one, which saves nothing. Unseen, but a full-size target for anyone measuring. */
+.layout-default{position:absolute;inline-size:44px;block-size:44px;overflow:hidden;clip-path:inset(50%);pointer-events:none}
+.layout-error p{margin:0}.layout-error a,.homepage-editor [data-send-lost] a{display:inline-flex;align-items:center;min-height:44px;font-weight:700}
+.part-wrong{margin:6px 0 10px}.homepage-unseen{grid-column:1/-1;margin:0;padding:8px 12px;border-left:4px solid var(--accent,#e8bb72);background:var(--bg);font-size:.88rem}
+.homepage-parts{margin:0 0 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.homepage-parts>summary{display:list-item;box-sizing:border-box;min-height:48px;padding:12px 18px;font-weight:700;cursor:pointer}.homepage-parts>p{margin:0 18px 12px}
+.part-add{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px;padding:0 18px 18px}
+.part-add button{display:grid;gap:4px;align-content:start;min-height:44px;padding:12px 14px;text-align:left;border:1px solid var(--adm-field,var(--line));border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
+.part-add button:hover{border-color:var(--adm-step,var(--navy,#143f48))}.part-add button:disabled{cursor:default;opacity:.55}.part-add span{font-size:.82rem;color:var(--ink-3,inherit)}
+.part-add-title{margin:0 18px 4px;padding-top:14px;border-top:1px solid var(--line);font-size:1.05rem}
+.part-body .pf-votes{display:grid;gap:8px;justify-items:start;padding:12px 14px;border:1px solid var(--line);border-radius:8px}.part-body .pf-votes :is(p,ul){margin:0}
+.part-fields{grid-column:1/-1;min-width:0;border-top:1px solid var(--line)}
+.part-fields>summary{display:list-item;box-sizing:border-box;min-height:44px;padding:11px 2px 4px;font-weight:600;cursor:pointer}
+.part-body{display:grid;gap:14px;max-width:760px;min-width:0;padding-top:10px}
+.part-body .pf{display:grid;gap:6px;min-width:0;font-size:.88rem;font-weight:600}
+.part-body .pf-hint{font-weight:400;font-size:.8rem}
+.part-body :is(.pf input,.pf textarea,.pf select){box-sizing:border-box;width:100%;min-height:44px;padding:9px 11px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit;font-weight:400;font-size:1rem}
+.part-body .pf-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+.part-body .pf-more{display:grid;gap:12px}.part-body .pf-more>summary{min-height:44px;padding:11px 0;font-weight:600;cursor:pointer}.part-body .pf-more>*+*{margin-top:12px}
+.part-body .pf-question{display:grid;gap:10px;min-width:0;margin:0;padding:10px 14px 14px;border:1px solid var(--line);border-radius:8px}
+.part-body .pf-photos{display:grid;gap:14px}
+.part-body .pf-photo{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px 14px;align-items:start;min-width:0;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.part-body .pf-photo>img,.part-body .pf-nophoto{width:96px;height:96px;object-fit:cover;border-radius:8px;background:var(--bg)}
+.part-body .pf-nophoto{display:flex;align-items:center;justify-content:center;border:1px dashed var(--line);font-size:.75rem}
+.part-body .pf-photo-buttons{grid-column:2;display:flex;flex-wrap:wrap;gap:8px}
+.part-body .pf-picker{grid-column:1/-1;display:grid;gap:10px;min-width:0;padding:14px;border:2px solid var(--adm-step,var(--navy,#143f48));border-radius:10px}
+.part-body .pf-search{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.part-body .pf-search .pf{flex:1 1 220px}
+.part-body .pf-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.part-body .pf-grid button{display:grid;gap:6px;width:100%;height:100%;align-content:start;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:.78rem;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.part-body .pf-grid img{width:100%;aspect-ratio:4/3;object-fit:contain}
+.part-body .pf-pager{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.part-body .pf-people{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:2px 14px}
+.part-body .pf-people label{display:flex;align-items:center;gap:10px;min-height:44px}.part-body .pf-people input{width:22px;height:22px;flex:0 0 auto}
