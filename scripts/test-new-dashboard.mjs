@@ -213,6 +213,11 @@ async function agreement() {
     check(`${who}: looking around writes nothing`, snapshot() === snap);
   }
   const home = async (who) => mainOf((await get(who, '/admin/home')).text);
+  // Issue #348: the next draft's own photo shows on Home.
+  const waiting = one("SELECT id FROM drafts WHERE title = 'Synthetic form news waiting'").id;
+  const picture = add("INSERT INTO draft_photos (draft_id, path, ext, alt, position, created_at, media_key) VALUES (?, ?, 'jpg', 'Synthetic picture', 0, 1, 'next-up')", waiting, `${waiting}/next.jpg`);
+  check('"Next up" shows the draft’s photo from the dashboard’s own address', (await home('admin')).includes(`src="/api/admin/photos/${picture}"`));
+  run('DELETE FROM draft_photos WHERE id = ?', picture);
   const w = await home('writer');
   check('a Contributor gets a Home for writing: drafts, changes first, no review', w.includes('Your drafts') && w.indexOf('Synthetic writer changes asked') < w.indexOf('Pick up where') && w.includes('id="problems"') && !w.includes('Synthetic form news waiting') && !w.includes('Synthetic hidden news'), '');
   const s = await home('section');
