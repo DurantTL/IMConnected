@@ -1,6 +1,7 @@
 import { editorBus } from './editor-bus';
 import { revealEditorTarget, setGroup } from './editor-groups';
 import { initBlockDrag } from './block-drag';
+import { inColumn } from '../lib/canvas-drag';
 import { audioFields } from './audio-fields';
 import { LONG_VIDEO, videoFields } from './video-fields';
 import type { MediaTools } from './media-fields';
@@ -660,12 +661,16 @@ if (form && blocksField) {
     const layout = savedLayouts.find((l) => l.id === Number(layoutChoice.value));
     if (!editable || !modular || !layout) { layoutStatus.textContent = 'Choose a saved layout first.'; return; }
     if (countStoryBlocks(blocks) + countStoryBlocks(layout.blocks) > STORY_BLOCK_LIMIT) { announce('This layout would exceed the 60-module limit. No modules were added.'); return; }
-    const added = mapStoryBlocks(clone(layout.blocks), (b) => ({ ...b, id: uid() }));
+    let added = mapStoryBlocks(clone(layout.blocks), (b) => ({ ...b, id: uid() }));
     const at = findStoryBlockLocation(blocks, selected);
     // A structure containing sections stays at the root; sections cannot nest.
     const target = added.some((b) => b.type === 'section') && at?.section ? findStoryBlockLocation(blocks, at.section.id) : at;
+    // A photo in a column takes the column's width, as when it is dragged there (issue #353).
+    const sized = target?.section ? added.filter((b) => b.placement || b.width || b.linesDown).length : 0;
+    if (sized) added = added.map(inColumn);
     remember(); (target?.siblings ?? blocks).splice(target ? target.index + 1 : blocks.length, 0, ...added); selected = added[0].id;
-    render(); changed(); editorBus.showTab('module'); focusSelected(); announce('Saved structure inserted. Fill in its content and choose photos.');
+    render(); changed(); editorBus.showTab('module'); focusSelected();
+    announce(`Saved structure inserted. Fill in its content and choose photos.${sized ? ` ${sized === 1 ? 'One photo is' : `${sized} photos are`} in a column now, so size, alignment and start line were removed.` : ''}`);
   });
   document.getElementById('delete-story-layout')?.addEventListener('click', async () => {
     if (!editable || !layoutChoice.value || !window.confirm('Delete this saved layout?')) return;

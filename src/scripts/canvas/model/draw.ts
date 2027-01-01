@@ -104,8 +104,9 @@ export function createDrawing({ form, bridge, frame, state, user, words, drawn: 
     // Nothing is asked for while something is in the hand: it could not be placed, and a long story takes a while to draw.
     if (dragging()) { schedule(); return; }
     const wanted = signature();
-    if (wanted === lastSignature) return;
+    // Counted before the early return: going back to what is already drawn makes an answer still on its way old (issue #354).
     const mine = ++sequence;
+    if (wanted === lastSignature) return;
     const answer = await frame.fetch(url, new FormData(form), user);
     if (mine !== sequence) return;
     if (dragging()) { schedule(); return; }

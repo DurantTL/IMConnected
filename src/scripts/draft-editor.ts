@@ -585,11 +585,24 @@ if (form) {
   }
   async function askToPost(own: boolean): Promise<boolean> {
     if (!(await flushBeforeLeaving())) return false;
+    const version = () => (form!.elements.namedItem('version') as HTMLInputElement).value;
+    const checked = version();
     // A magazine month chosen and not saved goes first; its own button posts it itself.
     const filed = own ? '' : await saveMagazine();
     if (filed) { say(filed, true); return false; }
     const answer = await presence.check();
-    if (answer === 'ok') return true;
+    if (answer === 'ok') {
+      // Issue #352: the checks above take time, and the person can go on typing. What is posted carries only a version,
+      // so anything changed since it was read is saved now and the button is pressed again, never left behind or sent unseen.
+      try { editorBus.canvas?.flush(); } catch { couldNotSave(); return false; }
+      // The magazine menu is a form of its own, so a month chosen meanwhile marks nothing else as changed.
+      const month = !own && magazineUnsaved();
+      if (!month && !dirty && !saving && !uploads.pending() && !sendingMedia.length && version() === checked) return true;
+      if (!(await flushBeforeLeaving())) return false;
+      const unfiled = month ? await saveMagazine() : '';
+      say(unfiled || 'You changed something while this was being checked. It is saved now, but nothing else was done yet. Check it and press the button again.', true);
+      return false;
+    }
     if (answer === 'unreachable') couldNotSave();
     else if (answer === 'gone') finallyRefused();
     showWhy();
