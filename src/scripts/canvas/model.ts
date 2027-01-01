@@ -4,6 +4,7 @@
 //   model/caret.ts    the caret and selection as places in the module list
 //   model/changes.ts  planned changes and typing
 import { order, editable as canType } from '../../lib/canvas-ops';
+import { editorBus } from '../editor-bus';
 import type { BuilderBridge } from '../editor-bus';
 import type { Frame } from './frame';
 import { createCaret, type Selection } from './model/caret';
@@ -85,8 +86,29 @@ export function createModel({ root, host, form, bridge, frame }: Setup) {
       drawing.reconcile();
       model.words?.sync();
       // The first drawing arrives later: by then the person may be writing already, and stays where they are.
-      void drawing.render().then(() => { if (focus && !used) model.goTo('body'); });
+      // Asked for a part (from the preview): shown there, with no caret set that would pull the page back to the start.
+      const asked = !!editorBus.openAt;
+      void drawing.render().then(() => { if (asked) void model.showPart(); else if (focus && !used) model.goTo('body'); });
       model.controlsUpdate?.();
+    },
+    /** Scrolls to the part asked for in `editorBus.openAt` and gives the page the keyboard. */
+    async showPart() {
+      const at = editorBus.openAt;
+      editorBus.openAt = null;
+      frame.element.focus({ preventScroll: true });
+      const body = frame.element.contentDocument?.getElementById('article-body');
+      const target = !at || !body ? null
+        : (at.id ? body.querySelector(`[data-module-id="${CSS.escape(at.id)}"]`) : null)
+          // A story in plain text has no ids in the preview: the same words are looked for.
+          ?? (at.text ? [...body.querySelectorAll('p, h2, h3, h4, li, blockquote, figure')].find((el) => (el.textContent ?? '').trim().startsWith(at.text)) : null);
+      // The dashboard can only scroll to a place once the frame is as tall as its page, photos included.
+      const doc = frame.element.contentDocument;
+      if (doc) {
+        await Promise.race([Promise.all([...doc.images].map((img) => img.decode().catch(() => {}))), new Promise((done) => setTimeout(done, 2000))]);
+        frame.element.style.height = `${Math.ceil(doc.documentElement.getBoundingClientRect().height)}px`;
+        frame.element.contentWindow?.scrollTo(0, 0);
+      }
+      (target ?? frame.element).scrollIntoView({ block: target ? 'center' : 'start' });
     },
     goTo(where: 'title' | 'body') {
       if (where === 'title') { model.words?.focus('title', true); frame.element.scrollIntoView({ block: 'nearest' }); return; }
@@ -95,6 +117,7 @@ export function createModel({ root, host, form, bridge, frame }: Setup) {
       if (first) caret.set(canType(first) ? { id: first.id, index: 0, offset: 0 } : { id: first.id, index: -1, offset: 0 });
     },
   };
+  editorBus.showPart = () => void model.showPart();
   return model;
 }
 export type Model = ReturnType<typeof createModel>;

@@ -224,9 +224,30 @@ if (root && form && body && sidebar) {
     opener = from ?? (document.activeElement as HTMLElement | null);
     for (const el of behind()) el.inert = true;
     dialog.showModal();
+    editorBus.refreshPreview();
+    if (editOnPage) editOnPage.hidden = !canvasToggle || canvasToggle.hidden;
     editorBus.revealSelected();
     dialog.querySelector<HTMLElement>('[data-preview-close]')?.focus();
   }
+  // Issue #347: from what is seen to where it can be typed on: the new editor, at the part now at the top of the preview.
+  const editOnPage = dialog.querySelector<HTMLButtonElement>('[data-preview-edit]');
+  const canvasToggle = root.querySelector<HTMLButtonElement>('[data-canvas-toggle]');
+  editOnPage?.addEventListener('click', () => {
+    let at: typeof editorBus.openAt = null;
+    try {
+      const doc = previewFrame.contentDocument;
+      if (doc && (previewFrame.contentWindow?.scrollY ?? 0) > 0) {
+        const seen = [...doc.querySelectorAll<HTMLElement>('#article-body > *')].find((el) => el.getBoundingClientRect().bottom > 40);
+        if (seen) at = { id: seen.closest<HTMLElement>('[data-module-id]')?.dataset.moduleId ?? seen.querySelector<HTMLElement>('[data-module-id]')?.dataset.moduleId, text: (seen.textContent ?? '').trim().slice(0, 60) };
+      }
+    } catch {
+      /* the frame went somewhere else: the new editor opens at the top */
+    }
+    closePreview(false);
+    editorBus.openAt = at;
+    if (root.dataset.editor !== 'canvas') canvasToggle?.click();
+    else editorBus.showPart();
+  });
   let restoreFocus = true;
   function closePreview(restore = true) { if (dialog.open) { restoreFocus = restore; dialog.close(); for (const el of behind()) el.inert = false; } }
   editorBus.closePreview = closePreview;

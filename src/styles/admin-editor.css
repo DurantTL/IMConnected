@@ -190,6 +190,7 @@ li:has(> .sb-handle.is-lifted) { opacity: .55; }
 .ed-dialog-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border-bottom: 1px solid var(--e-line); }
 .ed-dialog-head h2 { margin: 0; color: var(--e-navy); font: 700 1.1rem var(--sans); }
 .ed-dialog-head [data-preview-close] { margin-left: auto; }
+.ed-dialog-head .ed-preview-status { margin: 0; color: var(--e-muted); font-size: .85rem; }
 .ed-dialog .sb-preview-tools { display: flex; gap: 4px; margin: 0; padding: 3px; background: var(--e-paper); border-radius: var(--e-field-radius); }
 .ed-dialog .sb-preview-tools button { min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 8px; background: transparent; color: var(--e-muted); font-weight: 600; }
 .ed-dialog .sb-preview-tools button[aria-pressed=true] { background: var(--adm-card, #fff); color: var(--e-navy); box-shadow: 0 1px 3px #00253a22; }

@@ -13,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { deflateSync } from 'node:zlib';
+import { previewAnswer } from './preview-answer.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Playwright is not a dependency of this repo. PLAYWRIGHT_ROOT (a folder whose node_modules has it) overrides the normal resolution.
@@ -501,8 +502,8 @@ try {
   forgedPreview.set('storyBlocks', 'invalid-json');
   forgedPreview.set(`photo_${photo.id}_focalX`, '0');
   forgedPreview.set(`photo_${photo.id}_zoom`, '3');
-  const closedPreview = await post(`/api/admin/drafts/${id}/preview`, forgedPreview);
-  const closedDoc = await closedPreview.json();
+  const closedPreview = await post(`/admin/drafts/${id}/preview`, forgedPreview);
+  const closedDoc = await previewAnswer(closedPreview);
   check('readonly preview ignores posted replacement content and uses stored photo crop', closedPreview.status === 200 && closedDoc.ok && closedDoc.doc.includes(row.title) && !closedDoc.doc.includes('This unsaved title must be ignored') && closedDoc.doc.includes(`object-position:${x}% ${y}%`) && closedDoc.doc.includes('scale:1.8;'));
 
 
@@ -709,8 +710,8 @@ try {
   legacyId = await createLegacy(); await saveLegacy('one', 'Synthetic inline flyer.\n\n{{photo 1}}\n\nEvent summary.'); await uploadLegacy();
   const markerForm = new FormData(); for (const [key, value] of Object.entries({ version: legacyDraft().updated_at, title: 'Synthetic inline flyer', author: 'Synthetic Editor', section: 'news', area: 'conference', date: legacyDraft().date, body: legacyDraft().body, announcementKind: 'announcement' })) markerForm.set(key, String(value));
   assert.equal((await post(`/api/admin/drafts/${legacyId}/save`, markerForm)).status, 200);
-  const markerPreview = await (await post(`/api/admin/drafts/${legacyId}/preview`, markerForm)).json();
-  check('announcement inline marker preview shows one full flyer', (markerPreview.doc.match(/<img /g) || []).length === 1 && markerPreview.doc.includes('story-inline-photo story-flyer'));
+  const markerPreview = await previewAnswer(await post(`/admin/drafts/${legacyId}/preview`, markerForm));
+  check('announcement inline marker preview shows one full flyer', (markerPreview.article.match(/<img /g) || []).length === 1 && markerPreview.doc.includes('story-inline-photo story-flyer'));
   await publishLegacy(); check('announcement inline marker publishes one full flyer with no crop', await publicPage.locator('article img').count() === 1 && await publicPage.locator('.story-flyer img').evaluate((img) => !img.style.scale && img.style.aspectRatio === 'auto'));
   await publicPage.goto(BASE + '/announcements/');
   check('public board lists live event and announcement types and exposes navigation', await publicPage.locator('[data-board-kind=event]').count() === 1 && await publicPage.locator('[data-board-kind=announcement]').count() === 1 && await publicPage.locator('.nav a[aria-current=page][href="/announcements/"]').count() === 1);

@@ -34,7 +34,7 @@ try {
       saves.push(route.request().postData());
       if (saves.length === 1) await pending;
       await route.fulfill({ json: { ok: true, updatedAt: saves.length + 1, savedBy: 'Synthetic Editor' } });
-    } else if (pathname === '/preview') await route.fulfill({ json: { ok: true, doc: '<p>Private preview</p>' } });
+    } else if (pathname === '/preview') await route.fulfill({ contentType: 'text/html', body: '<div id="article-body"><p>Private preview</p></div>' });
     else if (pathname === '/publish') {
       published++;
       assert.equal(saves.length, 2, 'Publish must wait for a second save of the newer edits');

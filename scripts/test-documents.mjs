@@ -309,7 +309,7 @@ async function documents() {
   check('it has no public address', (await get(`/media/stories/${slugGuess}/${stored.file}`)).status === 404);
   const editor = await get(`/admin/drafts/${id}`, people.admin);
   check('the editor shows the field and the file', editor.text.includes('</html>') && editor.text.includes('id="f-document"') && editor.text.includes('data-document-file') && !editor.text.includes('/media/stories/'));
-  const preview = await post(`/api/admin/drafts/${id}/preview`, { version: draftRow(id).updated_at, title: 'A made-up bulletin', body: '', photoLayout: 'one' }, people.admin);
+  const preview = await post(`/admin/drafts/${id}/preview`, { version: draftRow(id).updated_at, title: 'A made-up bulletin', body: '', photoLayout: 'one' }, people.admin);
   check('the preview uses the dashboard’s address', preview.text.includes('/document?file=') && !preview.text.includes('/media/stories/'), preview.text.slice(0, 300));
   run("UPDATE drafts SET review_state = 'submitted', created_by = NULL WHERE id = ?", id); // Review lists only what others sent
   const review = await get(`/admin/review?draft=${id}`, people.admin);
