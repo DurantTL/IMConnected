@@ -484,6 +484,10 @@ async function browser() {
     const boxes = wide.locator('input.bulk-item');
     if (await boxes.count()) {
       const at = () => wide.evaluate(() => [document.querySelector('input.bulk-item').getBoundingClientRect().top + scrollY, getComputedStyle(document.querySelector('.bulk-buttons')).visibility, document.querySelector('.bulk-help').checkVisibility(), document.querySelector('.bulk-count').checkVisibility()]);
+      const onTop = () => wide.evaluate(() => { const link = [...document.querySelectorAll('a')].filter((a) => a.closest('.ct-row, .adm-table tbody')).pop(); if (!link) return false; link.scrollIntoView({ block: 'start' }); const r = link.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2); scrollTo(0, 0); return !!hit?.closest('.bulk-bar'); });
+      await wide.setViewportSize({ width: 1280, height: 300 });
+      check(`${url}: with nothing ticked the bulk bar lies over no row`, !(await onTop()));
+      await wide.setViewportSize({ width: 1280, height: 900 });
       const before = await at();
       await boxes.first().check();
       const after = await at();

@@ -59,7 +59,9 @@ body.nd .ct-title { text-decoration: none; }
 body.nd .ct-act .cms-btn { background: transparent; color: var(--adm-navy); border-color: transparent; }
 body.nd .ct-state .adm-badge { font-weight: 600; }
 
-body.nd .bulk-bar { border: 0; box-shadow: none; padding: 10px 14px; border-radius: 12px; background: transparent; }
+body.nd .bulk-bar { border: 0; box-shadow: none; padding: 10px 14px; border-radius: 12px; background: var(--adm-page, #fff); }
+/* It follows the list only once something is ticked, so it never lies over rows with nothing to do. */
+body.nd main:not(:has(input.bulk-item:checked)) .bulk-bar { position: static; }
 body.nd main:has(input.bulk-item:checked) .bulk-bar { background: var(--adm-navy-soft); }
 
 /* ---------- Published: numbers in a line, filters without a box ---------- */
