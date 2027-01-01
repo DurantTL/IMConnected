@@ -12,6 +12,9 @@ export interface FrameOptions {
   ready?: (doc: Document) => void;
 }
 
+/** What marks an answer as one of the two previews. */
+const PICTURE = '[data-ws-preview], .appearance-preview';
+
 export function websiteFrame(form: HTMLFormElement, options: FrameOptions) {
   const view = form.querySelector<HTMLElement>('[data-preview]')!;
   const stage = view.querySelector<HTMLElement>('.ws-stage')!;
@@ -30,7 +33,7 @@ export function websiteFrame(form: HTMLFormElement, options: FrameOptions) {
   let shown: Document | null = null, scroll = 0, asking: AbortController | undefined, wait: number | undefined;
   const ready = () => {
     const doc = frame.contentDocument;
-    if (!doc || doc === shown || !doc.querySelector('[data-ws-preview]')) return;
+    if (!doc || doc === shown || !doc.querySelector(PICTURE)) return;
     shown = doc;
     const press = (e: Event) => { e.preventDefault(); };
     for (const type of ['click', 'auxclick', 'submit']) doc.addEventListener(type, press, true);
@@ -40,7 +43,7 @@ export function websiteFrame(form: HTMLFormElement, options: FrameOptions) {
   frame.addEventListener('load', ready);
   const watch = (before: Document | null) => {
     const doc = frame.contentDocument;
-    if (doc && doc !== before && doc.querySelector('[data-ws-preview], .appearance-preview') && doc.readyState !== 'loading') ready();
+    if (doc && doc !== before && doc.querySelector(PICTURE) && doc.readyState !== 'loading') ready();
     else if (shown === before || shown === null) requestAnimationFrame(() => watch(before));
   };
 
@@ -55,7 +58,7 @@ export function websiteFrame(form: HTMLFormElement, options: FrameOptions) {
       const res = await fetch(options.url, { method: 'POST', credentials: 'same-origin', body, signal: asking.signal });
       const page = new DOMParser().parseFromString(await res.text(), 'text/html');
       if (res.redirected) return failed('You may be signed out, so the picture could not be updated.');
-      if (!res.ok || !page.querySelector('[data-ws-preview], .appearance-preview')) return failed('The picture could not be updated.');
+      if (!res.ok || !page.querySelector(PICTURE)) return failed('The picture could not be updated.');
       options.prepare?.(page, width());
       page.querySelectorAll('a[href], area[href]').forEach((a) => { a.removeAttribute('href'); a.removeAttribute('target'); });
       page.querySelectorAll('[formaction]').forEach((b) => b.removeAttribute('formaction'));

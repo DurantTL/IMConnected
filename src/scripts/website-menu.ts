@@ -48,6 +48,11 @@ if (form) {
     });
     add.disabled = rows.length >= panels.length;
   };
+  /** "Position" stays 1 to the number of rows: an out-of-range hidden number would stop Save without a word. */
+  const renumber = () => {
+    const rows = listed();
+    [...rows, ...panels.filter((p) => !rows.includes(p))].forEach((p, i) => { field(p, 'order').value = String(i + 1); });
+  };
   const select = (panel: HTMLElement, focus: boolean) => {
     current = panel;
     render();
@@ -92,10 +97,12 @@ if (form) {
     if (button === add) {
       const blank = panels.find((p) => !filled(p) && !added.has(p));
       if (!blank) return;
-      const last = Math.max(0, ...listed().map(order));
-      // Last in the list, whatever numbers the blank rows held.
-      field(blank, 'order').value = String(Math.min(60, last + 1));
+      // Last in the list, shown, and not the link that was removed from this row.
+      field(blank, 'order').value = String(panels.length + 1);
+      field(blank, 'visible').checked = true;
+      blank.querySelector<HTMLInputElement>('[name^="id."]')!.value = `custom-${crypto.randomUUID()}`;
       added.add(blank);
+      renumber();
       select(blank, false);
       field(blank, 'label').focus();
     } else if (panel && button?.dataset.move) {
@@ -110,10 +117,12 @@ if (form) {
       added.delete(panel);
       field(panel, 'label').value = '';
       field(panel, 'href').value = '';
+      renumber();
       current = rows[at + 1] ?? rows[at - 1];
       touched(field(panel, 'label'));
       (current?.querySelector<HTMLElement>('h2') ?? add).focus();
     }
   });
+  renumber();
   render();
 }

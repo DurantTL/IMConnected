@@ -10,6 +10,7 @@ import { THEME_KEYS, THEME_INFO, readableTheme } from '../../../lib/themes';
 import { otherUser, OTHER_USER } from '../../../lib/page-user';
 import { readFormLimited } from '../../../lib/draft-http';
 import { clientIp } from '../../../lib/request';
+import '../../../styles/admin-homepage-parts.css';
 import '../../../styles/admin-website.css';
 export const prerender = false;
 const user = Astro.locals.user!;
@@ -24,6 +25,7 @@ if (Astro.request.method === 'POST') {
     theme = readableTheme(form.get('theme')); accents = form.has('section_accents');
     const sent = String(form.get('version') ?? '');
     if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; unsaved = true; }
+    else if (form.get('action') !== 'save') unsaved = theme !== saved.theme || accents !== saved.sectionAccents;
     else {
       if (!/^\d{1,12}$/.test(sent)) throw new Error('Reload the page before saving.');
       const result = saveAppearance(form.get('theme'), accents, Number(sent), user.id, clientIp(Astro.request, Astro.clientAddress));
@@ -40,6 +42,7 @@ if (Astro.request.method === 'POST') {
   <form method="post" class="homepage-editor ws ws-colors" action="/admin/website/colors" data-need="appearance" data-unsaved="Unsaved changes. Choose Save to website to use these colors.">
     <input type="hidden" name="version" value={version} />
     <input type="hidden" name="page_user" value={user.id} />
+    <button class="layout-default" type="submit" name="action" value="stage" formnovalidate tabindex="-1" aria-hidden="true">Keep editing</button>
     <WebsiteTabs current="colors" />
     <header class="ws-head">
       <div><h1>Website</h1><p class="admin-note">The colors of your whole website. Nothing changes for readers until you choose Save to website.</p></div>
@@ -49,7 +52,7 @@ if (Astro.request.method === 'POST') {
           <button type="button" data-width="phone" aria-pressed="false">Phone</button>
         </div>
         {unsaved && <a class="ws-discard" href="/admin/website/colors">Discard changes</a>}
-        <button class="cms-btn" type="submit">Save to website</button>
+        <button class="cms-btn" type="submit" name="action" value="save">Save to website</button>
       </div>
     </header>
     {error && <div class="admin-error" role="alert"><p>{error}</p></div>}

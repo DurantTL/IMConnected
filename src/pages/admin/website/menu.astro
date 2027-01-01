@@ -15,6 +15,7 @@ import { deadPageLinks } from '../../../lib/page-links';
 import { otherUser, OTHER_USER } from '../../../lib/page-user';
 import { readFormLimited } from '../../../lib/draft-http';
 import { clientIp } from '../../../lib/request';
+import '../../../styles/admin-homepage-parts.css';
 import '../../../styles/admin-website.css';
 export const prerender = false;
 const user = Astro.locals.user!;
@@ -28,13 +29,16 @@ if (Astro.request.method === 'POST') {
   if (!form || form === 'too_big') { Astro.response.status = 400; error = 'The menu form is unreadable or too large.'; }
   else {
     const version = String(form.get('version') ?? '');
-    const typed: NavigationItem[] = [];
+    const rows: { item: NavigationItem; order: number }[] = [];
     for (let i = 0; i < 60; i++) {
       const label = String(form.get(`label.${i}`) ?? ''), href = String(form.get(`href.${i}`) ?? '');
-      if (label || href) typed.push({ id: String(form.get(`id.${i}`) ?? ''), label, href, visible: form.has(`visible.${i}`) });
+      // In the order the page listed them, so a refused save keeps the moves too.
+      if (label || href) rows.push({ item: { id: String(form.get(`id.${i}`) ?? ''), label, href, visible: form.has(`visible.${i}`) }, order: Number(form.get(`order.${i}`)) || i + 1 });
     }
+    const typed = rows.sort((a, b) => a.order - b.order).map((r) => r.item);
     try {
       if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; }
+      else if (form.get('action') !== 'save') { /* Enter in a field: nothing is saved. */ }
       else {
         if (!/^\d{1,12}$/.test(version)) throw new Error('Reload the menu before saving.');
         const items = readMenuRows(form);
@@ -43,7 +47,7 @@ if (Astro.request.method === 'POST') {
         else { success = 'Saved. The website uses this menu now.'; navigation = readNavigation(); }
       }
     } catch (e) { Astro.response.status = 400; error = e instanceof Error ? e.message : 'The menu could not be saved.'; }
-    if (error) kept = { version, items: typed };
+    if (!success) kept = { version, items: typed };
   }
 }
 const unsaved = !kept && navigation.version === 0 ? fittedDefaultNavigation(sections()) : null;
@@ -63,6 +67,7 @@ const rows = Array.from({ length: count }, (_, i) => {
   <form method="post" class="homepage-editor ws ws-menu" action="/admin/website/menu" data-need="navigation" data-unsaved="Unsaved changes. Choose Save to website to change the menu.">
     <input type="hidden" name="version" value={version} />
     <input type="hidden" name="page_user" value={user.id} />
+    <button class="layout-default" type="submit" name="action" value="stage" formnovalidate tabindex="-1" aria-hidden="true">Keep editing</button>
     <WebsiteTabs current="menu" />
     <header class="ws-head">
       <div><h1>Website</h1><p class="admin-note">Your website menu. Nothing reaches readers until you choose Save to website.</p></div>
@@ -72,7 +77,7 @@ const rows = Array.from({ length: count }, (_, i) => {
           <button type="button" data-width="phone" aria-pressed="false">Phone</button>
         </div>
         {kept && <a class="ws-discard" href="/admin/website/menu">Discard changes</a>}
-        <button class="cms-btn" type="submit">Save to website</button>
+        <button class="cms-btn" type="submit" name="action" value="save">Save to website</button>
       </div>
     </header>
     {error && <div class="admin-error" role="alert"><p>{error}</p></div>}
