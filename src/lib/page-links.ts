@@ -55,13 +55,13 @@ function groupOfLink(href: string): string | null {
   return m ? m[1] ?? '' : '/';
 }
 
-/** A family notices link (issue #270): '' for the list, a kind's address, '/' for another address under it that needs
- *  notices, else null (the send page is there while the feature is on). */
+/** A family notices link (issue #270): '' for a further page of the list, a kind's address, '/' for another address under
+ *  it that needs notices, else null (the list and the send page are there while the feature is on, issue #334). */
 function familyOfLink(href: string): string | null {
   const url = ownLink(href);
   if (!url || !(url.pathname === `/${FAMILY_SLUG}` || url.pathname.startsWith(`/${FAMILY_SLUG}/`)) || !addressFree(FAMILY_SLUG)) return null;
   const parts = url.pathname.split('/').filter(Boolean).slice(1);
-  return parts.length === 0 || parts[0] === 'page' ? '' : parts[0] === 'send' ? null : kindBySlug(parts[0]) ? parts[0] : '/';
+  return parts.length === 0 || parts[0] === 'send' ? null : parts[0] === 'page' ? '' : kindBySlug(parts[0]) ? parts[0] : '/';
 }
 
 /** A test for "this link would be a dead end". When pages can't be read, nothing counts as dead. */

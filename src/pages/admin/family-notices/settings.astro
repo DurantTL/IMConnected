@@ -62,6 +62,14 @@ const shown = typed ?? view.settings;
       <p class="admin-note">Off by default: families did not ask to be found by name in a search.</p>
       <p class="fam-actions"><button type="submit" class="cms-btn">Save</button></p>
     </form>
+    <h2>Where readers find the form</h2>
+    <p>The form is at <code>/family-notices/send/</code>. The Submit page links to it, and so does the list at <code>/family-notices/</code>.</p>
+    <p>To put it in the website menu, add a link to <code>/family-notices/</code>. To show the newest notices on the home page, show its Family notices block.</p>
+    <ul class="fam-links">
+      <li><a href="/family-notices/send/">Open the form</a></li>
+      <li><a href="/admin/navigation">Website menu</a></li>
+      <li><a href="/admin/homepage">Home page layout</a></li>
+    </ul>
     <h2>How long things are kept</h2>
     <p>The sender’s name, email and phone are deleted {KEEP.contacts} days after a notice is first approved, set aside or taken down, even if it goes back to waiting later. A notice that was set aside or taken down is deleted, photo and all, after {KEEP.declined} days. One nobody has decided on is deleted the same way {KEEP.undecided} days after it was last changed, unless it is planned for this month’s magazine or a later one.</p>
     <p>Backups already made keep these details until those backups are rotated out, which takes up to about five weeks.</p>
