@@ -180,6 +180,8 @@ async function agreement() {
     check(`${who}: "New" offers a page exactly to those who may make one`, start.includes('href="/admin/pages"') === nav.includes('/admin/pages'));
     check(`${who}: "New" offers a photo exactly to those with the library`, start.includes('href="/admin/media#upload"') === nav.includes('/admin/media'));
     check(`${who}: "New" offers story, announcement and event`, ['story', 'announcement', 'event'].every((k) => start.includes(`value="${k}"`)));
+    check(`${who}: Home shows the website, and "Edit home page" exactly to those with that screen`, home.text.includes('<iframe src="/"') && mainOf(home.text).includes('href="/admin/homepage"') === nav.includes('/admin/homepage'));
+    check(`${who}: no page views while counting is off`, !home.text.includes('id="views"'));
     check(`${who}: the phone bar is there with More`, home.text.includes('class="nd-bar"') && home.text.includes('All of the dashboard'));
 
     // Counts and hidden drafts.
@@ -218,6 +220,26 @@ async function agreement() {
   const picture = add("INSERT INTO draft_photos (draft_id, path, ext, alt, position, created_at, media_key) VALUES (?, ?, 'jpg', 'Synthetic picture', 0, 1, 'next-up')", waiting, `${waiting}/next.jpg`);
   check('"Next up" shows the draft’s photo from the dashboard’s own address', (await home('admin')).includes(`src="/api/admin/photos/${picture}"`));
   run('DELETE FROM draft_photos WHERE id = ?', picture);
+  // Issue #350: pictures of the latest stories, and page views only while counting is on and only for those with Audience.
+  const now = Date.now();
+  const story = add("INSERT INTO stories (slug, title, dek, section, area, author, church, date, body, featured, draft, status, source, published_at, updated_at) VALUES ('synthetic-pictured', 'Synthetic pictured story', 'x', 'news', 'conference', 'Synthetic Author', '', '2026-01-02', 'Made up.', 0, 0, 'live', 'editor', ?, ?)", now, now);
+  run("INSERT INTO story_photos (story_id, position, kind, path, alt, sha256, bytes) VALUES (?, 0, 'lead', 'stories/synthetic-pictured/lead.jpg', 'Synthetic', 'aa', 1)", story);
+  const published = add("INSERT INTO drafts (status, source, title, dek, section, area, body, created_at, updated_at, slug, published_at, published_commit) VALUES ('published', 'editor', 'Synthetic pictured story', 'x', 'news', 'conference', 'Made up.', 1, 1, 'synthetic-pictured', ?, 'db')", now);
+  check('"Latest on the site" shows the story’s picture', (await home('admin')).includes('src="/media/stories/synthetic-pictured/lead.jpg"'));
+  run("INSERT OR REPLACE INTO feature_settings (id, config, version, updated_at) VALUES (1, ?, 1, 1)", JSON.stringify({ on: ['visitors'] }));
+  run('INSERT INTO audience_days (day, kept) VALUES (?, 1)', chicago(0));
+  run("INSERT INTO audience_pages (day, path, views) VALUES (?, '/stories/synthetic-pictured', 7)", chicago(0));
+  await sleep(2500);
+  const seen = await home('admin');
+  check('with counting on, an administrator sees the week’s page views and the most read story', seen.includes('id="views"') && seen.includes('<b data-views>7</b>') && seen.includes('Synthetic pictured story'), seen.split('id="views"')[1]?.slice(0, 600));
+  check('a Contributor never sees page views', !(await home('writer')).includes('id="views"'));
+  const own = await home('section');
+  check('a Section editor sees only their own sections’ views', own.includes('id="views"') && own.includes('<b data-views>0</b>') && own.includes('Your own sections only.'), own.split('id="views"')[1]?.slice(0, 600));
+  for (const table of ['feature_settings', 'audience_days', 'audience_pages']) run(`DELETE FROM ${table}`);
+  run('DELETE FROM drafts WHERE id = ?', published);
+  run('DELETE FROM story_photos WHERE story_id = ?', story);
+  run('DELETE FROM stories WHERE id = ?', story);
+  await sleep(2500);
   const w = await home('writer');
   check('a Contributor gets a Home for writing: drafts, changes first, no review', w.includes('Your drafts') && w.indexOf('Synthetic writer changes asked') < w.indexOf('Pick up where') && w.includes('id="problems"') && !w.includes('Synthetic form news waiting') && !w.includes('Synthetic hidden news'), '');
   const s = await home('section');

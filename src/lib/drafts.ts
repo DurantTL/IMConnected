@@ -1,4 +1,5 @@
 import { CONTENT_TYPES, NOTICE_SQL, isContentType, readContentType, readLiveDetails, readDocument, readEpisode, type DocumentFile, type Episode, settleType, type ContentType, type ContentTypeValue, type LiveDetails } from './content-types';
+import { ownPhotoPath } from './admin-photo';
 import { chooseOpening, writeDraftOpening } from './opening-store';
 import { agentTranslation } from './agent-translation';
 import { draftTranslation, dropMachine, effective, languageAllowed, carryCheck, markChecked, markMachine, storedCode, writeDraftLanguage, writeDraftSet } from './translations';
@@ -1860,6 +1861,24 @@ export function listRecentPublished(limit: number, scope: StoryScope): { slug: s
     publishedAt: r.published_at == null ? null : n(r.published_at),
     publishedByName: n(r.published_via_studio) === 1 ? STUDIO_NAME : sn(r.by_name),
   }));
+}
+
+/**
+ * The lead picture of each of these live stories, for Home (issue #350): only the site's own pictures, and only of a story
+ * that is live now. Call it with slugs the person's own list already returned.
+ */
+export function liveLeadPhotos(slugs: string[]): Map<string, { src: string; alt: string; focalX: number; focalY: number; whole: boolean }> {
+  const out = new Map<string, { src: string; alt: string; focalX: number; focalY: number; whole: boolean }>();
+  if (!slugs.length) return out;
+  const rows = getDb().prepare(`SELECT s.slug, s.announcement IS NOT NULL AS notice, p.path, p.url, p.alt, p.focal_x, p.focal_y FROM stories s JOIN story_photos p ON p.story_id = s.id
+    WHERE s.status = 'live' AND s.draft = 0 AND s.slug IN (${slugs.map(() => '?').join(', ')}) ORDER BY s.id, p.position`).all(...slugs) as Row[];
+  for (const r of rows) {
+    const slug = s(r.slug);
+    const src = sn(r.path) ? `/media/${s(r.path)}` : ownPhotoPath(s(r.url));
+    // Announcements and events show their flyer whole.
+    if (!out.has(slug)) out.set(slug, src ? { src, alt: s(r.alt), focalX: n(r.focal_x ?? 50), focalY: n(r.focal_y ?? 50), whole: n(r.notice) === 1 } : { src: '', alt: '', focalX: 50, focalY: 50, whole: false });
+  }
+  return out;
 }
 
 /**
