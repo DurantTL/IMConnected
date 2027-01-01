@@ -1,6 +1,7 @@
 // The story editor's shell: the top bar, the one movable sidebar with its tabs, the layout menu, the resize handle and the
 // preview dialog. Everything here is an enhancement: without JavaScript the page is the canvas followed by every sidebar
 // panel, and every form submits. The module builder (story-builder.ts) meets this file through editor-bus.ts.
+import { placeInPreview } from './preview-place';
 import { CONTENT_TYPES, TYPE_LABEL, TYPE_NOTE, TYPE_PLURAL, isContentType, typeListPath, typeProblem } from '../lib/content-types';
 import { designProblem, designNoteText } from '../lib/story-design';
 import { lacksTranscript } from '../lib/story-blocks';
@@ -236,10 +237,7 @@ if (root && form && body && sidebar) {
     let at: typeof editorBus.openAt = null;
     try {
       const doc = previewFrame.contentDocument;
-      if (doc && (previewFrame.contentWindow?.scrollY ?? 0) > 0) {
-        const seen = [...doc.querySelectorAll<HTMLElement>('#article-body > *')].find((el) => el.getBoundingClientRect().bottom > 40);
-        if (seen) at = { id: seen.closest<HTMLElement>('[data-module-id]')?.dataset.moduleId ?? seen.querySelector<HTMLElement>('[data-module-id]')?.dataset.moduleId, text: (seen.textContent ?? '').trim().slice(0, 60) };
-      }
+      if (doc) at = placeInPreview(doc, previewFrame.contentWindow?.scrollY ?? 0);
     } catch {
       /* the frame went somewhere else: the new editor opens at the top */
     }

@@ -33,6 +33,13 @@ const draft = (title, { blocks = null, announcement = null } = {}) => add(`INSER
   title, paragraphs.join('\n\n'), now, now, blocks ? JSON.stringify(blocks) : '[]', announcement ? JSON.stringify(announcement) : null);
 const plain = draft('Synthetic plain story');
 const modular = draft('Synthetic module story', { blocks: paragraphs.map((text, i) => ({ id: `p${i + 1}`, type: 'text', text })) });
+const text = (id, t) => ({ id, type: 'text', text: t });
+const lead = paragraphs.slice(0, 20).map((t, i) => text(`l${i}`, t));
+const long = draft('Synthetic long module', { blocks: [text('one', paragraphs.join('\n\n'))] });
+const columns = draft('Synthetic columns', { blocks: [...lead, { id: 's1', type: 'section', columns: 2, content: [[text('c1', 'Made-up column words at the left.')], [text('c2', 'Made-up column words at the right.')]] }, ...paragraphs.slice(0, 10).map((t, i) => text(`m${i}`, t))] });
+const broken = draft('Synthetic line breaks', { blocks: null });
+db.prepare('UPDATE drafts SET body = ? WHERE id = ?').run(Array.from({ length: 30 }, (_, i) => `Made-up broken line number ${i + 1}\nand the rest of it on a second line, with more invented words.`).join('\n\n'), broken);
+const listed = draft('Synthetic list', { blocks: [...lead, text('before', 'Made-up words before the list.'), { id: 'li1', type: 'list', style: 'bullet', items: ['Made-up item 1', 'Made-up item 2', 'Made-up item 3'] }, ...paragraphs.slice(0, 10).map((t, i) => text(`n${i}`, t))] });
 const flyer = draft('Synthetic announcement with a clip', { announcement: { kind: 'announcement' }, blocks: [{ id: 'c1', type: 'clip', file: `${'a'.repeat(64)}.mp4`, top: true, title: 'Made-up clip' }, { id: 't1', type: 'text', text: paragraphs[0] }] });
 add('INSERT INTO draft_photos (draft_id, path, url, ext, alt, caption, position, media_key, created_at) VALUES (?, NULL, ?, NULL, ?, ?, 0, ?, 1)', flyer, 'https://synthetic.invalid/made-up-flyer.jpg', 'A made-up flyer', '', randomBytes(8).toString('hex'));
 
@@ -96,6 +103,50 @@ try {
     await page.evaluate(() => { const f = document.getElementById('preview'); const p = [...f.contentDocument.querySelectorAll('#article-body p')].find((el) => el.textContent.startsWith('Made-up paragraph number 8,')); f.contentWindow.scrollTo(0, f.contentWindow.scrollY + p.getBoundingClientRect().top - 20); });
     await page.locator('[data-preview-edit]').click();
     check(`${name}: ...also when the new editor is already showing`, await seenOnPage(page, 'Made-up paragraph number 8,'));
+    await context.close();
+  }
+
+  // The usual shapes (a review found each of these losing the place): one long module, columns, soft line breaks, a list.
+  for (const [id, shape, wanted] of [
+    [long, 'one long text module', 'Made-up paragraph number 24,'],
+    [columns, 'two columns low in the story', 'Made-up column words at the left'],
+    [broken, 'plain text with line breaks', 'Made-up broken line number 22'],
+    [listed, 'a list low in the story', 'Made-up item 3'],
+  ]) {
+    const { page, context } = await open(id);
+    await openPreview(page);
+    await page.waitForTimeout(500);
+    await page.evaluate((w) => {
+      const f = document.getElementById('preview');
+      const el = [...f.contentDocument.querySelectorAll('#article-body :is(p, li)')].find((p) => p.textContent.trim().startsWith(w));
+      f.contentWindow.scrollTo(0, f.contentWindow.scrollY + el.getBoundingClientRect().top - 45);
+    }, wanted);
+    await page.locator('[data-preview-edit]').click();
+    const there = await page.waitForFunction((w) => {
+      const f = document.querySelector('iframe.cv-frame');
+      const el = [...(f?.contentDocument?.querySelectorAll('#article-body :is(p, li)') ?? [])].find((p) => p.textContent.trim().startsWith(w));
+      if (!el) return false;
+      const top = f.getBoundingClientRect().top + el.getBoundingClientRect().top;
+      return top > 0 && top < innerHeight - 20;
+    }, wanted, { timeout: 8000 }).then(() => true, () => false);
+    await page.waitForTimeout(1200);
+    check(`${shape}: the same line is in view in the new editor`, there && await seenOnPage(page, wanted.startsWith('Made-up item') ? 'Made-up words before the list' : wanted), wanted);
+    await context.close();
+  }
+
+  { // Someone who starts on the page while it is still coming is not pulled away.
+    const { page, context } = await open(long);
+    await openPreview(page);
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { const f = document.getElementById('preview'); f.contentWindow.scrollTo(0, 1e6); });
+    await page.route(`**/admin/drafts/${long}/canvas`, async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+    await page.locator('[data-preview-edit]').click();
+    const first = page.frameLocator('iframe.cv-frame').locator('#article-body p').first();
+    await first.click();
+    await page.keyboard.type('Typed early. ');
+    const before = await page.evaluate(() => scrollY);
+    await page.waitForTimeout(3000);
+    check('typing before the drawing arrives keeps the page where it is', Math.abs(await page.evaluate(() => scrollY) - before) < 60, `${before} -> ${await page.evaluate(() => scrollY)}`);
     await context.close();
   }
 

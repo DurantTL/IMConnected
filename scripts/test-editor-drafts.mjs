@@ -943,10 +943,10 @@ if (browser) {
     // hostile draft in a real browser: the editor, the preview and the mobile tabs
     await page.goto(`${BASE}/admin/drafts/${H}`);
     await page.waitForSelector('#preview', { state: 'attached' });
-    await page.waitForFunction(() => document.getElementById('preview').srcdoc.length > 50);
     check('390px: the editor has no horizontal scroll', await noOverflow());
     await page.locator('[data-studio-preview]').first().click();
-    await page.waitForTimeout(500);
+    // The preview is drawn when it is opened (issue #347).
+    await page.frameLocator('#preview').locator('#article-body').waitFor();
     const sandbox = await page.getAttribute('#preview', 'sandbox');
     check('the preview allows authenticated same-origin photos but never scripts', sandbox === 'allow-same-origin' && !sandbox.includes('allow-scripts'));
     const frame = page.frameLocator('#preview');

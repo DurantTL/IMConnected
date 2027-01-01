@@ -73,6 +73,6 @@ export const editorBus = {
   /** Draws the preview again from the form as it stands (the editor sets this). */
   refreshPreview: (): void => {},
   /** Issue #347: the part the new editor is asked to open at (its module id, and its words for text that has none). */
-  openAt: null as { id?: string; text: string } | null,
+  openAt: null as import('./preview-place').Place | null,
   showPart: (): void => {},
 };

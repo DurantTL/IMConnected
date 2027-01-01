@@ -775,6 +775,7 @@ if (form) {
       if (!res.redirected && type.startsWith('application/json')) {
         const data = await res.json();
         if (res.ok && data.ok) doc = data.doc;
+        else if (typeof data.error === 'string') words = `The preview could not be updated: ${data.error.slice(0, 300)}`;
       } else if (res.ok && !res.redirected && type.startsWith('text/html')) {
         const text = await res.text();
         if (text.includes('id="article-body"')) doc = text;

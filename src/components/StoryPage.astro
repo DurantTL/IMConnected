@@ -179,7 +179,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
   })} />}
   {[event && (language ? { ...event, inLanguage: language } : event), video, crumbs].map((data) => data && <script type="application/ld+json" slot="head" set:html={jsonLd(data)} />)}
   <div class="wrap">
-    {Astro.props.preview?.notes.map((note) => <p class="design-note" style="font:600 .85rem/1.5 var(--sans);background:#fff4df;border:1px solid #a54b10;color:#6b3009;padding:8px 10px;margin:12px 0 0">{note}</p>)}
+    {Astro.props.preview?.notes.map((note) => <p class="design-note" style="font:600 .85rem/1.5 var(--sans);background:var(--accent-pale);border:1px solid var(--accent);color:var(--ink);padding:8px 10px;margin:12px 0 0">{note}</p>)}
     <article class={designed ? `article design-${design === 'photoEssay' ? 'essay' : scenes ? 'scenes' : 'feature'}${dropCap ? ' has-drop-cap' : ''}` : 'article'} data-sec={d.section}>
       <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a>{section && <><span aria-hidden="true">/</span><a href={`/${d.section}/`}>{section.label}</a></>}</nav>
       {withOpening && <div {...L}><Fragment set:html={withOpening.html} />{(openingNotes.length > 0 || d.photoCredit) && <div class="opening-notes">{openingNotes.map((note) => <p class="photo-caption">{note}</p>)}{d.photoCredit && <p class="photo-credit">Photo: {d.photoCredit}</p>}</div>}</div>}
