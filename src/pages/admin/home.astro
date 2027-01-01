@@ -5,7 +5,7 @@ import Admin from '../../layouts/Admin.astro';
 import FamilyWaiting from '../../components/FamilyWaiting.astro';
 import '../../styles/admin-lists.css';
 import { getDb } from '../../lib/db';
-import { SOURCE_LABEL, WORK_LABEL, listDraftsPage, listPhotos, listRecentPublished, getDraft, type DraftListItem } from '../../lib/drafts';
+import { SOURCE_LABEL, WORK_LABEL, listDraftsPage, listPhotos, listRecentPublished, liveLeadPhotos, getDraft, type DraftListItem } from '../../lib/drafts';
 import { listWork, myWorkGroups } from '../../lib/my-work';
 import { loadCalendar, ENTRY_LABEL } from '../../lib/calendar';
 import { CALENDAR_KINDS, addDays } from '../../lib/calendar-dates';
@@ -19,6 +19,8 @@ import { errorTextFor, fmtChicago } from '../../lib/scheduled-publish';
 import { publishingRules, publisherCount, secondPersonText } from '../../lib/publishing';
 import { RULE_CODES } from '../../lib/publishing-rules';
 import { adminPhotoSrc } from '../../lib/admin-photo';
+import { report } from '../../lib/audience';
+import { audienceReach } from '../../lib/permissions';
 import { siteUrl } from '../../lib/draft-http';
 import { troubleOf } from '../../lib/social-send';
 import { POST_NET_LABEL } from '../../lib/social-send-rules';
@@ -72,7 +74,23 @@ if (calendar) {
 const monthOf = (day: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short' }).format(new Date(`${day}T12:00:00Z`));
 
 let latest: ReturnType<typeof listRecentPublished> = [];
-if (can(user, 'story.list')) try { latest = listRecentPublished(3, storyScope(user)); } catch { latest = []; }
+if (can(user, 'story.list')) try { latest = listRecentPublished(5, storyScope(user)); } catch { latest = []; }
+let photos: ReturnType<typeof liveLeadPhotos> = new Map();
+try { photos = liveLeadPhotos(latest.map((d) => d.slug)); } catch { /* the row shows without pictures */ }
+
+// Page views for the last 7 days (issue #350): only while counting is on, for those with the Audience screen, and limited
+// to what that screen would show them. `can` is false for everyone while the feature is off.
+const seesViews = can(user, 'audience.view');
+const reach = seesViews ? audienceReach(user) : null;
+let views: Awaited<ReturnType<typeof report>> | null = null;
+if (seesViews) try { views = await report(7, reach, (action) => can(user, action), 1); } catch { views = null; }
+const most = views?.stories[0];
+const peak = Math.max(1, ...(views?.days.map((d) => d.views ?? 0) ?? []));
+const weekday = (day: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short' }).format(new Date(`${day}T12:00:00Z`));
+const number = (v: number) => v.toLocaleString('en-US');
+const compared = views && typeof views.compared !== 'string' && views.compared.before > 0 ? views.compared : null;
+const percent = compared ? Math.round(((compared.now - compared.before) / compared.before) * 100) : 0;
+const editsHome = can(user, 'homepage.manage');
 const base = siteUrl();
 // As on the drafts list: no email is sent when nightly backups were never set up, so it is said where they start.
 const backupsOff = can(user, 'backups.manage') && !driveConfig().configured;
@@ -117,7 +135,7 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
     <div class="nd-lead">
       {next ? (
         <section class="nd-next" id="next" aria-labelledby="next-h">
-          {nextPhoto && <img class:list={{ 'is-flyer': next.kind === 'announcement' || next.kind === 'event' }} src={adminPhotoSrc(nextPhoto.id)} alt={nextPhoto.alt} />}
+          {nextPhoto && <img class:list={{ 'is-flyer': next.kind === 'announcement' || next.kind === 'event' }} src={adminPhotoSrc(nextPhoto)} alt={nextPhoto.alt} style={`object-position:${nextPhoto.focalX ?? 50}% ${nextPhoto.focalY ?? 50}%`} />}
           <div class="nd-next-body">
             <p class="nd-meta">Next up · {KIND_LABEL[next.kind]} · {sectionLabel(next.section)} · {next.source === 'agent' ? 'From AI agent' : `From ${SOURCE_LABEL[next.source]}`}{next.church && ` · ${next.church}`}</p>
             <h2 id="next-h">{title(next)}</h2>
@@ -138,6 +156,39 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
         </section>
       )}
 
+      <section class="nd-site" id="site" aria-labelledby="site-h">
+        <h2 id="site-h">Your website</h2>
+        {/* A small, still picture of the public home page: no scripts run in it, so it is not counted as a visit. */}
+        <div class="nd-frame" aria-hidden="true"><iframe data-home-preview="/" title="The public home page" tabindex="-1" sandbox="allow-same-origin" inert></iframe></div>
+        <script>import '../../scripts/home-preview';</script>
+        <noscript><p class="admin-note">The picture of your home page needs JavaScript. “View site” opens the page.</p></noscript>
+        <div class="nd-acts">
+          {editsHome && <a class="cms-btn secondary" href="/admin/homepage">Edit home page</a>}
+          <a class="cms-btn secondary" href="/">View site</a>
+        </div>
+      </section>
+
+      {seesViews && (
+        <section id="views" aria-labelledby="views-h">
+          <h2 id="views-h">Page views, last 7 days</h2>
+          {!views ? <p class="admin-note">The numbers couldn’t be read just now.</p> : !views.since ? <p class="admin-note">Counting is on. Numbers appear after someone reads a page of the public site.</p> : (
+            <>
+              <p class="nd-total"><b data-views>{number(views.total)}</b></p>
+              {/* The total includes today; the change is for finished days only, so it says so (as the Audience page does). */}
+              {compared && <p class="nd-change">{percent === 0 ? 'About the same' : `${percent > 0 ? 'Up' : 'Down'} ${number(Math.abs(percent))}%`} on {compared.days} finished days, compared with the same days the week before.</p>}
+              <div class="nd-bars" role="img" aria-label={views.days.map((d) => `${weekday(d.day)} ${d.views === null ? 'not counted' : number(d.views)}`).join(', ')}>
+                {views.days.map((d) => <span aria-hidden="true"><i style={`height:${Math.round(((d.views ?? 0) / peak) * 100)}%`}></i>{weekday(d.day).slice(0, 1)}</span>)}
+              </div>
+              {most && <p class="admin-note">Most read: {most.href ? <a href={most.href}>{most.title}</a> : most.title}</p>}
+              {reach && <p class="admin-note">Your own {reach.groups.length && !reach.sections.length ? 'groups' : 'sections'} only.</p>}
+            </>
+          )}
+          <a class="nd-more" href="/admin/audience">Open Audience</a>
+        </section>
+      )}
+    </div>
+
+    <div class="nd-cols">
       {calendar && (
         <section id="coming" aria-labelledby="coming-h">
           <h2 id="coming-h">Coming up</h2>
@@ -152,9 +203,7 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
           <a class="nd-more" href="/admin/calendar">Open the calendar</a>
         </section>
       )}
-    </div>
 
-    <div class="nd-cols">
       <section id="unfinished" aria-labelledby="unfinished-h">
         <h2 id="unfinished-h">Pick up where you left off</h2>
         {unfinished.total === 0 ? <p class="admin-note">No unfinished drafts of your own.</p> : (
@@ -178,18 +227,24 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
         </ul>
         <a class="nd-more" href="/admin/my-work">Open My work</a>
       </section>
-
-      {latest.length > 0 && (
-        <section id="latest" aria-labelledby="latest-h">
-          <h2 id="latest-h">Latest on the site</h2>
-          <ul class="nd-rows">
-            {latest.map((d) => (
-              <li><a href={`${base}/stories/${d.slug}/`} rel="noopener"><span class="nd-row-text"><strong>{d.title || d.slug}</strong>{d.publishedByName && <small>by {d.publishedByName}</small>}</span></a></li>
-            ))}
-          </ul>
-          <a class="nd-more" href="/admin/content?status=published">All published</a>
-        </section>
-      )}
     </div>
+
+    {latest.length > 0 && (
+      <section class="nd-latest" id="latest" aria-labelledby="latest-h">
+        <h2 id="latest-h">Latest on the site</h2>
+        <ul>
+          {latest.map((d) => {
+            const photo = photos.get(d.slug);
+            return (
+              <li><a href={`${base}/stories/${d.slug}/`} rel="noopener">
+                {photo?.src ? <img class:list={{ 'is-flyer': photo.whole }} src={photo.src} alt="" loading="lazy" style={`object-position:${photo.focalX}% ${photo.focalY}%`} /> : <span class="nd-noimg" aria-hidden="true"></span>}
+                <strong>{d.title || d.slug}</strong>{d.publishedByName && <small>by {d.publishedByName}</small>}
+              </a></li>
+            );
+          })}
+        </ul>
+        <a class="nd-more" href="/admin/content?status=published">All published</a>
+      </section>
+    )}
   </div>
 </Admin>

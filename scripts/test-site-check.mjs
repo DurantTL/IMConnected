@@ -423,8 +423,9 @@ async function ui() {
     check(`${name}: opens`, res.status() === 200);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     check(`${name}: no sideways scroll`, wide <= 0, `${wide}px`);
-    const small = await page.evaluate(() => [...document.querySelectorAll('.sc-counts a, .sc-list a, .sc-list button, .sc-pager a')].map((e) => ({ e, b: e.getBoundingClientRect() })).filter(({ b }) => b.width && (b.height < 43.5 || b.width < 43.5)).map(({ e, b }) => e.outerHTML.slice(0, 60) + ' ' + b.width + 'x' + b.height + ' ' + getComputedStyle(e).display));
-    check(`${name}: targets are 44px`, small.length === 0, small.join(' / '));
+  // A mouse on a wide window gets the smaller scale of issue #349 (32px); touch, phones and narrow windows keep 44px.
+    const small = await page.evaluate(() => [...document.querySelectorAll('.sc-counts a, .sc-list a, .sc-list button, .sc-pager a')].map((e) => ({ e, b: e.getBoundingClientRect() })).filter(({ b }) => b.width && (b.height < (document.body.classList.contains('nd') && matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 31.5 : 43.5) || b.width < (document.body.classList.contains('nd') && matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 31.5 : 43.5))).map(({ e, b }) => e.outerHTML.slice(0, 60) + ' ' + b.width + 'x' + b.height + ' ' + getComputedStyle(e).display));
+    check(`${name}: targets are large enough`, small.length === 0, small.join(' / '));
     if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `site-check-${name}.png`), fullPage: true }); }
     if (width === 390) {
       await page.focus('.sc-list button');

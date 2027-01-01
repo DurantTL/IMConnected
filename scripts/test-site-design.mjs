@@ -558,14 +558,14 @@ async function homeEditor(drawing) {
     await w.evaluate(() => { for (const d of document.querySelectorAll('details.part-fields')) d.open = true; });
     await c.setExtraHTTPHeaders({ Cookie: '__Host-imc_session=ended' });
     await w.locator('button[value=save]').last().click(); await w.locator('[data-send-lost]').waitFor({ state: 'visible' });
-    const at = await w.evaluate(() => ({ seen: ['.layout-error', '.part-wrong', '.homepage-unseen', '[data-send-lost]', '[value^=drop-people]'].filter((s) => !document.querySelector(s)?.checkVisibility()), over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.layout-error a, [data-send-lost] a, .homepage-editor button')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height < 43.5).length }));
+    const at = await w.evaluate(() => ({ seen: ['.layout-error', '.part-wrong', '.homepage-unseen', '[data-send-lost]', '[value^=drop-people]'].filter((s) => !document.querySelector(s)?.checkVisibility()), over: document.documentElement.scrollWidth - innerWidth, small: [...document.querySelectorAll('.layout-error a, [data-send-lost] a, .homepage-editor button')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height < (document.body.classList.contains('nd') && matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 31.5 : 43.5)).length }));
     if (at.seen.length || at.over > 1 || at.small) rough.push(`${width}${dark ? ' dark' : ''}: ${JSON.stringify(at)}`);
     if (AXE) { await w.addScriptTag({ content: AXE }); for (const v of await w.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`))) rough.push(`${width}${dark ? ' dark' : ''}: axe ${v}`); }
     if (SHOTS) await w.screenshot({ path: path.join(SHOTS, `notices-${width}${dark ? '-dark' : ''}.png`), fullPage: true, animations: 'disabled' });
     await c.close();
     if (dark) run("UPDATE users SET color_scheme='device', new_dashboard=0 WHERE id=?", sessions.admin.id);
   }
-  check(`the refusal, the notices and the sign-in box at 1280 (light and dark), 390 dark and 360px: nothing sideways, 44px controls${AXE ? ', axe clean' : ''}`, !rough.length, rough.join('\n     '));
+  check(`the refusal, the notices and the sign-in box at 1280 (light and dark), 390 dark and 360px: nothing sideways, targets large enough (32px with a mouse on a wide window, else 44px)${AXE ? ', axe clean' : ''}`, !rough.length, rough.join('\n     '));
 
   /* labels and long headlines in the new layouts */
   const pub = await (await context()).newPage();
@@ -850,7 +850,8 @@ async function homeLooks({ author, shas }) {
     if (broken) bad.push(`${width}: ${broken} photo thumbnails did not load`);
     const extra = await q.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     if (extra > 1) bad.push(`${width}: ${extra}px sideways`);
-    const tiny = await q.evaluate(() => [...document.querySelectorAll('.homepage-editor :is(button, summary, input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea, label:has(input[type=checkbox]))')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height < 43.5).map((e) => e.outerHTML.slice(0, 60)));
+    // A mouse on a wide window gets the smaller scale of issue #349 (32px); touch, phones and narrow windows keep 44px.
+    const tiny = await q.evaluate(() => [...document.querySelectorAll('.homepage-editor :is(button, summary, input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea, label:has(input[type=checkbox]))')].filter((e) => e.checkVisibility() && e.getBoundingClientRect().height < (document.body.classList.contains('nd') && matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 31.5 : 43.5)).map((e) => e.outerHTML.slice(0, 60)));
     if (tiny.length) bad.push(`${width}: under 44px: ${tiny.slice(0, 5).join(' ')}`);
     if (AXE) { await q.addScriptTag({ content: AXE }); for (const v of await q.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => `${v.id}: ${v.nodes.slice(0, 2).map((n) => n.target.join(' ')).join(', ')}`))) bad.push(`${width}${dark ? ' dark' : ''}: axe ${v}`); }
     if (SHOTS && width !== 360) await q.screenshot({ path: path.join(SHOTS, `editor-${width}${dark ? '-dark' : ''}.png`), fullPage: true, animations: 'disabled' });
@@ -866,7 +867,7 @@ async function homeLooks({ author, shas }) {
     await c.close();
     if (dark) db.prepare("UPDATE users SET color_scheme='device', new_dashboard=0 WHERE id=?").run(sessions.admin.id);
   }
-  check(`the editor at 1280 (light and dark), 390 and 360px: nothing sideways, 44px controls${AXE ? ', axe clean' : ''}`, !bad.length, bad.join('\n     '));
+  check(`the editor at 1280 (light and dark), 390 and 360px: nothing sideways, targets large enough (32px with a mouse on a wide window, else 44px)${AXE ? ', axe clean' : ''}`, !bad.length, bad.join('\n     '));
   await ctx.close();
 }
 
@@ -1168,7 +1169,7 @@ try {
       if (dark) db.prepare("UPDATE users SET color_scheme='device', new_dashboard=0 WHERE id=?").run(sessions.admin.id);
       await ctx.close();
     }
-    check(`the settings screen at 1280 and 390 (light, and dark on the new dashboard) and 360px: nothing sideways, 44px controls${AXE ? ', axe clean' : ''}`, !faults.length, faults.join('\n     '));
+    check(`the settings screen at 1280 and 390 (light, and dark on the new dashboard) and 360px: nothing sideways, targets large enough (32px with a mouse on a wide window, else 44px)${AXE ? ', axe clean' : ''}`, !faults.length, faults.join('\n     '));
   }
 
   /* ===== an earlier release on the same database ===== */
