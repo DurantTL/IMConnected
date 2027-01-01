@@ -3,6 +3,7 @@
 import '../../../styles/admin-family.css';
 import Admin from '../../../layouts/Admin.astro';
 import { can } from '../../../lib/permissions';
+import { featureOn } from '../../../lib/features';
 import { saveSettings, settingsView } from '../../../lib/family-notices';
 import { KEEP, KINDS, KIND_INFO, LIMITS, type Settings } from '../../../lib/family-rules';
 import { OTHER_USER, otherUser } from '../../../lib/page-user';
@@ -63,7 +64,7 @@ const shown = typed ?? view.settings;
       <p class="fam-actions"><button type="submit" class="cms-btn">Save</button></p>
     </form>
     <h2>Where readers find the form</h2>
-    <p>The form is at <code>/family-notices/send/</code>. The Submit page links to it, and so does the list at <code>/family-notices/</code>.</p>
+    <p>The form is at <code>/family-notices/send/</code>. {featureOn('form') ? 'The Submit page links to it, and so does' : 'The public submission form is off, so there is no Submit page. The form is linked from'} the list at <code>/family-notices/</code>.</p>
     <p>To put it in the website menu, add a link to <code>/family-notices/</code>. To show the newest notices on the home page, show its Family notices block.</p>
     <ul class="fam-links">
       <li><a href="/family-notices/send/">Open the form</a></li>

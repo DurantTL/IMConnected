@@ -2,7 +2,7 @@
 // anything is approved, saying so and offering the form (issue #334); a kind or page with no approved notice is the same
 // uncached 404 as every address while the feature is off, and an unreadable database is a 503.
 import { familyPagesOn, familySettings, publicCounts, publicPage, type Notice } from './family-notices';
-import { KINDS, KIND_INFO, PER_PAGE, kindBySlug, type Kind } from './family-rules';
+import { KINDS, KIND_INFO, PER_PAGE, kindBySlug, offeredKinds, type Kind } from './family-rules';
 import { groupNames, groupsOn } from './groups';
 
 export interface FamilyView {
@@ -12,6 +12,7 @@ export interface FamilyView {
   pages: number;
   kinds: { slug: string; label: string }[];
   index: boolean;
+  canSend: boolean; // false when every kind is unticked in the settings
   groups: Map<string, string>;
 }
 
@@ -28,7 +29,7 @@ export function familyView(slug: string | null, page: number | null): FamilyView
     const empty = !total && !kind && page === 1;
     if (!empty && (!total || page > pages)) return missing();
     return {
-      kind, page, pages, notices: publicPage(kind, page), index: !empty && familySettings().index, // an empty list is never offered to search engines
+      kind, page, pages, canSend: offeredKinds(familySettings()).length > 0, notices: publicPage(kind, page), index: !empty && familySettings().index, // an empty list is never offered to search engines
       kinds: KINDS.filter((k) => counts.get(k)).map((k) => ({ slug: KIND_INFO[k].slug, label: KIND_INFO[k].many })),
       groups: groupsOn() ? groupNames() : new Map(),
     };

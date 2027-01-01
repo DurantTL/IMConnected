@@ -30,7 +30,7 @@ const day = (d: string) => formatDate(new Date(`${d}T00:00:00Z`));
     {view.notices.length === 0 ? (
       <div class="family-none">
         <p>There are no family notices yet.</p>
-        <p><a class="btn accent" href="/family-notices/send/">Send a notice</a></p>
+        {view.canSend && <p><a class="btn accent" href="/family-notices/send/">Send a notice</a></p>}
       </div>
     ) : (
       <Fragment>
