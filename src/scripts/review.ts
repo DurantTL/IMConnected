@@ -37,7 +37,8 @@ if (form) {
     try {
       const res = await fetch(`/admin/review?draft=${form!.dataset.draft}`, { credentials: 'same-origin' });
       const fresh = new DOMParser().parseFromString(await res.text(), 'text/html').querySelector(`.rv-paper[data-shown="${form!.dataset.draft}"]`)?.closest('form');
-      if (!res.ok || !fresh || (fresh.querySelector('[name="version"]') as HTMLInputElement).value !== version.value) return;
+      // Nothing is redrawn under a page that is leaving: its lines are held.
+      if (leaving || !res.ok || !fresh || (fresh.querySelector('[name="version"]') as HTMLInputElement).value !== version.value) return;
       for (const part of ['.rv-text', '.rv-checks', '.rv-jump']) {
         const now = form!.querySelector(part), next = fresh.querySelector(part);
         if (!now || !next || now.contains(document.activeElement)) continue;
@@ -93,10 +94,10 @@ if (form) {
         if (!typed) status.textContent = 'That could not be sent just now. Try again.';
         return;
       }
-      // Typed while that was on its way: what goes out must be what is on the screen, so the person looks and presses again.
-      if (dirty) { status.textContent = 'You typed more while this was being saved, so nothing else was done. Press the button again.'; return; }
       const filed = await saveMagazine();
       if (filed) { status.textContent = filed; return; }
+      // Typed while that was on its way: what goes out must be what is on the screen, so the person looks and presses again.
+      if (dirty) { status.textContent = 'You typed more while this was being saved, so nothing else was done. Press the button again.'; return; }
       leaving = true;
       // Nothing was left unsaved, so the words are not sent again: an unchanged draft is not saved over.
       for (const f of words()) f.disabled = true;

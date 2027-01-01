@@ -17,7 +17,12 @@ export function typeOnStory(form: HTMLFormElement, say: (words: string) => void)
   if (!box || !story) return;
   const chunks = reviewParts(box.value);
   const slots = Array.from(story.querySelectorAll<HTMLElement>(':scope > [data-part]'));
-  if (!chunks || slots.length !== chunks.length) return;
+  if (!chunks || slots.length !== chunks.length) {
+    // Nothing here can be typed on (the words changed in the text box): the hint no longer says it can.
+    const old = form.querySelector<HTMLElement>('[data-type-hint]');
+    if (old) old.hidden = true;
+    return;
+  }
   let typable = 0;
   chunks.forEach((chunk, i) => {
     if (chunk.includes('{{')) return; // a photo's line
