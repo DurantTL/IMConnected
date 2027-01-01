@@ -20,6 +20,7 @@ import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/d
 import { THEME_KEYS, THEME_INFO, DEFAULT_THEME, normalizeTheme, readableTheme, appearanceAttrs, stampHtml } from '../src/lib/themes.ts';
 import { SECTION_KEYS, DEFAULT_SECTIONS as SECTIONS } from '../src/lib/site.ts';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd(), PORT = Number(process.env.PORT || 5800), BASE = `http://localhost:${PORT}`, OLD = `http://localhost:${PORT + 1}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-themes-'));
@@ -382,7 +383,7 @@ const tagFor = (theme, accents) => `<html lang="en"${theme === 'current' ? '' : 
 const normalize = (s) => withoutEntranceScript(s).replace(/\/_astro\/[^"'?]+?\.css/g, '/_astro/style.css').replace(/\/_astro\/([^"'?]+?)\.[\w-]{8}\.js/g, '/_astro/$1.js').replaceAll(OLD, BASE).replace(/"generated": "[^"]+"/, '"generated": ""');
 const AUDIT_COUNT = () => db.prepare("SELECT COUNT(*) c FROM audit_log WHERE action='appearance.update'").get().c;
 
-try {
+run: try {
   /* ===== the rules and the tokens ===== */
   check('the themes are Current (default) and three alternatives, each with a plain name and one line', JSON.stringify(THEME_KEYS) === '["current","wheat","cedar","brick"]' && DEFAULT_THEME === 'current' && THEME_KEYS.every((k) => THEME_INFO[k].label && THEME_INFO[k].note && !THEME_INFO[k].note.includes('\n')));
   check('saving refuses anything that is not exactly a theme key', ['', 'Wheat', 'wheat ', 'purple', '__proto__', null, undefined, 1, {}].every((v) => { try { normalizeTheme(v); return false; } catch { return true; } }) && THEME_KEYS.every((k) => normalizeTheme(k) === k));
@@ -441,8 +442,9 @@ try {
   check('emails keep their own colors (no token reaches them)', !/var\(--|themes|appearance/.test(read('src/lib/email.ts')));
 
   /* ===== servers: this build, and a build from before themes on a copy of the same data ===== */
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || ROOT, 'package.json'));
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright('the browser checks and everything after them');
+  if (!playwright) break run;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   const drawing = await (await browser.newContext()).newPage();
   await seed(drawing);

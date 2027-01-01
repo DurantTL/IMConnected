@@ -19,6 +19,7 @@ import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/d
 import * as G from '../src/lib/style-guide.ts';
 import { findWording, inertInMarkdown, occurrences } from '../src/lib/wording.ts';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 18260), OLD_PORT = PORT + 1;
@@ -320,7 +321,9 @@ try {
 // ---------- the editors, in a browser ----------
 async function editors() {
   section('the suggestions in the editors');
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/')('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   await save({ publicLink: true, parts: {}, words: [['young adults', 'youth', 'Our ministry’s name'], ['church family', 'visitors', ''], ['*starred*', 'lunch', '']] });
   const errors = [];

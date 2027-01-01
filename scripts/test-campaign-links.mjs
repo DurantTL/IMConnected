@@ -21,6 +21,7 @@ import { cleanTags, addDays } from '../src/lib/audience-rules.ts';
 import { encodeQr, qrSvg, qrRows } from '../src/lib/qr.ts';
 import * as P7 from '../src/lib/permissions.ts';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 28460), BASE = `http://localhost:${PORT}`;
@@ -586,7 +587,9 @@ async function results(adminLink) {
 
 // ================= the browser =================
 async function inBrowser(adminLink) {
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/')('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   section('a visit on the link is counted');
   run('DELETE FROM audience_campaigns');

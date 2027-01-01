@@ -16,6 +16,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { cleanImage, planClean, hasMetadataTraces } from '../src/lib/photo-clean.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 5950);
@@ -903,7 +904,7 @@ try {
   await stop(other);
 
   // ================================================================ browser
-  const pw = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json'))('playwright') : null;
+  const pw = process.env.PLAYWRIGHT_ROOT ? findPlaywright() : null;
   if (pw) {
     section('a browser decodes the same pixels before and after');
     browser = await pw.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });

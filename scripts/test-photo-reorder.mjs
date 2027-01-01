@@ -19,13 +19,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { deflateSync } from 'node:zlib';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const playwrightRequire = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
-const { chromium } = (() => {
-  for (const spec of ['playwright', '/opt/node22/lib/node_modules/playwright']) { try { return playwrightRequire(spec); } catch { /* next */ } }
-  throw new Error('Playwright was not found. Install it or set PLAYWRIGHT_ROOT.');
-})();
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 const launchOptions = () => ({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--disable-dev-shm-usage', '--disable-gpu', ...(process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])] });
 const PORT = Number(process.env.PORT || 4811);
 const BASE = `http://localhost:${PORT}`;

@@ -1,0 +1,97 @@
+name: Tests
+
+# Pull requests run the core end-to-end suites (issue #336): one job for permissions, which is the slowest, and one for
+# the rest, side by side. Each is stopped after 20 minutes. Together they use roughly 10 to 15 Actions minutes a push,
+# and a new push cancels the run before it. Browser checks run weekly and on request, not on every pull request.
+# Everything is synthetic: local mocks, throwaway folders and made-up keys. No secret is given to these jobs.
+on:
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - 'src/content/stories/**'
+      - 'public/images/stories/**'
+  schedule:
+    - cron: '17 9 * * 1' # Mondays 09:17 UTC: the browser checks
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: 'Browser run: suite names or a group (core, permissions, browser)'
+        default: 'permissions browser'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suites:
+    if: github.event_name == 'pull_request'
+    name: ${{ matrix.group }} suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, permissions]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Some suites read the migrations of an earlier release from history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build
+      - name: Run the ${{ matrix.group }} suites
+        run: node scripts/run-tests.mjs ${{ matrix.group }}
+        env:
+          JOBS: 3
+          LOG_DIR: ${{ runner.temp }}/test-logs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-logs-${{ matrix.group }}
+          path: ${{ runner.temp }}/test-logs
+          retention-days: 7
+
+  browser:
+    if: github.event_name != 'pull_request'
+    name: Browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm run build
+      # Playwright is not a dependency of the site, so it is installed beside it, at a fixed version.
+      - name: Install Playwright, Chromium and axe
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" playwright@1.63.0 axe-core@4.11.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          echo "PLAYWRIGHT_ROOT=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
+          echo "AXE_JS=$RUNNER_TEMP/pw/node_modules/axe-core/axe.min.js" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/pw"
+          echo "CHROMIUM_PATH=$(node -p "require('playwright').chromium.executablePath()")" >> "$GITHUB_ENV"
+      - name: Run the suites
+        run: node scripts/run-tests.mjs $SUITES
+        env:
+          SUITES: ${{ inputs.suites || 'permissions browser' }}
+          REQUIRE_BROWSER: '1'
+          CHROMIUM_NO_SANDBOX: '1'
+          JOBS: 2
+          TIMEOUT_MINUTES: 20
+          LOG_DIR: ${{ runner.temp }}/test-logs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-logs-browser
+          path: ${{ runner.temp }}/test-logs
+          retention-days: 7

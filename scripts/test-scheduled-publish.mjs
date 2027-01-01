@@ -111,6 +111,10 @@ const auditRows = (action, target) => q('SELECT * FROM audit_log WHERE action = 
 const chicago = (ms) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(ms)).map((x) => [x.type, x.value])); return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`; };
 const schedule = (client, id, at, v = version(id)) => client.form(`/api/admin/drafts/${id}/schedule`, { version: v, publish_at: at });
 const nextYear = new Date().getUTCFullYear() + 1;
+// A schedule may be at most a year ahead, so a fixed month and day takes its next occurrence, not "next year".
+const soonest = (monthDay) => { const y = new Date().getUTCFullYear(); return `${Date.parse(`${y}-${monthDay}T00:00:00Z`) > Date.now() + 2 * 86400_000 ? y : y + 1}-${monthDay}`; };
+// The clocks go forward on the second Sunday of March, so 02:30 does not exist that day.
+const springForward = (() => { const day = (y) => { const first = new Date(Date.UTC(y, 2, 1)).getUTCDay(); return `03-${String(8 + ((7 - first) % 7)).padStart(2, '0')}`; }; const y = new Date().getUTCFullYear(); return soonest(day(y)).startsWith(String(y)) ? `${y}-${day(y)}` : `${y + 1}-${day(y + 1)}`; })();
 
 const agent = async (method, url, json, base = BASE) => {
   const res = await fetch(base + url, { method, headers: { Authorization: `Bearer ${AGENT_TOKEN}`, ...(json ? { 'Content-Type': 'application/json' } : {}) }, body: json ? JSON.stringify(json) : undefined });
@@ -136,17 +140,17 @@ try {
   // ================= schedule, unschedule, refusals =================
   const S = await mkDraft('Schedule Alpha Retreat Report');
   {
-    const winter = `${nextYear}-01-15T09:00`; // CST (UTC-6) -> 15:00Z
-    const summer = `${nextYear}-07-15T09:00`; // CDT (UTC-5) -> 14:00Z
+    const winter = `${soonest('01-15')}T09:00`; // CST (UTC-6) -> 15:00Z
+    const summer = `${soonest('07-15')}T09:00`; // CDT (UTC-5) -> 14:00Z
     let r = await schedule(c1, S, winter);
     check('scheduling an open draft redirects back with the "scheduled" notice', noteOf(r) === 'scheduled', `${r.status} ${r.loc}`);
-    check('a winter time entered in Central Time is stored as 15:00 UTC', draftRow(S).publish_at === Date.parse(`${nextYear}-01-15T15:00:00Z`), String(draftRow(S).publish_at));
+    check('a winter time entered in Central Time is stored as 15:00 UTC', draftRow(S).publish_at === Date.parse(`${soonest('01-15')}T15:00:00Z`), String(draftRow(S).publish_at));
     check('the scheduling editor is recorded', draftRow(S).publish_at_by === E1.id);
     r = await schedule(c1, S, summer);
-    check('a summer time entered in Central Time is stored as 14:00 UTC (daylight saving)', draftRow(S).publish_at === Date.parse(`${nextYear}-07-15T14:00:00Z`), String(draftRow(S).publish_at));
+    check('a summer time entered in Central Time is stored as 14:00 UTC (daylight saving)', draftRow(S).publish_at === Date.parse(`${soonest('07-15')}T14:00:00Z`), String(draftRow(S).publish_at));
     check('both schedulings are audited (draft.schedule) with no email or phone in the detail', auditRows('draft.schedule', `draft:${S}`).length === 2 && !auditRows('draft.schedule', `draft:${S}`).some((a) => /@|555/.test(a.detail || '')));
     const page = await c1.get(`/admin/drafts/${S}`);
-    check('the draft shows "Scheduled for ... CT" in Central Time and the Publish now / Unschedule buttons', /Scheduled for[^<]*Jul 15, 2027|Scheduled for[^<]*Jul 15/.test(page.text) && /9:00 AM C[SD]T/.test(page.text) && page.text.includes('>Unschedule<') && page.text.includes('>Publish now<'));
+    check('the draft shows "Scheduled for ... CT" in Central Time and the Publish now / Unschedule buttons', /Scheduled for[^<]*Jul 15/.test(page.text) && /9:00 AM C[SD]T/.test(page.text) && page.text.includes('>Unschedule<') && page.text.includes('>Publish now<'));
     check('the schedule form is a datetime-local field labelled Central Time, prefilled in Central Time', page.text.includes('type="datetime-local"') && page.text.includes(`value="${summer}"`) && page.text.includes('Central Time'));
 
     const before = draftRow(S);
@@ -158,9 +162,9 @@ try {
     check('a time more than a year away is refused (schedule_far)', errOf(r) === 'schedule_far');
     r = await schedule(c1, S, `${nextYear}-02-30T10:00`);
     check('an impossible calendar day is schedule_bad, not the clock-change message', errOf(r) === 'schedule_bad', String(errOf(r)));
-    r = await schedule(c1, S, `${nextYear}-03-14T25:00`);
+    r = await schedule(c1, S, `${soonest('03-14')}T25:00`);
     check('an hour past 23 is schedule_bad', errOf(r) === 'schedule_bad', String(errOf(r)));
-    r = await schedule(c1, S, `${nextYear}-03-14T02:30`);
+    r = await schedule(c1, S, `${springForward}T02:30`);
     check('a Central Time that does not exist (spring-forward gap) is refused with its own message', errOf(r) === 'schedule_gap', String(errOf(r)));
     r = await schedule(c1, S, winter, version(S) - 1);
     check('a stale version is refused (conflict) and the schedule is unchanged', errOf(r) === 'conflict' && draftRow(S).publish_at === before.publish_at);
@@ -175,13 +179,13 @@ try {
     const other = await mkDraft('Schedule Bravo Unscheduled Item');
     let inbox = await c1.get('/admin?status=scheduled');
     check('the inbox has a "Scheduled" status filter', (await c1.get('/admin')).text.includes('<option value="scheduled"'));
-    check('the Scheduled filter lists the scheduled draft with its time and not the unscheduled one', inbox.text.includes('Schedule Alpha Retreat Report') && inbox.text.includes('Jul 15, 2027') && !inbox.text.includes('Schedule Bravo Unscheduled Item'));
+    check('the Scheduled filter lists the scheduled draft with its time and not the unscheduled one', inbox.text.includes('Schedule Alpha Retreat Report') && inbox.text.includes(`Jul 15, ${soonest('07-15').slice(0, 4)}`) && !inbox.text.includes('Schedule Bravo Unscheduled Item'));
     inbox = await c1.get('/admin');
-    check('the default inbox shows the schedule badge on the scheduled draft', /Scheduled for\s*<time[^>]*>[^<]*Jul 15, 2027/.test(inbox.text));
+    check('the default inbox shows the schedule badge on the scheduled draft', new RegExp(`Scheduled for\\s*<time[^>]*>[^<]*Jul 15, ${soonest('07-15').slice(0, 4)}`).test(inbox.text));
 
     // editing keeps the schedule
     const edit = await c1.form(`/api/admin/drafts/${S}/save`, { version: version(S), ...baseFields({ title: 'Schedule Alpha Retreat Report Edited' }) });
-    check('an editor save after scheduling keeps the schedule', edit.status === 200 && draftRow(S).publish_at === Date.parse(`${nextYear}-07-15T14:00:00Z`));
+    check('an editor save after scheduling keeps the schedule', edit.status === 200 && draftRow(S).publish_at === Date.parse(`${soonest('07-15')}T14:00:00Z`));
     const revs = q('SELECT payload FROM draft_revisions WHERE draft_id = ?', S);
     check('revisions never carry the schedule (publish_at is not editorial state)', revs.length > 0 && !revs.some((x) => /publish_?at|suggested/i.test(x.payload)));
 
@@ -196,15 +200,15 @@ try {
   // ================= reject and publish-now clear the schedule =================
   {
     const R = await mkDraft('Schedule Reject Candidate');
-    await schedule(c1, R, `${nextYear}-02-10T10:00`);
+    await schedule(c1, R, `${soonest('02-10')}T10:00`);
     check('(setup) the reject candidate is scheduled', draftRow(R).publish_at !== null);
     let r = await c1.form(`/api/admin/drafts/${R}/reject`, { version: version(R), note: '' });
     check('rejecting a scheduled draft clears the schedule', draftRow(R).status === 'rejected' && draftRow(R).publish_at === null && draftRow(R).publish_at_by === null);
-    r = await schedule(c1, R, `${nextYear}-02-10T10:00`);
+    r = await schedule(c1, R, `${soonest('02-10')}T10:00`);
     check('a rejected (closed) draft cannot be scheduled', errOf(r) === 'closed' && draftRow(R).publish_at === null, String(errOf(r)));
 
     const P = await mkDraft('Schedule Publish Now Item');
-    await schedule(c1, P, `${nextYear}-02-11T10:00`);
+    await schedule(c1, P, `${soonest('02-11')}T10:00`);
     r = await c1.form(`/api/admin/drafts/${P}/publish`, { version: version(P) });
     check('Publish now on a scheduled draft publishes it and clears the schedule', noteOf(r) === 'published' && draftRow(P).status === 'published' && draftRow(P).publish_at === null && draftRow(P).publish_at_by === null, `${r.loc}`);
     const a = auditRows('draft.publish', `draft:${P}`);
@@ -245,7 +249,7 @@ try {
 
     // a fresh claim by another process blocks a due draft; a stale claim does not
     const C = await mkDraft('Claim Probe Scouts Weekend');
-    await schedule(c1, C, `${nextYear}-03-01T10:00`);
+    await schedule(c1, C, `${soonest('03-01')}T10:00`);
     run('UPDATE drafts SET publish_at = ?, publish_claimed_at = ? WHERE id = ?', Date.now() - 1000, Date.now(), C);
     await sleep(1500);
     check('a due draft that another process has just claimed is left alone', draftRow(C).status !== 'published' && auditRows('draft.publish', `draft:${C}`).length === 0);
@@ -259,7 +263,7 @@ try {
     // An empty title cannot be published ("title_required"); saving is lenient, publishing is not.
     const sv = await c1.form(`/api/admin/drafts/${F}/save`, { version: version(F), ...baseFields({ title: '' }) });
     check('(setup) a draft with no title can be saved', sv.status === 200);
-    await schedule(c1, F, `${nextYear}-03-02T10:00`);
+    await schedule(c1, F, `${soonest('03-02')}T10:00`);
     run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() + 1500, F);
     check('a scheduled publish that cannot succeed is marked failed with its error code', await until(() => draftRow(F).publish_fail_count >= 1, 15000) && draftRow(F).publish_error === 'title_required', JSON.stringify([draftRow(F).publish_fail_count, draftRow(F).publish_error]));
     check('it retries and then stops after 3 failures', await until(() => draftRow(F).publish_fail_count === 3, 15000));
@@ -273,7 +277,7 @@ try {
     // an editor fixes it and reschedules: the failure state is reset and it publishes
     const fix = await c1.form(`/api/admin/drafts/${F}/save`, { version: version(F), ...baseFields({ title: 'Failure Probe Fixed Title' }) });
     check('(fix) saving a title keeps the failed schedule as it was', fix.status === 200 && draftRow(F).publish_fail_count === 3);
-    await schedule(c1, F, `${nextYear}-03-03T10:00`);
+    await schedule(c1, F, `${soonest('03-03')}T10:00`);
     check('rescheduling resets the failure count and error', draftRow(F).publish_fail_count === 0 && draftRow(F).publish_error === null);
     run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() + 500, F);
     check('...and the fixed draft then publishes', await until(() => draftRow(F).status === 'published', 15000) && auditRows('draft.publish', `draft:${F}`).length === 1);
@@ -354,7 +358,7 @@ try {
     const slugS = draftRow(SR).slug;
     let r = await agent('POST', '/api/agent/stories/reopen', { slug: slugS, requestId: 'sched-studio-reopen-01', changes: { dek: 'An edit waiting for review.' } });
     check('(setup) a live story has an open reopened draft', r.status < 300 && draftRow(SR).status === 'in_review', r.text.slice(0, 160));
-    await schedule(c1, SR, `${nextYear}-04-01T10:00`);
+    await schedule(c1, SR, `${soonest('04-01')}T10:00`);
     check('(setup) that open draft is scheduled', draftRow(SR).publish_at !== null);
     const sp = await fetch(BASE + '/api/publish', { method: 'POST', headers: { Authorization: `Bearer ${baseEnv.PUBLISH_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ newsletter: { name: 'Sched Issue', issueDate: draftRow(SR).date }, stories: [{ ref: 'sr', title: 'Studio Overlap Subject', section: 'news', area: 'churches', author: 'Studio Author', body: 'Studio rewrote this body and it is live.', photos: [] }] }) });
     const spText = await sp.text();
@@ -363,7 +367,7 @@ try {
     const au = auditRows('draft.unschedule', `draft:${SR}`);
     check('...and audited draft.unschedule with reason studio_publish', au.length === 1 && JSON.parse(au[0].detail).reason === 'studio_publish', JSON.stringify(au));
     check('the draft is flagged as overwritten by Studio', draftRow(SR).studio_overwrote_at !== null);
-    r = await schedule(c1, SR, `${nextYear}-04-02T10:00`);
+    r = await schedule(c1, SR, `${soonest('04-02')}T10:00`);
     check('such a draft cannot be scheduled again (schedule_studio_overwrote)', errOf(r) === 'schedule_studio_overwrote' && draftRow(SR).publish_at === null, String(errOf(r)));
     const srPage = await c1.get(`/admin/drafts/${SR}`);
     check('the page hides the schedule form and "Schedule for this time" and explains why', !srPage.text.includes('id="schedule-form"') && !srPage.text.includes('Schedule for this time') && srPage.text.includes('published over this story'));
@@ -378,7 +382,7 @@ try {
       await c1.form(`/api/admin/drafts/${U}/publish`, { version: version(U) });
       const slugU = draftRow(U).slug;
       r = await agent('POST', '/api/agent/stories/reopen', { slug: slugU, requestId: `sched-unpub-${mode}-01`, changes: { dek: 'Waiting.' } });
-      await schedule(c1, U, `${nextYear}-04-03T10:00`);
+      await schedule(c1, U, `${soonest('04-03')}T10:00`);
       check(`(${mode}) the live story's open draft is scheduled`, draftRow(U).publish_at !== null, r.text.slice(0, 160));
       const ur = mode === 'single' ? await c1.form('/api/admin/stories/unpublish', { slug: slugU }) : await cAdm.form('/admin/bulk', { action: 'unpublish', step: 'run', slug: slugU });
       check(`(${mode}) the story is unpublished`, q('SELECT status FROM stories WHERE slug = ?', slugU)[0].status !== 'live', `${ur.status}`);
@@ -391,7 +395,7 @@ try {
 
     // --- the person who scheduled is no longer an active user ---
     const O = await mkDraft('Owner Left Subject');
-    await schedule(c3, O, `${nextYear}-04-04T10:00`);
+    await schedule(c3, O, `${soonest('04-04')}T10:00`);
     check('(setup) a second editor scheduled it', draftRow(O).publish_at_by === E3.id);
     run("UPDATE users SET status = 'disabled' WHERE id = ?", E3.id);
     run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() + 1200, O);
@@ -400,7 +404,7 @@ try {
     check('...with a single audited attempt, no retries, and the draft is unpublished', auditRows('draft.schedule_failed', `draft:${O}`).length === 1 && draftRow(O).status !== 'published' && draftRow(O).publish_at !== null);
     const op = await c1.get(`/admin/drafts/${O}`);
     check('the draft page shows the plain message and that it was not retried', op.text.includes('Scheduled publish failed') && op.text.includes('can no longer sign in; schedule it again') && op.text.includes('not retried'));
-    await schedule(c1, O, `${nextYear}-04-05T10:00`);
+    await schedule(c1, O, `${soonest('04-05')}T10:00`);
     run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() + 500, O);
     check('rescheduling by an active editor then publishes it', await until(() => draftRow(O).status === 'published', 15000));
 
@@ -453,7 +457,7 @@ try {
       const slug = draftRow(X).slug;
       const rr = await agent('POST', '/api/agent/stories/reopen', { slug, requestId: key, changes: { dek: 'Edit waiting for review.' } });
       if (rr.status >= 300) throw new Error('setup: reopen failed ' + rr.text.slice(0, 120));
-      await schedule(c1, X, `${nextYear}-05-01T10:00`);
+      await schedule(c1, X, `${soonest('05-01')}T10:00`);
       return { X, slug };
     };
     const dueNow = (id) => run('UPDATE drafts SET publish_at = ? WHERE id = ?', Date.now() + 200, id);
@@ -482,18 +486,18 @@ try {
 
     // (c) rescheduled to later while the scheduler is about to publish: never early, not a failure
     const C = await mkDraft('Race Reschedule Subject');
-    await schedule(c1, C, `${nextYear}-05-02T10:00`);
+    await schedule(c1, C, `${soonest('05-02')}T10:00`);
     dueNow(C);
     check('(setup c) claimed', await claimed(C));
-    const later = `${nextYear}-05-03T10:00`;
+    const later = `${soonest('05-03')}T10:00`;
     const rs = await schedule(c1, C, later);
     check('(c) an editor reschedules during the window', noteOf(rs) === 'scheduled');
     await sleep(2500);
-    check('(c) it was not published early, the new time stands, nothing counted as a failure, claim released', draftRow(C).status !== 'published' && draftRow(C).publish_at === Date.parse(`${nextYear}-05-03T15:00:00Z`) && draftRow(C).publish_fail_count === 0 && draftRow(C).publish_error === null && draftRow(C).publish_claimed_at === null && publishCount(C) === 0, JSON.stringify(draftRow(C)));
+    check('(c) it was not published early, the new time stands, nothing counted as a failure, claim released', draftRow(C).status !== 'published' && draftRow(C).publish_at === Date.parse(`${soonest('05-03')}T15:00:00Z`) && draftRow(C).publish_fail_count === 0 && draftRow(C).publish_error === null && draftRow(C).publish_claimed_at === null && publishCount(C) === 0, JSON.stringify(draftRow(C)));
 
     // (d) unscheduled during the window
     const D = await mkDraft('Race Unschedule Subject');
-    await schedule(c1, D, `${nextYear}-05-04T10:00`);
+    await schedule(c1, D, `${soonest('05-04')}T10:00`);
     dueNow(D);
     check('(setup d) claimed', await claimed(D));
     await c1.form(`/api/admin/drafts/${D}/unschedule`, { version: version(D) });
@@ -502,7 +506,7 @@ try {
 
     // (e) the person who scheduled it is disabled during the window: the publish transaction itself refuses
     const OE = await mkDraft('Race Owner Disabled Subject');
-    await schedule(c2, OE, `${nextYear}-05-05T10:00`);
+    await schedule(c2, OE, `${soonest('05-05')}T10:00`);
     dueNow(OE);
     check('(setup e) claimed', await claimed(OE));
     run("UPDATE users SET status = 'disabled' WHERE id = ?", E2.id);

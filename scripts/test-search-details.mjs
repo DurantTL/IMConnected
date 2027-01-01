@@ -16,6 +16,7 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { splitEntries, urlEntry, urlSet, xmlText } from '../src/lib/sitemap-xml.ts';
 import { robotsTxt, readRobotsChoice, TRAINING_CRAWLERS, AI_SEARCH_CRAWLERS } from '../src/lib/robots.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 38120), OLD_PORT = PORT + 1;
@@ -381,6 +382,7 @@ async function settings() {
 async function browserPart() {
   const root = process.env.PLAYWRIGHT_ROOT;
   if (!root) return console.log('SKIPPED: browser checks (set PLAYWRIGHT_ROOT)');
+  if (!findPlaywright()) return;
   section('in a browser');
   const { chromium } = createRequire(path.join(root, 'x.js'))('playwright');
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });

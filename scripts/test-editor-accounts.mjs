@@ -13,10 +13,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { TOTP, Secret } from 'otpauth';
+import { findPlaywright } from './test-browser.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
-const { chromium } = createRequire((process.env.PLAYWRIGHT_ROOT || '/opt/node-tools') + '/package.json')('playwright');
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 
 if (!process.env.DATA_DIR) throw new Error('Set DATA_DIR to a throwaway data folder (it is created if missing).');
 const DATA_DIR = path.resolve(process.env.DATA_DIR);

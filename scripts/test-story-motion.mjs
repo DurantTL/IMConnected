@@ -11,9 +11,10 @@ import { randomBytes, createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/workspace/.tools/browser', 'package.json'));
-const { chromium } = require('playwright');
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 const ROOT = process.cwd(), PORT = process.env.PORT || '4878', BASE = `http://localhost:${PORT}`;
 const SHOTS = process.env.SHOTS || '';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-story-motion-'));

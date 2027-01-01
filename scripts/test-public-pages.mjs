@@ -22,6 +22,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { findPlaywright } from './test-browser.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -555,7 +556,7 @@ try {
     check('(paging) publicCacheKey keeps one key per page and ignores junk page URLs', keyOk.every(([p, k]) => pc2.publicCacheKey(p) === k) && ['/kids/page', '/kids/page/', '/kids/page/0', '/kids/page/02', '/kids/page/x', '/kids/page/2/3', '/news/page/2/page/3', '/news/page/page/2', '/news/camp/page', '/nope/page/2', '/kids/camp/page/2', '/kids/page/1234567'].every((p) => pc2.publicCacheKey(p) === null), JSON.stringify(['/kids/page', '/kids/page/0', '/news/page/page/2'].map((p) => pc2.publicCacheKey(p))));
     const siteTs = fs.readFileSync(path.join(ROOT, 'src/lib/site.ts'), 'utf8');
     check('(paging) no section area is called "page", and site.ts refuses to load with one', !/key:\s*'page'/.test(siteTs) && siteTs.includes('reserved for paging'));
-    if (process.env.PLAYWRIGHT_ROOT) {
+    if (process.env.PLAYWRIGHT_ROOT && findPlaywright()) {
       const req = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json'));
       const { chromium } = req('playwright');
       const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });

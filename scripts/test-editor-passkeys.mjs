@@ -9,10 +9,11 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { findPlaywright } from './test-browser.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
-const { chromium } = createRequire((process.env.PLAYWRIGHT_ROOT || '/opt/node-tools') + '/package.json')('playwright');
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 
 const BASE = (process.env.SITE_URL || 'http://localhost:4393').replace(/\/+$/, '');
 if (!process.env.DATA_DIR) throw new Error('Set DATA_DIR to the throwaway data folder the server uses.');

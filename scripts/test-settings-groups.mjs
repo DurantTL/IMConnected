@@ -14,6 +14,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 17540);
@@ -313,9 +314,8 @@ async function around() {
 
 // ---------- the browser ----------
 async function browser() {
-  const root = process.env.PLAYWRIGHT_ROOT || '/opt/node-tools';
-  let pw;
-  try { pw = createRequire(path.join(root, 'x.js'))('playwright'); } catch { check('Playwright is available', false, root); return; }
+  const pw = findPlaywright();
+  if (!pw) return;
   const b = await pw.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium', args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   const open = async (who, width, extra = {}) => {
     const c = await b.newContext({ viewport: { width, height: 800 }, ...extra });

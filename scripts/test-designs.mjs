@@ -19,6 +19,7 @@ import { makeIdea, toTemplate, fromTemplate } from '../src/lib/design-ideas.ts';
 import { placed, setPlace, countLines, fitSize, tallness } from '../src/lib/design-layout.ts';
 import * as E from '../src/lib/design-edit.ts';
 import { renderDesign } from '../src/lib/design-render.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 27400);
@@ -496,6 +497,7 @@ async function publicPages() {
 async function browserChecks() {
   section('a browser');
   if (!process.env.PLAYWRIGHT_ROOT) { console.log('SKIP  browser checks (set PLAYWRIGHT_ROOT)'); return; }
+  if (!findPlaywright()) return;
   const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'node_modules', 'x.js'));
   const { chromium } = await import(pathToFileURL(require.resolve('playwright')).href).then((m) => m.default ?? m);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });

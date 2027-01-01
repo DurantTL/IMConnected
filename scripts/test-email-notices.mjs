@@ -16,6 +16,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const OLD_ROOT = process.env.OLD_ROOT || '';
@@ -669,8 +670,9 @@ async function once() {
 // ---------- screenshots ----------
 async function shots() {
   if (!SHOTS) return;
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'));
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   fs.mkdirSync(SHOTS, { recursive: true });
   NOW = null;
   retime();

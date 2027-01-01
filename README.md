@@ -214,6 +214,8 @@ Session cookies are always `Secure`, so sign in with Chrome or Firefox on `local
 - `test-editor-oauth.mjs`, for sign-in;
 - `test-backups.mjs`, for backups.
 
+Every pull request runs the core suites on GitHub. To run the same set here: `node scripts/run-tests.mjs core permissions`. Browser checks need Playwright (`PLAYWRIGHT_ROOT`); without it they are skipped, and they run on GitHub every Monday or when someone starts the **Tests** workflow by hand.
+
 Tests use mocks for email, Google Drive and sign-in providers, synthetic stories and made-up tokens. They never contact real services.
 
 ---

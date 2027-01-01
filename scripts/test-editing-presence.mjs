@@ -21,6 +21,7 @@ import { createPresence, presenceTiming, PRESENCE_BEAT_MS, PRESENCE_TTL_MS, PRES
 import { presenceSentence } from '../src/scripts/editor-presence.ts';
 import { hashPassword } from '../src/lib/auth/password.ts';
 import { centralTime } from '../src/lib/central-time.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 // The background matching of older photos writes app_state a few seconds after a start; this suite compares whole tables.
 process.env.PHOTO_TWINS_DELAY_MS ||= '3600000';
@@ -1361,7 +1362,9 @@ async function main() {
   await heartbeat();
   await sessions();
   await conflicts();
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   // ONLY=presses,proxies runs just those browser parts (for working on one of them).

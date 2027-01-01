@@ -17,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { makeIdea } from '../src/lib/design-ideas.ts';
 import * as D from '../src/lib/design-data.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 24060);
@@ -36,6 +37,7 @@ const browsers = [];
 process.on('uncaughtException', (e) => { console.log(logs.join('').slice(-2000)); console.log(e.stack); server?.kill(); process.exit(1); });
 
 if (!process.env.PLAYWRIGHT_ROOT) { console.log('SKIP  the saved pictures (set PLAYWRIGHT_ROOT)'); process.exit(0); }
+if (!findPlaywright('the saved pictures')) process.exit(0);
 const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'node_modules', '_'));
 const playwright = await import(pathToFileURL(require.resolve('playwright')).href).then((m) => m.default ?? m);
 

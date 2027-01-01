@@ -118,7 +118,7 @@ const CAPTION_HOSTILE = '<script>window.__capPwned=1</script>  <b>Hello</b>\n& "
 // ================= no code path calls GitHub =================
 {
   const hits = [];
-  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(ts|astro|mjs|cjs|js)$/.test(e.name) && !/test-/.test(e.name)) { const t = fs.readFileSync(f, 'utf8'); for (const w of ['api.github.com', 'GITHUB_', 'commitToBase', 'openPullRequest', 'githubConfigFromEnv', 'X-GitHub-Api-Version']) if (t.includes(w)) hits.push(`${f}: ${w}`); } } };
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(ts|astro|mjs|cjs|js)$/.test(e.name) && !/test-|run-tests/.test(e.name)) { const t = fs.readFileSync(f, 'utf8'); for (const w of ['api.github.com', 'GITHUB_', 'commitToBase', 'openPullRequest', 'githubConfigFromEnv', 'X-GitHub-Api-Version']) if (t.includes(w)) hits.push(`${f}: ${w}`); } } };
   walk('src'); walk('scripts');
   check('no source file in src/ or scripts/ (apart from the tests) can call the GitHub API: no client, no token, no commit helper', hits.length === 0 && !fs.existsSync('src/lib/github.ts') && !fs.existsSync('scripts/mock-github.mjs'), hits.join(' | '));
 }

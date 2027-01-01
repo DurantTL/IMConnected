@@ -8,6 +8,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 export const ROOT = process.cwd();
 export const PORT = Number(process.env.PORT || 29300);
@@ -52,8 +53,9 @@ export const stop = async (s) => { if (s.exitCode !== null || s.signalCode !== n
 export const stopAll = async () => { for (const s of servers) await stop(s); };
 
 export function chromium() {
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || ROOT, 'noop.js'));
-  const { chromium: c } = require('playwright');
+  const playwright = findPlaywright('every group but rules');
+  if (!playwright) return null;
+  const { chromium: c } = playwright;
   return c.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
 }
 

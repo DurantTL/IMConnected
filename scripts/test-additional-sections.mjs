@@ -8,6 +8,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { normalizeAdditionalSections } from '../src/lib/sections.ts';
+import { findPlaywright } from './test-browser.mjs';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-sections-'));
 const base = 'http://localhost:4881', agent = 'synthetic-sections-agent-' + 'a'.repeat(40), studio = 'synthetic-sections-studio-' + 's'.repeat(40);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,7 +84,7 @@ try {
   fs.writeFileSync(file, markdown('additionalSections: [unknown]\n')); imported = imp(); check('invalid archive list fails atomically', imported.status === 1 && importedRow().additional_sections === '[]');
   const capabilities = await (await fetch(base + '/api/agent/sections', { headers: { Authorization: 'Bearer ' + agent } })).json(); check('agent capability discovery documents additional assignments', capabilities.additionalSections.values.includes('youth') && capabilities.additionalSections.field === 'additionalSections');
 
-  if (process.env.PLAYWRIGHT_ROOT) {
+  if (process.env.PLAYWRIGHT_ROOT && findPlaywright()) {
     const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')), { chromium } = require('playwright');
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } }); await context.route('**/*', (r) => new URL(r.request().url()).origin === base ? r.continue() : r.abort());

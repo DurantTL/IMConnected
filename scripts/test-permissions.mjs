@@ -15,6 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import * as P from '../src/lib/permissions.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 // The background matching of older photos writes app_state a few seconds after a start; this suite compares whole tables.
 process.env.PHOTO_TWINS_DELAY_MS ||= '3600000';
@@ -1675,8 +1676,9 @@ async function errorState() {
 
 async function shots() {
   fs.mkdirSync(SHOTS, { recursive: true });
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'));
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   const own = await fixture('own', { title: 'Synthetic church picnic recap', photos: 0 });
   const pages = [['contributor-dashboard', 'writer', '/admin'], ['contributor-editor', 'writer', `/admin/drafts/${own.id}`], ['contributor-account', 'writer', '/admin/account'], ['admin-editors', 'admin', '/admin/editors']];

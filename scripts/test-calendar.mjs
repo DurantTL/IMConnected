@@ -16,6 +16,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import * as C from '../src/lib/calendar-dates.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 // The background matching of older photos writes app_state a few seconds after a start; this suite compares whole tables.
 process.env.PHOTO_TWINS_DELAY_MS ||= '3600000';
@@ -399,8 +400,9 @@ async function readOnly() {
 
 // ================= (3) browser =================
 async function browserChecks() {
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'));
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   const open = async (who, width, js) => {
     const ctx = await browser.newContext({ viewport: { width, height: 900 }, javaScriptEnabled: js, bypassCSP: true });

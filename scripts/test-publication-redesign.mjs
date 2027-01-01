@@ -8,12 +8,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 // Playwright is not a dependency of this repo. PLAYWRIGHT_ROOT (a folder whose node_modules has it) overrides the normal resolution.
-const playwrightRequire = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
-const { chromium } = (() => {
-  try { return playwrightRequire('playwright'); } catch { /* reported below */ }
-  throw new Error('Playwright was not found. Install it or set PLAYWRIGHT_ROOT to a folder whose node_modules has it.');
-})();
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 if (!process.env.AXE_JS || !fs.existsSync(process.env.AXE_JS)) throw new Error('Set AXE_JS to axe.min.js; this design suite requires its accessibility checks.');
 const base = 'http://localhost:4885', scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-publication-design-'));
 // SHOTS keeps the screenshots; otherwise they go to a folder inside the throwaway scratch directory.
