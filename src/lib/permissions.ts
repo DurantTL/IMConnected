@@ -580,7 +580,7 @@ const VIEW_AS_OPEN: RegExp[] = [
   /^\/admin\/family-notices$/,
   /^\/admin\/audience$/,
   /^\/admin\/audience\/links(\/\d{1,12}(\/print|\/qr\.svg)?)?$/,
-  /^\/admin\/(issues|navigation|sections|groups|languages|appearance|homepage|website|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
+  /^\/admin\/(issues|navigation|sections|groups|languages|appearance|homepage|header-footer|audit|backups|storage|site-check|services|podcast|notices|editors|roles|pages)$/,
 ];
 export const mayOpenInRoleView = (path: string): boolean => VIEW_AS_OPEN.some((re) => re.test(path));
 

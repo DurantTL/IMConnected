@@ -101,7 +101,7 @@ if (Astro.request.method === 'POST') {
         const end = blocks.findIndex((b) => b.key === 'cta');
         blocks.splice(end < 0 ? blocks.length : end, 0, added);
         openKey = added.key;
-        status = `Added “${PART_INFO[at].label}”. Fill it in below, then ${saveName}.`;
+        status = `Added “${PART_INFO[at].label}”. Fill it in ${saveName === 'Save layout' ? 'below' : 'under its name'}, then ${saveName}.`;
         focusId = PART_FIELDS[at].heading || PART_FIELDS[at].text ? `first-${added.key}` : `part-${added.key}`;
       } else if (verb === 'pick') {
         if (!canPick) throw new Error('You don’t have permission to use the photo library.');

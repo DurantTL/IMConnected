@@ -8,7 +8,7 @@
 .part-add{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:10px;padding:0 18px 18px}
 .part-add button{display:grid;gap:4px;align-content:start;min-height:44px;padding:12px 14px;text-align:left;border:1px solid var(--adm-field,var(--line));border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;cursor:pointer}
 .part-add button:hover{border-color:var(--adm-step,var(--navy,#143f48))}.part-add button:disabled{cursor:default;opacity:.55}.part-add span{font-size:.82rem;color:var(--ink-3,inherit)}
-.part-add-title{margin:0 18px 4px;padding-top:14px;border-top:1px solid var(--line);font-size:1.05rem}
+.homepage-parts .part-add-title{margin:0 18px 4px;padding-top:14px;border-top:1px solid var(--line);font-size:1.05rem}
 .part-body .pf-votes{display:grid;gap:8px;justify-items:start;padding:12px 14px;border:1px solid var(--line);border-radius:8px}.part-body .pf-votes :is(p,ul){margin:0}
 .part-fields{grid-column:1/-1;min-width:0;border-top:1px solid var(--line)}
 .part-fields>summary{display:list-item;box-sizing:border-box;min-height:44px;padding:11px 2px 4px;font-weight:600;cursor:pointer}

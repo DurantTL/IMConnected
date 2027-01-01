@@ -1,9 +1,3 @@
-/**
- * The small picture of the public home page on the new dashboard Home (#350). The page is read as a
- * visitor gets it (no cookies) and every script is taken out before it is shown, so nothing runs,
- * no visit is counted and the browser has no blocked script to report. The frame's sandbox also
- * forbids scripts; without this script the frame stays empty and "View site" is beside it.
- */
 /** The page as markup with nothing in it that can run, and `extra` added to its head. */
 export function still(page: Document, extra = ''): string {
   page.querySelectorAll('script, link[rel="modulepreload"], link[as="script"], iframe, object, embed, meta[http-equiv]').forEach((el) => el.remove());
@@ -13,6 +7,12 @@ export function still(page: Document, extra = ''): string {
   return `<!DOCTYPE html>${page.documentElement.outerHTML}`;
 }
 
+/**
+ * The small picture of the public home page on the new dashboard Home (#350). The page is read as a
+ * visitor gets it (no cookies) and every script is taken out before it is shown, so nothing runs,
+ * no visit is counted and the browser has no blocked script to report. The frame's sandbox also
+ * forbids scripts; without this script the frame stays empty and "View site" is beside it.
+ */
 const frame = document.querySelector<HTMLIFrameElement>('iframe[data-home-preview]');
 if (frame) {
   fetch(frame.dataset.homePreview!, { credentials: 'omit' })

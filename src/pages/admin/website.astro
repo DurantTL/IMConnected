@@ -62,7 +62,7 @@ const noteOf = (key: string) => key === 'community' ? `The ${getSection('news')!
           </>)}
         </details>
         <div class="ws-more">
-          <button class="cms-btn secondary" type="submit" name="action" value="add" formnovalidate disabled={railCount >= RAIL_LIMIT || !spare}>Add section row</button>
+          <button class="cms-btn secondary" type="submit" name="action" value="add" formnovalidate disabled={railCount >= RAIL_LIMIT || !spare}>Add section rail</button>
           <button class="cms-btn secondary" type="submit" name="action" value="reset" formnovalidate>Restore default layout</button>
         </div>
       </nav>
@@ -90,7 +90,7 @@ const noteOf = (key: string) => key === 'community' ? `The ${getSection('news')!
       })}</div>
       <section class="ws-view" aria-label="Preview of the home page" data-preview hidden>
         <p class="admin-note" role="status" data-preview-status>Drawing your home page…</p>
-        <div class="ws-stage" data-width="computer"><iframe title="Your home page with these changes. Choose a part from the list to change it." sandbox="allow-same-origin allow-scripts" tabindex="-1"></iframe></div>
+        <div class="ws-stage" data-width="computer"><iframe title="Your home page with these changes. Choose a part from the list to change it." sandbox="allow-same-origin allow-scripts"></iframe></div>
       </section>
     </div>
     <p class="admin-note ws-old">The menu, colors and header are under Settings. <a href="/admin/homepage">Open the home page layout form</a> for the same choices as a plain form.</p>

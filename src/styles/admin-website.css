@@ -36,7 +36,8 @@
 .ws-stage { position: relative; overflow: hidden; height: 70vh; min-height: 420px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .ws-stage iframe { position: absolute; top: 0; border: 0; transform-origin: top left; }
 @media (min-width: 900px) {
-  .ws-grid { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); grid-template-areas: 'list view' 'panel view'; grid-template-rows: auto 1fr; }
+  .ws-panels { scroll-margin-top: 12px; }
+  .ws-grid { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); grid-template-areas: 'panel view' 'list view'; grid-template-rows: auto 1fr; }
   .ws-list { grid-area: list; } .ws-panels { grid-area: panel; } .ws-view { grid-area: view; position: sticky; top: 12px; }
   .ws-stage { height: calc(100vh - 140px); }
 }

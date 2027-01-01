@@ -28,13 +28,14 @@ if (form) {
   /** Outline the chosen block in the picture and, when asked, bring it into view there. */
   const mark = (scroll: boolean) => {
     const doc = frame.contentDocument;
-    if (!doc?.body) return;
+    if (!shown || !doc?.body) return;
     doc.querySelectorAll('[data-ws-chosen]').forEach((el) => el.removeAttribute('data-ws-chosen'));
     const found = parts.get(chosen.value) ?? [];
     found.forEach((el) => el.setAttribute('data-ws-chosen', ''));
     if (scroll && found[0]) frame.contentWindow!.scrollTo(0, Math.max(0, found[0].getBoundingClientRect().top + frame.contentWindow!.scrollY - 60));
+    if (note.dataset.failed !== undefined) return;
     if (chosen.value && !found.length) note.textContent = 'The chosen block shows nothing on the page right now: it is hidden, or has nothing to show.';
-    else if (note.dataset.failed === undefined) note.textContent = 'Press a part of the page to change it.';
+    else note.textContent = 'Press a part of the page to change it.';
   };
 
   const select = (key: string, fromPage: boolean) => {
@@ -45,6 +46,11 @@ if (form) {
       else el.removeAttribute('aria-current');
     });
     mark(!fromPage);
+    const heading = form.querySelector<HTMLElement>(`[data-panel="${key}"] h2`)!;
+    heading.focus({ preventScroll: true });
+    const box = heading.getBoundingClientRect();
+    // Nothing moves when the choices are already in view.
+    if (box.top < 60 || box.bottom > innerHeight - 120) heading.parentElement!.scrollIntoView({ block: 'start' });
   };
 
   // Each block's content sits between the comments <!--b:key--> and <!--/b--> (HomePage.astro, preview only).
@@ -64,9 +70,13 @@ if (form) {
   };
 
   let keepScroll: number | undefined;
-  frame.addEventListener('load', () => {
+  /** The picture the press handlers are on. */
+  let shown: Document | null = null;
+  const ready = () => {
     const doc = frame.contentDocument;
-    if (!doc?.querySelector('[data-ws-preview]')) return;
+    // Anything else in the frame is not this picture: draw it again.
+    if (!doc || doc === shown || !doc.querySelector('[data-ws-preview]')) return;
+    shown = doc;
     parts = findParts(doc);
     // Nothing in the picture leads anywhere: a press chooses the block under it (the smallest one, for parts side by side).
     const press = (e: Event) => {
@@ -82,7 +92,14 @@ if (form) {
     doc.addEventListener('submit', press, true);
     if (keepScroll === undefined) mark(true);
     else { frame.contentWindow!.scrollTo(0, keepScroll); mark(false); }
-  });
+  };
+  frame.addEventListener('load', ready);
+  // "load" waits for every photo and font; the blocks can be chosen before that.
+  const watch = (before: Document | null) => {
+    const doc = frame.contentDocument;
+    if (doc && doc !== before && doc.querySelector('[data-ws-preview]') && doc.readyState !== 'loading') ready();
+    else if (shown === before || shown === null) requestAnimationFrame(() => watch(before));
+  };
 
   let asking: AbortController | undefined;
   const failed = (words: string) => {
@@ -104,7 +121,13 @@ if (form) {
       }
       delete note.dataset.failed;
       keepScroll = parts.size ? frame.contentWindow?.scrollY : undefined;
+      // Links lose their address before the picture is shown, so a press made while it is still loading goes nowhere.
+      page.querySelectorAll('a[href], area[href]').forEach((a) => { a.removeAttribute('href'); a.removeAttribute('target'); });
+      page.querySelectorAll('[formaction]').forEach((b) => b.removeAttribute('formaction'));
+      page.querySelectorAll('form').forEach((f) => f.removeAttribute('action'));
+      const before = frame.contentDocument;
       frame.srcdoc = still(page, '<style>[data-ws-chosen]{outline:4px solid #f0b429;outline-offset:-4px}body *{cursor:default}a,button{cursor:pointer}</style>');
+      requestAnimationFrame(() => watch(before));
     } catch (e) {
       if ((e as Error).name !== 'AbortError') failed('The server could not be reached, so the picture is out of date.');
     }
@@ -124,12 +147,18 @@ if (form) {
   form.addEventListener('input', changed);
   form.addEventListener('change', changed);
 
+  form.addEventListener('invalid', (e) => {
+    const panel = (e.target as Element).closest<HTMLElement>('[data-panel]');
+    if (!panel || panel.hasAttribute('data-current')) return;
+    select(panel.dataset.panel!, false);
+    (e.target as HTMLInputElement).focus();
+  }, true);
+
   form.addEventListener('click', (e) => {
     const link = (e.target as Element).closest<HTMLElement>('[data-pick]');
     if (link) {
       e.preventDefault();
       select(link.dataset.pick!, false);
-      if (matchMedia('(max-width: 899px)').matches) form.querySelector(`[data-panel="${link.dataset.pick}"]`)?.scrollIntoView({ block: 'start' });
     }
     const width = (e.target as Element).closest<HTMLElement>('button[data-width]');
     if (width) {

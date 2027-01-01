@@ -81,17 +81,23 @@ try {
     p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); p.on('pageerror', (e) => errors.push(e.message));
     await p.goto(BASE + '/admin/website');
     const inner = p.frameLocator('.ws-stage iframe');
+    await inner.locator('.topic-directory').waitFor();
+    check('nothing in the picture has an address to go to', (await inner.locator('a[href], form[action]').count()) === 0);
     await inner.locator('.topic-directory').click();
     check('pressing a part of the picture selects it and leads nowhere', (await p.locator('[name=selected]').inputValue()) === 'topics' && p.url() === BASE + '/admin/website' && await p.locator('[data-panel=topics]').isVisible() && !(await p.locator('[data-panel=hero]').isVisible()));
     check('no script of the page is in the picture', (await inner.locator('script').count()) === 0);
     await p.locator('[data-panel=topics] input[type=checkbox]').uncheck();
     await inner.locator('.topic-directory').waitFor({ state: 'detached' });
     check('an unsaved change is drawn, and nothing is saved', saved().version === 1 && /Save to website/.test(await p.locator('[data-typed]').textContent()));
+    await p.locator('[data-pick=intro]').focus();
+    await p.keyboard.press('Enter');
+    check('choosing from the list by keyboard goes to its choices', await p.evaluate(() => document.activeElement.id === 'part-intro'));
     await p.locator('button[data-width=phone]').click();
     check('the phone width is a real 390px page', await p.locator('.ws-stage iframe').evaluate((f) => f.contentWindow.innerWidth === 390));
     await p.locator('[data-pick=hero]').click();
-    await p.locator('#act-hero-up').click();
-    await p.waitForLoadState('load');
+    await Promise.all([p.waitForNavigation(), p.locator('#act-hero-up').click()]);
+    await p.locator('.homepage-status .homepage-unsaved').waitFor();
+    await p.waitForFunction(() => document.activeElement?.id === 'act-hero-up');
     check('after a move the same block is still selected and has focus', (await p.locator('[name=selected]').inputValue()) === 'hero' && await p.evaluate(() => document.activeElement.id === 'act-hero-up'));
     for (const width of [390, 1024]) {
       await p.setViewportSize({ width, height: 800 });
