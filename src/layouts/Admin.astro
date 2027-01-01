@@ -12,6 +12,7 @@ import NewShell from '../components/NewShell.astro';
 import ViewAsBanner from '../components/ViewAsBanner.astro';
 import AdminSignOutForget from '../components/AdminSignOutForget.astro';
 import newCss from '../styles/admin-new.css?inline';
+import calmCss from '../styles/admin-calm.css?inline';
 // Issue #298: the dark set, sent by the server with the page so nothing flashes. Light sends none of it.
 import { darkSheet } from '../lib/dark-sheet';
 import { getSection, inSectionOrder } from '../lib/sections';
@@ -117,7 +118,7 @@ const held = inSectionOrder(sectionsOf(user)).map((k) => getSection(k)!.label).j
     <title>{title} | {org.name} editors</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <slot name="head" />
-    {isNew && <style is:inline set:html={newCss} />}
+    {isNew && <style is:inline set:html={newCss + calmCss} />}
     {dark && <style is:inline data-dark={scheme} set:html={dark} />}
   </head>
   <body class:list={['admin', { 'adm-compact': compact, 'adm-plain': !signedIn, nd: isNew }]} {...marks}>

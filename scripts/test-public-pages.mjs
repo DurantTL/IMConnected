@@ -582,7 +582,7 @@ try {
           check(`(paging) ${u}: no horizontal scroll at 320px and 390px, and every pager link is at least 44x44`, small.length === 0, small.join(' | '));
         }
       } finally { await browser.close(); }
-    } else info('axe and phone-width checks skipped (no PLAYWRIGHT_ROOT)');
+    } else console.log('SKIP  axe and phone-width checks (no PLAYWRIGHT_ROOT)');
     await stopServer();
   }
 

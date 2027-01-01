@@ -336,8 +336,9 @@ async function browser() {
       const wide = await over(page);
       const without = url.startsWith('/admin/settings') ? 0 : await page.evaluate(() => { const n = document.querySelector('.nd-tabs'); if (n) n.style.display = 'none'; const w = document.documentElement.scrollWidth - innerWidth; if (n) n.style.display = ''; return w; });
       check(`${width}px ${url}: no sideways scrolling${url.startsWith('/admin/settings') ? '' : ' from the tabs'}`, wide <= Math.max(0, without), `${wide} ${without}`);
-      const small = await page.evaluate(() => [...document.querySelectorAll('.nd-tabs a, .nd-find input, .nd-find button, .nd-results a, .nd-settings a')].map((e) => { const r = e.getBoundingClientRect(); return r.width < 43.5 || r.height < 43.5 ? `${e.textContent.trim()} ${r.width}x${r.height}` : ''; }).filter(Boolean));
-      check(`${width}px ${url}: 44px targets`, small.length === 0, small.join('; '));
+  // A mouse on a wide window gets the smaller scale of issue #349 (32px); touch, phones and narrow windows keep 44px.
+      const small = await page.evaluate(() => [...document.querySelectorAll('.nd-tabs a, .nd-find input, .nd-find button, .nd-results a, .nd-settings a')].map((e) => { const r = e.getBoundingClientRect(); const min = (document.body.classList.contains('nd') && matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 31.5 : 43.5); return r.width < min || r.height < min ? `${e.textContent.trim()} ${r.width}x${r.height}` : ''; }).filter(Boolean));
+      check(`${width}px ${url}: targets are large enough`, small.length === 0, small.join('; '));
     }
     await page.context().close();
   }

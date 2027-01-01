@@ -1,0 +1,13 @@
+---
+// The editor's Preview (issue #347): the draft as typed, as the whole public story page. It only reads: nothing is saved.
+// The editor shows the answer in a frame that runs no scripts.
+import StoryPage from '../../../../components/StoryPage.astro';
+import { draftStory } from '../../../../lib/draft-story';
+export const prerender = false;
+
+const view = await draftStory(Astro, 'preview');
+if (view instanceof Response) return view;
+// Nothing but this site's styles, fonts and the story's own pictures and recordings, whatever the story holds.
+const policy = "default-src 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data:; media-src 'self' https:";
+---
+<StoryPage story={view.story} related={[]} inlinePhotoUrls={new Set()} inlinePhotoIndices={view.used} dropCapFits={view.dropCapFits} sizeOf={view.sizeOf} audioTop={view.audioTop} videoTop={view.videoTop} preview={{ policy, notes: view.notes }}><Fragment set:html={view.html} /></StoryPage>

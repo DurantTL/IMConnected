@@ -26,6 +26,8 @@ html body.admin.nd {
   --adm-new-line: #7a62a8; --adm-flash: #3b2b5e;
   --adm-well: #163245; --adm-teal: #2dd4bf; --adm-teal-ink: #9ee7dc; --adm-teal-soft: #123e4b;
   --adm-cal-blue: #8cc9f5; --adm-step: #a9d8f0;
+  /* the calmer look (issue #349): page, hairlines, tinted rows, quiet button edges */
+  --adm-page: #081c29; --adm-hair: #27495b; --adm-soft: #10293a; --adm-edge: #6f9a9c;
   --shadow-sm: 0 1px 2px rgb(0 0 0 / .4);
 }
 /* Public pages shown in a frame keep their own light look, whatever surrounds them. */

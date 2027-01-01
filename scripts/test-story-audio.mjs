@@ -20,6 +20,7 @@ import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/d
 import { createMediaArchive, extractMediaArchive, snapshotDatabase } from '../src/lib/db/backup-core.mjs';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
 import { findPlaywright } from './test-browser.mjs';
+import { previewAnswer } from './preview-answer.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
@@ -356,8 +357,8 @@ try {
     audioBlock({ id: 'link', file: undefined, url: 'https://media.example.org/synthetic.mp3', label: 'Synthetic reading', caption: '', transcript: '' })];
   r = await save(draft, story, 'Synthetic recordings');
   check('the module saves: file, link, inside a column, at the top', r.status === 200, r.status === 200 ? '' : await r.text());
-  const preview = await (await post(`/api/admin/drafts/${draft}/preview`, fields(draft, story, 'Synthetic recordings'))).json();
-  check('the private preview plays the guarded address, puts the top one first and escapes the words', preview.doc.includes(`/api/admin/drafts/${draft}/audio?file=${first.file}`) && preview.doc.indexOf('Synthetic interview') < preview.doc.indexOf('A synthetic story') && preview.doc.includes('media-src') && preview.doc.includes('&lt;b&gt;paragraph') && !preview.doc.includes('<b>paragraph'));
+  const preview = await previewAnswer(await post(`/admin/drafts/${draft}/preview`, fields(draft, story, 'Synthetic recordings')));
+  check('the private preview plays the guarded address, puts the top one first and escapes the words', preview.doc.includes(`/api/admin/drafts/${draft}/audio?file=${first.file}`) && preview.article.indexOf('Synthetic interview') < preview.article.indexOf('id="article-body"') && preview.doc.includes('media-src') && preview.article.includes('&lt;b&gt;paragraph') && !preview.article.includes('<b>paragraph'));
   const editorPage = await (await get(`/admin/drafts/${draft}`)).text();
   check('the editor says a transcript is missing, as advice only', editorPage.includes('id="audio-advice"'));
   check('the editor offers Audio in its library and a plain upload form without JavaScript', editorPage.includes('data-add-module="audio"') && /<noscript>\s*<form class="ed-card ed-audio-plain"/.test(editorPage));

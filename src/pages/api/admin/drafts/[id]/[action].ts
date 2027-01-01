@@ -1,17 +1,7 @@
-import { renderDocument, renderLive } from '../../../../../lib/type-render';
 import { checkTranslation, makeVersion, unlinkVersion } from '../../../../../lib/translation-actions';
 import { languageLost, languagesOn, translationBlocked } from '../../../../../lib/translations';
-import { adminDocumentSrc } from '../../../../../lib/document-files';
-import { audioFirst, mainFirst, storyBlockPhotos, walkStoryBlocks } from '../../../../../lib/story-blocks';
 import { publishingRules } from '../../../../../lib/publishing';
-import { adminAudioSrc } from '../../../../../lib/audio-files';
-import { AUDIO_CSS } from '../../../../../lib/audio-render';
-import { adminVideoSrc } from '../../../../../lib/video-files';
-import { CLIP_CSS } from '../../../../../lib/video-render';
 import { organization } from '../../../../../lib/organization';
-import { renderAnnouncementDetails } from '../../../../../lib/announcement-render';
-import { renderInlinePhoto } from '../../../../../lib/story-media-render';
-import { photoFocusStyle, photoFrameHtml } from '../../../../../lib/story-blocks';
 import type { APIRoute } from 'astro';
 import {
   addUploadedPhotos, giveUpUpload, changePhoto, replacePhotoFile, getDraft, isEditable, listPhotos, photoCount, restoreDraft,
@@ -31,20 +21,15 @@ import { intakeImage } from '../../../../../lib/photo-identity';
 import { adminPhotoSrc } from '../../../../../lib/admin-photo';
 import { forgetUpload, isUploadId, noteUpload, uploadState, type UploadReceipt } from '../../../../../lib/upload-receipts';
 import { copyToDraft } from '../../../../../lib/media-library';
-import { designProblemText, startsWithPlainLetter } from '../../../../../lib/story-design';
 import { openingState } from '../../../../../lib/opening-store';
 import { draftDesignState } from '../../../../../lib/story-design-state';
-import { renderStoryBlocksSafe } from '../../../../../lib/story-block-render';
-import { escapeHtml, restrictPreviewImages } from '../../../../../lib/markdown';
-import { usesPhotoSize, PHOTO_SIZE_CSS, PHOTO_SIZE_PREVIEW_CSS } from '../../../../../lib/photo-float';
-import { renderMediaMarkdown, INLINE_MEDIA_CSS } from '../../../../../lib/story-media-render';
 import { audit } from '../../../../../lib/auth/audit';
 import { draftKindOff, loadDraftItem } from '../../../../../lib/draft-access';
 import { lastChangeSentence } from '../../../../../lib/last-change';
 import { OTHER_USER, otherUser } from '../../../../../lib/page-user';
 import { can, decideDraft } from '../../../../../lib/permissions';
 import { clientIp } from '../../../../../lib/request';
-import { jsonResponse, readFormLimited, redirectTo, siteUrl } from '../../../../../lib/draft-http';
+import { jsonResponse, readFormLimited, redirectTo } from '../../../../../lib/draft-http';
 import { groupFilter } from '../../../../../lib/groups';
 import { forgetWords, keepWords } from '../../../../../lib/review-kept';
 
@@ -53,11 +38,7 @@ export const prerender = false;
 // Every action is a POST: the middleware checks Origin and the session before this runs.
 
 // Each action and the permission it needs (src/lib/permissions.ts).
-// The private preview's look for a chosen story design (issue #193); a Standard preview is unchanged.
-const DESIGN_NOTE_CSS = '.design-note{font:600 .85rem/1.5 system-ui,sans-serif;background:#fff4df;border:1px solid #a54b10;color:#6b3009;padding:8px 10px;margin:0 0 12px}';
-const DESIGN_PREVIEW_CSS = 'figure{margin:16px 0}figcaption{font:.85rem/1.4 system-ui,sans-serif;color:#555;margin-top:6px}figure img{display:block}.framed div{aspect-ratio:3/2;overflow:hidden}.framed img{width:100%;height:100%;object-fit:cover}.opener .framed div{aspect-ratio:16/9}@media(min-width:600px){.design-feature .opener .framed div{aspect-ratio:2/1}}.design-feature h1{font-size:2.3rem;line-height:1.1}.design-feature .dek{font-size:1.3rem}.design-essay article{max-width:960px;margin:0 auto}.design-essay :is(h1,.dek,.by,.text){max-width:56ch;margin-inline:auto}.design-essay .essay figure:not(.framed) img{margin:0 auto;max-height:80vh}.has-drop-cap .text>p:first-child,.has-drop-cap .text>.story-module-text:first-child>p:first-child{display:flow-root}.has-drop-cap .text>p:first-child::first-letter,.has-drop-cap .text>.story-module-text:first-child>p:first-child::first-letter{float:left;font-size:3.4em;line-height:.9;font-weight:700;color:#08636d;padding:.04em .1em 0 0}';
-
-const ACTIONS: Record<string, string> = { save: 'draft.edit', preview: 'draft.view', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule', submit: 'draft.submit', withdraw: 'draft.withdraw', approve: 'draft.approve', changes: 'draft.request_changes', library: 'draft.edit',
+const ACTIONS: Record<string, string> = { save: 'draft.edit', photos: 'draft.edit', publish: 'draft.publish', reject: 'draft.reject', restore: 'draft.restore', schedule: 'draft.schedule', unschedule: 'draft.unschedule', submit: 'draft.submit', withdraw: 'draft.withdraw', approve: 'draft.approve', changes: 'draft.request_changes', library: 'draft.edit',
   // Issue #271: versions in other languages; each operation asks for its own right.
   translation: 'draft.view' };
 // Issue #179: these may post the whole editor form (no JavaScript), which is saved first so no older version is sent.
@@ -101,7 +82,7 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
   const nativeSave = action === 'save' && !/application\/json/i.test(accept) && /text\/html/i.test(accept);
   // Issue #222: the new editor's upload asks for JSON by name; every other post of a photo keeps its redirect.
   const photosJson = action === 'photos' && /application\/json/i.test(accept);
-  const isJson = (action === 'save' && !nativeSave) || action === 'preview' || photosJson;
+  const isJson = (action === 'save' && !nativeSave) || photosJson;
   // An unreadable form is a broken transfer, not a wrong draft: the editor tries it again.
   const refuse = (code: ErrorCode, status = 400) => (isJson ? jsonResponse(status, { ok: false, error: ERRORS[code], ...(code === 'form_unreadable' ? { retry: true } : {}), ...(code === 'feature_off' ? { reason: code } : {}) }) : back({ e: code }));
 
@@ -133,89 +114,6 @@ export const POST: APIRoute = async ({ params, request, locals, clientAddress })
     const named = r.reason === 'conflict' || closed || r.code === 'review_locked';
     return jsonResponse(r.reason === 'conflict' ? 409 : r.reason === 'locked' ? 423 : r.reason === 'forbidden' ? 403 : 400, { ok: false, conflict: r.reason === 'conflict', ...(r.code === 'review_locked' ? { locked: true } : {}), ...(r.code === 'feature_off' ? { reason: r.code } : {}), ...(closed ? { closed: true } : {}), ...(r.code === 'section_not_yours' ? { fixable: true } : {}), error: r.message, ...(named ? { lastChange: lastChange() } : {}) });
   };
-
-  if (action === 'preview') {
-    // Closed drafts have disabled form fields. Preview their saved story and photo
-    // focus, while editable drafts continue to preview unsaved form changes.
-    let fields: ReturnType<typeof readDraftFields>['fields'] = draft;
-    let focus: ReturnType<typeof readDraftFields>['photoFocus'] = new Map();
-    let previewAlts = new Map<number, string>();
-    let previewCaptions = new Map<number, string>();
-    if (isEditable(draft)) {
-      try {
-        const parsed = readDraftFields(form);
-        fields = parsed.fields;
-        focus = parsed.photoFocus;
-        previewAlts = parsed.photoAlts;
-        previewCaptions = parsed.photoCaptions;
-      } catch (err) {
-        return jsonResponse(400, { ok: false, error: (err as Error).message });
-      }
-    }
-    const draftPhotos = listPhotos(draft.id);
-    const bulletin = fields.announcement === undefined ? draft.announcement : fields.announcement;
-    const type = fields.contentType === undefined ? draft.contentType : fields.contentType; // issue #259
-    let usedPreviewPhotos = new Set<number>();
-    let html: string;
-    const lead = bulletin || !draftPhotos[0] ? undefined : draftPhotos[0]; // the poster of a clip shown instead of it
-    if (fields.storyBlocks?.length) html = await renderStoryBlocksSafe(mainFirst(audioFirst(fields.storyBlocks), type ?? ''), { preview: true, audioSrc: (file) => adminAudioSrc(draft.id, file), videoSrc: (file) => adminVideoSrc(draft.id, file), mainPoster: lead && { url: adminPhotoSrc(lead), alt: previewAlts.get(lead.id) ?? lead.alt }, flyerPhotoId: bulletin ? draftPhotos[0]?.id : undefined, resolvePhoto: (photoId) => {
-      const photo = draftPhotos.find((p) => p.id === photoId);
-      if (!photo) return undefined;
-      const point = { ...photo, ...focus.get(photoId) };
-      return { url: adminPhotoSrc(photo), alt: previewAlts.get(photo.id) ?? photo.alt, caption: previewCaptions.get(photo.id) ?? photo.caption, focalX: point.focalX, focalY: point.focalY, zoom: point.zoom, fit: point.fit, fitFill: point.fitFill };
-    } });
-    else {
-      const rendered = await renderMediaMarkdown(fields.body, draftPhotos.map((photo) => ({ ...photo, src: adminPhotoSrc(photo), alt: previewAlts.get(photo.id) ?? photo.alt, caption: previewCaptions.get(photo.id) ?? photo.caption, ...focus.get(photo.id) })), true, bulletin ? 0 : undefined);
-      html = rendered.html; usedPreviewPhotos = rendered.used;
-    }
-    if (type === 'document' && draft.document) html = renderDocument({ href: adminDocumentSrc(draft.id, draft.document.file), bytes: draft.document.bytes }, fields.title) + html;
-    const chosen = fields.storyDesign ?? draft.storyDesign;
-    // The same rule, from the same function, as the editor's note and the story page, on the form as it stands.
-    const state = await draftDesignState({ chosen, announcement: !!bulletin, typed: !!type, body: fields.body, storyBlocks: fields.storyBlocks, slug: draft.slug, photos: draftPhotos.map((p) => ({ ...p, ...focus.get(p.id) })) });
-    const design = chosen === 'standard' || state.problem ? 'standard' : chosen;
-    const problem = chosen === 'standard' ? null : state.problem;
-    const opener = draftPhotos[0];
-    const designNote = problem ? `<p class="design-note"><strong>Shown as Standard.</strong> ${escapeHtml(designProblemText(problem, state.photo))}</p>` : '';
-    let openerHtml = '', photosHtml = '', bodyClass = '';
-    if (design !== 'standard' && design !== 'scrollScenes') {
-      const figure = (p: typeof draftPhotos[number], framed: boolean) => {
-        const point = { ...p, ...focus.get(p.id) };
-        const src = adminPhotoSrc(p);
-        const caption = previewCaptions.get(p.id) ?? p.caption;
-        const crop = photoFocusStyle(point);
-        return `<figure${framed || crop || point.fit === 'contain' ? ' class="framed"' : ''}><div${photoFrameHtml(point, src, framed ? '16/9' : '3/2')}><img src="${escapeHtml(src)}" alt="${escapeHtml(previewAlts.get(p.id) ?? p.alt)}" style="${crop ?? ''}"></div>${caption ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ''}</figure>`;
-      };
-      const used = (p: typeof draftPhotos[number], i: number) => (fields.storyBlocks?.length ? storyBlockPhotos(fields.storyBlocks).some((b) => b.photoId === p.id) : usedPreviewPhotos.has(i));
-      openerHtml = `<div class="opener">${figure(opener, true)}</div>`;
-      const rest = draftPhotos.map((p, i) => ({ p, i })).filter(({ p, i }) => i > 0 && !used(p, i)).map(({ p }) => figure(p, false)).join('');
-      if (rest) photosHtml = `<section class="${design === 'photoEssay' ? 'essay' : 'others'}" aria-label="Photos">${rest}</section>`;
-      bodyClass = design === 'photoEssay' ? 'design-essay' : `design-feature${(fields.dropCap ?? draft.dropCap) && startsWithPlainLetter(html) ? ' has-drop-cap' : ''}`;
-    }
-    // Issue #274: the preview runs no scripts and loads no fonts, so these two are only said here.
-    const chosenOpeningId = fields.openingDesign ?? openingState(draft.id).chosen;
-    const openingNote = [
-      chosenOpeningId ? `This story opens with one of its Studio designs.${featureOn('designs') ? ' Look at it in Studio.' : ''}` : '',
-      design === 'scrollScenes' ? 'Scroll scenes are shown still here: the page has each photo stay while the words move over it.' : '',
-    ].filter(Boolean).map((words) => `<p class="design-note">${words}</p>`).join('');
-    if (bulletin) {
-      const first = draftPhotos[0];
-      const hasFirst = fields.storyBlocks?.length ? storyBlockPhotos(fields.storyBlocks).some((p) => p.photoId === first?.id) : usedPreviewPhotos.has(0);
-      if (first && !hasFirst) html = renderInlinePhoto({ src: adminPhotoSrc(first), alt: previewAlts.get(first.id) ?? first.alt, caption: previewCaptions.get(first.id) ?? first.caption }, true, true) + html;
-      html = await renderAnnouncementDetails(bulletin, true) + html;
-    }
-    if (type === 'live') html = renderLive(fields.liveDetails === undefined ? draft.liveDetails : fields.liveDetails, fields.title, true) + html;
-    const ownHosts = [new URL(request.url).hostname];
-    try { ownHosts.push(new URL(siteUrl()).hostname); } catch { /* a malformed SITE_URL must not break the preview: the request host alone is used */ }
-    html = restrictPreviewImages(html, ownHosts);
-    openerHtml = restrictPreviewImages(openerHtml, ownHosts);
-    photosHtml = restrictPreviewImages(photosHtml, ownHosts);
-    // Issue #220: sized photos need the reader's column to wrap the same way.
-    const photoSize = usesPhotoSize(fields.storyBlocks);
-    if (photoSize) html = `<div class="prose">${html}</div>`;
-    const byline = [fields.author, fields.authorTitle, fields.church].filter(Boolean).map(escapeHtml).join(' · ');
-    const doc = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeHtml(fields.title || 'Untitled story')} — private preview</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https:; media-src 'self' https:"><style>body{font:17px/1.6 Georgia,serif;margin:0;padding:16px;color:#1b1b1b;background:#fff;overflow-wrap:anywhere}h1{font-size:1.7rem;line-height:1.2;margin:.2em 0}.dek{font-size:1.1rem;color:#444}.by{font:600 .85rem system-ui,sans-serif;color:#555}img{max-width:100%;height:auto}blockquote{margin:1em 0;padding-left:1em;border-left:4px solid #bbb;color:#333}a{color:#0b5cad}${designNote || openingNote ? DESIGN_NOTE_CSS : ''}${bodyClass ? DESIGN_PREVIEW_CSS : ''}</style></head><body${bodyClass ? ` class="${bodyClass}"` : ''}><article>${designNote}${openingNote}<h1>${escapeHtml(fields.title || 'Untitled')}</h1>${fields.dek ? `<p class="dek">${escapeHtml(fields.dek)}</p>` : ''}${byline ? `<p class="by">${byline}</p>` : ''}${openerHtml}${bodyClass ? `<div class="text">${html}</div>` : html || '<p><em>Nothing to preview yet.</em></p>'}${photosHtml}</article></body></html>`;
-    return jsonResponse(200, { ok: true, doc: doc.replace('</head>', `<style>${INLINE_MEDIA_CSS}${AUDIO_CSS}${walkStoryBlocks(fields.storyBlocks ?? []).some((b) => b.type === 'clip') ? CLIP_CSS : ''}${photoSize ? PHOTO_SIZE_CSS + PHOTO_SIZE_PREVIEW_CSS : ''}</style></head>`) });
-  }
 
   // Issues #184 and #185: the author profile and church page menus as this person may now see them, and which of their
   // choices the save kept out. A redirect carries those along (`dropped`), so the message is never lost.

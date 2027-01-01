@@ -360,8 +360,9 @@ async function browser() {
       p.on('pageerror', (e) => errors.push(e.message));
       await p.goto(`${BASE}/admin/review?draft=${D.b1}`);
       check(`${width}: nothing sideways`, await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), String(await p.evaluate(() => document.documentElement.scrollWidth)));
-      const small = await p.$$eval('.rv a, .rv button, .rv summary, .rv input:not([type=hidden]), .rv textarea', (els) => els.filter((e) => e.getClientRects().length && !e.closest('.rv-text, .rv-paper p, .rv-checks p, .rv-side section p')).map((e) => [e.textContent.trim().slice(0, 30), e.getBoundingClientRect().height]).filter(([, h]) => h < 43.5));
-      check(`${width}: targets are 44px`, !small.length, JSON.stringify(small));
+      const small = await p.$$eval('.rv a, .rv button, .rv summary, .rv input:not([type=hidden]), .rv textarea', (els) => els.filter((e) => e.getClientRects().length && !e.closest('.rv-text, .rv-paper p, .rv-checks p, .rv-side section p')).map((e) => [e.textContent.trim().slice(0, 30), e.getBoundingClientRect().height]).filter(([, h]) => h < (document.body.classList.contains('nd') && matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 31.5 : 43.5)));
+      // A mouse on a wide window gets the smaller scale of issue #349 (32px); touch, phones and narrow windows keep 44px.
+      check(`${width}: targets are large enough`, !small.length, JSON.stringify(small));
       const queue = p.locator('#rv-queue');
       if (width >= 1024) {
         const [qb, pb] = [await queue.boundingBox(), await p.locator('.rv-paper').boundingBox()];

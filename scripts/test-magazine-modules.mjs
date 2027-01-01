@@ -19,6 +19,7 @@ import { planInsert } from '../src/lib/block-drop.ts';
 import { moduleWords } from '../src/lib/module-words.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { findPlaywright } from './test-browser.mjs';
+import { previewAnswer } from './preview-answer.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
@@ -154,10 +155,10 @@ try {
   const evilId = await newDraft();
   r = await post(`/api/admin/drafts/${evilId}/save`, fields(evilId, evil, 'Synthetic hostile modules'));
   check('hostile text saves as text', r.status === 200);
-  const preview = await (await post(`/api/admin/drafts/${evilId}/preview`, fields(evilId, evil, 'Synthetic hostile modules'))).json();
+  const preview = await previewAnswer(await post(`/admin/drafts/${evilId}/preview`, fields(evilId, evil, 'Synthetic hostile modules')));
   const injected = /<(script|img|svg|marquee|b|i|u|em)[\s>]/i;
   const article = (html) => html.slice(html.indexOf('id="article-body"'), html.indexOf('</article>'));
-  check('private preview shows it literally', !injected.test(preview.doc.slice(preview.doc.indexOf('<article>'))) && preview.doc.includes('&lt;script&gt;alert(1)') && preview.doc.includes('&lt;marquee&gt;why') && preview.doc.includes('**not bold**'));
+  check('private preview shows it literally', !injected.test(preview.article.slice(preview.article.indexOf('id="article-body"'))) && preview.doc.includes('&lt;script&gt;alert(1)') && preview.doc.includes('&lt;marquee&gt;why') && preview.doc.includes('**not bold**'));
   check('preview carries the module styles', preview.doc.includes('.story-pullquote') && preview.doc.includes('.story-timeline'));
   const publish = async (draftId) => post(`/api/admin/drafts/${draftId}/publish`, { version: row(draftId).updated_at });
   r = await publish(evilId);
@@ -221,14 +222,14 @@ try {
     const pageLevels = levelsOf(body);
     // The projection is Markdown: render it on its own and compare the levels it produces with the page's.
     const md2 = storyBlocksToMarkdown(normalizeStoryBlocks(blocks));
-    const shown = await (await post(`/api/admin/drafts/${sandbox}/preview`, fields(sandbox, [{ id: 't', type: 'text', text: md2 }], 'Synthetic sandbox'))).json();
-    const projected = levelsOf(shown.doc.split('<article>')[1]).slice(1);
+    const shown = await previewAnswer(await post(`/admin/drafts/${sandbox}/preview`, fields(sandbox, [{ id: 't', type: 'text', text: md2 }], 'Synthetic sandbox')));
+    const projected = levelsOf(shown.article.split('id="article-body"')[1]);
     check(`${name}: no level is skipped on the page`, [1, ...pageLevels].every((l, i, all) => i === 0 || l <= all[i - 1] + 1), pageLevels.join());
     check(`${name}: page levels equal the projection's`, pageLevels.join() === projected.join(), `${pageLevels} vs ${projected}`);
   }
   for (const [markdown, level] of [['# A', 1], ['A\n===', 1], ['A\n---', 2], ['text\n\n---', undefined], ['- item\n---', undefined], ['> quoted\n---', undefined], ['- ### In a list', 3], ['```\n## code\n```', undefined], ['~~~~\n```\n## still code\n~~~~', undefined], ['#no space', undefined]]) {
     assert.equal(lastMarkdownHeading(markdown), level, markdown);
-    const rendered = levelsOf((await (await post(`/api/admin/drafts/${sandbox}/preview`, fields(sandbox, [{ id: 't', type: 'text', text: markdown }], 'Synthetic sandbox'))).json()).doc.split('<article>')[1]).slice(1);
+    const rendered = levelsOf((await previewAnswer(await post(`/admin/drafts/${sandbox}/preview`, fields(sandbox, [{ id: 't', type: 'text', text: markdown }], 'Synthetic sandbox')))).article.split('id="article-body"')[1]);
     assert.equal(rendered.at(-1), level, `renderer: ${JSON.stringify(markdown)}`);
   }
   check('the heading scanner agrees with the renderer on setext, lists, quotes and fences', true);

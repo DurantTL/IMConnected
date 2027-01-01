@@ -1,8 +1,8 @@
 name: Tests
 
 # Pull requests run the core end-to-end suites (issue #336): one job for permissions, which is the slowest, and one for
-# the rest, side by side. Each is stopped after 20 minutes. Together they use roughly 10 to 15 Actions minutes a push,
-# and a new push cancels the run before it. Browser checks run weekly and on request, not on every pull request.
+# the rest, side by side. Each is stopped after 20 minutes; a new push to the pull request cancels the run before it.
+# Browser checks run weekly and on request, not on every pull request.
 # Everything is synthetic: local mocks, throwaway folders and made-up keys. No secret is given to these jobs.
 on:
   pull_request:
@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   suites:

@@ -924,11 +924,12 @@ async function browserTests() {
       await page.waitForTimeout(150);
       const m = await page.evaluate(() => {
         const small = [...document.querySelectorAll('main button, main a.cms-btn, main input:not([type=hidden]):not([type=radio]):not([type=checkbox]), main summary, main label.so-check, main label.smc-check, main label.smc-page')]
-          .filter((e) => e.offsetParent !== null && e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().height < 43.5).map((e) => `${e.tagName} ${e.textContent.trim().slice(0, 30)} ${Math.round(e.getBoundingClientRect().height)}`);
+          .filter((e) => e.offsetParent !== null && e.getBoundingClientRect().height > 0 && e.getBoundingClientRect().height < (document.body.classList.contains('nd') && matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 31.5 : 43.5)).map((e) => `${e.tagName} ${e.textContent.trim().slice(0, 30)} ${Math.round(e.getBoundingClientRect().height)}`);
         return { wide: document.documentElement.scrollWidth - document.documentElement.clientWidth, small };
       });
       check(`${name} at ${width} ${scheme}: no sideways scroll`, m.wide <= 1, `${m.wide}`);
-      check(`${name} at ${width} ${scheme}: 44px targets`, m.small.length === 0, m.small.join(' | '));
+      // A mouse on a wide window gets the smaller scale of issue #349 (32px); touch, phones and narrow windows keep 44px.
+      check(`${name} at ${width} ${scheme}: targets are large enough`, m.small.length === 0, m.small.join(' | '));
       if (AXE && width !== 360) {
         if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ content: AXE });
         const bad = await page.evaluate(async () => (await window.axe.run(document, { resultTypes: ['violations'] })).violations.map((v) => `${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}`));

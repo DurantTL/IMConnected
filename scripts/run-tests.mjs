@@ -6,6 +6,7 @@
 //   node scripts/run-tests.mjs test-magazine test-social # any suites by name
 // JOBS (default: half the processors, at least 2) is how many run at once; TIMEOUT_MINUTES (default 15) is the
 // limit for one suite; LOG_DIR keeps each suite's whole output. A suite that fails is named with its failed checks.
+// A few suites outside the groups use a fixed address, so don't run those twice at once on one computer.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,6 +19,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Suites that expect a server which is already running.
 const NEEDS_SERVER = new Set(['test-editor-auth', 'test-editor-drafts', 'test-editor-passkeys']);
 
+// These rebuild dist/ while they run, which takes the server away from any suite beside them, so they run first and alone.
+const ALONE = new Set(['test-scheduled-publish']);
+
 // Permissions is a group of its own so it can have its own CI job: it is the slowest.
 const GROUPS = {
   permissions: ['test-permissions'],
@@ -28,7 +32,8 @@ const GROUPS = {
 };
 GROUPS.browser = [...GROUPS.core, 'test-editor-accounts', 'test-editor-passkeys'];
 
-const names = process.argv.slice(2).flatMap((a) => GROUPS[a] ?? [path.basename(a, '.mjs')]);
+const names = [...new Set(process.argv.slice(2).flatMap((a) => GROUPS[a] ?? [path.basename(a, '.mjs')]))];
+names.sort((a, b) => ALONE.has(b) - ALONE.has(a));
 if (!names.length) {
   console.error(`Name suites or a group (${Object.keys(GROUPS).join(', ')}).`);
   process.exit(2);
@@ -47,7 +52,7 @@ fs.mkdirSync(logDir, { recursive: true });
 
 const running = new Set();
 const killGroup = (child) => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ } };
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { running.forEach(killGroup); process.exit(130); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { running.forEach(killGroup); fs.rmSync(work, { recursive: true, force: true }); process.exit(130); });
 
 // A process group of its own, so that the servers a suite started end with it.
 function start(args, env, out) {
@@ -122,7 +127,11 @@ async function run(name, index) {
 
 const results = [];
 let next = 0;
-await Promise.all(Array.from({ length: Math.min(jobs, names.length) }, async () => {
+while (next < names.length && ALONE.has(names[next])) {
+  results[next] = await run(names[next], next);
+  next++;
+}
+await Promise.all(Array.from({ length: Math.min(jobs, names.length - next) }, async () => {
   while (next < names.length) {
     const index = next++;
     results[index] = await run(names[index], index);

@@ -585,11 +585,24 @@ if (form) {
   }
   async function askToPost(own: boolean): Promise<boolean> {
     if (!(await flushBeforeLeaving())) return false;
+    const version = () => (form!.elements.namedItem('version') as HTMLInputElement).value;
+    const checked = version();
     // A magazine month chosen and not saved goes first; its own button posts it itself.
     const filed = own ? '' : await saveMagazine();
     if (filed) { say(filed, true); return false; }
     const answer = await presence.check();
-    if (answer === 'ok') return true;
+    if (answer === 'ok') {
+      // Issue #352: the checks above take time, and the person can go on typing. What is posted carries only a version,
+      // so anything changed since it was read is saved now and the button is pressed again, never left behind or sent unseen.
+      try { editorBus.canvas?.flush(); } catch { couldNotSave(); return false; }
+      // The magazine menu is a form of its own, so a month chosen meanwhile marks nothing else as changed.
+      const month = !own && magazineUnsaved();
+      if (!month && !dirty && !saving && !uploads.pending() && !sendingMedia.length && version() === checked) return true;
+      if (!(await flushBeforeLeaving())) return false;
+      const unfiled = month ? await saveMagazine() : '';
+      say(unfiled || 'You changed something while this was being checked. It is saved now, but nothing else was done yet. Check it and press the button again.', true);
+      return false;
+    }
     if (answer === 'unreachable') couldNotSave();
     else if (answer === 'gone') finallyRefused();
     showWhy();
@@ -760,21 +773,43 @@ if (form) {
   // ---- preview (rendered on the server; shown in a sandboxed frame that cannot run scripts) ----
   let previewTimer: number | undefined;
   let previewSeq = 0;
+  // Said in the open dialog, so that an earlier drawing is never taken for what was typed last (issue #347).
+  const previewStatus = (words: string) => { const status = document.getElementById('ed-preview-status'); if (status) status.textContent = words; };
   async function renderPreview() {
     const seq = ++previewSeq;
+    previewStatus('Updating…');
+    let words = 'The preview could not be updated, so it may be out of date.';
     try {
-      const res = await fetch(form!.dataset.preview!, { method: 'POST', body: new FormData(form!), credentials: 'same-origin', headers: { Accept: 'application/json' } });
-      const data = await res.json();
-      if (seq === previewSeq && data.ok) preview.srcdoc = data.doc;
+      const res = await fetch(form!.dataset.preview!, { method: 'POST', body: new FormData(form!), credentials: 'same-origin', headers: { 'X-Page-User': document.querySelector<HTMLElement>('.editor-studio')?.dataset.user ?? '' } });
+      const type = res.headers.get('content-type') ?? '';
+      let doc = '';
+      // A simple page's preview answers with JSON; a story's is the story page itself. A sign-in page or a proxy's error
+      // is never shown as either.
+      if (!res.redirected && type.startsWith('application/json')) {
+        const data = await res.json();
+        if (res.ok && data.ok) doc = data.doc;
+        else if (typeof data.error === 'string') words = `The preview could not be updated: ${data.error.slice(0, 300)}`;
+      } else if (res.ok && !res.redirected && type.startsWith('text/html')) {
+        const text = await res.text();
+        if (text.includes('id="article-body"')) doc = text;
+      } else if (res.status === 400 && type.startsWith('text/plain')) {
+        words = `The preview could not be updated: ${(await res.text()).slice(0, 300)}`; // why the form was refused
+      }
+      if (seq !== previewSeq) return;
+      if (doc) { preview.srcdoc = doc; words = ''; }
     } catch {
       /* the preview is a convenience */
     }
+    if (seq === previewSeq) previewStatus(words);
   }
+  editorBus.refreshPreview = () => { window.clearTimeout(previewTimer); void renderPreview(); };
+  // Nothing is drawn while the preview is closed: a story's preview is the whole page with its photos, and opening it
+  // always draws it afresh.
   function schedulePreview() {
     window.clearTimeout(previewTimer);
+    if (preview.closest('dialog')?.open === false) return;
     previewTimer = window.setTimeout(renderPreview, 600);
   }
-  void renderPreview();
 
   // ---- section decides which categories and the column field are offered ----
   function syncSection() {

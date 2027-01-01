@@ -180,6 +180,8 @@ async function agreement() {
     check(`${who}: "New" offers a page exactly to those who may make one`, start.includes('href="/admin/pages"') === nav.includes('/admin/pages'));
     check(`${who}: "New" offers a photo exactly to those with the library`, start.includes('href="/admin/media#upload"') === nav.includes('/admin/media'));
     check(`${who}: "New" offers story, announcement and event`, ['story', 'announcement', 'event'].every((k) => start.includes(`value="${k}"`)));
+    check(`${who}: Home shows the website, and "Edit home page" exactly to those with that screen`, home.text.includes('<iframe data-home-preview="/"') && mainOf(home.text).includes('href="/admin/homepage"') === nav.includes('/admin/homepage'));
+    check(`${who}: no page views while counting is off`, !home.text.includes('id="views"'));
     check(`${who}: the phone bar is there with More`, home.text.includes('class="nd-bar"') && home.text.includes('All of the dashboard'));
 
     // Counts and hidden drafts.
@@ -213,6 +215,38 @@ async function agreement() {
     check(`${who}: looking around writes nothing`, snapshot() === snap);
   }
   const home = async (who) => mainOf((await get(who, '/admin/home')).text);
+  // Issue #348: the next draft's own photo shows on Home.
+  const waiting = one("SELECT id FROM drafts WHERE title = 'Synthetic form news waiting'").id;
+  const picture = add("INSERT INTO draft_photos (draft_id, path, ext, alt, position, created_at, media_key) VALUES (?, ?, 'jpg', 'Synthetic picture', 0, 1, 'next-up')", waiting, `${waiting}/next.jpg`);
+  check('"Next up" shows the draft’s photo from the dashboard’s own address', (await home('admin')).includes(`src="/api/admin/photos/${picture}"`));
+  run('UPDATE draft_photos SET path = NULL, url = ? WHERE id = ?', 'https://example.org/synthetic.jpg', picture);
+  check('...and a photo from a web address as it is', (await home('admin')).includes('src="https://example.org/synthetic.jpg"'));
+  run('DELETE FROM draft_photos WHERE id = ?', picture);
+  const bare = await home('admin');
+  check('a draft with no photo shows no picture in "Next up"', bare.includes('id="next"') && !bare.split('id="next"')[1].split('</section>')[0].includes('<img'));
+  // Issue #350: pictures of the latest stories, and page views only while counting is on and only for those with Audience.
+  const now = Date.now();
+  const story = add("INSERT INTO stories (slug, title, dek, section, area, author, church, date, body, featured, draft, status, source, published_at, updated_at) VALUES ('synthetic-pictured', 'Synthetic pictured story', 'x', 'news', 'conference', 'Synthetic Author', '', '2026-01-02', 'Made up.', 0, 0, 'live', 'editor', ?, ?)", now, now);
+  run("INSERT INTO story_photos (story_id, position, kind, path, alt, sha256, bytes) VALUES (?, 0, 'lead', 'stories/synthetic-pictured/lead.jpg', 'Synthetic', ?, 1)", story, 'a'.repeat(64));
+  const published = add("INSERT INTO drafts (status, source, title, dek, section, area, body, created_at, updated_at, slug, published_at, published_commit) VALUES ('published', 'editor', 'Synthetic pictured story', 'x', 'news', 'conference', 'Made up.', 1, 1, 'synthetic-pictured', ?, 'db')", now);
+  check('"Latest on the site" shows the story’s picture', (await home('admin')).includes('src="/media/stories/synthetic-pictured/lead.jpg"'));
+  run("INSERT OR REPLACE INTO feature_settings (id, config, version, updated_at) VALUES (1, ?, 1, 1)", JSON.stringify({ on: ['visitors'] }));
+  run('INSERT INTO audience_days (day, kept) VALUES (?, 1)', chicago(0));
+  // Today is in the total and not in the comparison, so the two are said apart.
+  for (let i = 1; i <= 14; i++) { run('INSERT INTO audience_days (day, kept) VALUES (?, 1)', chicago(-i)); run("INSERT INTO audience_pages (day, path, views) VALUES (?, '/', ?)", chicago(-i), i > 7 ? 100 : 50); }
+  run("INSERT INTO audience_pages (day, path, views) VALUES (?, '/stories/synthetic-pictured', 7)", chicago(0));
+  await sleep(2500);
+  const seen = await home('admin');
+  check('the change says which days it compares, apart from the total', /Down \d+% on \d+ finished days, compared with the same days the week before\./.test(seen) && !seen.includes('the 7 days before'), seen.split('id="views"')[1]?.slice(0, 600));
+  check('with counting on, an administrator sees the week’s page views and the most read story', seen.includes('id="views"') && seen.includes('<b data-views>307</b>') && seen.includes('Synthetic pictured story'), seen.split('id="views"')[1]?.slice(0, 600));
+  check('a Contributor never sees page views', !(await home('writer')).includes('id="views"'));
+  const own = await home('section');
+  check('a Section editor sees only their own sections’ views', own.includes('id="views"') && own.includes('<b data-views>0</b>') && own.includes('Your own sections only.'), own.split('id="views"')[1]?.slice(0, 600));
+  for (const table of ['feature_settings', 'audience_days', 'audience_pages']) run(`DELETE FROM ${table}`);
+  run('DELETE FROM drafts WHERE id = ?', published);
+  run('DELETE FROM story_photos WHERE story_id = ?', story);
+  run('DELETE FROM stories WHERE id = ?', story);
+  await sleep(2500);
   const w = await home('writer');
   check('a Contributor gets a Home for writing: drafts, changes first, no review', w.includes('Your drafts') && w.indexOf('Synthetic writer changes asked') < w.indexOf('Pick up where') && w.includes('id="problems"') && !w.includes('Synthetic form news waiting') && !w.includes('Synthetic hidden news'), '');
   const s = await home('section');
@@ -443,6 +477,35 @@ async function browser() {
     covered += await page.evaluate(() => { const e = document.activeElement; if (!e || e.closest('.nd-bar') || !e.closest('main')) return ''; const r = e.getBoundingClientRect(); return r.height && r.bottom > document.querySelector('.nd-bar').getBoundingClientRect().top + 0.5 && r.height < 300 ? `${e.tagName}.${e.className} ${e.textContent.slice(0, 30)} ${r.top} ${r.bottom} ${scrollY}/${document.documentElement.scrollHeight};` : ''; });
   }
   check('tabbing on a phone never leaves focus under the bar', covered === '', covered);
+  // Issue #349: ticking must not move the list, and the instructions stay. Issue #350: the website picture runs nothing.
+  for (const url of ['/admin/content', '/admin/published', '/admin']) {
+    const wide = await open('admin', 1280);
+    await wide.goto(BASE + url);
+    const boxes = wide.locator('input.bulk-item');
+    if (await boxes.count()) {
+      const at = () => wide.evaluate(() => [document.querySelector('input.bulk-item').getBoundingClientRect().top + scrollY, getComputedStyle(document.querySelector('.bulk-buttons')).visibility, document.querySelector('.bulk-help').checkVisibility(), document.querySelector('.bulk-count').checkVisibility()]);
+      const onTop = () => wide.evaluate(() => { const link = [...document.querySelectorAll('a')].filter((a) => a.closest('.ct-row, .adm-table tbody')).pop(); if (!link) return false; link.scrollIntoView({ block: 'start' }); const r = link.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 4, r.top + r.height / 2); scrollTo(0, 0); return !!hit?.closest('.bulk-bar'); });
+      await wide.setViewportSize({ width: 1280, height: 300 });
+      check(`${url}: with nothing ticked the bulk bar lies over no row`, !(await onTop()));
+      await wide.setViewportSize({ width: 1280, height: 900 });
+      const before = await at();
+      await boxes.first().check();
+      const after = await at();
+      check(`${url}: ticking shows the bulk buttons without moving the row, and the instructions stay`, Math.abs(after[0] - before[0]) < 1 && before[1] === 'hidden' && after[1] === 'visible' && before[2] && after[2] && before[3] && after[3], JSON.stringify([before, after]));
+    }
+    await wide.context().close();
+  }
+  const framed = await open('admin', 1280);
+  const counted = [], said = [];
+  framed.on('request', (r) => { if (r.url().includes('/api/count')) counted.push(r.url()); });
+  framed.on('console', (m) => { if (m.type() === 'error') said.push(m.text()); });
+  await framed.goto(BASE + '/admin/home');
+  await framed.waitForFunction(() => document.querySelector('iframe[data-home-preview]')?.contentDocument?.querySelector('h1'), null, { timeout: 15000 }).catch(() => {});
+  await framed.waitForTimeout(1500);
+  const inside = await framed.evaluate(() => { const d = document.querySelector('iframe[data-home-preview]').contentDocument; return [!!d?.querySelector('h1'), d?.querySelectorAll('script').length]; });
+  check('the website picture shows the home page, holds no script, counts nothing and reports no error', inside[0] && inside[1] === 0 && !counted.length && !said.length, JSON.stringify([inside, counted, said]));
+  await framed.context().close();
+
   // Keyboard: skip link first, More opens, Escape closes and returns, no scroll jump.
   await page.goto(BASE + '/admin/home');
   await page.keyboard.press('Tab');

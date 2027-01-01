@@ -16,6 +16,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 25700);
@@ -563,8 +564,9 @@ async function many() {
 
 // ================= (5) browser =================
 async function browse() {
-  let chromium;
-  try { ({ chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || ROOT, 'node_modules', 'x.js'))('playwright')); } catch { console.log('SKIP  browser checks (Playwright not found)'); return; }
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   setFeature(true);

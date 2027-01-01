@@ -32,7 +32,7 @@ try {
       saves.push(route.request().postData());
       if (saves.length === 1) await pending;
       await route.fulfill({ json: { ok: true, updatedAt: saves.length + 1, savedBy: 'Synthetic Editor' } });
-    } else if (pathname === '/preview') await route.fulfill({ json: { ok: true, doc: '<p>Private preview</p>' } });
+    } else if (pathname === '/preview') await route.fulfill({ contentType: 'text/html', body: '<div id="article-body"><p>Private preview</p></div>' });
     else if (pathname === '/publish') {
       published++;
       assert.equal(saves.length, 2, 'Publish must wait for a second save of the newer edits');
@@ -63,6 +63,56 @@ try {
   assert.ok(saves[0].includes('First saved text'));
   assert.ok(saves[1].includes('Newer text typed while saving'));
   console.log('PASS pending-save publishing flushes the latest edits before submitting');
+
+  // Issue #352: words typed during the last check, after the save, must not be left behind by Publish or Schedule.
+  for (const [action, late] of [['publish', 'words'], ['schedule', 'words'], ['publish', 'month']]) {
+    const again = await browser.newPage();
+    const sent = [];
+    let months = 0, posted = 0, hold = false, asked, free;
+    await again.route('http://editor.test/**', async (route) => {
+      const pathname = new URL(route.request().url()).pathname;
+      if (pathname === '/save') {
+        sent.push(route.request().postData());
+        await route.fulfill({ json: { ok: true, updatedAt: sent.length + 1, savedBy: 'Synthetic Editor' } });
+      } else if (pathname === '/magazine') {
+        months++;
+        await route.fulfill({ json: { ok: true, was: '2027-02' } });
+      } else if (pathname === '/presence') {
+        if (hold) { hold = false; asked(); await new Promise((resolve) => { free = resolve; }); }
+        await route.fulfill({ json: { ok: true, others: [] } });
+      } else if (pathname === '/preview') await route.fulfill({ json: { ok: true, doc: '<p>Private preview</p>' } });
+      else if (pathname === `/${action}`) { posted++; await route.fulfill({ status: 204 }); }
+      else await route.fulfill({ contentType: 'text/html', body: `
+        <form id="draft-form" data-save="/save" data-preview="/preview"><fieldset>
+          <textarea id="f-body" name="body">Initial story</textarea>
+          <select id="f-section"><option value="news">News</option></select>
+          <select id="f-area"><option value="" data-section="news">None</option></select>
+          <input name="version" value="1"><button id="save-btn" type="submit">Save</button></fieldset></form>
+        <div id="save-status"></div><div id="conflict" hidden></div><iframe id="preview"></iframe>
+        <form id="magazine-form" action="/magazine" method="post"><input type="hidden" name="was" value=""><select id="month" name="month"><option value="">None</option><option value="2027-02">February</option></select></form>
+        <div class="editor-studio"><div id="ed-dock" data-presence="/presence"><p id="presence-note" hidden></p><p id="presence-live"></p><div id="signed-out" hidden></div></div></div>
+        <form id="${action}-form" action="/${action}" method="post"><input name="version" value="1"><button id="go" type="submit">Go</button></form>` });
+    });
+    await again.goto('http://editor.test/');
+    await again.addScriptTag({ content: fs.readFileSync(bundle, 'utf8') });
+    await again.fill('#f-body', 'Saved before the button');
+    const checking = new Promise((resolve) => { asked = resolve; });
+    hold = true;
+    await again.click('#go');
+    await checking;
+    if (late === 'words') await again.fill('#f-body', 'Typed during the last check');
+    else await again.selectOption('#month', '2027-02');
+    free();
+    await again.waitForFunction(() => document.getElementById('save-status').textContent.includes('press the button again'));
+    assert.equal(posted, 0, `${action} must not be posted past a change made during the last check`);
+    if (late === 'words') assert.ok(sent.at(-1).includes('Typed during the last check'), 'the late edit is saved');
+    else assert.equal(months, 1, 'the month chosen during the check is saved');
+    const gone = again.waitForRequest((r) => r.url() === `http://editor.test/${action}`);
+    await again.click('#go');
+    assert.ok((await gone).postData().includes(`version=${sent.length + 1}`), 'the second press sends the latest saved version');
+    await again.close();
+    console.log(`PASS ${action} stops for ${late === 'words' ? 'an edit made' : 'a magazine month chosen'} during the last check, saves it and goes on the next press`);
+  }
 } finally {
   await browser?.close();
   fs.rmSync(scratch, { recursive: true, force: true });

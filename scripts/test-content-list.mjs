@@ -551,12 +551,13 @@ async function browser() {
       await page.goto(`${BASE}/admin/content?status=all&section=news`);
       const m = await page.evaluate(() => {
         const target = (e) => (e.matches('input[type=checkbox]') ? e.closest('label') ?? e : e).getBoundingClientRect();
-        const small = [...document.querySelectorAll('.ct a, .ct button, .ct input:not([type=hidden]), .ct select, .ct summary')].filter((e) => e.checkVisibility()).filter((e) => { const r = target(e); return r.height < 43.5 || r.width < 43.5; }).map((e) => `${e.tagName}.${e.className} ${e.textContent.slice(0, 20)}`);
+  // A mouse on a wide window gets the smaller scale of issue #349 (32px); touch, phones and narrow windows keep 44px.
+        const small = [...document.querySelectorAll('.ct a, .ct button, .ct input:not([type=hidden]), .ct select, .ct summary')].filter((e) => e.checkVisibility()).filter((e) => { const r = target(e); const min = (document.body.classList.contains('nd') && matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 31.5 : 43.5); return r.height < min || r.width < min; }).map((e) => `${e.tagName}.${e.className} ${e.textContent.slice(0, 20)}`);
         return { over: document.documentElement.scrollWidth - innerWidth, small };
       });
       const frame = newFrame ? 'new' : 'current';
       check(`${frame} frame ${width}px: no sideways scrolling`, m.over <= 0, String(m.over));
-      check(`${frame} frame ${width}px: 44px targets`, m.small.length === 0, m.small.slice(0, 5).join('; '));
+      check(`${frame} frame ${width}px: targets are large enough`, m.small.length === 0, m.small.slice(0, 5).join('; '));
       await page.context().close();
     }
   }

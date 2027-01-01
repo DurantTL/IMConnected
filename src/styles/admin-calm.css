@@ -1,0 +1,146 @@
+/*
+ * The calmer, smaller look of the new dashboard (issue #349). Sent after admin-new.css to those who switched, so every rule
+ * starts with body.nd and the current dashboard is untouched. Colors are tokens; admin-dark.css holds the dark set.
+ */
+body.admin.nd { --adm-radius: 12px; --adm-field-radius: 8px; --adm-paper: var(--adm-page, #fff); --adm-line: var(--adm-hair, #e7edf0); }
+
+/* ---------- top bar ---------- */
+body.nd .adm-top { border-bottom: 0; min-height: 56px; }
+@media (min-width: 1024px) {
+  /* The sidebar already names the place and links to the website. */
+  body.nd .adm-trail { visibility: hidden; }
+  body.nd .admin-public-link, body.nd .adm-role { display: none; }
+}
+body.nd .nd-tool { font-weight: 500; color: var(--adm-muted); }
+body.nd .nd-new > summary { border-radius: 999px; padding: 8px 20px; }
+body.nd .admin-main { padding-top: 8px; }
+body.nd .admin-main h1:not(.ed-headline), body.nd .admin-main .nd-home h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.01em; }
+body.nd .admin-main h2 { font-weight: 700; }
+/* Quiet, not hidden: some of these lines hold a link back or a state. */
+body.nd .admin-eyebrow, body.nd .sb-eyebrow { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--adm-muted); }
+body.nd .cms-btn { font-weight: 600; }
+body.nd .cms-btn.secondary { border-color: var(--adm-edge, #cdd9df); }
+
+/* ---------- sidebar ---------- */
+body.nd .adm-group a { font-weight: 500; border-radius: 8px; }
+body.nd .adm-group a[aria-current='page'] { box-shadow: none; font-weight: 700; }
+body.nd .nav-count { background: rgb(255 255 255 / .16); color: var(--adm-on-side, #fff); }
+body.nd .nd-bar .nd-sheet-more .nav-count { background: rgb(255 255 255 / .16); }
+body.nd .adm-user { gap: 0; border-top-color: rgb(255 255 255 / .1); }
+body.nd .adm-user .adm-site-link, body.nd .adm-user .adm-who { font-weight: 500; }
+body.nd .adm-user .adm-avatar { width: 30px; height: 30px; }
+body.nd .adm-user .nd-scheme { gap: 0; padding: 2px; margin: 8px 0; border-radius: 999px; background: rgb(0 0 0 / .2); }
+body.nd .adm-user .nd-scheme button { border: 0; border-radius: 999px; font-weight: 500; }
+body.nd .adm-user .nd-scheme button[aria-pressed='true'] { background: rgb(255 255 255 / .16); font-weight: 700; box-shadow: inset 0 -2px 0 var(--adm-gold); }
+body.nd:not(.adm-compact) .adm-user form:not(.nd-scheme) button { border: 0; text-align: left; font-weight: 500; opacity: .9; }
+
+/* ---------- notes that need attention: a marker, not a pink slab ---------- */
+body.nd .admin-main .admin-error { font-weight: 400; }
+body.nd .admin-error { border: 0; border-left: 4px solid var(--adm-coral); border-radius: 4px; }
+body.nd .nd-problems { border: 0; border-left: 4px solid var(--adm-coral); border-radius: 4px; background: var(--adm-soft, #f5f8f9); padding: 12px 18px; }
+body.nd .nd-next { background: var(--adm-soft, #f5f8f9); }
+
+/* ---------- forms and cards: lines, not boxes ---------- */
+body.nd .admin-card { border: 0; border-bottom: 1px solid var(--adm-line); border-radius: 0; box-shadow: none; padding-inline: 0; }
+
+/* ---------- Content ---------- */
+body.nd .ct-types { border-bottom: 1px solid var(--adm-line); margin-bottom: 10px; }
+body.nd .ct-tabs:not(.ct-types) { border: 0; gap: 6px; }
+body.nd .ct-tabs:not(.ct-types) a { border: 0; border-radius: 999px; font-size: .9rem; font-weight: 500; }
+body.nd .ct-tabs:not(.ct-types) a[aria-current='page'] { background: var(--adm-navy-soft); color: var(--adm-navy); font-weight: 700; }
+body.nd .ct-search input, body.nd .ct-search select { border-radius: 999px; padding-inline: 18px; }
+body.nd .ct-search .cms-btn { border-radius: 999px; }
+body.nd .ct-list { border-top: 0; }
+body.nd .ct-row { border-radius: 0; }
+body.nd .ct-row:hover { background: var(--adm-soft, #f5f8f9); }
+body.nd .ct-thumb { width: 56px; height: 44px; background: var(--adm-soft, #f5f8f9); }
+@media (min-width: 1100px) { body.nd .ct-row { grid-template-columns: 44px 56px minmax(0, 1fr) minmax(0, 15rem) 7.5rem; } }
+body.nd .ct-title { text-decoration: none; }
+body.nd .ct-act .cms-btn { background: transparent; color: var(--adm-navy); border-color: transparent; }
+body.nd .ct-state .adm-badge { font-weight: 600; }
+
+body.nd .bulk-bar { border: 0; box-shadow: none; padding: 10px 14px; border-radius: 12px; background: var(--adm-page, #fff); }
+/* It follows the list only once something is ticked, so it never lies over rows with nothing to do. */
+body.nd main:not(:has(input.bulk-item:checked)) .bulk-bar { position: static; }
+body.nd main:has(input.bulk-item:checked) .bulk-bar { background: var(--adm-navy-soft); }
+
+/* ---------- Published: numbers in a line, filters without a box ---------- */
+body.nd .adm-stat-cards { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+body.nd .adm-stat { flex: 0 0 auto; flex-direction: row; align-items: baseline; gap: 8px; border: 0; border-radius: 999px; padding: 8px 14px; box-shadow: none; }
+body.nd .adm-stat strong { font-size: 1rem; }
+body.nd .adm-stat[aria-current] { border: 0; padding: 8px 14px; background: var(--adm-navy-soft); box-shadow: none; }
+body.nd .adm-search { border: 0; padding: 0; background: transparent; }
+body.nd .adm-kind-tabs { gap: 2px; border-bottom: 1px solid var(--adm-line); }
+body.nd .adm-kind-tabs a { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; }
+body.nd .adm-kind-tabs a[aria-current] { background: none; color: var(--adm-ink); border-bottom-color: var(--adm-navy); }
+body.nd .adm-table, body.nd .adm-table-card { border: 0; border-radius: 0; }
+body.nd .adm-table .cms-btn.danger { background: transparent; color: var(--adm-bad-ink, #8a2f25); border-color: transparent; }
+body.nd .adm-table .cms-btn:not(.danger) { background: var(--adm-card); color: var(--adm-navy); border-color: var(--adm-edge, #cdd9df); }
+
+/* ---------- story editor and Review: looks only ---------- */
+body.nd .editor-studio .ed-bar { border: 0; border-bottom: 1px solid var(--adm-line); border-radius: 0; box-shadow: none; }
+body.nd .editor-studio .ed-card { border: 0; border-bottom: 1px solid var(--adm-line); border-radius: 0; box-shadow: none; }
+body.nd .editor-studio .ed-work { background: transparent; border: 0; border-radius: 0; box-shadow: none; padding: 2px 8px; }
+body.nd .editor-studio .ed-group-body > details { border-width: 1px 0; border-radius: 0; }
+body.nd .rv-paper { border: 0; }
+body.nd .rv-side { border: 0; background: var(--adm-soft, #f5f8f9); }
+body.nd .rv-queue li a { border-bottom: 0; border-radius: 8px; }
+body.nd .rv-main .cms-btn.secondary { background: var(--adm-card); }
+
+/* ---------- Calendar ---------- */
+body.nd .cal-nav a, body.nd .cal-filter { border-radius: 999px; font-weight: 500; }
+body.nd .cal-filter { border-color: transparent; background: var(--adm-navy-soft); }
+body.nd .cal-filter.off { background: transparent; border: 1px dashed var(--adm-field); }
+body.nd .cal-state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body.nd .cal-entry a { border: 0; border-left: 3px solid var(--cal-c); border-radius: 4px; background: var(--adm-soft, #f5f8f9); padding: 4px 8px; }
+body.nd .cal-label { text-transform: none; letter-spacing: 0; font-weight: 700; }
+body.nd .cal-title { font-weight: 500; font-size: .88rem; }
+
+/*
+ * The smaller scale: a mouse on a wide window only. Touch screens, phones and narrow or zoomed windows keep 44px targets.
+ * Sizes are in rem or em, so a reader's own text size still counts.
+ */
+@media (min-width: 1024px) and (pointer: fine) {
+  html:has(body.nd) { font-size: 87.5%; }
+  body.admin.nd { font-size: .964rem; line-height: 1.45; }
+  body.nd .adm-shell { grid-template-columns: 196px minmax(0, 1fr); }
+  body.nd.adm-compact .adm-shell { grid-template-columns: 56px minmax(0, 1fr); }
+  body.nd .admin-brand { min-height: 56px; }
+  body.nd .admin-brand .adm-tile { width: 28px; height: 28px; font-size: 1rem; }
+  body.nd .adm-group a, body.nd .adm-user .adm-site-link { min-height: 32px; padding-block: 4px; gap: 10px; }
+  body.nd .adm-group a svg { width: 17px; height: 17px; }
+  body.nd .nd-nav { gap: 1px; }
+  body.nd .adm-user .nd-scheme button { min-height: 32px; padding-block: 2px; }
+  body.nd:not(.adm-compact) .adm-user form:not(.nd-scheme) button { min-height: 32px; padding-block: 2px; }
+  body.nd .adm-top { min-height: 48px; padding-block: 6px; }
+  body.nd .nd-tool, body.nd .nd-pop > summary { min-height: 32px; }
+  body.nd .nd-new > summary { padding: 4px 14px; }
+  body.nd .admin-main { padding-top: 4px; }
+  body.nd .admin-main h1:not(.ed-headline), body.nd .admin-main .nd-home h1 { font-size: 1.5rem; margin-bottom: 12px; }
+  body.nd .admin-main h2 { font-size: 1.05rem; }
+  body.nd .admin-main .nd-next-body h2 { font-size: 1.15rem; }
+  body.nd .admin-main .cms-btn, body.nd .admin-main .admin-button, body.nd .admin-main input:not([type=checkbox]):not([type=radio]):not([type=range]), body.nd .admin-main select, body.nd .cal-nav a, body.nd .cal-filter, body.nd .ct-tabs a, body.nd .adm-kind-tabs a, body.nd .adm-stat, body.nd .admin-main .ed-tabs button, body.nd .ct-search summary, body.nd .nd-more, body.nd .nd-tabs a { min-height: 32px; padding-block: 4px; }
+  body.nd .admin-main .cms-btn { padding-inline: 12px; }
+  body.nd .ct-title { min-height: 32px; }
+  body.nd .ct-row { padding-block: 5px; }
+  body.nd .ct-thumb, body.nd .ct-thumb img { width: 44px; height: 34px; }
+  body.nd .ct-pick label { height: 32px; }
+  body.nd .ct-search { margin-block: 8px 4px; }
+  body.nd .nd-rows a { min-height: 40px; padding-block: 5px; }
+  body.nd .nd-next-body { padding: 16px; gap: 6px; }
+  body.nd .nd-lead { margin-bottom: 24px; gap: 24px; }
+  body.nd .nd-problems, body.nd .admin-error { margin-bottom: 12px; padding-block: 8px; }
+  body.nd .nd-date b { font-size: 1.15rem; }
+  body.nd .adm-table td, body.nd .adm-table th { padding-block: 6px; }
+  body.nd .ed-card-toggle, body.nd .ed-work a { min-height: 32px; height: 32px; }
+  body.nd .ed-card { padding-block: 14px; }
+  body.nd .cal-entry a { min-height: 24px; }
+  /* The smaller scale must not make small words unreadable. */
+  body.nd .cal-label, body.nd .cal-grid .cal-label, body.nd .cal-detail, body.nd .cal-grid .cal-detail, body.nd .adm-table th, body.nd .adm-badge, body.nd .nd-bars span { font-size: max(11.5px, .8rem); }
+  /*
+   * Bulk buttons wait until something is ticked. They keep their room, so no row moves under the pointer. Touch screens
+   * and narrow windows show them as before. A browser without :has() drops this rule.
+   */
+  body.nd main:not(:has(input.bulk-item:checked)) .bulk-bar .bulk-buttons { visibility: hidden; }
+  body.nd main .ct:has(input.bulk-item:checked) .bulk-bar .bulk-help { display: block; }
+}

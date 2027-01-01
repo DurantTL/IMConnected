@@ -18,6 +18,7 @@ import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/d
 import { designProblem, effectiveDesign, startsWithPlainLetter, DROP_CAP_MIN, storyDesignOrDefault, isStoryDesign } from '../src/lib/story-design.ts';
 import { imageSizeOfBytes } from '../src/lib/image-size.ts';
 import { findPlaywright } from './test-browser.mjs';
+import { previewData } from './preview-answer.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 5400);
@@ -156,7 +157,7 @@ async function newDraft(title, photos = [], over = {}, as = admin) {
   await save(id, { title, author: 'Synthetic Author', body: BODY, date: today, ...fields }, as);
   return id;
 }
-const preview = async (id, over = {}) => (await post(`/api/admin/drafts/${id}/preview`, fieldsOf(id, over), admin, { Accept: 'application/json' })).data?.doc ?? '';
+const preview = async (id, over = {}) => { const r = await post(`/admin/drafts/${id}/preview`, fieldsOf(id, over), admin); const shown = previewData(r.status, r.text); return (shown.doc.match(/<p class="design-note"[^>]*>[\s\S]*?<\/p>/g) ?? []).join('') + shown.article; };
 const editorPage = async (id, as = admin) => (await get(`/admin/drafts/${id}`, as)).text;
 const designNote = (html) => html.match(/<p class="ed-design-note"[^>]*>([\s\S]*?)<\/p>/)?.[1].trim() ?? '';
 
@@ -254,11 +255,11 @@ run: try {
 
   // ---- preview ----
   let doc = await preview(draft, { storyDesign: 'feature', dropCap: '1' });
-  check('criterion 2: the private preview shows Feature (opening photo, drop cap, the other photos), from the unsaved form', /<body class="design-feature has-drop-cap">/.test(doc) && /class="opener"/.test(doc) && count(doc, '<img ') === 4 && draftRow(draft).story_design === 'photoEssay');
+  check('criterion 2: the private preview shows Feature (opening photo, drop cap, the other photos), from the unsaved form', /<article class="article design-feature has-drop-cap"/.test(doc) && /class="design-opener"/.test(doc) && count(doc, '<img ') === 4 && draftRow(draft).story_design === 'photoEssay');
   doc = await preview(draft, { storyDesign: 'photoEssay' });
-  check('criterion 2: the private preview shows Photo essay', /<body class="design-essay">/.test(doc) && /<section class="essay"/.test(doc) && count(doc, '<img ') === 4);
+  check('criterion 2: the private preview shows Photo essay', /<article class="article design-essay"/.test(doc) && /<section class="essay-photos"/.test(doc) && count(doc, '<img ') === 4);
   doc = await preview(draft, { storyDesign: 'standard' });
-  check('the Standard preview is as it always was', doc.includes('<body><article><h1>') && !doc.includes('opener') && !doc.includes('design-') && count(doc, '<img ') === 0);
+  check('the Standard preview is the ordinary story page', /<article class="article"/.test(doc) && !doc.includes('design-opener') && count(doc, '<img ') === 4);
 
   // ---- revisions ----
   await save(draft, { storyDesign: 'feature', dropCap: '1' });
@@ -348,7 +349,7 @@ run: try {
     const html = await editorPage(id);
     check(`criterion 5 and 6: the editor explains the fallback for ${what}`, words.test(designNote(html)) && /Readers will see Standard/.test(designNote(html)), designNote(html));
     const shown = await preview(id);
-    check(`the preview shows Standard and says why for ${what}`, /Shown as Standard/.test(shown) && words.test(shown) && !shown.includes('class="opener"'));
+    check(`the preview shows Standard and says why for ${what}`, /Shown as Standard/.test(shown) && words.test(shown) && !shown.includes('class="design-opener"'));
     await publish(id);
     const out = await get(`/stories/${draftRow(id).slug}/`);
     check(`criterion 5: the page falls back to Standard for ${what}, keeping the choice`, out.status === 200 && articleClass(out.text) === 'article' && !article(out.text).includes('design-opener') && storyRow(draftRow(id).slug).story_design !== 'standard', `${out.status} ${articleClass(out.text)}`);

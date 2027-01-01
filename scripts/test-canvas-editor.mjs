@@ -3,7 +3,7 @@
 //   npm run build
 //   [PLAYWRIGHT_ROOT=<folder>] [CHROMIUM_PATH=<browser>] [CHROMIUM_NO_SANDBOX=1] [AXE_JS=<axe.min.js>] [PORT=n]
 //   [ONLY=typing,paste] [SHOTS=<folder>] node scripts/test-canvas-editor.mjs
-// Parts: review switch lossless typing paste ime modules markdown compare opening safety roles phone scale
+// Parts: review switch lossless typing paste ime modules redraw markdown compare opening safety roles phone scale
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1115,6 +1115,36 @@ try {
       await page.context().close();
     },
 
+    // Issue #354: a field changed back while the page is being drawn for the change must not leave the old answer on screen.
+    async redraw() {
+      const id = await draft({ author: 'Author Alpha', body: 'A synthetic paragraph.' });
+      const page = await open();
+      await canvas(page, id);
+      await sleep(1000); // the drawing asked for on opening is done
+      let hold = true, asked = false, free;
+      const held = new Promise((resolve) => { free = resolve; });
+      await page.route(`**/admin/drafts/${id}/canvas`, async (route) => {
+        if (!hold) return route.continue();
+        hold = false;
+        const response = await route.fetch();
+        asked = route.request().postData().includes('Author Bravo');
+        await held;
+        await route.fulfill({ response });
+      });
+      const byline = () => F(page).locator('.article-heading').innerText();
+      await page.getByRole('tab', { name: 'Details' }).click();
+      await page.locator('#f-author').fill('Author Bravo');
+      check('a redraw is asked for the new byline', await until(() => asked));
+      await page.locator('#f-author').fill('Author Alpha');
+      await sleep(700); // longer than the wait before a redraw
+      free();
+      await sleep(700);
+      check('the held answer does not put the old byline back', (await byline()).includes('Author Alpha') && !(await byline()).includes('Author Bravo'), await byline());
+      check('Save keeps the current byline on the page and in the draft', await save(page) && (await byline()).includes('Author Alpha') && row(id).author === 'Author Alpha', await byline());
+      await page.locator('#f-author').fill('Author Charlie');
+      check('a later change is still drawn', await until(async () => (await byline()).includes('Author Charlie')));
+      await page.context().close();
+    },
     async markdown() {
       const body = 'A Markdown story with **bold** words.\n\nIts second paragraph.';
       const id = await draft({ body });

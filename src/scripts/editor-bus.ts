@@ -70,4 +70,9 @@ export const editorBus = {
   closePreview: (_restoreFocus = true): void => {},
   /** Scrolls the open preview to the selected module (the builder sets this). */
   revealSelected: (): void => {},
+  /** Draws the preview again from the form as it stands (the editor sets this). */
+  refreshPreview: (): void => {},
+  /** Issue #347: the part the new editor is asked to open at (its module id, and its words for text that has none). */
+  openAt: null as import('./preview-place').Place | null,
+  showPart: (): void => {},
 };
