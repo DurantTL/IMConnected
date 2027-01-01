@@ -194,7 +194,7 @@ body.nd .nd-frame iframe { position: absolute; top: 0; left: 0; width: 1280px; h
 body.nd .nd-site .nd-acts { margin-top: 10px; }
 body.nd .nd-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; }
 body.nd .nd-total b { font-size: 2rem; color: var(--adm-navy); }
-body.nd .nd-total span { color: var(--adm-muted); font-weight: 700; }
+body.nd .nd-change { margin: 4px 0 0; color: var(--adm-muted); font-weight: 700; }
 body.nd .nd-bars { display: flex; align-items: stretch; gap: 6px; height: 130px; margin: 8px 0; }
 body.nd .nd-bars span { display: flex; flex: 1; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; font-size: .75rem; color: var(--adm-muted); }
 body.nd .nd-bars i { display: block; width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--adm-navy); opacity: .35; }

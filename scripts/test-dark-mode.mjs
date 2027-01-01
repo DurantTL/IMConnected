@@ -417,7 +417,7 @@ async function choice() {
   await page.go('/admin/calendar');
   await page.click('.adm-side .nd-scheme button[value=dark]');
   check('the frame’s buttons work without JavaScript and keep the page', scheme('writer') === 'dark' && page.url().endsWith('/admin/calendar') && await page.locator('.adm-side .nd-scheme button[value=dark]').getAttribute('aria-pressed') === 'true', page.url());
-  for (const b of await page.locator('.adm-side .nd-scheme button').all()) { const box = await b.boundingBox(); check('each button is large enough (32px with a mouse on a wide window, else 44px)', box.height >= (box.y && (await page.evaluate(() => matchMedia('(min-width: 1024px) and (pointer: fine)').matches)) ? 31.5 : 43.5) && box.width >= 44, JSON.stringify(box)); }
+  for (const b of await page.locator('.adm-side .nd-scheme button').all()) { const box = await b.boundingBox(); check('each button is large enough (32px with a mouse on a wide window, else 44px)', box.height >= ((await page.evaluate(() => matchMedia('(min-width: 1024px) and (pointer: fine)').matches)) ? 31.5 : 43.5) && box.width >= 44, JSON.stringify(box)); }
   await page.setViewportSize({ width: 360, height: 800 }); await page.go('/admin/account');
   check('My account fits 360px', await page.evaluate(() => document.documentElement.scrollWidth <= 360));
   await page.context().close();

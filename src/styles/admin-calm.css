@@ -16,7 +16,8 @@ body.nd .nd-new > summary { border-radius: 999px; padding: 8px 20px; }
 body.nd .admin-main { padding-top: 8px; }
 body.nd .admin-main h1:not(.ed-headline), body.nd .admin-main .nd-home h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.01em; }
 body.nd .admin-main h2 { font-weight: 700; }
-body.nd .admin-eyebrow, body.nd .sb-eyebrow { display: none; }
+/* Quiet, not hidden: some of these lines hold a link back or a state. */
+body.nd .admin-eyebrow, body.nd .sb-eyebrow { text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--adm-muted); }
 body.nd .cms-btn { font-weight: 600; }
 body.nd .cms-btn.secondary { border-color: var(--adm-edge, #cdd9df); }
 
@@ -58,10 +59,8 @@ body.nd .ct-title { text-decoration: none; }
 body.nd .ct-act .cms-btn { background: transparent; color: var(--adm-navy); border-color: transparent; }
 body.nd .ct-state .adm-badge { font-weight: 600; }
 
-/* Bulk buttons wait until something is ticked. A browser without :has() drops this rule and shows them as before. */
-body.nd .bulk-bar { border: 0; box-shadow: none; padding: 4px 0; background: transparent; }
-body.nd main:not(:has(input.bulk-item:checked)) .bulk-bar :is(.bulk-buttons, .bulk-help, .bulk-count) { display: none; }
-body.nd main:has(input.bulk-item:checked) .bulk-bar { background: var(--adm-navy-soft); border-radius: 12px; padding: 10px 14px; }
+body.nd .bulk-bar { border: 0; box-shadow: none; padding: 10px 14px; border-radius: 12px; background: transparent; }
+body.nd main:has(input.bulk-item:checked) .bulk-bar { background: var(--adm-navy-soft); }
 
 /* ---------- Published: numbers in a line, filters without a box ---------- */
 body.nd .adm-stat-cards { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
@@ -134,4 +133,12 @@ body.nd .cal-title { font-weight: 500; font-size: .88rem; }
   body.nd .ed-card-toggle, body.nd .ed-work a { min-height: 32px; height: 32px; }
   body.nd .ed-card { padding-block: 14px; }
   body.nd .cal-entry a { min-height: 24px; }
+  /* The smaller scale must not make small words unreadable. */
+  body.nd .cal-label, body.nd .cal-grid .cal-label, body.nd .cal-detail, body.nd .cal-grid .cal-detail, body.nd .adm-table th, body.nd .adm-badge, body.nd .nd-bars span { font-size: max(11.5px, .8rem); }
+  /*
+   * Bulk buttons wait until something is ticked. They keep their room, so no row moves under the pointer. Touch screens
+   * and narrow windows show them as before. A browser without :has() drops this rule.
+   */
+  body.nd main:not(:has(input.bulk-item:checked)) .bulk-bar .bulk-buttons { visibility: hidden; }
+  body.nd main .ct:has(input.bulk-item:checked) .bulk-bar .bulk-help { display: block; }
 }

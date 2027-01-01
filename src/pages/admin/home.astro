@@ -161,6 +161,7 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
         {/* A small, still picture of the public home page: no scripts run in it, so it is not counted as a visit. */}
         <div class="nd-frame" aria-hidden="true"><iframe data-home-preview="/" title="The public home page" tabindex="-1" sandbox="allow-same-origin" inert></iframe></div>
         <script>import '../../scripts/home-preview';</script>
+        <noscript><p class="admin-note">The picture of your home page needs JavaScript. “View site” opens the page.</p></noscript>
         <div class="nd-acts">
           {editsHome && <a class="cms-btn secondary" href="/admin/homepage">Edit home page</a>}
           <a class="cms-btn secondary" href="/">View site</a>
@@ -172,7 +173,9 @@ const title = (d: { title: string }) => d.title || 'Untitled draft';
           <h2 id="views-h">Page views, last 7 days</h2>
           {!views ? <p class="admin-note">The numbers couldn’t be read just now.</p> : !views.since ? <p class="admin-note">Counting is on. Numbers appear after someone reads a page of the public site.</p> : (
             <>
-              <p class="nd-total"><b data-views>{number(views.total)}</b>{compared && <span>{percent === 0 ? 'About the same as' : `${percent > 0 ? 'Up' : 'Down'} ${number(Math.abs(percent))}% on`} the 7 days before</span>}</p>
+              <p class="nd-total"><b data-views>{number(views.total)}</b></p>
+              {/* The total includes today; the change is for finished days only, so it says so (as the Audience page does). */}
+              {compared && <p class="nd-change">{percent === 0 ? 'About the same' : `${percent > 0 ? 'Up' : 'Down'} ${number(Math.abs(percent))}%`} on {compared.days} finished days, compared with the same days the week before.</p>}
               <div class="nd-bars" role="img" aria-label={views.days.map((d) => `${weekday(d.day)} ${d.views === null ? 'not counted' : number(d.views)}`).join(', ')}>
                 {views.days.map((d) => <span aria-hidden="true"><i style={`height:${Math.round(((d.views ?? 0) / peak) * 100)}%`}></i>{weekday(d.day).slice(0, 1)}</span>)}
               </div>
