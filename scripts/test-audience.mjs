@@ -280,7 +280,7 @@ async function calls(dir, pages) {
     check(`${kind}: counted with a live story, not without one`, open.status === 200 && none.status === 404 && views(`/${kind}/synthetic-shown`) === 1 && views(`/${kind}/synthetic-nobody`) === 0, `${open.status} ${none.status} ${views(`/${kind}/synthetic-shown`)} ${views(`/${kind}/synthetic-nobody`)}`);
   }
   await count({ p: '/style-guide' }); await count({ p: '/family-notices' }); await settle();
-  check('nor the style guide or family notices while they have no public page', views('/style-guide') === 0 && views('/family-notices') === 0);
+  check('nor the style guide while it has no public page; the family notices list, there while the feature is on, is counted', views('/style-guide') === 0 && views('/family-notices') === 1, `${views('/style-guide')} ${views('/family-notices')}`);
 
   section('one address is limited');
   await settle();

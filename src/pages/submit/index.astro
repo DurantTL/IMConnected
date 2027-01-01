@@ -30,6 +30,11 @@ const plain = submittable.filter((s) => !s.areas?.length).map((s) => s.label);
       <em>when</em> and <em>where</em> it took place, and <em>why</em> it matters. Then add details, quotes and background.
     </div>
 
+    {/* Taken out while Family notices is off (features-static.ts, issue #334). */}
+    <p class="family-pointer" data-needs-feature="familynotices" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0 0 24px;max-width:760px">
+      Have family news to share, rather than a story? <a class="btn ghost" href="/family-notices/send/">Send a family notice</a>
+    </p>
+
     <form class="form" id="submit-form" method="post" action="/api/submit" enctype="multipart/form-data">
       <div id="form-status" role="status" aria-live="polite"></div>
 

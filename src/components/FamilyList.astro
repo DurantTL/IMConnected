@@ -27,28 +27,38 @@ const day = (d: string) => formatDate(new Date(`${d}T00:00:00Z`));
       <h1>{name}</h1>
       <p>{description}</p>
     </header>
-    <nav class="family-kinds" aria-label="Kinds of notice">
-      <a href="/family-notices/" aria-current={view.kind === null ? 'page' : undefined}>All</a>
-      {view.kinds.map((k) => <a href={`/family-notices/${k.slug}/`} aria-current={view.kind && KIND_INFO[view.kind].slug === k.slug ? 'page' : undefined}>{k.label}</a>)}
-      <a class="family-send" href="/family-notices/send/">Send a notice</a>
-    </nav>
-    <ul class="family-list">
-      {view.notices.map((n) => (
-        <li class="family-card">
-          {n.photoFile && <img src={publicPhotoHref(n)} alt={n.photoAlt} loading="lazy" decoding="async" />}
-          <p class="family-kind">{KIND_INFO[n.kind].one}</p>
-          <h2>{n.names}</h2>
-          {factLines(n, day).map((line) => <p class="family-fact">{line}</p>)}
-          {n.text && n.text.split(/\n{2,}/).map((p) => <p class="family-text">{p}</p>)}
-          {[n.church, view.groups.get(n.group)].filter(Boolean).length > 0 && <p class="family-fact">{[n.church, view.groups.get(n.group)].filter(Boolean).join(' · ')}</p>}
-        </li>
-      ))}
-    </ul>
-    <Pagination base={base} page={view.page} pages={view.pages} />
+    {view.notices.length === 0 ? (
+      <div class="family-none">
+        <p>There are no family notices yet.</p>
+        {view.canSend && <p><a class="btn accent" href="/family-notices/send/">Send a notice</a></p>}
+      </div>
+    ) : (
+      <Fragment>
+        <nav class="family-kinds" aria-label="Kinds of notice">
+          <a href="/family-notices/" aria-current={view.kind === null ? 'page' : undefined}>All</a>
+          {view.kinds.map((k) => <a href={`/family-notices/${k.slug}/`} aria-current={view.kind && KIND_INFO[view.kind].slug === k.slug ? 'page' : undefined}>{k.label}</a>)}
+          <a class="family-send" href="/family-notices/send/">Send a notice</a>
+        </nav>
+        <ul class="family-list">
+          {view.notices.map((n) => (
+            <li class="family-card">
+              {n.photoFile && <img src={publicPhotoHref(n)} alt={n.photoAlt} loading="lazy" decoding="async" />}
+              <p class="family-kind">{KIND_INFO[n.kind].one}</p>
+              <h2>{n.names}</h2>
+              {factLines(n, day).map((line) => <p class="family-fact">{line}</p>)}
+              {n.text && n.text.split(/\n{2,}/).map((p) => <p class="family-text">{p}</p>)}
+              {[n.church, view.groups.get(n.group)].filter(Boolean).length > 0 && <p class="family-fact">{[n.church, view.groups.get(n.group)].filter(Boolean).join(' · ')}</p>}
+            </li>
+          ))}
+        </ul>
+        <Pagination base={base} page={view.page} pages={view.pages} />
+      </Fragment>
+    )}
   </div>
 </Base>
 
 <style>
+  .family-none { margin-bottom: 32px; }
   .family-kinds { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
   .family-kinds a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 14px; border: 1px solid var(--field-line); border-radius: 8px; font-weight: 600; text-decoration: none; }
   .family-kinds a[aria-current='page'] { background: var(--brand-soft); border-color: var(--brand); }

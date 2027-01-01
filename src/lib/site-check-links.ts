@@ -81,7 +81,7 @@ function answers(k: Known, path: string, from: LinkFrom, moves: number): Answer 
   if (first === 'issues') return yes(parts.length === 2 && NUMBER.test(second) && k.issues.has(Number(second)));
   if (first === 'family-notices' && k.family) {
     if (second === 'photo') return 'unknown';
-    if (parts.length === 1) return yes(k.family.size);
+    if (parts.length === 1) return yes(true); // the list says there are none yet (issue #334)
     if (second === 'send') return yes(parts.length === 2);
     const all = [...k.family.values()].reduce((a, b) => a + b, 0);
     if (second === 'page') return yes(parts.length === 3 && NUMBER.test(parts[2]) && Number(parts[2]) <= pageCount(all));

@@ -342,7 +342,11 @@ async function publicForm() {
   check('only that kind’s fields; guardian tick required', r.text.includes('name="names"') && !r.text.includes('name="years"') && /name="guardian"[^>]*required|required[^>]*name="guardian"/.test(r.text));
   check('says what is published and that contacts are not', r.text.includes('What is published') && r.text.includes('What is not'));
   check('an unknown kind is 404', (await req(null, 'GET', '/family-notices/send/?kind=party')).status === 404);
-  check('nothing public before anything is approved', (await req(null, 'GET', '/family-notices/')).status === 404);
+  const none = await req(null, 'GET', '/family-notices/');
+  check('before anything is approved the list says so and offers the form, not to search engines', none.status === 200 && none.text.includes('There are no family notices yet.') && none.text.includes('href="/family-notices/send/"') && /noindex/.test(none.text) && !none.text.includes('class="family-card"'), `${none.status}`);
+  check('...a kind with none, an unknown kind and page 2 are still 404', (await Promise.all(['/family-notices/births/', '/family-notices/parties/', '/family-notices/page/2/'].map((p) => req(null, 'GET', p)))).every((x) => x.status === 404));
+  check('the Submit page links to the form', (await req(null, 'GET', '/submit/')).text.includes('href="/family-notices/send/"'));
+  check('the settings say where readers find the form', await req('admin', 'GET', '/admin/family-notices/settings').then((x) => ['Where readers find the form', 'href="/family-notices/send/"', 'href="/admin/navigation"', 'href="/admin/homepage"'].every((t) => x.text.includes(t))));
   const before = count();
   r = await send('member', { permission: undefined });
   check('no permission tick: refused, typed values kept', r.status === 400 && r.text.includes('Please tick') && r.text.includes('value="Synthetic Sent Newcomer"'), `${r.status}`);
@@ -491,7 +495,8 @@ async function dashboard({ id, file }) {
   // Take down.
   r = await act('admin', id, 'remove');
   check('take down', r.status === 303 && status(id).s === 'removed', `${r.status}`);
-  check('gone on the next request: list, photo, home, sitemap', (await req(null, 'GET', '/family-notices/')).status === 404 && (await req(null, 'GET', `/family-notices/photo/${id}/${file}`)).status === 404
+  pub = await req(null, 'GET', '/family-notices/');
+  check('gone on the next request: list, photo, home, sitemap', pub.status === 200 && pub.text.includes('There are no family notices yet.') && !pub.text.includes('Synthetic Renamed') && /noindex/.test(pub.text) && (await req(null, 'GET', `/family-notices/photo/${id}/${file}`)).status === 404
     && !(await req(null, 'GET', '/')).text.includes('Synthetic Renamed') && !(await req(null, 'GET', '/sitemap.xml')).text.includes('family-notices'));
 
   // Nowhere public, and not in the logs or the audit.
@@ -517,6 +522,7 @@ async function offAndOld() {
   for (const p of PUBLIC) mine.set(p, await req(null, 'GET', p));
   for (const p of PRIVATE) mine.set(p, await req('admin', 'GET', p));
   check('off: every family address is 404', ['/family-notices/', '/family-notices/send/', '/family-notices/births/', '/admin/family-notices', '/admin/family-notices/1', '/admin/magazine/notices'].every((p) => mine.get(p).status === 404), [...mine].map(([p, x]) => `${p}:${x.status}`).join());
+  check('off: the Submit page has no link to the form', !mine.get('/submit/').text.includes('family-'));
   check('off: nothing posted is taken', (await send('member')).status === 404);
   check('off: nothing on the home page, magazine or menu', !mine.get('/').text.includes('family-block') && !mine.get('/admin/magazine').text.includes('Family notices') && !mine.get('/admin/content').text.includes('/admin/family-notices'));
   check('off: the data is kept', count() > 0);

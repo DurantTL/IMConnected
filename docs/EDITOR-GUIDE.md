@@ -436,7 +436,7 @@ What you see follows your role. Contributors see their own drafts, and section e
 
 ## Family notices
 
-Only when **Family notices** is on (Features). Families send obituaries, weddings, anniversaries, birthdays, births and new members at `/family-notices/send/`, with a tick saying they have the family's permission.
+Only when **Family notices** is on (Features). Families send obituaries, weddings, anniversaries, birthdays, births and new members at `/family-notices/send/`, with a tick saying they have the family's permission. The Submit page links to that form. The list at `/family-notices/` says there are none yet until the first is approved, and offers the form. To add it to the menu, link to `/family-notices/` on Website menu.
 
 - **Family notices** (`/admin/family-notices`): everything sent in, by status and kind. **Add a notice** types one in for someone who came to the office.
 - Open one to edit it. **Approve and put on the website** is the only way it shows; **Don't use it** and **Take off the website** remove it. A saved change to an approved notice shows at once (under "a second person approves", it waits to be approved again).

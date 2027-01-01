@@ -61,9 +61,9 @@ export async function exists(path: string): Promise<boolean> {
   if (rest.length) return false;
   if (first === 'family-notices') {
     if (!familyPagesOn()) return false;
-    if (second === 'send') return true;
-    const kind = second === undefined ? undefined : kindBySlug(second);
-    return second === undefined ? publicCounts().size > 0 : !!kind && (publicCounts().get(kind) ?? 0) > 0;
+    if (second === undefined || second === 'send') return true;
+    const kind = kindBySlug(second);
+    return !!kind && (publicCounts().get(kind) ?? 0) > 0;
   }
   if (first === 'style-guide' && second === undefined) { const guide = readGuide(); return guide.on && guide.publicLink; }
   if (first === 'pages') return second !== undefined && !!getDb().prepare('SELECT 1 FROM pages WHERE live_slug = ? AND live = 1').get(second);
