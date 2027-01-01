@@ -790,7 +790,39 @@ try {
   const layoutWalk = (blocks) => blocks.flatMap((b) => [b, ...(b.content?.flatMap(layoutWalk) ?? [])]); const allLayoutNodes = layoutWalk(afterLayout);
   check('inserting a saved section structure preserves original content and generates all new IDs', afterLayout.length > JSON.parse(beforeLayout).length && new Set(allLayoutNodes.map((b) => b.id)).size === allLayoutNodes.length && JSON.stringify(afterLayout.slice(0, 2)) === beforeLayout);
   await page.locator('#blocks-undo').click(); check('saved layout insertion is one undo change', await page.locator('#story-blocks').inputValue() === beforeLayout);
+  // Issue #353: a saved layout with a sized photo, inserted into a column, drops the size and alignment and still saves.
+  const sizedForm = new FormData();
+  sizedForm.set('op', 'save'); sizedForm.set('name', 'Synthetic sized photo'); sizedForm.set('blocks', JSON.stringify([{ id: 'a', type: 'image', placement: 'left', width: 40, linesDown: 2 }]));
+  const sized = await (await fetch(BASE + '/api/admin/layouts', { method: 'POST', headers: { Cookie: `__Host-imc_session=${token}`, Origin: BASE }, body: sizedForm })).json();
+  const columnId = JSON.parse(beforeLayout).find((b) => b.type === 'section').content[1][0].id;
+  await page.locator(`[data-select-module="${columnId}"]`).click();
   await openTab(page, 'modules');
+  await openGroupOf(page, '#saved-layout-name');
+  // Saving a layout in the builder reads the list again, which brings in the one just made.
+  await page.locator('#saved-layout-name').fill('Synthetic refresh');
+  await page.locator('#save-story-layout').click();
+  await page.waitForFunction((id) => [...document.getElementById('saved-layout-choice').options].some((o) => o.value === String(id)), sized.id);
+  const deleteLayout = async (id, left) => {
+    await page.locator('#saved-layout-choice').selectOption(String(id));
+    await page.locator('#delete-story-layout').click();
+    await page.waitForFunction((n) => document.getElementById('saved-layout-choice')?.options.length === n, left);
+  };
+  const refresh = await page.locator('#saved-layout-choice').inputValue();
+  await page.locator('#saved-layout-choice').selectOption(String(sized.id));
+  await page.locator('#insert-story-layout').click();
+  const inColumnImage = JSON.parse(await page.locator('#story-blocks').inputValue()).find((b) => b.type === 'section').content[1].find((b) => b.type === 'image');
+  check('a sized photo inserted into a column loses size, alignment and start line, and says so', inColumnImage && !inColumnImage.placement && !inColumnImage.width && !inColumnImage.linesDown && /size, alignment and start line were removed/.test(await page.locator('#module-status').textContent()), inColumnImage);
+  const columnSave = page.waitForResponse((r) => r.url().endsWith('/save') && (r.request().postData() || '').includes(inColumnImage.id));
+  await page.locator('#save-btn').click();
+  check('the draft with that photo in a column saves', (await columnSave).status() === 200);
+  const stored = JSON.parse(db.prepare('SELECT story_blocks FROM drafts WHERE id=?').get(Number(page.url().match(/drafts\/(\d+)/)[1])).story_blocks);
+  check('and is stored in the column', stored.find((b) => b.type === 'section').content[1].some((b) => b.id === inColumnImage.id && !b.placement && !b.width));
+  await page.locator('#blocks-undo').click(); check('that insert is one undo change', await page.locator('#story-blocks').inputValue() === beforeLayout);
+  await openTab(page, 'modules');
+  await openGroupOf(page, '#saved-layout-name');
+  await deleteLayout(sized.id, 3);
+  await deleteLayout(refresh, 2);
+  await page.locator('#saved-layout-choice').selectOption(String(savedLayoutJson.id));
   await page.locator('#delete-story-layout').click(); await page.waitForFunction(() => document.getElementById('saved-layout-choice')?.options.length === 1);
   check('saved layout deletion persists without deleting story content', await page.locator('#story-blocks').inputValue() === beforeLayout && (await (await fetch(BASE + '/api/admin/layouts', { headers: { Cookie: `__Host-imc_session=${token}` } })).json()).layouts.length === 0);
   // Match the save that carries the post-undo blocks, not an earlier in-flight autosave.
