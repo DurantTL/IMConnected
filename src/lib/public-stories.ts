@@ -239,20 +239,26 @@ export async function renderStoryBody(story: PublicStory): Promise<string> {
   return (await renderStoryContent(story)).html;
 }
 
+/** What stands under the headline (recordings, a clip instead of the main photo, a typed item's own media) and what is left
+ * in the text. The story page and the editor's preview share it. */
+export function splitTopMedia(stored: StoryBlock[], type: NonNullable<PublicStory['data']['contentType']> | '', announcement: boolean) {
+  // Issue #259: a video or audio item's own media stands under the headline, and only there.
+  const main = type ? walkStoryBlocks(stored).find((b) => isMainMedia(type, b)) : undefined;
+  const all = main ? withoutBlock(stored, main.id) : stored;
+  const atTop = (b: StoryBlock) => b.type === 'audio' && !!b.top;
+  const instead = (b: StoryBlock) => b.type === 'clip' && !!b.top && !!b.file && !announcement;
+  const blocks = all.filter((b) => !atTop(b) && !instead(b));
+  const mainTop = main ? [main.type === 'video' ? main : { ...main, top: true }] : [];
+  const audioParts = [...mainTop.filter((b) => b.type === 'audio'), ...all.filter(atTop)];
+  const videoParts = [...mainTop.filter((b) => b.type !== 'audio'), ...all.filter(instead)];
+  return { main, blocks, audioParts, videoParts };
+}
+
 export async function renderStoryContent(story: PublicStory): Promise<{ html: string; used: Set<string>; usedPhotoIndices?: Set<number>; /** Recordings shown under the headline (issue #257). */ audioTop?: string; /** A clip shown instead of the main photo (issue #258). */ videoTop?: string }> {
   if (story.data.storyBlocks?.length) {
-    // Issue #259: a video or audio item's own media stands under the headline, and only there.
-    const type = story.data.contentType ?? '';
-    const main = type ? walkStoryBlocks(story.data.storyBlocks).find((b) => isMainMedia(type, b)) : undefined;
-    const all = main ? withoutBlock(story.data.storyBlocks, main.id) : story.data.storyBlocks;
+    const { main, blocks, audioParts, videoParts } = splitTopMedia(story.data.storyBlocks, story.data.contentType ?? '', !!story.data.announcement);
     const audioSrc = (file: string) => `/media/stories/${story.id}/${file}`;
     const videoSrc = audioSrc;
-    const atTop = (b: StoryBlock) => b.type === 'audio' && !!b.top;
-    const instead = (b: StoryBlock) => b.type === 'clip' && !!b.top && !!b.file && !story.data.announcement;
-    const blocks = all.filter((b) => !atTop(b) && !instead(b));
-    const mainTop = main ? [main.type === 'video' ? main : { ...main, top: true }] : [];
-    const audioParts = [...mainTop.filter((b) => b.type === 'audio'), ...all.filter(atTop)];
-    const videoParts = [...mainTop.filter((b) => b.type !== 'audio'), ...all.filter(instead)];
     const audioTop = audioParts.length ? await renderStoryBlocksSafe(audioParts, { audioSrc }) : '';
     const videoHtml = videoParts.length ? await renderStoryBlocksSafe(videoParts, { videoSrc, mainPoster: story.data.image ? { url: story.data.image, alt: story.data.imageAlt } : undefined }) : '';
     // A video item's linked video keeps the width of the words under it.

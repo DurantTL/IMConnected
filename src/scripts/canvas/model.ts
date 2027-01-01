@@ -4,6 +4,8 @@
 //   model/caret.ts    the caret and selection as places in the module list
 //   model/changes.ts  planned changes and typing
 import { order, editable as canType } from '../../lib/canvas-ops';
+import { editorBus } from '../editor-bus';
+import { findPlace } from '../preview-place';
 import type { BuilderBridge } from '../editor-bus';
 import type { Frame } from './frame';
 import { createCaret, type Selection } from './model/caret';
@@ -28,7 +30,7 @@ export function createModel({ root, host, form, bridge, frame }: Setup) {
   });
   const caret = createCaret({ host, frame, bridge, state, drawing });
   const changes = createChanges({ host, bridge, state, drawing, caret, composing: () => model.composing, dragging: () => !!model.isDragging?.() });
-  for (const type of ['pointerdown', 'keydown']) {
+  for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
     doc.addEventListener(type, () => { used = true; }, true);
     host.addEventListener(type, () => { used = true; }, true);
   }
@@ -85,8 +87,28 @@ export function createModel({ root, host, form, bridge, frame }: Setup) {
       drawing.reconcile();
       model.words?.sync();
       // The first drawing arrives later: by then the person may be writing already, and stays where they are.
-      void drawing.render().then(() => { if (focus && !used) model.goTo('body'); });
+      // Asked for a part (from the preview): shown there, with no caret set that would pull the page back to the start.
+      const asked = !!editorBus.openAt;
+      void drawing.render().then(() => { if (asked) void model.showPart(); else if (focus && !used) model.goTo('body'); });
       model.controlsUpdate?.();
+    },
+    /** Scrolls to the line asked for in `editorBus.openAt` and gives the page the keyboard. Never once the person has started. */
+    async showPart() {
+      const at = editorBus.openAt;
+      editorBus.openAt = null;
+      if (used) return;
+      frame.element.focus({ preventScroll: true });
+      // The dashboard can only scroll to a place once the frame is as tall as its page, photos included.
+      const doc = frame.element.contentDocument;
+      const body = doc?.getElementById('article-body');
+      if (!doc || !body) return;
+      await Promise.race([Promise.all([...doc.images].map((img) => img.decode().catch(() => {}))), new Promise((done) => setTimeout(done, 2000))]);
+      if (used) return;
+      frame.element.style.height = `${Math.ceil(doc.documentElement.getBoundingClientRect().height)}px`;
+      frame.element.contentWindow?.scrollTo(0, 0);
+      const target = at ? findPlace(body, at) : null;
+      const tall = !target || target.getBoundingClientRect().height > window.innerHeight / 2;
+      (target ?? frame.element).scrollIntoView({ block: tall ? 'start' : 'center' });
     },
     goTo(where: 'title' | 'body') {
       if (where === 'title') { model.words?.focus('title', true); frame.element.scrollIntoView({ block: 'nearest' }); return; }
@@ -95,6 +117,8 @@ export function createModel({ root, host, form, bridge, frame }: Setup) {
       if (first) caret.set(canType(first) ? { id: first.id, index: 0, offset: 0 } : { id: first.id, index: -1, offset: 0 });
     },
   };
+  // Asked for by a press while the page is already showing: what was done on it before doesn't count.
+  editorBus.showPart = () => { used = false; void model.showPart(); };
   return model;
 }
 export type Model = ReturnType<typeof createModel>;

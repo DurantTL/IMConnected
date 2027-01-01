@@ -22,6 +22,7 @@ import { allowSlowUploads } from '../src/lib/slow-uploads.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { createMediaArchive, extractMediaArchive } from '../src/lib/db/backup-core.mjs';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { previewAnswer } from './preview-answer.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
@@ -460,7 +461,7 @@ try {
     { id: 'pic', type: 'image', photoId: photoA }];
   r = await save(draft, story, 'Synthetic moving pictures');
   check('the module saves: captions, poster, wider, loop inside a column', r.status === 200, r.status === 200 ? '' : await r.text());
-  const preview = await (await post(`/api/admin/drafts/${draft}/preview`, fields(draft, story, 'Synthetic moving pictures'))).json();
+  const preview = await previewAnswer(await post(`/admin/drafts/${draft}/preview`, fields(draft, story, 'Synthetic moving pictures')));
   check('the private preview plays the guarded address and escapes the words', preview.doc.includes(`/api/admin/drafts/${draft}/video?file=${first.file}`) && preview.doc.includes('&lt;b&gt;paragraph') && !preview.doc.includes('<b>paragraph') && preview.doc.includes('.story-clip{'));
   const editorPage = await (await get(`/admin/drafts/${draft}`)).text();
   check('the editor says captions are missing, as advice only, and offers a plain form without JavaScript', editorPage.includes('id="video-advice"') && /<form class="ed-card ed-audio-plain"[^>]*\/video"/.test(editorPage) && editorPage.includes('data-add-module="video"'));

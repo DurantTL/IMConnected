@@ -15,6 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { cleanImage } from '../src/lib/photo-clean.mjs';
+import { previewData } from './preview-answer.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -449,8 +450,11 @@ try {
     check('...the original-post link is a plain, quoted URL', !/href="[^"]*"onmouseover/.test(page.text));
     const inbox = await adminGet('/admin?source=agent&status=all', E1);
     check('...nor does the inbox', inbox.status === 200 && !/<script>alert\("xss"\)/.test(inbox.text));
-    const prev = await adminForm(`/api/admin/drafts/${id}/preview`, E1, { title: d.title, dek: d.dek, author: d.author, church: d.church, body: d.body, section: d.section });
-    check('...nor does the preview (and its link to javascript: is neutralised)', prev.status === 200 && prev.data.ok && !/<script/i.test(prev.data.doc.replace(/<style[\s\S]*?<\/style>/, '')) && !/<img src=x/.test(prev.data.doc) && !/href="javascript:/i.test(prev.data.doc), String(prev.data.doc).slice(0, 300));
+    const prev = await adminForm(`/admin/drafts/${id}/preview`, E1, { title: d.title, dek: d.dek, author: d.author, church: d.church, body: d.body, section: d.section });
+    const shown = previewData(prev.status, prev.text);
+    // A "<" inside a quoted attribute (a photo's description) is only text, as on the public page: look at the tags.
+    const tags = shown.article.replace(/="[^"]*"/g, '=""');
+    check('...nor does the preview (and its link to javascript: is neutralised)', shown.ok && !/<script/i.test(tags) && !/<img src=x/.test(shown.article) && !/href="javascript:/i.test(shown.article), shown.article.slice(0, 300));
     await until(() => emails().length > mailBefore2);
     const html = emails().slice(mailBefore2).map((m) => m.html).join('');
     check('...nor does the editor email', !/<script/i.test(html) && html.includes('&lt;script&gt;'));

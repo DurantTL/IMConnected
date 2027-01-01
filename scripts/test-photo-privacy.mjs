@@ -646,7 +646,7 @@ try {
   const missing = await get('/api/admin/photos/999999', { who: 'writer' });
   check('dashboard: a hidden draft’s photo answers like a missing one', hidden.status === 404 && hidden.status === missing.status && hidden.text === missing.text);
   check('dashboard: signed out is refused', (await get(`/api/admin/photos/${own[0].id}`)).status === 401);
-  const preview = await post(`/api/admin/drafts/${d5}/preview`, { version: ver(d5), title: 'Synthetic picnic', dek: '', section: 'news', area: 'churches', author: 'Synthetic Author', date: '2026-10-01', body: 'A made-up paragraph.\n\n{{photo 1}}' }, 'editor', { Accept: 'application/json' });
+  const preview = await post(`/admin/drafts/${d5}/preview`, { version: ver(d5), title: 'Synthetic picnic', dek: '', section: 'news', area: 'churches', author: 'Synthetic Author', date: '2026-10-01', body: 'A made-up paragraph.\n\n{{photo 1}}' }, 'editor', { Accept: 'application/json' });
   check('dashboard: the preview uses the signed-in address', preview.text.includes(`/api/admin/photos/${own[0].id}`) && !preview.text.includes(`/media/stories/${s5}`), preview.text.slice(0, 200));
   got = await studioGet(`/api/studio-photo?src=${encodeURIComponent(urls[0])}`);
   check('Studio (signed in) may still copy it', got.status === 200);

@@ -602,7 +602,7 @@ const ROUTES: Route[] = [
   route(/^\/(admin\/(find|help)|api\/admin\/find)$/, 'signed-in'),
   route(/^\/api\/admin\/passkeys\/(options|login\/options|register\/options)$/, 'signed-in'),
   route(/^\/api\/admin\/drafts\/\d{1,12}\/[a-z]+$/, 'signed-in'),
-  route(/^\/admin\/drafts\/\d{1,12}\/canvas$/, 'signed-in'),
+  route(/^\/admin\/drafts\/\d{1,12}\/(canvas|preview)$/, 'signed-in'),
   route(/^\/api\/admin\/photos\/\d{1,12}$/, 'signed-in'),
   // Issue #252: the page asks mayReview() again (a section editor needs a section of their own).
   route(/^\/admin\/review$/, ['stories.publish']),

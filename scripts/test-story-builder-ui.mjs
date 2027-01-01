@@ -13,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { deflateSync } from 'node:zlib';
+import { previewAnswer } from './preview-answer.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // Playwright is not a dependency of this repo. PLAYWRIGHT_ROOT (a folder whose node_modules has it) overrides the normal resolution.
@@ -56,6 +57,8 @@ const insertLayout = async (pg, layout) => { await pg.locator('[data-studio-tab=
 const splitModules = async (pg) => { await pg.locator('[data-studio-tab=modules]').click(); await pg.locator('#use-modules').click(); };
 const openPreview = (pg) => pg.locator('[data-studio-preview]').first().click();
 const closePreview = (pg) => pg.locator('[data-preview-close]').click();
+// The preview is drawn when it is opened (issue #347): open it, wait for the drawing, and close it again.
+const redraw = async (pg) => { await openPreview(pg); await pg.waitForFunction(() => document.getElementById('ed-preview-status').textContent === ''); await closePreview(pg); };
 const check = (label, condition) => { assert.ok(condition, label); checks++; console.log(`PASS ${label}`); };
 const server = spawn(process.execPath, ['dist/server/entry.mjs'], {
   cwd: ROOT,
@@ -313,6 +316,7 @@ try {
   const storedPhoto = db.prepare('SELECT * FROM draft_photos WHERE id=?').get(photo.id);
   check('focal settings survive reload in SQLite', storedPhoto.focal_x === x && storedPhoto.focal_y === y);
   check('zoom survives reload in SQLite and the editor form', storedPhoto.zoom === 1.8 && await page.locator(`[name="photo_${photo.id}_zoom"]`).inputValue() === '1.8');
+  await redraw(page);
   await page.waitForFunction(() => {
     const frame = document.getElementById('preview');
     const image = frame?.contentDocument?.querySelector('.story-module-image img');
@@ -493,6 +497,7 @@ try {
   const row = draft();
   check('local Publish creates a live modular story', row.status === 'published' && !!row.slug);
   await openContent(page);
+  await redraw(page);
   await page.waitForFunction(() => document.getElementById('preview')?.contentDocument?.querySelector('[data-module-id]'));
   check('published draft preview renders its saved title and modules from disabled fields', await page.frameLocator('#preview').locator('h1').textContent() === row.title && await page.frameLocator('#preview').locator('[data-module-id]').count() === expected.length);
   check('published draft preview has no editable canvas affordances', await page.frameLocator('#preview').locator('[data-module-id][tabindex], [data-preview-selected]').count() === 0);
@@ -501,8 +506,8 @@ try {
   forgedPreview.set('storyBlocks', 'invalid-json');
   forgedPreview.set(`photo_${photo.id}_focalX`, '0');
   forgedPreview.set(`photo_${photo.id}_zoom`, '3');
-  const closedPreview = await post(`/api/admin/drafts/${id}/preview`, forgedPreview);
-  const closedDoc = await closedPreview.json();
+  const closedPreview = await post(`/admin/drafts/${id}/preview`, forgedPreview);
+  const closedDoc = await previewAnswer(closedPreview);
   check('readonly preview ignores posted replacement content and uses stored photo crop', closedPreview.status === 200 && closedDoc.ok && closedDoc.doc.includes(row.title) && !closedDoc.doc.includes('This unsaved title must be ignored') && closedDoc.doc.includes(`object-position:${x}% ${y}%`) && closedDoc.doc.includes('scale:1.8;'));
 
 
@@ -597,6 +602,7 @@ try {
   check('the chosen option is written into the marker', (await page.locator('#f-body').inputValue()).includes('{{photo 1 right}}'));
   await page.locator('#f-body').evaluate((body) => { body.value = body.value.replace('\n\n{{photo 1 right}}\n\n', ''); body.dispatchEvent(new Event('input', { bubbles: true })); });
   await page.locator('#inline-photo-placement').selectOption('');
+  await redraw(page);
   await page.waitForFunction(() => document.getElementById('preview')?.contentDocument?.querySelector('.story-inline-photo img'));
   check('Markdown private preview resolves the marker through the authenticated photo endpoint', await page.frameLocator('#preview').locator('.story-inline-photo img').getAttribute('src').then((src) => /^\/api\/admin\/photos\/\d+$/.test(src)));
   const inlineSave = page.waitForResponse((response) => response.url() === BASE + `/api/admin/drafts/${legacyId}/save` && response.request().method() === 'POST');
@@ -647,6 +653,7 @@ try {
   check('Gallery duplication uses a new module ID and retains photo ordering', JSON.parse(await page.locator('#story-blocks').inputValue()).at(-1).id !== visualOrdered.at(-1).id);
   await page.locator('#blocks-undo').click();
   check('Gallery duplication can be undone atomically', JSON.stringify(JSON.parse(await page.locator('#story-blocks').inputValue())) === JSON.stringify(visualOrdered));
+  await redraw(page);
   await page.waitForFunction(() => document.getElementById('preview')?.contentDocument?.querySelectorAll('.story-inline-gallery img').length === 2);
   const visualSave = page.waitForResponse((response) => response.url() === BASE + `/api/admin/drafts/${legacyId}/save` && response.request().method() === 'POST');
   await page.locator('#save-btn').click(); assert.equal((await visualSave).status(), 200);
@@ -670,6 +677,7 @@ try {
   await openPhotos(page); await page.locator('[name="photo_' + flyerPhotoId + '_alt"]').fill('Corrected synthetic flyer description'); await openContent(page);
   await addModule(page, 'video'); await page.locator('[data-module-field=label]').fill('Synthetic event overview'); await page.locator('[data-module-field=url]').fill('https://vimeo.com/12345678');
   await addModule(page, 'button'); await page.locator('[data-module-field=label]').fill('Event page'); await page.locator('[data-module-field=url]').fill('https://example.invalid/event');
+  await redraw(page);
   await page.waitForFunction(() => { const doc = document.getElementById('preview')?.contentDocument; return doc?.querySelector('.story-flyer img') && doc.querySelectorAll('.story-module-video a').length === 2; });
   check('announcement private preview shows the full flyer and safe provider links without players', await page.frameLocator('#preview').locator('iframe,[data-load-video]').count() === 0 && await page.frameLocator('#preview').locator('.story-flyer img').evaluate((img) => img.alt === 'Corrected synthetic flyer description' && !img.style.scale && !img.style.aspectRatio.includes('16')));
   const announcementSave = page.waitForResponse((response) => response.url() === BASE + `/api/admin/drafts/${legacyId}/save` && response.request().method() === 'POST');
@@ -709,8 +717,8 @@ try {
   legacyId = await createLegacy(); await saveLegacy('one', 'Synthetic inline flyer.\n\n{{photo 1}}\n\nEvent summary.'); await uploadLegacy();
   const markerForm = new FormData(); for (const [key, value] of Object.entries({ version: legacyDraft().updated_at, title: 'Synthetic inline flyer', author: 'Synthetic Editor', section: 'news', area: 'conference', date: legacyDraft().date, body: legacyDraft().body, announcementKind: 'announcement' })) markerForm.set(key, String(value));
   assert.equal((await post(`/api/admin/drafts/${legacyId}/save`, markerForm)).status, 200);
-  const markerPreview = await (await post(`/api/admin/drafts/${legacyId}/preview`, markerForm)).json();
-  check('announcement inline marker preview shows one full flyer', (markerPreview.doc.match(/<img /g) || []).length === 1 && markerPreview.doc.includes('story-inline-photo story-flyer'));
+  const markerPreview = await previewAnswer(await post(`/admin/drafts/${legacyId}/preview`, markerForm));
+  check('announcement inline marker preview shows one full flyer', (markerPreview.article.match(/<img /g) || []).length === 1 && markerPreview.doc.includes('story-inline-photo story-flyer'));
   await publishLegacy(); check('announcement inline marker publishes one full flyer with no crop', await publicPage.locator('article img').count() === 1 && await publicPage.locator('.story-flyer img').evaluate((img) => !img.style.scale && img.style.aspectRatio === 'auto'));
   await publicPage.goto(BASE + '/announcements/');
   check('public board lists live event and announcement types and exposes navigation', await publicPage.locator('[data-board-kind=event]').count() === 1 && await publicPage.locator('[data-board-kind=announcement]').count() === 1 && await publicPage.locator('.nav a[aria-current=page][href="/announcements/"]').count() === 1);
@@ -765,8 +773,8 @@ try {
   await page.getByLabel('Section columns', { exact: true }).selectOption('1');
   check('changing to one column preserves all children in reading order', JSON.parse(await page.locator('#story-blocks').inputValue()).at(-1).content[0].length === 3);
   await page.locator('#blocks-undo').click();
-  await page.waitForFunction((id) => document.getElementById('preview')?.contentDocument?.querySelector(`[data-module-id="${id}"]`), section.content[1][0].id);
   await openPreview(page);
+  await page.waitForFunction((id) => document.getElementById('preview')?.contentDocument?.querySelector(`[data-module-id="${id}"]`), section.content[1][0].id);
   await page.frameLocator('#preview').locator(`[data-module-id="${section.content[1][0].id}"]`).focus(); await page.frameLocator('#preview').locator(`[data-module-id="${section.content[1][0].id}"]`).press('Enter');
   check('keyboard canvas selection opens a nested child inspector', await page.locator('[data-module-field=text]').inputValue() === 'Synthetic right column text.');
   const beforeLayout = await page.locator('#story-blocks').inputValue();
@@ -846,7 +854,7 @@ try {
     await page.goto(BASE + `/admin/drafts/${agentId}`);
     await page.evaluate((key) => localStorage.removeItem(key), layoutKey);
     await page.reload();
-    await page.waitForFunction(() => document.getElementById('preview')?.srcdoc?.length > 50);
+    await page.waitForLoadState('networkidle');
     check('an agent draft opens with its Markdown Body text editor in the canvas and Split into modules offered in the sidebar', await page.locator('#f-body').isVisible() && await page.locator('[data-split-modules]').isVisible() && await page.locator('#use-modules').isVisible() && await page.locator('[data-studio-tab=module]').isHidden());
     await openTab(page, 'settings');
     check('the agent note is under Story settings, in Submitter & notes', (await page.locator('#studio-panel-notes').innerText()).includes('Synthetic agent note.'));

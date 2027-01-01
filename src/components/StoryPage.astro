@@ -57,6 +57,8 @@ interface Props {
   audioTop?: string;
   /** A clip shown instead of the main photo (issue #258), rendered. */
   videoTop?: string;
+  /** The editor's private preview (issue #347): what the frame may load, and what to tell the editor about the page. */
+  preview?: { policy: string; notes: string[] };
 }
 const { story, related } = Astro.props;
 const sizeOf = Astro.props.sizeOf ?? mediaPhotoSize;
@@ -139,8 +141,8 @@ const sectionAccents = !Astro.isPrerendered && (Astro.locals.appearance ??= read
 const dropCap = design === 'feature' && !!d.dropCap && !!Astro.props.dropCapFits;
 // Issue #198: the Feature opening photo settles once; never in an administrator's preview.
 const settles = design === 'feature' && !/^\/admin(\/|$)/.test(Astro.url.pathname);
-const announcementDetails = await renderAnnouncementDetails(d.announcement);
-const liveBox = type === 'live' ? renderLive(d.liveStream, d.title) : '';
+const announcementDetails = await renderAnnouncementDetails(d.announcement, !!Astro.props.preview);
+const liveBox = type === 'live' ? renderLive(d.liveStream, d.title, !!Astro.props.preview) : '';
 const documentBox = type === 'document' && d.documentLink ? renderDocument(d.documentLink, d.title) : '';
 // Issue #191: "Updated" shows the latest public change; corrections are all listed, oldest first. Plain text.
 const day = (value: string) => formatDate(new Date(`${value}T00:00:00.000Z`));
@@ -152,7 +154,10 @@ const crumbs = breadcrumbData(section ? { key: d.section, label: section.label }
 const hasAudio = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'audio' && (b.file || b.url));
 const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'clip' && b.file);
 ---
-<Base title={d.searchTitle || d.title} description={d.searchDescription || d.dek} image={d.image} imageAlt={d.imageAlt} type="article" current={d.section} lang={language}>
+<Base title={d.searchTitle || d.title} description={d.searchDescription || d.dek} image={d.image} imageAlt={d.imageAlt} type="article" current={d.section} lang={language} noindex={!!Astro.props.preview}>
+  {Astro.props.preview && <meta slot="head" http-equiv="Content-Security-Policy" content={Astro.props.preview.policy} />}
+  {/* The frame allows no new windows, so with this a press on any link in the preview does nothing, even while it loads. */}
+  {Astro.props.preview && <base slot="head" target="_blank" />}
   <style is:inline slot="head" set:html={INLINE_MEDIA_CSS}></style>{others_.length > 0 && <Fragment slot="head">{versions.map((v) => <link rel="alternate" hreflang={v.code} href={versionUrl(v.slug)} />)}<link rel="alternate" hreflang="x-default" href={versionUrl(fallback!.slug)} /><style is:inline set:html={SWITCH_CSS}></style></Fragment>}
   {usesPhotoSize(d.storyBlocks) && <style is:inline slot="head" set:html={PHOTO_SIZE_CSS}></style>}
   {withOpening && <style is:inline slot="head" set:html={fontFaces(openingFonts(snapshot!.design)) + canvasCss + openingCss + withOpening.css}></style>}
@@ -174,6 +179,7 @@ const hasClip = walkStoryBlocks(d.storyBlocks ?? []).some((b) => b.type === 'cli
   })} />}
   {[event && (language ? { ...event, inLanguage: language } : event), video, crumbs].map((data) => data && <script type="application/ld+json" slot="head" set:html={jsonLd(data)} />)}
   <div class="wrap">
+    {Astro.props.preview?.notes.map((note) => <p class="design-note" style="font:600 .85rem/1.5 var(--sans);background:var(--accent-pale);border:1px solid var(--accent);color:var(--ink);padding:8px 10px;margin:12px 0 0">{note}</p>)}
     <article class={designed ? `article design-${design === 'photoEssay' ? 'essay' : scenes ? 'scenes' : 'feature'}${dropCap ? ' has-drop-cap' : ''}` : 'article'} data-sec={d.section}>
       <nav class="article-breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a>{section && <><span aria-hidden="true">/</span><a href={`/${d.section}/`}>{section.label}</a></>}</nav>
       {withOpening && <div {...L}><Fragment set:html={withOpening.html} />{(openingNotes.length > 0 || d.photoCredit) && <div class="opening-notes">{openingNotes.map((note) => <p class="photo-caption">{note}</p>)}{d.photoCredit && <p class="photo-credit">Photo: {d.photoCredit}</p>}</div>}</div>}

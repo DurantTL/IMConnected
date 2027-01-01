@@ -284,6 +284,9 @@ function libraryPhoto() {
   run("INSERT OR IGNORE INTO library_photos (sha256, uploaded, ext, bytes, alt, created_at, updated_at) VALUES (?, 1, 'png', ?, 'Synthetic library photo', 1, 1)", LIB, LIB_BYTES.length);
 }
 
+// The editor's preview is a page (issue #347); everything else is an action of the draft API.
+const draftUrl = (id, action) => (action === 'preview' ? `/admin/drafts/${id}/preview` : `/api/admin/drafts/${id}/${action}`);
+
 // ---- the matrix ----
 const WHO = ['out', 'writer', 'editor', 'admin'];
 const KINDS = ['own', 'other', 'form', 'agent', 'live'];
@@ -342,11 +345,12 @@ async function actionMatrix() {
       c.prepare?.(d);
       const fields = c.fields(d);
       const before = snapshot();
-      const r = await req(who === 'out' ? null : who, 'POST', `/api/admin/drafts/${d.id}/${action}`, fields, { Accept: 'application/json' });
+      const r = await req(who === 'out' ? null : who, 'POST', draftUrl(d.id, action), fields, { Accept: 'application/json' });
       const changed = snapshot() !== before;
       const label = `${who} ${c.name} on ${kind}: ${r.status} ${r.loc} ${r.text.slice(0, 120)}`;
       const refused = (status) => check(`refused ${status} and unchanged: ${who} ${c.name} on ${kind}`, r.status === status && !changed, label + (changed ? ' CHANGED' : ''));
-      if (who === 'out') refused(401);
+      if (who === 'out' && action === 'preview') check(`refused to sign-in and unchanged: ${c.name} on ${kind}`, r.status >= 300 && r.status < 400 && r.loc.includes('/admin/login') && !changed, label);
+      else if (who === 'out') refused(401);
       else if (who === 'writer') {
         if (kind !== 'own') refused(404);
         else if (!WRITER_ALLOWED.has(c.name)) refused(403);
@@ -441,6 +445,8 @@ async function routeMatrix() {
     'admin/drafts/[id]/notes.astro': [`/admin/drafts/${own.id}/notes`, all('login', 200)],
     // The new editor's canvas (issue #221): a GET goes back to the editor; what it renders is tested in test-canvas-editor.mjs.
     'admin/drafts/[id]/canvas.astro': [`/admin/drafts/${own.id}/canvas`, s('login', 303, 303, 303)],
+    // The editor's preview (issue #347): the same.
+    'admin/drafts/[id]/preview.astro': [`/admin/drafts/${own.id}/preview`, s('login', 303, 303, 303)],
     'admin/2fa/index.astro': ['/admin/2fa', all('login', 302)],
     // Existing behaviour, not a role: someone with no second factor may enroll, someone who has one may not.
     'admin/2fa/setup.astro': ['/admin/2fa/setup', s('login', 200, 403, 403)],
@@ -797,6 +803,7 @@ function guard(covered) {
   check('every admin route exports only the HTTP methods the matrix covers', wrong.length === 0, wrong.join());
   const src = fs.readFileSync(path.join(ROOT, 'src/pages/api/admin/drafts/[id]/[action].ts'), 'utf8');
   const actions = [.../const ACTIONS[^=]*= \{([^}]*)\}/.exec(src)[1].matchAll(/(\w+): '/g)].map((m) => m[1]);
+  actions.push('preview'); // a page now (issue #347), still in the matrix
   check('every draft action is in the test matrix', actions.length >= 8 && actions.every((a) => ACTION_CASES[a]) && Object.keys(ACTION_CASES).every((a) => actions.includes(a)), actions.join());
   const ops = /\^\(([a-z|]+)\):/.exec(src)[1].split('|');
   check('every photo operation is in the test matrix', ops.every((op) => ACTION_CASES.photos.some((c) => c.name === op)), ops.join());
@@ -947,7 +954,7 @@ function person(name, sections, access = 'section') {
 }
 const setSections = (name, sections) => { run('DELETE FROM user_sections WHERE user_id = ?', PEOPLE[name].id); for (const k of sections) run('INSERT INTO user_sections (user_id, section) VALUES (?, ?)', PEOPLE[name].id, k); };
 const post = (who, url, fields, headers = { Accept: 'application/json' }) => req(who, 'POST', url, fields, headers);
-const act = (who, id, action, fields) => post(who, `/api/admin/drafts/${id}/${action}`, fields);
+const act = (who, id, action, fields) => post(who, draftUrl(id, action), fields);
 const listed = (fields, name, values) => { const p = new URLSearchParams(fields); for (const v of values) p.append(name, v); return p; };
 const extrasOf = (id) => JSON.parse(draftRow(id).additional_sections).sort().join();
 

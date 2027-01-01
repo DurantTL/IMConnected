@@ -3,6 +3,7 @@
 // This file is all that loads with the editor page: the canvas's own code (app.ts and what it uses) is fetched the first
 // time the new editor is shown.
 import { readView, writeView } from './preference';
+import { editorBus } from '../editor-bus';
 import { initPanel } from './panel';
 
 const root = document.querySelector<HTMLElement>('.editor-studio');
@@ -34,19 +35,23 @@ if (root && host && toggle && form) {
           panel?.watch(host.querySelector<HTMLIFrameElement>('iframe.cv-frame')!);
           return made;
         }));
-        if (!shown) return;
+        if (!shown) { editorBus.openAt = null; return; }
         // An earlier failure is over.
         if (failed) { failed = false; note.textContent = ''; note.hidden = true; }
         canvas.open(focus);
       } catch {
         started = null;
         failed = true;
+        editorBus.openAt = null;
         // A tool bar with nothing behind it would only mislead.
         bar.hidden = true;
         note.hidden = false;
         note.textContent = 'The new editor could not be opened here. Nothing is lost: use “Back to the classic editor”.';
       }
-    } else if (focus) toggle!.focus();
+    } else {
+      editorBus.openAt = null;
+      if (focus) toggle!.focus();
+    }
   }
 
   toggle.hidden = false;

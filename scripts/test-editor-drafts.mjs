@@ -11,6 +11,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { previewData } from './preview-answer.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -81,6 +82,7 @@ class Client {
     for (const f of files) fd.append(f.name ?? 'photos', new Blob([f.bytes]), f.filename);
     return this.req('POST', u, fd);
   }
+  async preview(u, fields) { const r = await this.form(u, fields); r.data = previewData(r.status, r.text); return r; }
   async json(u, fields) { const r = await this.form(u, fields); try { r.data = JSON.parse(r.text); } catch { r.data = {}; } return r; }
 }
 const c1 = new Client(E1);
@@ -291,10 +293,10 @@ let A, slugA;
   r = await c1.json(`/api/admin/drafts/${A}/revisions`, { version: version(A), revisionId: origRev.id });
   check('restoring that revision brings the caption back', r.data.ok && q('SELECT caption FROM draft_photos WHERE id = ?', capPhotos[0].id)[0].caption === 'Volunteers sort boxes at the food drive.', r.text);
   const modBlocks = JSON.stringify([{ id: 'm1', type: 'image', photoId: capPhotos[0].id }, { id: 'm2', type: 'gallery', columns: 2, photos: [{ photoId: capPhotos[0].id }, { photoId: capPhotos[1].id }] }, { id: 'm3', type: 'flyer', photoId: capPhotos[1].id }]);
-  r = await c1.json(`/api/admin/drafts/${A}/preview`, { ...baseFields({ body: '' }), storyBlocks: modBlocks, [`photo_${capPhotos[0].id}_caption`]: 'Unsaved <i>preview</i> caption' });
+  r = await c1.preview(`/admin/drafts/${A}/preview`, { ...baseFields({ body: '' }), storyBlocks: modBlocks, [`photo_${capPhotos[0].id}_caption`]: 'Unsaved <i>preview</i> caption' });
   const pvCaps = [...(r.data.doc ?? '').matchAll(/<figcaption class="photo-caption">([\s\S]*?)<\/figcaption>/g)].map((m) => m[1]);
   check('the private preview shows captions for image, gallery and flyer modules (unsaved text, escaped)', pvCaps.length === 4 && pvCaps[0] === 'Unsaved &lt;i&gt;preview&lt;/i&gt; caption' && pvCaps[1] === pvCaps[0] && pvCaps[3].startsWith('&lt;script&gt;') && !(r.data.doc ?? '').includes('<i>preview'), JSON.stringify(pvCaps) + r.text.slice(0, 600));
-  r = await c1.json(`/api/admin/drafts/${A}/preview`, { ...baseFields({ body: 'Intro.\n\n{{photo 2}}\n\nEnd.' }), [`photo_${capPhotos[1].id}_caption`]: 'Marker preview caption' });
+  r = await c1.preview(`/admin/drafts/${A}/preview`, { ...baseFields({ body: 'Intro.\n\n{{photo 2}}\n\nEnd.' }), [`photo_${capPhotos[1].id}_caption`]: 'Marker preview caption' });
   check('...and for an inline {{photo N}} marker', (r.data.doc ?? '').includes('<figcaption class="photo-caption">Marker preview caption</figcaption>'), (r.data.doc ?? '').slice(-400));
   r = await c1.json(`/api/admin/drafts/${A}/save`, { version: version(A), ...baseFields({ dek: 'Updated: sign up this Sabbath.', body: 'Camp meeting is **almost here**. Please sign up.' }) });
   check('the loaded draft saves', r.data.ok);
@@ -369,13 +371,14 @@ let H, slugH;
   check('...it shows the text escaped instead', page.includes('&lt;script&gt;alert(1)&lt;/script&gt;') && page.includes('&lt;img src=x onerror=alert(1)&gt;'));
   const scripts = [...page.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1].trim()).filter(Boolean);
   check('the only scripts on the page are our own bundle (no inline script holds user text)', scripts.every((s) => !s.includes('alert(')), scripts.join('|').slice(0, 200));
-  const pv = await c1.json(`/api/admin/drafts/${H}/preview`, { ...hostile });
+  const pv = await c1.preview(`/admin/drafts/${H}/preview`, { ...hostile });
   const doc = pv.data.doc || '';
-  check('the preview renders', pv.status === 200 && pv.data.ok && doc.includes('<article>'));
-  check('the preview holds no live markup from user text', bad.every((s) => !doc.includes(s)) && !/<script\b/i.test(doc.replace(/<meta[^>]*>/g, '')) && !/\bon[a-z]+\s*=\s*alert/i.test(doc.replace(/&lt;[^]*?&gt;/g, '')), bad.filter((s) => doc.includes(s)).join(' | ') + (/<script\b/i.test(doc) ? ' <script> present' : ''));
+  check('the preview renders', pv.status === 200 && pv.data.ok && doc.includes('<article'));
+  const shownArticle = pv.data.article;
+  check('the preview holds no live markup from user text', bad.every((s) => !shownArticle.includes(s)) && !/<script\b/i.test(shownArticle) && !/\bon[a-z]+\s*=\s*alert/i.test(shownArticle.replace(/&lt;[^]*?&gt;/g, '')), bad.filter((s) => shownArticle.includes(s)).join(' | ') + (/<script\b/i.test(shownArticle) ? ' <script> present' : ''));
   check('...and unsafe link targets are replaced', !/href="javascript/i.test(doc) && !/src="data:/i.test(doc) && doc.includes('href="https://example.test/page"'));
-  check('...Markdown the editor types is rendered (blockquote, bold, link)', (await c1.json(`/api/admin/drafts/${H}/preview`, { title: 'T', body: '> q\n\n**b** [l](https://example.test/)' })).data.doc.match(/<blockquote>[\s\S]*<strong>b<\/strong>[\s\S]*<a href="https:\/\/example.test\/"/));
-  check('...with a CSP that forbids scripts', /Content-Security-Policy" content="default-src 'none'/.test(doc));
+  check('...Markdown the editor types is rendered (blockquote, bold, link)', (await c1.preview(`/admin/drafts/${H}/preview`, { title: 'T', body: '> q\n\n**b** [l](https://example.test/)' })).data.doc.match(/<blockquote>[\s\S]*<strong>b<\/strong>[\s\S]*<a href="https:\/\/example.test\/"/));
+  check('...with a CSP that forbids scripts', /Content-Security-Policy" content="default-src (&#39;|')none/.test(doc));
 
   // publish: the javascript: link is refused until it is removed
   const storiesBefore = storyCount();
@@ -484,13 +487,13 @@ let H, slugH;
   await c1.form('/api/admin/stories/unpublish', { slug: slugM });
 
   // the private preview may load only the story's own photos
-  const pv = await c1.json(`/api/admin/drafts/${M}/preview`, { title: 'T', body: '![a](/api/admin/users) ![b](/admin/drafts/1) ![c](/api/admin/photos/1) ![d](/media/stories/x/y.jpg) ![e](https://example.test/p.jpg)' });
+  const pv = await c1.preview(`/admin/drafts/${M}/preview`, { title: 'T', body: '![a](/api/admin/users) ![b](/admin/drafts/1) ![c](/api/admin/photos/1) ![d](/media/stories/x/y.jpg) ![e](https://example.test/p.jpg)' });
   const pdoc = pv.data.doc || '';
   check('preview: an image pointing at another same-origin path is removed', !pdoc.includes('/api/admin/users') && !pdoc.includes('/admin/drafts/1'), pdoc.slice(-400));
-  const own = await c1.json(`/api/admin/drafts/${M}/preview`, { title: 'T', body: `![x](${BASE}/api/admin/users) ![y](${BASE.replace('http:', 'https:')}/api/admin/users) ![z](https://example.test/p.jpg)` });
+  const own = await c1.preview(`/admin/drafts/${M}/preview`, { title: 'T', body: `![x](${BASE}/api/admin/users) ![y](${BASE.replace('http:', 'https:')}/api/admin/users) ![z](https://example.test/p.jpg)` });
   check('preview: an https address on the site\'s own host is removed, another host\'s image is kept', !(own.data.doc || '').includes('/api/admin/users') && (own.data.doc || '').includes('https://example.test/p.jpg'), (own.data.doc || '').slice(-300));
   const host = new URL(BASE).hostname;
-  const dot = await c1.json(`/api/admin/drafts/${M}/preview`, { title: 'T', body: `![d](https://${host}./api/admin/users) ![u](https://${host.toUpperCase()}/api/admin/users)` });
+  const dot = await c1.preview(`/admin/drafts/${M}/preview`, { title: 'T', body: `![d](https://${host}./api/admin/users) ![u](https://${host.toUpperCase()}/api/admin/users)` });
   check('preview: a trailing-dot or upper-case spelling of the site\'s own host is removed too', !(dot.data.doc || '').includes('/api/admin/users'), (dot.data.doc || '').slice(-300));
   check('...the story\'s own photo paths are kept', pdoc.includes('src="/api/admin/photos/1"') && pdoc.includes('src="/media/stories/x/y.jpg"'));
 }
@@ -940,10 +943,10 @@ if (browser) {
     // hostile draft in a real browser: the editor, the preview and the mobile tabs
     await page.goto(`${BASE}/admin/drafts/${H}`);
     await page.waitForSelector('#preview', { state: 'attached' });
-    await page.waitForFunction(() => document.getElementById('preview').srcdoc.length > 50);
     check('390px: the editor has no horizontal scroll', await noOverflow());
     await page.locator('[data-studio-preview]').first().click();
-    await page.waitForTimeout(500);
+    // The preview is drawn when it is opened (issue #347).
+    await page.frameLocator('#preview').locator('#article-body').waitFor();
     const sandbox = await page.getAttribute('#preview', 'sandbox');
     check('the preview allows authenticated same-origin photos but never scripts', sandbox === 'allow-same-origin' && !sandbox.includes('allow-scripts'));
     const frame = page.frameLocator('#preview');

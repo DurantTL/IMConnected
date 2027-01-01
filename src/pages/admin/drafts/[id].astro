@@ -416,7 +416,7 @@ const BAR_NAMES: Record<string, string> = {
             <div class="cv-page" data-canvas-page></div>
             <div class="cv-menu" data-canvas-menu role="menu" aria-label="Add to the story" hidden></div>
           </div>
-          <form id="draft-form" method="post" action={`/api/admin/drafts/${draft.id}/save`} data-save={`/api/admin/drafts/${draft.id}/save`} data-preview={`/api/admin/drafts/${draft.id}/preview`} data-revisions={`/api/admin/drafts/${draft.id}/revisions`}>
+          <form id="draft-form" method="post" action={`/api/admin/drafts/${draft.id}/save`} data-save={`/api/admin/drafts/${draft.id}/save`} data-preview={`/admin/drafts/${draft.id}/preview`} data-revisions={`/api/admin/drafts/${draft.id}/revisions`}>
             <input type="hidden" name="version" value={draft.updatedAt} />
             <fieldset disabled={!editable} class="ed ed-canvas-fields">
               <section class="ed-card ed-step" id="ed-details" aria-labelledby="ed-details-heading" data-card-group data-group="details">
@@ -1021,6 +1021,8 @@ const BAR_NAMES: Record<string, string> = {
           <h2 id="ed-preview-title">Draft preview</h2>
           <span class="ed-chip">{draft.live ? 'Live' : 'Not live'}</span>
           <div class="sb-preview-tools" role="group" aria-label="Preview width"><button type="button" data-preview-width="desktop" aria-pressed="true">Desktop</button><button type="button" data-preview-width="phone" aria-pressed="false">Phone</button></div>
+          <p class="ed-preview-status" id="ed-preview-status" role="status"></p>
+          {editable && <button type="button" class="ed-btn primary" data-preview-edit hidden>Edit on the page</button>}
           <button type="button" class="ed-btn" data-preview-close>Close preview</button>
         </div>
         <iframe id="preview" title="Story preview" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
