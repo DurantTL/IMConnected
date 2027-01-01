@@ -74,6 +74,27 @@ try {
     const want = BODY.replace('in it.', 'in it. Typed \\*here\\*.').replace('## A made-up heading', '## A made-up heading changed');
     check(`${width}: saved as the Markdown it was, with only the typed words added`, saved.body === want, JSON.stringify(saved.body));
     check(`${width}: the headline is saved`, saved.title === 'Synthetic new headline');
+    // Typing goes on after a save, and words typed while the page redraws itself are kept.
+    await page.route(`**/admin/review?draft=${id}`, async (route) => { await new Promise((r) => setTimeout(r, 1200)); await route.continue(); });
+    await end(lines.nth(2));
+    await page.keyboard.type(' Second round.');
+    await page.locator('[data-save]').click();
+    await page.locator('#rv-status', { hasText: 'Saved.' }).waitFor();
+    await end(lines.nth(2));
+    await page.keyboard.type(' Typed slowly while the page redraws itself.', { delay: 45 });
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('!  ');
+    await page.unroute(`**/admin/review?draft=${id}`);
+    await page.locator('[data-save]').click();
+    await page.locator('#rv-status', { hasText: 'Saved.' }).waitFor();
+    await page.waitForTimeout(300);
+    check(`${width}: typing after a save and during its redraw is all kept`, row().body.includes('plain and simple. Second round. Typed slowly while the page redraws itself!'), JSON.stringify(row().body));
+    check(`${width}: no unseen non-breaking spaces are stored`, !row().body.includes('\u00a0'));
+    await end(lines.nth(1));
+    await page.keyboard.type(' in C #');
+    await page.locator('[data-save]').click();
+    await page.locator('#rv-status', { hasText: 'Saved.' }).waitFor();
+    check(`${width}: a # at the end of a heading is kept`, row().body.includes('## A made-up heading changed in C \\#'), JSON.stringify(row().body));
     // Typed into the text box: the lines stop until the next save, so older words can't come back over them.
     await page.locator('#rv-words summary').click();
     await page.locator('textarea[name="body"]').fill('Made-up words from the box.');
@@ -88,6 +109,24 @@ try {
   await page.goto(`${BASE}/admin/review?draft=${fenced}`);
   check('text that parts would change the meaning of is drawn whole', await page.locator('.rv-text [data-part]').count() === 0 && await page.locator('.rv-text pre').count() === 1);
   await context.close();
+  { // Publish saves what was typed on the story first.
+    db.prepare('UPDATE drafts SET title = ?, body = ? WHERE id = ?').run('Synthetic typed story', BODY, id);
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await context.addCookies([{ name: '__Host-imc_session', value: token, domain: 'localhost', path: '/', secure: true }]);
+    const page = await context.newPage();
+    await page.goto(`${BASE}/admin/review?draft=${id}`);
+    await page.waitForLoadState('networkidle');
+    await page.locator('.rv-text .rv-type').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type(' Before publishing.');
+    await page.locator('[data-confirm="publish"] summary').click();
+    await page.getByRole('button', { name: 'Yes, publish now' }).click();
+    await page.waitForURL(/[?&]n=published/);
+    const story = db.prepare('SELECT body FROM stories').get();
+    check('Publish saves the words typed on the story and publishes them', !!story && story.body.includes('Before publishing.'), JSON.stringify(story));
+    await context.close();
+  }
+
   check('no script errors', errors.length === 0, errors.join(' | '));
 } finally {
   await browser?.close();

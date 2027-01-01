@@ -23,7 +23,13 @@ if (form) {
   form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && (e.target as Element).matches('.rv-headline, textarea.rv-dek')) e.preventDefault(); });
   const noted = () => Array.from(form.querySelectorAll<HTMLTextAreaElement>('textarea[data-keep]')).some((t) => t.value.trim());
   window.addEventListener('beforeunload', (e) => { if (!leaving && (dirty || noted() || magazineUnsaved())) e.preventDefault(); });
-  const stay = () => { leaving = false; for (const f of words()) f.disabled = false; };
+  // The story's lines stop taking words while the page is on its way, as the fields do.
+  const lines = () => Array.from(form.querySelectorAll<HTMLElement>('.rv-text .rv-type'));
+  const stay = () => {
+    leaving = false;
+    for (const f of words()) f.disabled = false;
+    for (const line of lines()) if (line.dataset.held !== undefined) { delete line.dataset.held; line.setAttribute('contenteditable', 'true'); }
+  };
   window.addEventListener('pageshow', stay);
 
   /** The story and the checks as they are after a save, in place of the ones drawn before it. */
@@ -34,9 +40,11 @@ if (form) {
       if (!res.ok || !fresh || (fresh.querySelector('[name="version"]') as HTMLInputElement).value !== version.value) return;
       for (const part of ['.rv-text', '.rv-checks', '.rv-jump']) {
         const now = form!.querySelector(part), next = fresh.querySelector(part);
-        if (now && next && !now.contains(document.activeElement)) now.replaceWith(document.importNode(next, true));
+        if (!now || !next || now.contains(document.activeElement)) continue;
+        now.replaceWith(document.importNode(next, true));
+        // Only a story drawn afresh is made typable again: lines someone is in are never rebuilt under them.
+        if (part === '.rv-text') story();
       }
-      story();
     } catch { /* the words are saved; the drawn story follows with the next page */ }
   }
 
@@ -92,6 +100,7 @@ if (form) {
       leaving = true;
       // Nothing was left unsaved, so the words are not sent again: an unchanged draft is not saved over.
       for (const f of words()) f.disabled = true;
+      for (const line of lines()) if (line.isContentEditable) { line.dataset.held = ''; line.setAttribute('contenteditable', 'false'); }
       ours = true;
       form.requestSubmit(button);
       ours = false;
