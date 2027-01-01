@@ -3,6 +3,7 @@
 import { startDock } from './editor-dock';
 import { appRefused, startPresence } from './editor-presence';
 import { magazineUnsaved, saveMagazine } from './magazine-choice';
+import { typeOnStory } from './review-story';
 
 const form = document.getElementById('rv-form') as HTMLFormElement | null;
 if (form) {
@@ -16,6 +17,10 @@ if (form) {
   let dirty = false, edits = 0, leaving = false, busy = false, ours = false;
   form.addEventListener('input', (e) => { if ((e.target as Element).matches('[data-word]')) { dirty = true; edits++; } });
   // A note typed for "Ask for changes" or "Reject" is lost by leaving just as much.
+  // The headline, summary and text are typed on where they stand (issue #346). The two lines take no line breaks.
+  const story = () => typeOnStory(form, (message) => { status.textContent = message; });
+  story();
+  form.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing && (e.target as Element).matches('.rv-headline, textarea.rv-dek')) e.preventDefault(); });
   const noted = () => Array.from(form.querySelectorAll<HTMLTextAreaElement>('textarea[data-keep]')).some((t) => t.value.trim());
   window.addEventListener('beforeunload', (e) => { if (!leaving && (dirty || noted() || magazineUnsaved())) e.preventDefault(); });
   const stay = () => { leaving = false; for (const f of words()) f.disabled = false; };
@@ -31,6 +36,7 @@ if (form) {
         const now = form!.querySelector(part), next = fresh.querySelector(part);
         if (now && next && !now.contains(document.activeElement)) now.replaceWith(document.importNode(next, true));
       }
+      story();
     } catch { /* the words are saved; the drawn story follows with the next page */ }
   }
 

@@ -20,7 +20,13 @@
 .rv textarea, .rv input[type='text'], .rv input[type='datetime-local'] { display: block; box-sizing: border-box; width: 100%; min-height: 44px; margin-top: 4px; padding: 10px 12px; font: inherit; font-weight: 400; color: var(--adm-ink, #243640); background: var(--adm-card, #fff); border: 1px solid var(--adm-field, #6f8591); border-radius: var(--adm-field-radius, 10px); resize: vertical; }
 .rv textarea.rv-headline { font-size: 1.45rem; font-weight: 700; line-height: 1.25; }
 .rv textarea.rv-dek, p.rv-dek { font-size: 1.1rem; }
-.rv-text { margin: 16px 0; line-height: 1.65; }
+.rv-text { margin: 16px 0; font-size: 1.125rem; line-height: 1.65; }
+/* The story as readers see it: its headline, summary and text in the site's reading type, typed on where they stand. */
+.rv textarea.rv-headline, .rv textarea.rv-dek, .rv-text { font-family: 'Source Serif 4', Georgia, serif; }
+.rv textarea.rv-headline, .rv textarea.rv-dek { border-style: dashed; field-sizing: content; }
+.rv-text .rv-type { border: 1px dashed var(--adm-field, #6f8591); border-radius: 6px; padding: 4px 8px; margin-inline: -9px; min-height: 44px; cursor: text; }
+.rv-text .rv-type:focus { border-style: solid; outline: 3px solid var(--adm-navy, #003b5c); outline-offset: 2px; }
+.rv-text .rv-type:not([contenteditable]) { border-color: transparent; cursor: default; }
 .rv-words summary, .rv-confirm summary { min-height: 44px; cursor: pointer; }
 .rv-words summary { line-height: 44px; font-weight: 700; }
 .rv-jump { display: flex; flex-wrap: wrap; margin: 0 0 8px; }

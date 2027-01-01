@@ -31,6 +31,7 @@ import { renderAnnouncementDetails } from '../../lib/announcement-render';
 import { restrictPreviewImages } from '../../lib/markdown';
 import { adminPhotoSrc } from '../../lib/admin-photo';
 import { keptWords } from '../../lib/review-kept';
+import { reviewParts } from '../../lib/review-parts';
 import { lastChangeSentence } from '../../lib/last-change';
 import { presenceTiming } from '../../lib/presence';
 import { organization, zoneWords } from '../../lib/organization';
@@ -127,6 +128,7 @@ const hasSubmitter = !!draft && private_ && draft.source !== 'editor' && draft.s
 // The draft as the preview draws it: the same renderers, photos only through the dashboard's own address.
 let bodyHtml = '', announcementHtml = '';
 let used = new Set<number>();
+let parts: string[] | null = null; // the text drawn part by part, to be typed into (issue #346)
 if (draft) {
   const forRender = (p: (typeof photos)[number]) => ({ url: adminPhotoSrc(p), src: adminPhotoSrc(p), alt: p.alt, caption: p.caption, focalX: p.focalX, focalY: p.focalY, zoom: p.zoom, fit: p.fit, fitFill: p.fitFill });
   if (modular) {
@@ -143,6 +145,12 @@ if (draft) {
   const hosts = [Astro.url.hostname];
   try { hosts.push(new URL(siteUrl()).hostname); } catch { /* a malformed SITE_URL: the request host alone */ }
   bodyHtml = restrictPreviewImages(bodyHtml, hosts);
+  const chunks = editable && !modular ? reviewParts(draft.body) : null;
+  if (chunks) {
+    const drawn: string[] = [];
+    for (const chunk of chunks) drawn.push(restrictPreviewImages((await renderMediaMarkdown(chunk, photos.map((p) => ({ ...p, ...forRender(p) })), true, draft.announcement ? 0 : undefined)).html, hosts));
+    parts = drawn;
+  }
   if (usesPhotoSize(draft.storyBlocks)) bodyHtml = `<div class="prose">${bodyHtml}</div>`;
   if (draft.announcement) announcementHtml = restrictPreviewImages(await renderAnnouncementDetails(draft.announcement, true), hosts);
   else if (draft.contentType === 'live') announcementHtml = renderLive(draft.liveDetails, draft.title, true);
@@ -300,11 +308,16 @@ const home = user.newDashboard ? '/admin/home' : '/admin';
               <p class="rv-by">{[draft.author, draft.authorTitle, draft.church, draft.date].filter(Boolean).join(' · ') || 'No author or date yet.'}</p>
               {draft.keyPoints?.length ? <div class="rv-points"><h3>Key points</h3><ul>{draft.keyPoints.map((k) => <li>{k}</li>)}</ul></div> : null}
               {announcementHtml && <div class="rv-announced" set:html={announcementHtml} />}
-              <div class="rv-text" set:html={bodyHtml || '<p><em>No text yet.</em></p>'} />
+              {parts && draft.body.trim() ? (
+                <>
+                  <p class="admin-note" data-type-hint hidden>Tap the headline, summary or text to change it. Press “Save words” when you are done.</p>
+                  <div class="rv-text">{parts.map((html, i) => <div data-part={i} set:html={html} />)}</div>
+                </>
+              ) : <div class="rv-text" set:html={bodyHtml || '<p><em>No text yet.</em></p>'} />}
               {draft.photoCredit && <p class="admin-note">Photo credit: {draft.photoCredit}</p>}
               {editable && !modular && (
                 <details id="rv-words" class="rv-words" open={bodyProblem || !draft.body.trim() ? true : undefined}>
-                  <summary>Change the words</summary>
+                  <summary>Change the words as text</summary>
                   <label class="rv-field">Story text<textarea name="body" rows="14" maxlength={FIELD_MAX.body} data-word>{draft.body}</textarea></label>
                   <p class="admin-note">Leave lines like {'{{photo 1}}'} and the symbols around links as they are.</p>
                 </details>
