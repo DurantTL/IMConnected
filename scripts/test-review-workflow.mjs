@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 4631);
@@ -327,8 +328,9 @@ async function unreadable() {
 
 // ---- browser ----
 async function inBrowser() {
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'));
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   const open = async (who, url, { width = 1280, js = true } = {}) => {

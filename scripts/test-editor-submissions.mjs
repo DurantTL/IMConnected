@@ -14,6 +14,7 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { findPlaywright } from './test-browser.mjs';
 
 const require = createRequire(import.meta.url);
 const { DatabaseSync } = require('node:sqlite');
@@ -583,13 +584,8 @@ try {
   // ---- the form itself, in Chromium (skipped when Playwright is not installed) ----
   {
     const chicagoDay = (offset = 0) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(Date.now() + offset * 86400_000));
-    let chromium = null;
-    try {
-      const pr = createRequire(process.env.PLAYWRIGHT_ROOT ? path.join(process.env.PLAYWRIGHT_ROOT, 'package.json') : import.meta.url);
-      for (const spec of ['playwright', '/opt/node22/lib/node_modules/playwright']) { try { chromium = pr(spec).chromium; break; } catch { /* next */ } }
-    } catch { /* none */ }
-    if (!chromium) console.log('SKIP  form type chooser in Chromium (Playwright not found)');
-    else {
+    const chromium = findPlaywright('form type chooser in Chromium')?.chromium;
+    if (chromium) {
       const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--disable-dev-shm-usage', '--disable-gpu', ...(process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [])] });
       try {
         const shots = process.env.SHOTS_DIR;

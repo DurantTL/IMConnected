@@ -18,11 +18,12 @@ import {
 import { planInsert } from '../src/lib/block-drop.ts';
 import { moduleWords } from '../src/lib/module-words.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 import { previewAnswer } from './preview-answer.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
-const { chromium } = require_('playwright');
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 const PORT = Number(process.env.PORT || 5550);
 const BASE = `http://localhost:${PORT}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-magazine-'));

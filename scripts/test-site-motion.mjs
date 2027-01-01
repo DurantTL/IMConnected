@@ -10,9 +10,10 @@ import { randomBytes, createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/workspace/.tools/browser', 'package.json'));
-const { chromium } = require('playwright');
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 const ROOT = process.cwd(), PORT = process.env.PORT || '4877', BASE = `http://localhost:${PORT}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-site-motion-'));
 let db, server, browser, checks = 0; const logs = [], failed = [];

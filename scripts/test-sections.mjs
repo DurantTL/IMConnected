@@ -15,6 +15,7 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { DEFAULT_SECTIONS, SECTION_KEYS } from '../src/lib/site.ts';
 import { RESERVED_AREA_KEYS, normalizeSections, readableSections, readSectionsForm, sectionInputs, sectionsJson, sectionChanges } from '../src/lib/section-settings.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd(), PORT = Number(process.env.PORT || 6240);
 const at = (n) => `http://localhost:${PORT + n}`;
@@ -229,7 +230,7 @@ try {
     }
     check(`nothing saved: ${PUBLIC.length + FEEDS.length} public pages and feeds, the dashboard pages and the APIs are the same as before`, !differ.length, differ.join('\n     '));
     // And they look the same: the built CSS can be ordered differently in <head> without the text above showing it.
-    if (process.env.PLAYWRIGHT_ROOT) {
+    if (process.env.PLAYWRIGHT_ROOT && findPlaywright()) {
       const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json'))('playwright');
       const look = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
       const pixels = [];
@@ -438,7 +439,7 @@ try {
 
   /* ===================== the browser ===================== */
   if (!process.env.PLAYWRIGHT_ROOT) skip('the browser checks (no PLAYWRIGHT_ROOT)');
-  else {
+  else if (findPlaywright()) {
     const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json'))('playwright');
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
     const context = async (options = {}, role) => {
@@ -565,7 +566,7 @@ try {
   }
 
   /* ===================== long unbroken names ===================== */
-  if (process.env.PLAYWRIGHT_ROOT) {
+  if (process.env.PLAYWRIGHT_ROOT && findPlaywright()) {
     const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json'))('playwright');
     const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
     const keep = current();

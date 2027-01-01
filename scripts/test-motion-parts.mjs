@@ -10,7 +10,7 @@ const GROUPS = ['rules', 'motion', 'data', 'parts', 'review'];
 let browser;
 try {
   if (want('motion') || GROUPS.some((g) => g !== 'rules' && want(g))) browser = await fx.chromium();
-  for (const group of GROUPS) if (want(group)) await (await import(`./motion-parts/${group}.mjs`)).default(browser);
+  for (const group of GROUPS) if (want(group) && (browser || group === 'rules')) await (await import(`./motion-parts/${group}.mjs`)).default(browser);
   console.log(`\n${fx.total()} checks passed${fx.failed.length ? `, ${fx.failed.length} FAILED: ${fx.failed.join('; ')}` : ''}.`);
   if (fx.failed.length) process.exitCode = 1;
 } catch (e) {

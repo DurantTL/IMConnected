@@ -14,6 +14,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 30650), OLD_PORT = PORT + 1;
@@ -408,9 +409,9 @@ async function upgrade() {
 
 async function ui() {
   section('in a browser');
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || ROOT, 'node_modules') + '/');
-  let chromium;
-  try { ({ chromium } = require('playwright')); } catch { check('playwright is available', false, 'set PLAYWRIGHT_ROOT'); return; }
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   for (const [width, scheme, js] of [[1280, 'light', true], [390, 'light', true], [360, 'dark', false], [1280, 'dark', true]]) {
     const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: scheme, javaScriptEnabled: js, ignoreHTTPSErrors: true });

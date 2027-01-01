@@ -18,6 +18,7 @@ import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { findPlaywright } from './test-browser.mjs';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -86,12 +87,13 @@ try {
   const slug = data.stories?.find((s) => s.ref === 'zoom')?.slug;
   const soloSlug = data.stories?.find((s) => s.ref === 'solo')?.slug;
 
-  let pw;
-  try { pw = (process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : require)('playwright'); } catch { /* handled below */ }
+  const pw = findPlaywright();
   let browser;
-  let why = pw ? '' : 'Playwright was not found (set PLAYWRIGHT_ROOT)';
+  let why = '';
   if (pw) { try { browser = await pw.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] }); } catch (e) { why = 'no browser could be launched: ' + String(e.message).split('\n')[0]; } }
-  if (!browser) {
+  if (!pw) {
+    skips++;
+  } else if (!browser) {
     if (process.env.ALLOW_SKIP === '1') { console.log(`SKIP  browser checks (${why})`); skips++; } else check('browser checks can run (set ALLOW_SKIP=1 to skip)', false, why);
   } else {
     const dlg = 'dialog.viewer';

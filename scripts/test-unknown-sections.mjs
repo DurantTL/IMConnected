@@ -20,6 +20,7 @@ import { DEFAULT_SECTIONS } from '../src/lib/site.ts';
 import { sectionsJson, sectionsJsonKeeping, sectionInputs } from '../src/lib/section-settings.ts';
 import { keepUnknownBlocks, normalizeHomepageBlocks, defaultBlocks } from '../src/lib/homepage-layout.ts';
 import { parseAdditionalSections, normalizeAdditionalSections } from '../src/lib/sections.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd(), SERVE = process.env.SERVE_ROOT || ROOT, PORT = Number(process.env.PORT || 6410);
 const at = (n) => `http://localhost:${PORT + n}`;
@@ -318,7 +319,7 @@ try {
 
   /* ---------- the editor in a browser: its script rearranges the category menu ---------- */
   if (!process.env.PLAYWRIGHT_ROOT) skip('the browser checks, because PLAYWRIGHT_ROOT is not set');
-  else {
+  else if (findPlaywright()) {
     const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json'))('playwright');
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
     db.prepare("UPDATE drafts SET section='mission', area='abroad', review_state='draft' WHERE id=?").run(ids.mission);

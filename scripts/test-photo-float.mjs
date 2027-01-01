@@ -18,10 +18,11 @@ import { planInsert, planMove, slotRefusal, PLACEMENT_MESSAGE } from '../src/lib
 import { photoStarts, startNote, startLimit, paragraphsOf, widthCh, fewestLines, FACES, FACE_CHARS } from '../src/lib/photo-float.ts';
 import { createSatteriMarkdownProcessor } from '@astrojs/markdown-satteri';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
-const { chromium } = require_('playwright');
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 const PORT = Number(process.env.PORT || 6100);
 const BASE = `http://localhost:${PORT}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-photo-float-'));

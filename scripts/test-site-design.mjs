@@ -22,6 +22,7 @@ import { THEME_KEYS, stampHtml, appearanceAttrs } from '../src/lib/themes.ts';
 import { DESIGNS, EXTRA_DESIGNS, HOME_CSS_VERSION, needsHomeCss, defaultBlocks, normalizeHomepageBlocks, readableHomepageBlocks, keepUnknownBlocks } from '../src/lib/homepage-layout.ts';
 import { PART_TYPES, INTERACTIVE_TYPES, PART_LIMIT, normalizePart, readPartForm } from '../src/lib/homepage-parts.ts';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 /** The parts of issue #282; the interactive ones (#283) have their own suite, test-motion-parts.mjs. */
 const PLAIN_TYPES = PART_TYPES.filter((t) => !INTERACTIVE_TYPES.includes(t));
 
@@ -368,8 +369,9 @@ function homeRules() {
 
 async function homeGroups() {
   homeRules();
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || ROOT, 'package.json'));
-  browser ??= await require('playwright').chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
+  const playwright = findPlaywright('the home page browser checks');
+  if (!playwright) return;
+  browser ??= await playwright.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   const drawing = await (await browser.newContext()).newPage();
   const HOME = path.join(scratch, 'home-data');
   await seed(drawing, HOME);
@@ -872,7 +874,7 @@ async function homeLooks({ author, shas }) {
 }
 
 try {
-  if (want('design')) {
+  design: if (want('design')) {
   /* ===== the rules ===== */
   check('today’s look is nothing: no attribute, no stylesheet, no stamp', JSON.stringify(designAttrs({})) === '{}' && JSON.stringify(designAttrs(undefined)) === '{}' && !designStylesheets({}).length && designHead('<head></head>', {}) === '<head></head>' && JSON.stringify(appearanceAttrs({ theme: 'current', sectionAccents: false })) === '{}' && stampHtml('<html lang="en">', { theme: 'current', sectionAccents: false, design: {} }) === null && designJson({}, {}) === '' && setOf({}) === 'today');
   check('every choice has today’s look as one option, and each option a plain name', DESIGN_FIELDS.every((f) => f.options.some(([v]) => v === '') && f.options.length > (f.group === 'motion' ? 1 : 2) && f.options.every(([, words]) => words)));
@@ -907,8 +909,9 @@ try {
   check('every license is the SIL Open Font License', fs.readdirSync(path.join(ROOT, FONTS, 'licenses')).every((f) => /Open Font License/i.test(read(`${FONTS}/licenses/${f}`))));
 
   /* ===== servers ===== */
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || ROOT, 'package.json'));
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright('the design checks');
+  if (!playwright) break design;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   const drawing = await (await browser.newContext()).newPage();
   const baseRoot = baseBuild();

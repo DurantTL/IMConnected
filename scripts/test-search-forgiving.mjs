@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { ftsQuery, parseQuery } from '../src/lib/search.ts';
 import { cleanGroup, editDistance, expandedQuery, isCrawler, missWords, readSearchSettings, segments, slugFrom } from '../src/lib/search-words.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 35010), OLD_PORT = PORT + 1;
@@ -372,86 +373,89 @@ try {
   check('turned off: no more is kept', misses().length === 1);
 
   // ---------- browser ----------
-  section('in a browser');
-  await options(true, false);
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/')('playwright');
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
-  if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
-  await change({ op: 'pin-add', words: 'potluck', story: 'supper' });
-  await options(true, true);
-  await search('toddler morning'); await flushed();
-  const open = async (width, { who, js = true, scheme = 'light' } = {}) => {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, javaScriptEnabled: js, reducedMotion: 'reduce', colorScheme: scheme });
-    if (who) await context.addCookies([{ name: '__Host-imc_session', value: P[who].token, domain: 'localhost', path: '/', secure: true, httpOnly: true }]);
-    return context;
-  };
-  const wide = (tab) => tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  const small = (tab, selector) => tab.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => e.outerHTML.slice(0, 80)), selector);
-  for (const width of [360, 390, 1280]) {
-    let context = await open(width), tab = await context.newPage();
-    const errors = []; tab.on('pageerror', (e) => errors.push(e.message));
-    await tab.goto(`${BASE}/search/`, { waitUntil: 'networkidle' });
-    await tab.fill('#search-q', 'gardn');
-    await tab.press('#search-q', 'Enter');
-    await tab.waitForFunction(() => /Showing results/.test(document.getElementById('search-status').textContent));
-    const status = await tab.locator('#search-status').textContent();
-    check(`${width}: the live region says what was searched and how many`, /^Showing results for “garden” instead of “gardn”\. \d+ stories found for “garden” in all sections\./.test(status) && (await tab.locator('#search-status').getAttribute('aria-live')) === 'polite', status);
-    check(`${width}: focus stays in the box`, await tab.evaluate(() => document.activeElement?.id === 'search-q'));
-    check(`${width}: results and 44px targets, no sideways scroll`, (await tab.locator('.search-result').count()) >= 2 && (await small(tab, '.story-search button, .story-search input, .story-search select')).length === 0 && (await wide(tab)) <= 0, (await small(tab, '.story-search button, .story-search input, .story-search select')).join());
-    if (SHOTS) await tab.screenshot({ path: path.join(SHOTS, `search-corrected-${width}.png`), fullPage: true });
-    await tab.getByRole('button', { name: 'Search for “gardn” exactly' }).click();
-    await tab.waitForFunction(() => /No stories matched “gardn”/.test(document.getElementById('search-status').textContent));
-    check(`${width}: the exact search, in the address, with focus kept`, tab.url().includes('exact=1') && await tab.evaluate(() => document.activeElement?.id === 'search-q') && await tab.locator('#search-exact').isHidden(), tab.url());
-    await tab.selectOption('#search-section', 'news');
-    await tab.waitForFunction(() => /“gardn” in News/.test(document.getElementById('search-status').textContent) && !/Searching/.test(document.getElementById('search-status').textContent));
-    check(`${width}: another section keeps the exact words`, tab.url().includes('exact=1') && /No stories matched/.test(await tab.locator('#search-status').textContent()));
-    await tab.evaluate(() => { document.getElementById('search-section').value = ''; });
-    await tab.goto(`${BASE}/search/?q=gardn&exact=1`, { waitUntil: 'networkidle' });
-    await tab.reload({ waitUntil: 'networkidle' });
-    check(`${width}: and it is still exact after a reload`, /No stories matched/.test(await tab.locator('#search-status').textContent()));
-    await tab.goto(`${BASE}/search/?q=gardening&section=camps`, { waitUntil: 'networkidle' });
-    await tab.waitForFunction(() => /found for/.test(document.getElementById('search-status').textContent));
-    check(`${width}: a retired section's address chooses the one that took it over`, await tab.inputValue('#search-section') === 'youth' && /Youth/.test(await tab.locator('#search-status').textContent()));
-    await tab.selectOption('#search-section', 'kids');
-    await tab.waitForFunction(() => /No stories matched/.test(document.getElementById('search-status').textContent));
-    check(`${width}: changing the section names it in the status`, /“gardening” in Kids/.test(await tab.locator('#search-status').textContent()) && tab.url().includes('section=kids'), await tab.locator('#search-status').textContent());
-    await tab.goto(`${BASE}/search/?q=gardening&section=nope`, { waitUntil: 'networkidle' });
-    await tab.waitForFunction(() => /found for/.test(document.getElementById('search-status').textContent));
-    await tab.evaluate(() => document.dispatchEvent(new CustomEvent('imc:sections', { detail: [{ key: 'news', label: 'News', blurb: 'x' }] })));
-    check(`${width}: a section that never was searches them all`, await tab.inputValue('#search-section') === '' && /all sections/.test(await tab.locator('#search-status').textContent()));
-    check(`${width}: the filter is a labelled select`, await tab.getByLabel('In section').evaluate((e) => e.tagName) === 'SELECT');
-    check(`${width}: no script errors`, errors.length === 0, errors.join());
-    await context.close();
+  const playwright = findPlaywright();
+  if (playwright) {
+    section('in a browser');
+    await options(true, false);
+    const { chromium } = playwright;
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
+    if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+    await change({ op: 'pin-add', words: 'potluck', story: 'supper' });
+    await options(true, true);
+    await search('toddler morning'); await flushed();
+    const open = async (width, { who, js = true, scheme = 'light' } = {}) => {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, javaScriptEnabled: js, reducedMotion: 'reduce', colorScheme: scheme });
+      if (who) await context.addCookies([{ name: '__Host-imc_session', value: P[who].token, domain: 'localhost', path: '/', secure: true, httpOnly: true }]);
+      return context;
+    };
+    const wide = (tab) => tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    const small = (tab, selector) => tab.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 43.5).map((e) => e.outerHTML.slice(0, 80)), selector);
+    for (const width of [360, 390, 1280]) {
+      let context = await open(width), tab = await context.newPage();
+      const errors = []; tab.on('pageerror', (e) => errors.push(e.message));
+      await tab.goto(`${BASE}/search/`, { waitUntil: 'networkidle' });
+      await tab.fill('#search-q', 'gardn');
+      await tab.press('#search-q', 'Enter');
+      await tab.waitForFunction(() => /Showing results/.test(document.getElementById('search-status').textContent));
+      const status = await tab.locator('#search-status').textContent();
+      check(`${width}: the live region says what was searched and how many`, /^Showing results for “garden” instead of “gardn”\. \d+ stories found for “garden” in all sections\./.test(status) && (await tab.locator('#search-status').getAttribute('aria-live')) === 'polite', status);
+      check(`${width}: focus stays in the box`, await tab.evaluate(() => document.activeElement?.id === 'search-q'));
+      check(`${width}: results and 44px targets, no sideways scroll`, (await tab.locator('.search-result').count()) >= 2 && (await small(tab, '.story-search button, .story-search input, .story-search select')).length === 0 && (await wide(tab)) <= 0, (await small(tab, '.story-search button, .story-search input, .story-search select')).join());
+      if (SHOTS) await tab.screenshot({ path: path.join(SHOTS, `search-corrected-${width}.png`), fullPage: true });
+      await tab.getByRole('button', { name: 'Search for “gardn” exactly' }).click();
+      await tab.waitForFunction(() => /No stories matched “gardn”/.test(document.getElementById('search-status').textContent));
+      check(`${width}: the exact search, in the address, with focus kept`, tab.url().includes('exact=1') && await tab.evaluate(() => document.activeElement?.id === 'search-q') && await tab.locator('#search-exact').isHidden(), tab.url());
+      await tab.selectOption('#search-section', 'news');
+      await tab.waitForFunction(() => /“gardn” in News/.test(document.getElementById('search-status').textContent) && !/Searching/.test(document.getElementById('search-status').textContent));
+      check(`${width}: another section keeps the exact words`, tab.url().includes('exact=1') && /No stories matched/.test(await tab.locator('#search-status').textContent()));
+      await tab.evaluate(() => { document.getElementById('search-section').value = ''; });
+      await tab.goto(`${BASE}/search/?q=gardn&exact=1`, { waitUntil: 'networkidle' });
+      await tab.reload({ waitUntil: 'networkidle' });
+      check(`${width}: and it is still exact after a reload`, /No stories matched/.test(await tab.locator('#search-status').textContent()));
+      await tab.goto(`${BASE}/search/?q=gardening&section=camps`, { waitUntil: 'networkidle' });
+      await tab.waitForFunction(() => /found for/.test(document.getElementById('search-status').textContent));
+      check(`${width}: a retired section's address chooses the one that took it over`, await tab.inputValue('#search-section') === 'youth' && /Youth/.test(await tab.locator('#search-status').textContent()));
+      await tab.selectOption('#search-section', 'kids');
+      await tab.waitForFunction(() => /No stories matched/.test(document.getElementById('search-status').textContent));
+      check(`${width}: changing the section names it in the status`, /“gardening” in Kids/.test(await tab.locator('#search-status').textContent()) && tab.url().includes('section=kids'), await tab.locator('#search-status').textContent());
+      await tab.goto(`${BASE}/search/?q=gardening&section=nope`, { waitUntil: 'networkidle' });
+      await tab.waitForFunction(() => /found for/.test(document.getElementById('search-status').textContent));
+      await tab.evaluate(() => document.dispatchEvent(new CustomEvent('imc:sections', { detail: [{ key: 'news', label: 'News', blurb: 'x' }] })));
+      check(`${width}: a section that never was searches them all`, await tab.inputValue('#search-section') === '' && /all sections/.test(await tab.locator('#search-status').textContent()));
+      check(`${width}: the filter is a labelled select`, await tab.getByLabel('In section').evaluate((e) => e.tagName) === 'SELECT');
+      check(`${width}: no script errors`, errors.length === 0, errors.join());
+      await context.close();
 
-    context = await open(width, { who: 'admin' }); tab = await context.newPage();
-    await tab.goto(`${BASE}/admin/search?q=gardn`, { waitUntil: 'networkidle' });
-    check(`${width}: the screen fits, with 44px controls`, (await wide(tab)) <= 0 && (await small(tab, '.rs-card button, .rs-card a.cms-btn, .rs-card input:not([type=checkbox]), .rs-card .rs-check')).length === 0, `${await wide(tab)} ${(await small(tab, '.rs-card button, .rs-card a.cms-btn, .rs-card input:not([type=checkbox]), .rs-card .rs-check')).join()}`);
-    if (SHOTS) await tab.screenshot({ path: path.join(SHOTS, `admin-search-${width}.png`), fullPage: true });
+      context = await open(width, { who: 'admin' }); tab = await context.newPage();
+      await tab.goto(`${BASE}/admin/search?q=gardn`, { waitUntil: 'networkidle' });
+      check(`${width}: the screen fits, with 44px controls`, (await wide(tab)) <= 0 && (await small(tab, '.rs-card button, .rs-card a.cms-btn, .rs-card input:not([type=checkbox]), .rs-card .rs-check')).length === 0, `${await wide(tab)} ${(await small(tab, '.rs-card button, .rs-card a.cms-btn, .rs-card input:not([type=checkbox]), .rs-card .rs-check')).join()}`);
+      if (SHOTS) await tab.screenshot({ path: path.join(SHOTS, `admin-search-${width}.png`), fullPage: true });
+      await context.close();
+    }
+    let context = await open(390, { who: 'admin', js: false }), tab = await context.newPage();
+    await tab.goto(`${BASE}/admin/search`);
+    await tab.getByLabel('Words or short phrases, separated by commas').fill('choir, singers');
+    await Promise.all([tab.waitForURL(/n=saved/), tab.press('input[name="group"]', 'Enter')]);
+    check('no JavaScript and keyboard only: a group is added', slugs(await search('singers')).includes('children-choir'));
+    await tab.getByLabel(/Forgive typing mistakes/).focus();
+    await tab.keyboard.press('Space');
+    await Promise.all([tab.waitForEvent('load'), tab.keyboard.press('Enter')]);
+    check('no JavaScript: a switch saves', (await search('gardn')).total === 0);
+    await tab.goto(`${BASE}/search/?q=garden`);
+    check('the search page without JavaScript is as it was', await tab.locator('noscript, #search-results').count() > 0 && await tab.locator('#search-results li').count() === 0);
     await context.close();
+    await options(true, true);
+    if (SHOTS) {
+      context = await open(390, { who: 'admin', scheme: 'dark' });
+      run('UPDATE users SET new_dashboard = 1 WHERE id = ?', P.admin.id);
+      tab = await context.newPage();
+      await tab.goto(`${BASE}/admin/search`, { waitUntil: 'networkidle' });
+      await tab.screenshot({ path: path.join(SHOTS, 'admin-search-dark-390.png'), fullPage: true });
+      run('UPDATE users SET new_dashboard = 0 WHERE id = ?', P.admin.id);
+      await context.close();
+    }
+    await browser.close(); browser = undefined;
   }
-  let context = await open(390, { who: 'admin', js: false }), tab = await context.newPage();
-  await tab.goto(`${BASE}/admin/search`);
-  await tab.getByLabel('Words or short phrases, separated by commas').fill('choir, singers');
-  await Promise.all([tab.waitForURL(/n=saved/), tab.press('input[name="group"]', 'Enter')]);
-  check('no JavaScript and keyboard only: a group is added', slugs(await search('singers')).includes('children-choir'));
-  await tab.getByLabel(/Forgive typing mistakes/).focus();
-  await tab.keyboard.press('Space');
-  await Promise.all([tab.waitForEvent('load'), tab.keyboard.press('Enter')]);
-  check('no JavaScript: a switch saves', (await search('gardn')).total === 0);
-  await tab.goto(`${BASE}/search/?q=garden`);
-  check('the search page without JavaScript is as it was', await tab.locator('noscript, #search-results').count() > 0 && await tab.locator('#search-results li').count() === 0);
-  await context.close();
-  await options(true, true);
-  if (SHOTS) {
-    context = await open(390, { who: 'admin', scheme: 'dark' });
-    run('UPDATE users SET new_dashboard = 1 WHERE id = ?', P.admin.id);
-    tab = await context.newPage();
-    await tab.goto(`${BASE}/admin/search`, { waitUntil: 'networkidle' });
-    await tab.screenshot({ path: path.join(SHOTS, 'admin-search-dark-390.png'), fullPage: true });
-    run('UPDATE users SET new_dashboard = 0 WHERE id = ?', P.admin.id);
-    await context.close();
-  }
-  await browser.close(); browser = undefined;
 
   // ---------- an older release on the newer database ----------
   if (old) {

@@ -13,6 +13,7 @@ import { createRequire, registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 registerHooks({ resolve(spec, context, next) {
   try { return next(spec, context); } catch (err) { if (spec.startsWith('.') && !/\.\w+$/.test(spec)) return next(`${spec}.ts`, context); throw err; }
 } });
@@ -733,6 +734,7 @@ const pngSize = (b) => (b.length > 24 && b.readUInt32BE(12) === 0x49484452 ? `${
 async function browserChecks() {
   section('the browser');
   if (!process.env.PLAYWRIGHT_ROOT) { console.log('SKIP  browser checks (set PLAYWRIGHT_ROOT)'); return; }
+  if (!findPlaywright()) return;
   const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'node_modules', 'x.js'));
   const { chromium } = await import(pathToFileURL(require.resolve('playwright')).href).then((m) => m.default ?? m);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });

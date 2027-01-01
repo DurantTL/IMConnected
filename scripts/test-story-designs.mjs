@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { designProblem, effectiveDesign, startsWithPlainLetter, DROP_CAP_MIN, storyDesignOrDefault, isStoryDesign } from '../src/lib/story-design.ts';
 import { imageSizeOfBytes } from '../src/lib/image-size.ts';
+import { findPlaywright } from './test-browser.mjs';
 import { previewData } from './preview-answer.mjs';
 
 const ROOT = process.cwd();
@@ -160,7 +161,7 @@ const preview = async (id, over = {}) => { const r = await post(`/admin/drafts/$
 const editorPage = async (id, as = admin) => (await get(`/admin/drafts/${id}`, as)).text;
 const designNote = (html) => html.match(/<p class="ed-design-note"[^>]*>([\s\S]*?)<\/p>/)?.[1].trim() ?? '';
 
-try {
+run: try {
   // ================= the rules (pure) =================
   const good = { present: true, width: 1600, height: 1000 };
   check('rules: a large landscape first photo allows Feature and Photo essay', effectiveDesign('feature', false, good).design === 'feature' && effectiveDesign('photoEssay', false, good).design === 'photoEssay');
@@ -397,8 +398,9 @@ try {
   check('unreadable modules: the page still renders from the body, in its design, with every photo', fromBody.includes('A second invented paragraph') && articleClass(fromBody).startsWith('article design-feature') && imgs(fromBody).length === 4);
 
   // ================= in the browser =================
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'));
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright('the browser checks and everything after them');
+  if (!playwright) break run;
+  const { chromium } = playwright;
   // Scrollbars are kept (headless hides them by default), so "no sideways scroll" means something beside an edge-to-edge photo.
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, ignoreDefaultArgs: ['--hide-scrollbars'], args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   const open = async (width, url, options = {}, init) => {

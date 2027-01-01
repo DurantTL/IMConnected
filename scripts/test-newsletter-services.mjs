@@ -16,6 +16,7 @@ import { createRequire, registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { createMock, KEYS, OTHER_KEYS, SPARE_KEYS } from './mock-newsletter-services.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 // The adapters' request code is loaded on its own here; of the key store it uses only the redaction, stood in for.
 const REDACT = 'data:text/javascript,export const redactSecrets = (t) => String(t);';
@@ -1006,6 +1007,7 @@ async function safetyChecks() {
 async function browserChecks() {
   section('the browser');
   if (!process.env.PLAYWRIGHT_ROOT) { console.log('SKIP  browser checks (set PLAYWRIGHT_ROOT)'); return; }
+  if (!findPlaywright()) return;
   const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'node_modules', 'x.js'));
   const { chromium } = await import(pathToFileURL(require.resolve('playwright')).href).then((m) => m.default ?? m);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });

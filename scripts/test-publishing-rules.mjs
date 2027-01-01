@@ -19,6 +19,7 @@ import { createRequire } from 'node:module';
 import { openDatabase } from '../src/lib/db/db-core.mjs';
 import { needsAnotherPerson, readRulesRow, RULE_KEYS } from '../src/lib/publishing-rules.ts';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 32310), OLD_PORT = PORT + 1;
@@ -778,9 +779,11 @@ try {
   table();
   const old = release(process.env.BASE_REF || 'bd3c30f');
   check('the release before was built', !!old);
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/');
-  ({ chromium } = require('playwright'));
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
+  const playwright = findPlaywright();
+  if (playwright) {
+    ({ chromium } = playwright);
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
+  }
   if (old) await unchanged(old);
   for (const k of Object.keys(P)) delete P[k];
   check('the server starts', await start(ROOT, PORT, dataDir));
@@ -793,7 +796,7 @@ try {
   await required();
   await ask();
   await race();
-  await inBrowser();
+  if (browser) await inBrowser();
   await damaged(old);
   if (old) await upgrade(old);
 } catch (err) {

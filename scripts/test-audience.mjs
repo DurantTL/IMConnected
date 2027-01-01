@@ -23,6 +23,7 @@ import { FEATURE_KEYS, STARTS_OFF } from '../src/lib/features-rules.ts';
 import { featureOn, featuresOff, forgetFeatures } from '../src/lib/features.ts';
 import * as P7 from '../src/lib/permissions.ts';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 28450), BASE = `http://localhost:${PORT}`;
@@ -371,7 +372,9 @@ async function visitor({ dnt, gpc, prerender, referrer, width = 1280 } = {}) {
 }
 async function inBrowser() {
   section('counting from the page in a browser');
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/')('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   clear();
   const [story] = slugs();
@@ -715,6 +718,7 @@ function believable() {
   }
 }
 async function looks(dir) {
+  if (!browser) return; // inBrowser() has already said why
   section('axe, 360px, keyboard, and no JavaScript');
   believable();
   await sleep(1200);

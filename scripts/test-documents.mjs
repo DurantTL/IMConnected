@@ -14,6 +14,7 @@ import { openDatabase } from '../src/lib/db/db-core.mjs';
 import { distSnapshot } from './dist-snapshot.mjs';
 import { cleanPdf } from '../src/lib/pdf-clean.mjs';
 import { parseEpisode, readDocument, readEpisode, typeProblem } from '../src/lib/content-types.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 39100);
@@ -436,6 +437,7 @@ async function screenshots(docSlug) {
   await upload(docId, pdf({ words: 'A made-up form' }));
   const root = process.env.PLAYWRIGHT_ROOT;
   if (!root) return console.log('SKIP  browser checks (set PLAYWRIGHT_ROOT)');
+  if (!findPlaywright()) return;
   const { chromium } = createRequire(path.join(root, 'x.js'))('playwright');
   const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-sandbox'] });
   try {

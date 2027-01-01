@@ -18,6 +18,7 @@ import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/d
 import { readStored } from '../src/lib/sections.ts';
 import { sectionInputs } from '../src/lib/section-settings.ts';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd(), PORT = Number(process.env.PORT || 6430);
 const at = (n) => `http://localhost:${PORT + n}`;
@@ -502,7 +503,7 @@ try {
 
   /* ===================== the browser: no JavaScript, phone and desktop ===================== */
   if (!process.env.PLAYWRIGHT_ROOT) skip('the browser checks, because PLAYWRIGHT_ROOT is not set');
-  else {
+  else if (findPlaywright()) {
     const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json'))('playwright');
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
     const shots = process.env.SHOTS; if (shots) fs.mkdirSync(shots, { recursive: true });

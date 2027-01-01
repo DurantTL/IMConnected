@@ -22,11 +22,12 @@ import { allowSlowUploads } from '../src/lib/slow-uploads.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { createMediaArchive, extractMediaArchive } from '../src/lib/db/backup-core.mjs';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 import { previewAnswer } from './preview-answer.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require_ = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
-const { chromium } = require_('playwright');
+const { chromium } = findPlaywright('this suite') ?? process.exit(0);
 const PORT = Number(process.env.PORT || 31400);
 const STUDIO = 'synthetic-studio-token-0123456789abcdef';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-video-'));

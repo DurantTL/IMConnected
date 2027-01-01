@@ -19,6 +19,7 @@ import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/d
 import * as P from '../src/lib/permissions.ts';
 import { chicagoDay, isOverdue, NEEDS_OWNER_SQL } from '../src/lib/work-sql.ts';
 import { hashPassword } from '../src/lib/auth/password.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 4641);
@@ -596,8 +597,9 @@ async function signIn() {
 
 // ================= (4) browser =================
 async function browserChecks() {
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'));
-  const { chromium } = require('playwright');
+  const playwright = findPlaywright();
+  if (!playwright) return;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });
   if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
   run('DELETE FROM drafts');

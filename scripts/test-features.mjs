@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { FEATURE_KEYS } from '../src/lib/features-rules.ts';
 import { withoutEntranceScript } from './without-entrance-script.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 27310), OLD_PORT = PORT + 1;
@@ -391,79 +392,82 @@ try {
   run('UPDATE drafts SET publish_at = NULL, publish_at_by = NULL, publish_fail_count = 0, publish_error = NULL, publish_error_at = NULL, publish_claimed_at = NULL WHERE id = ?', DRAFTS.event);
   await start(ROOT, PORT, dataDir);
 
-  section('without JavaScript, at 360px, and saves while off keep data');
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'node_modules') + '/')('playwright');
-  browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
-  const open = async (width, javaScriptEnabled) => {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, javaScriptEnabled, reducedMotion: 'reduce' });
-    await context.addCookies([{ name: '__Host-imc_session', value: P.admin.token, domain: 'localhost', path: '/', secure: true, httpOnly: true }]);
-    return context;
-  };
-  let context = await open(360, false), tab = await context.newPage();
-  await turnOff([]);
-  await tab.goto(BASE + '/admin/features');
-  await tab.getByLabel('Topics and series').uncheck();
-  await tab.getByLabel('Churches and schools').uncheck();
-  await tab.getByLabel('Newsletter issues').uncheck();
-  await Promise.all([tab.waitForURL(/n=saved/), tab.getByRole('button', { name: 'Save' }).click()]);
-  check('no JavaScript: the screen saves', (await get('/churches/')).status === 404 && (await get('/issues/')).status === 404);
-  const small = await tab.evaluate(() => [...document.querySelectorAll('.ft-item label, .ft-group summary, .ft-form button')].filter((e) => e.getBoundingClientRect().height < 44).length);
-  check('360px: every control is at least 44px tall and nothing scrolls sideways', small === 0 && (await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, String(small));
-  await tab.focus('input[value="listen"]');
-  await tab.keyboard.press('Space');
-  await Promise.all([tab.waitForURL(/n=saved/), tab.press('input[value="listen"]', 'Enter')]);
-  check('keyboard: Space and Enter save', (await get(`/stories/${STORY}/`)).text.includes('data-listen-start') === false);
-  const kept = () => JSON.stringify(one('SELECT church_id, topics, series_id, series_part, newsletter_issue, key_points, church, announcement FROM drafts WHERE id = ?', DRAFTS.story));
-  const was = kept();
-  await tab.goto(BASE + `/admin/drafts/${DRAFTS.story}`);
-  await tab.fill('#f-title', 'Synthetic draft story, saved while off');
-  await Promise.all([tab.waitForURL(/n=saved/), tab.locator('#save-btn:visible, #mobile-save-btn:visible').first().click()]);
-  check('a draft saved while features are off keeps its church, topics, series and issue', one('SELECT title FROM drafts WHERE id = ?', DRAFTS.story).title.endsWith('saved while off') && kept() === was, `${was} ${kept()}`);
-  run("UPDATE drafts SET title = 'Synthetic draft story', status = 'new' WHERE id = ?", DRAFTS.story);
-  await context.close();
+  const playwright = findPlaywright();
+  if (playwright) {
+    section('without JavaScript, at 360px, and saves while off keep data');
+    const { chromium } = playwright;
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
+    const open = async (width, javaScriptEnabled) => {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, javaScriptEnabled, reducedMotion: 'reduce' });
+      await context.addCookies([{ name: '__Host-imc_session', value: P.admin.token, domain: 'localhost', path: '/', secure: true, httpOnly: true }]);
+      return context;
+    };
+    let context = await open(360, false), tab = await context.newPage();
+    await turnOff([]);
+    await tab.goto(BASE + '/admin/features');
+    await tab.getByLabel('Topics and series').uncheck();
+    await tab.getByLabel('Churches and schools').uncheck();
+    await tab.getByLabel('Newsletter issues').uncheck();
+    await Promise.all([tab.waitForURL(/n=saved/), tab.getByRole('button', { name: 'Save' }).click()]);
+    check('no JavaScript: the screen saves', (await get('/churches/')).status === 404 && (await get('/issues/')).status === 404);
+    const small = await tab.evaluate(() => [...document.querySelectorAll('.ft-item label, .ft-group summary, .ft-form button')].filter((e) => e.getBoundingClientRect().height < 44).length);
+    check('360px: every control is at least 44px tall and nothing scrolls sideways', small === 0 && (await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, String(small));
+    await tab.focus('input[value="listen"]');
+    await tab.keyboard.press('Space');
+    await Promise.all([tab.waitForURL(/n=saved/), tab.press('input[value="listen"]', 'Enter')]);
+    check('keyboard: Space and Enter save', (await get(`/stories/${STORY}/`)).text.includes('data-listen-start') === false);
+    const kept = () => JSON.stringify(one('SELECT church_id, topics, series_id, series_part, newsletter_issue, key_points, church, announcement FROM drafts WHERE id = ?', DRAFTS.story));
+    const was = kept();
+    await tab.goto(BASE + `/admin/drafts/${DRAFTS.story}`);
+    await tab.fill('#f-title', 'Synthetic draft story, saved while off');
+    await Promise.all([tab.waitForURL(/n=saved/), tab.locator('#save-btn:visible, #mobile-save-btn:visible').first().click()]);
+    check('a draft saved while features are off keeps its church, topics, series and issue', one('SELECT title FROM drafts WHERE id = ?', DRAFTS.story).title.endsWith('saved while off') && kept() === was, `${was} ${kept()}`);
+    run("UPDATE drafts SET title = 'Synthetic draft story', status = 'new' WHERE id = ?", DRAFTS.story);
+    await context.close();
 
-  section('a page opened before the switch');
-  await turnOff([]);
-  context = await open(1280, true); tab = await context.newPage();
-  const errors = []; tab.on('pageerror', (e) => errors.push(e.message)); tab.on('dialog', (d) => d.accept());
-  await tab.goto(`${BASE}/admin/drafts/${DRAFTS.story}`, { waitUntil: 'networkidle' });
-  await turnOff(['events', 'newsletter']);
-  const status = tab.locator('#save-status'), stands = kept();
-  await tab.locator('input[name="announcementKind"][value="event"]').check({ force: true });
-  await tab.locator('#save-btn').click();
-  await tab.waitForFunction(() => /turned off on this site, so nothing was saved/.test(document.getElementById('save-status').textContent), null, { timeout: 15000 });
-  check('choosing a type that was turned off is said, and nothing is stored', kept() === stands && !/Last saved/.test(await status.textContent()));
-  await tab.locator('input[name="announcementKind"][value="story"]').check({ force: true });
-  await tab.locator('select[name="newsletterIssue"]').evaluate((e) => { e.value = e.value ? '' : [...e.options].find((o) => o.value).value; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
-  await tab.locator('#save-btn').click();
-  await tab.waitForFunction(() => /newsletter issue was not saved/.test(document.getElementById('save-status').textContent), null, { timeout: 15000 });
-  check('a newsletter issue that could not be saved is said; the rest is saved', kept() === stands && /Last saved/.test(await status.textContent()));
-  await turnOff([]);
-  await tab.goto(`${BASE}/admin/drafts/${DRAFTS.event}`, { waitUntil: 'networkidle' });
-  await turnOff(['events']);
-  await tab.fill('#f-title', 'Typed while it was turned off');
-  await tab.locator('#save-btn').click();
-  await tab.locator('#conflict:visible, .ed-dock :text("turned off")').first().waitFor({ timeout: 15000 });
-  check('an open event says its type was turned off, and keeps the words', /turned off/.test(await tab.locator('.ed-dock').innerText()) && await tab.inputValue('#f-title') === 'Typed while it was turned off' && errors.length === 0, errors.join());
-  r = await req('admin', 'POST', `/api/admin/drafts/${DRAFTS.story}/save`, { version: String(one('SELECT updated_at u FROM drafts WHERE id = ?', DRAFTS.story).u), title: 'x', announcementKind: 'event', page_user: String(P.admin.id) }, { headers: { Accept: 'text/html' } });
-  check('without JavaScript it is said too', r.status === 303 && /e=type_off/.test(r.loc), `${r.status} ${r.loc}`);
-  await context.close();
-  run("UPDATE drafts SET title = 'Synthetic draft story', status = 'new' WHERE id = ?", DRAFTS.story);
-  await turnOff(['topics', 'churches', 'newsletter', 'listen']);
+    section('a page opened before the switch');
+    await turnOff([]);
+    context = await open(1280, true); tab = await context.newPage();
+    const errors = []; tab.on('pageerror', (e) => errors.push(e.message)); tab.on('dialog', (d) => d.accept());
+    await tab.goto(`${BASE}/admin/drafts/${DRAFTS.story}`, { waitUntil: 'networkidle' });
+    await turnOff(['events', 'newsletter']);
+    const status = tab.locator('#save-status'), stands = kept();
+    await tab.locator('input[name="announcementKind"][value="event"]').check({ force: true });
+    await tab.locator('#save-btn').click();
+    await tab.waitForFunction(() => /turned off on this site, so nothing was saved/.test(document.getElementById('save-status').textContent), null, { timeout: 15000 });
+    check('choosing a type that was turned off is said, and nothing is stored', kept() === stands && !/Last saved/.test(await status.textContent()));
+    await tab.locator('input[name="announcementKind"][value="story"]').check({ force: true });
+    await tab.locator('select[name="newsletterIssue"]').evaluate((e) => { e.value = e.value ? '' : [...e.options].find((o) => o.value).value; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+    await tab.locator('#save-btn').click();
+    await tab.waitForFunction(() => /newsletter issue was not saved/.test(document.getElementById('save-status').textContent), null, { timeout: 15000 });
+    check('a newsletter issue that could not be saved is said; the rest is saved', kept() === stands && /Last saved/.test(await status.textContent()));
+    await turnOff([]);
+    await tab.goto(`${BASE}/admin/drafts/${DRAFTS.event}`, { waitUntil: 'networkidle' });
+    await turnOff(['events']);
+    await tab.fill('#f-title', 'Typed while it was turned off');
+    await tab.locator('#save-btn').click();
+    await tab.locator('#conflict:visible, .ed-dock :text("turned off")').first().waitFor({ timeout: 15000 });
+    check('an open event says its type was turned off, and keeps the words', /turned off/.test(await tab.locator('.ed-dock').innerText()) && await tab.inputValue('#f-title') === 'Typed while it was turned off' && errors.length === 0, errors.join());
+    r = await req('admin', 'POST', `/api/admin/drafts/${DRAFTS.story}/save`, { version: String(one('SELECT updated_at u FROM drafts WHERE id = ?', DRAFTS.story).u), title: 'x', announcementKind: 'event', page_user: String(P.admin.id) }, { headers: { Accept: 'text/html' } });
+    check('without JavaScript it is said too', r.status === 303 && /e=type_off/.test(r.loc), `${r.status} ${r.loc}`);
+    await context.close();
+    run("UPDATE drafts SET title = 'Synthetic draft story', status = 'new' WHERE id = ?", DRAFTS.story);
+    await turnOff(['topics', 'churches', 'newsletter', 'listen']);
 
-  if (SHOTS) {
-    section('screenshots');
-    fs.mkdirSync(SHOTS, { recursive: true });
-    await turnOff(['events', 'churches', 'newsletter']);
-    for (const width of [390, 1280]) {
-      context = await open(width, true); tab = await context.newPage();
-      for (const [name, url] of [['features', '/admin/features'], ['home', '/'], ['submit', '/submit/'], ['content', '/admin/content'], ['editor', `/admin/drafts/${DRAFTS.story}`], ['story', `/stories/${STORY}/`], ['editor-event-off', `/admin/drafts/${DRAFTS.event}`]]) {
-        await tab.goto(BASE + url, { waitUntil: 'networkidle' });
-        const wide = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        check(`${url} fits at ${width}px`, wide <= 0, String(wide));
-        await tab.screenshot({ path: path.join(SHOTS, `${name}-${width}.png`), fullPage: true });
+    if (SHOTS) {
+      section('screenshots');
+      fs.mkdirSync(SHOTS, { recursive: true });
+      await turnOff(['events', 'churches', 'newsletter']);
+      for (const width of [390, 1280]) {
+        context = await open(width, true); tab = await context.newPage();
+        for (const [name, url] of [['features', '/admin/features'], ['home', '/'], ['submit', '/submit/'], ['content', '/admin/content'], ['editor', `/admin/drafts/${DRAFTS.story}`], ['story', `/stories/${STORY}/`], ['editor-event-off', `/admin/drafts/${DRAFTS.event}`]]) {
+          await tab.goto(BASE + url, { waitUntil: 'networkidle' });
+          const wide = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+          check(`${url} fits at ${width}px`, wide <= 0, String(wide));
+          await tab.screenshot({ path: path.join(SHOTS, `${name}-${width}.png`), fullPage: true });
+        }
+        await context.close();
       }
-      await context.close();
     }
   }
 

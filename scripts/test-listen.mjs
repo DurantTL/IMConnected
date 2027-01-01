@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { rankVoices, parseSettings } from '../src/lib/listen-voices.ts';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-listen-'));
 const PORT = process.env.PORT || '4883';
@@ -29,7 +30,7 @@ const BODY = `## A synthetic heading\n\nFirst synthetic paragraph about the dinn
 let refTexts;
 const count = (hay, needle) => hay.split(needle).length - 1;
 
-try {
+run: try {
   db = openDatabase(scratch);
   runMigrations(db, readMigrationsFromDir(path.resolve('src/lib/db/migrations')));
   const now = Date.now();
@@ -49,7 +50,9 @@ try {
   const html = await (await fetch(base + '/stories/synthetic-listen/')).text();
   check('story page serves the Listen control server-rendered as hidden', /<div[^>]*data-listen[^>]*\shidden[\s>]/.test(html) && html.includes(CAPTION));
 
-  const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'))('playwright');
+  const playwright = findPlaywright('the browser checks and everything after them');
+  if (!playwright) break run;
+  const { chromium } = playwright;
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium', args: process.env.CHROMIUM_NO_SANDBOX === '0' ? [] : ['--no-sandbox'] });
   // The stub models what Chrome and Safari do: pause() leaves the synthesis paused, cancel() does not clear that,
   // and a paused synthesis speaks nothing until resume(). `pauseEnds` makes pause() fire `end` (some browsers do).

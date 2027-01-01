@@ -9,6 +9,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
 import { DESIGNS, DEFAULT_DESIGN, DESIGN_INFO, defaultBlocks, normalizeHomepageDesign, readableHomepageDesign } from '../src/lib/homepage-layout.ts';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd(), PORT = process.env.PORT || '4873', BASE = `http://localhost:${PORT}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'imc-homepage-designs-'));
@@ -201,8 +202,9 @@ try {
     mdb.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 
   // In a browser: no split words, no overflow, no hover lift or shadow, flyers contained.
-  { const pwRequire = process.env.PLAYWRIGHT_ROOT ? createRequire(path.join(process.env.PLAYWRIGHT_ROOT, 'package.json')) : createRequire(import.meta.url);
-    const { chromium } = pwRequire('playwright');
+  design: { const playwright = findPlaywright();
+    if (!playwright) break design;
+    const { chromium } = playwright;
     edit('s1', 'title=?', 'Congregation celebrates anniversary together'); edit('s2', 'title=?', 'Neighborhood volunteers refurbish playground');
     edit('s1', 'announcement=?', JSON.stringify({ kind: 'announcement', links: [] })); photo('s1'); photo('s2'); photo('s3'); edit('lead', 'announcement=?', JSON.stringify({ kind: 'announcement', links: [] }));
     const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX === '1' ? ['--no-sandbox'] : [] });

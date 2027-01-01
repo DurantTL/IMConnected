@@ -15,6 +15,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { deflateSync } from 'node:zlib';
 import { openDatabase, runMigrations, readMigrationsFromDir } from '../src/lib/db/db-core.mjs';
+import { findPlaywright } from './test-browser.mjs';
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 20300);
@@ -535,7 +536,7 @@ async function pictures() {
   }
 }
 
-try {
+run: try {
   seed();
   if (!(await start(ROOT, PORT, dataDir))) throw new Error('the server did not start: ' + logs.join(''));
   const form = new FormData();
@@ -550,8 +551,9 @@ try {
   D.page = one('SELECT id FROM pages LIMIT 1')?.id ?? 1;
   check('the made-up photo and page are there', !!one('SELECT 1 FROM draft_photos') && !!one('SELECT 1 FROM pages'));
   literals();
-  const require = createRequire(path.join(process.env.PLAYWRIGHT_ROOT || '/opt/node-tools', 'package.json'));
-  browser = await require('playwright').chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
+  const playwright = findPlaywright('the browser checks and everything after them');
+  if (!playwright) break run;
+  browser = await playwright.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.CHROMIUM_NO_SANDBOX ? ['--no-sandbox'] : [] });
   await choice();
   run("UPDATE users SET color_scheme = 'device' WHERE id = ?", P.writer.id);
   if (!process.env.SKIP_WALK) await walk();
