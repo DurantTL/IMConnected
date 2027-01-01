@@ -20,7 +20,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NEEDS_SERVER = new Set(['test-editor-auth', 'test-editor-drafts', 'test-editor-passkeys']);
 
 // These rebuild dist/ while they run, which takes the server away from any suite beside them, so they run first and alone.
-const ALONE = new Set(['test-scheduled-publish']);
+const ALONE = new Set(['test-scheduled-publish', 'test-story-store']);
 
 // Permissions is a group of its own so it can have its own CI job: it is the slowest.
 const GROUPS = {
