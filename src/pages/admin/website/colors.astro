@@ -25,7 +25,11 @@ if (Astro.request.method === 'POST') {
     theme = readableTheme(form.get('theme')); accents = form.has('section_accents');
     const sent = String(form.get('version') ?? '');
     if (otherUser(form.get('page_user'), user.id)) { Astro.response.status = 409; error = OTHER_USER; unsaved = true; }
-    else if (form.get('action') !== 'save') unsaved = theme !== saved.theme || accents !== saved.sectionAccents;
+    else if (form.get('action') !== 'save') {
+      // Nothing is saved; the page keeps the version it was opened with, so a later Save still notices a conflict.
+      if (/^\d{1,12}$/.test(sent)) version = Number(sent);
+      unsaved = theme !== saved.theme || accents !== saved.sectionAccents;
+    }
     else {
       if (!/^\d{1,12}$/.test(sent)) throw new Error('Reload the page before saving.');
       const result = saveAppearance(form.get('theme'), accents, Number(sent), user.id, clientIp(Astro.request, Astro.clientAddress));
