@@ -1,0 +1,51 @@
+/* The Website screen (issue #351). Colors are tokens only, so dark mode follows; the picture of the page stays as the
+   public site is. Without JavaScript the panels are all shown and there is no picture. */
+.ws-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.ws-head h1 { margin: 0; }
+.ws-head p { margin: 2px 0 0; }
+.ws-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.ws-widths { display: inline-flex; border: 1px solid var(--adm-field, var(--line)); border-radius: 999px; padding: 2px; background: var(--surface); }
+.ws-widths[hidden] { display: none; }
+.ws-widths button { min-height: 40px; min-width: 88px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.ws-widths button[aria-pressed='true'] { background: var(--adm-step, var(--navy, #143f48)); color: var(--adm-card, #fff); font-weight: 700; }
+.ws-discard, .ws-old a { display: inline-flex; align-items: center; min-height: 44px; }
+.ws-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.ws-list ol { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 2px; }
+.ws-list ol a { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: 44px; padding: 4px 10px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.ws-list ol a:hover { background: var(--surface); }
+.ws-list ol a[aria-current] { background: var(--surface); box-shadow: inset 3px 0 0 var(--adm-step, var(--navy, #143f48)); font-weight: 700; }
+.ws-off { font-size: 0.75rem; font-weight: 400; }
+.ws-list .part-add { grid-template-columns: minmax(0, 1fr); padding: 0 10px 12px; }
+.ws-list .homepage-parts > p, .ws-list .part-add-title { margin-inline: 10px; }
+.ws-more { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-panels { display: grid; gap: 16px; min-width: 0; }
+.ws-panel { min-width: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); display: grid; gap: 12px; align-content: start; }
+.ws-js .ws-panel:not([data-current]) { display: none; }
+.ws-panel :is(h2, p) { margin: 0; }
+.ws-panel h2 { font-size: 1.1rem; }
+.ws-check { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.ws-check input { width: 22px; height: 22px; flex: none; margin: 0; }
+.ws-designs { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ws-designs legend { font-weight: 700; padding: 0; }
+.ws-field { display: grid; gap: 6px; font-weight: 600; }
+.ws-field select { min-height: 44px; width: 100%; padding: 8px; border: 1px solid var(--adm-field, var(--line)); border-radius: 7px; background: var(--bg); color: var(--ink); font: inherit; }
+.ws-order { display: flex; flex-wrap: wrap; gap: 8px; }
+.ws-view { min-width: 0; }
+.ws-view[hidden] { display: none; }
+.ws-view > p { margin: 0 0 6px; }
+.ws-stage { position: relative; overflow: hidden; height: 70vh; min-height: 420px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.ws-stage iframe { position: absolute; top: 0; border: 0; transform-origin: top left; }
+@media (min-width: 900px) {
+  .ws-panels { scroll-margin-top: 12px; }
+  .ws-grid { grid-template-columns: minmax(250px, 300px) minmax(0, 1fr); grid-template-areas: 'panel view' 'list view'; grid-template-rows: auto 1fr; }
+  .ws-list { grid-area: list; } .ws-panels { grid-area: panel; } .ws-view { grid-area: view; position: sticky; top: 12px; }
+  .ws-stage { height: calc(100vh - 140px); }
+}
+@media (min-width: 1280px) {
+  .ws-grid { grid-template-columns: 220px minmax(0, 1fr) 300px; grid-template-areas: 'list view panel'; grid-template-rows: auto; }
+}
+/* Smaller rows where there is a mouse, as in the rest of the new dashboard (#349). */
+@media (min-width: 1024px) and (pointer: fine) {
+  body.nd .ws-list ol a { min-height: 32px; }
+  body.nd .ws-widths button { min-height: 28px; min-width: 72px; }
+}

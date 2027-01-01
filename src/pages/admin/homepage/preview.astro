@@ -18,9 +18,12 @@ if (!can(Astro.locals.user, 'homepage.manage')) return new Response('You don’t
 if (Astro.request.method !== 'POST') return Astro.redirect('/admin/homepage', 303);
 
 let blocks, design, error = '';
+// The Website screen (#351) draws this page in a frame: no "preview" bar, and each block is marked so it can be chosen.
+let marks = false;
 try {
   const form = await readFormLimited(Astro.request, HOMEPAGE_FORM_MAX_BYTES);
   if (!form || form === 'too_big') throw new Error('The layout form is unreadable or too large.');
+  marks = form.has('marks');
   const sent = readHomepageBlocks(form);
   if (!sent.length) throw new Error('The layout form was empty.');
   blocks = normalizeHomepageBlocks(sent);
@@ -40,12 +43,14 @@ const extras = !error ? homeExtras(blocks!, design!, stories!, true) : undefined
 ---
 <Base current="home" title="Home page preview" noindex>
   {!error && needsHomeCss(blocks!, design!) && <link rel="stylesheet" href={`/site-design/home.css?v=${HOME_CSS_VERSION}`} slot="head" />}{extras && needsParts(extras.parts) && <Fragment slot="head"><link rel="stylesheet" href={`/site-design/parts.css?v=${PARTS_CSS_VERSION}`} /><script is:inline defer src={`/site-design/parts.js?v=${PARTS_JS_VERSION}`}></script></Fragment>}
+  {marks && !error ? <div hidden data-ws-preview></div> : (
   <div class="preview-bar" role="status">
     <p><strong>Preview: not saved.</strong> {error ? 'This preview could not be built.' : <>This is the home page with the {DESIGN_INFO[design!].label} design and the layout you have on screen. Nothing here is on the live site.</>} Close this tab to return to your unsaved changes.</p>
   </div>
+  )}
   {error ? (
     <div class="wrap"><p class="preview-error" role="alert">{error} Close this tab and check the layout form, then try Preview again.</p></div>
-  ) : <HomePage stories={stories!} blocks={blocks!} design={design!} extras={extras!} />}
+  ) : <HomePage stories={stories!} blocks={blocks!} design={design!} extras={extras!} mark={marks} />}
 </Base>
 <style>
   .preview-bar{background:#0B3954;color:#fff;padding:10px var(--gutter,16px);font:600 .9375rem/1.5 var(--sans)}.preview-bar p{margin:0 auto;max-width:var(--wrap,1320px)}

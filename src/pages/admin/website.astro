@@ -1,0 +1,102 @@
+---
+// The Website screen (issue #351), home page first: the blocks in order, the real home page with the unsaved changes, and
+// the choices for the selected block. It is the home page layout form laid out differently: the same fields, the same
+// server code (lib/homepage-editing.ts) and the same preview, so it saves nothing the layout screen couldn't.
+// Without JavaScript every block's choices are shown one after another; /admin/homepage stays the way to do it there.
+import { can } from '../../lib/permissions';
+import Admin from '../../layouts/Admin.astro';
+import { editHomepage } from '../../lib/homepage-editing';
+import { isRailKey, BLOCK_INFO, DESIGNS, DESIGN_INFO, DEFAULT_DESIGN, RAIL_LIMIT, type FixedBlockKey } from '../../lib/homepage-layout';
+import { PART_INFO, PART_LIMIT } from '../../lib/homepage-parts';
+import { getSection } from '../../lib/sections';
+import '../../styles/admin-homepage-parts.css';
+import '../../styles/admin-website.css';
+import SendLost from '../../components/SendLost.astro';
+import AdminHomePartFields from '../../components/AdminHomePartFields.astro';
+export const prerender = false;
+if (!can(Astro.locals.user, 'homepage.manage')) return new Response('You don’t have permission to open this page.', { status: 403 });
+const { user, blockOff, canPick, nameOf, blocks, version, design, error, status, staged, focusId, dropKept, selected, openKey, wrongKey, picking, kept, keepDesign, keptWords, railCount, offeredSections, partCount, authors, votes, offeredTypes, gone, unseen, lostVotes, spare } = await editHomepage(Astro, 'Save to website');
+// The block the person is working on: the one refused or just changed, else the one they had selected.
+const current = (blocks.find((b) => b.key === (wrongKey || openKey)) ?? blocks.find((b) => focusId.endsWith(b.key) || focusId.includes(`-${b.key}-`)) ?? blocks.find((b) => b.key === selected) ?? blocks[0])?.key;
+const noteOf = (key: string) => key === 'community' ? `The ${getSection('news')!.label} areas side by side.` : BLOCK_INFO[key as FixedBlockKey]?.note;
+---
+<Admin title="Website" current="website" wide>
+  <form method="post" class="homepage-editor ws" action="/admin/website" data-unsaved="Unsaved changes. Choose Save to website to put them on the home page." data-focus={focusId || undefined}>
+    <input type="hidden" name="version" value={version} />
+    <input type="hidden" name="page_user" value={user.id} />
+    <input type="hidden" name="selected" value={current} />
+    <button class="layout-default" type="submit" name="action" value="stage" formnovalidate tabindex="-1" aria-hidden="true">Keep editing</button>
+    {dropKept && <input type="hidden" name="drop_kept" value="1" />}
+    <header class="ws-head">
+      <div><h1>Website</h1><p class="admin-note">Your home page. Nothing reaches readers until you choose Save to website.</p></div>
+      <div class="ws-actions">
+        <div class="ws-widths" role="group" aria-label="Preview width" hidden>
+          <button type="button" data-width="computer" aria-pressed="true">Computer</button>
+          <button type="button" data-width="phone" aria-pressed="false">Phone</button>
+        </div>
+        {staged && <a class="ws-discard" href="/admin/website">Discard changes</a>}
+        <button class="cms-btn" type="submit" name="action" value="save">Save to website</button>
+      </div>
+    </header>
+    {error && <div class="admin-error layout-error" id="layout-error" role="alert" tabindex="-1"><p>{error}</p></div>}
+    <div id="staged-status" tabindex="-1" role="status" class="homepage-status">
+      {status && <p class={staged ? 'admin-note' : 'admin-ok'}>{status}</p>}
+      {staged && <p class="homepage-unsaved"><strong>Unsaved changes</strong>. Choose Save to website to put them on the home page.</p>}
+      {lostVotes.map((p) => <p class="homepage-unsaved homepage-votes-lost">Saving will also delete the {p.votes === 1 ? 'one vote' : `${p.votes} votes`} of “{p.name}”, because that poll is no longer in this layout. This cannot be undone.</p>)}
+    </div>
+    <p class="homepage-unsaved" role="status" data-typed hidden></p>
+    <SendLost href="/admin/login" />
+    <div class="ws-grid">
+      <nav class="ws-list" aria-label="Parts of the home page">
+        <ol>{blocks.map((b, i) => <li>
+          <input type="hidden" name={`key.${i}`} value={b.key} />
+          <a href={`#block-${b.key}`} data-pick={b.key} aria-current={b.key === current ? 'true' : undefined}><span>{nameOf(b)}</span><span class="ws-off">{blockOff(b.key) ? 'Turned off' : b.visible ? '' : 'Hidden'}</span></a>
+        </li>)}</ol>
+        <details class="homepage-parts" open={kept > 0}>
+          <summary>Add a part</summary>
+          <p class="admin-note">{partCount} of {PART_LIMIT} parts used. A new part goes near the bottom. One with nothing to show is left off the page.</p>
+          {kept > 0 && <p class="admin-note homepage-kept"><strong>{dropKept ? keptWords(kept, 'will be removed when you save') : keptWords(kept, `${kept === 1 ? 'stays' : 'stay'} as ${kept === 1 ? 'it is' : 'they are'}`)}</strong> {!dropKept && `“Restore default layout” removes ${kept === 1 ? 'it' : 'them'}.`}</p>}
+          {[{ title: '', types: offeredTypes.plain }, { title: 'Interactive', types: offeredTypes.interactive }].map((group) => <>
+            {group.title && <h2 class="part-add-title">{group.title}</h2>}
+            <div class="part-add">{group.types.map((t) => <button type="submit" name="action" value={`add-part:${t}`} formnovalidate disabled={partCount >= PART_LIMIT}><strong>{PART_INFO[t].label}</strong><span>{PART_INFO[t].note}</span></button>)}</div>
+          </>)}
+        </details>
+        <div class="ws-more">
+          <button class="cms-btn secondary" type="submit" name="action" value="add" formnovalidate disabled={railCount >= RAIL_LIMIT || !spare}>Add section rail</button>
+          <button class="cms-btn secondary" type="submit" name="action" value="reset" formnovalidate>Restore default layout</button>
+        </div>
+      </nav>
+      <div class="ws-panels">{blocks.map((b, i) => {
+        const rail = isRailKey(b.key), part = b.part, name = nameOf(b);
+        return <section class="ws-panel" id={`block-${b.key}`} data-panel={b.key} data-current={b.key === current ? '' : undefined} aria-labelledby={`part-${b.key}`}>
+          <h2 id={`part-${b.key}`} tabindex="-1">{name}{blockOff(b.key) && ' (turned off)'}</h2>
+          <p class="admin-note">{part ? PART_INFO[part.type].note : rail ? 'The latest stories of one section. Skipped when it has none that are recent.' : noteOf(b.key)}</p>
+          {wrongKey === b.key && <p class="admin-error part-wrong">{error}</p>}
+          <label class="ws-check"><input type="checkbox" name={`visible.${i}`} checked={b.visible} data-visible={b.key} /> Show on the home page</label>
+          {rail && <label class="ws-field">Section<select id={`section-${b.key}`} name={`section.${i}`}>{offeredSections.map((s) => <option value={s.key} selected={s.key === b.section} disabled={s.key !== b.section && blocks.some((o) => o !== b && isRailKey(o.key) && o.section === s.key)}>{s.label}</option>)}</select></label>}
+          {b.key === 'hero' && <fieldset class="ws-designs">
+            <legend>Front page design</legend>
+            {keepDesign && <p class="admin-note">The home page has a design from a newer version of this site. It shows as Classic and stays saved until you choose another.</p>}
+            {DESIGNS.map((d) => <label class="ws-check"><input type="radio" name="design" value={d} checked={d === design} /> {DESIGN_INFO[d].label}{d === DEFAULT_DESIGN && ' (default)'}</label>)}
+          </fieldset>}
+          {part && unseen(b).map((words) => <p class="homepage-unseen">{words}</p>)}
+          {part && <div class="part-body"><AdminHomePartFields part={part} i={i} k={b.key} canPick={canPick} authors={authors} gone={gone} picking={picking?.key === b.key ? picking : undefined} votes={part.type === 'poll' ? votes(b.key) : undefined} action="/admin/website" /></div>}
+          <div class="ws-order">
+            <button type="submit" id={`act-${b.key}-up`} name="action" value={`up:${i}`} class="cms-btn secondary" formnovalidate disabled={i === 0}>Move up<span class="sr-only"> {name}</span></button>
+            <button type="submit" id={`act-${b.key}-down`} name="action" value={`down:${i}`} class="cms-btn secondary" formnovalidate disabled={i === blocks.length - 1}>Move down<span class="sr-only"> {name}</span></button>
+            {(rail || part) && <button type="submit" name="action" value={`remove:${i}`} class="cms-btn secondary" formnovalidate>Remove<span class="sr-only"> {name}</span></button>}
+          </div>
+        </section>;
+      })}</div>
+      <section class="ws-view" aria-label="Preview of the home page" data-preview hidden>
+        <p class="admin-note" role="status" data-preview-status>Drawing your home page…</p>
+        <div class="ws-stage" data-width="computer"><iframe title="Your home page with these changes. Choose a part from the list to change it." sandbox="allow-same-origin allow-scripts"></iframe></div>
+      </section>
+    </div>
+    <p class="admin-note ws-old">The menu, colors and header are under Settings. <a href="/admin/homepage">Open the home page layout form</a> for the same choices as a plain form.</p>
+  </form>
+</Admin>
+<script>
+  import '../../scripts/homepage-guard';
+  import '../../scripts/website';
+</script>

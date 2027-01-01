@@ -24,8 +24,9 @@ import { storyMagazine } from '../lib/organization-rules';
 
 // The whole home page body (issue #192), shared by `/` and the administrator preview so both render through the same code.
 // `blocks` is the saved or staged layout and `design` the front page design; the stories are the live public ones.
-interface Props { stories: Awaited<ReturnType<typeof getPublicStories>>; blocks: HomepageBlock[]; design: HomepageDesign; /** What page parts and the newer designs show (issue #282). */ extras: HomeExtras }
+interface Props { stories: Awaited<ReturnType<typeof getPublicStories>>; blocks: HomepageBlock[]; design: HomepageDesign; /** What page parts and the newer designs show (issue #282). */ extras: HomeExtras; /** The Website screen's preview only: comments around each block. Public pages have none. */ mark?: boolean }
 const props = Astro.props, design = props.design, { parts, issue } = props.extras;
+const edge = (key?: string) => (props.mark ? (key ? `<!--b:${key}-->` : '<!--/b-->') : '');
 // Every block below draws from the recent pool only (last 90 days plus featured); section pages still list everything.
 // Issue #271: both hold every version of a story; each block below filters first and then shows one of each.
 const allStories = shareFeatured(props.stories);
@@ -129,10 +130,11 @@ const panelPriority = !!panel?.data.image && spotlight.length === 0 && topOnly('
 const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro', 'spotlight', 'topics', 'featured']);
 ---
 {srTitle && <h1 class="sr-only">{organization().name}</h1>}
-{groups.map((g) => g.kind === 'spotlight' ? <EventSpotlight events={spotlight} /> : (
+{groups.map((g) => g.kind === 'spotlight' ? (props.mark ? <><Fragment set:html={edge('spotlight')} /><EventSpotlight events={spotlight} /><Fragment set:html={edge()} /></> : <EventSpotlight events={spotlight} />) : (
 <div class="wrap magazine-home">
   {g.keys.map((key) => (
     <>
+  {props.mark && <Fragment set:html={edge(key)} />}
   {key === 'intro' && (
   <section class="home-intro" aria-labelledby="home-title" data-reveal>
     <div>
@@ -244,8 +246,9 @@ const leadPriority = leadCandidate && !panelPriority && topOnly('hero', ['intro'
     <a class="btn accent" href="/submit/">Submit a Story</a>
   </section>
   )}{parts.has(key) && !paired.has(key) && (pairs.has(key)
-    ? <div class="ip-two"><HomePart id={key} shown={parts.get(key)!} /><HomePart id={pairs.get(key)!} shown={parts.get(pairs.get(key)!)!} /></div>
+    ? <div class="ip-two">{props.mark && <Fragment set:html={edge(key)} />}<HomePart id={key} shown={parts.get(key)!} />{props.mark && <><Fragment set:html={edge()} /><Fragment set:html={edge(pairs.get(key)!)} /></>}<HomePart id={pairs.get(key)!} shown={parts.get(pairs.get(key)!)!} />{props.mark && <Fragment set:html={edge()} />}</div>
     : <HomePart id={key} shown={parts.get(key)!} />)}
+  {props.mark && <Fragment set:html={edge()} />}
     </>
   ))}
 </div>

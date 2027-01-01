@@ -14,7 +14,7 @@ if (form) {
     dirty = true;
     if (staged) return;
     typed.hidden = false;
-    typed.textContent = 'Unsaved changes. Save layout to put them on the home page.';
+    typed.textContent = form.dataset.unsaved ?? 'Unsaved changes. Save layout to put them on the home page.';
   });
   // Before the guard, on the same form: these two leave this page as it is, so there is nothing to protect.
   form.addEventListener('submit', (e) => {
