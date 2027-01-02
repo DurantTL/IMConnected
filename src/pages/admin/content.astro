@@ -163,7 +163,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
     ) : (
       <>
       <nav class="ct-tabs ct-types" aria-label="Type">
-        {TYPE_TABS.filter((t) => kindOn(t.key)).map((t) => <a href={href({ type: t.key })} data-type={t.key} aria-current={f.type === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.typeCounts[t.key]}</span></a>)}
+        {TYPE_TABS.filter((t) => kindOn(t.key)).map((t) => <a href={href({ type: t.key })} data-type={t.key} class={result.typeCounts[t.key] === 0 && f.type !== t.key ? 'ct-none' : undefined} aria-current={f.type === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.typeCounts[t.key]}</span></a>)}
       </nav>
       <nav class="ct-tabs" aria-label="Status">
         {STATUS_TABS.map((t) => <a href={href({ status: t.key, sort: f.sort })} data-status={t.key} aria-current={f.status === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.statusCounts[t.key]}</span></a>)}
@@ -278,6 +278,9 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
         <ul class="ct-list" aria-labelledby="ct-list-h" data-buttons={JSON.stringify(Object.fromEntries(BUTTONS.map((b) => [b.action, b.need])))}>
           {rows.map((r) => {
             const title = r.title || 'Untitled story';
+            // What else can be done with a live story sits behind "More", so a row stays one row.
+            const copies = !!r.slug && can(user, 'newsletter.edit') && kindOn(r.kind);
+            const links = !!r.slug && linkable.has(r.slug) && kindOn(r.kind);
             // Nobody assigned is the usual case, so it isn't said on every row (the filter finds them).
             const person = r.open && r.assigneeId !== null ? assigneeText(r, user.id, mayAssignHere(r.draftSection, r.draftGroup)) : '';
             return (
@@ -307,8 +310,6 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                   {r.open && r.dueDate && <span class="ct-meta">Due {fmtDay(r.dueDate)}{isOverdue(r.dueDate, 'new') && <> <span class="adm-badge rejected">Overdue</span></>}</span>}
                 </div>
                 <div class="ct-act">
-                  {r.slug && can(user, 'newsletter.edit') && kindOn(r.kind) && <a class="cms-btn secondary" href={`/admin/newsletters/add?story=${r.slug}`}>Copy to newsletter<span class="visually-hidden"> {title}</span></a>}
-                  {r.slug && linkable.has(r.slug) && kindOn(r.kind) && <a class="cms-btn secondary" href={`/admin/audience/links?page=/stories/${r.slug}/#new`}>Make a campaign link<span class="visually-hidden"> {title}</span></a>}
                   {r.action === 'edit' ? (
                     <form method="post" action="/api/admin/stories/edit">
                       <input type="hidden" name="slug" value={r.slug} />
@@ -317,6 +318,15 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
                     </form>
                   ) : titleLink(r) && (
                     <a class={`cms-btn${r.action === 'review' && kindOn(r.kind) ? '' : ' secondary'}`} href={titleLink(r)}>{ACTION_WORDS[kindOn(r.kind) ? r.action : 'view']}<span class="visually-hidden"> {title}</span></a>
+                  )}
+                  {(copies || links) && (
+                    <details class="ct-more" name="ct-more">
+                      <summary>More<span class="visually-hidden"> for {title}</span></summary>
+                      <div class="ct-menu">
+                        {copies && <a href={`/admin/newsletters/add?story=${r.slug}`}>Copy to newsletter<span class="visually-hidden"> {title}</span></a>}
+                        {links && <a href={`/admin/audience/links?page=/stories/${r.slug}/#new`}>Make a campaign link<span class="visually-hidden"> {title}</span></a>}
+                      </div>
+                    </details>
                   )}
                 </div>
               </li>

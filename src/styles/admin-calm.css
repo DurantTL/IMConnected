@@ -54,7 +54,7 @@ body.nd .ct-list { border-top: 0; }
 body.nd .ct-row { border-radius: 0; }
 body.nd .ct-row:hover { background: var(--adm-soft, #f5f8f9); }
 body.nd .ct-thumb { width: 56px; height: 44px; background: var(--adm-soft, #f5f8f9); }
-@media (min-width: 1100px) { body.nd .ct-row { grid-template-columns: 44px 56px minmax(0, 1fr) minmax(0, 15rem) 7.5rem; } }
+@media (min-width: 1100px) { body.nd .ct-row { grid-template-columns: 44px 56px minmax(0, 1fr) minmax(0, 15rem) 9.5rem; } }
 body.nd .ct-title { text-decoration: none; }
 body.nd .ct-act .cms-btn { background: transparent; color: var(--adm-navy); border-color: transparent; }
 body.nd .ct-state .adm-badge { font-weight: 600; }

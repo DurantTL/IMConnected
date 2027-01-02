@@ -9,8 +9,7 @@ import { draftExtraSql, sectionMembershipSql } from './site';
 import { usesAllowedAudio } from './audio-files';
 import { documentStore } from './document-files';
 import { usesAllowedVideo } from './video-files';
-import { inPlaceWords, organization, zoneDay } from './organization';
-import { DEFAULT_ORGANIZATION } from './organization-rules';
+import { inPlaceWords, zoneDay } from './organization';
 import { currentSectionKey, keepUnknownSections, normalizeAdditionalSections, parseAdditionalSections, readAdditionalSections, splitAdditionalSections, settleSections } from './sections';
 import { editorialSnapshot, recordDraftRevision, readDraftRevision, sameContent } from './draft-revisions';
 import { forgetAuthors } from './publishing';
@@ -327,11 +326,8 @@ export function tx<T>(fn: () => T): T {
   }
 }
 
-/** The date a new draft starts with: the UTC day, as it always was, unless the organization chose a time zone (issue #255). */
-export const todayUtc = () => (organization().timeZone === DEFAULT_ORGANIZATION.timeZone ? new Date().toISOString().slice(0, 10) : zoneDay());
-
 export function emptyFields(over: Partial<DraftFields> = {}): DraftFields {
-  return { title: '', dek: '', section: 'news', area: defaultArea('news'), column: '', author: '', authorTitle: '', church: '', date: todayUtc(), photoCredit: '', photoLayout: DEFAULT_PHOTO_LAYOUT, storyDesign: DEFAULT_STORY_DESIGN, dropCap: false, featured: false, body: '', announcement: null, ...over };
+  return { title: '', dek: '', section: 'news', area: defaultArea('news'), column: '', author: '', authorTitle: '', church: '', date: zoneDay(), photoCredit: '', photoLayout: DEFAULT_PHOTO_LAYOUT, storyDesign: DEFAULT_STORY_DESIGN, dropCap: false, featured: false, body: '', announcement: null, ...over };
 }
 
 export interface NewDraft {

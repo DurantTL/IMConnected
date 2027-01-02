@@ -523,3 +523,8 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
 .editor-studio .tr-state { font-weight: 700; }
 .ed-sidebar .ed-opening { display: grid; gap: 4px; margin-top: 16px; }
 .ed-sidebar .ed-opening select { width: 100%; min-height: 44px; }
+/* On a phone the chips and the save status wrap instead of running off the side. */
+@media (max-width: 767px) {
+  .ed-subline { flex-wrap: wrap; white-space: normal; }
+  .ed-subline .ed-status { overflow: visible; }
+}

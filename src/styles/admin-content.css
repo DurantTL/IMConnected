@@ -17,7 +17,7 @@
 .ct-clear, .ct-empty a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; font-weight: 700; color: var(--adm-navy, #003b5c); }
 .ct-empty { padding: 24px 16px; border: 1px dashed var(--adm-line, #dce6ea); border-radius: var(--adm-radius, 14px); text-align: center; }
 .ct-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--adm-line, #dce6ea); }
-.ct-row { display: grid; grid-template-columns: 44px 72px minmax(0, 1fr) minmax(0, 15rem) 7.5rem; gap: 6px 14px; align-items: center; padding: 10px 0; margin: 0; border-bottom: 1px solid var(--adm-line, #dce6ea); }
+.ct-row { display: grid; grid-template-columns: 44px 72px minmax(0, 1fr) minmax(0, 15rem) 9.5rem; gap: 6px 14px; align-items: center; padding: 10px 0; margin: 0; border-bottom: 1px solid var(--adm-line, #dce6ea); }
 .ct-pick label { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0; cursor: pointer; }
 .ct-pick input { width: 20px; height: 20px; margin: 0; }
 .ct-thumb { display: grid; place-items: center; width: 72px; height: 54px; overflow: hidden; border-radius: 8px; background: var(--adm-navy-soft, #e6f0f4); color: var(--adm-navy, #003b5c); }
@@ -28,7 +28,13 @@
 .ct-main { align-content: center; gap: 0; }
 .ct-meta { font-size: .85rem; color: var(--adm-muted, #536872); }
 .ct-state .adm-badge { white-space: normal; }
-.ct-act { justify-self: end; }
+.ct-act { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 4px; justify-self: end; }
+.ct-more { position: relative; }
+.ct-more > summary { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 6px; cursor: pointer; font-weight: 700; color: var(--adm-navy, #003b5c); }
+.ct-menu { position: absolute; z-index: 4; top: 100%; right: 0; display: grid; min-width: 14rem; padding: 4px; background: var(--adm-card, #fff); border: 1px solid var(--adm-field, #6f8591); border-radius: var(--adm-field-radius, 10px); box-shadow: 0 8px 24px rgb(0 44 69 / .18); }
+.ct-menu a { display: flex; align-items: center; min-height: 44px; padding: 0 10px; font-weight: 600; color: var(--adm-navy, #003b5c); text-decoration: none; }
+.ct-menu a:hover { background: var(--adm-navy-soft, #e6f0f4); }
+.ct-more > summary:focus-visible, .ct-menu a:focus-visible { outline: 3px solid var(--adm-gold, #f0b323); outline-offset: 2px; }
 .ct-act form { margin: 0; }
 .ct-act .cms-btn { min-height: 44px; min-width: 5.5rem; margin: 0; }
 .ct-tabs a:focus-visible, .ct-title:focus-visible, .ct-clear:focus-visible, .ct-empty a:focus-visible, .ct-search summary:focus-visible, .ct-search input:focus-visible, .ct-search select:focus-visible, .ct-pick input:focus-visible { outline: 3px solid var(--adm-gold, #f0b323); outline-offset: 2px; }
@@ -36,6 +42,7 @@
 @media (max-width: 1099px) {
   .ct-row { grid-template-columns: 44px 72px minmax(0, 1fr); align-items: start; }
   .ct-state, .ct-act { grid-column: 3; justify-self: start; }
+  .ct-menu { right: auto; left: 0; }
 }
 @media (max-width: 479px) {
   .ct-row { grid-template-columns: 44px minmax(0, 1fr); }
@@ -52,4 +59,16 @@
 .ct:has(.ct-list input.bulk-item:checked) .ct-row :is(a, button, input) { scroll-margin-top: calc(45vh + 8px); }
 @media (max-width: 767px) {
   .ct .bulk-buttons .cms-btn { min-height: 44px; padding: 6px 10px; font-size: .85rem; }
+}
+/* A phone in the new dashboard shows the list early: empty types are left off the tabs, and the bulk buttons come up
+   from the bottom, over the page, only once something is ticked, so no row moves. */
+@media (max-width: 767px) {
+  body.nd .ct-types a.ct-none { display: none; }
+  body.nd .ct-tabs a { padding-inline: 10px; }
+  body.nd .ct .ct-summary + .bulk-bar .bulk-help { display: none; }
+  body.nd .ct:not(:has(.ct-list input.bulk-item:checked)) .bulk-bar .bulk-buttons { display: none; }
+  body.nd .ct:has(.ct-list input.bulk-item:checked) .bulk-bar { position: static; max-height: none; overflow: visible; }
+  body.nd .ct:has(.ct-list input.bulk-item:checked) .bulk-bar .bulk-buttons { position: fixed; z-index: 45; left: 0; right: 0; bottom: calc(var(--nd-bar-h) + var(--nd-safe-b)); box-sizing: border-box; max-height: 40vh; overflow-y: auto; padding: 10px 12px; background: var(--adm-card, #fff); border-top: 1px solid var(--adm-field, #6f8591); box-shadow: 0 -8px 24px rgb(0 44 69 / .18); }
+  body.nd .ct:has(.ct-list input.bulk-item:checked) .ct-row :is(a, button, input, summary) { scroll-margin-top: 8px; scroll-margin-bottom: calc(40vh + var(--nd-bar-h) + 8px); }
+  body.nd .ct:has(.ct-list input.bulk-item:checked) { padding-bottom: 40vh; }
 }
