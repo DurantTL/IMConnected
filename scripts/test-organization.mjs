@@ -419,7 +419,7 @@ try {
   const created = await post('/api/admin/drafts/new', {});
   const id = Number(/drafts\/(\d+)/.exec(created.loc)?.[1]);
   const row = () => one('SELECT * FROM drafts WHERE id = ?', id);
-  check('today’s event shows for Chicago; a new draft keeps the date it always had', (await spotlight()) && row().date === '2027-03-09', row().date);
+  check('today’s event shows for Chicago; a new draft takes today’s date', (await spotlight()) && row().date === '2027-03-09', row().date);
   await post(`/api/admin/drafts/${id}/save`, { version: row().updated_at, title: 'Synthetic scheduled', dek: 'A synthetic summary.', section: 'news', area: 'churches', author: 'Pat Example', church: '', date: '2027-03-09', body: 'Synthetic story text to schedule.' });
   await post(`/api/admin/drafts/${id}/schedule`, { version: row().updated_at, publish_at: '2027-03-20T09:30' });
   check('(setup) a publish is scheduled for 9:30 in Chicago', row().publish_at === Date.parse('2027-03-20T14:30:00Z'), String(row().publish_at));
@@ -443,6 +443,11 @@ try {
   check('a new draft takes the organization’s day', one('SELECT date FROM drafts WHERE id = ?', Number(/drafts\/(\d+)/.exec(east.loc)?.[1])).date === '2027-03-10');
   await save({ timeZone: 'America/Chicago' });
   check('and back again: the event shows without a restart', await spotlight());
+  // 7 PM on March 9 in Chicago, already March 10 by UTC: the default zone gives the Chicago day too.
+  await start(ROOT, PORT, dataDir, { TEST_NOW: '2027-03-10T01:00:00Z' });
+  const evening = await post('/api/admin/drafts/new', {});
+  const evened = one('SELECT date FROM drafts WHERE id = ?', Number(/drafts\/(\d+)/.exec(evening.loc)?.[1]));
+  check('a draft started in the evening keeps that day’s date in the default time zone', evened?.date === '2027-03-09', evened?.date);
   await stop(PORT);
 
   // The clock itself, straight from the modules.

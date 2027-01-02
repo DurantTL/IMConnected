@@ -579,6 +579,34 @@ async function browser() {
   check('keyboard: a tab is a link and marks itself', await page.locator('.ct-tabs a[data-status=drafts][aria-current=page]').count() === 1);
   await page.context().close();
 
+  // A published row's "More" (here its campaign link): no sideways scroll when open, and it closes on Escape and when focus moves on.
+  run("INSERT INTO feature_settings (id, version, config, updated_at) VALUES (1, 1, ?1, 1) ON CONFLICT (id) DO UPDATE SET config = ?1, version = version + 1", JSON.stringify({ on: ['visitors'] }));
+  await new Promise((r) => setTimeout(r, 1600)); // the switches are kept in memory for a moment
+  for (const width of [360, 1280]) {
+    page = await open('admin', width);
+    await page.goto(`${BASE}/admin/content?status=published`);
+    const more = page.locator('.ct-more > summary').first();
+    await more.waitFor({ timeout: 5000 });
+    {
+      await more.click();
+      check(`${width}px: an open More menu does not widen the page`, await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0);
+      await page.keyboard.press('Escape');
+      check(`${width}px: Escape closes More and keeps focus on it`, await page.locator('details.ct-more[open]').count() === 0 && await page.evaluate(() => document.activeElement.parentElement.classList.contains('ct-more')));
+      await more.click();
+      if (width >= 1100) {
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+        check(`${width}px: More closes when focus leaves it`, await page.locator('details.ct-more[open]').count() === 0);
+      } else {
+        // The choices are part of the row here: a press further down must still land.
+        const second = page.locator('.ct-more > summary').nth(1);
+        await second.click();
+        check(`${width}px: a press on a later row still works with More open above it`, await page.evaluate(() => [...document.querySelectorAll('details.ct-more')].map((d) => d.open).join().startsWith('false,true')));
+      }
+    }
+    await page.context().close();
+  }
+  run('DELETE FROM feature_settings');
+
   // Going back up the list, focus is never under the bulk bar (or the bottom bar), ticked or not.
   for (const [width, height] of [[390, 780], [768, 1024], [900, 700], [1023, 600], [1023, 768], [1280, 800]]) {
     for (const ticks of [0, 3]) {

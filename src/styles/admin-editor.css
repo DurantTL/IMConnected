@@ -523,3 +523,9 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
 .editor-studio .tr-state { font-weight: 700; }
 .ed-sidebar .ed-opening { display: grid; gap: 4px; margin-top: 16px; }
 .ed-sidebar .ed-opening select { width: 100%; min-height: 44px; }
+/* On a phone the chips wrap instead of running off the side. The save status takes what is left of their line, or a line
+   of its own; its words never decide which, so the header does not change height while someone types. */
+@media (max-width: 767px) {
+  .ed-subline { flex-wrap: wrap; }
+  .ed-subline .ed-status { flex: 1 1 0; min-width: 8em; }
+}
