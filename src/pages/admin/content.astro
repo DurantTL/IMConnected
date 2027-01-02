@@ -374,7 +374,8 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
   });
 </script>
 <script is:inline>
-  // A row's "More" closes on Escape, on a press elsewhere and when focus leaves it, so it never covers what has focus.
+  // A row's "More" closes on Escape and on a press elsewhere. Where its choices lie over the list (wide windows) it also
+  // closes when focus leaves it, so it never covers what has focus; narrower, closing on focus would move the row under a press.
   (function () {
     function shut(except) {
       document.querySelectorAll('details.ct-more[open]').forEach(function (d) { if (d !== except) d.open = false; });
@@ -388,6 +389,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
       if (had) open.querySelector('summary').focus();
     });
     document.addEventListener('click', function (e) { shut(inside(e.target)); });
-    document.addEventListener('focusin', function (e) { shut(inside(e.target)); });
+    var over = matchMedia('(min-width: 1100px)');
+    document.addEventListener('focusin', function (e) { if (over.matches) shut(inside(e.target)); });
   })();
 </script>

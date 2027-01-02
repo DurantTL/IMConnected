@@ -593,8 +593,15 @@ async function browser() {
       await page.keyboard.press('Escape');
       check(`${width}px: Escape closes More and keeps focus on it`, await page.locator('details.ct-more[open]').count() === 0 && await page.evaluate(() => document.activeElement.parentElement.classList.contains('ct-more')));
       await more.click();
-      for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
-      check(`${width}px: More closes when focus leaves it`, await page.locator('details.ct-more[open]').count() === 0);
+      if (width >= 1100) {
+        for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+        check(`${width}px: More closes when focus leaves it`, await page.locator('details.ct-more[open]').count() === 0);
+      } else {
+        // The choices are part of the row here: a press further down must still land.
+        const second = page.locator('.ct-more > summary').nth(1);
+        await second.click();
+        check(`${width}px: a press on a later row still works with More open above it`, await page.evaluate(() => [...document.querySelectorAll('details.ct-more')].map((d) => d.open).join().startsWith('false,true')));
+      }
     }
     await page.context().close();
   }
