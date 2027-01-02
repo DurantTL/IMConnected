@@ -66,7 +66,7 @@
 /* A phone in the new dashboard shows the list early: empty types are left off the tabs, and the bulk buttons come up
    from the bottom, over the page, only once something is ticked, so no row moves. */
 @media (max-width: 767px) {
-  body.nd .ct-types a.ct-none { display: none; }
+  body.nd .ct-types a[data-none] { display: none; }
   body.nd .ct-tabs a { padding-inline: 10px; }
   body.nd .ct:has(.ct-list input.bulk-item:checked) .bulk-bar .bulk-help { display: block; }
   body.nd .ct:not(:has(.ct-list input.bulk-item:checked)) .bulk-bar .bulk-buttons { display: none; }
