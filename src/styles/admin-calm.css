@@ -139,7 +139,7 @@ body.nd .cal-title { font-weight: 500; font-size: .88rem; }
   body.nd .cal-label, body.nd .cal-grid .cal-label, body.nd .cal-detail, body.nd .cal-grid .cal-detail, body.nd .adm-table th, body.nd .adm-badge, body.nd .nd-bars span { font-size: max(11.5px, .8rem); }
   /*
    * Bulk buttons wait until something is ticked. They keep their room, so no row moves under the pointer. Touch screens
-   * and narrow windows show them as before. A browser without :has() drops this rule.
+   * and narrow windows show them as before (a phone's Content list excepted). A browser without :has() drops this rule.
    */
   body.nd main:not(:has(input.bulk-item:checked)) .bulk-bar .bulk-buttons { visibility: hidden; }
   body.nd main .ct:has(input.bulk-item:checked) .bulk-bar .bulk-help { display: block; }

@@ -523,8 +523,9 @@ html.cv-dragging, html.cv-dragging * { cursor: grabbing !important; user-select:
 .editor-studio .tr-state { font-weight: 700; }
 .ed-sidebar .ed-opening { display: grid; gap: 4px; margin-top: 16px; }
 .ed-sidebar .ed-opening select { width: 100%; min-height: 44px; }
-/* On a phone the chips and the save status wrap instead of running off the side. */
+/* On a phone the chips wrap instead of running off the side. The save status keeps one line of its own, so the header
+   does not change height as the words change while someone types. */
 @media (max-width: 767px) {
-  .ed-subline { flex-wrap: wrap; white-space: normal; }
-  .ed-subline .ed-status { overflow: visible; }
+  .ed-subline { flex-wrap: wrap; }
+  .ed-subline .ed-status { flex: 1 1 100%; min-height: 1.3em; }
 }

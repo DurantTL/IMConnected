@@ -163,7 +163,7 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
     ) : (
       <>
       <nav class="ct-tabs ct-types" aria-label="Type">
-        {TYPE_TABS.filter((t) => kindOn(t.key)).map((t) => <a href={href({ type: t.key })} data-type={t.key} class={result.typeCounts[t.key] === 0 && f.type !== t.key ? 'ct-none' : undefined} aria-current={f.type === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.typeCounts[t.key]}</span></a>)}
+        {TYPE_TABS.filter((t) => kindOn(t.key)).map((t) => <a href={href({ type: t.key })} data-type={t.key} class={t.key !== 'all' && result.typeCounts[t.key] === 0 && f.type !== t.key ? 'ct-none' : undefined} aria-current={f.type === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.typeCounts[t.key]}</span></a>)}
       </nav>
       <nav class="ct-tabs" aria-label="Status">
         {STATUS_TABS.map((t) => <a href={href({ status: t.key, sort: f.sort })} data-status={t.key} aria-current={f.status === t.key ? 'page' : undefined}>{t.label} <span class="ct-n">{result.statusCounts[t.key]}</span></a>)}
@@ -372,4 +372,22 @@ const emptyWords = draftScope(user) !== 'all' && sectionsOf(user).length > 0 ? '
     list.addEventListener('change', update);
     update();
   });
+</script>
+<script is:inline>
+  // A row's "More" closes on Escape, on a press elsewhere and when focus leaves it, so it never covers what has focus.
+  (function () {
+    function shut(except) {
+      document.querySelectorAll('details.ct-more[open]').forEach(function (d) { if (d !== except) d.open = false; });
+    }
+    var inside = function (t) { return t && t.closest ? t.closest('details.ct-more') : null; };
+    document.addEventListener('keydown', function (e) {
+      var open = e.key === 'Escape' && document.querySelector('details.ct-more[open]');
+      if (!open) return;
+      var had = open.contains(document.activeElement);
+      open.open = false;
+      if (had) open.querySelector('summary').focus();
+    });
+    document.addEventListener('click', function (e) { shut(inside(e.target)); });
+    document.addEventListener('focusin', function (e) { shut(inside(e.target)); });
+  })();
 </script>

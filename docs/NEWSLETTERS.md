@@ -7,7 +7,7 @@ the newsletter **issues** (`/issues/`), which are unchanged; an edition may only
 
 1. Start an edition (for everyone, or for one group).
 2. Add live stories. "Find a story" and "Stories from" look at every story on the site and the list says how many it shows.
-   You can also add one by its address, or with "Copy to newsletter" on Review, Content and Published. Add text,
+   You can also add one by its address, or with "Copy to newsletter" on Review and Published, or under "More" on Content. Add text,
    headings, buttons, quotes, video links, sponsors, social links, lines and pictures. Changing a story's words here never
    changes the story.
 3. Choose a look under Design; write the subject line, preview text and date line under Send.
